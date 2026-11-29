@@ -80,3 +80,9 @@ export class ModelError extends Error {
     return this.status === undefined || this.status === 404 || this.status === 408 || this.status === 429 || this.status >= 500;
   }
 }
+
+/**
+ * The provider closed the stream without any text or tool call. Nothing reached the live view yet, so asking the
+ * same model once more is safe; it is usually a hiccup of the provider, not of the request.
+ */
+export class EmptyResponseError extends ModelError {}

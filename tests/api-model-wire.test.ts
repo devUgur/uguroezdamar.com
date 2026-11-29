@@ -27,3 +27,19 @@ describe("warming up a Modal model", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("an empty answer", () => {
+  it("asks the same model once more before giving up on it", async () => {
+    const { ModelRouter } = await import("../apps/api/src/models/router.ts");
+    let calls = 0;
+    const stream = (text: string) => new Response(`data: ${JSON.stringify({ choices: [{ delta: text ? { content: text } : {} }] })}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+    vi.stubGlobal("fetch", vi.fn(async () => (calls++ === 0 ? stream("") : stream("Hallo"))));
+    const env = { CONFIG: { get: async () => null }, DEEPSEEK_API_KEY: "k", MODEL_VIA_GATEWAY: "false" } as unknown as import("../apps/api/src/env.ts").Env;
+    const router = await ModelRouter.load(env);
+    const result = await router.chat("coder", { messages: [{ role: "user", content: "Hi" }] }, { preferred: { provider: "deepseek", model: "deepseek-v4-pro" }, onDelta: () => undefined });
+    expect(result.attempts[0]).toContain("empty stream, erneut");
+    expect(result.attempts.at(-1)).toBe("deepseek/deepseek-v4-pro: ok");
+    expect(calls).toBe(2);
+    vi.unstubAllGlobals();
+  });
+});

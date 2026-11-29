@@ -163,16 +163,19 @@ async function lastVerification(env: Env, run: WorkflowRunRow): Promise<{ way: s
 /** The branch of the pull request an earlier round of this run opened, newest first; null before the first PR. */
 async function pullRequestBranch(env: Env, run: WorkflowRunRow): Promise<string | null> {
   const threads = "SELECT thread_id FROM workflow_steps WHERE tenant_id = ? AND run_id = ? AND step = 'implement'";
+  // Opened with Ugur's approval or, at a higher autonomy, directly; the newest of both is the ticket's pull request.
   const approved = await env.DB.prepare(
-    `SELECT details FROM approvals WHERE tenant_id = ? AND action = 'repo_open_pull_request' AND status = 'approved' AND thread_id IN (${threads}) ORDER BY created_at DESC LIMIT 1`,
-  ).bind(run.tenant_id, run.tenant_id, run.id).first<{ details: string }>();
-  const direct = approved ? null : await env.DB.prepare(
-    `SELECT c.args_preview AS details FROM tool_calls c JOIN runs r ON r.id = c.run_id
+    `SELECT details, COALESCE(decided_at, created_at) AS at FROM approvals WHERE tenant_id = ? AND action = 'repo_open_pull_request' AND status = 'approved' AND thread_id IN (${threads}) ORDER BY at DESC LIMIT 1`,
+  ).bind(run.tenant_id, run.tenant_id, run.id).first<{ details: string; at: number }>();
+  const direct = await env.DB.prepare(
+    `SELECT c.args_preview AS details, c.ts AS at FROM tool_calls c JOIN runs r ON r.id = c.run_id
       WHERE c.tenant_id = ? AND c.tool = 'repo_open_pull_request' AND c.ok = 1 AND c.approval_id IS NULL AND r.thread_id IN (${threads})
       ORDER BY c.id DESC LIMIT 1`,
-  ).bind(run.tenant_id, run.tenant_id, run.id).first<{ details: string }>();
-  const branch = (approved ?? direct)?.details.match(/"branch":"(agent\/[A-Za-z0-9._/-]{1,80})"/)?.[1];
-  return branch ?? null;
+  ).bind(run.tenant_id, run.tenant_id, run.id).first<{ details: string; at: number }>();
+  // tool_calls keeps milliseconds, approvals seconds.
+  const directAt = direct ? (direct.at > 1e11 ? direct.at / 1000 : direct.at) : -1;
+  const newest = approved && approved.at >= directAt ? approved : direct ?? approved;
+  return newest?.details.match(/"branch":"(agent\/[A-Za-z0-9._/-]{1,80})"/)?.[1] ?? null;
 }
 
 /** A further round of implementation continues the open pull request instead of starting a second one. */

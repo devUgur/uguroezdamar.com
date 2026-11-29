@@ -7,7 +7,7 @@ import { DEFAULT_MODEL_CONFIG, DEFAULT_PAID_PRICE } from "./config.ts";
 import { listModelDefaults, loadTenantKeys, type ModelDefault, type TenantKey } from "./credentials.ts";
 import { OpenAICompatibleModel } from "./openai-compatible.ts";
 import type { ChatRequest, ChatResult, ModelPort } from "./port.ts";
-import { ModelError } from "./port.ts";
+import { EmptyResponseError, ModelError } from "./port.ts";
 import { WorkersAiModel } from "./workers-ai.ts";
 import type { SubrequestBudget } from "../runtime/budget.ts";
 
@@ -192,7 +192,13 @@ export class ModelRouter {
       }
       if (port.external) options.budget?.take();
       try {
-        const result = await port.chat({ ...request, model: target.model }, options.onDelta);
+        const result = await port.chat({ ...request, model: target.model }, options.onDelta).catch(async (error: unknown) => {
+          // One more try of the same model after an empty answer; anything else goes to the next target.
+          if (!(error instanceof EmptyResponseError)) throw error;
+          attempts.push(`${target.provider}/${target.model}: ${error.message.slice(0, 200)}, erneut`);
+          if (port.external) options.budget?.take();
+          return port.chat({ ...request, model: target.model }, options.onDelta);
+        });
         attempts.push(`${target.provider}/${target.model}: ok`);
         const costUsd = (result.usage.inputTokens * target.inputUsdPerM + result.usage.outputTokens * target.outputUsdPerM) / 1_000_000;
         const provider = this.config.providers[target.provider];

@@ -1,5 +1,5 @@
 import type { ChatMessage, ChatRequest, ChatResult, ModelPort, ToolCall, Usage } from "./port.ts";
-import { ModelError } from "./port.ts";
+import { EmptyResponseError, ModelError } from "./port.ts";
 
 interface WireToolCall {
   index?: number;
@@ -159,7 +159,7 @@ async function readStream(body: ReadableStream<Uint8Array>, onDelta: (text: stri
     .sort(([a], [b]) => a - b)
     .filter(([, call]) => call.name)
     .map(([index, call]) => ({ id: call.id ?? `call_${Date.now()}_${index}`, name: call.name, arguments: call.arguments || "{}" }));
-  if (!content && !toolCalls.length) throw new ModelError(`${provider}: empty stream`, provider);
+  if (!content && !toolCalls.length) throw new EmptyResponseError(`${provider}: empty stream`, provider);
   return {
     message: { role: "assistant", content: content || null, toolCalls: toolCalls.length ? toolCalls : undefined },
     usage,
