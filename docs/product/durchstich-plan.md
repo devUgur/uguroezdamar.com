@@ -135,3 +135,7 @@ Die dauerhafte Lösung ist **Workers Paid** (5 USD im Monat, keine Tagesgrenze),
 | Freigaben | Schwer zu finden, weil jede in einem anderen Gespräch steckt. Jetzt gibt es den Freigaben-Eingang in der Office-Übersicht: alle offenen Freigaben des Bereichs, mit Datei-Vorschau (Commit) oder Titel und Text (PR), direkt freigeben oder ablehnen |
 | Autonomie | `mein-neues-projekt` auf „ausgewogen“ (Owner, 29.11.2026): Commits auf `agent/…` laufen ohne Freigabe, PRs und alles Richtung `main` brauchen sie weiter |
 
+
+## Weiter nach dem ersten Durchlauf
+
+Der erste Durchlauf hat gezeigt: Ohne einen Ort, an dem Code läuft, kann die QA nicht bestehen, und jeder Ablauf endet beim Owner. Der nächste Plan baut dafür einen hybriden, lokalen Entwickler, der über das Abo von Claude Code oder Codex arbeitet, und einen Weg ohne Owner-Abnahme bis zum Merge: [Plan: Entwickler arbeitet lokal](local-developer-plan.md).
