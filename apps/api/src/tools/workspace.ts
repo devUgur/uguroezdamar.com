@@ -1,3 +1,4 @@
+import { effectivePolicy } from "../projects/policy.ts";
 import type { Tool } from "./port.ts";
 import type { SqlPort } from "../platform/ports.ts";
 import { createRepository, listRepositories, registerProject } from "../projects/repositories.ts";
@@ -29,15 +30,22 @@ const listGithubRepositories: Tool = {
   },
   async run(_args, context) {
     const repositories = (await listRepositories(context.env, context.tenantId, () => context.budget.take())).filter((repo) => !repo.archived);
-    const privateCount = repositories.filter((repo) => repo.private).length;
-    // The names go to the model next: from here on this thread only runs on models that do not evaluate requests.
-    if (privateCount) await context.markPrivate?.(repositories.filter((repo) => repo.private).map((repo) => repo.fullName));
+    // Private repositories whose content Ugur has not opened to evaluating providers stay out of the model's sight:
+    // only their number is reported. Listing them by name would mark this thread private and lock it to strict models
+    // (durchstich-plan.md, D4). Opened ones are shown like public ones.
+    const { results } = await context.env.DB.prepare("SELECT lower(repo) AS repo, visibility, model_policy FROM projects WHERE tenant_id = ? AND status = 'active' AND repo IS NOT NULL")
+      .bind(context.tenantId)
+      .all<{ repo: string; visibility: string; model_policy: string | null }>();
+    const opened = new Set(results.filter((row) => effectivePolicy(row) === "open").map((row) => row.repo));
+    const visible = repositories.filter((repo) => !repo.private || opened.has(repo.fullName.toLowerCase()));
+    const hidden = repositories.length - visible.length;
     return {
       total: repositories.length,
-      public: repositories.length - privateCount,
-      private: privateCount,
+      public: repositories.filter((repo) => !repo.private).length,
+      private: repositories.filter((repo) => repo.private).length,
       registered: repositories.filter((repo) => repo.projectId).length,
-      repositories: repositories.map(({ fullName, private: isPrivate, description, projectId }) => ({ fullName, private: isPrivate, description, registeredAs: projectId })),
+      repositories: visible.map(({ fullName, private: isPrivate, description, projectId }) => ({ fullName, private: isPrivate, description, registeredAs: projectId })),
+      ...(hidden ? { hiddenPrivate: hidden, note: `${hidden} private Repositories sind ausgeblendet: Ugur hat ihren Inhalt nicht für auswertende Anbieter freigegeben. Registrieren oder freigeben kann er sie im Portal.` } : {}),
     };
   },
 };

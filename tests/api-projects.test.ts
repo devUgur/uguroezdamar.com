@@ -234,15 +234,15 @@ describe("answering questions about repositories", () => {
       repoJson({ full_name: "devUgur/old", name: "old", archived: true }),
     ]);
 
-  it("counts every repository of the account, names the private ones and marks the thread private first", async () => {
+  it("counts every repository but names only the ones Ugur opened, so the thread stays usable (durchstich D4)", async () => {
     stubRepos();
     const { env } = envWith(rows("public"));
     const marked = vi.fn(async () => undefined);
     const context: ToolContext = { env, tenantId: "owner", agentId: "chef", projectId: "p", repo: "devUgur/open", budget: new SubrequestBudget(), markPrivate: marked };
-    const result = (await tool("github_repositories_list")?.run({}, context)) as { total: number; private: number; registered: number; repositories: { fullName: string }[] };
-    expect(result).toMatchObject({ total: 2, private: 1, registered: 1 });
-    expect(result.repositories.map((repo) => repo.fullName)).toEqual(["devUgur/open", "devUgur/secret-client"]);
-    expect(marked).toHaveBeenCalledOnce();
+    const result = (await tool("github_repositories_list")?.run({}, context)) as { total: number; private: number; registered: number; hiddenPrivate: number; repositories: { fullName: string }[] };
+    expect(result).toMatchObject({ total: 2, private: 1, registered: 1, hiddenPrivate: 1 });
+    expect(result.repositories.map((repo) => repo.fullName)).toEqual(["devUgur/open"]);
+    expect(marked).not.toHaveBeenCalled();
   });
 
   it("leaves the thread unmarked when the account has no private repository", async () => {

@@ -19,7 +19,7 @@ export const DELIVERY: StepDefinition[] = [
     agentId: "developer",
     label: "Umsetzung",
     instruction:
-      "Setze das Ticket um. Lies zuerst AGENTS.md und die betroffenen Stellen und plane kurz: Dateien, Tests, Reihenfolge. Arbeite auf einem Branch agent/<kurzer-name>, committe die vollständigen Dateien, prüfe mit code_verify und behebe Fehler, bis die Prüfung grün ist. Öffne danach einen Pull Request nach dev und nenne Branch, Commit und PR-Nummer. Erfülle jedes Abnahmekriterium und sag bei jedem, wie es erfüllt ist.",
+      "Setze das Ticket um. Lies zuerst AGENTS.md und die betroffenen Stellen und plane kurz: Dateien, Tests, Reihenfolge. Arbeite auf einem Branch agent/<kurzer-name>, committe die vollständigen Dateien, prüfe mit code_verify und behebe Fehler, bis die Prüfung grün ist. Öffne danach mit repo_open_pull_request einen Pull Request (das Werkzeug wählt den Zielbranch des Projekts: dev oder den Standardbranch) und nenne Branch, Commit und PR-Nummer. Erfülle jedes Abnahmekriterium und sag bei jedem, wie es erfüllt ist.",
   },
   {
     id: "qa",
