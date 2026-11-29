@@ -264,7 +264,7 @@ const ISSUES_PER_APPROVAL = 20;
  * stories and tasks, each with its acceptance criteria. Ugur's approval of the plan is the approval to publish it. A
  * failure is reported and never stops the sprint; the board can sync a ticket again later.
  */
-async function publishBacklog(env: Env, caller: Caller, initiativeId: string): Promise<{ synced: number; failed: number }> {
+export async function publishBacklog(env: Env, caller: Caller, initiativeId: string): Promise<{ synced: number; failed: number }> {
   const { results } = await env.DB.prepare(
     `SELECT t.id FROM tasks t
       WHERE t.tenant_id = ? AND t.github_issue_number IS NULL AND t.kind IN ('epic', 'story', 'task')

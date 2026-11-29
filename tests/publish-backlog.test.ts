@@ -51,11 +51,23 @@ describe("publishing the approved backlog", () => {
   });
 
   it("starts the sprint even when GitHub cannot be reached, and says so", async () => {
-    const { request, db, initiativeId, imprint } = await plannedInitiative();
+    const { request, db, env, initiativeId, imprint } = await plannedInitiative();
     const approved = (await request(`/api/initiatives/${initiativeId}/approve`, { method: "POST" })).body as { started: string; issues: { synced: number; failed: number } };
     expect(approved.issues).toEqual({ synced: 0, failed: 3 });
     expect(approved.started).toBe(imprint.id);
     const failures = await db.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'github_issue_sync_failed'").first<{ n: number }>();
     expect(Number(failures?.n)).toBe(3);
+
+    // Once GitHub accepts, the owner publishes the tickets that still have no issue.
+    let next = 6;
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      if (!(String(input).endsWith("/issues") && init?.method === "POST")) return new Response("unexpected", { status: 500 });
+      next += 1;
+      return Response.json({ number: next, html_url: `https://github.com/devUgur/uguroezdamar.com/issues/${next}`, state: "open", updated_at: new Date().toISOString() });
+    });
+    (env as { AGENT_GITHUB_TOKEN?: string }).AGENT_GITHUB_TOKEN = "test-token";
+    expect((await request(`/api/initiatives/${initiativeId}/publish`, { method: "POST" })).status).toBe(403);
+    const published = await request(`/api/initiatives/${initiativeId}/publish`, { method: "POST", headers: { "x-portal-scopes": "github:write" } });
+    expect(published.body).toEqual({ synced: 3, failed: 0 });
   });
 });

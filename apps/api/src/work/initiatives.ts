@@ -1,6 +1,6 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
-import { approvePlanning, cancelWorkflow, listWorkflows, retryWorkflow, startPlanning, WorkflowError } from "../workflow/engine.ts";
+import { approvePlanning, cancelWorkflow, listWorkflows, publishBacklog, retryWorkflow, startPlanning, WorkflowError } from "../workflow/engine.ts";
 import { createTask } from "./tasks.ts";
 
 /**
@@ -79,7 +79,7 @@ export async function handleInitiatives(request: Request, env: Env, caller: Call
     })));
   }
 
-  const match = path.match(/^\/api\/initiatives\/([0-9a-f-]{36})\/(answers|approve|cancel)$/);
+  const match = path.match(/^\/api\/initiatives\/([0-9a-f-]{36})\/(answers|approve|cancel|publish)$/);
   if (!match || request.method !== "POST") return null;
   const initiativeId = match[1] ?? "";
   try {
@@ -101,6 +101,11 @@ export async function handleInitiatives(request: Request, env: Env, caller: Call
       return json({ ok: true, open: open?.n ?? 0 });
     }
     if (match[2] === "approve") return json(await approvePlanning(env, caller, initiativeId));
+    // Tickets still without an issue get one, e.g. after GitHub refused the first time (durchstich D2).
+    if (match[2] === "publish") {
+      if (!caller.scopes.includes("github:write")) return json({ error: "Nur der Owner darf Tickets nach GitHub übertragen." }, 403);
+      return json(await publishBacklog(env, caller, initiativeId));
+    }
     await cancelWorkflow(env, caller, initiativeId);
     return json({ ok: true });
   } catch (error) {

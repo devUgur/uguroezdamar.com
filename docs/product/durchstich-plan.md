@@ -122,3 +122,14 @@ Die dauerhafte Lösung ist **Workers Paid** (5 USD im Monat, keine Tagesgrenze),
 4. Im Repository erscheinen 2 bis 3 Issues.
 5. Der Sprint startet: je Ticket ein PR, CI grün, QA-Kommentar.
 6. Im Office abnehmen. Das Vorhaben steht auf „erledigt“, und unter Verbrauch stehen die Kosten.
+
+## Testlauf D4 am 29.11.2026 (Vorhaben „README und CI“ in `mein-neues-projekt`)
+
+| Schritt | Ergebnis |
+| --- | --- |
+| Eingang (Chef) | Zuerst gescheitert. Befund 1: `github_repositories_list` nannte 14 private, nicht freigegebene Repositories und sperrte das Gespräch für alle Modelle. Behoben, sie erscheinen nur noch als Anzahl. Danach vier gute Rückfragen mit Vorschlag. |
+| Planung (Planer) | Vollständiger Plan: 2 Epics, 4 Tickets mit Abnahmekriterien und Abhängigkeiten, Sprint mit Gegenprobe (absichtlich rote CI), `AGENTS.md` als Folge-Ticket |
+| Freigabe des Plans | Sprint aktiv, erstes Ticket gestartet |
+| Issues | Befund 2: GitHub antwortet mit 403, der Agenten-Zugang darf keine Issues schreiben. **Owner:** Issues-Schreibrecht ergänzen, dann `POST /api/initiatives/:id/publish` (holt fehlende Issues nach) |
+| Umsetzung, Ticket 1 | Der Entwickler schlägt den richtigen Commit auf `agent/markdownlint-config` vor; er wartet auf die Freigabe des Owners im Office |
+
