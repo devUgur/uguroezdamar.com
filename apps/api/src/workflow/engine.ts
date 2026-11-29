@@ -160,29 +160,39 @@ async function lastVerification(env: Env, run: WorkflowRunRow): Promise<{ way: s
   }
 }
 
-/** The branch of the pull request an earlier round of this run opened, newest first; null before the first PR. */
-async function pullRequestBranch(env: Env, run: WorkflowRunRow): Promise<string | null> {
+/**
+ * The newest branch an earlier round of this run used for an action: approved by Ugur or, at a higher autonomy, run
+ * directly. Approvals keep seconds, tool calls milliseconds.
+ */
+async function latestBranch(env: Env, run: WorkflowRunRow, action: "repo_commit_files" | "repo_open_pull_request"): Promise<{ branch: string; at: number } | null> {
   const threads = "SELECT thread_id FROM workflow_steps WHERE tenant_id = ? AND run_id = ? AND step = 'implement'";
-  // Opened with Ugur's approval or, at a higher autonomy, directly; the newest of both is the ticket's pull request.
-  const approved = await env.DB.prepare(
-    `SELECT details, COALESCE(decided_at, created_at) AS at FROM approvals WHERE tenant_id = ? AND action = 'repo_open_pull_request' AND status = 'approved' AND thread_id IN (${threads}) ORDER BY at DESC LIMIT 1`,
-  ).bind(run.tenant_id, run.tenant_id, run.id).first<{ details: string; at: number }>();
-  const direct = await env.DB.prepare(
-    `SELECT c.args_preview AS details, c.ts AS at FROM tool_calls c JOIN runs r ON r.id = c.run_id
-      WHERE c.tenant_id = ? AND c.tool = 'repo_open_pull_request' AND c.ok = 1 AND c.approval_id IS NULL AND r.thread_id IN (${threads})
-      ORDER BY c.id DESC LIMIT 1`,
-  ).bind(run.tenant_id, run.tenant_id, run.id).first<{ details: string; at: number }>();
-  // tool_calls keeps milliseconds, approvals seconds.
-  const directAt = direct ? (direct.at > 1e11 ? direct.at / 1000 : direct.at) : -1;
-  const newest = approved && approved.at >= directAt ? approved : direct ?? approved;
-  return newest?.details.match(/"branch":"(agent\/[A-Za-z0-9._/-]{1,80})"/)?.[1] ?? null;
+  const [approved, direct] = await Promise.all([
+    env.DB.prepare(
+      `SELECT details, COALESCE(decided_at, created_at) AS at FROM approvals WHERE tenant_id = ? AND action = ? AND status = 'approved' AND thread_id IN (${threads}) ORDER BY at DESC LIMIT 1`,
+    ).bind(run.tenant_id, action, run.tenant_id, run.id).first<{ details: string; at: number }>(),
+    env.DB.prepare(
+      `SELECT c.args_preview AS details, c.ts AS at FROM tool_calls c JOIN runs r ON r.id = c.run_id
+        WHERE c.tenant_id = ? AND c.tool = ? AND c.ok = 1 AND c.approval_id IS NULL AND r.thread_id IN (${threads})
+        ORDER BY c.id DESC LIMIT 1`,
+    ).bind(run.tenant_id, action, run.tenant_id, run.id).first<{ details: string; at: number }>(),
+  ]);
+  const candidates = [approved && { details: approved.details, at: approved.at }, direct && { details: direct.details, at: direct.at > 1e11 ? direct.at / 1000 : direct.at }]
+    .filter((entry): entry is { details: string; at: number } => Boolean(entry))
+    .map((entry) => ({ branch: entry.details.match(/"branch":"(agent\/[A-Za-z0-9._/-]{1,80})"/)?.[1] ?? "", at: entry.at }))
+    .filter((entry) => entry.branch);
+  return candidates.sort((left, right) => right.at - left.at)[0] ?? null;
+}
+
+/** Where the ticket's work is: the branch of the latest commit, else the branch of the latest pull request. */
+async function pullRequestBranch(env: Env, run: WorkflowRunRow): Promise<string | null> {
+  return (await latestBranch(env, run, "repo_commit_files"))?.branch ?? (await latestBranch(env, run, "repo_open_pull_request"))?.branch ?? null;
 }
 
 /** A further round of implementation continues the open pull request instead of starting a second one. */
 async function withBranch(env: Env, run: WorkflowRunRow, note: string): Promise<string> {
   const branch = await pullRequestBranch(env, run);
   if (!branch) return note;
-  return `${note}\n\nDer Pull Request dieses Tickets liegt auf ${branch}. Arbeite auf diesem Branch weiter und öffne keinen zweiten Pull Request; neue Commits erscheinen im bestehenden PR.`.trim();
+  return `${note}\n\nDie Arbeit an diesem Ticket liegt auf ${branch}. Arbeite auf diesem Branch weiter und öffne keinen zweiten Pull Request; hat der Branch schon einen offenen PR, erscheinen neue Commits dort.`.trim();
 }
 
 /** What is missing for a real, green run; null when there is one. */
