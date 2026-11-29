@@ -9,12 +9,7 @@ interface InitiativesWidgetProps {
 /** Labels of the planning steps (apps/api/src/workflow/planning.ts). */
 export const PLANNING_STEPS = [
   { step: "intake", label: "Eingang" },
-  { step: "discovery", label: "Anforderungen" },
-  { step: "architecture", label: "Architektur" },
-  { step: "review", label: "Konzeptprüfung" },
-  { step: "backlog", label: "Backlog" },
-  { step: "sprint", label: "Sprintplanung" },
-  { step: "summary", label: "Zusammenfassung" },
+  { step: "plan", label: "Planung" },
 ];
 
 /** Where a planning stands, in Ugur's words. */

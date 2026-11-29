@@ -35,7 +35,7 @@ const context = (env: Env, agentId: string, taskId: string): ToolContext => ({
 });
 
 describe("planning an initiative", () => {
-  it("goes from a wish to an approved sprint, asking Ugur and reworking the architecture on the way", async () => {
+  it("goes from a wish to an approved sprint in two steps, asking Ugur on the way", async () => {
     const { request, env, db, chats } = setup();
     const created = await request("/api/initiatives", { method: "POST", body: { projectId: "uguroezdamar", title: "Kundenportal", brief: "Kunden sollen sich anmelden und ihre Projekte und Rechnungen sehen können." } });
     expect(created.status).toBe(202);
@@ -53,37 +53,25 @@ describe("planning an initiative", () => {
     expect(chats.at(-1)?.text).toContain("Ja, als PDF zum Download");
 
     await done(env, (await open(db))!.thread_id, "Ziel, Umfang, Annahmen.\nÜbergabe:\n- klar");
-    await done(env, (await open(db))!.thread_id, "Anforderungen: Login, Projekte, Rechnungen.\nÜbergabe:\n- fertig");
-    expect(await open(db)).toMatchObject({ step: "architecture", agent_id: "tech-lead" });
-    expect(chats.at(-1)?.text).toContain("Anforderungen: Login, Projekte, Rechnungen.");
-    await done(env, (await open(db))!.thread_id, "Architektur v1.\nÜbergabe:\n- v1");
+    // The slimmed flow (durchstich-plan.md): one planner writes requirements, architecture, backlog and sprint.
+    expect(await open(db)).toMatchObject({ step: "plan", agent_id: "product-owner" });
+    expect(chats.at(-1)?.text).toContain("Ziel, Umfang, Annahmen.");
 
-    // the review sends the architecture back once, then passes
-    await done(env, (await open(db))!.thread_id, '{"verdict":"changes_requested","summary":"Mandantentrennung fehlt","findings":["tenant_id in jeder Tabelle"]}');
-    expect(await open(db)).toMatchObject({ step: "architecture", attempt: 2 });
-    expect(chats.at(-1)?.text).toContain("Mandantentrennung fehlt");
-    await done(env, (await open(db))!.thread_id, "Architektur v2 mit Mandanten.\nÜbergabe:\n- v2");
-    await done(env, (await open(db))!.thread_id, '{"verdict":"pass","summary":"umsetzbar"}');
-    expect(await open(db)).toMatchObject({ step: "backlog", agent_id: "scrum-master" });
-
-    // the Scrum Master builds the backlog: an epic below the initiative, two stories, the second depends on the first
     const create = toolByName("task_create")!;
-    const scrum = context(env, "scrum-master", initiativeId);
-    const epic = (await create.run({ kind: "epic", title: "Anmeldung", acceptanceCriteria: "Kunden können sich anmelden" }, scrum)) as { id: string; parentId: string };
+    const planner = context(env, "product-owner", initiativeId);
+    const epic = (await create.run({ kind: "epic", title: "Anmeldung", acceptanceCriteria: "Kunden können sich anmelden" }, planner)) as { id: string; parentId: string };
     expect(epic.parentId).toBe(initiativeId);
-    const login = (await create.run({ kind: "story", parentId: epic.id, title: "Login-Seite", acceptanceCriteria: "Login mit E-Mail", role: "developer", storyPoints: 3 }, scrum)) as { id: string };
-    const reset = (await create.run({ kind: "story", parentId: epic.id, title: "Passwort zurücksetzen", acceptanceCriteria: "Mail mit Link", role: "developer", dependsOn: [login.id] }, scrum)) as { id: string };
-    await expect(create.run({ kind: "epic", parentId: login.id, title: "falsch", acceptanceCriteria: "x" }, scrum)).rejects.toThrow(/Epic hängt an einem Vorhaben/);
-    await done(env, (await open(db))!.thread_id, "Backlog angelegt.\nÜbergabe:\n- 1 Epic, 2 Stories");
-
-    await expect(toolByName("sprint_propose")!.run({ name: "S1", goal: "Anmelden", taskIds: [epic.id] }, scrum)).rejects.toThrow(/Nicht im Backlog/);
-    await toolByName("sprint_propose")!.run({ name: "Sprint 1", goal: "Kunden können sich anmelden", taskIds: [login.id, reset.id] }, scrum);
-    await done(env, (await open(db))!.thread_id, "Sprint vorgeschlagen.\nÜbergabe:\n- Sprint 1");
-    await done(env, (await open(db))!.thread_id, "Gesamtkonzept für Ugur.\nÜbergabe:\n- bitte freigeben");
+    const login = (await create.run({ kind: "story", parentId: epic.id, title: "Login-Seite", acceptanceCriteria: "Login mit E-Mail", role: "developer", storyPoints: 3 }, planner)) as { id: string };
+    const reset = (await create.run({ kind: "story", parentId: epic.id, title: "Passwort zurücksetzen", acceptanceCriteria: "Mail mit Link", role: "developer", dependsOn: [login.id] }, planner)) as { id: string };
+    await expect(create.run({ kind: "epic", parentId: login.id, title: "falsch", acceptanceCriteria: "x" }, planner)).rejects.toThrow(/Epic hängt an einem Vorhaben/);
+    await expect(toolByName("sprint_propose")!.run({ name: "S1", goal: "Anmelden", taskIds: [epic.id] }, planner)).rejects.toThrow(/Nicht im Backlog/);
+    await toolByName("sprint_propose")!.run({ name: "Sprint 1", goal: "Kunden können sich anmelden", taskIds: [login.id, reset.id] }, planner);
+    await done(env, (await open(db))!.thread_id, "Plan: Anforderungen, Architektur, Backlog, Sprint 1.\nÜbergabe:\n- bitte freigeben");
+    expect(await open(db)).toBeNull();
 
     const [initiative] = (await request("/api/initiatives?project=uguroezdamar")).body as { planning: { status: string }; artifacts: { kind: string; version: number }[]; backlog: Record<string, number> }[];
     expect(initiative!.planning.status).toBe("awaiting_acceptance");
-    expect(initiative!.artifacts.map((artifact) => `${artifact.kind}:${artifact.version}`)).toEqual(["intake:2", "discovery:1", "architecture:2", "review:2", "backlog:1", "sprint:1", "summary:1"]);
+    expect(initiative!.artifacts.map((artifact) => `${artifact.kind}:${artifact.version}`)).toEqual(["intake:2", "plan:1"]);
     expect(initiative!.backlog).toEqual({ epic: 1, story: 2 });
 
     // Ugur approves: the sprint is active, its stories ready, and the team starts the one without open dependencies
@@ -91,7 +79,7 @@ describe("planning an initiative", () => {
     expect(approved.started).toBe(login.id);
     expect(await db.prepare("SELECT status FROM sprints WHERE id = ?").bind(approved.sprintId).first()).toEqual({ status: "active" });
     expect(await db.prepare("SELECT status FROM tasks WHERE id = ?").bind(reset.id).first()).toEqual({ status: "ready" });
-    expect(await open(db)).toMatchObject({ step: "intake", agent_id: "chef" });
+    expect(await open(db)).toMatchObject({ step: "implement", agent_id: "developer" });
 
     // one ticket at a time: while login is in the team's hands nothing else starts; once it awaits acceptance, reset follows
     expect(await continueSprint(env, "owner", approved.sprintId)).toBeNull();

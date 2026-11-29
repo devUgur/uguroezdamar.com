@@ -1,8 +1,9 @@
 import type { StepDefinition } from "./delivery.ts";
 
 /**
- * The planning workflow (ADR 0041): from a wish in Ugur's words to a reviewed concept, a structured backlog and a
- * proposed sprint. Data only; the engine runs it. Each step's full answer is kept as an artifact the next roles read.
+ * The planning workflow (ADR 0041, slimmed 29.11.2026 in docs/product/durchstich-plan.md): the Chef takes in Ugur's
+ * wish, one planner turns it into requirements, an architecture sketch, a backlog and a proposed sprint; then Ugur
+ * approves. Data only; the engine runs it. Each step's full answer is kept as an artifact.
  */
 export const PLANNING: StepDefinition[] = [
   {
@@ -13,46 +14,11 @@ export const PLANNING: StepDefinition[] = [
       "Verstehe den Wunsch im Zusammenhang des Projekts (AGENTS.md, Wissen, bestehende ADRs). Fasse Ziel, Umfang, Annahmen und Erfolgsmaß zusammen. Fehlt etwas, ohne das keine sinnvolle Planung möglich ist, frage mit ask_owner (höchstens fünf Fragen, je mit Begründung und deinem Vorschlag).",
   },
   {
-    id: "discovery",
+    id: "plan",
     agentId: "product-owner",
-    label: "Anforderungen",
+    label: "Planung",
     instruction:
-      "Schreibe die Anforderungen: Ziele, Nicht-Ziele, Nutzer und Rollen, wichtigste Abläufe Schritt für Schritt, fachliche Regeln, Annahmen, Risiken, offene Punkte. Frage mit ask_owner nur, was du nicht begründet annehmen kannst.",
-  },
-  {
-    id: "architecture",
-    agentId: "tech-lead",
-    label: "Architektur",
-    instruction:
-      "Entwirf die Architektur passend zum bestehenden Repository: Komponenten und ihre Grenzen, Datenmodell, Schnittstellen, Technikentscheidungen mit Alternativen und Begründung (als ADR-Kandidaten), Sicherheit, Teststrategie, Migrationen, Risiken. Halte dich an AGENTS.md und die gültigen ADRs.",
-  },
-  {
-    id: "review",
-    agentId: "reviewer",
-    label: "Konzeptprüfung",
-    instruction:
-      "Prüfe Anforderungen und Architektur unabhängig: Lücken, Widersprüche, Sicherheit, Datenschutz, Testbarkeit, Aufwand. Urteil pass, wenn umsetzbar; changes_requested mit konkreten Befunden, wenn die Architektur nachgebessert werden muss; needs_human, wenn Ugur entscheiden muss.",
-  },
-  {
-    id: "backlog",
-    agentId: "scrum-master",
-    label: "Backlog",
-    instruction:
-      "Lege mit task_create das Backlog an: zuerst Epics (kind epic), darunter Stories oder technische Tasks (parentId = Epic). Jedes Ticket bekommt Ziel und Kontext, Umfang und Nicht-Umfang, betroffene Bereiche, Abnahmekriterien (eine Bedingung je Zeile), Testanforderung, Story Points, die passende Rolle und seine Abhängigkeiten (dependsOn). Jedes Ticket passt in einen Pull Request; zu große zerlegst du, zu kleine fasst du zusammen. Prüfe am Ende mit tasks_list, dass nichts fehlt.",
-  },
-  {
-    id: "sprint",
-    agentId: "scrum-master",
-    label: "Sprintplanung",
-    instruction:
-      "Schlage mit sprint_propose den ersten Sprint vor: ein klares Sprintziel und die Tickets, die zusammen einen nutzbaren Zwischenstand ergeben, in der Reihenfolge ihrer Abhängigkeiten. Nimm nur Tickets mit Abnahmekriterien, deren Abhängigkeiten im selben Sprint oder schon erledigt sind.",
-  },
-  {
-    id: "summary",
-    agentId: "chef",
-    label: "Zusammenfassung",
-    instruction:
-      "Fasse für Ugur das Gesamtkonzept verständlich zusammen: Ziel, Architektur in wenigen Sätzen, Epics und Umfang, vorgeschlagener erster Sprint, Risiken und die Entscheidungen, die er treffen sollte. Er gibt danach die Planung frei oder verlangt Änderungen.",
+      "Plane das Vorhaben vollständig in einem Zug, als Product Owner, Tech Lead und Scrum Master zugleich. 1. Anforderungen: Ziel, Nicht-Ziele, Nutzer, wichtigste Abläufe, fachliche Regeln, Annahmen, Risiken. 2. Architektur-Skizze passend zum Repository (AGENTS.md, gültige ADRs): Komponenten, Datenmodell, Schnittstellen, Teststrategie, Risiken; nur so tief, wie die Tickets es brauchen. 3. Backlog mit task_create: ein Epic (kind epic) je Teilziel, darunter Stories oder Tasks (parentId = Epic). Jedes Ticket bekommt Ziel und Kontext, Umfang und Nicht-Umfang, betroffene Dateien oder Bereiche, Abnahmekriterien (eine Bedingung je Zeile), Testanforderung, Story Points und Abhängigkeiten (dependsOn). Jedes Ticket passt in einen Pull Request; zu große zerlegst du, zu kleine fasst du zusammen. Prüfe mit tasks_list, dass nichts fehlt. 4. Sprint mit sprint_propose: ein Sprintziel und die Tickets in der Reihenfolge ihrer Abhängigkeiten. Frage mit ask_owner nur, was du nicht begründet annehmen kannst (höchstens fünf Fragen, je mit Vorschlag). Schließe mit einer Zusammenfassung für Ugur: Ziel, Architektur in wenigen Sätzen, Tickets, Sprint, Risiken und was er entscheiden sollte.",
   },
 ];
 

@@ -63,3 +63,15 @@
   - Sprint-Review und nächste Iteration automatisch.
   - Mehrere Entwickler parallel.
   - Artefakte als Dateien im Repository.
+
+## Nachtrag 29.11.2026: schlanke Abläufe und Issues nach der Freigabe
+
+**Anlass:** Auf dev ist kein Vorhaben je ganz durchgelaufen ([Durchstich-Plan](../../product/durchstich-plan.md)). Bei sieben Planungsschritten und sechs Schritten je Ticket kostet jede Übergabe Modellaufrufe, Zeit und eine weitere Fehlerstelle.
+
+**Änderung:**
+- **Planung:** Eingang (Chef) → Planung, ein Schritt für Anforderungen, Architektur-Skizze, Backlog und Sprint (Planer). Danach gibt der Owner frei.
+- **Ticket:** Umsetzung (Entwickler) → QA (Reviewer). Danach nimmt der Owner ab.
+- **Ende eines Ablaufs:** Ein Ablauf ist fertig, sobald sein letzter Schritt durch ist. Es gibt keine eigenen Bericht- und Zusammenfassungsschritte mehr.
+- **Issues:** Nach der Freigabe des Plans legt die Plattform die Tickets als GitHub-Issues an (`publishBacklog`).
+- **Rollen:** Scrum Master, Tech Lead und DevOps bleiben im Organisationskatalog und kommen zurück in die Abläufe, wenn Vorhaben es brauchen.
+

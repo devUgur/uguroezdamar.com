@@ -18,12 +18,8 @@ interface DeliveryProgressProps {
 
 /** The order of the delivery workflow (apps/api/src/workflow/delivery.ts); steps not reached yet are shown greyed. */
 export const DELIVERY_STEPS = [
-  { step: "intake", label: "Eingang" },
-  { step: "requirements", label: "Anforderungen" },
-  { step: "plan", label: "Technischer Plan" },
   { step: "implement", label: "Umsetzung" },
   { step: "qa", label: "QA" },
-  { step: "report", label: "Bericht" },
 ];
 
 const STATUS_TEXT: Record<OfficeDelivery["status"], string> = {

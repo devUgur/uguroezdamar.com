@@ -1,8 +1,9 @@
 /**
- * The delivery workflow (plan stage 4): who works on a task in which order and what each role is asked to do.
- * Data only; the engine (engine.ts) runs it. Every step ends with a handoff the next role reads.
+ * The delivery workflow (plan stage 4, slimmed 29.11.2026 in docs/product/durchstich-plan.md): the developer turns one
+ * ticket into a pull request, the reviewer checks it independently, Ugur accepts. The ticket already carries goal and
+ * acceptance criteria from the planning. Data only; the engine (engine.ts) runs it.
  */
-export type DeliveryStep = "intake" | "requirements" | "plan" | "implement" | "qa" | "report";
+export type DeliveryStep = "implement" | "qa";
 
 export interface StepDefinition {
   id: string;
@@ -14,45 +15,17 @@ export interface StepDefinition {
 
 export const DELIVERY: StepDefinition[] = [
   {
-    id: "intake",
-    agentId: "chef",
-    label: "Eingang",
-    instruction:
-      "Ordne den Auftrag ein: Ziel, betroffene Bereiche des Repositories, Risiken, und ob er in einen Pull Request passt. Lies dafür AGENTS.md und die relevanten Stellen. Ändere nichts.",
-  },
-  {
-    id: "requirements",
-    agentId: "product-owner",
-    label: "Anforderungen",
-    instruction:
-      "Schärfe die Aufgabe: Ziel und Kontext, dann überprüfbare Abnahmekriterien, eine Bedingung je Zeile. Schreibe beides mit task_refine in die Aufgabe. Ist sie zu groß, lege Folgeaufgaben mit task_create an und grenze diese hier ab.",
-  },
-  {
-    id: "plan",
-    agentId: "tech-lead",
-    label: "Technischer Plan",
-    instruction:
-      "Plane die Umsetzung: betroffene Dateien, Schnittstellen und Datenmodell, Tests, Risiken, Reihenfolge. Halte dich an die ADRs und Paketgrenzen. Du schreibst keinen Code.",
-  },
-  {
     id: "implement",
     agentId: "developer",
     label: "Umsetzung",
     instruction:
-      "Setze den Plan um. Arbeite auf einem Branch agent/<kurzer-name>, committe die vollständigen Dateien, prüfe mit code_verify und behebe Fehler. Öffne danach einen Pull Request nach dev und nenne Branch, Commit und PR-Nummer.",
+      "Setze das Ticket um. Lies zuerst AGENTS.md und die betroffenen Stellen und plane kurz: Dateien, Tests, Reihenfolge. Arbeite auf einem Branch agent/<kurzer-name>, committe die vollständigen Dateien, prüfe mit code_verify und behebe Fehler, bis die Prüfung grün ist. Öffne danach einen Pull Request nach dev und nenne Branch, Commit und PR-Nummer. Erfülle jedes Abnahmekriterium und sag bei jedem, wie es erfüllt ist.",
   },
   {
     id: "qa",
     agentId: "reviewer",
     label: "QA",
     instruction: "Unabhängige Prüfung gegen die Abnahmekriterien.",
-  },
-  {
-    id: "report",
-    agentId: "chef",
-    label: "Bericht",
-    instruction:
-      "Fasse für Ugur zusammen: was umgesetzt ist, Pull Request und Preview, Ergebnis der QA, offene Punkte und was er bei der Abnahme prüfen sollte. Ändere nichts.",
   },
 ];
 

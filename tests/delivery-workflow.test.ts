@@ -44,19 +44,12 @@ describe("delivery workflow", () => {
 
     const started = await request(`/api/tasks/${taskId}/delivery`, { method: "POST" });
     expect(started.status).toBe(202);
-    expect(await openStep(db)).toMatchObject({ step: "intake", agent_id: "chef" });
+    // The slimmed flow (durchstich-plan.md): the developer starts at once, with the ticket and its criteria.
+    expect(await openStep(db)).toMatchObject({ step: "implement", agent_id: "developer" });
     expect((await db.prepare("SELECT status FROM tasks WHERE id = ?").bind(taskId).first())?.status).toBe("in_progress");
     expect((await request(`/api/tasks/${taskId}/delivery`, { method: "POST" })).status).toBe(409);
-
-    // intake → requirements → plan → implement, each with the handoffs of the steps before
-    for (const [done, next] of [["intake", "product-owner"], ["requirements", "tech-lead"], ["plan", "developer"]] as const) {
-      const step = await openStep(db);
-      expect(step?.step).toBe(done);
-      await finish(step!.thread_id, `Ergebnis ${done}.\nÜbergabe:\n- ${done} fertig`)(env);
-      expect((await openStep(db))?.agent_id).toBe(next);
-    }
-    expect(chats.at(-1)?.text).toContain("Übergaben der vorigen Schritte");
-    expect(chats.at(-1)?.text).toContain("- plan fertig");
+    expect(chats.at(-1)?.text).toContain("Footer verlinken");
+    expect(chats.at(-1)?.text).toContain("Abnahmekriterium");
     expect((await db.prepare("SELECT agent_id FROM tasks WHERE id = ?").bind(taskId).first())?.agent_id).toBe("developer");
 
     // the developer proposed a pull request: the step waits for Ugur's decision
@@ -80,17 +73,15 @@ describe("delivery workflow", () => {
     expect(chats.at(-1)?.text).toContain("QA hat Nacharbeit verlangt");
     expect(chats.at(-1)?.text).toContain("Link fehlt im Footer");
 
-    // second round passes, the chef reports, Ugur accepts
+    // second round passes; the run waits for Ugur's acceptance, without a report step of its own
     await finish(rework!.thread_id)(env);
     const qa2 = await openStep(db);
     await db.prepare("UPDATE task_reviews SET status = 'completed', verdict = 'pass', summary = 'ok' WHERE thread_id = ?").bind(qa2!.thread_id).run();
     await finish(qa2!.thread_id)(env);
-    const report = await openStep(db);
-    expect(report).toMatchObject({ step: "report", agent_id: "chef" });
-    await finish(report!.thread_id)(env);
+    expect(await openStep(db)).toBeNull();
     const deliveries = (await request("/api/deliveries")).body as { taskId: string; status: string; rework: number; steps: { step: string }[] }[];
     expect(deliveries[0]).toMatchObject({ taskId, status: "awaiting_acceptance", rework: 1 });
-    expect(deliveries[0]?.steps.map((step) => step.step)).toEqual(["intake", "requirements", "plan", "implement", "qa", "implement", "qa", "report"]);
+    expect(deliveries[0]?.steps.map((step) => step.step)).toEqual(["implement", "qa", "implement", "qa"]);
 
     const accepted = await request(`/api/tasks/${taskId}`, { method: "PATCH", body: { status: "done", completionNote: "Footer-Link geprüft und abgenommen." } });
     expect(accepted.status).toBe(200);
@@ -101,13 +92,13 @@ describe("delivery workflow", () => {
     const { request, env, db } = setup();
     const taskId = await readyTask(request);
     await request(`/api/tasks/${taskId}/delivery`, { method: "POST" });
-    const intake = await openStep(db);
-    await stepFinished(env, { tenantId: "owner", threadId: intake!.thread_id, outcome: "failed", output: "Modell nicht erreichbar" });
+    const first = await openStep(db);
+    await stepFinished(env, { tenantId: "owner", threadId: first!.thread_id, outcome: "failed", output: "Modell nicht erreichbar" });
     expect(await db.prepare("SELECT status, note FROM workflow_runs WHERE task_id = ?").bind(taskId).first()).toMatchObject({ status: "waiting_owner" });
     expect((await db.prepare("SELECT status FROM tasks WHERE id = ?").bind(taskId).first())?.status).toBe("blocked");
 
     expect((await request(`/api/tasks/${taskId}/delivery/retry`, { method: "POST" })).status).toBe(200);
-    expect(await openStep(db)).toMatchObject({ step: "intake", attempt: 2 });
+    expect(await openStep(db)).toMatchObject({ step: "implement", attempt: 2 });
     expect((await db.prepare("SELECT status FROM tasks WHERE id = ?").bind(taskId).first())?.status).toBe("in_progress");
 
     const retried = await openStep(db);

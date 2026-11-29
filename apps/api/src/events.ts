@@ -23,6 +23,7 @@ export type EventType =
   | "sprint_created"
   | "sprint_updated"
   | "github_issue_synced"
+  | "github_issue_sync_failed"
   | "agent_handoff"
   | "project_policy_changed"
   | "policy_allowed"

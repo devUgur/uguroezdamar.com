@@ -1,6 +1,7 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
+import { syncTaskIssue } from "../github/issues.ts";
 import { threadObjectName } from "../tenancy.ts";
 import { loadTask } from "../work/tasks.ts";
 import { handoffOf, MAX_REWORK } from "./delivery.ts";
@@ -141,12 +142,6 @@ export async function stepFinished(env: Env, input: { tenantId: string; threadId
 
 async function advance(env: Env, run: WorkflowRunRow, finished: string, output: string): Promise<void> {
   const caller = workflowCaller(run.tenant_id);
-  if ((run.kind === "delivery" && finished === "report") || (run.kind === "planning" && finished === "summary")) {
-    await env.DB.prepare("UPDATE workflow_runs SET status = 'awaiting_acceptance', note = NULL, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(run.tenant_id, run.id).run();
-    await changed(env, run, "awaiting_acceptance", finished);
-    if (run.kind === "delivery") await continueSprintOf(env, run.tenant_id, run.task_id);
-    return;
-  }
   let next = nextStep(run.kind, finished);
   let note = "";
   if (run.kind === "delivery" && finished === "qa") {
@@ -177,7 +172,13 @@ async function advance(env: Env, run: WorkflowRunRow, finished: string, output: 
       return;
     }
   }
-  if (!next) return;
+  // After the last step of its flow a run waits for Ugur: he accepts the work or approves the plan.
+  if (!next) {
+    await env.DB.prepare("UPDATE workflow_runs SET status = 'awaiting_acceptance', note = NULL, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(run.tenant_id, run.id).run();
+    await changed(env, run, "awaiting_acceptance", finished);
+    if (run.kind === "delivery") await continueSprintOf(env, run.tenant_id, run.task_id);
+    return;
+  }
   try {
     await startStep(env, caller, run, next, note, (await attemptsOf(env, run, next)) + 1);
     await changed(env, run, "running", next);
@@ -231,7 +232,7 @@ export async function deliveryAccepted(env: Env, tenantId: string, taskId: strin
  * Ugur approves the planning: the proposed sprint becomes active, its tickets ready, and the team starts on the first
  * ticket whose dependencies are met. The rest of the backlog waits for the next sprint.
  */
-export async function approvePlanning(env: Env, caller: Caller, initiativeId: string): Promise<{ sprintId: string | null; started: string | null }> {
+export async function approvePlanning(env: Env, caller: Caller, initiativeId: string): Promise<{ sprintId: string | null; started: string | null; issues: { synced: number; failed: number } }> {
   const run = await openRun(env, caller.tenantId, initiativeId);
   if (!run || run.kind !== "planning" || run.status !== "awaiting_acceptance") throw new WorkflowError("Die Planung ist noch nicht zur Freigabe bereit.");
   const sprint = await env.DB.prepare(
@@ -250,8 +251,46 @@ export async function approvePlanning(env: Env, caller: Caller, initiativeId: st
   }
   await env.DB.batch(statements);
   await changed(env, run, "done", run.step, "Planung freigegeben");
+  const issues = await publishBacklog(env, caller, initiativeId);
   const started = sprint ? await continueSprint(env, caller.tenantId, sprint.id) : null;
-  return { sprintId: sprint?.id ?? null, started };
+  return { sprintId: sprint?.id ?? null, started, issues };
+}
+
+/** At most this many issues per approval: every issue costs GitHub requests within one Worker request. */
+const ISSUES_PER_APPROVAL = 20;
+
+/**
+ * The approved backlog appears in the repository as GitHub issues (durchstich-plan.md, D2): epics first, then their
+ * stories and tasks, each with its acceptance criteria. Ugur's approval of the plan is the approval to publish it. A
+ * failure is reported and never stops the sprint; the board can sync a ticket again later.
+ */
+async function publishBacklog(env: Env, caller: Caller, initiativeId: string): Promise<{ synced: number; failed: number }> {
+  const { results } = await env.DB.prepare(
+    `SELECT t.id FROM tasks t
+      WHERE t.tenant_id = ? AND t.github_issue_number IS NULL AND t.kind IN ('epic', 'story', 'task')
+        AND (t.parent_id = ? OR t.parent_id IN (SELECT id FROM tasks WHERE tenant_id = ? AND parent_id = ?))
+      ORDER BY CASE t.kind WHEN 'epic' THEN 0 ELSE 1 END, t.created_at, t.rowid LIMIT ?`,
+  )
+    .bind(caller.tenantId, initiativeId, caller.tenantId, initiativeId, ISSUES_PER_APPROVAL)
+    .all<{ id: string }>();
+  const publisher: Caller = { ...caller, scopes: [...new Set([...caller.scopes, "github:write"])] };
+  let synced = 0;
+  let failed = 0;
+  for (const row of results) {
+    try {
+      await syncTaskIssue(env, publisher, row.id);
+      synced += 1;
+    } catch (error) {
+      failed += 1;
+      await emit(env, {
+        tenantId: caller.tenantId,
+        taskId: row.id,
+        type: "github_issue_sync_failed",
+        data: { message: error instanceof Error ? error.message.slice(0, 300) : String(error) },
+      }).catch(() => undefined);
+    }
+  }
+  return { synced, failed };
 }
 
 async function continueSprintOf(env: Env, tenantId: string, taskId: string): Promise<void> {

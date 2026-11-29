@@ -101,7 +101,8 @@ ${memories.length ? `\nNotizen zu diesem Projekt:\n${memories.map((memory) => `-
     name: "Product Owner",
     summary: "Macht aus Anliegen Aufgaben im Backlog: Ziel, Kontext und überprüfbare Abnahmekriterien.",
     modelAlias: "chef-smart",
-    tools: [...READ_TOOLS, "projects_list", "tasks_list", "task_create", "task_refine", "ask_owner", "memory_update"],
+    // Also the planner of the slimmed planning flow (durchstich-plan.md): it proposes the sprint as well.
+    tools: [...READ_TOOLS, "projects_list", "tasks_list", "task_create", "task_refine", "sprint_propose", "ask_owner", "memory_update"],
     systemPrompt: ({ repo, projectName, memories }) =>
       role(
         [

@@ -10,7 +10,7 @@ export default mergeConfig(
   defineConfig({
     test: {
       env: { API_TEST_SQL: "postgres" },
-      include: ["tests/api-*.test.ts", "tests/platform-seams.test.ts", "tests/node-host.test.ts", "tests/*workflow*.test.ts", "tests/policy-engine.test.ts", "tests/office-*.test.ts", "tests/thread-scheduler.test.ts", "tests/thread-shared-view.test.ts", "tests/live-batch.test.ts"],
+      include: ["tests/api-*.test.ts", "tests/platform-seams.test.ts", "tests/node-host.test.ts", "tests/*workflow*.test.ts", "tests/policy-engine.test.ts", "tests/office-*.test.ts", "tests/thread-scheduler.test.ts", "tests/thread-shared-view.test.ts", "tests/live-batch.test.ts", "tests/publish-backlog.test.ts", "tests/tool-check.test.ts"],
       maxWorkers: 4,
     },
   }),
