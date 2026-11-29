@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { approvalPreview } from "../apps/api/src/approval-preview.ts";
+import { describeApproval } from "../apps/api/src/approvals.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
 /** Durchstich D3: Ugur decides an approval in the office inbox, seeing what it would change. */
@@ -26,5 +27,12 @@ describe("previews of approvals", () => {
     const [approval] = (await request("/api/approvals")).body as { projectId: string; preview: { kind: string; files: { path: string }[] } }[];
     expect(approval?.projectId).toBe("mein-neues-projekt");
     expect(approval?.preview.files.map((file) => file.path)).toEqual(["README.md"]);
+  });
+
+  it("names the branch a pull request really goes to", () => {
+    const args = { branch: "agent/x", title: "CI" };
+    expect(describeApproval("repo_open_pull_request", args, { writeMode: "pr-only", defaultBranch: "main" }).summary).toBe("Pull Request agent/x → main: „CI“");
+    expect(describeApproval("repo_open_pull_request", args, { writeMode: "dev-first", defaultBranch: "main" }).summary).toBe("Pull Request agent/x → dev: „CI“");
+    expect(describeApproval("repo_open_pull_request", { branch: "dev", title: "Release" }, { writeMode: "dev-first", defaultBranch: "main" }).risk).toBe("release");
   });
 });

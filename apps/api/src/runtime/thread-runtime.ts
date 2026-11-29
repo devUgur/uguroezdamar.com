@@ -37,6 +37,7 @@ interface ProjectRow {
   /** Explicit data policy, NULL follows visibility (projects/policy.ts). */
   model_policy: string | null;
   write_mode?: string | null;
+  default_branch?: string | null;
 }
 
 interface RunState {
@@ -303,7 +304,7 @@ export class ThreadRuntime implements AgentRuntimePort {
     if (!definition) throw new Error(`Unbekannter Agent "${agentId}"`);
 
     const [project, budgetRow, spent, thread] = await Promise.all([
-      this.env.DB.prepare("SELECT id, name, repo, status, visibility, model_policy, write_mode FROM projects WHERE tenant_id = ? AND id = ?").bind(tenantId, projectId).first<ProjectRow>(),
+      this.env.DB.prepare("SELECT id, name, repo, status, visibility, model_policy, write_mode, default_branch FROM projects WHERE tenant_id = ? AND id = ?").bind(tenantId, projectId).first<ProjectRow>(),
       this.env.DB.prepare("/* tenant:platform */ SELECT daily_budget_usd FROM agents WHERE id = ?").bind(agentId).first<{ daily_budget_usd: number }>(),
       spentTodayFromLedger(this.env, tenantId, agentId),
       this.env.DB.prepare("SELECT model FROM threads WHERE tenant_id = ? AND id = ?").bind(tenantId, threadId).first<{ model: string | null }>(),
@@ -450,7 +451,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       },
       requestApproval: async (tool, args, decision) => {
         const approvalId = crypto.randomUUID();
-        const described = describeApproval(tool, args);
+        const described = describeApproval(tool, args, { writeMode, defaultBranch: project?.default_branch ?? undefined });
         // The card names the rule that asked: Ugur sees why this needs him and what a higher level would change.
         const description = { ...described, warnings: [...described.warnings, `Regel: ${decision.reason}`] };
         await this.env.DB.prepare(

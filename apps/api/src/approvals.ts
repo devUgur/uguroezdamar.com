@@ -36,7 +36,13 @@ export function protectedReasons(paths: string[]): string[] {
   return reasons;
 }
 
-export function describeApproval(tool: string, args: Record<string, unknown>): ApprovalDescription {
+/** Where a pull request lands depends on the project (tools/github.ts pullBase); the card must say the same. */
+export interface PullTarget {
+  writeMode?: "pr-only" | "dev-first";
+  defaultBranch?: string;
+}
+
+export function describeApproval(tool: string, args: Record<string, unknown>, target: PullTarget = {}): ApprovalDescription {
   if (tool === "repo_commit_files") {
     const files = (Array.isArray(args.files) ? args.files : []) as FileArg[];
     const paths = files.map((file) => (typeof file.path === "string" ? file.path : "?"));
@@ -54,9 +60,17 @@ export function describeApproval(tool: string, args: Record<string, unknown>): A
   }
   if (tool === "repo_open_pull_request") {
     const branch = String(args.branch ?? "?");
+    const defaultBranch = target.defaultBranch || "main";
+    if (target.writeMode === "pr-only") {
+      return {
+        summary: `Pull Request ${branch} → ${defaultBranch}: „${String(args.title ?? "")}“`,
+        risk: null,
+        warnings: [`Ziel ist der Standardbranch ${defaultBranch}; erst dein Merge übernimmt die Änderung.`],
+      };
+    }
     const release = branch === "dev";
     return {
-      summary: `Pull Request ${branch} → ${release ? "main" : "dev"}: „${String(args.title ?? "")}“`,
+      summary: `Pull Request ${branch} → ${release ? defaultBranch : "dev"}: „${String(args.title ?? "")}“`,
       risk: release ? "release" : null,
       warnings: release ? ["Release-PR: sein Merge liefert in Produktion aus."] : [],
     };

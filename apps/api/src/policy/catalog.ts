@@ -91,7 +91,8 @@ export function classify(tool: string, args: Record<string, unknown>, writeMode:
     }
     case "repo_open_pull_request": {
       const branch = String(args.branch ?? "?");
-      return branch === "dev" ? { class: "release", detail: "Pull Request dev → main" } : { class: "pr", detail: `Pull Request ${branch} → dev` };
+      if (branch === "dev") return { class: "release", detail: "Pull Request dev → main" };
+      return { class: "pr", detail: `Pull Request ${branch} → ${writeMode === "dev-first" ? "dev" : "Standardbranch"}` };
     }
     case "preview_deploy":
       return { class: "preview", detail: `Preview von ${String(args.ref ?? args.pullRequest ?? "?")}` };
