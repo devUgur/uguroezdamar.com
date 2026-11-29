@@ -140,10 +140,33 @@ export async function stepFinished(env: Env, input: { tenantId: string; threadId
   return true;
 }
 
+/**
+ * Whether an implementation step of this run opened a pull request: an approved (that is, executed) request, or a
+ * successful call that needed no approval. A rework round may push to the pull request of an earlier round.
+ */
+async function pullRequestOpened(env: Env, run: WorkflowRunRow): Promise<boolean> {
+  const threads = "SELECT thread_id FROM workflow_steps WHERE tenant_id = ? AND run_id = ? AND step = 'implement'";
+  const found = await env.DB.prepare(
+    `SELECT 1 AS found FROM approvals WHERE tenant_id = ? AND action = 'repo_open_pull_request' AND status = 'approved' AND thread_id IN (${threads})
+     UNION ALL
+     SELECT 1 AS found FROM tool_calls c JOIN runs r ON r.id = c.run_id
+      WHERE c.tenant_id = ? AND c.tool = 'repo_open_pull_request' AND c.ok = 1 AND c.approval_id IS NULL AND r.thread_id IN (${threads})
+     LIMIT 1`,
+  )
+    .bind(run.tenant_id, run.tenant_id, run.id, run.tenant_id, run.tenant_id, run.id)
+    .first();
+  return Boolean(found);
+}
+
 async function advance(env: Env, run: WorkflowRunRow, finished: string, output: string): Promise<void> {
   const caller = workflowCaller(run.tenant_id);
   let next = nextStep(run.kind, finished);
   let note = "";
+  // QA needs something to check: without a pull request the implementation is not done, whatever the answer says.
+  if (run.kind === "delivery" && finished === "implement" && !(await pullRequestOpened(env, run))) {
+    await waitForOwner(env, run, `Die Umsetzung endete ohne Pull Request, die QA startet nicht. ${handoffOf(output, 600)}`, true);
+    return;
+  }
   if (run.kind === "delivery" && finished === "qa") {
     const review = await env.DB.prepare("/* tenant:parent */ SELECT verdict, summary, findings FROM task_reviews WHERE task_id = ? ORDER BY created_at DESC, id DESC LIMIT 1")
       .bind(run.task_id)

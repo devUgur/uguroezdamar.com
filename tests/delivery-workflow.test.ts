@@ -88,6 +88,24 @@ describe("delivery workflow", () => {
     expect((await db.prepare("SELECT status FROM workflow_runs WHERE task_id = ?").bind(taskId).first())?.status).toBe("done");
   });
 
+  it("does not hand an implementation without a pull request to QA", async () => {
+    const { request, env, db } = setup();
+    const taskId = await readyTask(request);
+    await request(`/api/tasks/${taskId}/delivery`, { method: "POST" });
+    const implement = await openStep(db);
+    // The commit was approved but GitHub refused it; the developer reports that and ends the turn.
+    await db.prepare("INSERT INTO approvals (id, tenant_id, agent_id, thread_id, action, details, status) VALUES ('ap-3', 'owner', 'developer', ?, 'repo_commit_files', '{}', 'failed')").bind(implement!.thread_id).run();
+    await stepFinished(env, { tenantId: "owner", threadId: implement!.thread_id, outcome: "done", output: "Commit fehlgeschlagen: GitHub 403.\nÜbergabe:\n- kein PR" });
+    const run = await db.prepare("SELECT status, step, note FROM workflow_runs WHERE task_id = ?").bind(taskId).first<{ status: string; step: string; note: string }>();
+    expect(run).toMatchObject({ status: "waiting_owner", step: "implement" });
+    expect(run?.note).toContain("ohne Pull Request");
+    expect(await openStep(db)).toBeNull();
+    expect((await db.prepare("SELECT COUNT(*) AS n FROM workflow_steps WHERE step = 'qa'").first<{ n: number }>())?.n).toBe(0);
+    // Ugur's retry runs the implementation again, not QA.
+    expect((await request(`/api/tasks/${taskId}/delivery/retry`, { method: "POST" })).status).toBe(200);
+    expect(await openStep(db)).toMatchObject({ step: "implement", attempt: 2 });
+  });
+
   it("hands a failed step to Ugur, lets him retry it, and can be cancelled", async () => {
     const { request, env, db } = setup();
     const taskId = await readyTask(request);
