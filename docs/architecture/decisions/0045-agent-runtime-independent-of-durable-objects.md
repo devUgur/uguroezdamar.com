@@ -144,3 +144,5 @@ Abwägung, wie sie dem Owner vorlag:
 
 **Vorschlag für den Rückfall ohne Karte:** Der Node-Host läuft beim Owner (Docker Compose, R4) und ist über einen benannten Cloudflare Tunnel erreichbar. Tunnels sind auf dem kostenlosen Plan enthalten, ohne Karte. Die Daten liegen in Neon Free. Siehe [R5-Plan, Abschnitt „Ohne Kreditkarte“](../r5-cloud-host.md#ohne-kreditkarte).
 
+
+**Umsetzung R6a (29.11.2026):** Weil Cloudflare vorn steht, zieht der Zustand der Gespräche auf Cloudflare zuerst nach D1. Das Durable Object bleibt Ausführer mit Alarm, die API liest Verlauf und Status direkt aus D1. Damit sind die Daten jedes Gesprächs schon hostunabhängig. Für den Wechsel auf eine gemeinsame Datenbank aller Hosts (R6) fehlt nur noch, dass Cloudflare dieselbe Datenbank wie der Node-Host nutzt.

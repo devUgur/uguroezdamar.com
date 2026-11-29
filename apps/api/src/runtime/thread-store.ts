@@ -178,3 +178,40 @@ export function sqlThread(db: SqlPort, key: string, onWake?: (at: number) => voi
     },
   };
 }
+
+/**
+ * Marks a thread whose state lives in shared SQL (R6a): the API may answer its history and status from there without
+ * asking the thread's host. Set when a Durable Object moved its state over, or for a thread that started there.
+ */
+export const SHARED_MARK = "shared_since";
+
+/**
+ * Moves a thread from its actor's own storage into shared SQL, keeping message ids (run windows and the summary
+ * point at them). Idempotent: a thread already marked is left alone; messages already in SQL are not copied again.
+ * The actor's copy stays as it was, as a fallback.
+ */
+export async function importIntoSql(db: SqlPort, key: string, from: ThreadStorePort, values: readonly string[]): Promise<"moved" | "current"> {
+  const shared = sqlThread(db, key).store;
+  if (await shared.get(SHARED_MARK)) return "current";
+  const tenant = tenantOfThread(key);
+  const existing = await db.prepare("SELECT COUNT(*) AS n FROM thread_messages WHERE tenant_id = ? AND thread_key = ?").bind(tenant, key).first<{ n: number }>();
+  if (!Number(existing?.n ?? 0)) {
+    const messages = await from.messages.recent(Number.MAX_SAFE_INTEGER);
+    // D1 batches run as one transaction each; chunks keep every batch small.
+    for (let start = 0; start < messages.length; start += 50) {
+      await db.batch(
+        messages.slice(start, start + 50).map((message) =>
+          db
+            .prepare("INSERT INTO thread_messages (thread_key, id, tenant_id, role, content, tool_calls, tool_call_id, raw, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(thread_key, id) DO NOTHING")
+            .bind(key, message.id, tenant, ...columnsOf(message), Date.now()),
+        ),
+      );
+    }
+  }
+  for (const name of values) {
+    const value = await from.get(name);
+    if (value !== undefined && (await shared.get(name)) === undefined) await shared.put(name, value);
+  }
+  await shared.put(SHARED_MARK, Date.now());
+  return "moved";
+}

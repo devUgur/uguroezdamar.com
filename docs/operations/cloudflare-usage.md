@@ -25,8 +25,8 @@ Jeder Aufruf eines Durable Objects zählt als ein Request: RPC, `fetch`, Alarm u
 | --- | --- | --- |
 | Office öffnen (Raum laden, Ticket, WebSocket) | 3 (`configure`, `issueTicket`, `fetch`) | 4 und mehr, dazu ein `setViewers` |
 | Office offen, niemand arbeitet | 0 pro Minute | bis zu 40 pro Minute (Bewegungsalarme und Broadcasts) |
-| Gespräch ansehen | 1 (`view`) | 2 (`history` und `status`) |
-| Gespräch ändern (PATCH) | höchstens 1 `status` | 2 |
+| Gespräch ansehen | 0, aus D1 (R6a); einmal 1 für ein Gespräch, das noch nicht umgezogen ist | 2 (`history` und `status`) |
+| Gespräch ändern (PATCH) | 0, Status aus D1 (R6a) | 2 |
 | Nachricht an einen Agenten, eine Stufe | 1 (`chat`) plus 1 Alarm je Stufe | gleich |
 | Ereignis, niemand verbunden | 0 | 1 Hub und 1 Office je Ereignis |
 | Ereignis, Browser verbunden | gebündelt: ein Hub-Request je Sekunde und Gespräch, Office nur bei offenem Office (Nachtrag 3) | 1 Hub und 1 Office je Ereignis |
@@ -34,6 +34,8 @@ Jeder Aufruf eines Durable Objects zählt als ein Request: RPC, `fetch`, Alarm u
 | Gestreamter Text, Browser verbunden | 1 pro Sekunde | 4 pro Sekunde (vor Nachtrag 1) |
 
 **Faustregel für einen Arbeitstag:** Ein Agent mit 20 Stufen und 15 Ereignissen pro Stufe braucht ohne Zuschauer etwa 20 Alarme, 1 `chat` und die Office-Aufrufe der Tätigkeitswechsel, zusammen unter 100 Requests. Mit offenem Office kommen die Hub-Broadcasts dazu: rund 300 Ereignisse und eine Minute gestreamter Text je Stufe, zusammen etwa 1.500 Requests. Das Kontingent reicht damit für deutlich über 50 solcher Agenten-Tage. Vor Nachtrag 1 hat ein einziges offenes Office über den Tag mehr als 50.000 Requests verbraucht.
+
+**D1 statt Durable Objects (R6a):** Jede Nachricht eines Gesprächs ist jetzt eine geschriebene Zeile in D1 (Grenze 100.000 am Tag), dazu je Stufe ein paar Zeilen für den Laufzustand. Ein Agenten-Tag mit 20 Stufen schreibt etwa 300 Zeilen; die Grenze trägt damit über 300 solcher Tage.
 
 ## Wer zuhört: `live_presence`
 

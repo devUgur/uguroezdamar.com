@@ -653,6 +653,29 @@ export class ThreadRuntime implements AgentRuntimePort {
   }
 }
 
+/** The keyed values a thread keeps besides its messages; moved along when a thread changes host (R6a). */
+export const THREAD_VALUES = [RUN, INBOX, SUMMARY, PRIVATE_THREAD] as const;
+
+/** The window the portal shows: the last messages, never opening with tool results whose call fell outside it. */
+function visibleWindow(messages: ChatMessage[]): ChatMessage[] {
+  const window = [...messages];
+  while (window.length && window[0]?.role === "tool") window.shift();
+  return window;
+}
+
+/**
+ * History and status of a thread read straight from its store, without its host (ADR 0045, R6a): on Cloudflare this
+ * answers a conversation from D1 instead of calling its Durable Object. Read-only: a stale run counts as stopped
+ * here; the host itself cleans it up on its next call.
+ */
+export async function readThreadView(store: ThreadStorePort, env: Env, tenantId: string): Promise<{ messages: ChatMessage[]; status: AgentStatus }> {
+  const [stored, run, seen] = await Promise.all([store.messages.recent(200), store.get<RunState>(RUN), store.get<PrivateMark>(PRIVATE_THREAD)]);
+  const restricted = seen === true || (Array.isArray(seen) ? await anyStrict(env, tenantId, seen) : false);
+  const running = Boolean(run && Date.now() - run.touchedAt <= STALE_RUN_MS);
+  const status: AgentStatus = running && run ? { running: true, step: run.steps, startedAt: run.startedAt, private: restricted } : { running: false, step: 0, private: restricted };
+  return { messages: visibleWindow(stored.map(({ id: _id, ...message }) => message)), status };
+}
+
 function parsePinned(value: string | null | undefined): PinnedModel | undefined {
   if (!value) return undefined;
   try {

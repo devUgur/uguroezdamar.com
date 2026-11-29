@@ -23,6 +23,7 @@ import { toolByName } from "./tools/registry.ts";
 import { handleKnowledge } from "./knowledge/routes.ts";
 import { handleUsage } from "./usage/routes.ts";
 import { infraUsage } from "./usage/infra.ts";
+import { sharedThreadView } from "./runtime/shared-view.ts";
 import { listPreviews } from "./workstation/previews.ts";
 import { handleSprints } from "./work/sprints.ts";
 import { handleTasks } from "./work/tasks.ts";
@@ -250,13 +251,15 @@ async function handleThreads(request: Request, env: Env, caller: Caller, path: s
   const thread = await loadThread(env, caller.tenantId, threadId);
   if (!thread) return json({ error: "Thread nicht gefunden" }, 404);
   const stub = threadStub(env, caller.tenantId, threadId);
-  // The runtime's status is asked at most once per request.
-  let statusOnce: ReturnType<typeof stub.status> | undefined;
-  const threadStatus = () => (statusOnce ??= stub.status(caller.tenantId));
+  // History and status come from D1 when the thread's state lives there (ADR 0045, R6a): no Durable Object request.
+  // A thread that has not moved yet is asked once; that call moves it.
+  let viewOnce: ReturnType<typeof stub.view> | undefined;
+  const threadView = () =>
+    (viewOnce ??= sharedThreadView(env, caller.tenantId, threadObjectName(caller.tenantId, threadId)).then((shared) => shared ?? stub.view(caller.tenantId)));
+  const threadStatus = async () => (await threadView()).status;
 
   if (!action && method === "GET") {
-    // One call for history and status (ADR 0025, Nachtrag 2): every view of a conversation is one Durable Object request.
-    const [{ messages, status }, approvals] = await Promise.all([stub.view(caller.tenantId), pendingApprovals(env, caller.tenantId, threadId)]);
+    const [{ messages, status }, approvals] = await Promise.all([threadView(), pendingApprovals(env, caller.tenantId, threadId)]);
     const events = await recentEvents(env, { tenantId: caller.tenantId, threadId, limit: 200 });
     const { results: projects } = await env.DB.prepare("SELECT id, name, repo, visibility, model_policy FROM projects WHERE tenant_id = ? AND status = 'active' ORDER BY name")
       .bind(caller.tenantId)

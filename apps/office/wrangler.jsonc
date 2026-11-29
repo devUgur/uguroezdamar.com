@@ -16,7 +16,13 @@
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "office.uguroezdamar.com", "custom_domain": true }],
-  "observability": { "enabled": true },
+  // Logs for every request, query strings redacted (they may carry handoff tickets), traces sampled.
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": { "enabled": true, "head_sampling_rate": 1 },
+    "traces": { "enabled": true, "head_sampling_rate": 0.01 }
+  },
   "vars": {
     "API_URL": "https://api.uguroezdamar.com",
     "PORTAL_URL": "https://portal.uguroezdamar.com",
