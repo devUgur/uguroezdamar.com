@@ -92,11 +92,17 @@ Die dauerhafte Lösung ist **Workers Paid** (5 USD im Monat, keine Tagesgrenze),
 - **Ticket:** Entwickler → QA → deine Abnahme. Der Bericht kommt aus den Ereignissen, ohne eigenen Modellschritt.
 - **Später:** DevOps kommt dazu, wenn Previews und Deploys automatisch laufen (Workstation, Workers Paid). Ein eigener Product Owner und Tech Lead kommen dazu, wenn Vorhaben zu groß für einen Planer werden.
 
+## Entscheidungen des Owners (29.11.2026)
+
+- **Modelle:** DeepSeek ist für die privaten Repositories des Owners erlaubt (Datenrichtlinie `open` je Projekt).
+- **Team:** schlankes Start-Team wie oben.
+- **Testrepository:** `mein-neues-projekt`.
+
 ## Schritte
 
 | Nr. | Schritt | Ergebnis, das du siehst |
 | --- | --- | --- |
-| D0 | **Blocker lösen:** Für deine privaten Repositories ist ein Modell erlaubt. Entweder DeepSeek je Projekt ausdrücklich freigeben, oder einen Schlüssel für Anthropic oder Gemini hinterlegen. Offene Freigaben aufräumen. Ein Testrepository wählen. | Ein Chat im Testprojekt antwortet |
+| D0 ✓ | **Blocker lösen** (erledigt 29.11.2026: Richtlinie `open` für `albiononlinepro`, `viralsync-io` und `mein-neues-projekt` über die API, protokolliert als `project_policy_changed`; ein Werkzeug prüft jetzt seine Argumente, bevor eine Freigabe entsteht, ein Commit ohne Dateien erreicht dich nicht mehr; keine Freigabe offen): Für deine privaten Repositories ist ein Modell erlaubt. Entweder DeepSeek je Projekt ausdrücklich freigeben, oder einen Schlüssel für Anthropic oder Gemini hinterlegen. Offene Freigaben aufräumen. Ein Testrepository wählen. | Ein Chat im Testprojekt antwortet |
 | D1 | **Abläufe verschlanken** wie oben; Rollen je Schritt konfigurierbar statt fest im Code | Planung in 2 Schritten, Ticket in 2 Schritten |
 | D2 | **Tickets nach GitHub:** Nach deiner Freigabe des Plans entstehen Issues mit Akzeptanzkriterien, Labels und Sprint; die Tafel zeigt die Issue-Nummern | Issues im Repository |
 | D3 | **Sprint abarbeiten:** Tickets laufen nacheinander nach Abhängigkeit, je Ticket Branch `agent/<ticket>` und PR, CI, QA-Kommentar am PR, deine Abnahme im Office | PRs mit QA-Kommentar |

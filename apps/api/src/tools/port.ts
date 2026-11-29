@@ -35,6 +35,11 @@ export interface Tool {
   /** Only within a project (its repository): on the company level the policy engine refuses the call. */
   requiresProject?: boolean;
   run(args: Record<string, unknown>, context: ToolContext): Promise<unknown>;
+  /**
+   * Checks the arguments before the policy and any approval: a call that cannot work returns its problem to the model
+   * at once, instead of asking Ugur to approve it (durchstich-plan.md, D0). Null when the call is complete.
+   */
+  check?(args: Record<string, unknown>): string | null;
 }
 
 export class ToolInputError extends Error {}

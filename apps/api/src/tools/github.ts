@@ -231,9 +231,22 @@ interface FileChange {
   delete?: boolean;
 }
 
+/** What a commit needs before anyone is asked to approve it. */
+export function commitProblem(args: Record<string, unknown>): string | null {
+  if (typeof args.message !== "string" || !args.message.trim()) return "Commit-Nachricht fehlt (message).";
+  const files = Array.isArray(args.files) ? (args.files as Partial<FileChange>[]) : [];
+  if (!files.length) return "Keine Dateien angegeben (files). Jede Datei braucht path und den vollständigen neuen Inhalt (content) oder delete: true.";
+  for (const [index, file] of files.entries()) {
+    if (!file || typeof file.path !== "string" || !file.path.trim()) return `Datei ${index + 1}: path fehlt.`;
+    if (file.delete !== true && typeof file.content !== "string") return `Datei ${file.path}: content fehlt (vollständiger neuer Inhalt) oder delete: true.`;
+  }
+  return null;
+}
+
 const commitFiles: Tool = {
   requiresApproval: true,
   requiresProject: true,
+  check: commitProblem,
   spec: {
     name: "repo_commit_files",
     description:
@@ -306,6 +319,10 @@ const commitFiles: Tool = {
 const openPullRequest: Tool = {
   requiresApproval: true,
   requiresProject: true,
+  check: (args) => {
+    for (const key of ["branch", "title", "body"]) if (typeof args[key] !== "string" || !(args[key] as string).trim()) return `Argument "${key}" fehlt.`;
+    return null;
+  },
   spec: {
     name: "repo_open_pull_request",
     description:

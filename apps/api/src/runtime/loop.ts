@@ -161,6 +161,12 @@ async function runTool(call: ToolCall, deps: LoopDeps, step: number): Promise<st
   await deps.emit({ type: "tool_call", data: { tool: call.name, args: preview(args), step } });
   const started = Date.now();
   if (!tool) return JSON.stringify({ error: `Werkzeug "${call.name}" steht dir nicht zur Verfügung.` });
+  // An incomplete call never becomes an approval: the model gets the problem and tries again.
+  const problem = tool.check?.(args);
+  if (problem) {
+    await deps.emit({ type: "tool_result", data: { tool: call.name, ok: false, preview: problem, step } });
+    return JSON.stringify({ error: problem, hint: "Rufe das Werkzeug mit vollständigen Argumenten erneut auf." });
+  }
   const verdict = await deps.policy(tool, args);
   const policy = { class: verdict.class, level: verdict.level, reason: verdict.reason, version: verdict.policyVersion };
   if (verdict.decision === "deny") {
