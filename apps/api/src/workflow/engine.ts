@@ -140,6 +140,59 @@ export async function stepFinished(env: Env, input: { tenantId: string; threadId
   return true;
 }
 
+/** Rounds of implementation before Ugur decides; a QA rework also counts as a round. */
+const MAX_IMPLEMENT_ATTEMPTS = 4;
+
+/** The latest code_verify of this run's implementation steps: way and state, or null when none ran. */
+async function lastVerification(env: Env, run: WorkflowRunRow): Promise<{ way: string; state: string } | null> {
+  const row = await env.DB.prepare(
+    `SELECT data FROM events WHERE tenant_id = ? AND type = 'code_verified'
+       AND thread_id IN (SELECT thread_id FROM workflow_steps WHERE tenant_id = ? AND run_id = ? AND step = 'implement')
+     ORDER BY id DESC LIMIT 1`,
+  )
+    .bind(run.tenant_id, run.tenant_id, run.id)
+    .first<{ data: string | null }>();
+  try {
+    const data = JSON.parse(row?.data ?? "null") as { way?: string; state?: string } | null;
+    return data?.state ? { way: data.way ?? "?", state: data.state } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The branch of the pull request an earlier round of this run opened, newest first; null before the first PR. */
+async function pullRequestBranch(env: Env, run: WorkflowRunRow): Promise<string | null> {
+  const threads = "SELECT thread_id FROM workflow_steps WHERE tenant_id = ? AND run_id = ? AND step = 'implement'";
+  const approved = await env.DB.prepare(
+    `SELECT details FROM approvals WHERE tenant_id = ? AND action = 'repo_open_pull_request' AND status = 'approved' AND thread_id IN (${threads}) ORDER BY created_at DESC LIMIT 1`,
+  ).bind(run.tenant_id, run.tenant_id, run.id).first<{ details: string }>();
+  const direct = approved ? null : await env.DB.prepare(
+    `SELECT c.args_preview AS details FROM tool_calls c JOIN runs r ON r.id = c.run_id
+      WHERE c.tenant_id = ? AND c.tool = 'repo_open_pull_request' AND c.ok = 1 AND c.approval_id IS NULL AND r.thread_id IN (${threads})
+      ORDER BY c.id DESC LIMIT 1`,
+  ).bind(run.tenant_id, run.tenant_id, run.id).first<{ details: string }>();
+  const branch = (approved ?? direct)?.details.match(/"branch":"(agent\/[A-Za-z0-9._/-]{1,80})"/)?.[1];
+  return branch ?? null;
+}
+
+/** A further round of implementation continues the open pull request instead of starting a second one. */
+async function withBranch(env: Env, run: WorkflowRunRow, note: string): Promise<string> {
+  const branch = await pullRequestBranch(env, run);
+  if (!branch) return note;
+  return `${note}\n\nDer Pull Request dieses Tickets liegt auf ${branch}. Arbeite auf diesem Branch weiter und öffne keinen zweiten Pull Request; neue Commits erscheinen im bestehenden PR.`.trim();
+}
+
+/** What is missing for a real, green run; null when there is one. */
+export function verificationGap(verification: { way: string; state: string } | null): string | null {
+  if (!verification) return "code_verify wurde nicht aufgerufen. Prüfe den letzten Commit des PR-Branches mit code_verify.";
+  if (verification.state === "passed") return null;
+  if (verification.state === "no_check" || verification.state === "no_ci") {
+    return "code_verify hat nichts ausführen können (kein Prüfskript). Lege es in diesem Ticket an: package.json mit dem Skript „check“, das die Abnahmekriterien prüft (für Markdown z. B. markdownlint-cli2 als devDependency). Dann erneut code_verify.";
+  }
+  if (verification.state === "pending") return "Die Prüfung läuft noch. Rufe code_verify erneut auf, bis ein Ergebnis da ist.";
+  return "code_verify ist rot. Behebe die Fehler aus dem Log-Ende, committe auf denselben Branch und prüfe erneut.";
+}
+
 /**
  * Whether an implementation step of this run opened a pull request: an approved (that is, executed) request, or a
  * successful call that needed no approval. A rework round may push to the pull request of an earlier round.
@@ -162,10 +215,18 @@ async function advance(env: Env, run: WorkflowRunRow, finished: string, output: 
   const caller = workflowCaller(run.tenant_id);
   let next = nextStep(run.kind, finished);
   let note = "";
-  // QA needs something to check: without a pull request the implementation is not done, whatever the answer says.
-  if (run.kind === "delivery" && finished === "implement" && !(await pullRequestOpened(env, run))) {
-    await waitForOwner(env, run, `Die Umsetzung endete ohne Pull Request, die QA startet nicht. ${handoffOf(output, 600)}`, true);
-    return;
+  // QA needs something to check: an implementation is done only with a pull request and a real, green run.
+  if (run.kind === "delivery" && finished === "implement") {
+    const gap = (await pullRequestOpened(env, run)) ? verificationGap(await lastVerification(env, run)) : "Es gibt noch keinen Pull Request. Öffne ihn mit repo_open_pull_request.";
+    if (gap) {
+      const attempts = await attemptsOf(env, run, "implement");
+      if (attempts >= MAX_IMPLEMENT_ATTEMPTS) {
+        await waitForOwner(env, run, `Die Umsetzung ist nach ${attempts} Runden nicht prüfbar fertig: ${gap} ${handoffOf(output, 400)}`, true);
+        return;
+      }
+      next = "implement";
+      note = `Die Umsetzung ist noch nicht fertig: ${gap}`;
+    }
   }
   if (run.kind === "delivery" && finished === "qa") {
     const review = await env.DB.prepare("/* tenant:parent */ SELECT verdict, summary, findings FROM task_reviews WHERE task_id = ? ORDER BY created_at DESC, id DESC LIMIT 1")
@@ -203,6 +264,7 @@ async function advance(env: Env, run: WorkflowRunRow, finished: string, output: 
     return;
   }
   try {
+    if (run.kind === "delivery" && next === "implement") note = await withBranch(env, run, note);
     await startStep(env, caller, run, next, note, (await attemptsOf(env, run, next)) + 1);
     await changed(env, run, "running", next);
   } catch (error) {
@@ -219,7 +281,7 @@ export async function retryWorkflow(env: Env, caller: Caller, taskId: string, no
     await env.DB.prepare("/* tenant:parent */ UPDATE tasks SET status = 'in_progress', updated_at = unixepoch() WHERE id = ? AND status IN ('blocked', 'review', 'qa')").bind(taskId).run();
   }
   const reason = note || (run.kind === "delivery" && run.step === "qa" ? "Ugur hat nach der QA eine weitere Runde gestartet." : "");
-  await startStep(env, caller, run, step, reason, (await attemptsOf(env, run, step)) + 1);
+  await startStep(env, caller, run, step, run.kind === "delivery" && step === "implement" ? await withBranch(env, run, reason) : reason, (await attemptsOf(env, run, step)) + 1);
   await changed(env, run, "running", step);
 }
 

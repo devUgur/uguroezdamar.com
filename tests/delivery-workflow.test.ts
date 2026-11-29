@@ -33,6 +33,12 @@ async function openStep(db: ReturnType<typeof setup>["db"]) {
   return db.prepare("SELECT step, agent_id, thread_id, attempt FROM workflow_steps WHERE status IN ('running', 'waiting_approval') ORDER BY started_at DESC, rowid DESC").first<{ step: string; agent_id: string; thread_id: string; attempt: number }>();
 }
 
+/** code_verify ran in the step's conversation, as verify.ts records it. */
+async function verified(db: ReturnType<typeof setup>["db"], threadId: string, state = "passed") {
+  await db.prepare("INSERT INTO events (tenant_id, agent_id, thread_id, type, data) VALUES ('owner', 'developer', ?, 'code_verified', ?)")
+    .bind(threadId, JSON.stringify({ way: "node", state, ref: "agent/x", commit: "a".repeat(40) })).run();
+}
+
 /** The run of a step ends, as the runtime reports it. */
 const finish = (threadId: string, output = "Erledigt.\nÜbergabe:\n- Punkt") => (env: Env) =>
   stepFinished(env, { tenantId: "owner", threadId, outcome: "done", output });
@@ -58,7 +64,8 @@ describe("delivery workflow", () => {
     await finish(implement!.thread_id)(env);
     expect(await openStep(db)).toMatchObject({ step: "implement" });
     expect((await db.prepare("SELECT status FROM workflow_steps WHERE thread_id = ?").bind(implement!.thread_id).first())?.status).toBe("waiting_approval");
-    await db.prepare("UPDATE approvals SET status = 'approved' WHERE id = 'ap-1'").run();
+    await db.prepare("UPDATE approvals SET status = 'approved', details = ? WHERE id = 'ap-1'").bind(JSON.stringify({ args: { branch: "agent/footer-link" } })).run();
+    await verified(db, implement!.thread_id);
     await finish(implement!.thread_id, "PR #12 offen.\nÜbergabe:\n- PR #12")(env);
 
     // QA starts through the existing independent review and asks for rework once
@@ -72,8 +79,11 @@ describe("delivery workflow", () => {
     expect(rework).toMatchObject({ step: "implement", attempt: 2 });
     expect(chats.at(-1)?.text).toContain("QA hat Nacharbeit verlangt");
     expect(chats.at(-1)?.text).toContain("Link fehlt im Footer");
+    // The rework continues the open pull request.
+    expect(chats.at(-1)?.text).toContain("agent/footer-link");
 
     // second round passes; the run waits for Ugur's acceptance, without a report step of its own
+    await verified(db, rework!.thread_id);
     await finish(rework!.thread_id)(env);
     const qa2 = await openStep(db);
     await db.prepare("UPDATE task_reviews SET status = 'completed', verdict = 'pass', summary = 'ok' WHERE thread_id = ?").bind(qa2!.thread_id).run();
@@ -88,22 +98,40 @@ describe("delivery workflow", () => {
     expect((await db.prepare("SELECT status FROM workflow_runs WHERE task_id = ?").bind(taskId).first())?.status).toBe("done");
   });
 
-  it("does not hand an implementation without a pull request to QA", async () => {
-    const { request, env, db } = setup();
+  it("sends an implementation back until it has a pull request and a real, green run, then asks Ugur", async () => {
+    const { request, env, db, chats } = setup();
     const taskId = await readyTask(request);
     await request(`/api/tasks/${taskId}/delivery`, { method: "POST" });
-    const implement = await openStep(db);
-    // The commit was approved but GitHub refused it; the developer reports that and ends the turn.
-    await db.prepare("INSERT INTO approvals (id, tenant_id, agent_id, thread_id, action, details, status) VALUES ('ap-3', 'owner', 'developer', ?, 'repo_commit_files', '{}', 'failed')").bind(implement!.thread_id).run();
-    await stepFinished(env, { tenantId: "owner", threadId: implement!.thread_id, outcome: "done", output: "Commit fehlgeschlagen: GitHub 403.\nÜbergabe:\n- kein PR" });
+
+    // Round 1: GitHub refused the commit, no pull request.
+    const first = await openStep(db);
+    await db.prepare("INSERT INTO approvals (id, tenant_id, agent_id, thread_id, action, details, status) VALUES ('ap-3', 'owner', 'developer', ?, 'repo_commit_files', '{}', 'failed')").bind(first!.thread_id).run();
+    await stepFinished(env, { tenantId: "owner", threadId: first!.thread_id, outcome: "done", output: "Commit fehlgeschlagen: GitHub 403.\nÜbergabe:\n- kein PR" });
+    expect(await openStep(db)).toMatchObject({ step: "implement", attempt: 2 });
+    expect(chats.at(-1)?.text).toContain("noch keinen Pull Request");
+
+    // Round 2: a pull request, but the repository has no check script.
+    const second = await openStep(db);
+    await db.prepare("INSERT INTO approvals (id, tenant_id, agent_id, thread_id, action, details, status) VALUES ('ap-4', 'owner', 'developer', ?, 'repo_open_pull_request', ?, 'approved')")
+      .bind(second!.thread_id, JSON.stringify({ args: { branch: "agent/md-config" } })).run();
+    await verified(db, second!.thread_id, "no_check");
+    await finish(second!.thread_id)(env);
+    expect(await openStep(db)).toMatchObject({ step: "implement", attempt: 3 });
+    expect(chats.at(-1)?.text).toContain("package.json");
+    expect(chats.at(-1)?.text).toContain("agent/md-config");
+    expect((await db.prepare("SELECT COUNT(*) AS n FROM workflow_steps WHERE step = 'qa'").first<{ n: number }>())?.n).toBe(0);
+
+    // Rounds 3 and 4 stay red: after the fourth round Ugur decides, and retrying runs the implementation again.
+    for (let round = 3; round <= 4; round += 1) {
+      const open = await openStep(db);
+      await verified(db, open!.thread_id, "failed");
+      await finish(open!.thread_id)(env);
+    }
     const run = await db.prepare("SELECT status, step, note FROM workflow_runs WHERE task_id = ?").bind(taskId).first<{ status: string; step: string; note: string }>();
     expect(run).toMatchObject({ status: "waiting_owner", step: "implement" });
-    expect(run?.note).toContain("ohne Pull Request");
-    expect(await openStep(db)).toBeNull();
-    expect((await db.prepare("SELECT COUNT(*) AS n FROM workflow_steps WHERE step = 'qa'").first<{ n: number }>())?.n).toBe(0);
-    // Ugur's retry runs the implementation again, not QA.
+    expect(run?.note).toContain("nach 4 Runden");
     expect((await request(`/api/tasks/${taskId}/delivery/retry`, { method: "POST" })).status).toBe(200);
-    expect(await openStep(db)).toMatchObject({ step: "implement", attempt: 2 });
+    expect(await openStep(db)).toMatchObject({ step: "implement", attempt: 5 });
   });
 
   it("hands a failed step to Ugur, lets him retry it, and can be cancelled", async () => {

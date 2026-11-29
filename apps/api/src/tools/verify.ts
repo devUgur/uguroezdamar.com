@@ -3,6 +3,7 @@ import { assertRef, COMMAND_NAMES, isCommand, isCommitSha } from "../workstation
 import { gh, readTarget, repoMeta } from "./github.ts";
 import type { Tool, ToolContext } from "./port.ts";
 import { str, ToolInputError } from "./port.ts";
+import { emit } from "../events.ts";
 import { onlineNode, verifyOnNode } from "../nodes/executor.ts";
 import { executeInWorkstation } from "./sandbox.ts";
 
@@ -128,6 +129,22 @@ const codeVerify: Tool = {
     },
   },
   async run(args, context) {
+    const result = await verify(args, context);
+    // The workflow reads this to decide whether an implementation is done (engine.ts): only a real, green run counts.
+    await emit(context.env, {
+      tenantId: context.tenantId,
+      agentId: context.agentId,
+      threadId: context.threadId,
+      taskId: context.taskId,
+      projectId: context.projectId,
+      type: "code_verified",
+      data: { way: result.way, state: result.state, ref: result.ref, commit: "commit" in result ? result.commit : null },
+    });
+    return result;
+  },
+};
+
+async function verify(args: Record<string, unknown>, context: ToolContext) {
     const target = await readTarget(args, context);
     const ref = assertRef(str(args, "ref", target.ref));
     const command = typeof args.command === "string" ? args.command : "check";
@@ -147,7 +164,6 @@ const codeVerify: Tool = {
       return { way: "workstation" as const, repo: meta.full_name, ref, state: result.ok ? "passed" : "failed", ...result };
     }
     return verifyInCi(context, meta.full_name, ref);
-  },
-};
+}
 
 export const verifyTools: Tool[] = [codeVerify];

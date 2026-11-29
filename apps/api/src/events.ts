@@ -34,6 +34,7 @@ export type EventType =
   | "node_revoked"
 
   | "sandbox_run"
+  | "code_verified"
   | "preview_deployed";
 
 export interface AgentEvent {
