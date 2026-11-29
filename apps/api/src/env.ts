@@ -61,6 +61,12 @@ export interface Env {
   /** GitHub App (ADR 0031): id and private key (PEM). Where the app is installed it replaces the token. */
   AGENT_GH_APP_ID?: string;
   AGENT_GH_APP_PRIVATE_KEY?: string;
+  /** The app's OAuth client and URL name; loaded from the database with the app (ADR 0046). */
+  AGENT_GH_CLIENT_ID?: string;
+  AGENT_GH_CLIENT_SECRET?: string;
+  AGENT_GH_APP_SLUG?: string;
+  /** "database" once the app was registered from the manifest (ADR 0046); then no personal-token fallback. */
+  GITHUB_APP_SOURCE?: string;
   /** Secret of the app's webhook; deliveries without a matching signature are refused. */
   AGENT_GH_WEBHOOK_SECRET?: string;
   OPENROUTER_API_KEY?: string;

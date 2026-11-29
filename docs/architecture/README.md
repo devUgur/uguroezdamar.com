@@ -21,6 +21,8 @@ Das Agentenportal und sein Cloudflare-Backend sind in [ADR 0024](decisions/0024-
 
 Die Agenten-Runtime wird nach [ADR 0045](decisions/0045-agent-runtime-independent-of-durable-objects.md) von Durable Objects gelöst. Der Zustand der Gespräche zieht in gemeinsame SQL-Tabellen, Fortsetzungen werden Aufträge mit Lease, und ein Node-Host kommt als zweite Runtime dazu. Die Phasen R1 bis R5 stehen in der [Plattform-Migration](platform-migration.md#p4-neu-zweite-runtime).
 
+Der GitHub-Zugang ist seit [ADR 0046](decisions/0046-one-github-app-from-a-manifest.md) eine einzige GitHub App, die das Portal per Manifest mit einem Klick anlegt. Ihre Zugangsdaten liegen verschlüsselt in der Datenbank; die Installation meldet den Benutzer zugleich für GitHub Projects an. Persönlicher Token und eigene OAuth App entfallen.
+
 Portfolio-Produkte sind seit [ADR 0034](decisions/0034-portfolio-projects-and-repository-access.md) von Repository-Freigaben getrennt. `/portfolio` gruppiert mehrere bereits registrierte Repositories, ohne Agentenrechte zu verändern; `/projects` bleibt die Repository-Verwaltung.
 
 ## Verantwortlichkeiten

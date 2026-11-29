@@ -1,4 +1,5 @@
 import type { GithubRepository, GithubStatus, Project } from "../types";
+import { GithubAppPanel } from "./GithubAppPanel";
 import { GithubConnection } from "./GithubConnection";
 import { ProjectList } from "./ProjectList";
 import { RepositoryList } from "./RepositoryList";
@@ -36,6 +37,8 @@ export function ProjectsView({ projects, projectsError, repositories, repositori
           {error}
         </p>
       ) : null}
+
+      <GithubAppPanel />
 
       <GithubConnection status={githubStatus} error={githubStatusError} />
 

@@ -36,7 +36,8 @@ export async function githubToken(env: Env, tenantId: string, owner: string, bef
   if (appConfigured(env)) {
     const token = await installationToken(env, owner, beforeFetch);
     if (token) return token;
-    if (tenantId !== OWNER_TENANT || !env.AGENT_GITHUB_TOKEN) {
+    // An app registered from the manifest is the only way in (ADR 0046): no silent fallback to a personal token.
+    if (tenantId !== OWNER_TENANT || !env.AGENT_GITHUB_TOKEN || env.GITHUB_APP_SOURCE === "database") {
       throw new GithubAccessError(`Die GitHub App ist für „${owner}“ nicht installiert.`, 403);
     }
   }

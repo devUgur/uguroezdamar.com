@@ -25,6 +25,9 @@ import { handleUsage } from "./usage/routes.ts";
 import { infraUsage } from "./usage/infra.ts";
 import { sharedThreadView } from "./runtime/shared-view.ts";
 import { approvalPreview } from "./approval-preview.ts";
+import { completeAppRegistration, handleGithubAppRoutes } from "./github/app-routes.ts";
+import { loadGithubApp } from "./github/app-store.ts";
+import { completeUserAuthorization } from "./github/user-auth.ts";
 import { listPreviews } from "./workstation/previews.ts";
 import { handleSprints } from "./work/sprints.ts";
 import { handleTasks } from "./work/tasks.ts";
@@ -364,14 +367,22 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   // signed, single-use state names the tenant, and GitHub itself is asked about the installation.
   if (path === "/api/github/setup" && method === "GET") {
     const result = await completeConnect(env, Number(url.searchParams.get("installation_id")), url.searchParams.get("state") ?? "");
+    // Installing also signs the user in (request_oauth_on_install, ADR 0046): the code becomes the tenant's user access.
+    const code = url.searchParams.get("code");
+    if (!result.error && code) result.notice = [result.notice, await completeUserAuthorization(env, url.searchParams.get("state") ?? "", code)].filter(Boolean).join(" ");
     if (!result.returnTo) return json({ error: result.error }, 400);
     const target = new URL(result.returnTo);
     target.searchParams.set(result.error ? "error" : "notice", result.error ?? result.notice ?? "");
     return new Response(null, { status: 302, headers: { location: target.toString(), "cache-control": "no-store" } });
   }
 
+  // GitHub's return after registering the platform's app (ADR 0046): public, the signed state is the proof.
+  if (path === "/api/github/app/created" && method === "GET") return completeAppRegistration(env, url);
+
   const caller = await authorize(request, env);
   if (!caller) return json({ error: "Nicht angemeldet" }, 401);
+  const githubApp = await handleGithubAppRoutes(request, env, caller, path, url.origin);
+  if (githubApp) return githubApp;
 
   // Sign-in handoff portal → office (ADR 0039): issued for the signed-in person, redeemed once by the office server.
   if (path === "/api/auth/handoff" && method === "POST") {
@@ -571,6 +582,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
 /** The API on any host: Cloudflare (cloudflare/worker.ts) passes the platform it built from its bindings. */
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    // The GitHub App lives in the database (ADR 0046); loaded once a minute into this Env.
+    await loadGithubApp(env);
     const url = new URL(request.url);
     if (url.pathname === "/webhooks/github") return handleGithubWebhook(request, env);
     if (!url.pathname.startsWith("/api/")) return json({ service: "uguroezdamar-api", env: env.API_ENV || "production" });

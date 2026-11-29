@@ -11,6 +11,7 @@ import { decide, loadProjectPolicy, recordDecision } from "../policy/engine.ts";
 import { stepFinished } from "../workflow/engine.ts";
 import { liveViewers } from "../live/presence.ts";
 import { batchedLive, type LiveBatch } from "./live-batch.ts";
+import { loadGithubApp } from "../github/app-store.ts";
 import { emit } from "../events.ts";
 import type { ChatMessage, ToolCall } from "../models/port.ts";
 import { ModelRouter, type PinnedModel, type RoutedResult } from "../models/router.ts";
@@ -253,6 +254,8 @@ export class ThreadRuntime implements AgentRuntimePort {
   private async stageAlarm(): Promise<void> {
     const run = await this.state.get<RunState>(RUN);
     if (!run) return;
+    // The GitHub tools need the platform's app (ADR 0046); a stage runs outside any API request.
+    await loadGithubApp(this.env);
     // A run stored before tenants existed belongs to the owner; one stored before the ledger gets its row now.
     run.tenantId ??= OWNER_TENANT;
     if (!run.runId) Object.assign(run, await this.openRun(run));
