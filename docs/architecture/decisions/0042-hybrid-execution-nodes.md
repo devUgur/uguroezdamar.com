@@ -70,3 +70,21 @@ Die Gates 1 bis 3 (von Codex gebaut) sind geprüft und mit Tests (`tests/executi
 - **Migration:** neu nummeriert als `0034_execution_nodes.sql`.
 
 Gate 4 (Executor) folgt als L1: zuerst `code_verify` auf dem Node, danach das Coding-CLI im Container (L3).
+
+## Nachtrag 30.11.2026: Gate 4, Prüf-Executor (L1)
+
+- **Weg:** `code_verify` nutzt zuerst einen Node, der online ist, dann die Workstation, dann die CI. Ein Node passt, wenn er online ist, in den letzten 12 Minuten gemeldet hat, für alle Projekte oder genau dieses gilt und Container meldet.
+- **Auftragsvertrag (Version 1, `apps/api/src/nodes/port.ts`):**
+  - Er enthält Commit-SHA, Schritte, Zeitgrenze, Ausgabegrenze und eine Quelle.
+  - **Schritte:** Die Plattform leitet sie aus Lockfile und `package.json` ab: `install`, dann das Skript des Befehls aus der Allowlist. Jeder Schritt beginnt mit `pnpm`, `npm` oder `yarn`, Argumente nur aus einem engen Zeichensatz. Ein Shell-String ist nicht möglich. Fehlt `package.json` oder das Skript, gibt es keinen Lauf, sondern den Hinweis `no_check`.
+  - **Quelle:** ein Pfad auf der API, mit der der Node verbunden ist, plus ein Einmal-Token. Der Token liegt nur als Hash und nur für die Dauer des Auftrags im KV. Die API holt das Archiv des Commits mit dem Zugang der GitHub App und gibt es weiter. Der Node bekommt nie einen GitHub-Zugang.
+- **Ausführung (`tooling/cli/src/commands/node-job.ts`):**
+  - **Container:** frischer Container je Schritt mit `node:24-bookworm-slim`, Root-Dateisystem schreibgeschützt, alle Capabilities entzogen, `no-new-privileges`.
+  - **Grenzen:** 2 CPUs, 4 GB RAM, 1024 Prozesse.
+  - **Mounts:** `/tmp` und das Home liegen im Speicher. Der Auftragsordner ist der einzige Mount.
+  - **Netz:** nur `install`, alle anderen Schritte laufen mit `--network none`.
+  - **Grenzen und Aufräumen:** Zeitgrenzen je Schritt und für den ganzen Auftrag, danach `docker kill`. Der Ordner wird immer gelöscht.
+  - **Ausgabe:** gekürzt und auf Token-Muster geprüft, auf dem Node und noch einmal auf der Plattform. Es läuft ein Auftrag zur Zeit.
+- **Wiederverwendung:** Das Ergebnis gilt eine Stunde je Commit und Befehl. Die QA nutzt den Lauf des Entwicklers, statt ihn zu wiederholen. Jeder Lauf schreibt `sandbox_run` mit `way: node`.
+- **Windows:** Docker Desktop meldet sich nicht als rootless, weil es in einer eigenen VM läuft. Diese VM gilt hier als Isolationsgrenze. Unter Linux wird rootless Docker empfohlen; der Container läuft mit der Benutzer-ID des Nodes.
+- **Bekannte Grenze:** `install` hat offenes Netz und führt Lifecycle-Skripte aus. Für die eigenen Repositories des Owners ist das vertretbar. Für fremde Repositories braucht es vorher einen Registry-Proxy (Gate 6).

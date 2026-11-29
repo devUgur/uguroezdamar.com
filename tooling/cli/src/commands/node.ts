@@ -4,6 +4,7 @@ import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { cpus, freemem, homedir, platform, totalmem } from "node:os";
 import { join } from "node:path";
 import { askHidden } from "../lib/prompt.ts";
+import { runJob, validJob } from "./node-job.ts";
 import type { Stage } from "../lib/stages.ts";
 
 type LocalModelService = { name: string; models: string[] };
@@ -159,8 +160,13 @@ async function snapshotNode() {
 
 let stopping = false;
 let activeSocket: WebSocket | null = null;
+/** One job at a time; a second one is refused, not queued. */
+let busy = false;
 
-/** Runs a presence-only node connection. It accepts no task or command messages. */
+/**
+ * Runs the node connection: presence and capabilities, and since L1 check jobs. A job runs only package-manager steps
+ * of the contract in a fresh container (node-job.ts); there is no shell command and no other message that acts.
+ */
 export async function connectNode(stage: Stage, nodeId: string): Promise<number> {
   if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(nodeId)) {
     console.error("Node-ID ungültig. Verwende die Geräte-ID aus `pnpm ugur node pair`.");
@@ -189,7 +195,7 @@ export async function connectNode(stage: Stage, nodeId: string): Promise<number>
   const privateKey = createPrivateKey(privatePem);
   stopping = false;
   process.once("SIGINT", () => { stopping = true; activeSocket?.close(1000, "node stopping"); });
-  console.log(`Node ${nodeId} verbindet sich mit ${stage}. Nur Status und Fähigkeiten werden übertragen; Aufgaben-Ausführung ist deaktiviert. Mit Ctrl+C beenden.`);
+  console.log(`Node ${nodeId} verbindet sich mit ${stage}. Er meldet Status und Fähigkeiten und führt Prüfaufträge (install, check, test …) nur im Container aus. Mit Ctrl+C beenden.`);
   let attempt = 0;
   while (!stopping) {
     await connectOnce(stage, nodeId, privateKey).catch(() => undefined);
@@ -231,7 +237,25 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
         heartbeat = setInterval(() => { void send(); }, 4 * 60_000);
         return;
       }
-      // The presence-only protocol intentionally has no task or shell operation.
+      if (authenticated && message.type === "job") {
+        const job = (message as { job?: unknown }).job;
+        const id = job && typeof job === "object" && typeof (job as { id?: unknown }).id === "string" ? (job as { id: string }).id : "";
+        const reply = (result: unknown) => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "job_result", result })); };
+        if (!validJob(job)) {
+          reply({ id, ok: false, failedAt: "source", steps: [{ name: "source", command: "Vertrag", exitCode: 1, durationMs: 0, output: "Auftrag entspricht nicht dem Vertrag (Version 1).", truncated: false }], durationMs: 0 });
+          return;
+        }
+        if (busy) {
+          reply({ id, ok: false, failedAt: "source", steps: [{ name: "source", command: "Auftrag", exitCode: 1, durationMs: 0, output: "Der Node bearbeitet schon einen Auftrag.", truncated: false }], durationMs: 0 });
+          return;
+        }
+        busy = true;
+        void runJob(API_ORIGINS[stage], job, (line) => console.log(line))
+          .then(reply)
+          .finally(() => { busy = false; });
+        return;
+      }
+      // There is no other operation: no shell, no free command.
       if (message.type === "revoked") socket.close(1008, "revoked");
       else if (message.type !== "heartbeat_ack") socket.close(1008, "unsupported message");
     });

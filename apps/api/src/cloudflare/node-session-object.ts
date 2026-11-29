@@ -1,8 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
-import type { NodeSessionPort } from "../nodes/port.ts";
+import type { StepResult } from "../workstation/port.ts";
+import type { NodeJob, NodeJobResult, NodeSessionPort } from "../nodes/port.ts";
 import type { CloudflareBindings } from "./platform.ts";
 
 const MAX_MESSAGE_BYTES = 8_192;
+/** A job result carries the output tail of each step; well below the 1 MiB a WebSocket message may have. */
+const MAX_RESULT_BYTES = 256 * 1024;
 /** The node sends a heartbeat every 4 minutes (tooling/cli node.ts); three missed ones end the session. */
 const HEARTBEAT_TIMEOUT_MS = 12 * 60_000;
 const encoder = new TextEncoder();
@@ -15,8 +18,46 @@ interface Attachment {
   authenticated: boolean;
 }
 
-/** A presence-only, hibernatable WebSocket actor. It never accepts or executes task payloads. */
+interface Waiting {
+  resolve: (result: NodeJobResult | null) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+/**
+ * The hibernatable WebSocket of one node. It holds presence and, since L1, carries check jobs to the node: run()
+ * sends one and waits for its result. While a job waits, the object stays in memory, so the promise survives.
+ */
 export class NodeSession extends DurableObject<CloudflareBindings> implements NodeSessionPort {
+  private readonly waiting = new Map<string, Waiting>();
+
+  async run(job: NodeJob): Promise<NodeJobResult | null> {
+    const socket = this.ctx.getWebSockets().find((candidate) => (candidate.deserializeAttachment() as Attachment | null)?.authenticated);
+    if (!socket) return null;
+    return new Promise<NodeJobResult | null>((resolve) => {
+      // A little longer than the node's own limit, so its timeout result still arrives.
+      const timer = setTimeout(() => {
+        this.waiting.delete(job.id);
+        resolve(null);
+      }, (job.maxSeconds + 30) * 1000);
+      this.waiting.set(job.id, { resolve, timer });
+      try {
+        socket.send(JSON.stringify({ type: "job", job }));
+      } catch {
+        clearTimeout(timer);
+        this.waiting.delete(job.id);
+        resolve(null);
+      }
+    });
+  }
+
+  private settle(id: string, result: NodeJobResult | null): void {
+    const waiting = this.waiting.get(id);
+    if (!waiting) return;
+    clearTimeout(waiting.timer);
+    this.waiting.delete(id);
+    waiting.resolve(result);
+  }
+
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const nodeId = url.searchParams.get("nodeId") ?? "";
@@ -57,7 +98,7 @@ export class NodeSession extends DurableObject<CloudflareBindings> implements No
 
   async webSocketMessage(socket: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     const attachment = socket.deserializeAttachment() as Attachment | null;
-    if (!attachment || byteLength(raw) > MAX_MESSAGE_BYTES) {
+    if (!attachment || byteLength(raw) > (attachment.authenticated ? MAX_RESULT_BYTES : MAX_MESSAGE_BYTES)) {
       socket.close(1008, "invalid message");
       return;
     }
@@ -73,8 +114,18 @@ export class NodeSession extends DurableObject<CloudflareBindings> implements No
       await this.authenticate(socket, attachment, message);
       return;
     }
+    if (message.type === "job_result") {
+      const result = jobResult(message.result);
+      // Only a job this object sent and still waits for; anything else is dropped, not trusted.
+      if (result && this.waiting.has(result.id)) this.settle(result.id, result);
+      return;
+    }
     if (message.type !== "heartbeat") {
       socket.close(1008, "unsupported message");
+      return;
+    }
+    if (byteLength(raw) > MAX_MESSAGE_BYTES) {
+      socket.close(1008, "invalid message");
       return;
     }
     const capabilities = safeCapabilities(message.capabilities);
@@ -94,6 +145,8 @@ export class NodeSession extends DurableObject<CloudflareBindings> implements No
   }
 
   async webSocketClose(socket: WebSocket): Promise<void> {
+    // A node that goes away cannot finish its jobs; their callers fall back to another way.
+    for (const id of [...this.waiting.keys()]) this.settle(id, null);
     const attachment = socket.deserializeAttachment() as Attachment | null;
     if (!attachment?.authenticated) return;
     const updated = await this.env.DB.prepare(
@@ -146,6 +199,33 @@ export class NodeSession extends DurableObject<CloudflareBindings> implements No
       socket.close(1001, "heartbeat timeout");
     }
   }
+}
+
+/** A job result as the node sent it, cut to the contract; null when it does not fit. */
+function jobResult(value: unknown): NodeJobResult | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.id !== "string" || typeof raw.ok !== "boolean" || !Array.isArray(raw.steps)) return null;
+  const steps: StepResult[] = raw.steps.slice(0, 4).flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const step = item as Record<string, unknown>;
+    if (typeof step.name !== "string" || typeof step.exitCode !== "number") return [];
+    return [{
+      name: step.name.slice(0, 20),
+      command: typeof step.command === "string" ? step.command.slice(0, 200) : "",
+      exitCode: step.exitCode,
+      durationMs: typeof step.durationMs === "number" ? step.durationMs : 0,
+      output: typeof step.output === "string" ? step.output.slice(-20_000) : "",
+      truncated: step.truncated === true,
+    }];
+  });
+  return {
+    id: raw.id,
+    ok: raw.ok && steps.every((step) => step.exitCode === 0),
+    failedAt: typeof raw.failedAt === "string" ? raw.failedAt.slice(0, 20) : null,
+    steps,
+    durationMs: typeof raw.durationMs === "number" ? raw.durationMs : 0,
+  };
 }
 
 function byteLength(value: string | ArrayBuffer): number {

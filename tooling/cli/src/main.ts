@@ -45,7 +45,7 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
   projects draft <owner>/<repo> --slug <slug>  Prepare a local schema-valid draft; --apply writes, never publishes
   node inspect              Read-only snapshot of local CPU, memory, Docker, GPU and loopback model services
   node pair --stage dev     Pair this device with a one-time owner code and a local encryption passphrase
-  node connect <node-id>    Publish presence/capabilities until Ctrl+C; never executes tasks
+  node connect <node-id>    Presence and check jobs (install/check/test in a container) until Ctrl+C
   secrets audit              Compare Infisical with the secrets manifest (names only)
   secrets set <KEY>          Set a declared key from a hidden prompt (both stages unless --stage)
   secrets generate [--apply] Create missing random keys and tokens; --rotate replaces existing ones

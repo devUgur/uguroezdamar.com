@@ -1,6 +1,8 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
+import { githubToken } from "../github/credentials.ts";
+import { type SourceGrant, sourceGrantKey } from "./executor.ts";
 import { nodeSessionName } from "./port.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -106,6 +108,34 @@ export async function handlePublicNodeEnroll(request: Request, env: Env): Promis
     catch { console.error("node registration audit event failed", nodeId); }
   }
   return json({ nodeId, status: "paired", message: "Gerät registriert. Es ist noch nicht mit der Control Plane verbunden und kann keine Aufgaben ausführen." }, 201);
+}
+
+/** Compares two hex digests without stopping at the first difference. */
+function sameDigest(left: string, right: string): boolean {
+  if (left.length !== right.length) return false;
+  let difference = 0;
+  for (let index = 0; index < left.length; index += 1) difference |= left.charCodeAt(index) ^ right.charCodeAt(index);
+  return difference === 0;
+}
+
+/**
+ * GET /api/nodes/jobs/:id/source: the archive of exactly the job's commit, for the node running that job (L1). The
+ * job's one-time token is the only authority; the GitHub access stays here and never reaches the node.
+ */
+export async function handlePublicNodeSource(request: Request, env: Env, jobId: string): Promise<Response> {
+  if (!UUID.test(jobId)) return json({ error: "Nicht gefunden" }, 404);
+  const raw = await env.CONFIG.get(sourceGrantKey(jobId));
+  const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if (!raw || !/^[0-9a-f]{64}$/.test(token)) return json({ error: "Nicht gefunden" }, 404);
+  const grant = JSON.parse(raw) as SourceGrant;
+  if (!sameDigest(await digest(token), grant.tokenHash)) return json({ error: "Nicht gefunden" }, 404);
+  const owner = grant.repo.split("/")[0] ?? "";
+  const access = await githubToken(env, grant.tenantId, owner);
+  const archive = await fetch(`https://api.github.com/repos/${grant.repo}/tarball/${grant.sha}`, {
+    headers: { authorization: `Bearer ${access}`, accept: "application/vnd.github+json", "user-agent": "uguroezdamar-api", "x-github-api-version": "2022-11-28" },
+  });
+  if (!archive.ok || !archive.body) return json({ error: `GitHub antwortet mit ${archive.status}.` }, 502);
+  return new Response(archive.body, { headers: { "content-type": "application/gzip", "cache-control": "no-store" } });
 }
 
 /** Owner-only enrollment and lifecycle routes. */

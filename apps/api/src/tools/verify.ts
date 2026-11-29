@@ -1,12 +1,14 @@
 import { githubToken } from "../github/credentials.ts";
-import { assertRef, COMMAND_NAMES, isCommand } from "../workstation/commands.ts";
+import { assertRef, COMMAND_NAMES, isCommand, isCommitSha } from "../workstation/commands.ts";
 import { gh, readTarget, repoMeta } from "./github.ts";
 import type { Tool, ToolContext } from "./port.ts";
 import { str, ToolInputError } from "./port.ts";
+import { onlineNode, verifyOnNode } from "../nodes/executor.ts";
 import { executeInWorkstation } from "./sandbox.ts";
 
 /**
- * Checking a change, independent of where it runs (plan stage 4). Two interchangeable ways:
+ * Checking a change, independent of where it runs (plan stage 4). Three interchangeable ways, tried in this order:
+ * - node: the owner's own machine, when one is online (ADR 0042, local-developer-plan.md L1); free, real runs;
  * - workstation: build and test in an own container (ADR 0036), fast, before a commit; needs Workers Paid;
  * - ci: the repository's own GitHub Actions after a push; free (public repositories, 2,000 minutes for private ones).
  * The agent only knows code_verify; which way runs is configuration, so switching costs no prompt or tool change.
@@ -114,12 +116,12 @@ async function verifyInCi(context: ToolContext, repo: string, ref: string) {
 const codeVerify: Tool = {
   spec: {
     name: "code_verify",
-    description: `Prüft einen Branch oder Commit: in der Workstation (${COMMAND_NAMES.join(", ")}), sonst über die CI des Repositories nach dem Push. Liefert Ergebnis und bei Fehlern das Log-Ende.`,
+    description: `Prüft Branch/Commit mit echtem Lauf: lokaler Node oder Workstation (${COMMAND_NAMES.join(", ")} aus package.json), sonst CI. Liefert Weg, Ergebnis, Log-Ende.`,
     parameters: {
       type: "object",
       properties: {
         ref: { type: "string", description: "Branch/Commit, z. B. agent/…" },
-        command: { type: "string", enum: COMMAND_NAMES, description: "nur Workstation, Standard check" },
+        command: { type: "string", enum: COMMAND_NAMES, description: "Skript aus package.json für Node und Workstation, Standard check" },
         repo: { type: "string", description: "owner/name, nur lesend; leer = dieses Projekt" },
       },
       required: ["ref"],
@@ -132,6 +134,14 @@ const codeVerify: Tool = {
     if (!isCommand(command)) throw new ToolInputError(`Befehl muss einer von ${COMMAND_NAMES.join(", ")} sein.`);
     const meta = await repoMeta(context, target.repo);
     if (meta.private) await context.markPrivate?.([meta.full_name]);
+    const node = await onlineNode(context);
+    if (node) {
+      const sha = isCommitSha(ref) ? ref : (await gh<{ sha: string }>(context, `/repos/${meta.full_name}/commits/${encodeURIComponent(ref)}`)).sha;
+      const result = await verifyOnNode(context, node, { repo: meta.full_name, sha, command });
+      if (result && "state" in result) return { ...result, repo: meta.full_name, ref, commit: sha };
+      if (result) return { repo: meta.full_name, ref, state: result.ok ? "passed" : "failed", ...result, next: result.ok ? "Alle Schritte grün (lokaler Node)." : "Fehler anhand des Log-Endes beheben, committen und erneut prüfen." };
+      // The node went away during the job: fall through to the next way.
+    }
     if (context.env.WORKSTATION) {
       const result = await executeInWorkstation(context, { repo: meta.full_name, ref, private: meta.private, command });
       return { way: "workstation" as const, repo: meta.full_name, ref, state: result.ok ? "passed" : "failed", ...result };

@@ -34,7 +34,7 @@ import { handleTasks } from "./work/tasks.ts";
 import { HandoffError, issueHandoff, redeemHandoff } from "./handoff.ts";
 import { handlePolicies } from "./policy/routes.ts";
 import { handleInitiatives } from "./work/initiatives.ts";
-import { handleNodes, handlePublicNodeEnroll } from "./nodes/routes.ts";
+import { handleNodes, handlePublicNodeEnroll, handlePublicNodeSource } from "./nodes/routes.ts";
 import { nodeSessionName } from "./nodes/port.ts";
 
 // Containers of the agents (ADR 0036). Exported so activation is configuration only; unused until wrangler.jsonc binds them.
@@ -387,6 +387,9 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     if (!sessions) return json({ error: "Node-Verbindung ist nicht eingerichtet." }, 503);
     return sessions.get(nodeSessionName(nodeId)).fetch(request);
   }
+  // The source archive of one node job (L1); its one-time token is the only authority.
+  const nodeSource = path.match(/^\/api\/nodes\/jobs\/([0-9a-f-]{36})\/source$/i);
+  if (nodeSource && method === "GET") return handlePublicNodeSource(request, env, nodeSource[1] ?? "");
 
   // GitHub's return after registering the platform's app (ADR 0046): public, the signed state is the proof.
   if (path === "/api/github/app/created" && method === "GET") return completeAppRegistration(env, url);
