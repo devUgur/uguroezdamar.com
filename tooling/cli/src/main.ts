@@ -21,6 +21,7 @@ import { run } from "./lib/exec.ts";
 import { accessHint, withSecrets } from "./lib/infisical.ts";
 import { parseStage, STAGES, type Stage } from "./lib/stages.ts";
 import { discoverProjects, draftProject, inspectProject } from "./commands/projects.ts";
+import { connectNode, inspectNode, pairNode } from "./commands/node.ts";
 
 const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
 
@@ -42,6 +43,9 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
       [--apply]              Sync allowlisted repository metadata to Neon dev; never deletes
   projects inspect <owner>/<repo>  Read selected public metadata and a bounded README excerpt; no persistence
   projects draft <owner>/<repo> --slug <slug>  Prepare a local schema-valid draft; --apply writes, never publishes
+  node inspect              Read-only snapshot of local CPU, memory, Docker, GPU and loopback model services
+  node pair --stage dev     Pair this device with a one-time owner code and a local encryption passphrase
+  node connect <node-id>    Publish presence/capabilities until Ctrl+C; never executes tasks
   secrets audit              Compare Infisical with the secrets manifest (names only)
   secrets set <KEY>          Set a declared key from a hidden prompt (both stages unless --stage)
   secrets generate [--apply] Create missing random keys and tokens; --rotate replaces existing ones
@@ -126,6 +130,12 @@ async function main(): Promise<number> {
       return inspectProject(positionals[2] ?? "");
     case "projects draft":
       return draftProject(positionals[2] ?? "", values.slug ?? "", values.apply);
+    case "node inspect":
+      return inspectNode();
+    case "node pair":
+      return pairNode(stage);
+    case "node connect":
+      return connectNode(stage, positionals[2] ?? "");
     case "cf login":
     case "cf whoami":
       return cloudflare(sub);

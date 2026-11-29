@@ -3,7 +3,7 @@ import "server-only";
 import { redirect } from "next/navigation";
 import { agentsApi, AgentsApiError } from "@/src/adapters/agents-api";
 import { getCurrentSession } from "@/src/adapters/auth";
-import type { OrganizationAuditEntry, OrganizationCatalog } from "./types";
+import type { NodeControlPlane, OrganizationAuditEntry, OrganizationCatalog } from "./types";
 import { getOrganizationAccess } from "./access";
 
 export async function getOrganizationCatalog(): Promise<{ catalog: OrganizationCatalog | null; error: string | null }> {
@@ -29,5 +29,15 @@ export async function getOrganizationAudit(): Promise<{ audit: OrganizationAudit
   } catch (error) {
     const message = error instanceof Error ? error.message : "Audit-Protokoll konnte nicht geladen werden.";
     return { audit: [], error: error instanceof AgentsApiError && error.status === 404 ? "Organisationsverwaltung benötigt das aktuelle API-Dev-Deployment." : message };
+  }
+}
+
+export async function getExecutionNodes(): Promise<{ controlPlane: NodeControlPlane | null; error: string | null }> {
+  const access = await getOrganizationAccess();
+  if (!access.canManage) return { controlPlane: null, error: null };
+  try {
+    return { controlPlane: await agentsApi<NodeControlPlane>("/api/nodes", access.actor, { scopes: ["organization:write"] }), error: null };
+  } catch (error) {
+    return { controlPlane: null, error: error instanceof Error ? error.message : "Lokale Nodes konnten nicht geladen werden." };
   }
 }

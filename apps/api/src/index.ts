@@ -34,6 +34,8 @@ import { handleTasks } from "./work/tasks.ts";
 import { HandoffError, issueHandoff, redeemHandoff } from "./handoff.ts";
 import { handlePolicies } from "./policy/routes.ts";
 import { handleInitiatives } from "./work/initiatives.ts";
+import { handleNodes, handlePublicNodeEnroll } from "./nodes/routes.ts";
+import { nodeSessionName } from "./nodes/port.ts";
 
 // Containers of the agents (ADR 0036). Exported so activation is configuration only; unused until wrangler.jsonc binds them.
 
@@ -376,6 +378,16 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     return new Response(null, { status: 302, headers: { location: target.toString(), "cache-control": "no-store" } });
   }
 
+  // Public, single-use device pairing. Its 256-bit code is short-lived and never grants API or repository access.
+  if (path === "/api/nodes/enroll" && method === "POST") return handlePublicNodeEnroll(request, env);
+  if (path === "/api/nodes/connect" && method === "GET" && request.headers.get("upgrade")?.toLowerCase() === "websocket") {
+    const nodeId = url.searchParams.get("nodeId") ?? "";
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(nodeId)) return json({ error: "Node nicht gefunden." }, 404);
+    const sessions = env.NODE_SESSIONS;
+    if (!sessions) return json({ error: "Node-Verbindung ist nicht eingerichtet." }, 503);
+    return sessions.get(nodeSessionName(nodeId)).fetch(request);
+  }
+
   // GitHub's return after registering the platform's app (ADR 0046): public, the signed state is the proof.
   if (path === "/api/github/app/created" && method === "GET") return completeAppRegistration(env, url);
 
@@ -401,6 +413,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   if (path === "/api/live-ticket" && method === "POST") {
     return json({ ticket: await env.HUB.get("main").issueTicket() });
   }
+  const nodes = await handleNodes(request, env, caller, path);
+  if (nodes) return nodes;
 
   if (path === "/api/office/state" && method === "GET") return json(await officeSnapshot(env, caller.tenantId));
   if (path === "/api/organization" || path.startsWith("/api/organization/")) {

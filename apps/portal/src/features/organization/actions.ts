@@ -76,6 +76,32 @@ export async function updateOrganizationInstance(formData: FormData): Promise<vo
   back("notice", `Instanz „${id}“ wurde aktualisiert.`);
 }
 
+export async function createNodeEnrollment(formData: FormData): Promise<{ code?: string; expiresAt?: number; error?: string }> {
+  const owner = await requireOrganizationOwner();
+  const name = String(formData.get("name") ?? "").trim();
+  const projectId = String(formData.get("projectId") ?? "");
+  try {
+    const enrollment = await agentsApi<{ code: string; expiresAt: number }>("/api/nodes/enrollments", owner.actor, {
+      method: "POST", body: { name, projectId }, scopes: owner.scopes,
+    });
+    revalidatePath("/organization/manage");
+    return { code: enrollment.code, expiresAt: enrollment.expiresAt };
+  } catch (error) {
+    return { error: message(error) };
+  }
+}
+
+export async function revokeExecutionNode(formData: FormData): Promise<void> {
+  const owner = await requireOrganizationOwner();
+  const id = String(formData.get("id") ?? "");
+  try {
+    await agentsApi(`/api/nodes/${encodeURIComponent(id)}`, owner.actor, { method: "DELETE", scopes: owner.scopes });
+  } catch (error) {
+    back("error", message(error));
+  }
+  back("notice", "Node-Zugang widerrufen. Das Gerät kann keine Aufgaben ausführen.");
+}
+
 export async function organizationLiveTicket(): Promise<{ origin: string | null; ticket: string | null }> {
   const access = await getOrganizationAccess();
   const origin = agentsApiOrigin();

@@ -33,3 +33,24 @@ export interface OrganizationAuditEntry {
   after: unknown;
   createdAt: number;
 }
+
+export interface ExecutionNode {
+  id: string;
+  name: string;
+  projectId: string | null;
+  status: "paired" | "online" | "offline" | "revoked";
+  capabilities: {
+    host?: { platform?: string; architecture?: string; logicalCpus?: number | null; memoryBytes?: number | null };
+    containers?: { available: boolean; rootless?: boolean };
+    gpus?: string[];
+    localModelServices?: { name: string; models: string[] }[];
+  };
+  lastSeenAt: number | null;
+  createdAt: number;
+  revokedAt: number | null;
+}
+
+export interface NodeControlPlane {
+  environment: "dev" | "prod";
+  nodes: ExecutionNode[];
+}

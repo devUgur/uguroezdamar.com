@@ -41,7 +41,8 @@
       { "name": "AGENTS", "class_name": "AgentRuntime" },
       { "name": "HUB", "class_name": "LiveHub" },
       { "name": "OFFICE", "class_name": "OfficePresence" },
-      { "name": "INDEXER", "class_name": "KnowledgeIndexer" }
+      { "name": "INDEXER", "class_name": "KnowledgeIndexer" },
+      { "name": "NODE_SESSIONS", "class_name": "NodeSession" }
     ]
   },
   // Knowledge index (ADR 0037). The deploy workflow creates it in the deploy account if missing (1024 dimensions,
@@ -50,7 +51,8 @@
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["AgentRuntime", "LiveHub"] },
     { "tag": "v2", "new_sqlite_classes": ["OfficePresence"] },
-    { "tag": "v3", "new_sqlite_classes": ["KnowledgeIndexer"] }
+    { "tag": "v3", "new_sqlite_classes": ["KnowledgeIndexer"] },
+    { "tag": "v4", "new_sqlite_classes": ["NodeSession"] }
   ],
   "env": {
     "dev": {
@@ -83,7 +85,8 @@
           { "name": "AGENTS", "class_name": "AgentRuntime" },
           { "name": "HUB", "class_name": "LiveHub" },
           { "name": "OFFICE", "class_name": "OfficePresence" },
-          { "name": "INDEXER", "class_name": "KnowledgeIndexer" }
+          { "name": "INDEXER", "class_name": "KnowledgeIndexer" },
+          { "name": "NODE_SESSIONS", "class_name": "NodeSession" }
         ]
       },
       "vectorize": [{ "binding": "KNOWLEDGE", "index_name": "uguroezdamar-knowledge-dev" }]

@@ -1,0 +1,72 @@
+# ADR 0042: Hybrid-Ausführung mit lokalen Nodes
+
+- Status: angenommen (Gates 1–3 umgesetzt und im Repository seit 29.11.2026); Ausführung und Scheduling folgen nach dem Plan für den lokalen Entwickler
+- Datum: 2026-11-27
+- Beteiligte: Projektverantwortlicher
+- Ergänzt: [ADR 0036](0036-isolated-workstations-and-previews.md), [ADR 0040](0040-platform-core-and-providers.md)
+
+## Kontext
+
+Die Cloud-Control-Plane und die isolierte Cloudflare-Workstation existieren bereits. Der Architekturvorschlag ergänzt einen zweiten Ausführungsort: vom Owner oder später einem Mandanten betriebene Nodes mit lokaler CPU, GPU, Docker und lokalen Modellservern. Ein Node darf nicht mit dem Portal-Service-Token, einem Cloudflare-Token oder einem allgemein verwendbaren GitHub-Zugang ausgestattet werden. Das API-Backend ist derzeit an das Owner-Portal und dessen Mandantenmodell gebunden; ein beliebiger Remote-Node kann daher noch nicht sicher registriert werden.
+
+## Entscheidungsvorschlag
+
+### Control Plane und Ausführung bleiben getrennt
+
+- `apps/api` bleibt für Identität, Aufgaben, Projektfreigaben, Policies, Scheduling, Kosten und Audit zuständig.
+- Ausführung erfolgt hinter einem gemeinsamen `ExecutionPort`. Cloudflare Container bleiben Standard für Cloud-Ausführung. Ein lokaler Node ist ein explizit freigegebener, unabhängiger Adapter und wird nicht in `WorkstationPort` hineingezwängt.
+- Modellanbieter und Ausführungsort sind orthogonal: Ein lokaler Node kann ein lokales Ollama-/OpenAI-kompatibles Modell bereitstellen; ein Cloud-Run kann einen freigegebenen Anbieter nutzen.
+- Scheduling berücksichtigt Projektfreigabe, benötigte Fähigkeiten, Online-Status, Ressourcen, Datenrichtlinie und Kostengrenze. Bei keinem passenden Node wird der Lauf abgewiesen oder nach sichtbarer Policy auf Cloud-Ausführung zurückgefallen; private Daten fallen nie stillschweigend auf einen anderen Ausführungsort.
+
+### Enrollment und Verbindung
+
+- Enrollment wird ausschließlich von einer authentifizierten Owner-/Tenant-UI initiiert. Es verwendet ein zufälliges, einmaliges, kurzlebiges Pairing-Geheimnis; serverseitig wird nur dessen Hash gespeichert. Der Code wird an einen Tenant und optionale Projekte gebunden, atomar verbraucht und nach einem Fehlversuchlimit gesperrt.
+- Danach besitzt der Node eine eigene widerrufbare Ed25519-Identität. Der private Schlüssel wird lokal generiert, mit einer 14+ Zeichen Passphrase über scrypt und AES-256-GCM verschlüsselt und in `~/.ugur/nodes` mit POSIX-Modus `0600` oder einer Windows-ACL auf die aktuelle Benutzer-SID beschränkt gespeichert. Die Passphrase wird bei jedem Start verdeckt abgefragt und nie gespeichert. Portal-/Worker-Service-Secrets werden nie an Nodes ausgegeben.
+- Nodes bauen ausgehend eine TLS-gesicherte WebSocket-Verbindung auf. Das API-Ende verwendet ein Durable Object mit Hibernation, Ed25519-Challenge-Auth, begrenzter Nachrichtengröße, pro-Node Verbindungsrate, 15-Sekunden-Authentifizierungsfenster, 90-Sekunden-Heartbeat-Timeout, Backoff und Reconnect. Jede Verbindung bekommt eine neue 256-Bit-Challenge; die Signatur ist domain-separated und nur für die registrierte Node-ID gültig. Lange Poll-Loops oder vom Cloud-Worker initiierte eingehende Verbindungen werden vermieden.
+- Jeder Arbeitsauftrag ist kurzlebig, signiert, tenant-/projekt-/run-gebunden, idempotent und mit Capability-, Ressourcen-, Laufzeit- und Datenklassengrenzen versehen. Ergebnisse enthalten Output-Redaktion, Hashes und Laufstatus. Widerruf beendet die Verbindung und verwirft noch nicht gestartete Leases.
+
+### Isolation und minimale Rechte
+
+- Das Node-Agent-Programm führt selbst keine vom Modell gelieferte Shell-Zeile aus. Es validiert einen versionierten Auftragsvertrag und startet eine frische Workstation.
+- Container-Execution verlangt standardmäßig Rootless-Engine, nicht privilegierte Container, non-root, read-only Root-Dateisystem, entfernte Linux-Capabilities, seccomp, CPU-/RAM-/Disk-/Zeitlimits und deaktivierten Netzwerkzugang. Der Docker-Socket und Host-Pfade werden nie an den Arbeitscontainer gereicht. Ist ein sicherer Executor nicht verfügbar, kann der Node höchstens lokal inventarisiert werden.
+- Repository-Zugang wird über kurzlebige, eng auf Repository und Operation begrenzte Credentials vermittelt und weder gespeichert noch an Modell oder Container-Umgebung weitergegeben. Egress wird standardmäßig verweigert und nur über einen projektgebundenen Gateway geöffnet.
+- Modelldienste werden nur als Fähigkeit mit Modell-ID und Ressourcenanforderung angekündigt. Credentials, Prompt-Inhalte und Modellantworten sind keine Capability-Metadaten.
+
+### Mandantenfähigkeit und Self-Hosting
+
+- Der erste produktive Node-Slice ist owner-only und nutzt bestehende Projektfreigaben. Tenant-Rollen, Abrechnung, Datenhaltung, Rate Limits und Node-Admins müssen vor externer Mehrmandantenfreigabe vollständig modelliert werden.
+- Self-Hosting folgt erst nach Entkopplung der Control-Plane-Ports von Cloudflare und einer dokumentierten Installations-/Upgrade-/Backup-/Schlüsselrotation. Es wird kein zweiter Broker oder Agentenframework eingeführt, solange Durable Objects den Bedarf erfüllen.
+
+## Implementierungsplan und Gates
+
+1. **Inventar (umgesetzt):** `pnpm ugur node inspect` erkennt lokale CPU, Arbeitsspeicher, Docker-Sicherheitsmodus, NVIDIA-GPUs und Dienste auf den fest codierten Loopback-Adressen von Ollama/LM Studio. Keine Registrierung oder Aufgaben.
+2. **Owner-Enrollment (umgesetzt):** API-D1 speichert Enrollment und Node projektgebunden. Der Pairing-Code ist zufällig, gehasht, zehn Minuten gültig, einmalig verbrauchbar und IP-rate-limited; unautorisierte Versuche speichern nur einen mit dem API-Service-Token gepfefferten IP-Fingerprint. Die API nimmt nur Ed25519-SPKI-Schlüssel an. Die Owner-Oberfläche zeigt den Code einmalig; `pnpm ugur node pair --stage dev|prod` fragt Code und Passphrase verdeckt ab und sendet nur den öffentlichen Schlüssel. Widerruf ist tenantgebunden und auditiert.
+3. **Presence-Verbindung (umgesetzt):** `pnpm ugur node connect <node-id> --stage dev|prod` entsperrt den privaten Schlüssel lokal und baut ausgehend eine hibernierbare WebSocket-Verbindung auf. `NodeSession` validiert frische Ed25519-Challenges, begrenzt Nachrichten, Connections und Heartbeat-Ausfall; Status, CPU/RAM, Container- und Modellfähigkeiten werden im Portal gezeigt. Reconnect nutzt exponentiellen Backoff. Revocation schließt den Socket.
+4. **Executor:** versionierter Task-Lease-Vertrag und isolierter, rootless Container-Adapter; nur lesende Tasks zuerst. Kill, Timeout, Netzwerkregeln, Quoten und Cleanup werden vor Schreibrechten belegt.
+5. **Scheduling und Modelle:** capability-basiertes Routing unter Daten- und Kostenpolicy; explizite Fallback-Entscheidung, nachvollziehbare Metriken und Modelldiscovery ohne Secrets.
+6. **Mehrmandant und Self-Hosting:** eigene Identitäts-/Rollenmodelle, getrennte Limits, operative Doku und Provider-Adapter vor externer Freigabe.
+
+Jedes Gate erfordert eine Dev-Abnahme. Die Node-Verbindung und Container-Ausführung werden nicht aktiviert oder deployt, bevor Authentifizierung, Isolation, Migration und Widerruf geprüft sind. Produktion bleibt eine separate Owner-Freigabe.
+
+## Folgen
+
+- Die lokale Capability-Inventur, Owner-Enrollment/Revocation und Presence-Verbindung sind implementiert. Nodes erhalten keine Aufgaben und führen nichts aus.
+- Capability-Scheduling und lokale Befehlsausführung sind noch nicht implementiert; deren Verträge sind durch diese Entscheidung festgelegt.
+- Der verschlüsselte private Schlüssel kann durch den Node-Benutzer plus seine Passphrase entsperrt werden; privilegierte Malware auf dem Host bleibt eine Vertrauensgrenze. Deshalb verarbeitet der Node ausschließlich Presence, bis der Sandbox-Executor separat abgenommen ist.
+- Rootless Docker senkt das Schadensausmaß, ersetzt aber keine Kernel-/Container-Isolation oder Egress-Policy.
+
+## Quellen
+
+- [Cloudflare Durable Objects: WebSockets und Hibernation](https://developers.cloudflare.com/durable-objects/best-practices/websockets/)
+- [Docker Engine: Rootless Mode](https://docs.docker.com/engine/security/rootless/)
+
+## Nachtrag 29.11.2026: übernommen für den hybriden Entwickler
+
+Die Gates 1 bis 3 (von Codex gebaut) sind geprüft und mit Tests (`tests/execution-nodes.test.ts`) ins Repository übernommen. Sie sind der Schritt L0 im [Plan für den lokalen Entwickler](../../product/local-developer-plan.md). Gegenüber dem Entwurf gilt:
+
+- **Projektbindung:** Ein Node gilt ohne Projekt für alle aktiven Projekte des Mandanten. Das ist der Normalfall für den hybriden Betrieb. Eine Bindung an genau ein Projekt bleibt möglich.
+- **Mandant:** Die Node-Sitzung liest ihn aus der Zeile des Nodes und nicht mehr fest als Owner.
+- **Heartbeat:** alle 4 Minuten, Ende der Sitzung nach 12 Minuten ohne Heartbeat. Ein Durable Object wacht damit seltener auf, und D1 bekommt weniger Schreibzugriffe. Läuft die Frist ab, wird der Node auch dann als offline markiert, wenn die Verbindung von Serverseite geschlossen wird.
+- **Migration:** neu nummeriert als `0034_execution_nodes.sql`.
+
+Gate 4 (Executor) folgt als L1: zuerst `code_verify` auf dem Node, danach das Coding-CLI im Container (L3).

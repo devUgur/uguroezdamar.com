@@ -6,8 +6,9 @@ import type { KnowledgeIndexer } from "./indexer-object.ts";
 import type { OfficePresence } from "./presence-object.ts";
 import type { Workstation } from "./workstation-object.ts";
 import { cloudflareUsage } from "./usage.ts";
+import type { NodeSession } from "./node-session-object.ts";
 
-type PortKeys = "DB" | "CONFIG" | "FILES" | "AI" | "KNOWLEDGE" | "AGENTS" | "HUB" | "OFFICE" | "INDEXER" | "WORKSTATION" | "INFRA_USAGE";
+type PortKeys = "DB" | "CONFIG" | "FILES" | "AI" | "KNOWLEDGE" | "AGENTS" | "HUB" | "OFFICE" | "INDEXER" | "WORKSTATION" | "NODE_SESSIONS" | "INFRA_USAGE";
 
 /** The bindings wrangler.jsonc declares, with Cloudflare's own types. Only this folder sees them (ADR 0040). */
 export interface CloudflareBindings extends Omit<Env, PortKeys> {
@@ -21,6 +22,7 @@ export interface CloudflareBindings extends Omit<Env, PortKeys> {
   OFFICE: DurableObjectNamespace<OfficePresence>;
   INDEXER: DurableObjectNamespace<KnowledgeIndexer>;
   WORKSTATION?: DurableObjectNamespace<Workstation>;
+  NODE_SESSIONS?: DurableObjectNamespace<NodeSession>;
 }
 
 /** A Durable Object namespace as a directory of actors by name. */
@@ -49,6 +51,7 @@ export function platformFrom(bindings: CloudflareBindings): Env {
     OFFICE: directory(bindings.OFFICE),
     INDEXER: directory(bindings.INDEXER),
     WORKSTATION: bindings.WORKSTATION ? directory(bindings.WORKSTATION) : undefined,
+    NODE_SESSIONS: bindings.NODE_SESSIONS ? directory(bindings.NODE_SESSIONS) : undefined,
     INFRA_USAGE: bindings.CF_ANALYTICS_TOKEN && bindings.CF_ACCOUNT_ID ? cloudflareUsage(bindings.CF_ANALYTICS_TOKEN, bindings.CF_ACCOUNT_ID) : undefined,
   };
   built.set(bindings, env);

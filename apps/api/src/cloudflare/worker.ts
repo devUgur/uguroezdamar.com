@@ -10,6 +10,7 @@ export { LiveHub } from "./hub-object.ts";
 export { KnowledgeIndexer } from "./indexer-object.ts";
 export { OfficePresence } from "./presence-object.ts";
 export { Workstation } from "./workstation-object.ts";
+export { NodeSession } from "./node-session-object.ts";
 export { GitGateway, PreviewGateway, RegistryGateway } from "./gateways.ts";
 
 export default {

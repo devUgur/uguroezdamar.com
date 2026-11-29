@@ -3,6 +3,7 @@ import type { OfficePresenceCore } from "./office/presence.ts";
 import type { ActorDirectory, BlobPort, InferencePort, InfraUsagePort, KeyValuePort, SqlPort, VectorIndexPort } from "./platform/ports.ts";
 import type { AgentRuntimePort } from "./runtime/port.ts";
 import type { WorkstationPort } from "./workstation/port.ts";
+import type { NodeSessionPort } from "./nodes/port.ts";
 
 /** Async view of an actor: on Cloudflare every call to a Durable Object is a remote call. */
 type Remote<T> = { [K in keyof T]: T[K] extends (...args: infer A) => infer R ? (...args: A) => Promise<Awaited<R>> : never };
@@ -34,6 +35,8 @@ export interface Env {
   INDEXER: ActorDirectory<KnowledgeIndexerPort>;
   /** Isolated execution of the agents (ADR 0036). Absent until a host provides it (Cloudflare: Workers Paid). */
   WORKSTATION?: ActorDirectory<WorkstationPort>;
+  /** Device presence channels (ADR 0042). Optional in local fakes until the Worker binding is configured. */
+  NODE_SESSIONS?: ActorDirectory<NodeSessionPort>;
 
   /** The host's own infrastructure usage today (docs/operations/cloudflare-usage.md). Absent without an analytics token. */
   INFRA_USAGE?: InfraUsagePort;

@@ -29,6 +29,9 @@ export type EventType =
   | "policy_allowed"
   | "workflow_updated"
   | "knowledge_indexed"
+  | "node_pairing_created"
+  | "node_registered"
+  | "node_revoked"
 
   | "sandbox_run"
   | "preview_deployed";

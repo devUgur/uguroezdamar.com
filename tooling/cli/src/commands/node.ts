@@ -1,0 +1,306 @@
+import { execFileSync } from "node:child_process";
+import { createCipheriv, createDecipheriv, createPrivateKey, generateKeyPairSync, randomBytes, randomUUID, scryptSync, sign } from "node:crypto";
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cpus, freemem, homedir, platform, totalmem } from "node:os";
+import { join } from "node:path";
+import { askHidden } from "../lib/prompt.ts";
+import type { Stage } from "../lib/stages.ts";
+
+type LocalModelService = { name: string; models: string[] };
+const API_ORIGINS: Record<Stage, string> = { dev: "https://api-dev.uguroezdamar.com", prod: "https://api.uguroezdamar.com" };
+
+/** Registers only a public key with a single-use code. The private key stays in the local user's config. */
+export async function pairNode(stage: Stage): Promise<number> {
+  const code = await askHidden("Einmaligen Pairing-Code aus dem Owner-Portal eingeben: ");
+  if (!code || !/^[A-Za-z0-9_-]{40,48}$/.test(code)) {
+    console.error("Pairing abgebrochen: Code ungültig oder es wird ein interaktives Terminal benötigt.");
+    return 1;
+  }
+  const passphrase = await askHidden("Schlüssel-Passphrase festlegen (mindestens 14 Zeichen): ");
+  if (!passphrase || passphrase.length < 14) {
+    console.error("Pairing abgebrochen: Die Passphrase muss mindestens 14 Zeichen lang sein.");
+    return 1;
+  }
+  const confirmation = await askHidden("Passphrase wiederholen: ");
+  if (passphrase !== confirmation) {
+    console.error("Pairing abgebrochen: Passphrases stimmen nicht überein.");
+    return 1;
+  }
+  const nodeId = randomUUID();
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const directory = join(homedir(), ".ugur", "nodes");
+  const keyPath = join(directory, `${nodeId}.key`);
+  const profilePath = join(directory, `${nodeId}.json`);
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  if (platform() !== "win32") await chmod(directory, 0o700);
+  const windowsSid = platform() === "win32" ? restrictWindowsDirectory(directory) : null;
+  if (platform() === "win32" && !windowsSid) {
+    console.error("Pairing abgebrochen: Der lokale Schlüsselordner ließ sich nicht auf dieses Windows-Konto beschränken.");
+    return 1;
+  }
+  await writeFile(keyPath, encryptPrivateKey(privateKey.export({ type: "pkcs8", format: "pem" }).toString(), passphrase), { flag: "wx", mode: 0o600 });
+  if (platform() !== "win32") await chmod(keyPath, 0o600);
+  if (windowsSid && !restrictWindowsKeyFile(keyPath, windowsSid)) {
+    await rm(keyPath, { force: true });
+    console.error("Pairing abgebrochen: Der lokale Schlüsselordner ließ sich nicht auf dieses Windows-Konto beschränken.");
+    return 1;
+  }
+  await writeFile(profilePath, JSON.stringify({ version: 1, nodeId, stage }), { flag: "wx", mode: 0o600 });
+  if (platform() !== "win32") await chmod(profilePath, 0o600);
+  if (windowsSid && !restrictWindowsKeyFile(profilePath, windowsSid)) {
+    await rm(keyPath, { force: true });
+    await rm(profilePath, { force: true });
+    console.error("Pairing abgebrochen: Das lokale Geräteprofil ließ sich nicht beschränken.");
+    return 1;
+  }
+  const publicKeyBase64 = publicKey.export({ type: "spki", format: "der" }).toString("base64url");
+  let response: Response;
+  try {
+    response = await fetch(`${API_ORIGINS[stage]}/api/nodes/enroll`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code, nodeId, publicKey: publicKeyBase64 }),
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    console.error(`Verbindung fehlgeschlagen. Die verschlüsselte Geräteidentität bleibt unter ${keyPath}; falls der Server den Code bereits verbraucht hat, ist ein neuer Pairing-Code nötig.`);
+    return 1;
+  }
+  const result = await response.json().catch(() => ({})) as { error?: string; status?: string };
+  if (!response.ok) {
+    await rm(keyPath, { force: true });
+    await rm(profilePath, { force: true });
+    console.error(result.error ?? `Pairing fehlgeschlagen (${response.status}).`);
+    return 1;
+  }
+  console.log(`Node registriert (${stage}), Status: ${result.status ?? "paired"}. Noch nicht verbunden oder ausführbar.`);
+  console.log(`Geräte-ID: ${nodeId}`);
+  console.log(`Verschlüsselte Geräteidentität gespeichert: ${keyPath}`);
+  return 0;
+}
+
+interface EncryptedKey {
+  version: 1;
+  salt: string;
+  iv: string;
+  tag: string;
+  ciphertext: string;
+}
+
+function encryptPrivateKey(privatePem: string, passphrase: string): string {
+  const salt = randomBytes(16);
+  const iv = randomBytes(12);
+  const key = scryptSync(passphrase, salt, 32, { N: 32_768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const ciphertext = Buffer.concat([cipher.update(privatePem, "utf8"), cipher.final()]);
+  return JSON.stringify({ version: 1, salt: salt.toString("base64url"), iv: iv.toString("base64url"), tag: cipher.getAuthTag().toString("base64url"), ciphertext: ciphertext.toString("base64url") } satisfies EncryptedKey);
+}
+
+function decryptPrivateKey(encrypted: EncryptedKey, passphrase: string): string {
+  const key = scryptSync(passphrase, Buffer.from(encrypted.salt, "base64url"), 32, { N: 32_768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+  const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(encrypted.iv, "base64url"));
+  decipher.setAuthTag(Buffer.from(encrypted.tag, "base64url"));
+  return Buffer.concat([decipher.update(Buffer.from(encrypted.ciphertext, "base64url")), decipher.final()]).toString("utf8");
+}
+
+function restrictWindowsDirectory(directory: string): string | null {
+  try {
+    const identity = execFileSync("whoami", ["/user", "/fo", "csv", "/nh"], { encoding: "utf8", timeout: 2_000, stdio: ["ignore", "pipe", "ignore"] });
+    const sid = identity.match(/S-1-[0-9-]+/)?.[0];
+    if (!sid) return null;
+    execFileSync("icacls", [directory, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`], { timeout: 2_000, stdio: "ignore" });
+    return sid;
+  } catch {
+    return null;
+  }
+}
+
+function restrictWindowsKeyFile(keyPath: string, sid: string): boolean {
+  try {
+    execFileSync("icacls", [keyPath, "/inheritance:r", "/grant:r", `*${sid}:R`], { timeout: 2_000, stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A bounded, read-only inventory. This never contacts the control plane or reads credentials. */
+export async function inspectNode(): Promise<number> {
+  console.log(JSON.stringify(await snapshotNode(), null, 2));
+  return 0;
+}
+
+async function snapshotNode() {
+  const dockerSecurity = readDockerSecurity();
+  const [ollama, lmStudio] = await Promise.all([
+    readModels("Ollama", "http://127.0.0.1:11434/api/tags", (body) =>
+      Array.isArray(body.models) ? body.models.map((item) => stringField(item, "name")) : []),
+    readModels("LM Studio", "http://127.0.0.1:1234/v1/models", (body) =>
+      Array.isArray(body.data) ? body.data.map((item) => stringField(item, "id")) : []),
+  ]);
+  const gpus = readGpuNames();
+  const services = [ollama, lmStudio].filter((value): value is LocalModelService => value !== null);
+  const output = {
+    status: "local-only inventory",
+    host: { platform: platform(), architecture: process.arch, logicalCpus: cpus().length, memoryBytes: totalmem(), freeMemoryBytes: freemem() },
+    containers: dockerSecurity === null ? { available: false } : {
+      available: true,
+      rootless: dockerSecurity.some((value) => value.toLowerCase().includes("rootless")),
+    },
+    gpus,
+    localModelServices: services,
+    security: [
+      "This command is read-only and does not enroll this machine.",
+      "Only fixed loopback endpoints are queried; provider credentials and model payloads are never read.",
+    ],
+  };
+  return output;
+}
+
+let stopping = false;
+let activeSocket: WebSocket | null = null;
+
+/** Runs a presence-only node connection. It accepts no task or command messages. */
+export async function connectNode(stage: Stage, nodeId: string): Promise<number> {
+  if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(nodeId)) {
+    console.error("Node-ID ungültig. Verwende die Geräte-ID aus `pnpm ugur node pair`.");
+    return 1;
+  }
+  const directory = join(homedir(), ".ugur", "nodes");
+  const profilePath = join(directory, `${nodeId}.json`);
+  const keyPath = join(directory, `${nodeId}.key`);
+  let profile: { version?: number; nodeId?: string; stage?: Stage };
+  try { profile = JSON.parse(await readFile(profilePath, "utf8")) as typeof profile; }
+  catch { console.error("Lokales Node-Profil nicht gefunden. Pairing erneut ausführen."); return 1; }
+  if (profile.version !== 1 || profile.nodeId !== nodeId || profile.stage !== stage) {
+    console.error("Die Node-ID gehört nicht zu diesem Environment.");
+    return 1;
+  }
+  const passphrase = await askHidden("Geräte-Schlüssel-Passphrase: ");
+  if (!passphrase) { console.error("Ein interaktives Terminal ist erforderlich."); return 1; }
+  let privatePem: string;
+  try {
+    const encrypted = JSON.parse(await readFile(keyPath, "utf8")) as EncryptedKey;
+    privatePem = decryptPrivateKey(encrypted, passphrase);
+  } catch {
+    console.error("Geräteschlüssel konnte nicht entschlüsselt werden.");
+    return 1;
+  }
+  const privateKey = createPrivateKey(privatePem);
+  stopping = false;
+  process.once("SIGINT", () => { stopping = true; activeSocket?.close(1000, "node stopping"); });
+  console.log(`Node ${nodeId} verbindet sich mit ${stage}. Nur Status und Fähigkeiten werden übertragen; Aufgaben-Ausführung ist deaktiviert. Mit Ctrl+C beenden.`);
+  let attempt = 0;
+  while (!stopping) {
+    await connectOnce(stage, nodeId, privateKey).catch(() => undefined);
+    if (stopping) break;
+    const backoff = Math.min(30_000, 1_000 * 2 ** Math.min(attempt++, 5)) + Math.floor(Math.random() * 1_000);
+    await new Promise((resolve) => setTimeout(resolve, backoff));
+  }
+  return 0;
+}
+
+function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof createPrivateKey>): Promise<void> {
+  return new Promise((resolve) => {
+    const origin = API_ORIGINS[stage].replace(/^https:/, "wss:");
+    const socket = new WebSocket(`${origin}/api/nodes/connect?nodeId=${encodeURIComponent(nodeId)}`);
+    activeSocket = socket;
+    let authenticated = false;
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
+    socket.addEventListener("open", () => console.log("WebSocket verbunden; Geräte-Challenge wird geprüft."), { once: true });
+    socket.addEventListener("message", async (event) => {
+      if (typeof event.data !== "string") return;
+      let message: { type?: string; challenge?: string };
+      try { message = JSON.parse(event.data) as typeof message; } catch { socket.close(1008, "invalid message"); return; }
+      if (!authenticated && message.type === "challenge" && message.challenge && /^[A-Za-z0-9_-]{40,64}$/.test(message.challenge)) {
+        const payload = Buffer.from(`ugur-node-v1:${nodeId}:${message.challenge}`);
+        const signature = sign(null, payload, privateKey).toString("base64url");
+        socket.send(JSON.stringify({ type: "authenticate", signature }));
+        return;
+      }
+      if (!authenticated && message.type === "authenticated") {
+        authenticated = true;
+        console.log("Node ist online.");
+        const send = async () => {
+          if (socket.readyState !== WebSocket.OPEN) return;
+          const snapshot = await snapshotNode();
+          socket.send(JSON.stringify({ type: "heartbeat", capabilities: { host: snapshot.host, containers: snapshot.containers, gpus: snapshot.gpus.slice(0, 16), localModelServices: snapshot.localModelServices.map((service) => ({ name: service.name, models: service.models.slice(0, 25) })) } }));
+        };
+        await send();
+        // Every 4 minutes: the session ends after 12 minutes without one (NodeSession). Fewer wake-ups, fewer writes.
+        heartbeat = setInterval(() => { void send(); }, 4 * 60_000);
+        return;
+      }
+      // The presence-only protocol intentionally has no task or shell operation.
+      if (message.type === "revoked") socket.close(1008, "revoked");
+      else if (message.type !== "heartbeat_ack") socket.close(1008, "unsupported message");
+    });
+    socket.addEventListener("close", () => {
+      if (heartbeat) clearInterval(heartbeat);
+      if (activeSocket === socket) activeSocket = null;
+      resolve();
+    }, { once: true });
+    socket.addEventListener("error", () => socket.close(), { once: true });
+  });
+}
+
+function readDockerSecurity(): string[] | null {
+  try {
+    const output = execFileSync("docker", ["info", "--format", "{{json .SecurityOptions}}"], { encoding: "utf8", timeout: 2_000, stdio: ["ignore", "pipe", "ignore"] });
+    const parsed: unknown = JSON.parse(output.trim());
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : null;
+  } catch {
+    return null;
+  }
+}
+
+function readGpuNames(): string[] {
+  try {
+    return execFileSync("nvidia-smi", ["--query-gpu=name", "--format=csv,noheader"], { encoding: "utf8", timeout: 2_000, stdio: ["ignore", "pipe", "ignore"] })
+      .split(/\r?\n/).map((name) => name.trim()).filter(Boolean).slice(0, 16);
+  } catch {
+    return [];
+  }
+}
+
+async function readModels(name: string, url: string, extract: (body: Record<string, unknown>) => string[]): Promise<LocalModelService | null> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 800);
+  try {
+    const response = await fetch(url, { signal: controller.signal, redirect: "error", headers: { accept: "application/json" } });
+    if (!response.ok) return null;
+    const length = Number(response.headers.get("content-length") ?? 0);
+    if (length > 256_000) return null;
+    const reader = response.body?.getReader();
+    if (!reader) return null;
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 256_000) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    const body: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+    const models = extract(body as Record<string, unknown>).filter(Boolean).slice(0, 100);
+    return { name, models };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function stringField(value: unknown, field: string): string {
+  if (!value || typeof value !== "object") return "";
+  const fieldValue = (value as Record<string, unknown>)[field];
+  return typeof fieldValue === "string" ? fieldValue.slice(0, 160) : "";
+}

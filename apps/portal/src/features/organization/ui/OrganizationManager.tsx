@@ -1,11 +1,12 @@
-import type { OrganizationAuditEntry, OrganizationCatalog } from "../types";
+import type { ExecutionNode, OrganizationAuditEntry, OrganizationCatalog } from "../types";
 import { createOrganizationRole, updateOrganizationInstance, updateOrganizationRole } from "../actions";
 import { OrganizationLiveSync } from "./OrganizationLiveSync";
+import { NodeManager } from "./NodeManager";
 
 const field = "mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm";
 const label = "block text-sm font-medium";
 
-export function OrganizationManager({ catalog, audit, error, auditError, notice }: { catalog: OrganizationCatalog | null; audit: OrganizationAuditEntry[]; error: string | null; auditError: string | null; notice: string | null }) {
+export function OrganizationManager({ catalog, audit, error, auditError, notice, nodes, nodeError, projects, environment }: { catalog: OrganizationCatalog | null; audit: OrganizationAuditEntry[]; error: string | null; auditError: string | null; notice: string | null; nodes: ExecutionNode[]; nodeError: string | null; projects: { id: string; name: string }[]; environment: "dev" | "prod" }) {
   const apiReady = !auditError;
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-5 py-10">
@@ -17,6 +18,7 @@ export function OrganizationManager({ catalog, audit, error, auditError, notice 
       </header>
       {notice ? <p role="status" className="rounded-md border border-border p-3 text-sm">{notice}</p> : null}
       {error ? <p role="alert" className="rounded-md border border-destructive p-3 text-sm text-destructive">{error}</p> : null}
+      <NodeManager nodes={nodes} projects={projects} environment={environment} error={nodeError} />
       {!catalog ? null : <>
         <section className="flex flex-col gap-4" aria-labelledby="instance-title">
           <div><h2 id="instance-title" className="font-serif text-xl">Registrierte Agenteninstanzen</h2><p className="mt-1 text-sm text-muted-foreground">Nur bekannte Runtime-Instanzen lassen sich umbenennen, umplatzieren oder deaktivieren. Aktive Runs blockieren eine Deaktivierung.</p></div>
