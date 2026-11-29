@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vitest";
+import { approvalPreview } from "../apps/api/src/approval-preview.ts";
+import { apiHarness } from "./_helpers/api-env.ts";
+
+/** Durchstich D3: Ugur decides an approval in the office inbox, seeing what it would change. */
+describe("previews of approvals", () => {
+  it("shows a commit's files with the start of their content and a pull request's text", () => {
+    const content = Array.from({ length: 60 }, (_, index) => `Zeile ${index + 1}`).join("\n");
+    const commit = approvalPreview("repo_commit_files", JSON.stringify({ projectId: "p", args: { branch: "agent/x", message: "Konfiguration", files: [{ path: "a.md", content }, { path: "alt.md", delete: true }] } }));
+    expect(commit.projectId).toBe("p");
+    expect(commit.preview).toMatchObject({ kind: "files", branch: "agent/x", message: "Konfiguration" });
+    const files = commit.preview?.kind === "files" ? commit.preview.files : [];
+    expect(files[0]).toMatchObject({ path: "a.md", lines: 60, delete: false });
+    expect(files[0]?.excerpt.split("\n")).toHaveLength(40);
+    expect(files[1]).toMatchObject({ path: "alt.md", delete: true });
+    expect(approvalPreview("repo_open_pull_request", JSON.stringify({ args: { branch: "agent/x", title: "CI", body: "Fügt CI hinzu" } })).preview).toEqual({ kind: "pull_request", branch: "agent/x", title: "CI", body: "Fügt CI hinzu" });
+    expect(approvalPreview("repo_create", "kaputt")).toEqual({ projectId: null, preview: null });
+  });
+
+  it("comes with every pending approval the API lists", async () => {
+    const { request, db } = apiHarness();
+    await db
+      .prepare("INSERT INTO approvals (id, tenant_id, agent_id, action, details, status) VALUES ('11111111-1111-4111-8111-111111111111', 'owner', 'developer', 'repo_commit_files', ?, 'pending')")
+      .bind(JSON.stringify({ projectId: "mein-neues-projekt", args: { branch: "agent/a", message: "m", files: [{ path: "README.md", content: "# Titel" }] } }))
+      .run();
+    const [approval] = (await request("/api/approvals")).body as { projectId: string; preview: { kind: string; files: { path: string }[] } }[];
+    expect(approval?.projectId).toBe("mein-neues-projekt");
+    expect(approval?.preview.files.map((file) => file.path)).toEqual(["README.md"]);
+  });
+});

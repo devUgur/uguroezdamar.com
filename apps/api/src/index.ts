@@ -24,6 +24,7 @@ import { handleKnowledge } from "./knowledge/routes.ts";
 import { handleUsage } from "./usage/routes.ts";
 import { infraUsage } from "./usage/infra.ts";
 import { sharedThreadView } from "./runtime/shared-view.ts";
+import { approvalPreview } from "./approval-preview.ts";
 import { listPreviews } from "./workstation/previews.ts";
 import { handleSprints } from "./work/sprints.ts";
 import { handleTasks } from "./work/tasks.ts";
@@ -134,7 +135,7 @@ interface ApprovalRow {
 
 async function pendingApprovals(env: Env, tenantId: string, threadId?: string) {
   const { results } = await env.DB.prepare(
-    `SELECT id, agent_id, thread_id, action, summary, risk, warnings, expires_at, created_at FROM approvals
+    `SELECT id, agent_id, thread_id, action, summary, risk, warnings, expires_at, created_at, details FROM approvals
       WHERE tenant_id = ? AND status = 'pending' AND (expires_at IS NULL OR expires_at > unixepoch()) AND (? IS NULL OR thread_id = ?)
       ORDER BY created_at DESC LIMIT 50`,
   )
@@ -149,6 +150,9 @@ async function pendingApprovals(env: Env, tenantId: string, threadId?: string) {
     risk: row.risk ? String(row.risk) : null,
     warnings: row.warnings ? (JSON.parse(String(row.warnings)) as string[]) : [],
     expiresAt: row.expires_at === null ? null : Number(row.expires_at),
+    createdAt: Number(row.created_at),
+    // Project and a short preview, so the office inbox can decide without opening the conversation.
+    ...approvalPreview(String(row.action), row.details ? String(row.details) : null),
   }));
 }
 

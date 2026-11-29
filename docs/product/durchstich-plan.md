@@ -132,4 +132,6 @@ Die dauerhafte Lösung ist **Workers Paid** (5 USD im Monat, keine Tagesgrenze),
 | Freigabe des Plans | Sprint aktiv, erstes Ticket gestartet |
 | Issues | Befund 2: GitHub antwortet mit 403, der Agenten-Zugang darf keine Issues schreiben. **Owner:** Issues-Schreibrecht ergänzen, dann `POST /api/initiatives/:id/publish` (holt fehlende Issues nach) |
 | Umsetzung, Ticket 1 | Der Entwickler schlägt den richtigen Commit auf `agent/markdownlint-config` vor; er wartet auf die Freigabe des Owners im Office |
+| Freigaben | Schwer zu finden, weil jede in einem anderen Gespräch steckt. Jetzt gibt es den Freigaben-Eingang in der Office-Übersicht: alle offenen Freigaben des Bereichs, mit Datei-Vorschau (Commit) oder Titel und Text (PR), direkt freigeben oder ablehnen |
+| Autonomie | `mein-neues-projekt` auf „ausgewogen“ (Owner, 29.11.2026): Commits auf `agent/…` laufen ohne Freigabe, PRs und alles Richtung `main` brauchen sie weiter |
 

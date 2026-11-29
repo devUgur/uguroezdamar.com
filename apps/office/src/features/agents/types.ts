@@ -41,7 +41,17 @@ export interface Approval {
   risk: string | null;
   warnings: string[];
   expiresAt: number | null;
+  /** The project the action belongs to; null on the company level or for old records. */
+  projectId?: string | null;
+  createdAt?: number;
+  /** What the action would change, as the API shows it (apps/api/src/approval-preview.ts). */
+  preview?: ApprovalPreview;
 }
+
+export type ApprovalPreview =
+  | { kind: "files"; branch: string | null; message: string | null; files: { path: string; delete: boolean; excerpt: string; lines: number }[] }
+  | { kind: "pull_request"; branch: string | null; title: string | null; body: string }
+  | null;
 
 export interface AgentEvent {
   id: number;

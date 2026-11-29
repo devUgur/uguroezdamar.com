@@ -1,8 +1,11 @@
+"use client";
+
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { cn } from "@ugur/core";
 import type { Approval, OfficeBoard, OfficeScope } from "../../types";
 import { COLUMNS, type StatusCounts } from "../board/board";
+import { ApprovalCard } from "../chat/ApprovalCard";
 
 interface OfficeOverviewProps {
   scope: OfficeScope;
@@ -33,6 +36,9 @@ const actionClass = "text-xs underline underline-offset-4 hover:text-foreground"
 export function OfficeOverview({ scope, counts, usage, approvals, portalUrl, onOpenBoard, children }: OfficeOverviewProps) {
   const spend = usage ? (scope ? (usage.byProject[scope] ?? { costUsd: 0, calls: 0 }) : usage) : null;
   const open = COLUMNS.filter((column) => column.status !== "done").reduce((sum, column) => sum + counts[column.status], 0);
+  // The inbox: everything that waits for Ugur in this scope, decided right here (durchstich-plan.md, D3).
+  const [decided, setDecided] = useState<ReadonlySet<string>>(new Set());
+  const waiting = approvals.filter((approval) => !decided.has(approval.id) && (!scope || !approval.projectId || approval.projectId === scope));
 
   return (
     <div className="flex flex-col gap-3">
@@ -78,20 +84,20 @@ export function OfficeOverview({ scope, counts, usage, approvals, portalUrl, onO
 
       {children}
 
-      <Widget title={`Freigaben${approvals.length ? ` · ${approvals.length}` : ""}`}>
-        {approvals.length ? (
-          <ul className="flex flex-col gap-2">
-            {approvals.slice(0, 4).map((approval) => (
-              <li key={approval.id} className="text-sm">
+      <Widget title={`Freigaben${waiting.length ? ` · ${waiting.length}` : ""}`}>
+        {waiting.length ? (
+          <ul className="flex flex-col gap-3">
+            {waiting.slice(0, 6).map((approval) => (
+              <li key={approval.id} className="flex flex-col gap-1">
+                <ApprovalCard approval={approval} onDecided={(id) => setDecided((current) => new Set(current).add(id))} />
                 {approval.threadId ? (
-                  <Link href={`/chat/${approval.threadId}`} className="line-clamp-2 underline-offset-4 hover:underline">
-                    {approval.summary ?? approval.action}
+                  <Link href={`/chat/${approval.threadId}`} className={cn(actionClass, "self-end text-muted-foreground")}>
+                    Im Gespräch ansehen
                   </Link>
-                ) : (
-                  <span className="line-clamp-2">{approval.summary ?? approval.action}</span>
-                )}
+                ) : null}
               </li>
             ))}
+            {waiting.length > 6 ? <li className="text-xs text-muted-foreground">und {waiting.length - 6} weitere in den Gesprächen</li> : null}
           </ul>
         ) : (
           <p className="text-sm text-muted-foreground">Nichts wartet auf dich.</p>

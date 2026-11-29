@@ -5,6 +5,7 @@ import { Button, toast } from "@ugur/ui";
 import { cn } from "@ugur/core";
 import { decideApproval } from "../../actions";
 import type { Approval } from "../../types";
+import { ApprovalPreviewView } from "./ApprovalPreviewView";
 
 interface ApprovalCardProps {
   approval: Approval;
@@ -40,6 +41,7 @@ export function ApprovalCard({ approval, onDecided }: ApprovalCardProps) {
         <p className="font-semibold">Freigabe nötig: {approval.action}</p>
         <p className="break-words text-muted-foreground">{approval.summary ?? approval.action}</p>
       </div>
+      <ApprovalPreviewView preview={approval.preview} />
       {approval.warnings.length ? (
         <ul className="flex flex-col gap-1 text-destructive">
           {approval.warnings.map((warning) => (
