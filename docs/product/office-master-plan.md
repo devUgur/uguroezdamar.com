@@ -369,7 +369,7 @@ Was schon belegt ist: Das Zeitlimit hat um 18:30 einen hängenden Schritt beende
 
 **Vorgezogen am 30.11.2026 ([ADR 0047](../architecture/decisions/0047-office-world-of-hex-rooms-and-browser-simulation.md)):**
 
-- Erledigt: Zonen aus Daten als Wabe (Forum, Leitung, Planung, Entwicklung, Serverraum, Prüfstand, Lounge), Anbau bei mehr Agenten, Wegfindung, ein Tempo für alle, Verhalten aus Ereignissen, Übergaben am Forumstisch, Pausen in Lounge und Forum, Figuren und Möbel aus eigenen Bauteilen, WebGPU mit WebGL-2-Rückfall, 2D-Karte aus derselben Simulation.
+- Erledigt: Zonen aus Daten als Wabe (Forum, Leitung, Planung, Entwicklung, Serverraum, Prüfstand, Lounge), Anbau bei mehr Agenten, Wegfindung, ein Tempo für alle, Verhalten aus Ereignissen, Übergaben am Forumstisch, Pausen in Lounge und Forum, menschliche Figuren mit Gesicht und Kleidung, eingerichtete Räume mit echten Wänden, freie Kamera, alles aus eigenen Bauteilen, 60 Bilder je Sekunde auf dem Laptop des Owners, WebGPU mit WebGL-2-Rückfall, 2D-Karte aus derselben Simulation.
 - Offen: Gerätetyp je Platz (braucht Phase 2), Projektfarbe und Dimmen, Verbrauchsanzeigen im Serverraum, Freigabe der Gestaltung durch den Owner, E7.
 
 **Abnahme:** Jede Aussage über Arbeit (am Platz, wartet, Fehler, Übergabe) lässt sich auf ein Ereignis im Verlauf zurückführen; Pausen sind Stimmung und als solche erkennbar. Ein offenes Office ohne Arbeit verbraucht weiter keinen Request.
