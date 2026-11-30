@@ -25,6 +25,8 @@ Die Agenten-Runtime wird nach [ADR 0045](decisions/0045-agent-runtime-independen
 
 Lokale Ausführungs-Nodes stehen in [ADR 0042](decisions/0042-hybrid-execution-nodes.md): Kopplung mit Einmal-Code, eigener Ed25519-Schlüssel, ausgehende WebSocket-Verbindung mit Challenge, Widerruf. Ausführen dürfen sie erst nach der Sandbox-Abnahme (Schritt L1 im [Plan für den lokalen Entwickler](../product/local-developer-plan.md)). Die Cloud-Workstation aus ADR 0036 bleibt ein eigener Adapter.
 
+Die Welt des Office ist seit [ADR 0047](decisions/0047-office-world-of-hex-rooms-and-browser-simulation.md) eine Wabe aus Räumen mit einer Simulation im Browser. Der Server führt nur noch, wer arbeitet, wartet oder gescheitert ist; Plätze, Wege und Pausen gehören `apps/office`.
+
 Der GitHub-Zugang ist seit [ADR 0046](decisions/0046-one-github-app-from-a-manifest.md) eine einzige GitHub App, die das Portal per Manifest mit einem Klick anlegt. Ihre Zugangsdaten liegen verschlüsselt in der Datenbank; die Installation meldet den Benutzer zugleich für GitHub Projects an. Persönlicher Token und eigene OAuth App entfallen.
 
 Portfolio-Produkte sind seit [ADR 0034](decisions/0034-portfolio-projects-and-repository-access.md) von Repository-Freigaben getrennt. `/portfolio` gruppiert mehrere bereits registrierte Repositories, ohne Agentenrechte zu verändern; `/projects` bleibt die Repository-Verwaltung.

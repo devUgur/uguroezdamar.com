@@ -70,8 +70,6 @@ export default function OfficeScene({ agents, states, simulation, selectedId, on
   const quality = useQuality();
   const figures = useRef<FigureRegistry>(new Map());
   const { plan } = simulation;
-  const desk = selectedId ? plan.desks.get(selectedId) : undefined;
-  const focus = plan.rooms.find((room) => room.id === desk?.roomId)?.center ?? null;
 
   function renderFixture(fixture: Fixture) {
     const shared = { fixture, simulation, colors };
@@ -103,7 +101,7 @@ export default function OfficeScene({ agents, states, simulation, selectedId, on
       <color attach="background" args={[colors.world.ground.getStyle()]} />
       <Lights plan={plan} dark={colors.dark} />
       <Clock simulation={simulation} reducedMotion={reducedMotion} onReady={onReady} />
-      <CameraRig plan={plan} focus={focus} reducedMotion={reducedMotion} />
+      <CameraRig simulation={simulation} followId={selectedId} reducedMotion={reducedMotion} />
       <LabelProjector figures={figures} anchors={anchors} simulation={simulation} />
       <Building simulation={simulation} colors={colors} />
       {plan.rooms.map((room) => (

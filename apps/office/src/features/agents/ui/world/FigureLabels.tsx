@@ -58,7 +58,7 @@ export function FigureLabels({ agents, states, captions, selectedId, anchors }: 
             {activity === "waiting" ? <span className="text-xl font-bold leading-none text-primary">!</span> : null}
             <div className={cn("rounded px-1.5 py-0.5 text-center", detailed ? "bg-background/90 text-xs shadow-sm" : "bg-background/60 text-[0.6875rem]")}>
               <span className={detailed ? "font-semibold" : "text-muted-foreground"}>{agent.name}</span>
-              {detailed && caption ? <span className={cn("ml-1", activity === "error" ? "text-destructive" : "text-muted-foreground")}>{CAPTION_LABEL[caption]}</span> : null}
+              {detailed && caption ? <span className={cn("ml-1", activity === "error" ? "rounded bg-destructive px-1 text-destructive-foreground" : "text-muted-foreground")}>{CAPTION_LABEL[caption]}</span> : null}
             </div>
           </div>
         );

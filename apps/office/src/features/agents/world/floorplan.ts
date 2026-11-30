@@ -1,6 +1,6 @@
 import type { FixtureKind, StationKind } from "./furniture/furniture";
 import { place, type Pose2, type Vec2 } from "./geometry";
-import { addHex, APOTHEM, CIRCUMRADIUS, DIRECTIONS, GAP, hexCenter, hexCorners, hexKey, neighbours, outwardYaw, type Hex } from "./hex";
+import { APOTHEM, CIRCUMRADIUS, DIRECTIONS, GAP, hexCenter, hexCorners, hexKey, neighbours, outwardYaw, type Hex } from "./hex";
 import { ROOM_KINDS, ROOMS, roomOfRole, type PlacedPiece, type RoomKind } from "./rooms";
 
 export interface WorldAgent {
@@ -83,26 +83,16 @@ export interface Floorplan {
 
 export const DOOR_WIDTH = 1.5;
 
-/** Which agents sit in which room, in the order of their desks. */
+/** Which agents sit in which room, in the order of their desks. Whoever finds no desk there sits on the dev floor. */
 function assignRooms(agents: WorldAgent[]): Map<RoomKind, WorldAgent[]> {
   const byRoom = new Map<RoomKind, WorldAgent[]>(ROOM_KINDS.map((kind) => [kind, []]));
   const ordered = [...agents].sort((a, b) => a.desk.y - b.desk.y || a.desk.x - b.desk.x);
-  for (const agent of ordered) byRoom.get(roomOfRole(agent.role))?.push(agent);
+  for (const agent of ordered) {
+    const own = byRoom.get(roomOfRole(agent.role));
+    if (own && own.length < ROOMS[roomOfRole(agent.role)].capacity) own.push(agent);
+    else byRoom.get("dev")?.push(agent);
+  }
   return byRoom;
-}
-
-/** The free cell beside the rooms of a kind that lies furthest from the middle; its front door leads to its parent. */
-function annexCell(rooms: Room[], kind: RoomKind): { hex: Hex; parent: Room } {
-  const taken = new Set(rooms.map((room) => hexKey(room.hex)));
-  const candidates = rooms
-    .filter((room) => room.kind === kind)
-    .flatMap((parent) => neighbours(parent.hex).map((hex) => ({ hex, parent })))
-    .filter(({ hex }) => !taken.has(hexKey(hex)))
-    .map((candidate) => ({ ...candidate, away: Math.hypot(hexCenter(candidate.hex).x, hexCenter(candidate.hex).z) }))
-    .sort((a, b) => b.away - a.away || hexKey(a.hex).localeCompare(hexKey(b.hex)));
-  const best = candidates[0];
-  if (!best) throw new Error(`no free cell beside ${kind}`);
-  return best;
 }
 
 function layRooms(occupants: Map<RoomKind, WorldAgent[]>): Room[] {
@@ -114,17 +104,16 @@ function layRooms(occupants: Map<RoomKind, WorldAgent[]>): Room[] {
   };
   for (const kind of ROOM_KINDS) {
     const { direction } = ROOMS[kind];
-    const hex = direction ? addHex({ q: 0, r: 0 }, DIRECTIONS[direction]) : { q: 0, r: 0 };
+    const hex = direction ? DIRECTIONS[direction] : { q: 0, r: 0 };
     add(kind, hex, direction ? hexCenter(hex) : { x: -1, z: 0 });
   }
-  for (const kind of ROOM_KINDS) {
-    const { capacity } = ROOMS[kind];
-    const needed = capacity ? Math.ceil((occupants.get(kind)?.length ?? 0) / capacity) : 1;
-    for (let count = 1; count < needed; count += 1) {
-      const { hex, parent } = annexCell(rooms, kind);
-      const center = hexCenter(hex);
-      add(kind, hex, { x: center.x - parent.center.x, z: center.z - parent.center.z });
-    }
+  // The dev floor grows outward, one room behind the other: such a cell touches no other room, so no door opens where
+  // furniture stands. A full dev room keeps its back wall free for the next one (rooms.ts).
+  const { capacity, direction = "northEast" } = ROOMS.dev;
+  const floors = Math.ceil((occupants.get("dev")?.length ?? 0) / capacity);
+  for (let count = 1; count < floors; count += 1) {
+    const step = DIRECTIONS[direction];
+    add("dev", { q: step.q * (count + 1), r: step.r * (count + 1) }, hexCenter(step));
   }
   return rooms;
 }

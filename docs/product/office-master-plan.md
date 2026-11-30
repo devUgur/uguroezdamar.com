@@ -66,7 +66,7 @@ Der Begriff „KI-Entwicklungsfirma“ entfällt. Der Bereich über allen Projek
 - **Sprache:** Office rund 97 % deutsch, Portal rund 75 % deutsch und 25 % englisch, API-Texte, Prompts und Werkzeugbeschreibungen vollständig deutsch. Es gibt keinen Mechanismus, der das ordnet.
 - **Doppelt:** Board (Portal `/work` und Office), Wissensgraph (Portal `/knowledge` und Office-Dialog), Verbrauch (Portal `/usage` und Office-Überblick).
 - **Dialoge:** Chat, Agentenblatt, Board, Vorhaben und Wissensgraph öffnen sich als Dialog oder Sheet über der 3D-Ansicht und verdecken sie.
-- **Welt:** ein Raum, vier Spalten, Figuren aus Grundkörpern. Rechner erscheinen im Office gar nicht, nur im Portal unter `/organization/manage`.
+- **Welt:** seit 30.11.2026 sieben Räume als Wabe mit Simulation (ADR 0047). Rechner erscheinen im Office gar nicht, nur im Portal unter `/organization/manage`.
 - **Veraltete Texte:** Portal und API sagen noch, ein Rechner könne keine Aufgaben ausführen.
 
 **H. Verbrauch.** Es fehlen Workers-AI-Neurons, Vectorize, R2, GitHub-Rate-Limit, Vercel, Neon und die Laufzeit der Abo-Läufe auf den Rechnern. Die Cloudflare-Werte gibt es nur für heute, ohne Verlauf.
@@ -210,7 +210,7 @@ Die Auswahl steht in der URL (`/?select=agent:dev-desktop&tab=chat`). Ein Link f
 - **Zonen statt eines Raums**, aus Daten gebaut: Command (Chef), Planning (Planer, Board an der Wand), Dev Floor (ein Schreibtisch je Arbeitsplatz), QA Lab (Reviewer), Server Room (Cloud-Plätze und Verbrauchsanzeigen). Kommt ein Rechner dazu, wächst der Dev Floor um einen Tisch.
 - **Arbeitsplätze zeigen ihr Gerät:** Name des Rechners, Laptop oder Tower, Bildschirm an bei „online“, dunkel und leerer Stuhl bei „offline“.
 - **Projektfarbe:** Wer an einem Ticket arbeitet, trägt die Farbe des Projekts. Bei gewähltem Projekt sind die anderen Figuren gedimmt.
-- **Verhalten nur aus Ereignissen:** tippen bei Umsetzung, zum Board gehen bei Zuteilung, zum QA Lab bei Übergabe, Hand heben bei offener Freigabe, rot bei Fehler. Leerlaufbewegung rechnet der Browser allein und kostet keinen Request.
+- **Verhalten nur aus Ereignissen:** tippen bei Umsetzung, zum Board gehen bei Zuteilung, zum QA Lab bei Übergabe, Hand heben bei offener Freigabe, rot bei Fehler. Leerlauf sind Pausen in Lounge und Forum (Kaffee, Sofa, plaudern, Kicker); sie rechnet der Browser allein und sie kosten keinen Request.
 - **Figuren:** Low-Poly-Modelle mit Animationen (GLTF, freie Lizenz) statt Grundkörper. Das ist eine eigene Phase, nachdem der Inspector steht.
 
 ### Routen
@@ -358,12 +358,12 @@ Was schon belegt ist: Das Zeitlimit hat um 18:30 einen hängenden Schritt beende
 
 ### Phase 4: Die Welt
 
-- Zonen aus Daten, Dev Floor wächst mit den Plätzen.
-- Figuren und Möbel als Modelle mit Animationen; Gerätetyp je Platz.
-- Verhalten aus Ereignissen, Projektfarbe, Übergaben als kurzer Gang zwischen Zonen.
-- Server Room mit Verbrauchsanzeigen.
+**Vorgezogen am 30.11.2026 ([ADR 0047](../architecture/decisions/0047-office-world-of-hex-rooms-and-browser-simulation.md)):**
 
-**Abnahme:** Jede Bewegung lässt sich auf ein Ereignis im Verlauf zurückführen. Ein offenes Office ohne Arbeit verbraucht weiter keinen Request.
+- Erledigt: Zonen aus Daten als Wabe (Forum, Leitung, Planung, Entwicklung, Serverraum, Prüfstand, Lounge), Anbau bei mehr Agenten, Wegfindung, ein Tempo für alle, Verhalten aus Ereignissen, Übergaben am Forumstisch, Pausen in Lounge und Forum, Figuren und Möbel aus eigenen Bauteilen, WebGPU mit WebGL-2-Rückfall, 2D-Karte aus derselben Simulation.
+- Offen: Gerätetyp je Platz (braucht Phase 2), Projektfarbe und Dimmen, Verbrauchsanzeigen im Serverraum, Freigabe der Gestaltung durch den Owner, E7.
+
+**Abnahme:** Jede Aussage über Arbeit (am Platz, wartet, Fehler, Übergabe) lässt sich auf ein Ereignis im Verlauf zurückführen; Pausen sind Stimmung und als solche erkennbar. Ein offenes Office ohne Arbeit verbraucht weiter keinen Request.
 
 ### Phase 5: Verbrauch vollständig
 
@@ -388,7 +388,7 @@ Was schon belegt ist: Das Zeitlimit hat um 18:30 einen hängenden Schritt beende
 - Kein zweites Agenten-Framework und keine neue Laufzeit.
 - Kein Agent mergt nach `main` dieses Repositories oder deployt Produktion.
 - Kein Shell-Text eines Modells läuft auf einem Rechner außerhalb des Containers.
-- Keine Bewegung im Office ohne Ereignis, kein Polling für Leerlauf.
+- Keine Aussage über Arbeit im Office ohne Ereignis, kein Polling für Leerlauf. Pausen freier Agenten zeichnet der Browser (Owner, 30.11.2026, ADR 0047).
 - Keine neue Rolle, bevor ein Ablauf sie braucht und ihr Nutzen gemessen ist.
 - Kein Auftritt als Unternehmen.
 

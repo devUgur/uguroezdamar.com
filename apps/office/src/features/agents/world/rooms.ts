@@ -20,7 +20,7 @@ export interface RoomBlueprint {
   label: string;
   /** Where the room lies around the forum; absent for the forum itself. */
   direction?: Direction;
-  /** Desks one room of this kind holds; more agents get another room beside it. */
+  /** Desks in this room; agents beyond that sit on the dev floor, which grows by rooms. */
   capacity: number;
   furnish: (desks: number) => PlacedPiece[];
 }
@@ -84,11 +84,12 @@ export const ROOMS: Record<RoomKind, RoomBlueprint> = {
     label: "Entwicklung",
     direction: "northEast",
     capacity: 4,
+    // A full room leaves its back wall free: there the next one begins.
     furnish: (desks) => [
       { piece: rug(1.5), at: { x: 0, z: -0.6 } },
-      ...desksAt(desks < 3 ? [["back", -0.9], ["back", 0.9]] : [["back", -0.9], ["back", 0.9], ["left", -0.1], ["right", 0.1]], desks),
-      ...(desks < 3 ? [against("left", bookshelf(), 0.32)] : []),
-      ...cornerPlants(0.8, 1),
+      ...(desks < 3
+        ? [...desksAt([["back", -0.9], ["back", 0.9]], desks), against("left", bookshelf(), 0.32), ...cornerPlants(0.8, 1)]
+        : desksAt([["left", -0.85], ["left", 0.85], ["right", -0.85], ["right", 0.85]], desks)),
     ],
   },
   server: {

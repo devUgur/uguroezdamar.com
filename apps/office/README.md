@@ -13,6 +13,9 @@ Das Office ist die Arbeitsfläche mit den Agenten: 3D-Büro im Vollbild, Bereich
 - `app/` ist nur Routing:
   - `(office)/`: geschützt durch die Office-Session. `/` ist das Büro; der Bereich ist `?project=<id>` und wird im Browser gewechselt, ohne Anfrage und ohne die 3D-Szene neu aufzubauen. `/chat` sind die Chats.
   - `auth/`: Login, Callback und Logout.
+- `src/features/agents/world/` ist die Welt als reines TypeScript ohne React und Three.js ([ADR 0047](../../docs/architecture/decisions/0047-office-world-of-hex-rooms-and-browser-simulation.md)): Wabe und Räume (`hex`, `rooms`, `floorplan`), Möbel als Daten (`furniture/`), Wegfindung (`navigation`), Figur (`actor`), Pausen (`routine`) und `simulation`. `ui/world/` zeichnet sie in 3D (WebGPU) und 2D.
+  - Neuer Raum: Eintrag in `rooms.ts` und `--room-<name>` in `globals.css`. Neues Möbelstück: eine Funktion in `furniture/`, im Raum eingetragen. Neue Handlung: `StationKind`, Posture in `simulation.ts`, Pose in `ui/world/figure/poses.ts`.
+  - `/lab` zeigt die Welt lokal ohne API und Anmeldung.
 - `src/features/agents/` enthält Büro, Tafel (`ui/board/`), Chat, Einstellungen, Queries und Server Actions.
 - `src/adapters/agents-api.ts` ruft die API auf (Service-Token, nur serverseitig).
 - `src/adapters/session*.ts` enthält die signierte Office-Session.

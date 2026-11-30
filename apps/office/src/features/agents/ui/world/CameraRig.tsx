@@ -5,31 +5,30 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import { type PerspectiveCamera, Vector3 } from "three";
 import type { Floorplan } from "../../world/floorplan";
-import type { Vec2 } from "../../world/geometry";
+import type { OfficeSimulation } from "../../world/simulation";
 
 /** From the office to the camera. */
 export const VIEW = new Vector3(0.2, 0.86, 0.9).normalize();
-const FOCUS_DISTANCE = 13;
+const FOLLOW_DISTANCE = 12;
+const FOLLOW_HEIGHT = 0.8;
+const HEIGHTS = [0, 2.4];
 
 interface CameraRigProps {
-  plan: Floorplan;
-  /** The place to look at closely, or null for the whole office. */
-  focus: Vec2 | null;
+  simulation: OfficeSimulation;
+  /** The agent to look at closely, or null for the whole office. */
+  followId: string | null;
   reducedMotion: boolean;
 }
 
-/** How far away the camera must be so that every corner of the office is in view. */
-function fitDistance(plan: Floorplan, target: Vector3, camera: PerspectiveCamera, aspect: number): number {
+/** How far away the camera must be so that every corner of the honeycomb is in view. */
+function fitDistance(plan: Floorplan, target: Vector3, fov: number, aspect: number): number {
   const right = new Vector3(0, 1, 0).cross(VIEW).normalize();
   const up = VIEW.clone().cross(right);
-  const tan = Math.tan((camera.fov * Math.PI) / 360);
-  const { minX, maxX, minZ, maxZ } = plan.bounds;
-  let needed = FOCUS_DISTANCE;
-  // The corners of the honeycomb, not of its bounding box: nothing stands in the box's corners.
-  const points = plan.walls.flatMap((wall) => [wall.from, wall.to]).filter(({ x, z }) => x >= minX - 1 && x <= maxX + 1 && z >= minZ - 1 && z <= maxZ + 1);
-  for (const point of points) {
-    for (const height of [0, 2.2]) {
-      const offset = new Vector3(point.x, height, point.z).sub(target);
+  const tan = Math.tan((fov * Math.PI) / 360);
+  let needed = FOLLOW_DISTANCE;
+  for (const { x, z } of plan.walls.map((wall) => wall.from)) {
+    for (const height of HEIGHTS) {
+      const offset = new Vector3(x, height, z).sub(target);
       const depth = offset.dot(VIEW);
       needed = Math.max(needed, Math.abs(offset.dot(right)) / (tan * aspect) + depth, Math.abs(offset.dot(up)) / tan + depth);
     }
@@ -38,41 +37,41 @@ function fitDistance(plan: Floorplan, target: Vector3, camera: PerspectiveCamera
 }
 
 /**
- * Shows the whole office, or the room of the selected agent. A change of focus is flown; as soon as somebody turns or
- * zooms, the camera is theirs until the next selection.
+ * Shows the whole office, or stays with the selected agent wherever it goes. The distance is flown to once; as soon as
+ * somebody zooms or turns, it is theirs until the next selection.
  */
-export function CameraRig({ plan, focus, reducedMotion }: CameraRigProps) {
+export function CameraRig({ simulation, followId, reducedMotion }: CameraRigProps) {
   const camera = useThree((state) => state.camera) as PerspectiveCamera;
   const size = useThree((state) => state.size);
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
-  const flying = useRef(true);
+  const zooming = useRef(true);
   const placed = useRef(false);
+  const goal = useMemo(() => new Vector3(), []);
+  const { plan } = simulation;
   const center = useMemo(() => new Vector3((plan.bounds.minX + plan.bounds.maxX) / 2, 0, (plan.bounds.minZ + plan.bounds.maxZ) / 2), [plan]);
-  const focusX = focus?.x;
-  const focusZ = focus?.z;
-
-  const goal = useMemo(() => {
-    const close = focusX !== undefined && focusZ !== undefined;
-    const target = close ? new Vector3(focusX, 0.6, focusZ) : center;
-    return { target, distance: close ? FOCUS_DISTANCE : fitDistance(plan, center, camera, size.width / Math.max(1, size.height)) };
-  }, [plan, center, focusX, focusZ, camera, size.width, size.height]);
+  const overview = useMemo(() => fitDistance(plan, center, camera.fov, size.width / Math.max(1, size.height)), [plan, center, camera, size.width, size.height]);
 
   useEffect(() => {
-    flying.current = true;
-  }, [goal]);
+    zooming.current = true;
+  }, [followId, overview]);
 
   useFrame((_, delta) => {
     const orbit = controls.current;
-    if (!orbit || !flying.current) return;
+    if (!orbit) return;
+    const figure = followId ? simulation.view(followId) : null;
+    if (figure) goal.set(figure.position.x, FOLLOW_HEIGHT, figure.position.z);
+    else goal.copy(center);
+    const wanted = figure ? FOLLOW_DISTANCE : overview;
     const share = placed.current && !reducedMotion ? 1 - Math.exp(-4 * Math.min(delta, 0.1)) : 1;
-    const direction = placed.current ? camera.position.clone().sub(orbit.target).normalize() : VIEW.clone();
-    const distance = placed.current ? camera.position.distanceTo(orbit.target) : goal.distance;
-    const next = distance + (goal.distance - distance) * share;
-    orbit.target.lerp(goal.target, share);
-    camera.position.copy(orbit.target).addScaledVector(direction, next);
+    const arm = placed.current ? camera.position.clone().sub(orbit.target) : VIEW.clone().multiplyScalar(wanted);
+    if (zooming.current) {
+      const length = arm.length() + (wanted - arm.length()) * share;
+      arm.setLength(length);
+      zooming.current = Math.abs(length - wanted) > 0.02;
+    }
+    orbit.target.lerp(goal, share);
+    camera.position.copy(orbit.target).add(arm);
     placed.current = true;
-    orbit.update();
-    if (orbit.target.distanceTo(goal.target) < 0.01 && Math.abs(next - goal.distance) < 0.02) flying.current = false;
   });
 
   return (
@@ -88,7 +87,7 @@ export function CameraRig({ plan, focus, reducedMotion }: CameraRigProps) {
       minAzimuthAngle={-0.75}
       maxAzimuthAngle={1.15}
       onStart={() => {
-        flying.current = false;
+        zooming.current = false;
       }}
     />
   );

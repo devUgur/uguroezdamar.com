@@ -154,7 +154,7 @@ jobs:
               "$API_URL/api/office/state"); then
               if [ "$status" = 200 ] && node -e '
               const state = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-              if (!Number.isInteger(state.revision) || !state.bounds || !Array.isArray(state.placements) || !state.agents) process.exit(1);
+              if (!Number.isInteger(state.revision) || !Number.isInteger(state.serverTime) || !state.agents || Object.values(state.agents).some((agent) => !agent.activity || !Number.isInteger(agent.lastEventId))) process.exit(1);
               ' "$snapshot_file"; then
                 echo "API health and authenticated office snapshot passed"
                 exit 0

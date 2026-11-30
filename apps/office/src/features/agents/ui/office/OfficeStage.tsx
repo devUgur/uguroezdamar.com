@@ -84,7 +84,7 @@ export function OfficeStage({ agents, states, simulation, captions, selectedId, 
                   onClick={() => onSelect(agent.id)}
                   className={cn(
                     "rounded-full border border-border px-3 py-1 text-xs transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    selectedId === agent.id && "bg-accent",
+                    selectedId === agent.id && "bg-accent text-accent-foreground",
                   )}
                 >
                   {agent.name} · {activity === "idle" && caption ? CAPTION_LABEL[caption] : ACTIVITY_LABEL[activity]}

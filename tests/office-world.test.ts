@@ -4,7 +4,7 @@ import { ACTIVITY_BY_EVENT as OFFICE_ACTIVITY_BY_EVENT, activityOf } from "../ap
 import { WALK_SPEED } from "../apps/office/src/features/agents/world/actor.ts";
 import { buildFloorplan, type Floorplan, type WorldAgent } from "../apps/office/src/features/agents/world/floorplan.ts";
 import { distance, turnToward, type Vec2 } from "../apps/office/src/features/agents/world/geometry.ts";
-import { hexCenter, hexKey, insideHex, PITCH } from "../apps/office/src/features/agents/world/hex.ts";
+import { hexKey, insideHex, PITCH } from "../apps/office/src/features/agents/world/hex.ts";
 import { isOpenFloor, Navigation } from "../apps/office/src/features/agents/world/navigation.ts";
 import { isPausePlace } from "../apps/office/src/features/agents/world/routine.ts";
 import { OfficeSimulation, type Activity } from "../apps/office/src/features/agents/world/simulation.ts";
@@ -34,6 +34,11 @@ function run(simulation: OfficeSimulation, from: number, seconds: number, frame:
     frame();
   }
   return now;
+}
+
+/** A straight way cuts the corner of a doorway by less than a grid cell. */
+function insideDoorway(plan: Floorplan, point: Vec2): boolean {
+  return plan.doorways.some((door) => distance(door, point) < 1.1);
 }
 
 const position = (simulation: OfficeSimulation, id: string): Vec2 => simulation.view(id)!.position;
@@ -95,14 +100,21 @@ describe("floor plan", () => {
     }
   });
 
-  it("adds a room beside the dev floor when its desks run out", () => {
-    const many = Array.from({ length: 6 }, (_, index) => agent(`dev-${index}`, "coding-agent", index + 1));
+  it("adds rooms behind the dev floor when its desks run out, and everybody still gets to every desk", () => {
+    const many = [...Array.from({ length: 8 }, (_, index) => agent(`dev-${index}`, "coding-agent", index + 1)), agent("chef-2", "ceo"), agent("odd", "unknown-role")];
     const grown = buildFloorplan([...TEAM, ...many]);
     const floors = grown.rooms.filter((room) => room.kind === "dev");
-    expect(floors).toHaveLength(2);
-    expect(distance(floors[0]!.center, floors[1]!.center)).toBeCloseTo(PITCH);
-    expect(distance(floors[1]!.center, hexCenter({ q: 0, r: 0 }))).toBeGreaterThan(PITCH);
+    expect(floors).toHaveLength(3);
+    for (const [index, floor] of floors.slice(1).entries()) expect(distance(floors[index]!.center, floor.center)).toBeCloseTo(PITCH);
     expect(grown.desks.size).toBe(TEAM.length + many.length);
+    expect(grown.desks.get("chef-2")?.roomId).toMatch(/^dev-/);
+    const navigation = new Navigation(grown);
+    const forum = grown.stations.find((station) => station.kind === "meeting")!;
+    for (const [id, desk] of grown.desks) {
+      const path = navigation.path(forum.approach, desk.approach);
+      const clear = path.slice(0, -1).every((point) => isOpenFloor(grown, point) || distance(point, path[0]!) < 0.3 || distance(point, path.at(-1)!) < 0.3 || insideDoorway(grown, point));
+      expect(path.length > 2 && clear, id).toBe(true);
+    }
   });
 
   it("has a place to rest for everybody", () => {
@@ -118,7 +130,7 @@ describe("ways", () => {
     for (const from of plan.stations) {
       for (const to of plan.stations.filter((station) => station.kind !== from.kind || station.roomId !== from.roomId)) {
         const path = navigation.path(from.approach, to.approach);
-        expect(path.length, `${from.id} → ${to.id}`).toBeGreaterThan(1);
+        expect(path.length, `${from.id} → ${to.id}`).toBeGreaterThan(2);
         for (let index = 1; index < path.length; index += 1) {
           const [a, b] = [path[index - 1]!, path[index]!];
           const samples = Math.ceil(distance(a, b) / 0.1);

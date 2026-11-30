@@ -1,6 +1,6 @@
 # ADR 0025: Synchronisierte Agentenpräsenz mit lokaler Kamera
 
-- Status: accepted
+- Status: accepted, teilweise ersetzt durch [ADR 0047](0047-office-world-of-hex-rooms-and-browser-simulation.md): Bewegung, Räume und Leerlauf liegen seit dem 30.11.2026 im Browser, der Server führt nur die Tätigkeit
 - Datum: 2026-11-26
 - Beteiligte: Projektverantwortlicher
 - Ergänzt: [ADR 0024](0024-agent-platform-on-cloudflare.md)
