@@ -408,7 +408,7 @@ Was schon belegt ist: Das Zeitlimit hat um 18:30 einen hängenden Schritt beende
 
 - Alle Texte englisch, mit Wächter.
 - Routen nach Abschnitt 7 mit Weiterleitungen; doppelte Seiten entfernen.
-- Drei Spalten mit Inspector; Chat, Einstellungen, Ticket und Überblick ziehen aus den Dialogen dorthin. **Gebaut am 30.11.2026:** Überblick (zuerst, was auf den Owner wartet), Mitarbeiter (Gespräch, Arbeit, Einstellungen, Profil), Ticket, Vorhaben, Freigaben, Autonomie, Arbeit und Verbrauch; einklappbar, zwei Breiten, Board in der Mitte. Die Ansicht „Memory“, der Verlauf des Verbrauchs je Anbieter und die Live-Ausgabe fehlen noch, die Texte sind noch deutsch, und die Gestaltung hat der Owner noch nicht freigegeben. Muster ohne Anmeldung, nur lokal: `/lab/office`.
+- Drei Spalten mit Inspector; Chat, Einstellungen, Ticket und Überblick ziehen aus den Dialogen dorthin. **Gebaut am 30.11.2026:** Überblick (zuerst, was auf den Owner wartet), Mitarbeiter (Gespräch, Arbeit, Einstellungen, Profil), Ticket, Vorhaben, Freigaben, Autonomie, Arbeit und Verbrauch; einklappbar, zwei Breiten, Board in der Mitte. Die Ansicht „Memory“, der Verlauf des Verbrauchs je Anbieter und die Live-Ausgabe fehlen noch; die Texte sind noch deutsch. Die Gestaltung hat der Owner am 30.11.2026 freigegeben. Muster ohne Anmeldung, nur lokal: `/lab/office`.
 - Rechner und Arbeitsplätze sind auswählbar und haben ihre Inspector-Ansicht.
 
 **Abnahme:** Kein Dialog verdeckt mehr die Welt. Ein Klick auf eine Figur öffnet rechts ihr Gespräch; ein Klick auf einen Schreibtisch zeigt den Rechner mit laufendem Auftrag. Kein deutsches Wort in der Oberfläche.
