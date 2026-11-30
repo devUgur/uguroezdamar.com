@@ -102,14 +102,24 @@ function parseReviewResult(output: string): ReviewResult {
   }
 }
 
-function reviewHasPassingEvidence(
+export function reviewHasPassingEvidence(
   criteria: string | null,
   events: { type: string; data: string | null }[],
   evidence: string[],
 ): boolean {
   if (!criteria?.trim() || !evidence.length) return false;
   const results = new Map<string, unknown | null>();
+  // Real runs of code_verify in this review (node, workstation or CI): commit and state.
+  const runs: { state?: string; commit?: string | null }[] = [];
   for (const event of events) {
+    if (event.type === "code_verified" && event.data) {
+      try {
+        runs.push(JSON.parse(event.data) as { state?: string; commit?: string | null });
+      } catch {
+        // Not evidence.
+      }
+      continue;
+    }
     if (event.type !== "tool_result" || !event.data) continue;
     let tool: string | null = null;
     try {
@@ -126,14 +136,19 @@ function reviewHasPassingEvidence(
   const pull = results.get("repo_read_pull_request") as { truncated?: boolean; head?: { sha?: string }; files?: { patch?: string; patchTruncated?: boolean }[] } | null | undefined;
   const checkResult = results.get("repo_check_status") as { ref?: string; checks?: unknown[] } | null | undefined;
   const checks = checkResult?.checks;
-  return Boolean(
+  const head = pull?.head?.sha;
+  const diffComplete = Boolean(
     pull && pull.truncated === false && Array.isArray(pull.files) && pull.files.length > 0 &&
-    pull.files.every((file) => typeof file.patch === "string" && !file.patchTruncated) &&
-    Boolean(pull.head?.sha && checkResult?.ref === pull.head.sha) && Array.isArray(checks) && checks.length > 0 &&
-    checks.every((check) => check && typeof check === "object" &&
-      (check as Record<string, unknown>).status === "completed" &&
-      (check as Record<string, unknown>).conclusion === "success"),
+    pull.files.every((file) => typeof file.patch === "string" && !file.patchTruncated),
   );
+  const green = (list: unknown[]) => list.every((check) => check && typeof check === "object" &&
+    (check as Record<string, unknown>).status === "completed" &&
+    (check as Record<string, unknown>).conclusion === "success");
+  const ciGreen = Boolean(head && checkResult?.ref === head && Array.isArray(checks) && checks.length > 0 && green(checks));
+  // A real, green run of exactly the head commit counts like CI (local-developer-plan.md); a red or running CI still blocks.
+  const runGreen = Boolean(head && runs.some((run) => run.state === "passed" && run.commit === head));
+  const ciNotRed = !Array.isArray(checks) || checks.length === 0 || (checkResult?.ref === head && green(checks));
+  return diffComplete && (ciGreen || (runGreen && ciNotRed));
 }
 
 /**
@@ -546,7 +561,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       const [review, events] = await Promise.all([
         this.env.DB.prepare("/* tenant:parent */ SELECT t.acceptance_criteria FROM task_reviews r JOIN tasks t ON t.id = r.task_id WHERE r.id = ? AND r.thread_id = ?")
           .bind(reviewId, run.threadId).first<{ acceptance_criteria: string | null }>(),
-        this.env.DB.prepare("/* tenant:parent */ SELECT type, data FROM events WHERE thread_id = ? AND type = 'tool_result' ORDER BY id")
+        this.env.DB.prepare("/* tenant:parent */ SELECT type, data FROM events WHERE thread_id = ? AND type IN ('tool_result', 'code_verified') ORDER BY id")
           .bind(run.threadId).all<{ type: string; data: string | null }>(),
       ]);
       if (!reviewHasPassingEvidence(review?.acceptance_criteria ?? null, events.results, result.evidence)) {
