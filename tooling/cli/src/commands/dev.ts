@@ -1,5 +1,6 @@
 import { createConnection, createServer } from "node:net";
 import { REPO_ROOT, run } from "../lib/exec.ts";
+import { followDev } from "../lib/follow-dev.ts";
 import { accessHint, listSecretNames, withSecrets } from "../lib/infisical.ts";
 import { runManagedProcess } from "../lib/managed-process.ts";
 import { LOCAL_ORIGINS, remoteApi, type Stage } from "../lib/stages.ts";
@@ -121,6 +122,7 @@ export async function dev(filters: string[], options: DevOptions = {}): Promise<
   console.log(`[dev] Starting ${apps.join(" + ")}${hint}.`);
   const readiness = new AbortController();
   const report = reportReadiness(apps, startedAt, readiness.signal);
+  const follow = followDev(REPO_ROOT, readiness.signal);
   try {
     return await runManagedProcess(...invocation, {
       cwd: REPO_ROOT,
@@ -129,7 +131,7 @@ export async function dev(filters: string[], options: DevOptions = {}): Promise<
     });
   } finally {
     readiness.abort();
-    await report;
+    await Promise.all([report, follow]);
   }
 }
 

@@ -480,7 +480,7 @@ Was schon belegt ist: Das Zeitlimit hat um 18:30 einen hängenden Schritt beende
 
 Am 30.11.2026 arbeiteten drei Sitzungen gleichzeitig im selben Checkout. Ein Commit hat dabei fremde, halbfertige Arbeit mit auf `dev` gebracht (`db3c68a`); CI, API-Deploy und Office-Deploy waren danach rot. Der Owner hat diese Reihenfolge bestätigt:
 
-1. **Eine Sitzung, ein Worktree.** Niemand teilt sich Index und Arbeitsverzeichnis. Gestagt werden nur einzeln benannte Dateien; vor dem Commit steht `git diff --cached --stat`.
+1. **Eine Sitzung, ein Worktree.** Niemand teilt sich Index und Arbeitsverzeichnis. Ausnahme auf Wunsch des Owners (30.11.2026): Die eine Sitzung, die gerade sichtbare Oberfläche baut, arbeitet im Haupt-Checkout, damit er live mitsieht; Pushes der anderen holt der laufende Dev-Server von selbst. Gestagt werden nur einzeln benannte Dateien; vor dem Commit steht `git diff --cached --stat`.
 2. **`dev` zuerst grün.** Kein Push bei roter Prüfung. Das Ergebnis eines Pushs wird aus `gh run list --branch dev --commit <sha> --json name,conclusion` gelesen.
 3. **Bereiche je Sitzung.** Office-Welt: `apps/office/**`, `apps/api/src/office/**`. Rechner und Merge: `apps/api/src/nodes/implement.ts`, `apps/api/src/workflow/complete.ts`. Masterplan, Limits, Zeitlimit, Rechner-CLI, GitHub-Zugang: die Sitzung, die diesen Plan führt.
 4. **Phase 1 abschließen, bevor Neues beginnt.** Offen: Policy für Commits vom Rechner und geschützte Dateien beim Merge, Umgang mit Merge-Konflikten, Beweislauf ohne Eingriff bis zum Merge.

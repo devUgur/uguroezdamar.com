@@ -96,6 +96,8 @@ Details: [`docs/operations/secrets.md`](docs/operations/secrets.md).
 
 **Arbeitsweise**
 - Gearbeitet wird direkt auf `dev`, ohne Feature-Branches: kleine, nachvollziehbare Commits. `dev` hat eine eigene Umgebung (Agenten-API: `api-dev.uguroezdamar.com`, Site und Portal: Vercel-Preview). `main` ist Produktion und ändert sich nur per Pull Request von `dev` mit grüner CI.
+- Sichtbare Arbeit entsteht live: Wer Oberfläche ändert, arbeitet in dem Checkout, aus dem der Owner `pnpm dev` laufen hat; jede Änderung ist dort sofort zu sehen. Das tut immer nur eine Sitzung zur Zeit, sie staged einzelne Dateien und committet in kleinen Schritten. Alle anderen Sitzungen arbeiten in eigenen Worktrees; was sie pushen, holt der laufende Dev-Server von selbst (`tooling/cli/src/lib/follow-dev.ts`, `UGUR_FOLLOW=off` schaltet es ab).
+- Während der Arbeit genügen Typecheck und die betroffenen Tests. `pnpm check` läuft einmal vor dem Push, Builds macht die CI.
 - Veröffentlichen, Mergen und Ausliefern sind drei Entscheidungen. Vor einem Push nennen, wie viele Commits er enthält und ob er ein Deployment auslösen kann.
 - Kein Produktions-Deploy ohne Freigabe des Owners. Grüne Checks sind keine visuelle Freigabe.
 - Änderungen an Deployment, Datenmodell, Auth, Publishing oder Paketgrenzen aktualisieren die betroffene Doku im selben Pull Request. Überholte ADRs bleiben erhalten und werden als ersetzt markiert.
