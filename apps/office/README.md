@@ -11,14 +11,16 @@ Das Office ist die Arbeitsfläche mit den Agenten: 3D-Büro im Vollbild, Bereich
 ## Aufbau
 
 - `app/` ist nur Routing:
-  - `(office)/`: geschützt durch die Office-Session. `/` ist das Büro; der Bereich ist `?project=<id>` und wird im Browser gewechselt, ohne Anfrage und ohne die 3D-Szene neu aufzubauen. `/chat` sind die Chats.
+  - `(office)/`: geschützt durch die Office-Session. Rahmen und Büro liegen im Layout und bleiben beim Wechsel zu `/chat` bestehen: Die Welt wird je Besuch einmal gebaut und steht still, solange man sie nicht sieht. `/` ist das Büro; der Bereich ist `?project=<id>` und wird im Browser gewechselt, ohne Anfrage und ohne die 3D-Szene neu aufzubauen. `/chat` sind die Chats.
   - `auth/`: Login, Callback und Logout.
 - `src/features/agents/world/` ist die Welt als reines TypeScript ohne React und Three.js ([ADR 0047](../../docs/architecture/decisions/0047-office-world-of-hex-rooms-and-browser-simulation.md)): Wabe und Räume (`hex`, `rooms`, `floorplan`), Möbel als Daten (`furniture/`), Wegfindung (`navigation`), Figur (`actor`), Pausen (`routine`) und `simulation`. `ui/world/` zeichnet sie in 3D (WebGPU, ein Durchgang) und 2D. Menschen: `ui/world/figure/` (`looks` Aussehen, `body` Netz, `skeleton` Gelenke, `poses` Haltung). Wände: `world/furniture/walls.ts`. Kamera: `CameraRig`, `framing` (Bildausschnitt), `cameraKeys`.
   - Regel für die Bildrate: Was sich nie bewegt, kommt nach `Building` oder `Ground`; was sich bewegt, liest die Simulation in `useFrame` und setzt keinen React-Zustand.
   - Neuer Raum: Eintrag in `rooms.ts` (mit seinen drei Wänden) und `--room-<name>` in `globals.css`. Neues Möbelstück: eine Funktion in `furniture/`, im Raum eingetragen. Neue Handlung: `StationKind`, Posture in `simulation.ts`, Pose in `ui/world/figure/poses.ts`.
   - `/lab` zeigt die Welt, `/lab/office` das ganze Office mit Beispielarbeit, lokal und ohne API und Anmeldung.
 - Die Oberfläche liegt als Ebenen über der Welt (Stand 30.11.2026, Masterplan Abschnitt 7). `ui/shell/` ist der Rahmen aller Seiten mit einklappbarer Seitenleiste, `ui/hud/` die Bedienebene: `StageLayout` (Welt, Ebenen, ziehbarer Inspector), `TopBar` mit `TeamMenu` und `ViewMenu`, `PlacesMenu` und `CameraDock`, `OfficeWorld` als die Welt selbst. Die Tafel ist `ui/board/BoardDialog`.
-  - Regel: Keine Ebene hängt die Welt aus oder ändert ihre Größe. Was eine Ebene verdeckt, meldet sie über `insets`; die Kamera mittet darauf, ohne dass React etwas rendert.
+  - Laden: Die Shader entstehen vorab mit `compileAsync`, erst dann laufen Frames; bis dahin zeigt die Karte dasselbe Büro. Porträts werden danach gezeichnet und im Browser behalten (`VERSION` in `usePortraits` erhöhen, wenn sich Figuren oder Farben ändern).
+  - Was man mit einer Person tun kann, steht einmal in `hud/AgentActions` (Rechtsklick, Team-Menü, Inspector); ausgeführt wird es in `office/useOfficeActions`.
+  - Regel: Keine Ebene hängt die Welt aus oder ändert ihre Größe, auch die Seitenleiste nicht: Die Welt ist so breit wie das Fenster. Was eine Ebene verdeckt, meldet sie über `insets`; die Kamera mittet darauf, ohne dass React etwas rendert.
   - Über der Zeichenfläche keine Unschärfe (`backdrop-blur`): Sie kostet in jedem Bild GPU-Zeit.
   - Ansicht, Beschriftung, Bildschärfe und Breite des Inspectors merkt sich der Browser (`stagePrefs`), die Seitenleiste ein Cookie. Bereich, Auswahl und Tafel stehen in der Adresse.
   - Die Porträts (`hud/portraits`) sind die Figuren der Welt, einmal je Farbschema klein gezeichnet.

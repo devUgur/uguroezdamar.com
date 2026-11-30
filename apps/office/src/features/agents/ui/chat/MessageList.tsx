@@ -1,3 +1,4 @@
+import { cn } from "@ugur/core";
 import type { ChatMessage } from "../../types";
 import { MessageText } from "./MessageText";
 
@@ -5,9 +6,9 @@ import { MessageText } from "./MessageText";
  * The stored conversation. Tool results stay hidden; tool calls appear as a quiet line under the
  * assistant turn that made them, and platform notes about approvals as a centred marker.
  */
-export function MessageList({ messages }: { messages: ChatMessage[] }) {
+export function MessageList({ messages, compact = false }: { messages: ChatMessage[]; compact?: boolean }) {
   return (
-    <ol className="flex flex-col gap-6" aria-label="Verlauf">
+    <ol className={cn("flex flex-col", compact ? "gap-4" : "gap-6")} aria-label="Verlauf">
       {messages.map((message, index) => {
         if (message.role === "tool" || message.role === "system") return null;
         const content = message.content?.trim() ?? "";
@@ -21,7 +22,7 @@ export function MessageList({ messages }: { messages: ChatMessage[] }) {
         if (message.role === "user") {
           return (
             <li key={index} className="flex justify-end">
-              <div className="max-w-[min(42rem,85%)] rounded-lg bg-primary px-4 py-3 text-sm text-primary-foreground">
+              <div className="max-w-[min(42rem,85%)] rounded-2xl rounded-br-sm bg-accent px-3.5 py-2 text-sm text-accent-foreground">
                 <p className="whitespace-pre-wrap break-words">{content}</p>
               </div>
             </li>

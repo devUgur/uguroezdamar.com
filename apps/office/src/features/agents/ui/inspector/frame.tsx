@@ -17,7 +17,7 @@ export const textLink = "text-xs text-muted-foreground underline underline-offse
 
 /** A row of a list in the inspector that opens something. */
 export const rowButton = "flex w-full flex-col gap-0.5 px-3 py-2.5 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
-export const rowList = "flex flex-col divide-y divide-border overflow-hidden rounded-lg border border-border bg-card";
+export const rowList = "flex shrink-0 flex-col divide-y divide-border overflow-hidden rounded-lg border border-border bg-card";
 /** The small heading over a group. */
 export const groupTitle = "font-sans text-xs font-medium text-muted-foreground";
 
@@ -25,12 +25,16 @@ interface PanelProps {
   title: string;
   /** Small line above the title: what kind of thing this is. */
   kicker?: string;
+  /** Below the title, one line. */
+  subtitle?: ReactNode;
   /** In front of the title, e.g. a face. */
   media?: ReactNode;
   /** Back to the overview; missing on the overview itself. */
   onBack?: () => void;
   /** Below the title, still part of the fixed header: state, tabs. */
   header?: ReactNode;
+  /** The last line of the header, on its edge. */
+  tabs?: ReactNode;
   actions?: ReactNode;
   /** The content brings its own scrolling and spacing (a chat). */
   flush?: boolean;
@@ -51,7 +55,7 @@ function HeaderButton({ label, onClick, children }: { label: string; onClick: ()
 }
 
 /** One view of the inspector: a fixed header with the way back, and the content below it. */
-export function Panel({ title, kicker, media, onBack, header, actions, flush = false, children }: PanelProps) {
+export function Panel({ title, kicker, subtitle, media, onBack, header, tabs, actions, flush = false, children }: PanelProps) {
   const frame = useContext(Frame);
   const heading = useRef<HTMLHeadingElement>(null);
   const entered = Boolean(onBack);
@@ -63,7 +67,7 @@ export function Panel({ title, kicker, media, onBack, header, actions, flush = f
 
   return (
     <section aria-label={title} className="flex h-full min-h-0 flex-col">
-      <header className="flex shrink-0 flex-col gap-3 border-b border-border p-3">
+      <header className={cn("flex shrink-0 flex-col border-b border-border px-3 pt-2.5", tabs ? "gap-1.5" : "gap-3 pb-2.5")}>
         <div className="flex items-center gap-2">
           {onBack ? (
             <HeaderButton label="Zurück zum Überblick" onClick={onBack}>
@@ -73,11 +77,12 @@ export function Panel({ title, kicker, media, onBack, header, actions, flush = f
           {media}
           <div className={cn("min-w-0 flex-1", !onBack && "pl-1")}>
             {kicker ? <p className="truncate text-xs text-muted-foreground">{kicker}</p> : null}
-            <h2 ref={heading} tabIndex={-1} className="line-clamp-3 break-words font-serif text-lg leading-tight outline-none">
+            <h2 ref={heading} tabIndex={-1} className="line-clamp-3 break-words font-serif text-base leading-tight outline-none">
               {title}
             </h2>
+            {subtitle ? <div className="min-w-0 truncate text-xs text-muted-foreground">{subtitle}</div> : null}
           </div>
-          <div className="flex shrink-0 items-center gap-1 self-start">
+          <div className="flex shrink-0 items-center">
             {actions}
             {frame ? (
               <HeaderButton label="Inspector ausblenden" onClick={frame.onClose}>
@@ -87,6 +92,7 @@ export function Panel({ title, kicker, media, onBack, header, actions, flush = f
           </div>
         </div>
         {header}
+        {tabs}
       </header>
       {flush ? <div className="min-h-0 flex-1">{children}</div> : <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">{children}</div>}
     </section>
