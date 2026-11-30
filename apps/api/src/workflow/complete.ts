@@ -1,3 +1,4 @@
+import { PROTECTED_PATHS } from "../approvals.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { githubToken } from "../github/credentials.ts";
@@ -9,7 +10,7 @@ import type { WorkflowRunRow } from "./steps.ts";
  * real, green run of exactly the pull request's head commit replaces his acceptance: the platform itself — not a
  * model — squash-merges the pull request, closes the ticket's issue and marks the ticket done. Everything else keeps
  * waiting for him: a lower autonomy, the platform's own repository, a release into main, a head that moved after the
- * run, a pull request GitHub will not merge.
+ * run, a pull request GitHub will not merge, a pull request that touches CI, deployment, auth or approval rules.
  */
 const API = "https://api.github.com";
 
@@ -68,6 +69,12 @@ export async function completeWithoutOwner(env: Env, run: WorkflowRunRow, branch
   let mergedSha: string;
   if (pull) {
     if (!verified(pull.head.sha)) return { merged: false, reason: `kein grüner Lauf auf dem Head-Commit ${pull.head.sha.slice(0, 7)}` };
+    // A hard limit at every level, whoever committed (policy/catalog.ts, "pipeline"). The merge below is pinned to this
+    // head, so the list is of what would be merged; a list that may be incomplete counts as protected.
+    const files = await github<{ filename: string; previous_filename?: string }[]>(token, `/repos/${project.repo}/pulls/${pull.number}/files?per_page=100`);
+    if (!files.ok || !Array.isArray(files.body) || !files.body.length || files.body.length >= 100) return { merged: false, reason: "die geänderten Dateien des Pull Requests ließen sich nicht vollständig prüfen" };
+    const guarded = files.body.flatMap((file) => [file.filename, file.previous_filename ?? ""]).filter((path) => path && PROTECTED_PATHS.some((entry) => entry.pattern.test(path)));
+    if (guarded.length) return { merged: false, reason: `geschützte Dateien (CI, Deploy, Anmeldung, Freigaberegeln): ${guarded.slice(0, 5).join(", ")}` };
     const merge = await github<{ sha?: string; message?: string }>(token, `/repos/${project.repo}/pulls/${pull.number}/merge`, {
       method: "PUT",
       body: JSON.stringify({ merge_method: "squash", sha: pull.head.sha }),

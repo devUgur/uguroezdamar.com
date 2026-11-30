@@ -28,8 +28,9 @@ const unchanged = (id: string) => ({
 function setup(level: "max" | "balanced", coders = ["claude"], git: { branchHead?: string; ahead?: number; movedTo?: string } = {}) {
   let refReads = 0;
   const chats: string[] = [];
+  const resumed: { approved: boolean }[] = [];
   const dispatched: ImplementJob[] = [];
-  const agents = { get: () => ({ chat: async (input: { text: string }) => { chats.push(input.text); return { accepted: true }; }, stop: async () => undefined }) };
+  const agents = { get: () => ({ chat: async (input: { text: string }) => { chats.push(input.text); return { accepted: true }; }, resume: async (input: { approved: boolean }) => { resumed.push(input); return { accepted: true }; }, stop: async () => undefined }) };
   const sessions = { get: () => ({ dispatch: async (job: ImplementJob) => { dispatched.push(job); return true; }, run: async () => null, fetch: async () => new Response(null), revoke: async () => undefined }) };
   const h = apiHarness({ AGENTS: agents, NODE_SESSIONS: sessions, AGENT_GITHUB_TOKEN: "test-token" });
   const github: { method: string; url: string }[] = [];
@@ -50,7 +51,7 @@ function setup(level: "max" | "balanced", coders = ["claude"], git: { branchHead
     if (url.endsWith("/pulls") && method === "POST") return json({ number: 9, html_url: "https://github.com/pr/9" });
     return json({ message: "Not Found" }, 404);
   }));
-  return { ...h, chats, dispatched, github, level, coders };
+  return { ...h, chats, resumed, dispatched, github, level, coders };
 }
 
 async function start(h: ReturnType<typeof setup>) {
@@ -124,6 +125,43 @@ describe("the developer on the owner's machine", () => {
     expect(h.dispatched[1]!.prompt).toContain("code_verify ist rot");
   });
 
+  it("asks Ugur before a CI workflow is committed, at every level, and writes nothing until then", async () => {
+    const h = setup("max");
+    const taskId = await start(h);
+    await localImplementationFinished(h.env, "owner", NODE, { ...unchanged(h.dispatched[0]!.id), files: [{ path: ".github/workflows/lint.yml", content: "on: push" }] });
+    expect(h.github.filter((call) => call.method !== "GET")).toEqual([]);
+    const approval = await h.db.prepare("SELECT tenant_id, action, status, risk, details, warnings FROM approvals").first<{ tenant_id: string; action: string; status: string; risk: string; details: string; warnings: string }>();
+    expect(approval).toMatchObject({ tenant_id: "owner", action: "repo_commit_files", status: "pending", risk: "security" });
+    expect(JSON.parse(approval!.details)).toMatchObject({ projectId: "mnp", repo: "devUgur/mein-neues-projekt", args: { files: [{ path: ".github/workflows/lint.yml", content: "on: push" }] }, policy: { class: "pipeline" } });
+    expect(approval!.warnings).toContain("globale Grenze");
+    expect(await h.db.prepare("SELECT status FROM workflow_steps WHERE step = 'implement'").first()).toMatchObject({ status: "waiting_approval" });
+    expect(await h.db.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'code_verified'").first()).toMatchObject({ n: 0 });
+    expect(await h.db.prepare("SELECT decision, action_class FROM policy_decisions").first()).toMatchObject({ decision: "approve", action_class: "pipeline" });
+    expect(taskId).toBeTruthy();
+  });
+
+  it.each(["approve", "reject"] as const)("carries out exactly the approved commit after the decision, and nothing after a rejection (%s)", async (decision) => {
+    const h = setup("max");
+    await start(h);
+    await localImplementationFinished(h.env, "owner", NODE, { ...unchanged(h.dispatched[0]!.id), files: [{ path: ".github/workflows/lint.yml", content: "on: push" }] });
+    const { id } = (await h.db.prepare("SELECT id FROM approvals").first<{ id: string }>())!;
+    expect((await h.request(`/api/approvals/${id}`, { method: "POST", body: { decision } })).status).toBe(200);
+    expect(h.github.some((call) => call.method === "POST" && call.url.endsWith("/git/commits"))).toBe(decision === "approve");
+    expect(await h.db.prepare("SELECT status FROM approvals").first()).toMatchObject({ status: decision === "approve" ? "approved" : "rejected" });
+    // The step's conversation goes on with the decision.
+    expect(h.resumed).toMatchObject([{ approved: decision === "approve" }]);
+  });
+
+  it.each([["high", "package.json", "repo_commit_files"], ["balanced", "README.md", "repo_open_pull_request"]] as const)("follows the level at the time of the answer (%s, %s)", async (level, path, action) => {
+    const h = setup("max");
+    await start(h);
+    await h.db.prepare("UPDATE project_policies SET level = ?").bind(level).run();
+    await localImplementationFinished(h.env, "owner", NODE, { ...unchanged(h.dispatched[0]!.id), files: [{ path, content: "{}" }] });
+    expect(await h.db.prepare("SELECT action, status FROM approvals").first()).toMatchObject({ action, status: "pending" });
+    expect(h.github.some((call) => call.method === "POST" && call.url.endsWith("/pulls"))).toBe(false);
+    expect(await h.db.prepare("SELECT status FROM workflow_steps WHERE step = 'implement'").first()).toMatchObject({ status: "waiting_approval" });
+  });
+
   it("opens the pull request for work an earlier round already committed when nothing is left to change", async () => {
     const h = setup("max", ["claude"], { branchHead: HEAD, ahead: 2 });
     await start(h);
@@ -137,15 +175,13 @@ describe("the developer on the owner's machine", () => {
     expect(await step(h)).toMatchObject({ step: "qa" });
   });
 
-  it("claims nothing without changes when the branch is missing, moved or holds no work", async () => {
-    for (const git of [{}, { branchHead: HEAD, ahead: 0 }, { branchHead: HEAD, ahead: 2, movedTo: "9".repeat(40) }]) {
-      const h = setup("max", ["claude"], git);
-      await start(h);
-      await localImplementationFinished(h.env, "owner", NODE, unchanged(h.dispatched[0]!.id));
-      expect(h.github.some((call) => call.method === "POST" && call.url.endsWith("/pulls"))).toBe(false);
-      expect(await h.db.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'code_verified'").first()).toMatchObject({ n: 0 });
-      expect(await step(h)).toMatchObject({ step: "implement" });
-    }
+  it.each([["missing", {}], ["without work", { branchHead: HEAD, ahead: 0 }], ["moved", { branchHead: HEAD, ahead: 2, movedTo: "9".repeat(40) }]])("claims nothing without changes when the branch is %s", async (_case, git) => {
+    const h = setup("max", ["claude"], git);
+    await start(h);
+    await localImplementationFinished(h.env, "owner", NODE, unchanged(h.dispatched[0]!.id));
+    expect(h.github.some((call) => call.method === "POST" && call.url.endsWith("/pulls"))).toBe(false);
+    expect(await h.db.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'code_verified'").first()).toMatchObject({ n: 0 });
+    expect(await step(h)).toMatchObject({ step: "implement" });
   });
 
   it("drops an answer that arrives after its step was closed", async () => {
@@ -167,7 +203,7 @@ describe("what the node may run and return", () => {
     expect(args.join(" ")).not.toMatch(/sk-ant-/);
     expect(args.filter((arg) => arg.startsWith("type=bind"))).toEqual(["type=bind,source=/tmp/job/work,target=/work"]);
     expect(committable([{ path: "../etc/passwd", content: "x" }])).toContain("ungültiger Pfad");
-    expect(committable([{ path: ".git/config", content: "x" }])).toContain("ungültiger Pfad");
+    for (const path of [".git/config", "./.github/workflows/x.yml", ".github//workflows/x.yml", "a/./b", "/etc/x", "a/"]) expect(committable([{ path, content: "x" }])).toContain("ungültiger Pfad");
     expect(committable([{ path: "docs/a.md", content: "x" }, { path: "old.md", delete: true }])).toHaveLength(2);
     expect(validImplementJob({ version: 1, kind: "implement", id: "22222222-2222-4333-8444-555555555555", repo: "a/b", sha: BASE, coder: "claude", prompt: "x", maxSeconds: 60, source: { path: "https://evil.example/x", token: "a".repeat(64) } })).toBe(false);
   });

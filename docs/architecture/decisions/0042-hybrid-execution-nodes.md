@@ -122,3 +122,11 @@ Anlass war der Beweislauf: Zwei `node connect`-Prozesse desselben Nodes verdrän
 ## Nachtrag 30.11.2026: Lauf ohne Änderungen
 
 Ändert Claude Code nichts, war die Arbeit oft schon in einer früheren Runde committet. Steht der Ticket-Branch noch genau auf dem Commit, auf dem der Node gearbeitet hat, und enthält er eigene Commits gegenüber dem Zielbranch, dann öffnet die Plattform den fehlenden PR und hält den Lauf des Nodes als Nachweis für diesen Commit fest. Fehlt der Branch, wurde er bewegt oder enthält er nichts Eigenes, entsteht kein Nachweis, und der Wächter schickt das Ticket in die nächste Runde.
+
+## Nachtrag 30.11.2026: der Node umgeht keine Freigabe
+
+Befund: Commits und Pull Requests aus L3 liefen am Policy-Aufruf vorbei; bei „max“ hätte ein CI-Workflow ohne Freigabe entstehen und gemergt werden können.
+
+- **Commit und Pull Request** gehen durch `decide()` mit der Stufe zum Zeitpunkt der Antwort, jede Entscheidung steht in `policy_decisions`. Braucht sie Ugur, entsteht eine normale Freigabe mit den genauen Argumenten, der Schritt wartet, und GitHub bleibt unberührt. Nach der Entscheidung führt der Entwickler in der Cloud das Gespräch des Schritts weiter.
+- **Pfade** bestehen nur aus einfachen Namen; `./x` oder `a//b` können die Pfadregeln nicht umgehen.
+- **Merge** (`workflow/complete.ts`): Enthält der Pull Request geschützte Dateien (`PROTECTED_PATHS`, auch als Quelle einer Umbenennung) oder lässt sich die Dateiliste nicht vollständig lesen, bleibt die Abnahme bei Ugur, auch bei „max“.

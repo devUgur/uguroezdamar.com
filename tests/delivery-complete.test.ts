@@ -12,7 +12,7 @@ afterEach(() => vi.unstubAllGlobals());
 const HEAD = "5885f9994521de09bbf6d85d5d50513a3a6b8092";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
-function setup(level: "max" | "high", repo = "devUgur/mein-neues-projekt") {
+function setup(level: "max" | "high", repo = "devUgur/mein-neues-projekt", files: unknown = [{ filename: ".markdownlint-cli2.jsonc" }]) {
   const agents = { get: () => ({ chat: async () => ({ accepted: true }), stop: async () => undefined }) };
   const h = apiHarness({ AGENTS: agents, AGENT_GITHUB_TOKEN: "test-token" });
   const calls: { method: string; url: string; body?: string }[] = [];
@@ -20,6 +20,7 @@ function setup(level: "max" | "high", repo = "devUgur/mein-neues-projekt") {
     const url = String(input);
     calls.push({ method: init?.method ?? "GET", url, body: init?.body ? String(init.body) : undefined });
     if (url.includes("/pulls?state=open")) return json([{ number: 7, head: { sha: HEAD, ref: "agent/markdownlint-config" }, base: { ref: "main" } }]);
+    if (url.includes("/pulls/7/files")) return json(files, Array.isArray(files) ? 200 : 500);
     if (url.endsWith("/pulls/7/merge")) return json({ sha: "abcdef1234567890", merged: true });
     if (url.includes("/issues/")) return json({});
     return json({ message: "Not Found" }, 404);
@@ -65,6 +66,20 @@ describe("finishing a ticket without Ugur", () => {
     const run = await h.db.prepare("SELECT status, note FROM workflow_runs WHERE task_id = ?").bind(taskId).first<{ status: string; note: string }>();
     expect(run).toMatchObject({ status: "awaiting_acceptance" });
     expect(run?.note).toContain("Autonomie „high“");
+  });
+
+  it.each<[string, unknown, string]>([
+    ["protected", [{ filename: "README.md" }, { filename: ".github/workflows/lint.yml" }], ".github/workflows/lint.yml"],
+    ["moved", [{ filename: "alt.yml", previous_filename: ".github/workflows/lint.yml" }], ".github/workflows/lint.yml"],
+    ["too many to list", Array.from({ length: 100 }, (_, index) => ({ filename: `f${index}.md` })), "nicht vollständig"],
+    ["unreadable", { message: "boom" }, "nicht vollständig"],
+  ])("leaves the merge to Ugur even at max when files are %s", async (_case, files, reason) => {
+    const h = setup("max", undefined, files);
+    const taskId = await qaPassed(h);
+    expect(h.calls.some((call) => call.url.endsWith("/merge"))).toBe(false);
+    const run = await h.db.prepare("SELECT status, note FROM workflow_runs WHERE task_id = ?").bind(taskId).first<{ status: string; note: string }>();
+    expect(run?.status).toBe("awaiting_acceptance");
+    expect(run?.note).toContain(reason);
   });
 
   it("does not merge when the run was of another commit or the repository is the platform's own", async () => {

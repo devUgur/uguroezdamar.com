@@ -1,6 +1,7 @@
+import { APPROVAL_TTL_SECONDS, describeApproval } from "../approvals.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
-import { loadProjectPolicy } from "../policy/engine.ts";
+import { decide, loadProjectPolicy, recordDecision } from "../policy/engine.ts";
 import { SubrequestBudget } from "../runtime/budget.ts";
 import { gh } from "../tools/github.ts";
 import type { ToolContext } from "../tools/port.ts";
@@ -133,21 +134,58 @@ export function committable(files: ChangedFile[]): ChangedFile[] | string {
   if (!files.length) return "keine Änderungen";
   if (files.length > MAX_FILES) return `zu viele Dateien (${files.length}, höchstens ${MAX_FILES})`;
   for (const file of files) {
-    if (!/^(?!\/)(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9._@/ -]{1,300}$/.test(file.path) || file.path.startsWith(".git/")) return `ungültiger Pfad: ${file.path.slice(0, 80)}`;
+    // "./x" or "a//b" would slip past the policy's path rules: every segment must be a plain name.
+    const plain = file.path.split("/").every((segment) => segment !== "" && segment !== "." && segment !== ".." && segment.toLowerCase() !== ".git");
+    if (!plain || !/^[A-Za-z0-9._@/ -]{1,300}$/.test(file.path)) return `ungültiger Pfad: ${file.path.slice(0, 80)}`;
     if (!file.delete && typeof file.content !== "string") return `kein Inhalt für ${file.path}`;
   }
   return files.map((file) => (file.delete ? { path: file.path, delete: true } : { path: file.path, content: file.content }));
 }
 
-/** Opens the ticket's pull request unless the branch already has an open one. */
-async function ensurePullRequest(env: Env, ctx: ToolContext, pending: Pending, result: ImplementResult): Promise<void> {
+/**
+ * Runs a writing tool for the node's result under the same policy as the cloud developer's calls: the project's level
+ * as it is now, not as it was when the job started. What needs Ugur becomes an ordinary approval with the exact
+ * arguments; the step then waits for him. Null when it waits.
+ */
+async function underPolicy<T>(env: Env, ctx: ToolContext, pending: Pending, tool: "repo_commit_files" | "repo_open_pull_request", args: Record<string, unknown>): Promise<T | null> {
+  const target = toolByName(tool);
+  if (!target) throw new Error("GitHub-Werkzeuge fehlen.");
+  const { tenantId, projectId, threadId, taskId, runId, repo } = pending;
+  const project = await env.DB.prepare("SELECT default_branch, write_mode FROM projects WHERE tenant_id = ? AND id = ? AND status = 'active'")
+    .bind(tenantId, projectId).first<{ default_branch: string | null; write_mode: string | null }>();
+  if (!project) throw new Error("Projekt nicht aktiv.");
+  const writeMode = project.write_mode === "dev-first" ? "dev-first" as const : "pr-only" as const;
+  const { level } = await loadProjectPolicy(env.DB, tenantId, projectId);
+  const decision = decide({ tool, args, writes: true, needsProject: true, repo, level, writeMode });
+  if (decision.decision === "allow") {
+    await recordDecision(env.DB, { tenantId, runId, threadId, agentId: "developer", projectId, tool, decision });
+    return (await target.run(args, ctx)) as T;
+  }
+  const approvalId = decision.decision === "approve" ? crypto.randomUUID() : null;
+  await recordDecision(env.DB, { tenantId, runId, threadId, agentId: "developer", projectId, tool, decision, approvalId });
+  if (!approvalId) throw new Error(decision.reason);
+  const card = describeApproval(tool, args, { writeMode, defaultBranch: project.default_branch ?? undefined });
+  await env.DB.prepare(
+    `INSERT INTO approvals (id, tenant_id, agent_id, thread_id, task_id, action, details, summary, risk, warnings, expires_at)
+     VALUES (?, ?, 'developer', ?, ?, ?, ?, ?, ?, ?, unixepoch() + ?)`,
+  ).bind(
+    approvalId, tenantId, threadId, taskId, tool,
+    JSON.stringify({ args, projectId, repo, policy: { class: decision.class, level: decision.level, version: decision.policyVersion } }),
+    card.summary, card.risk, JSON.stringify([...card.warnings, `Regel: ${decision.reason}`]), APPROVAL_TTL_SECONDS,
+  ).run();
+  await emit(env, { tenantId, agentId: "developer", threadId, taskId, projectId, type: "approval_requested", data: { approvalId, tool, summary: card.summary, risk: card.risk, source: "node" } });
+  return null;
+}
+
+/** Opens the ticket's pull request unless the branch already has an open one. False when it waits for Ugur. */
+async function ensurePullRequest(env: Env, ctx: ToolContext, pending: Pending, result: ImplementResult): Promise<boolean> {
   const owner = pending.repo.split("/")[0] ?? "";
   const open = await gh<{ number: number }[]>(ctx, `/repos/${pending.repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${pending.branch}`)}&per_page=1`);
-  if (open.length) return;
-  const pullTool = toolByName("repo_open_pull_request");
-  if (!pullTool) throw new Error("GitHub-Werkzeuge fehlen.");
-  const pull = (await pullTool.run({ branch: pending.branch, title: pending.title.slice(0, 120), body: `${result.summary.slice(0, 6_000)}\n\nLokal umgesetzt (Claude Code auf dem Node des Owners), Prüfung auf dem Node: ${result.verify.state}.` }, ctx)) as { number: number };
+  if (open.length) return true;
+  const pull = await underPolicy<{ number: number }>(env, ctx, pending, "repo_open_pull_request", { branch: pending.branch, title: pending.title.slice(0, 120), body: `${result.summary.slice(0, 6_000)}\n\nLokal umgesetzt (Claude Code auf dem Node des Owners), Prüfung auf dem Node: ${result.verify.state}.` });
+  if (!pull) return false;
   await recordToolCall(env, { tenantId: pending.tenantId, runId: pending.runId, agentId: "developer", projectId: pending.projectId, tool: "repo_open_pull_request", argsPreview: JSON.stringify({ branch: pending.branch }), ok: true, resultPreview: JSON.stringify(pull) });
+  return true;
 }
 
 /**
@@ -165,8 +203,8 @@ async function deliverUnchanged(env: Env, ctx: ToolContext, pending: Pending, re
   if (head !== pending.sha) return false;
   const compare = await gh<{ ahead_by: number }>(ctx, `/repos/${pending.repo}/compare/${encodeURIComponent(base)}...${pending.sha}`);
   if (!compare.ahead_by) return false;
-  await ensurePullRequest(env, ctx, pending, result);
   await emit(env, { tenantId: pending.tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "code_verified", data: { way: "node", state: result.verify.state, ref: pending.branch, commit: pending.sha } });
+  await ensurePullRequest(env, ctx, pending, result);
   return true;
 }
 
@@ -213,16 +251,19 @@ export async function localImplementationFinished(env: Env, tenantId: string, no
     return;
   }
   try {
-    const commitTool = toolByName("repo_commit_files");
-    if (!commitTool) throw new Error("GitHub-Werkzeuge fehlen.");
     const message = `${pending.title}`.slice(0, 120);
-    const committed = (await commitTool.run({ branch: pending.branch, message, files }, ctx)) as { commit: string };
+    const committed = await underPolicy<{ commit: string }>(env, ctx, pending, "repo_commit_files", { branch: pending.branch, message, files });
+    if (!committed) {
+      // The step stays open for Ugur's decision (stepFinished sees the pending approval); nothing reached GitHub.
+      await finish("done", `${result.summary}\n\nDer Commit auf ${pending.branch} braucht Ugurs Freigabe. Prüfung auf dem Node: ${result.verify.state}.`);
+      return;
+    }
     await recordToolCall(env, { tenantId, runId: pending.runId, agentId: "developer", projectId: pending.projectId, tool: "repo_commit_files", argsPreview: JSON.stringify({ branch: pending.branch, message, files: files.length }), ok: true, resultPreview: JSON.stringify({ commit: committed.commit }) });
 
-    await ensurePullRequest(env, ctx, pending, result);
     // The node checked exactly the tree that was committed: that run is the evidence for this commit.
     await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "code_verified", data: { way: "node", state: result.verify.state, ref: pending.branch, commit: committed.commit } });
     await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "local_implementation", data: { phase: "committed", jobId: result.id, commit: committed.commit, files: files.length, verify: result.verify.state, durationMs: result.durationMs } });
+    await ensurePullRequest(env, ctx, pending, result);
     const checks = result.verify.steps.map((step) => `${step.name}: Exit ${step.exitCode}`).join(", ");
     await finish("done", `${result.summary}\n\nCommit ${committed.commit.slice(0, 7)} auf ${pending.branch}, Prüfung auf dem Node: ${result.verify.state}${checks ? ` (${checks})` : ""}.`);
   } catch (error) {
