@@ -53,6 +53,15 @@ async function attemptsOf(env: Env, run: WorkflowRunRow, step: string): Promise<
   return row?.n ?? 0;
 }
 
+/** Implementation rounds in a row, counted since the last QA: a QA round resets the count. */
+async function roundsSinceQa(env: Env, run: WorkflowRunRow): Promise<number> {
+  const row = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM workflow_steps WHERE tenant_id = ? AND run_id = ? AND step = 'implement'
+       AND rowid > COALESCE((SELECT MAX(rowid) FROM workflow_steps WHERE tenant_id = ? AND run_id = ? AND step = 'qa'), 0)`,
+  ).bind(run.tenant_id, run.id, run.tenant_id, run.id).first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
 async function begin(env: Env, caller: Caller, kind: "delivery" | "planning", task: { id: string; project_id: string | null }): Promise<{ workflowRunId: string; threadId: string }> {
   const id = crypto.randomUUID();
   const first = flowOf(kind)[0]!.id;
@@ -232,7 +241,7 @@ async function advance(env: Env, run: WorkflowRunRow, finished: string, output: 
   if (run.kind === "delivery" && finished === "implement") {
     const gap = (await pullRequestOpened(env, run)) ? verificationGap(await lastVerification(env, run)) : "Es gibt noch keinen Pull Request. Öffne ihn mit repo_open_pull_request.";
     if (gap) {
-      const attempts = await attemptsOf(env, run, "implement");
+      const attempts = await roundsSinceQa(env, run);
       if (attempts >= MAX_IMPLEMENT_ATTEMPTS) {
         await waitForOwner(env, run, `Die Umsetzung ist nach ${attempts} Runden nicht prüfbar fertig: ${gap} ${handoffOf(output, 400)}`, true);
         return;

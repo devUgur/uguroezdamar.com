@@ -29,7 +29,7 @@ interface WireResponse {
 }
 
 interface WireChunk {
-  choices?: { delta?: WireMessage }[];
+  choices?: { delta?: WireMessage & { reasoning_content?: string | null }; finish_reason?: string | null }[];
   usage?: WireUsage;
 }
 
@@ -115,6 +115,8 @@ async function readStream(body: ReadableStream<Uint8Array>, onDelta: (text: stri
   let buffer = "";
   let content = "";
   let usage: Usage = { inputTokens: 0, outputTokens: 0 };
+  let finish: string | null = null;
+  let reasoning = 0;
   const calls = new Map<number, { id?: string; name: string; arguments: string }>();
 
   const handle = (line: string) => {
@@ -128,8 +130,10 @@ async function readStream(body: ReadableStream<Uint8Array>, onDelta: (text: stri
       return;
     }
     if (chunk.usage) usage = usageOf(chunk.usage);
+    finish = chunk.choices?.[0]?.finish_reason ?? finish;
     const delta = chunk.choices?.[0]?.delta;
     if (!delta) return;
+    if (delta.reasoning_content) reasoning += delta.reasoning_content.length;
     if (delta.content) {
       content += delta.content;
       onDelta(delta.content);
@@ -159,7 +163,10 @@ async function readStream(body: ReadableStream<Uint8Array>, onDelta: (text: stri
     .sort(([a], [b]) => a - b)
     .filter(([, call]) => call.name)
     .map(([index, call]) => ({ id: call.id ?? `call_${Date.now()}_${index}`, name: call.name, arguments: call.arguments || "{}" }));
-  if (!content && !toolCalls.length) throw new EmptyResponseError(`${provider}: empty stream`, provider);
+  if (!content && !toolCalls.length) {
+    // Name why: "length" with reasoning means the limit went to thinking, not that the provider failed.
+    throw new EmptyResponseError(`${provider}: empty stream (finish=${finish ?? "none"}, reasoning=${reasoning}, out=${usage.outputTokens})`, provider, finish === "length");
+  }
   return {
     message: { role: "assistant", content: content || null, toolCalls: toolCalls.length ? toolCalls : undefined },
     usage,

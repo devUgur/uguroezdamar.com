@@ -85,4 +85,13 @@ export class ModelError extends Error {
  * The provider closed the stream without any text or tool call. Nothing reached the live view yet, so asking the
  * same model once more is safe; it is usually a hiccup of the provider, not of the request.
  */
-export class EmptyResponseError extends ModelError {}
+export class EmptyResponseError extends ModelError {
+  constructor(
+    message: string,
+    provider: string,
+    /** The answer hit max_tokens before any text: a thinking model spent the whole limit on reasoning. */
+    readonly lengthLimited = false,
+  ) {
+    super(message, provider);
+  }
+}

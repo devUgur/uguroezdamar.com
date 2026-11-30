@@ -197,7 +197,9 @@ export class ModelRouter {
           if (!(error instanceof EmptyResponseError)) throw error;
           attempts.push(`${target.provider}/${target.model}: ${error.message.slice(0, 200)}, erneut`);
           if (port.external) options.budget?.take();
-          return port.chat({ ...request, model: target.model }, options.onDelta);
+          // Cut off while thinking: the second try gets room for the answer as well.
+          const maxTokens = error.lengthLimited ? Math.min((request.maxTokens ?? 8_192) * 3, 32_768) : request.maxTokens;
+          return port.chat({ ...request, model: target.model, maxTokens }, options.onDelta);
         });
         attempts.push(`${target.provider}/${target.model}: ok`);
         const costUsd = (result.usage.inputTokens * target.inputUsdPerM + result.usage.outputTokens * target.outputUsdPerM) / 1_000_000;

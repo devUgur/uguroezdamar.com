@@ -33,11 +33,19 @@ describe("an empty answer", () => {
     const { ModelRouter } = await import("../apps/api/src/models/router.ts");
     let calls = 0;
     const stream = (text: string) => new Response(`data: ${JSON.stringify({ choices: [{ delta: text ? { content: text } : {} }] })}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
-    vi.stubGlobal("fetch", vi.fn(async () => (calls++ === 0 ? stream("") : stream("Hallo"))));
+    const bodies: { max_tokens?: number }[] = [];
+    const thinking = new Response(`data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: "hm" }, finish_reason: "length" }] })}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)) as { max_tokens?: number });
+      return calls++ === 0 ? thinking : stream("Hallo");
+    }));
     const env = { CONFIG: { get: async () => null }, DEEPSEEK_API_KEY: "k", MODEL_VIA_GATEWAY: "false" } as unknown as import("../apps/api/src/env.ts").Env;
     const router = await ModelRouter.load(env);
-    const result = await router.chat("coder", { messages: [{ role: "user", content: "Hi" }] }, { preferred: { provider: "deepseek", model: "deepseek-v4-pro" }, onDelta: () => undefined });
-    expect(result.attempts[0]).toContain("empty stream, erneut");
+    const result = await router.chat("coder", { messages: [{ role: "user", content: "Hi" }], maxTokens: 8192 }, { preferred: { provider: "deepseek", model: "deepseek-v4-pro" }, onDelta: () => undefined });
+    expect(result.attempts[0]).toContain("finish=length, reasoning=2");
+    expect(result.attempts[0]).toContain("erneut");
+    // The limit went to thinking: the second try gets three times the room.
+    expect(bodies.map((body) => body.max_tokens)).toEqual([8192, 24576]);
     expect(result.attempts.at(-1)).toBe("deepseek/deepseek-v4-pro: ok");
     expect(calls).toBe(2);
     vi.unstubAllGlobals();
