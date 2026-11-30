@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@ugur/ui";
 import type { OfficeBoard, OfficeRoom } from "../../types";
 import { BoardDialog } from "../board/BoardDialog";
-import { bubblesByPerson } from "../bubbles/bubbles";
+import { bubblesByPerson, withAsks } from "../bubbles/bubbles";
 import { bubbleFilterOf } from "../bubbles/filter";
 import { useSpeechBubbles } from "../bubbles/useSpeechBubbles";
 import { CommandBar } from "../command/CommandBar";
@@ -35,6 +35,7 @@ import { projectStates } from "../projects/summary";
 import type { CameraApi } from "../world/CameraRig";
 import type { Insets } from "../world/framing";
 import { LiveFeedProvider } from "../stream/feed";
+import { ApprovalStrip } from "../stream/ApprovalStrip";
 import { LivePanel } from "../stream/LivePanel";
 import { seatOf } from "./seats";
 import { useCompanion } from "./useCompanion";
@@ -72,7 +73,7 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage, connect
   // Known only with the seats, which come with the data; the bubbles ask at the moment somebody speaks.
   const [chosen, setChosen] = useState<string | null>(null);
   const speech = useSpeechBubbles(bubbleFilter, chosen);
-  const { board, tasks, counts, waiting, tickets, approvals, people, states, absent, signs, simulation, team, live, feed, reload, decide } = useOfficeData(room, initialBoard, liveOrigin, scope, speech.push, (delta, speaker) => speech.write(speaker, delta.text));
+  const { board, tasks, counts, waiting, tickets, approvals, people, states, absent, signs, simulation, team, live, feed, asks, reload, decide } = useOfficeData(room, initialBoard, liveOrigin, scope, speech.push, (delta, speaker) => speech.write(speaker, delta.text, delta.threadId));
   const [canDraw, giveUp] = useCanDraw();
   const [worldReady, setWorldReady] = useState(false);
   const markReady = useCallback(() => setWorldReady(true), []);
@@ -98,8 +99,8 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage, connect
   const selected = people.find((person) => person.id === selectedId) ?? null;
   if (chosen !== selectedId) setChosen(selectedId);
   const bubbles = useMemo(
-    () => (bubbleFilter ? bubblesByPerson(speech.bubbles, bubbleFilter, selectedId, speech.writing) : null),
-    [bubbleFilter, speech.bubbles, speech.writing, selectedId],
+    () => (bubbleFilter ? withAsks(bubblesByPerson(speech.bubbles, bubbleFilter, selectedId, speech.writing), asks) : null),
+    [bubbleFilter, speech.bubbles, speech.writing, selectedId, asks],
   );
 
   const setOpen = useCallback((next: boolean) => (desktop ? setPrefs({ inspectorOpen: next }) : setSheet(next)), [desktop, setPrefs]);
@@ -241,6 +242,7 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage, connect
               <span className="hidden lg:block" />
             ) : (
               <div className="order-1 flex w-full flex-col gap-2 lg:order-none">
+                <ApprovalStrip asks={asks} people={people} selectedId={selectedId} onOpen={() => show({ kind: "approvals" })} />
                 {selected && prefs?.stream ? <LivePanel key={selected.id} person={selected} seat={seatOf(board.seats, selected.id)} state={states[selected.id]} tasks={board.tasks} onOpen={() => actOn(selected.id, { kind: "open", tab: "log" })} onHide={() => setPrefs({ stream: false })} /> : null}
                 <CommandBar agents={people} absent={absent} states={states} scope={scope} scopeSwitch={<ScopeSwitch projects={projects} look="chip" />} selectedAgent={selectedId} onOpenChat={(id) => actOn(id, { kind: "open", tab: "chat" })} onSent={reload} />
               </div>

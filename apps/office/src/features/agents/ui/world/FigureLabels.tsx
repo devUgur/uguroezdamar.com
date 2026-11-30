@@ -43,7 +43,7 @@ const Label = memo(function Label({ agent, state, simulation, selected, elements
       }}
       className={cn("invisible absolute left-0 top-0 flex flex-col items-center gap-1 whitespace-nowrap will-change-transform select-none", detailed && "z-10", elsewhere && !selected && "opacity-45")}
     >
-      {bubbles ? <SpeechBubbles bubbles={bubbles} /> : null}
+      {bubbles ? <SpeechBubbles bubbles={bubbles} speaker={agent} /> : null}
       {!bubbles && state?.bubble ? <div className="max-w-56 truncate rounded-md border border-border bg-card px-2 py-1 text-xs shadow-sm">{state.bubble}</div> : null}
       {activity === "waiting" ? <span className="text-xl font-bold leading-none text-primary">!</span> : null}
       <div className={cn("rounded px-1.5 py-0.5 text-center", nameless && "hidden", detailed ? "bg-background/90 text-xs shadow-sm" : "bg-background/60 text-[0.6875rem]")}>

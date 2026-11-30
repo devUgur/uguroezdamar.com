@@ -24,6 +24,8 @@ export interface Bubble {
   kind: BubbleKind;
   tone: BubbleTone;
   text: string;
+  /** The repository it is about; null on the company level. */
+  projectId?: string | null;
 }
 
 export interface ShownBubble extends Bubble {
@@ -31,6 +33,8 @@ export interface ShownBubble extends Bubble {
   bornAt: number;
   /** Still being written: it stays and grows until the sentence is stored. */
   writing?: boolean;
+  /** Stays until it is settled: an approval that waits for Ugur. */
+  sticky?: boolean;
 }
 
 export interface AgentBubbles {
@@ -146,7 +150,7 @@ export function bubbleOfEvent(type: string, data: Record<string, unknown>, lengt
 export function bubbleOf(event: AgentEvent, id: number, speaker = event.agentId, length = BUBBLE_CHARS): Bubble | null {
   if (!speaker) return null;
   const draft = bubbleOfEvent(event.type, event.data ?? {}, length);
-  return draft ? { ...draft, id, agentId: speaker } : null;
+  return draft ? { ...draft, id, agentId: speaker, projectId: event.projectId || null } : null;
 }
 
 /** Adds a bubble to its agent's queue; the same words twice in a row are said once. */
@@ -183,7 +187,7 @@ export function advance(state: BubbleState, now: number): BubbleState {
 }
 
 /** Text being written, by person. */
-export type Writing = Readonly<Record<string, { text: string; at: number }>>;
+export type Writing = Readonly<Record<string, { text: string; at: number; projectId?: string | null }>>;
 
 /** The events after which what was being written is stored, or was never to be. */
 export function endsWriting(type: string, data: Record<string, unknown>): boolean {
@@ -219,10 +223,22 @@ export function bubblesByPerson(state: BubbleState, filter: BubbleFilter, select
     if (visible.length) result[person] = visible;
   }
   if (filter.writing === false) return result;
-  for (const [person, { text, at }] of Object.entries(writing)) {
+  for (const [person, { text, at, projectId }] of Object.entries(writing)) {
     if (!text.trim() || !passes(filter, person, "speech", selected)) continue;
-    const live: ShownBubble = { id: -1, agentId: person, kind: "speech", tone: "speech", text: tail(text, filter.long ? BUBBLE_LONG_CHARS : BUBBLE_CHARS), bornAt: at, writing: true };
+    const live: ShownBubble = { id: -1, agentId: person, kind: "speech", tone: "speech", text: tail(text, filter.long ? BUBBLE_LONG_CHARS : BUBBLE_CHARS), bornAt: at, writing: true, projectId };
     result[person] = [...(result[person] ?? []).slice(1 - MAX_SHOWN), live];
+  }
+  return result;
+}
+
+/** Whoever waits for an approval says so until it is decided; with everybody silent, too, as nothing goes on without it. */
+export function withAsks(bubbles: Readonly<Record<string, readonly ShownBubble[]>>, asks: Readonly<Record<string, readonly { id: string; summary: string | null; action: string; projectId?: string | null }[]>>): Record<string, readonly ShownBubble[]> {
+  const result: Record<string, readonly ShownBubble[]> = { ...bubbles };
+  for (const [person, [first]] of Object.entries(asks)) {
+    if (!first) continue;
+    const ask: ShownBubble = { id: -2, agentId: person, kind: "status", tone: "alert", text: cut(`Wartet auf deine Freigabe: ${first.summary ?? first.action}`, 120), bornAt: 0, sticky: true, projectId: first.projectId };
+    // The event of the request said the same: once is enough.
+    result[person] = [...(result[person] ?? []).filter((bubble) => bubble.kind !== "status"), ask].slice(-MAX_SHOWN);
   }
   return result;
 }

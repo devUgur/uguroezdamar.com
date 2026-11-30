@@ -56,7 +56,7 @@ export function LivePanel({ person, seat, state, tasks, onOpen, onHide }: LivePa
           <XIcon />
         </Button>
       </header>
-      <div ref={list} className="flex max-h-44 flex-col gap-1.5 overflow-y-auto px-3 py-2 text-xs leading-snug">
+      <div ref={list} className="flex max-h-44 flex-col gap-1.5 overflow-y-auto *:shrink-0 px-3 py-2 text-xs leading-snug">
         {lines.map((entry) => (
           <Line key={entry.key} entry={entry} />
         ))}

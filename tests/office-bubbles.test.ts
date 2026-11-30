@@ -14,6 +14,7 @@ import {
   MAX_SHOWN,
   passes,
   tail,
+  withAsks,
   type Bubble,
   type BubbleState,
 } from "../apps/office/src/features/agents/ui/bubbles/bubbles.ts";
@@ -114,6 +115,9 @@ describe("bubbles one after another", () => {
     const writing = { chef: { text: "Ich lese gerade", at: 1 } };
     expect(bubblesByPerson(state, filter, null, writing).chef?.map((entry) => [entry.text, entry.writing ?? false])).toEqual([["Satz 1", false], ["Ich lese gerade", true]]);
     expect(bubblesByPerson(state, { ...filter, writing: false }, null, writing).chef).toHaveLength(1);
+    const asked = withAsks({ chef: [{ ...bubble(1), bornAt: 1, kind: "status" }] }, { chef: [{ id: "a", action: "x", summary: "PR öffnen", projectId: "p" }], reviewer: [] });
+    expect(asked.chef).toMatchObject([{ text: "Wartet auf deine Freigabe: PR öffnen", sticky: true, projectId: "p" }]);
+    expect(asked.reviewer).toBeUndefined();
     expect(endsWriting("message", {})).toBe(true);
     expect(endsWriting("coder_step", { kind: "usage" })).toBe(false);
   });

@@ -25,9 +25,12 @@ export function useSpeechBubbles(filter: BubbleFilter | null, selected: string |
   const latest = useRef({ filter, selected });
   latest.current = { filter, selected };
   const ids = useRef(0);
+  /** Text being written names its conversation, not its project: the events of the conversation do. */
+  const projects = useRef(new Map<string, string | null>());
 
   const push = useCallback((event: AgentEvent, speaker: string | null | undefined = event.agentId) => {
     const { filter: current, selected: chosen } = latest.current;
+    if (event.threadId && event.projectId !== undefined) projects.current.set(event.threadId, event.projectId || null);
     if (!current || !speaker) return;
     if (endsWriting(event.type, event.data ?? {})) setWriting((before) => without(before, (person) => person === speaker));
     ids.current += 1;
@@ -36,10 +39,10 @@ export function useSpeechBubbles(filter: BubbleFilter | null, selected: string |
     setState((before) => enqueue(before, bubble));
   }, []);
 
-  const write = useCallback((speaker: string, text: string) => {
+  const write = useCallback((speaker: string, text: string, threadId?: string) => {
     const { filter: current, selected: chosen } = latest.current;
     if (!current || current.writing === false || !passes(current, speaker, "speech", chosen)) return;
-    setWriting((before) => ({ ...before, [speaker]: { text: ((before[speaker]?.text ?? "") + text).slice(-KEPT_CHARS), at: Date.now() } }));
+    setWriting((before) => ({ ...before, [speaker]: { text: ((before[speaker]?.text ?? "") + text).slice(-KEPT_CHARS), at: Date.now(), projectId: projects.current.get(threadId ?? "") ?? null } }));
   }, []);
 
   const enabled = filter !== null;

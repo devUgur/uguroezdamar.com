@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { refreshOfficeBoard } from "../../actions";
-import type { AgentEvent, OfficeBoard, OfficeRoom, OfficeScope } from "../../types";
+import type { AgentEvent, Approval, OfficeBoard, OfficeRoom, OfficeScope } from "../../types";
 import { countByStatus, tasksInScope } from "../board/board";
 import { currentTickets } from "../board/tickets";
 import { needsOwner } from "../inspector/needsOwner";
@@ -84,11 +84,16 @@ export function useOfficeData(
   const { seats } = board;
   seatsNow.current = seats;
   const people = useMemo(() => peopleOf(agents, seats), [agents, seats]);
-  const asking = useMemo(
-    () => board.approvals.filter((approval) => !decided.has(approval.id)).map((approval) => personOfThread(seats, approval.agentId, approval.threadId ?? undefined)),
-    [board.approvals, decided, seats],
-  );
-  const states = useMemo(() => withApprovals(statesOf(live.states, seats, Object.values(talks)), asking), [live.states, seats, talks, asking]);
+  /** Open approvals by the person who asked. */
+  const asks = useMemo(() => {
+    const byPerson: Record<string, Approval[]> = {};
+    for (const approval of board.approvals) {
+      if (decided.has(approval.id)) continue;
+      (byPerson[personOfThread(seats, approval.agentId, approval.threadId ?? undefined)] ??= []).push(approval);
+    }
+    return byPerson;
+  }, [board.approvals, decided, seats]);
+  const states = useMemo(() => withApprovals(statesOf(live.states, seats, Object.values(talks)), Object.keys(asks)), [live.states, seats, talks, asks]);
   const absent = useMemo(() => absentFrom(seats), [seats]);
   const { simulation, team } = useOfficeSimulation(people, states, absent);
   useEffect(() => {
@@ -111,5 +116,5 @@ export function useOfficeData(
   const approvals = useMemo(() => current.approvals.filter((approval) => !scope || !approval.projectId || approval.projectId === scope), [current.approvals, scope]);
   const decide = useCallback((id: string) => setDecided((ids) => new Set(ids).add(id)), []);
 
-  return { board: current, tasks, counts, waiting, tickets, approvals, people, states, absent, signs, simulation, team, live, feed, reload, decide };
+  return { board: current, tasks, counts, waiting, tickets, approvals, people, states, absent, signs, simulation, team, live, feed, asks, reload, decide };
 }
