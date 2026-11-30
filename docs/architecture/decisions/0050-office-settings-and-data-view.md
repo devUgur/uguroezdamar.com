@@ -20,6 +20,7 @@ Wer mit den Agenten arbeitet, sitzt im Office. Modelle, Projekte, Limits, Rollen
    - Ein Test vergleicht den Katalog mit dem Schema: Eine neue Tabelle ohne Eintrag oder eine ungeschützte Geheimnis-Spalte schlägt fehl.
 5. **Freigabe eines Rechners** geht auch im Office: `/settings/machines/link` hat denselben Pfad wie im Portal, der Befehl nennt mit `--portal` die Adresse des Office.
 6. **Unschärfe über der Welt** ist nur erlaubt, solange die Welt steht. Tafel und Einstellungen halten das letzte Bild an; der Effekt kostet dann keine GPU-Zeit je Bild.
+7. **Links überleben die Anmeldung:** Ohne Session liefert der Rahmen keine Daten, sondern schickt den Browser mit der ganzen Adresse über `/auth/login` zum Portal und zurück. Nötig für die Freigabe eines Rechners per Link.
 
 ## Nicht im Office
 

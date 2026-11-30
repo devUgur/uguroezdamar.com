@@ -66,11 +66,11 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           API_SERVICE_TOKEN: ${{ secrets.API_SERVICE_TOKEN }}
-      # Without a session the office sends the browser to the portal sign-in; that redirect proves the Worker answers.
+      # /auth/login sends the browser to the portal sign-in; that redirect proves the Worker answers. Pages themselves start it in the browser (ADR 0050).
       - name: Smoke
         run: |
           for i in 1 2 3 4 5 6 7 8 9; do
-            location=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "$OFFICE_URL/" || true)
+            location=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "$OFFICE_URL/auth/login" || true)
             echo "attempt $i: $location"
             case "$location" in
               30*"/office-handoff"*) echo "office answers and sends to the portal sign-in"; exit 0 ;;
