@@ -83,6 +83,15 @@ Das Zeitlimit von 40 Minuten bleibt als Fangnetz für Schritte in der Cloud, der
 3. **Danach, Agent als eigenes Paket:** ein einzelner Befehl ohne Repository (`npx`-Paket oder eine Datei zum Herunterladen), der Docker prüft, die Freigabe im Browser startet und sich als Dienst einträgt, damit er nach einem Neustart von selbst läuft.
 4. **Offen ist die Passphrase:** Ein Dienst, der von selbst startet, kann keine Passphrase abfragen. Dafür müsste der Schlüssel im Schlüsselspeicher des Betriebssystems liegen statt hinter einer Passphrase. Das ändert eine Sicherheitsregel aus ADR 0042 und ist deshalb eine Entscheidung des Owners.
 
+**Live-Protokoll jedes Laufs (30.11.2026, [ADR 0049](../architecture/decisions/0049-live-transcript-of-agent-runs.md)):**
+
+| Teil | Stand |
+| --- | --- |
+| Cloud-Läufe | gebaut: Text neben Werkzeugaufrufen, `callId` und Cache-Tokens stehen in den Ereignissen; der Live-Text geht an den Hub des Mandanten |
+| Coder auf dem Rechner | gebaut: Claude Code mit `stream-json`; der Node schickt gekürzte, geschwärzte Einträge (`job_transcript`) und Live-Text (`job_delta`), die API speichert sie als `coder_step` |
+| Ansicht im Office | gebaut: Chat und Protokoll je Gespräch, Tokens und Kosten im Kopf, ältere Schritte nachladen; Einstieg über „Läuft gerade“, Arbeitsplatz und Lieferfortschritt |
+| Bestätigung auf dev mit echtem Lauf | offen: braucht einen Cloud-Lauf und einen Lauf auf einem gekoppelten Rechner mit neuem CLI-Stand |
+
 **Bewusst noch nicht:** eigene Einstellungen je Platz (Modell, Budget) und eine feste Zahl von Cloud-Plätzen. Rolle und Mitarbeiter sind in der Tabelle `agents` weiter eins; ADR 0048 nennt, wann sich das ändert.
 
 ## 1. Die Idee in drei Sätzen

@@ -84,7 +84,7 @@ export function DeliveryProgress({ delivery, agents, onChanged, steps = DELIVERY
               ) : null}
               {last ? (
                 <Link href={`/chat/${last.threadId}`} className="mt-1 inline-block text-muted-foreground underline underline-offset-2">
-                  Gespräch
+                  {last === running ? "Live ansehen" : "Protokoll"}
                 </Link>
               ) : null}
             </li>

@@ -1,6 +1,9 @@
 import { APPROVAL_TTL_SECONDS, describeApproval } from "../approvals.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
+import { liveViewers } from "../live/presence.ts";
+import { batchedLive } from "../runtime/live-batch.ts";
+import { hubObjectName } from "../tenancy.ts";
 import { decide, loadProjectPolicy, recordDecision } from "../policy/engine.ts";
 import { SubrequestBudget } from "../runtime/budget.ts";
 import { gh } from "../tools/github.ts";
@@ -10,7 +13,7 @@ import { finishRun, recordToolCall, startRun } from "../usage/ledger.ts";
 import { nodeSeat } from "../work/seats.ts";
 import { stepFinished, stepLost } from "../workflow/engine.ts";
 import { digest, type SourceGrant, sourceGrantKey } from "./executor.ts";
-import { type ChangedFile, type ImplementJob, type ImplementResult, type NodeCoder, nodeSessionName } from "./port.ts";
+import { type ChangedFile, coderItems, type ImplementJob, type ImplementResult, type NodeCoder, nodeSessionName } from "./port.ts";
 
 /**
  * The developer on the owner's machine (local-developer-plan.md, L3). The cloud orchestrates; a coding CLI on the
@@ -300,6 +303,73 @@ export async function localImplementationProgress(env: Env, tenantId: string, no
   const { pending } = open;
   await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "local_implementation", data: { phase: "progress", step: progress.phase, jobId: open.id, nodeId } });
   return true;
+}
+
+/**
+ * The coder's transcript (ADR 0049): every item becomes a `coder_step` event in the step's conversation, so the Office
+ * shows the local run like a cloud run, step by step and with its tokens. The broadcasts of one message go out as one
+ * batch. Tokens sit on the `usage` items only; `result` repeats the totals for display and carries none, so sums stay
+ * right. Runs through the subscription cost nothing here; the CLI's own price is kept as `notionalUsd`.
+ */
+export async function localImplementationTranscript(env: Env, tenantId: string, nodeId: string, message: { id: string; items: unknown }): Promise<boolean> {
+  const open = await cachedOpenJob(env, tenantId, nodeId, message.id);
+  if (!open || open.id !== message.id) return false;
+  const items = coderItems(message.items);
+  if (!items.length) return false;
+  const { pending } = open;
+  const live = batchedLive(env);
+  for (const item of items) {
+    await emit(live.env, {
+      tenantId,
+      agentId: "developer",
+      threadId: pending.threadId,
+      taskId: pending.taskId,
+      projectId: pending.projectId,
+      type: "coder_step",
+      data: { ...item, jobId: open.id, nodeId, coder: "claude" },
+      ...(item.kind === "usage" ? { tokensIn: item.tokensIn, tokensOut: item.tokensOut } : {}),
+    });
+  }
+  await live.flush();
+  return true;
+}
+
+/** Text the coder is writing right now: only live, never stored, and only when someone watches. */
+export async function localImplementationDelta(env: Env, tenantId: string, nodeId: string, message: { id: string; text: string }): Promise<boolean> {
+  if (!message.text) return false;
+  const open = await cachedOpenJob(env, tenantId, nodeId, message.id);
+  if (!open || open.id !== message.id) return false;
+  const hub = hubObjectName(tenantId);
+  if (!(await watched(env, hub))) return false;
+  const payload = JSON.stringify({ type: "delta", agentId: "developer", threadId: open.pending.threadId, text: message.text.slice(0, 8_000) });
+  await env.HUB.get(hub).broadcast(payload).catch((error: unknown) => console.error("coder delta broadcast failed", error));
+  return true;
+}
+
+/**
+ * Deltas arrive every few hundred milliseconds; the open job and the hub's viewers are read once per 15 seconds per
+ * node and hub instead of on every message. A job that ended meanwhile only lets a few more live lines through.
+ */
+const CACHE_MS = 15_000;
+const openJobs = new Map<string, { until: number; job: Awaited<ReturnType<typeof openJob>> }>();
+const viewers = new Map<string, { until: number; yes: boolean }>();
+
+async function cachedOpenJob(env: Env, tenantId: string, nodeId: string, jobId: string) {
+  const key = `${tenantId}:${nodeId}`;
+  const hit = openJobs.get(key);
+  // Only a hit for the same job counts; a new job of the node is read at once.
+  if (hit && hit.until > Date.now() && hit.job?.id === jobId) return hit.job;
+  const job = await openJob(env, tenantId, nodeId);
+  openJobs.set(key, { until: Date.now() + CACHE_MS, job });
+  return job;
+}
+
+async function watched(env: Env, hub: string): Promise<boolean> {
+  const hit = viewers.get(hub);
+  if (hit && hit.until > Date.now()) return hit.yes;
+  const yes = await liveViewers(env.DB, hub).then((count) => count.sockets > 0, () => true);
+  viewers.set(hub, { until: Date.now() + CACHE_MS, yes });
+  return yes;
 }
 
 /**

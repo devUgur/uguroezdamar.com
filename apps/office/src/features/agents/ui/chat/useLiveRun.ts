@@ -10,6 +10,8 @@ export interface ActivityLine {
   label: string;
   detail?: string;
   state: "running" | "ok" | "failed" | "note";
+  /** Pairs a tool call with its result where the event names it (ADR 0049). */
+  callId?: string;
 }
 
 export interface LiveRun {
@@ -25,12 +27,29 @@ interface Options {
   origin: string | null;
   initialRunning: boolean;
   initialApprovals: Approval[];
-  lastEventId: number;
+  /** The stored events the page loaded; live events are added to them for the transcript (ADR 0049). */
+  initialEvents: AgentEvent[];
   /** Called when a run ends; the page then reloads the stored history. */
   onSettled: () => void;
 }
 
 const SETTLED = new Set(["message", "error", "stopped", "budget_blocked"]);
+/** A local run (coder on a node) ends with one of these phases instead of a message. */
+const LOCAL_ENDED = new Set(["committed", "lost", "discarded"]);
+
+/** A coder on a node is at work: its job started and has not ended yet. Such a run is not a running thread. */
+export function localRunActive(events: AgentEvent[]): boolean {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index];
+    if (event?.type !== "local_implementation") continue;
+    return !LOCAL_ENDED.has(String(event.data?.phase));
+  }
+  return false;
+}
+
+function settles(type: string, data: Record<string, unknown>): boolean {
+  return SETTLED.has(type) || (type === "local_implementation" && LOCAL_ENDED.has(String(data.phase)));
+}
 
 /**
  * Live view of the thread's current run. Events and streamed text arrive over the shared live
@@ -46,7 +65,8 @@ export function useLiveRun(options: Options) {
     activity: [],
     approvals: options.initialApprovals,
   });
-  const lastId = useRef(options.lastEventId);
+  const [events, setEvents] = useState<AgentEvent[]>(options.initialEvents);
+  const lastId = useRef(options.initialEvents.at(-1)?.id ?? 0);
   const settledRef = useRef(onSettled);
   settledRef.current = onSettled;
 
@@ -55,8 +75,9 @@ export function useLiveRun(options: Options) {
       if (event.threadId !== threadId || event.id <= lastId.current) return;
       lastId.current = event.id;
       const data = event.data ?? {};
+      setEvents((current) => [...current, event]);
       setRun((current) => reduce(current, event.type, data));
-      if (SETTLED.has(event.type)) settledRef.current();
+      if (settles(event.type, data)) settledRef.current();
     },
     [threadId],
   );
@@ -76,12 +97,26 @@ export function useLiveRun(options: Options) {
       setRun((current) => ({ ...current, running, status: running ? current.status : "", streaming: "", activity: [], approvals })),
     [],
   );
+  /** Fresh stored events replace the live ones; older pages loaded before stay in front of them. */
+  const replaceEvents = useCallback((fresh: AgentEvent[]) => {
+    const first = fresh[0]?.id ?? Number.POSITIVE_INFINITY;
+    const last = fresh.at(-1)?.id ?? 0;
+    // Live events newer than the page (they arrived while it loaded) stay behind it.
+    setEvents((current) => [...current.filter((event) => event.id < first), ...fresh, ...current.filter((event) => event.id > last)]);
+    lastId.current = Math.max(lastId.current, fresh.at(-1)?.id ?? 0);
+  }, []);
+  const prependEvents = useCallback((older: AgentEvent[]) => {
+    setEvents((current) => {
+      const first = current[0]?.id ?? Number.POSITIVE_INFINITY;
+      return [...older.filter((event) => event.id < first), ...current];
+    });
+  }, []);
   const dropApproval = useCallback(
     (id: string) => setRun((current) => ({ ...current, approvals: current.approvals.filter((approval) => approval.id !== id) })),
     [],
   );
 
-  return { run, connected, markRunning, reset, dropApproval };
+  return { run, events, connected, markRunning, reset, replaceEvents, prependEvents, dropApproval };
 }
 
 function text(value: unknown): string {
@@ -94,6 +129,18 @@ function reduce(current: LiveRun, type: string, data: Record<string, unknown>): 
       return { ...current, running: true, status: "arbeitet …" };
     case "thinking":
       return { ...current, running: true, status: `denkt · Schritt ${text(data.step)}` };
+    case "model_result": {
+      // Text beside tool calls comes stored with the step (ADR 0049): it replaces what streamed in.
+      const aside = text(data.text).trim();
+      if (!aside) return current;
+      const note: ActivityLine = { key: `note-${current.activity.length}`, label: aside, state: "note" };
+      return { ...current, streaming: "", activity: [...current.activity, note] };
+    }
+    case "coder_step":
+      return reduceCoder(current, data);
+    case "local_implementation":
+      if (LOCAL_ENDED.has(text(data.phase))) return { ...current, running: false, status: "", streaming: "" };
+      return { ...current, running: true, status: data.phase === "progress" ? `lokal · ${text(data.step)}` : "arbeitet lokal …" };
     case "stage_paused":
       return { ...current, status: `Etappe ${text(data.stage)} fertig, geht weiter …` };
     case "tool_call": {
@@ -134,5 +181,33 @@ function reduce(current: LiveRun, type: string, data: Record<string, unknown>): 
       return { ...current, running: true, status: "verarbeitet die Freigabe …", approvals: current.approvals.filter((a) => a.id !== text(data.approvalId)) };
     default:
       return SETTLED.has(type) ? { ...current, running: false, status: "" } : current;
+  }
+}
+
+/** The coder on a node (ADR 0049): its text and tool calls feed the same activity list as a cloud run. */
+function reduceCoder(current: LiveRun, data: Record<string, unknown>): LiveRun {
+  const base = { ...current, running: true };
+  switch (data.kind) {
+    case "text":
+      return { ...base, streaming: "", activity: [...current.activity, { key: `note-${current.activity.length}`, label: text(data.text), state: "note" }] };
+    case "tool_call":
+      return {
+        ...base,
+        streaming: "",
+        status: `lokal · nutzt ${text(data.tool)}`,
+        activity: [...current.activity, { key: `tool-${current.activity.length}`, label: text(data.tool), detail: text(data.args), state: "running", callId: text(data.callId) }],
+      };
+    case "tool_result": {
+      const index = current.activity.findLastIndex((line) => line.callId === text(data.callId) && line.state === "running");
+      const line = current.activity[index];
+      if (!line) return base;
+      const activity = current.activity.slice();
+      activity[index] = { ...line, state: data.ok === false ? "failed" : "ok", detail: text(data.preview) };
+      return { ...base, activity };
+    }
+    case "usage":
+      return { ...base, status: `lokal · Schritt ${text(data.step)}` };
+    default:
+      return base;
   }
 }

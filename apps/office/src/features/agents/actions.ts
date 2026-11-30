@@ -195,6 +195,12 @@ export async function eventsSince(threadId: string, sinceId: number): Promise<Ag
   return agentsApi<AgentEvent[]>(`/api/events?thread=${threadId}&since=${Math.max(0, Math.floor(sinceId))}`, await actor());
 }
 
+/** The page of a thread's events before a given id, for the older part of a long transcript (ADR 0049). */
+export async function eventsBefore(threadId: string, beforeId: number): Promise<AgentEvent[]> {
+  assertThread(threadId);
+  return agentsApi<AgentEvent[]>(`/api/events?thread=${threadId}&before=${Math.max(1, Math.floor(beforeId))}&limit=200`, await actor());
+}
+
 /** Settings form of an agent: its stored settings, the models it may use and whether the viewer may change them. */
 export async function loadAgentSettings(agentId: string): Promise<AgentSettingsForm> {
   const access = await organizationAccess();

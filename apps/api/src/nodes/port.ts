@@ -129,3 +129,58 @@ export function validImplementJob(value: unknown): value is ImplementJob {
     typeof source.token === "string" && /^[0-9a-f]{64}$/.test(source.token)
   );
 }
+
+/**
+ * One step of a coding CLI on a node (ADR 0049), as the node read it from the CLI's stream: text, thinking, a tool
+ * call or its result, the tokens of one model turn, and the run's result. The node cuts and redacts previews; the
+ * platform checks the shape and the limits again and stores each item as a `coder_step` event.
+ */
+export type CoderItem =
+  | { kind: "text"; step: number; text: string }
+  | { kind: "thinking"; step: number; text: string }
+  | { kind: "tool_call"; step: number; callId: string; tool: string; args: string }
+  | { kind: "tool_result"; step: number; callId: string; ok: boolean; preview: string }
+  | { kind: "usage"; step: number; model?: string; tokensIn: number; tokensOut: number; cacheReadTokens: number }
+  | { kind: "result"; step: number; ok: boolean; turns: number; durationMs: number; tokensIn: number; tokensOut: number; notionalUsd: number };
+
+/** Items per message and characters per text; anything beyond is cut, not refused. */
+export const MAX_CODER_ITEMS = 40;
+const CODER_TEXT_LIMIT = 4_100;
+const CODER_PREVIEW_LIMIT = 700;
+
+const cut = (value: unknown, max: number): string => (typeof value === "string" ? (value.length > max ? `${value.slice(0, max)}…` : value) : "");
+const whole = (value: unknown, max = 100_000_000): number => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.min(Math.floor(value), max) : 0);
+
+/** The valid items of a node's message, normalised; unknown kinds are dropped. */
+export function coderItems(value: unknown): CoderItem[] {
+  if (!Array.isArray(value)) return [];
+  const items: CoderItem[] = [];
+  for (const raw of value.slice(0, MAX_CODER_ITEMS)) {
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as Record<string, unknown>;
+    const step = whole(item.step, 10_000);
+    switch (item.kind) {
+      case "text":
+      case "thinking":
+        if (typeof item.text === "string" && item.text.trim()) items.push({ kind: item.kind, step, text: cut(item.text, CODER_TEXT_LIMIT) });
+        break;
+      case "tool_call":
+        if (typeof item.tool === "string" && /^[A-Za-z0-9_.:-]{1,80}$/.test(item.tool)) {
+          items.push({ kind: "tool_call", step, callId: cut(item.callId, 80), tool: item.tool, args: cut(item.args, CODER_PREVIEW_LIMIT) });
+        }
+        break;
+      case "tool_result":
+        items.push({ kind: "tool_result", step, callId: cut(item.callId, 80), ok: item.ok !== false, preview: cut(item.preview, CODER_PREVIEW_LIMIT) });
+        break;
+      case "usage":
+        items.push({ kind: "usage", step, model: typeof item.model === "string" ? cut(item.model, 80) : undefined, tokensIn: whole(item.tokensIn), tokensOut: whole(item.tokensOut), cacheReadTokens: whole(item.cacheReadTokens) });
+        break;
+      case "result":
+        items.push({ kind: "result", step, ok: item.ok === true, turns: whole(item.turns, 10_000), durationMs: whole(item.durationMs), tokensIn: whole(item.tokensIn), tokensOut: whole(item.tokensOut), notionalUsd: typeof item.notionalUsd === "number" && item.notionalUsd > 0 && item.notionalUsd < 10_000 ? item.notionalUsd : 0 });
+        break;
+      default:
+        break;
+    }
+  }
+  return items;
+}
