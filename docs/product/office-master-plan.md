@@ -1,0 +1,370 @@
+# Masterplan Office: Stand, Zielbild und Reihenfolge
+
+- **Stand:** 30.11.2026, geprüft gegen den Code auf `dev` (`875d0f2`) und die Arbeitskopie
+- **Zweck:** Die eine Seite, die sagt, was das Office ist, was davon läuft, was fehlt und in welcher Reihenfolge es gebaut wird
+- **Besitzer:** Owner (Ugur). Gepflegt bei jeder abgeschlossenen Phase und bei jeder Entscheidung aus Abschnitt 11
+- **Vorrang:** Dieser Plan ersetzt als Fahrplan den [Agenten-Firmenplan](agent-company-plan.md), die [Office-Brain-Roadmap](../architecture/office-brain/roadmap.md) und die Reihenfolge der [Plattform-Migration](../architecture/platform-migration.md). Diese Dokumente bleiben als Verlauf und Detailquelle erhalten. Gültige ADRs gelten weiter; wo dieser Plan eine ADR ändern will, steht das in Abschnitt 11 als offene Entscheidung.
+
+## 1. Die Idee in drei Sätzen
+
+Ugur ist ein einzelner Entwickler ohne Firma. Das Office ist sein persönlicher Arbeitsraum: Er beschreibt einen Wunsch für eines seiner Repositories, und ein kleines Team aus Agenten plant, baut, prüft und merged ihn, in der Cloud oder auf seinen eigenen Rechnern. Alles, was dabei passiert und verbraucht wird, ist im Office als spielbare 3D-Welt sichtbar und einstellbar.
+
+Daraus folgt die Einordnung der drei Oberflächen:
+
+| App | Rolle | Sprache |
+| --- | --- | --- |
+| `apps/site` | Portfolio eines Entwicklers. Tritt nicht als Unternehmen auf. | EN/DE wie heute |
+| `apps/office` | Der tägliche Ort: Welt, Chat, Board, Freigaben, Verbrauch. **Bedienen.** | Englisch |
+| `apps/portal` | Einstellungen und Verwaltung: Repositories, Modelle, Agenten, Rechner, Zugänge. **Konfigurieren.** | Englisch |
+
+Der Begriff „KI-Entwicklungsfirma“ entfällt. Der Bereich über allen Projekten heißt im Office künftig „Studio“ statt „Firma“.
+
+## 2. Wo wir wirklich stehen
+
+### Läuft und ist im Repository
+
+| Bereich | Stand |
+| --- | --- |
+| Agenten-API | Kern hinter Ports, Cloudflare Worker mit D1; Gesprächszustand in D1 (R6a), Durable Object führt nur aus |
+| Abläufe | SQL-Engine (`workflow_runs`, `workflow_steps`). Planung: Chef → Planer. Ticket: Entwickler → QA. Nacharbeit höchstens zweimal |
+| Policy | Vier Autonomiestufen je Projekt, Entscheidung je Werkzeugaufruf mit Protokoll |
+| GitHub | Eine GitHub App per Manifest (ADR 0046): lesen, Branch, Commit, PR, Issues, CI-Status |
+| Merge ohne Owner | Bei Stufe „max“ nach QA mit grünem Lauf auf dem Head-Commit (L2), nie im Repository der Plattform |
+| Lokale Rechner | Koppeln, Presence, `code_verify` im Container (L1), Claude Code als Entwickler über das Abo (L3) |
+| Verbrauch | `runs`, `model_calls`, `tool_calls`; Trace je Lauf; Cloudflare-Tageswerte (Worker, Durable Objects, D1, KV) |
+| Office | Eigene App auf Workers, 3D-Raum, Live-Kanal, Board, Vorhaben, Freigaben-Eingang, Autonomie-Widget |
+
+### Befunde aus der Prüfung
+
+**A. Der ganze Weg ist noch nicht bewiesen.** L0 bis L3 sind einzeln erledigt, aber kein Vorhaben ist ohne Eingriff bis zum Merge durchgelaufen (L4), und kein zweites Projekt lief parallel (D5).
+
+**B. Zuverlässigkeit: Stellen, an denen ein Lauf hängen bleibt.**
+
+| Befund | Ort | Folge |
+| --- | --- | --- |
+| Kein Zeitlimit für Ablaufschritte | `workflow/engine.ts` | Ein Schritt bleibt für immer auf `running` |
+| Verbindung zum Rechner bricht mitten im Auftrag ab: Ergebnis verloren | `nodes/implement.ts`, `NodeSession` | Schritt hängt, niemand merkt es |
+| Rechner belegt: Auftrag wird abgelehnt und zählt als Fehler | `nodes/implement.ts` | Ticket wartet auf den Owner statt in einer Schlange |
+| Keine Aufträge mit Lease auf Cloudflare | `scheduled_jobs` nutzt nur der Node-Host | Keine Wiederaufnahme, kein Cron |
+| `agents.active` wird nicht geprüft | `thread-runtime.ts`, `startDelivery` | Ein pausierter Agent arbeitet weiter |
+| Keine globale Grenze für Parallelität | gesucht, nicht gefunden | Von Hand gestartete Tickets laufen unbegrenzt nebeneinander |
+| Budget nur je Agent und Tag | `thread-runtime.ts:321` | Kein Stopp je Projekt, Ticket oder gesamt |
+
+**C. Das Agentenmodell lässt sich nicht skalieren.** In der Tabelle `agents` ist die ID zugleich der Schlüssel der Rolle im Code, und die Tabelle hat keine Mandantenspalte. Zwei Entwickler sind damit nicht möglich. Keine Route und keine Oberfläche legt einen ausführbaren Agenten an.
+
+**D. Rollen ohne Arbeit.** Tech Lead, DevOps und Scrum Master stehen in keinem Ablauf. Sie haben Plätze im Büro, laufen herum und tun nichts.
+
+**E. Code ohne Aufrufer.**
+- `knowledge/context-assembler.ts` (`assembleAgentContext`) wird nirgends aufgerufen.
+- `recordEpisode` wird nirgends aufgerufen; `episode_search` findet deshalb nie etwas.
+- Der Graph-Import existiert nur als Route, die nichts aufruft.
+- Aus der Ticket-Klassifizierung (ADR 0043) werden `execution_mode`, `review_level` und das Kostenlimit gespeichert, aber nie benutzt.
+
+**F. Arbeitskopie.** 63 Dateien sind nicht committet, darunter die Migrationen `0028`, `0030` und `0031`. Die Migrationen `0032` bis `0034` sind dagegen committet. Die ADRs 0043 und 0044 stehen auf „accepted“, ihr Code liegt aber nur lokal. Solange das so ist, beschreibt die Dokumentation einen Stand, den `dev` nicht hat.
+
+**G. Oberfläche.**
+- **Sprache:** Office rund 97 % deutsch, Portal rund 75 % deutsch und 25 % englisch, API-Texte, Prompts und Werkzeugbeschreibungen vollständig deutsch. Es gibt keinen Mechanismus, der das ordnet.
+- **Doppelt:** Board (Portal `/work` und Office), Wissensgraph (Portal `/knowledge` und Office-Dialog), Verbrauch (Portal `/usage` und Office-Überblick).
+- **Dialoge:** Chat, Agentenblatt, Board, Vorhaben und Wissensgraph öffnen sich als Dialog oder Sheet über der 3D-Ansicht und verdecken sie.
+- **Welt:** ein Raum, vier Spalten, Figuren aus Grundkörpern. Rechner erscheinen im Office gar nicht, nur im Portal unter `/organization/manage`.
+- **Veraltete Texte:** Portal und API sagen noch, ein Rechner könne keine Aufgaben ausführen.
+
+**H. Verbrauch.** Es fehlen Workers-AI-Neurons, Vectorize, R2, GitHub-Rate-Limit, Vercel, Neon und die Laufzeit der Abo-Läufe auf den Rechnern. Die Cloudflare-Werte gibt es nur für heute, ohne Verlauf.
+
+### Abstand zum Ziel
+
+| Ziel | Abstand | Was fehlt |
+| --- | --- | --- |
+| Wunsch → Merge ohne Eingriff | nah | Beweislauf L4, Befunde B |
+| Mehrere Projekte gleichzeitig | mittel | Befund C, Verteiler, Grenzen |
+| Hybrid lokal und Cloud | nah | Schlange statt Ablehnung, Codex, Rechner im Office |
+| Alles im Office sichtbar | mittel | Inspector, Rechner, Zonen |
+| Konfigurierbar (Agenten anlegen) | weit | Befund C, Oberfläche dafür |
+| Verbrauch aller Anbieter | mittel | Befund H, Budgets |
+| Englisch, klare Routen | mittel | reine Fleißarbeit, kein Risiko |
+| Welt, die Spaß macht | weit | Zonen, Figuren, Verhalten |
+
+## 3. Schichten: was bleibt, was ruht, was geht
+
+Der Stapel ist breiter geworden, als ein Einzelner ihn braucht. Regel: Was dem Weg „Wunsch → Merge, sichtbar im Office“ nicht dient, ruht.
+
+| Schicht | Entscheidung | Grund |
+| --- | --- | --- |
+| Agenten-API auf Cloudflare mit D1 | **bleibt, Hauptweg** | läuft, günstig, Ports halten den Wechsel offen |
+| Policy-Engine, SQL-Ablauf-Engine, Verbrauchsprotokoll | **bleibt** | Kern des Produkts |
+| Lokale Rechner (ADR 0042) | **bleibt, wird ausgebaut** | größter Hebel für Kosten: Das Abo arbeitet |
+| Node-Host, Postgres-Dialekt, Docker Compose (R1–R4) | **eingefroren** | funktioniert als Versicherung; keine neue Funktion wird dafür doppelt gebaut. `pnpm test:pg` bleibt als Wächter |
+| Cloud-Host auf Northflank/Railway (R5), Failover (R6), Tunnel | **ruht** | löst kein heutiges Problem |
+| Cloudflare-Workstation im Container (ADR 0036) | **ruht** | die Rechner übernehmen Bauen und Testen; erst mit Workers Paid wieder prüfen |
+| Mandanten für Fremde (ADR 0032, Stufe 3 und 4) | **ruht** | es gibt einen Nutzer. `tenant_id` und der SQL-Wächter bleiben |
+| Open Source (P6), Projektvorlagen, DevOps-Provisionierung (6b) | **ruht** | erst wenn der eigene Betrieb trägt |
+| GitHub Projects V2 mit eigener OAuth App | **geht** | ADR 0046 ersetzt den Zugang; Issues reichen als Spiegel |
+| Portfolio-Produkte im Portal (`/portfolio`) | **ruht** | Gruppierung ohne Nutzer; die Site liest ihre Inhalte aus Git |
+| Wissensgraph, episodisches Gedächtnis, Context Assembler (ADR 0044) | **entscheiden: anschließen oder entfernen** | heute toter Code, siehe Abschnitt 11 |
+| Graphify im Portal-Agenten | **ruht** | lokaler Pilot genügt |
+| Rollen Tech Lead, Scrum Master, DevOps | **aus dem Büro nehmen** | bleiben als Rollenprofil im Katalog, bekommen keinen Platz, bis ein Ablauf sie braucht |
+| Schritt „Bericht“ durch ein Modell | **bleibt weg** | der Bericht entsteht aus Ereignissen |
+
+## 4. Bausteine nach dem Muster von Mastra
+
+Mastra (Stand der Doku-Übersicht vom 30.11.2026) gliedert in Agents, Tools, Workflows, Harness, Memory, Processors, Evals, Observability, Sandboxes, Skills und Model Router. Die Entscheidung aus dem Firmenplan bleibt: **Begriffe und Gliederung übernehmen, die eigene Laufzeit behalten.** Policy, Datenrichtlinie, Rechner und Verbrauch sind gebaut und getestet; ein Wechsel der Laufzeit brächte heute nur Umbau.
+
+| Baustein | Bei uns | Zustand | Lücke |
+| --- | --- | --- | --- |
+| Agent | Rolle in `agents/registry.ts`, Einstellungen in `agent_settings` | läuft | Rolle und Mitarbeiter sind dasselbe (Befund C) |
+| Tool | `tools/*`, gefiltert je Rolle | läuft | `sandbox_run` und `memory_save` gehören keiner Rolle |
+| Workflow | `workflow/*` mit `WorkflowPort` | läuft | kein Zeitlimit, keine parallelen Schritte |
+| Harness (Dauer, Zeitpläne, Signale) | Alarme der Durable Objects, `scheduled_jobs` nur im Node-Host | teilweise | Aufträge mit Lease und ein Cron auf Cloudflare |
+| Memory | Arbeitsgedächtnis, Thread-Zusammenfassung, Wissensindex | läuft | episodisch und Graph ohne Aufrufer |
+| Processors und Guardrails | Policy-Engine, Schwärzung der Ausgaben, Datenrichtlinie | läuft | nichts |
+| Evals und Scorer | Ergebnis je Ticket wird gespeichert | Ansatz | keine Auswertung, kein Vergleich je Modell |
+| Observability | Verbrauchsprotokoll mit Trace | läuft | Infrastruktur nur für heute |
+| Sandbox | Container auf dem Rechner | läuft | Cloud-Variante ruht |
+| Skills | `.claude/skills` für Menschen und CLI | fehlt in der API | Skills je Rolle laden, später |
+| Model Router | `models/router.ts`, 13 Anbieter, Stufen T0–T4 | läuft | lokale Modelle der Rechner sind nicht angebunden |
+
+Für den Code heißt das: `apps/api/src` bekommt dieselben fünf Einstiege wie ein Mastra-Projekt, nämlich `agents/`, `tools/`, `workflows/`, `triggers/` und `seats/`. Jede Definition ist ein Objekt mit Schema, und jede ist im Office anzeigbar. Mehr Umbau ist nicht nötig.
+
+## 5. Wer wann arbeitet
+
+### Rollen
+
+| Rolle | Arbeitet in | Anzahl | Modell |
+| --- | --- | --- | --- |
+| **Chef** | Chat mit dem Owner; Planung, Schritt „Eingang“ (Rückfragen) | 1 | Cloud, günstig bis mittel |
+| **Planer** | Planung, Schritt „Plan“: Anforderungen, Tickets mit Kriterien, Abhängigkeiten, Sprint, Klassifizierung je Ticket | 1 | Cloud, stark; läuft selten |
+| **Entwickler** | Ticket, Schritt „Umsetzung“: Branch, Änderungen, Tests, PR | **1 je Arbeitsplatz** | lokal: Claude Code oder Codex über das Abo; Cloud: API-Modell |
+| **Reviewer** | Ticket, Schritt „QA“: Diff und Laufnachweis gegen die Kriterien | 1 | Cloud, mittel; anderes Modell als der Entwickler |
+| **Plattform** (kein Agent) | Commit, PR, Merge, Issues, Verteilung, Zeitlimits, Bericht | — | kein Modell |
+
+### Vom Wunsch zum Merge
+
+| Nr. | Schritt | Wer | Modellaufrufe | Wartet auf den Owner |
+| --- | --- | --- | --- | --- |
+| 1 | Wunsch im Office beschreiben | Owner | 0 | — |
+| 2 | Rückfragen | Chef | wenige | nur wenn Fragen offen sind |
+| 3 | Plan, Tickets, Sprint | Planer | ein Lauf | Freigabe des Plans, außer bei „max“ |
+| 4 | Issues in GitHub anlegen | Plattform | 0 | — |
+| 5 | Ticket einem freien Arbeitsplatz zuteilen | Plattform (Verteiler) | 0 | — |
+| 6 | Umsetzung mit Tests | Entwickler | lokal über das Abo, sonst Cloud | nur bei harten Regeln |
+| 7 | Commit und PR | Plattform | 0 | je nach Autonomiestufe |
+| 8 | QA | Reviewer | ein kurzer Lauf | — |
+| 9 | Merge, Issue schließen, nächstes Ticket | Plattform | 0 | unter „max“ ja |
+| 10 | Bericht des Vorhabens | Plattform, aus Ereignissen | 0 | — |
+
+## 6. Skalierung: Mitarbeiter, Arbeitsplätze, Verteiler
+
+**Grundsatz:** Denkende Rollen werden nicht vervielfacht, ausführende schon. Chef, Planer und Reviewer halten keinen eigenen Zustand zwischen zwei Läufen; eine Identität bedient beliebig viele Gespräche. Der Engpass ist immer die Umsetzung, und die hängt an einem Ort, an dem Code läuft.
+
+**Drei Begriffe statt einem:**
+
+| Begriff | Was | Wo |
+| --- | --- | --- |
+| **Rolle** | Prompt, Werkzeuge, Grenzen; versioniert | Code (`agents/`) |
+| **Mitarbeiter** | Eine Figur im Office: Name, Rolle, Zone, Modell, Budget, aktiv | Datenbank, je Mandant, eigene ID |
+| **Arbeitsplatz** (Seat) | Ein Ort, an dem genau ein Ticket zur Zeit umgesetzt wird | Datenbank; lokal je gekoppeltem Rechner, in der Cloud je eingestelltem Platz |
+
+**Regeln:**
+1. Jeder gekoppelte Rechner erzeugt einen Arbeitsplatz und dazu einen Entwickler als Mitarbeiter. Beide erscheinen im Office. Wird der Rechner widerrufen, verschwindet der Platz; der Verlauf bleibt.
+2. Die Cloud hat eine einstellbare Zahl von Plätzen, zu Beginn einen.
+3. Ein Entwickler arbeitet an einem Ticket zur Zeit. Mehr Durchsatz heißt mehr Plätze, nicht mehr Prozesse je Agent. So bleibt jedes Ticket einer Figur und einem Platz zugeordnet.
+4. Je Projekt ist zu Beginn ein Ticket in Umsetzung. Das vermeidet Konflikte zwischen Branches. Der Wert ist je Projekt einstellbar, sobald Tickets ohne Abhängigkeit sicher erkannt werden.
+5. Über Projekte hinweg laufen so viele Tickets gleichzeitig, wie Plätze frei sind, begrenzt durch eine globale Obergrenze und die Budgets.
+
+**Verteiler:** Ein Ticket auf „bereit“ kommt in eine Schlange. Die Plattform teilt es zu, ohne Modell:
+
+1. Passt die Datenrichtlinie des Projekts zum Platz?
+2. Erfüllt der Platz die Anforderungen des Tickets (Container, Coding-CLI, Betriebssystem)?
+3. Vorrang nach Priorität des Tickets, dann nach Einstellung des Projekts: `local-first` (Standard), `cloud-first`, `local-only`, `cloud-only`.
+4. Ist kein lokaler Platz frei, wartet das Ticket eine einstellbare Zeit und geht danach in die Cloud, sofern das Projekt es erlaubt.
+
+Jeder Auftrag hat eine Lease. Läuft sie ab, kommt das Ticket zurück in die Schlange und der Wechsel steht im Verlauf.
+
+**Beispiel:** Desktop und Laptop gekoppelt, ein Cloud-Platz. Das ergibt drei Entwickler im Office und bis zu drei Tickets gleichzeitig, verteilt über drei Projekte. Chef, Planer und Reviewer gibt es je einmal.
+
+## 7. Office: Aufbau der Oberfläche
+
+### Drei Spalten, kein Dialog mehr
+
+| Spalte | Inhalt |
+| --- | --- |
+| Links, schmal | Bereichswahl (Studio oder Projekt), Ansichten, Verbindung, Theme |
+| Mitte | Die Welt (3D, 2D als Rückfall) oder das Board in voller Breite |
+| Rechts, **Inspector** | Immer sichtbar, einklappbar, in der Breite verstellbar. Zeigt, was ausgewählt ist |
+
+Der Inspector ersetzt `AgentChatDialog`, `AgentConfigSheet`, `BoardDialog`, `InitiativeDialog` und `KnowledgeGraphDialog`. Die Welt bleibt dabei sichtbar.
+
+| Auswahl | Inspector zeigt | Reiter |
+| --- | --- | --- |
+| nichts | Überblick: offene Freigaben, laufende Vorhaben, Verbrauch heute, Schlange | — |
+| Mitarbeiter | Gespräch mit ihm, darüber Status und aktuelles Ticket | Chat · Activity · Settings · Memory |
+| Arbeitsplatz oder Rechner | Gerät, Fähigkeiten, aktueller Auftrag mit Live-Ausgabe, letzte Läufe, koppeln und widerrufen | Status · Jobs · Capabilities |
+| Ticket (auf dem Board oder über einer Figur) | Kriterien, Ablauf mit Schritten, PR, QA-Urteil, Freigaben | Details · Timeline · Changes |
+| Board an der Wand | Sprint und Spalten kompakt; „Open board“ wechselt die Mitte | — |
+| Server-Rack | Verbrauch je Anbieter gegen die Grenze | Today · History |
+
+Die Auswahl steht in der URL (`/?select=agent:dev-desktop&tab=chat`). Ein Link führt damit genau an eine Stelle, und der Browser-Zurück-Knopf funktioniert.
+
+### Die Welt
+
+- **Zonen statt eines Raums**, aus Daten gebaut: Command (Chef), Planning (Planer, Board an der Wand), Dev Floor (ein Schreibtisch je Arbeitsplatz), QA Lab (Reviewer), Server Room (Cloud-Plätze und Verbrauchsanzeigen). Kommt ein Rechner dazu, wächst der Dev Floor um einen Tisch.
+- **Arbeitsplätze zeigen ihr Gerät:** Name des Rechners, Laptop oder Tower, Bildschirm an bei „online“, dunkel und leerer Stuhl bei „offline“.
+- **Projektfarbe:** Wer an einem Ticket arbeitet, trägt die Farbe des Projekts. Bei gewähltem Projekt sind die anderen Figuren gedimmt.
+- **Verhalten nur aus Ereignissen:** tippen bei Umsetzung, zum Board gehen bei Zuteilung, zum QA Lab bei Übergabe, Hand heben bei offener Freigabe, rot bei Fehler. Leerlaufbewegung rechnet der Browser allein und kostet keinen Request.
+- **Figuren:** Low-Poly-Modelle mit Animationen (GLTF, freie Lizenz) statt Grundkörper. Das ist eine eigene Phase, nachdem der Inspector steht.
+
+### Routen
+
+**Office (bedienen):**
+
+| Route | Inhalt | Heute |
+| --- | --- | --- |
+| `/` | Welt und Inspector | `/` |
+| `/board` | Board in voller Breite, Vorhaben und Sprints | Dialog |
+| `/activity` | Läufe und Trace | Portal `/usage/runs/[id]` |
+| `/usage` | Verbrauch: Modelle, Infrastruktur, Budgets | Portal `/usage` |
+| `/threads/[id]` | Ein Gespräch in voller Breite, vor allem mobil | `/chat/[threadId]` |
+
+**Portal (konfigurieren):**
+
+| Route | Inhalt | Heute |
+| --- | --- | --- |
+| `/` | Inbox: Kontaktanfragen der Site | `/` |
+| `/settings/repositories` | Repositories, Autonomie, Datenrichtlinie, Vorrang lokal oder Cloud | `/projects`, `/projects/[id]` |
+| `/settings/agents` | Rollen und Mitarbeiter anlegen, pausieren, entfernen | `/organization`, `/organization/manage` |
+| `/settings/machines` | Rechner koppeln und widerrufen, Cloud-Plätze | Teil von `/organization/manage` |
+| `/settings/models` | Anbieter, Schlüssel, Standardmodelle | `/models` |
+| `/settings/team` | Admin-Konten | `/admin/team` |
+
+**Entfällt:** Portal `/work` (doppelt), `/costs`, `/knowledge` und `/portfolio` (ruhen, siehe Abschnitt 3). Alte Pfade leiten weiter.
+
+### Sprache
+
+- Alle sichtbaren Texte in Office und Portal sind englisch. Es gibt eine Sprache und deshalb keine i18n-Bibliothek; Texte stehen als Konstanten beim Feature.
+- Fehlermeldungen der API, Prompts und Werkzeugbeschreibungen werden englisch. Die Agenten antworten in der Sprache, in der sie angesprochen werden.
+- Ein Wächter in `pnpm guard` meldet Umlaute und ß in Zeichenketten unter `apps/office`, `apps/portal` und `apps/api/src`.
+- Dokumentation und `AGENTS.md` bleiben vorerst deutsch (Entscheidung E3).
+
+## 8. Verbrauch und Kosten
+
+**Ziel:** Jede verbrauchte Einheit jedes Anbieters steht an einer Stelle, mit Grenze, Verlauf und Zuordnung zu Projekt und Ticket.
+
+| Quelle | Heute | Ergänzen |
+| --- | --- | --- |
+| Modellaufrufe (API-Anbieter) | Tokens, Cache, Kosten, Latenz je Aufruf | Cache-Tarife je Anbieter |
+| Abo-Läufe auf dem Rechner | nichts | Dauer, Züge und gemeldete Tokens je Auftrag, als eigene Art „subscription“ ohne Dollarbetrag |
+| Cloudflare Worker, Durable Objects, D1, KV | Tageswerte live | Tagesstand speichern (Verlauf), Durable-Objects-Dauer |
+| Workers AI, Vectorize, R2 | nichts | Neurons, abgefragte Dimensionen, Operationen |
+| GitHub | nichts | verbleibendes Rate-Limit aus den Antwort-Headern, ohne zusätzlichen Aufruf |
+| Vercel, Neon | nichts | Tageswerte über deren APIs, einmal täglich |
+
+**Umsetzung:** eine Tabelle `resource_usage_daily` (Anbieter, Messgröße, Menge, Grenze, Tag) hinter dem vorhandenen `InfraUsagePort`, gefüllt von einem täglichen Cron. Ein Cron-Aufruf am Tag kostet einen Worker-Request.
+
+**Budgets als harte Grenzen:** je Ticket (aus der Klassifizierung, heute gespeichert und ungenutzt), je Projekt und Tag, gesamt und Tag. Bei 80 % erscheint eine Warnung im Überblick, bei 100 % stoppt der Verteiler neue Aufträge.
+
+**Sparhebel, nach Wirkung:**
+1. Umsetzung über das Abo auf dem Rechner statt über API-Tokens.
+2. Zwei Modellschritte je Ticket statt sechs; Bericht und Verteilung ohne Modell.
+3. Ein Prüflauf gilt je Commit und Befehl eine Stunde; die QA wiederholt ihn nicht.
+4. Stabile Prompts vorn, damit der Prompt-Cache greift; englische Prompts sind kürzer.
+5. Modellstufe je Ticket aus der Planung, nicht je Aufruf.
+6. Kein Request ohne Zuschauer: Live-Ereignisse nur bei offener Verbindung, Leerlauf im Browser.
+
+## 9. Phasen
+
+Jede Phase endet auf `dev` mit grünem `pnpm check` und einer Abnahme, die der Owner im Office nachvollziehen kann. Die Phasen 1 und 3 berühren verschiedene Dateien und können nebeneinander laufen.
+
+### Phase 0: Sauberer Boden
+
+- Arbeitskopie klären: die 63 offenen Dateien prüfen, in kleinen Commits übernehmen oder verwerfen. Zuerst die Migrationen `0028`, `0030` und `0031`.
+- Entscheidung E4 umsetzen: Code ohne Aufrufer anschließen oder entfernen.
+- Veraltete Texte korrigieren (Rechner „können keine Aufgaben ausführen“).
+- `docs/plan01.md` und `docs/plan02.md` entfernen; ihr Inhalt steht in ADR 0043.
+
+**Abnahme:** `git status` ist leer, `dev` und die Dokumentation beschreiben denselben Stand.
+
+### Phase 1: Verlässlicher Durchlauf
+
+- Zeitlimit je Ablaufschritt und ein Cron, der abgelaufene Schritte und Aufträge zurückholt.
+- Aufträge mit Lease auch auf Cloudflare (`scheduled_jobs` aus dem Node-Host übernehmen).
+- Rechner: belegter Rechner reiht ein statt abzulehnen; ein Verbindungsabbruch beendet den Auftrag sichtbar und gibt das Ticket zurück.
+- `agents.active` in Laufzeit und Abläufen prüfen.
+- Budgets je Ticket, Projekt und gesamt; globale Obergrenze für gleichzeitige Tickets.
+- Idempotenzschlüssel für Commit, PR und Merge.
+
+**Abnahme (L4 und D5):** Ein Vorhaben mit drei Tickets läuft in `mein-neues-projekt` ohne Eingriff bis zum Merge. Währenddessen läuft ein zweites Vorhaben in einem zweiten Repository. Ein absichtlich getrennter Rechner führt zu einem sichtbaren Rückfall, nicht zu einem hängenden Ticket.
+
+### Phase 2: Mitarbeiter und Arbeitsplätze
+
+- Tabelle `agents` trennen: eigene ID je Mitarbeiter, `role_key`, `tenant_id`. Migration der bestehenden Zeilen und Verweise.
+- Tabelle `seats`; ein gekoppelter Rechner legt Platz und Entwickler an.
+- Verteiler mit Schlange, Vorrang je Projekt und Wartezeit bis zum Cloud-Rückfall.
+- API und Portal: Mitarbeiter anlegen, pausieren, entfernen; Cloud-Plätze einstellen.
+- Tech Lead, Scrum Master und DevOps bekommen keinen Platz mehr.
+
+**Abnahme:** Ein zweiter Rechner wird gekoppelt, ein zweiter Entwickler erscheint, und zwei Tickets aus zwei Projekten laufen gleichzeitig auf zwei Plätzen.
+
+### Phase 3: Office-Rahmen
+
+- Alle Texte englisch, mit Wächter.
+- Routen nach Abschnitt 7 mit Weiterleitungen; doppelte Seiten entfernen.
+- Drei Spalten mit Inspector; Chat, Einstellungen, Ticket und Überblick ziehen aus den Dialogen dorthin.
+- Rechner und Arbeitsplätze sind auswählbar und haben ihre Inspector-Ansicht.
+
+**Abnahme:** Kein Dialog verdeckt mehr die Welt. Ein Klick auf eine Figur öffnet rechts ihr Gespräch; ein Klick auf einen Schreibtisch zeigt den Rechner mit laufendem Auftrag. Kein deutsches Wort in der Oberfläche.
+
+### Phase 4: Die Welt
+
+- Zonen aus Daten, Dev Floor wächst mit den Plätzen.
+- Figuren und Möbel als Modelle mit Animationen; Gerätetyp je Platz.
+- Verhalten aus Ereignissen, Projektfarbe, Übergaben als kurzer Gang zwischen Zonen.
+- Server Room mit Verbrauchsanzeigen.
+
+**Abnahme:** Jede Bewegung lässt sich auf ein Ereignis im Verlauf zurückführen. Ein offenes Office ohne Arbeit verbraucht weiter keinen Request.
+
+### Phase 5: Verbrauch vollständig
+
+- `resource_usage_daily` mit Cron, Verlauf im Office unter `/usage`.
+- Workers AI, Vectorize, R2, GitHub-Rate-Limit, Vercel, Neon.
+- Abo-Läufe als eigene Art; Cache-Tarife je Anbieter.
+- Budgets im Portal einstellbar, Warnung und Stopp im Office sichtbar.
+
+**Abnahme:** Die Summen eines Tages stimmen mit den Dashboards der Anbieter überein. Ein auf 0,10 $ gesetztes Ticket-Budget stoppt einen Lauf.
+
+### Phase 6: Hybrid vertiefen
+
+- Codex als zweites Coding-CLI hinter demselben Auftragsvertrag.
+- Lokale Modelle der Rechner (Ollama, LM Studio) als Anbieter im Router, für Chef und Reviewer wählbar.
+- Egress-Proxy für den Container: nur Modell-API und Paketquellen.
+- Auswertung je Modell und Platz aus den gespeicherten Ticket-Ergebnissen.
+
+**Abnahme:** Ein Projekt auf `local-only` läuft vollständig ohne API-Modell.
+
+## 10. Was bewusst nicht passiert
+
+- Kein zweites Agenten-Framework und keine neue Laufzeit.
+- Kein Agent mergt nach `main` dieses Repositories oder deployt Produktion.
+- Kein Shell-Text eines Modells läuft auf einem Rechner außerhalb des Containers.
+- Keine Bewegung im Office ohne Ereignis, kein Polling für Leerlauf.
+- Keine neue Rolle, bevor ein Ablauf sie braucht und ihr Nutzen gemessen ist.
+- Kein Auftritt als Unternehmen.
+
+## 11. Entscheidungen des Owners
+
+| Nr. | Frage | Empfehlung |
+| --- | --- | --- |
+| E1 | Workers Paid (5 $ im Monat)? | Ja, sobald die Karte funktioniert. Die Tagesgrenze der Durable Objects hat den Chat schon zweimal stillgelegt; mit dem Cron aus Phase 1 und mehreren Plätzen steigt die Last |
+| E2 | Park-Liste aus Abschnitt 3 so annehmen? | Ja. Sie ändert ADR 0032, 0035, 0036, 0044 und 0045 im Status „ruht“, nicht im Inhalt |
+| E3 | Dokumentation und `AGENTS.md` auf Englisch? | Vorerst nein. Erst die Oberfläche; die Doku liest nur der Owner |
+| E4 | Wissensgraph, Episoden und Context Assembler: anschließen oder entfernen? | Entfernen bis auf die Tabellen. Arbeitsgedächtnis und Wissenssuche tragen heute; den Rest erst bauen, wenn eine Messung zeigt, dass Kontext fehlt |
+| E5 | Tech Lead, Scrum Master, DevOps aus dem Büro nehmen? | Ja |
+| E6 | Reihenfolge: zuerst Phase 1 oder zuerst Phase 3? | Beide nebeneinander; bei nur einem Strang zuerst Phase 1 |
+| E7 | Stil der Figuren (Low-Poly-Modelle mit freier Lizenz)? | Ja, Auswahl mit Vorschau zu Beginn von Phase 4 |
+| E8 | „Studio“ als Name des Bereichs über allen Projekten? | Ja |
+
+## 12. Verwandte Dokumente
+
+- [Durchstich-Plan](durchstich-plan.md) und [Plan für den lokalen Entwickler](local-developer-plan.md): Verlauf und Details zu D0–D5 und L0–L4
+- [Agenten-Firmenplan](agent-company-plan.md), [Office-Brain-Roadmap](../architecture/office-brain/roadmap.md), [Plattform-Migration](../architecture/platform-migration.md): frühere Fahrpläne, als Verlauf
+- [Cloudflare-Verbrauch](../operations/cloudflare-usage.md): Kontingente und Verbrauchsmodell
+- [ADR 0042](../architecture/decisions/0042-hybrid-execution-nodes.md) (Rechner), [ADR 0043](../architecture/decisions/0043-task-intelligence-and-deterministic-model-routing.md) (Klassifizierung), [ADR 0046](../architecture/decisions/0046-one-github-app-from-a-manifest.md) (GitHub App)

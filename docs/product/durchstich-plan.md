@@ -1,5 +1,7 @@
 # Durchstich: vom Wunsch bis zum PR, testbar im Office
 
+> **Fahrplan ersetzt (30.11.2026):** Stand, Zielbild und Reihenfolge stehen jetzt im [Masterplan Office](office-master-plan.md). Dieses Dokument bleibt als Verlauf und Detailquelle erhalten; bei Widerspruch gilt der Masterplan.
+
 **Zweck:** Zurück zum eigentlichen Ziel. Die Plattform soll mehrere Projekte in der Cloud automatisiert bearbeiten: Der Owner beschreibt im Office einen Wunsch für ein Repository. Das Team plant ihn, legt Tickets in GitHub an und arbeitet sie in einem Sprint bis zum Pull Request ab. Dieser Plan hat Vorrang vor weiterer Infrastruktur.
 
 **Stand:** 29.11.2026, nach Prüfung von Code und Daten auf dev.

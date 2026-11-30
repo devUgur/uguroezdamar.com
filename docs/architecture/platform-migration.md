@@ -1,5 +1,7 @@
 # Plattform-Migration: vom Agenten-Backend zur KI-Entwicklungsorganisation
 
+> **Fahrplan ersetzt (30.11.2026):** Stand, Zielbild und Reihenfolge stehen jetzt im [Masterplan Office](../product/office-master-plan.md). Dieses Dokument bleibt als Verlauf und Detailquelle erhalten; bei Widerspruch gilt der Masterplan.
+
 - Stand: 27.11.2026, geprüft gegen `dev` (Commit nach ADR 0039)
 - Entscheidung: [ADR 0040](decisions/0040-platform-core-and-providers.md)
 - Fortschritt und Stufen des Produkts: [agent-company-plan.md](../product/agent-company-plan.md)

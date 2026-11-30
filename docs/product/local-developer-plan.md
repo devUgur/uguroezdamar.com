@@ -1,5 +1,7 @@
 # Plan: Entwickler arbeitet lokal, Team arbeitet ohne Abnahme durch den Owner
 
+> **Fahrplan ersetzt (30.11.2026):** Stand, Zielbild und Reihenfolge stehen jetzt im [Masterplan Office](office-master-plan.md). Dieses Dokument bleibt als Verlauf und Detailquelle erhalten; bei Widerspruch gilt der Masterplan.
+
 **Stand:** 29.11.2026. Grundlage: [Durchstich-Plan](durchstich-plan.md), [ADR 0036](../architecture/decisions/0036-isolated-workstations-and-previews.md) (Workstation), ADR 0042 (lokale Nodes, Entwurf von Codex, noch nicht im Repository), [ADR 0046](../architecture/decisions/0046-one-github-app-from-a-manifest.md) (GitHub App).
 
 ## Ziel in einem Satz
