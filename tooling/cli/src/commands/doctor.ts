@@ -1,8 +1,6 @@
-import { existsSync, readdirSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { has, run } from "../lib/exec.ts";
 import { accessHint, infisicalConfig, listSecretNames } from "../lib/infisical.ts";
+import { pairedNodeIds } from "../lib/machine-setup.ts";
 import { neonLoggedIn } from "../lib/neon.ts";
 import type { Stage } from "../lib/stages.ts";
 import { secretsFor } from "../secrets-manifest.ts";
@@ -16,19 +14,18 @@ function toolChecks(): Check[] {
     { name: "Node.js >= 24", ok: (major ?? 0) >= 24, hint: "Install Node 24." },
     { name: "Infisical CLI", ok: has("infisical"), hint: "winget install infisical.infisical" },
     { name: "Neon CLI", ok: neon, hint: "npm install --global neonctl" },
-    { name: "Neon signed in (only needed for `db provision`)", ok: neon && neonLoggedIn(), hint: "neon auth" },
+    { name: "Neon signed in (only needed for `db provision`)", ok: neon && neonLoggedIn(), hint: "neon login" },
     { name: "Linked to an Infisical project", ok: infisicalConfig() !== null, hint: "pnpm ugur setup" },
   ];
 }
 
 /** What a machine needs to run jobs for the platform (`pnpm ugur node join`); informative, so it never fails the run. */
-function machineChecks(): Check[] {
-  const nodesDirectory = join(homedir(), ".ugur", "nodes");
-  const paired = existsSync(nodesDirectory) && readdirSync(nodesDirectory).some((file) => /^[0-9a-f-]{36}\.json$/i.test(file));
+function machineChecks(stage: Stage): Check[] {
+  const paired = pairedNodeIds(stage).length > 0;
   return [
     { name: "Wrangler CLI (Cloudflare, read-only)", ok: has("wrangler"), hint: "npm install --global wrangler" },
     { name: "Docker daemon running (jobs run in containers)", ok: run("docker", ["info"], { capture: true }).code === 0, hint: "Start Docker Desktop, then retry." },
-    { name: "This machine is paired as a node", ok: paired, hint: "pnpm ugur node join --stage dev" },
+    { name: "This machine is paired as a node", ok: paired, hint: `pnpm ugur node join --stage ${stage}` },
   ];
 }
 
@@ -53,7 +50,7 @@ function secretChecks(stage: Stage): Check[] {
 
 export function doctor(stage: Stage): number {
   const checks = [...toolChecks(), ...secretChecks(stage)];
-  const machine = machineChecks();
+  const machine = machineChecks(stage);
   for (const check of [...checks, ...machine]) {
     console.log(`${check.ok ? "✓" : "✗"} ${check.name}${check.ok ? "" : `  → ${check.hint}`}`);
   }

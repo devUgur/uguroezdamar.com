@@ -58,13 +58,20 @@ Danach genügt `pnpm dev`. `pnpm ugur doctor` prüft Werkzeuge, Anmeldungen und 
 
 ### Den Rechner als Maschine (Node) koppeln
 
-Zusätzlich zu den Voraussetzungen oben: Wrangler (`npm install --global wrangler`, für das schreibgeschützte Cloudflare-Profil in `pnpm ugur setup`) und ein laufendes Docker Desktop, denn Aufträge laufen in Containern. Auf Windows `winget install OpenJS.NodeJS.24`; ältere Node-Versionen lehnt `pnpm ugur doctor` ab.
+Ein Befehl richtet den Rechner von jedem Zustand aus ein:
 
 ```bash
-pnpm ugur setup                  # Infisical-, Neon- und Cloudflare-Anmeldung im Browser
-pnpm ugur node join --stage dev  # Browser öffnet das Portal; der Owner bestätigt den Code, der Rechner bleibt verbunden
-pnpm ugur doctor                 # Abschnitt „machine“ zeigt, was noch offen ist
+pnpm ugur setup           # prüft, installiert, meldet an, gleicht die Konten ab, koppelt die Maschine
+pnpm ugur setup --check   # nur prüfen, nichts ändern
 ```
+
+`setup` arbeitet diese Schritte nacheinander ab und überspringt, was schon stimmt:
+
+1. **Werkzeuge:** Node 24, `pnpm install`, Infisical CLI ≥ 0.43.145, Neon CLI, Wrangler, Docker (wird gestartet, falls es nicht läuft) und GitHub CLI. Fehlendes wird unter Windows mit `winget` bzw. `npm install --global` installiert. Nach einer neuen Node-Version bricht `setup` ab und bittet um ein neues Terminal.
+2. **Anmeldungen:** Infisical (Profil `uguroezdamar`, an den Checkout gebunden, Zugriff auf `dev` und `prod` gelesen; eine abgelaufene Sitzung wird erneuert), Neon, Cloudflare (nur Lesezugriff; das Konto wird gegen `CF_ACCOUNT_ID` in `apps/api/wrangler.jsonc` geprüft) und GitHub. Jede Anmeldung öffnet den Browser selbst, eine nach der anderen.
+3. **Konten abgleichen:** Infisical, Neon und Cloudflare müssen dieselbe Mail verwenden. Bei einer Abweichung meldet `setup` den betroffenen Dienst neu an und fragt erst danach, ob es trotzdem weitergehen soll. Ein Dienst, dessen CLI keine Mail zeigt, wird als nicht prüfbar gemeldet, nie als gleich.
+4. **Prüfung:** dieselben Prüfungen wie `pnpm ugur doctor`.
+5. **Maschine koppeln:** Der Browser öffnet das Portal, der Owner bestätigt den Code, danach legt man die Passphrase fest und der Rechner bleibt verbunden. `--skip-node` lässt diesen Schritt aus.
 
 Später genügt `pnpm ugur node start --stage dev`. Der Geräteschlüssel liegt verschlüsselt unter `~/.ugur/nodes`; die Passphrase fragt die CLI verdeckt ab.
 

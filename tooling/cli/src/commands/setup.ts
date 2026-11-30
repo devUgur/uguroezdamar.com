@@ -1,91 +1,135 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { createInterface } from "node:readline/promises";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { has, REPO_ROOT, run } from "../lib/exec.ts";
+import { REPO_ROOT, run } from "../lib/exec.ts";
 import {
-  accessHint,
   INFISICAL_DOMAIN,
   INFISICAL_PROFILE,
   infisicalConfig,
   listSecretNames,
   writeInfisicalConfig,
 } from "../lib/infisical.ts";
+import {
+  MIN_INFISICAL_VERSION,
+  MIN_NODE_MAJOR,
+  compareIdentities,
+  dockerRunning,
+  firstEmail,
+  githubOwner,
+  hasTool,
+  npmInstallGlobal,
+  pairedNodeIds,
+  parseInfisicalProfile,
+  parseNeonEmail,
+  refreshPath,
+  startDocker,
+  versionAtLeast,
+  wingetEnsure,
+  type Identity,
+} from "../lib/machine-setup.ts";
 import { neonLoggedIn } from "../lib/neon.ts";
+import { confirm } from "../lib/prompt.ts";
 import { STAGES, type Stage } from "../lib/stages.ts";
+import { expectedAccountId } from "./cloudflare.ts";
+import { doctor } from "./doctor.ts";
+import { joinNode } from "./node.ts";
 
-const step = (text: string) => console.log(`\n▸ ${text}`);
 const CLOUDFLARE_PROFILE = "uguroezdamar";
+const log = (text: string) => console.log(text);
+const section = (text: string) => console.log(`\n▸ ${text}`);
 
-async function ensureCloudflareProfile(): Promise<boolean> {
-  if (!has("wrangler")) {
-    console.error("Wrangler CLI not found → install it with `npm install --global wrangler`, then run `pnpm ugur setup` again.");
-    return false;
-  }
-  // Wrangler's API-token override is a local CLI control, not an application secret.
-  if (Reflect.get(process.env, "CLOUDFLARE_API_TOKEN")) {
-    console.error("CLOUDFLARE_API_TOKEN is set and overrides Wrangler profiles. Unset it before running `pnpm ugur setup` so this checkout can be bound to its own profile.");
-    return false;
-  }
-
-  const profiles = run("wrangler", ["auth", "list"], { cwd: REPO_ROOT, capture: true });
-  if (profiles.code !== 0) {
-    console.error("Could not inspect Wrangler auth profiles.");
-    return false;
-  }
-  const hasProfile = new RegExp(`(^|\\s)${CLOUDFLARE_PROFILE}(\\s|$)`, "m").test(profiles.stdout);
-  let createdProfile = false;
-  if (!hasProfile) {
-    step("Sign in with the Cloudflare account that owns uguroezdamar.com. The new Wrangler profile requests account and zone read access only; DNS writes stay in Cloudflare's zone dashboard.");
-    if (run("wrangler", ["auth", "create", CLOUDFLARE_PROFILE, "--scopes", "account:read", "--scopes", "user:read", "--scopes", "zone:read"], { cwd: REPO_ROOT }).code !== 0) {
-      console.error("Cloudflare profile creation failed or was cancelled.");
-      return false;
-    }
-    createdProfile = true;
-  }
-
-  if (run("wrangler", ["auth", "activate", CLOUDFLARE_PROFILE, REPO_ROOT], { cwd: REPO_ROOT }).code !== 0) {
-    console.error(`Could not bind Wrangler profile '${CLOUDFLARE_PROFILE}' to this checkout.`);
-    return false;
-  }
-
-  const identity = run("wrangler", ["whoami"], { cwd: REPO_ROOT, capture: true });
-  if (identity.code !== 0) {
-    run("wrangler", ["auth", "deactivate", REPO_ROOT], { cwd: REPO_ROOT });
-    if (createdProfile) run("wrangler", ["auth", "delete", CLOUDFLARE_PROFILE], { cwd: REPO_ROOT });
-    console.error("Could not verify the active Cloudflare identity. Run `pnpm exec wrangler whoami` from this repository and check the profile before using Cloudflare.");
-    return false;
-  }
-  console.log(identity.stdout.trim());
-  const readline = createInterface({ input: process.stdin, output: process.stdout });
-  let confirmation = "";
-  try {
-    confirmation = (await readline.question("After checking the account above, type uguroezdamar.com only if it owns that DNS zone: ")).trim();
-  } finally {
-    readline.close();
-  }
-  if (confirmation !== "uguroezdamar.com") {
-    run("wrangler", ["auth", "deactivate", REPO_ROOT], { cwd: REPO_ROOT });
-    if (createdProfile) run("wrangler", ["auth", "delete", CLOUDFLARE_PROFILE], { cwd: REPO_ROOT });
-    console.error("Cloudflare zone ownership was not confirmed. No DNS changes were made; verify the account and rerun `pnpm ugur setup`.");
-    return false;
-  }
-  console.log(`✓ Wrangler profile '${CLOUDFLARE_PROFILE}' is bound to this repository (read-only account/zone scopes)`);
-  return true;
+export interface SetupOptions {
+  /** Choose the Infisical project again. */
+  relink?: boolean;
+  /** Only report what is present and what is missing; change nothing. */
+  check?: boolean;
+  /** Do not pair this machine as a node at the end. */
+  skipNode?: boolean;
+  stage?: Stage;
 }
 
-function supportsNamedProfilesAndYaml(): boolean {
-  const result = run("infisical", ["--version"], { capture: true });
-  const version = result.stdout.match(/(\d+)\.(\d+)\.(\d+)/);
-  const required = [0, 43, 145];
-  const current = version?.slice(1).map(Number);
-  if (!current) return false;
-  for (let index = 0; index < required.length; index += 1) {
-    if (current[index]! > required[index]!) return true;
-    if (current[index]! < required[index]!) return false;
-  }
-  return true;
+/** One thing a machine needs: how to see that it is there, and how to put it right. */
+interface Step {
+  name: string;
+  ok: () => boolean | Promise<boolean>;
+  /** Installs or configures; opens the browser itself where a sign-in is needed. Absent: only a hint. */
+  fix?: () => boolean | Promise<boolean>;
+  hint?: string;
+  /** Later steps cannot work without this one. */
+  blocking?: boolean;
+  /** The running process cannot see the result (a new Node): stop and ask for a new terminal. */
+  restartAfterFix?: boolean;
 }
+
+type Outcome = "ok" | "fixed" | "open";
+
+async function handle(step: Step, check: boolean): Promise<Outcome> {
+  if (await step.ok()) {
+    log(`✓ ${step.name}`);
+    return "ok";
+  }
+  if (check || !step.fix) {
+    log(`✗ ${step.name}${step.hint ? `  → ${step.hint}` : ""}`);
+    return "open";
+  }
+  log(`▸ ${step.name}: wird eingerichtet …`);
+  const done = await step.fix();
+  if (done && (step.restartAfterFix || (await step.ok()))) {
+    log(`✓ ${step.name}`);
+    return "fixed";
+  }
+  log(`✗ ${step.name}${step.hint ? `  → ${step.hint}` : ""}`);
+  return "open";
+}
+
+// --- Werkzeuge -----------------------------------------------------------------------------------------------------
+
+const nodeIsCurrent = () => Number(process.versions.node.split(".")[0]) >= MIN_NODE_MAJOR;
+const infisicalIsCurrent = () => hasTool("infisical") && versionAtLeast(run("infisical", ["--version"], { capture: true }).stdout, MIN_INFISICAL_VERSION);
+const ghSignedIn = () => hasTool("gh") && run("gh", ["auth", "status"], { capture: true }).code === 0;
+
+function toolSteps(): Step[] {
+  return [
+    {
+      name: `Node.js ${MIN_NODE_MAJOR}`,
+      ok: nodeIsCurrent,
+      fix: () => wingetEnsure("OpenJS.NodeJS.24"),
+      hint: `Node ${MIN_NODE_MAJOR} installieren (winget install OpenJS.NodeJS.24) und ein neues Terminal öffnen.`,
+      blocking: true,
+      restartAfterFix: true,
+    },
+    {
+      name: "Abhängigkeiten (pnpm install)",
+      ok: () => existsSync(join(REPO_ROOT, "node_modules")),
+      fix: () => run("pnpm", ["install"]).code === 0,
+      hint: "pnpm install",
+      blocking: true,
+    },
+    {
+      name: `Infisical CLI ≥ ${MIN_INFISICAL_VERSION.join(".")}`,
+      ok: infisicalIsCurrent,
+      fix: () => wingetEnsure("infisical.infisical"),
+      hint: "winget upgrade infisical.infisical",
+      blocking: true,
+    },
+    { name: "Neon CLI", ok: () => hasTool("neon"), fix: () => npmInstallGlobal("neonctl"), hint: "npm install --global neonctl", blocking: true },
+    { name: "Wrangler CLI", ok: () => hasTool("wrangler"), fix: () => npmInstallGlobal("wrangler"), hint: "npm install --global wrangler", blocking: true },
+    {
+      name: "Docker läuft (Aufträge laufen in Containern)",
+      ok: dockerRunning,
+      fix: async () => (hasTool("docker") || wingetEnsure("Docker.DockerDesktop")) && (await startDocker()),
+      hint: "Docker Desktop installieren bzw. starten.",
+    },
+    {
+      name: "GitHub CLI angemeldet",
+      ok: ghSignedIn,
+      fix: () => (hasTool("gh") || wingetEnsure("GitHub.cli")) && run("gh", ["auth", "login", "--web", "--git-protocol", "https"]).code === 0,
+      hint: "gh auth login --web",
+    },
+  ];
+}
+
+// --- Infisical -------------------------------------------------------------------------------------------------------
 
 function selectedWorkspaceId(path: string): string | null {
   try {
@@ -103,7 +147,7 @@ function verifyProjectAccess(workspaceId: string, stage: Stage, cwd: string): bo
   );
   if (result.code === 0) return true;
   const detail = result.stderr.match(/^Message:\s*(.+)$/m)?.[1]?.trim();
-  console.error(`Infisical project access failed for ${stage}${detail ? `: ${detail}` : "."}`);
+  console.error(`Infisical-Zugriff auf ${stage} fehlgeschlagen${detail ? `: ${detail}` : "."}`);
   return false;
 }
 
@@ -117,107 +161,271 @@ function removeTemporaryDirectory(path: string): void {
   rmSync(target, { recursive: true, force: true });
 }
 
-function ensureDedicatedProfile(): boolean {
-  const profiles = run("infisical", ["profile", "list"], { capture: true });
-  if (!supportsNamedProfilesAndYaml() || profiles.code !== 0) {
-    console.error("This setup needs Infisical CLI v0.43.145 or newer for named login profiles and `.infisical.yaml`. Upgrade Infisical, then run `pnpm ugur setup` again.");
-    return false;
-  }
+/** The row of our profile in `infisical profile list`, to tell a missing profile from an expired session. */
+function infisicalProfileRow(): string | null {
+  const list = run("infisical", ["profile", "list"], { capture: true });
+  if (list.code !== 0) return null;
+  return list.stdout.split("\n").find((line) => new RegExp(`(^|\\s)${INFISICAL_PROFILE}(\\s|$)`).test(line)) ?? null;
+}
 
-  if (!new RegExp(`(^|\\s)${INFISICAL_PROFILE}(\\s|$)`, "m").test(profiles.stdout)) {
-    step(`Sign in to the dedicated uguroezdamar.com Infisical account in the browser (not the ViralSync account).`);
+/** Signs in the dedicated profile (browser), binds it to this checkout and checks that it is the one in use. */
+function ensureInfisicalProfile(): boolean {
+  const row = infisicalProfileRow();
+  if (!row) {
+    log("  Im Browser mit dem Konto von uguroezdamar.com anmelden, nicht mit ViralSync.");
     if (run("infisical", ["login", `--save-as=${INFISICAL_PROFILE}`, `--domain=${INFISICAL_DOMAIN}`]).code !== 0) return false;
+  } else if (/\bexpired\b/i.test(row) || listSecretNames("dev") === null) {
+    log("  Die Infisical-Sitzung ist abgelaufen: Anmeldung im Browser erneuern.");
+    if (run("infisical", ["login", "--profile", INFISICAL_PROFILE, `--domain=${INFISICAL_DOMAIN}`]).code !== 0) return false;
   }
-
-  if (run("infisical", ["profile", "bind", INFISICAL_PROFILE, REPO_ROOT]).code !== 0) {
-    console.error(`Could not bind Infisical profile '${INFISICAL_PROFILE}' to this checkout.`);
+  if (run("infisical", ["profile", "bind", INFISICAL_PROFILE, REPO_ROOT], { capture: true }).code !== 0) {
+    console.error(`Profil '${INFISICAL_PROFILE}' ließ sich nicht an diesen Checkout binden.`);
     return false;
   }
   const current = run("infisical", ["profile", "current", "--plain"], { capture: true });
   if (current.code !== 0 || current.stdout.trim() !== INFISICAL_PROFILE) {
-    console.error(`Infisical profile mismatch. Expected '${INFISICAL_PROFILE}' for ${REPO_ROOT}; current: ${current.stdout.trim() || "unknown"}.`);
+    console.error(`Infisical-Profil stimmt nicht: erwartet '${INFISICAL_PROFILE}', aktiv '${current.stdout.trim() || "unbekannt"}'.`);
     return false;
   }
-  console.log(`✓ Infisical login profile: ${INFISICAL_PROFILE} (bound to this repository)`);
   return true;
 }
 
+/** Links the checkout to the product's Infisical project; both stages are read before `.infisical.yaml` is written. */
+function linkInfisicalProject(relink: boolean): boolean {
+  if (infisicalConfig() && !relink) return true;
+  log('  Organisation und das Projekt dieses Produkts wählen (Typ "Secrets Management").');
+  const temporaryDirectory = mkdtempSync(join(tmpdir(), "uguroezdamar-infisical-link-"));
+  try {
+    if (run("infisical", ["init", `--domain=${INFISICAL_DOMAIN}`], { cwd: temporaryDirectory, env: { INFISICAL_PROFILE } }).code !== 0) {
+      console.error("Verknüpfung abgebrochen; die bisherige Verknüpfung bleibt unverändert.");
+      return false;
+    }
+    const workspaceId = selectedWorkspaceId(join(temporaryDirectory, ".infisical.yaml"));
+    if (!workspaceId) {
+      console.error("`infisical init` hat kein gültiges Projekt eingetragen; die bisherige Verknüpfung bleibt unverändert.");
+      return false;
+    }
+    for (const stage of Object.keys(STAGES) as Stage[]) {
+      if (!verifyProjectAccess(workspaceId, stage, temporaryDirectory)) return false;
+    }
+    writeInfisicalConfig(workspaceId);
+    return true;
+  } finally {
+    removeTemporaryDirectory(temporaryDirectory);
+  }
+}
+
+const infisicalWorks = () => listSecretNames("dev") !== null && listSecretNames("prod") !== null;
+
+// --- Neon ------------------------------------------------------------------------------------------------------------
+
+/** Newer neonctl versions sign in with `neon login`, older ones with `neon auth`. */
+function neonSignIn(): boolean {
+  if (run("neon", ["login"]).code === 0) return true;
+  return run("neon", ["auth"]).code === 0;
+}
+
+// --- Cloudflare ------------------------------------------------------------------------------------------------------
+
+type CloudflareState = "match" | "other" | "unknown" | "none";
+
+/** Which account Wrangler uses inside this checkout, compared with the one in apps/api/wrangler.jsonc. */
+function cloudflareState(): CloudflareState {
+  const identity = run("wrangler", ["whoami"], { cwd: REPO_ROOT, capture: true });
+  const output = `${identity.stdout}\n${identity.stderr}`;
+  if (identity.code !== 0 || /not authenticated/i.test(output)) return "none";
+  try {
+    if (output.includes(expectedAccountId())) return "match";
+  } catch {
+    return "unknown";
+  }
+  return /\b[0-9a-f]{32}\b/.test(output) ? "other" : "unknown";
+}
+
+/** A read-only Wrangler profile, bound to this checkout and checked against the expected account. */
+async function ensureCloudflareProfile(recreate: boolean): Promise<boolean> {
+  // Wrangler's API-token override is a local CLI control, not an application secret.
+  if (Reflect.get(process.env, "CLOUDFLARE_API_TOKEN")) {
+    console.error("CLOUDFLARE_API_TOKEN ist gesetzt und überschreibt Wrangler-Profile. Die Variable entfernen und setup erneut starten.");
+    return false;
+  }
+  const profiles = run("wrangler", ["auth", "list"], { cwd: REPO_ROOT, capture: true });
+  if (profiles.code !== 0) {
+    console.error("Wrangler-Profile ließen sich nicht lesen.");
+    return false;
+  }
+  const exists = new RegExp(`(^|\\s)${CLOUDFLARE_PROFILE}(\\s|$)`, "m").test(profiles.stdout);
+  if (exists && recreate) run("wrangler", ["auth", "delete", CLOUDFLARE_PROFILE], { cwd: REPO_ROOT, capture: true });
+  const create = !exists || recreate;
+  if (create) {
+    log("  Im Browser mit dem Cloudflare-Konto anmelden, das uguroezdamar.com besitzt (nur Lesezugriff auf Konto und Zone).");
+    const scopes = ["--scopes", "account:read", "--scopes", "user:read", "--scopes", "zone:read"];
+    if (run("wrangler", ["auth", "create", CLOUDFLARE_PROFILE, ...scopes], { cwd: REPO_ROOT }).code !== 0) return false;
+  }
+  if (run("wrangler", ["auth", "activate", CLOUDFLARE_PROFILE, REPO_ROOT], { cwd: REPO_ROOT, capture: true }).code !== 0) {
+    console.error(`Profil '${CLOUDFLARE_PROFILE}' ließ sich nicht an diesen Checkout binden.`);
+    return false;
+  }
+  const state = cloudflareState();
+  const undo = () => {
+    run("wrangler", ["auth", "deactivate", REPO_ROOT], { cwd: REPO_ROOT, capture: true });
+    if (create) run("wrangler", ["auth", "delete", CLOUDFLARE_PROFILE], { cwd: REPO_ROOT, capture: true });
+  };
+  if (state === "match") return true;
+  if (state === "unknown" && (await confirm("  Das Konto ließ sich nicht automatisch prüfen. Gehört es zu uguroezdamar.com?"))) return true;
+  undo();
+  console.error("Das Cloudflare-Konto ist nicht das von uguroezdamar.com. Das Profil wurde wieder entfernt; mit dem richtigen Konto erneut anmelden.");
+  return false;
+}
+
+// --- Konten abgleichen -----------------------------------------------------------------------------------------------
+
+function readIdentities(): { reference: string | null; organization: string | null; others: Identity[] } {
+  const infisical = parseInfisicalProfile(run("infisical", ["profile", "current"], { capture: true }).stdout);
+  const neon = parseNeonEmail(run("neon", ["me", "--output", "json"], { capture: true }).stdout);
+  const cloudflare = firstEmail(run("wrangler", ["whoami"], { cwd: REPO_ROOT, capture: true }).stdout);
+  return {
+    reference: infisical.email,
+    organization: infisical.organization,
+    others: [
+      { service: "Neon", email: neon },
+      { service: "Cloudflare", email: cloudflare },
+    ],
+  };
+}
+
+/** Do all logins belong to the same account? Reports the state; the owner decides when they differ. */
+async function reconcileAccounts(check: boolean): Promise<boolean> {
+  let state = readIdentities();
+  const show = () => {
+    log(`  Infisical    ${state.reference ?? "?"}${state.organization ? `  (Organisation ${state.organization})` : ""}`);
+    for (const identity of state.others) log(`  ${identity.service.padEnd(12)} ${identity.email ?? "Mail nicht lesbar"}`);
+  };
+  let result = compareIdentities(state.reference, state.others);
+  if (result.differing.length === 0) {
+    show();
+    for (const identity of result.unknown) log(`  ⚠ ${identity.service}: Mail nicht lesbar, Abgleich nicht möglich.`);
+    log(result.unknown.length ? "⚠ Abgleich unvollständig: keine Abweichung bei den lesbaren Konten" : "✓ Konten stimmen überein");
+    return true;
+  }
+  show();
+  log(`✗ Abweichende Konten: ${result.differing.map((identity) => identity.service).join(", ")}`);
+  if (check) return false;
+  for (const identity of result.differing) {
+    log(`▸ ${identity.service}: mit dem Konto von Infisical neu anmelden.`);
+    if (identity.service === "Neon") neonSignIn();
+    else await ensureCloudflareProfile(true);
+  }
+  state = readIdentities();
+  result = compareIdentities(state.reference, state.others);
+  if (result.differing.length === 0) {
+    show();
+    log("✓ Konten stimmen überein");
+    return true;
+  }
+  show();
+  return confirm("Die Konten weichen weiterhin ab. Trotzdem fortfahren?");
+}
+
+function githubNote(): void {
+  const remote = run("git", ["remote", "get-url", "origin"], { cwd: REPO_ROOT, capture: true }).stdout.trim();
+  const user = run("gh", ["api", "user", "--jq", ".login"], { capture: true });
+  const owner = githubOwner(remote);
+  if (user.code !== 0 || !owner) return;
+  const login = user.stdout.trim();
+  log(`  GitHub       ${login}${login.toLowerCase() === owner.toLowerCase() ? "" : `  (⚠ Repository gehört ${owner})`}`);
+}
+
+// --- Ablauf ----------------------------------------------------------------------------------------------------------
+
 /**
- * One-time onboarding of a machine: sign in to Infisical, Neon, and the read-only Cloudflare profile
- * in the browser, and link this
- * checkout to its Infisical project. Every step is skipped when it is already done, so the
- * command is safe to repeat; `relink` asks again. Only the non-secret project configuration is written to `.infisical.yaml`.
+ * Sets a machine up from whatever state it is in: checks every requirement, installs what is missing, signs in to
+ * each service one after the other (the browser opens by itself), compares the accounts and, last, pairs the
+ * machine as a node. Every step is skipped when it is already done, so the command is safe to repeat.
+ * `--check` only reports. Only the non-secret project configuration is written to `.infisical.yaml`.
  */
-export async function setup(relink = false): Promise<number> {
-  if (!process.stdin.isTTY) {
-    console.error("`pnpm ugur setup` opens the browser and asks questions: run it in your own terminal.");
+export async function setup(options: SetupOptions = {}): Promise<number> {
+  const check = options.check ?? false;
+  const stage = options.stage ?? "dev";
+  if (!check && !process.stdin.isTTY) {
+    console.error("`pnpm ugur setup` öffnet den Browser und stellt Fragen: in einem eigenen Terminal ausführen (oder `--check` für eine reine Prüfung).");
     return 1;
   }
-  for (const [tool, hint] of [
-    ["infisical", "winget install infisical.infisical"],
-    ["neon", "npm install --global neonctl"],
-  ] as const) {
-    if (!has(tool)) {
-      console.error(`${tool} CLI not found → ${hint}`);
-      return 1;
+
+  let open = 0;
+  const run_ = async (step: Step): Promise<boolean> => {
+    const outcome = await handle(step, check);
+    if (outcome === "open") {
+      open += 1;
+      return !step.blocking;
     }
+    if (outcome === "fixed" && step.restartAfterFix) {
+      log(`\n${step.name} wurde installiert. Bitte ein neues Terminal öffnen und \`pnpm ugur setup\` erneut starten.`);
+      return false;
+    }
+    return true;
+  };
+
+  section("Werkzeuge");
+  for (const step of toolSteps()) {
+    if (!(await run_(step))) return open ? 1 : 0;
+  }
+  refreshPath();
+
+  section("Anmeldungen");
+  const logins: Step[] = [
+    {
+      name: `Infisical: Profil '${INFISICAL_PROFILE}', Projekt und Zugriff auf dev und prod`,
+      ok: () => !options.relink && infisicalWorks(),
+      fix: () => ensureInfisicalProfile() && linkInfisicalProject(Boolean(options.relink)),
+      hint: "pnpm ugur setup",
+      blocking: true,
+    },
+    { name: "Neon angemeldet", ok: neonLoggedIn, fix: neonSignIn, hint: "neon login" },
+    {
+      name: "Cloudflare: Konto von uguroezdamar.com (nur Lesezugriff)",
+      ok: () => ["match", "unknown"].includes(cloudflareState()),
+      fix: () => ensureCloudflareProfile(false),
+      hint: "pnpm ugur setup",
+    },
+  ];
+  for (const step of logins) {
+    if (!(await run_(step))) return 1;
   }
 
-  if (!ensureDedicatedProfile()) return 1;
-  if (!(await ensureCloudflareProfile())) return 1;
+  section("Konten abgleichen");
+  if (!(await reconcileAccounts(check))) open += 1;
+  if (ghSignedIn()) githubNote();
 
-  if (!infisicalConfig() || relink) {
-    step('Choose the organization, then this product\'s project. It must be of type "Secrets Management".');
-    const temporaryDirectory = mkdtempSync(join(tmpdir(), "uguroezdamar-infisical-link-"));
-    try {
-      if (run("infisical", ["init", `--domain=${INFISICAL_DOMAIN}`], {
-        cwd: temporaryDirectory,
-        env: { INFISICAL_PROFILE },
-      }).code !== 0) {
-        console.error("Infisical linking was cancelled or failed; the existing repository link was left unchanged.");
-        return 1;
-      }
-      const workspaceId = selectedWorkspaceId(join(temporaryDirectory, ".infisical.yaml"));
-      if (!workspaceId) {
-        console.error("`infisical init` did not record a valid project; the existing repository link was left unchanged.");
-        return 1;
-      }
-      for (const stage of Object.keys(STAGES) as Stage[]) {
-        if (!verifyProjectAccess(workspaceId, stage, temporaryDirectory)) {
-          console.error("The repository's existing Infisical link was left unchanged. Select the correct organization and project, then retry.");
-          return 1;
-        }
-      }
-      writeInfisicalConfig(workspaceId);
-      console.log("✓ Infisical: project access verified for dev and prod; repository link updated");
-    } finally {
-      removeTemporaryDirectory(temporaryDirectory);
-    }
-  } else if (!listSecretNames("dev")) {
-    if (accessHint().includes("--relink")) {
-      console.error(accessHint());
-      return 1;
-    }
-    step(`Sign in to Infisical (${INFISICAL_DOMAIN}) — a browser window opens.`);
-    if (run("infisical", ["login", `--domain=${INFISICAL_DOMAIN}`]).code !== 0) return 1;
+  section("Prüfung");
+  const report = doctor(stage);
+
+  if (check) {
+    log(open || report ? "\nEs fehlt noch etwas (siehe ✗ oben). Ohne --check richtet `pnpm ugur setup` es ein." : "\nAlles vorhanden.");
+    return open || report ? 1 : 0;
+  }
+  if (open) {
+    log("\nNicht alles ist eingerichtet. Die Meldungen oben nennen den nächsten Schritt; danach `pnpm ugur setup` erneut starten.");
+    return 1;
+  }
+
+  if (report) {
+    log("\nEs fehlen noch Secrets oder Datenbankangaben (siehe ✗ oben). Nur beim ersten Einrichten des Produkts:\n  pnpm ugur db provision --apply\n  pnpm ugur secrets generate --apply\n  pnpm ugur db migrate");
+  }
+
+  section("Maschine koppeln");
+  if (options.skipNode) {
+    log("Übersprungen (--skip-node). Später: pnpm ugur node join --stage " + stage);
+  } else if (pairedNodeIds(stage).length > 0) {
+    log(`✓ Dieser Rechner ist für ${stage} schon gekoppelt. Verbinden: pnpm ugur node start --stage ${stage}`);
   } else {
-    console.log("✓ Infisical: signed in and linked");
+    log("Der Browser öffnet das Portal: dort den Code bestätigen. Danach eine Passphrase für den Geräteschlüssel festlegen.");
+    return joinNode(stage, undefined);
   }
 
-  if (neonLoggedIn()) {
-    console.log("✓ Neon: signed in");
-  } else {
-    step("Sign in to Neon — a browser window opens.");
-    if (run("neon", ["auth"]).code !== 0) return 1;
-  }
-
-  console.log(`
-Next:
-  pnpm ugur db provision --apply      Neon project, branches, connection strings → Infisical
-  pnpm ugur secrets generate --apply  random signing keys and tokens (dev; add --stage prod)
-  pnpm ugur secrets audit             what is still missing
-  pnpm ugur db migrate                create the tables
-  pnpm ugur admin create <email>      first owner account
-  pnpm dev                            run site and portal with secrets injected`);
+  log(`
+Fertig. Als Nächstes:
+  pnpm dev:all                        Site (3100) und Portal (3101) mit dev-Secrets
+  pnpm ugur db provision --apply      nur beim allerersten Einrichten des Produkts`);
   return 0;
 }
