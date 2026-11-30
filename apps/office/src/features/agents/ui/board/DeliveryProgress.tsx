@@ -6,6 +6,8 @@ import { cn } from "@ugur/core";
 import { Button, toast } from "@ugur/ui";
 import { cancelDelivery, retryDelivery } from "../../actions";
 import type { AgentSummary, OfficeDelivery } from "../../types";
+import { runningStep } from "./progress";
+import { StepProgress } from "./StepProgress";
 
 interface DeliveryProgressProps {
   delivery: OfficeDelivery;
@@ -36,6 +38,7 @@ const STEP_STATE: Record<string, string> = { running: "arbeitet", waiting_approv
 export function DeliveryProgress({ delivery, agents, onChanged, steps = DELIVERY_STEPS, title = "Team-Ablauf" }: DeliveryProgressProps) {
   const [pending, startTransition] = useTransition();
   const names = new Map(agents.map((agent) => [agent.id, agent.name]));
+  const running = runningStep(delivery);
   const open = delivery.status === "running" || delivery.status === "waiting_owner" || delivery.status === "awaiting_acceptance";
 
   function act(work: () => Promise<{ ok: boolean; error?: string }>, success: string) {
@@ -68,6 +71,11 @@ export function DeliveryProgress({ delivery, agents, onChanged, steps = DELIVERY
                   {last ? `${names.get(last.agentId) ?? last.agentId} · ${STEP_STATE[last.status] ?? last.status}${runs.length > 1 ? ` · Runde ${runs.length}` : ""}` : "noch nicht"}
                 </span>
               </div>
+              {last && last === running ? (
+                <div className="mt-1.5">
+                  <StepProgress step={last} />
+                </div>
+              ) : null}
               {last?.summary ? (
                 <details className="mt-1">
                   <summary className="cursor-pointer text-muted-foreground">Übergabe</summary>

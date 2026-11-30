@@ -9,6 +9,7 @@ import { LEVEL_LABEL } from "../office/autonomy";
 import { ActivityDot } from "./ActivityDot";
 import { Panel, Tile, textLink } from "./frame";
 import type { OwnerItem } from "./needsOwner";
+import { RunningNow } from "./RunningNow";
 import type { Selection } from "./selection";
 
 interface OverviewProps {
@@ -59,6 +60,7 @@ export function Overview({ title, scope, board, counts, waiting, agents, states,
   return (
     <Panel title="Überblick" kicker={title}>
       <Waiting items={waiting} onSelect={onSelect} />
+      <RunningNow board={board} scope={scope} agents={agents} onSelect={onSelect} />
 
       <Tile title="Arbeit" value={`${open} offen`} alert={counts.blocked > 0} onOpen={() => onSelect({ kind: "work" })}>
         <ul className="grid grid-cols-3 gap-x-3 gap-y-1">

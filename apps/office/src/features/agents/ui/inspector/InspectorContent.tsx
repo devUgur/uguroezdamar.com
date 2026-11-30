@@ -85,7 +85,7 @@ export function InspectorContent({ selection, tab, view, title, scope, board, ta
     case "agent": {
       const agent = agents.find((entry) => entry.id === selection.id);
       if (!agent) return <Missing what="Agent" onBack={back} />;
-      return <AgentView agent={agent} state={states[agent.id]} scope={scope} scopeName={scope ? projectName(scope) : null} tasks={board.tasks} tab={tab} onTab={onTab} onSelect={onSelect} onBack={back} />;
+      return <AgentView agent={agent} state={states[agent.id]} scope={scope} scopeName={scope ? projectName(scope) : null} tasks={board.tasks} deliveries={board.deliveries} tab={tab} onTab={onTab} onSelect={onSelect} onBack={back} />;
     }
     case "task": {
       const task = board.tasks.find((entry) => entry.id === selection.id);

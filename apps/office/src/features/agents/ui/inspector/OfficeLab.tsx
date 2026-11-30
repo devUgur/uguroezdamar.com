@@ -41,7 +41,7 @@ const task = (id: string, title: string, status: TaskStatus, agentId: string | n
   latestReview: null,
 });
 
-const step = (name: string, status: string, agentId: string, summary: string | null = null) => ({ step: name, label: name, agentId, threadId: THREAD, attempt: 1, status, summary });
+const step = (name: string, status: string, agentId: string, summary: string | null = null): OfficeDelivery["steps"][number] => ({ step: name, label: name === "qa" ? "QA" : "Umsetzung", agentId, threadId: `${THREAD}-${agentId}-${name}`, attempt: 1, status, summary });
 const delivery = (taskId: string, status: OfficeDelivery["status"], note: string | null, steps: OfficeDelivery["steps"]): OfficeDelivery => ({ id: `run-${taskId}`, taskId, status, step: steps.at(-1)?.step ?? "implement", rework: 0, note, steps });
 
 const BOARD: OfficeBoard = {
@@ -83,7 +83,7 @@ const BOARD: OfficeBoard = {
     ],
   },
   deliveries: [
-    delivery("t1", "running", null, [step("implement", "running", "developer")]),
+    delivery("t1", "running", null, [{ ...step("implement", "running", "developer"), startedAt: Date.now() - 11 * 60_000, progress: { machine: "Desktop", phase: "coding", since: Date.now() - 9 * 60_000, startedAt: Date.now() - 11 * 60_000 } }]),
     delivery("t2", "awaiting_acceptance", "Wartet auf deine Abnahme: Autonomie „Ausgewogen“.", [step("implement", "done", "developer", "Übergabe:\n- Branch agent/check"), step("qa", "done", "reviewer", "Kriterien erfüllt.")]),
     delivery("t3", "waiting_owner", "Der Commit braucht eine Freigabe.", [step("implement", "failed", "developer")]),
   ],

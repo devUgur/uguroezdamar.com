@@ -70,6 +70,14 @@ const phases = async (h: Harness) =>
     const data = JSON.parse(row.data) as { phase: string; step?: string };
     return data.step ? `${data.phase}:${data.step}` : data.phase;
   });
+/** What the office shows of the running step (GET /api/deliveries). */
+const shownProgress = async (h: Harness) => {
+  const [delivery] = (await h.request("/api/deliveries")).body as { steps: { status: string; startedAt: number; progress: { machine: string | null; phase: string } | null }[] }[];
+  const running = delivery!.steps.filter((step) => step.status === "running");
+  expect(running).toHaveLength(1);
+  expect(Math.abs(running[0]!.startedAt - Date.now())).toBeLessThan(600_000);
+  return running[0]!.progress;
+};
 const green = (id: string) => ({
   id,
   ok: true,
@@ -87,7 +95,11 @@ describe("a ticket on the owner's machine", () => {
     // The machine gets the job and says where it is.
     expect(h.dispatched).toHaveLength(1);
     const job = h.dispatched[0]!;
-    for (const phase of ["source", "coding", "verify"]) expect(await localImplementationProgress(h.env, "owner", NODE, { id: job.id, phase })).toBe(true);
+    expect(await shownProgress(h)).toMatchObject({ machine: "Rechner", phase: "started" });
+    for (const phase of ["source", "coding", "verify"]) {
+      expect(await localImplementationProgress(h.env, "owner", NODE, { id: job.id, phase })).toBe(true);
+      expect(await shownProgress(h)).toMatchObject({ machine: "Rechner", phase });
+    }
     expect(await localImplementationProgress(h.env, "owner", NODE, { id: job.id, phase: "rm -rf" })).toBe(false);
     expect(await localImplementationProgress(h.env, "owner", "another-node", { id: job.id, phase: "coding" })).toBe(false);
 
@@ -95,6 +107,7 @@ describe("a ticket on the owner's machine", () => {
     await localImplementationFinished(h.env, "owner", NODE, green(job.id));
     const qa = (await openStep(h))!;
     expect(qa.step).toBe("qa");
+    expect(await shownProgress(h)).toBeNull();
     expect(h.chats.every((chat) => chat.agentId !== "developer")).toBe(true);
 
     // QA passes: the platform merges and closes the ticket.
@@ -144,6 +157,7 @@ describe("a machine that loses its job", () => {
     expect(h.dispatched).toHaveLength(1);
     expect(h.chats.at(-1)).toMatchObject({ agentId: "developer" });
     expect(h.chats.at(-1)?.text).toContain("nicht mehr verbunden");
+    expect(await shownProgress(h)).toBeNull();
     // Nothing is open for the machine any more.
     expect(await localImplementationLost(h.env, "owner", NODE, "noch einmal")).toBe(false);
 

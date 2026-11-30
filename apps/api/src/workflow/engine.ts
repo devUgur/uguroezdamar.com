@@ -11,6 +11,7 @@ import { pullRequestBranch } from "./branch.ts";
 import { closeSupersededPull, type Completion, completeWithoutOwner, type MergeConflict } from "./complete.ts";
 import { conceptVerdict, MAX_CONCEPT_REWORK } from "./planning.ts";
 import type { WorkflowPort } from "./port.ts";
+import { type MachineProgress, machineProgress } from "./progress.ts";
 import { startStep, type WorkflowRunRow } from "./steps.ts";
 
 /**
@@ -592,21 +593,23 @@ export interface WorkflowView {
   rework: number;
   note: string | null;
   updatedAt: number;
-  steps: { step: string; label: string; agentId: string; threadId: string; attempt: number; status: string; summary: string | null }[];
+  /** `startedAt` in ms; `progress`: where the machine is that works on a running step, null in the cloud. */
+  steps: { step: string; label: string; agentId: string; threadId: string; attempt: number; status: string; summary: string | null; startedAt: number; progress: MachineProgress | null }[];
 }
 
 /** Open workflows of a kind and those finished in the last two weeks, with their steps. */
 export async function listWorkflows(env: Env, tenantId: string, kind: "delivery" | "planning"): Promise<WorkflowView[]> {
-  const [runs, steps] = await Promise.all([
+  const [runs, steps, progress] = await Promise.all([
     env.DB.prepare(
       `SELECT id, task_id, kind, status, step, rework, note, updated_at FROM workflow_runs
         WHERE tenant_id = ? AND kind = ? AND (status IN ${OPEN} OR updated_at > unixepoch() - 14 * 86400) ORDER BY updated_at DESC LIMIT 100`,
     ).bind(tenantId, kind).all<{ id: string; task_id: string; kind: string; status: string; step: string; rework: number; note: string | null; updated_at: number }>(),
     env.DB.prepare(
-      `SELECT s.run_id, s.step, s.agent_id, s.thread_id, s.attempt, s.status, s.summary FROM workflow_steps s
+      `SELECT s.run_id, s.step, s.agent_id, s.thread_id, s.attempt, s.status, s.summary, s.started_at FROM workflow_steps s
          JOIN workflow_runs r ON r.id = s.run_id AND r.tenant_id = s.tenant_id
         WHERE s.tenant_id = ? AND r.kind = ? AND (r.status IN ${OPEN} OR r.updated_at > unixepoch() - 14 * 86400) ORDER BY s.started_at, s.rowid`,
-    ).bind(tenantId, kind).all<{ run_id: string; step: string; agent_id: string; thread_id: string; attempt: number; status: string; summary: string | null }>(),
+    ).bind(tenantId, kind).all<{ run_id: string; step: string; agent_id: string; thread_id: string; attempt: number; status: string; summary: string | null; started_at: number }>(),
+    machineProgress(env, tenantId),
   ]);
   return runs.results.map((run) => ({
     id: run.id,
@@ -619,7 +622,7 @@ export async function listWorkflows(env: Env, tenantId: string, kind: "delivery"
     updatedAt: run.updated_at,
     steps: steps.results
       .filter((step) => step.run_id === run.id)
-      .map((step) => ({ step: step.step, label: stepLabel(run.kind, step.step), agentId: step.agent_id, threadId: step.thread_id, attempt: step.attempt, status: step.status, summary: step.summary })),
+      .map((step) => ({ step: step.step, label: stepLabel(run.kind, step.step), agentId: step.agent_id, threadId: step.thread_id, attempt: step.attempt, status: step.status, summary: step.summary, startedAt: step.started_at * 1000, progress: step.status === "running" ? (progress.get(step.thread_id) ?? null) : null })),
   }));
 }
 

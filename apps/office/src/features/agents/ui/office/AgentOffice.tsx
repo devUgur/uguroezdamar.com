@@ -28,7 +28,7 @@ interface AgentOfficeProps {
 }
 
 /** Live events after which the board data is stale. */
-const WORK_EVENT = /^(task_|approval_|policy_|workflow_|agent_handoff$|project_policy_changed$|message$|stopped$|error$)/;
+const WORK_EVENT = /^(task_|approval_|policy_|workflow_|agent_handoff$|local_implementation$|project_policy_changed$|message$|stopped$|error$)/;
 
 /**
  * The office: scope menu, the world or the board in the middle, and the inspector beside it. Room and board data are

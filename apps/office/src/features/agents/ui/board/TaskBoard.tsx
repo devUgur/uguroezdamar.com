@@ -1,6 +1,7 @@
 import { cn } from "@ugur/core";
 import type { OfficeDelivery, OfficeTask, ThreadProject } from "../../types";
 import { byColumn, COLUMNS, projectSummaries, type ProjectSummary } from "./board";
+import { DOING, runningStep } from "./progress";
 
 interface TaskBoardProps {
   tasks: OfficeTask[];
@@ -21,6 +22,7 @@ const PRIORITY_LABEL: Record<OfficeTask["priority"], string | null> = { urgent: 
 
 function TaskCard({ task, projectName, selected, onSelect, delivery }: { task: OfficeTask; projectName: string | null; selected: boolean; onSelect: () => void; delivery: OfficeDelivery | null }) {
   const priority = PRIORITY_LABEL[task.priority];
+  const running = runningStep(delivery);
   return (
     <button
       type="button"
@@ -36,7 +38,7 @@ function TaskCard({ task, projectName, selected, onSelect, delivery }: { task: O
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
         {task.agent ? <span>{task.agent.name}</span> : <span>nicht zugewiesen</span>}
         {task.storyPoints ? <span className="font-mono">{task.storyPoints} SP</span> : null}
-        {delivery ? <span className={cn("rounded-full border px-1.5", delivery.status === "waiting_owner" ? "border-destructive text-destructive" : "border-border")}>Team · {DELIVERY_LABEL[delivery.status] ?? delivery.step}</span> : null}
+        {delivery ? <span className={cn("rounded-full border px-1.5", delivery.status === "waiting_owner" ? "border-destructive text-destructive" : "border-border")}>Team · {running?.progress ? DOING[running.progress.phase] : (DELIVERY_LABEL[delivery.status] ?? delivery.step)}</span> : null}
         {priority ? <span className={cn("rounded-full border px-1.5", task.priority === "urgent" || task.priority === "high" ? "border-destructive text-destructive" : "border-border")}>{priority}</span> : null}
       </span>
     </button>

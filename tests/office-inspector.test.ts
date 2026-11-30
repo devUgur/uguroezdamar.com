@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { duration, progressLine, runningStep } from "../apps/office/src/features/agents/ui/board/progress.ts";
 import { needsOwner } from "../apps/office/src/features/agents/ui/inspector/needsOwner.ts";
 import { parseMainView, parseSelection, parseTab, selectionValue, type Selection } from "../apps/office/src/features/agents/ui/inspector/selection.ts";
 
@@ -59,5 +60,25 @@ describe("what waits for Ugur", () => {
 
   it("keeps to the scope", () => {
     expect(needsOwner(board, "b").map((item) => item.key)).toEqual(["approval:p2", "task:t2"]);
+  });
+});
+
+describe("what runs right now", () => {
+  const step = (status: string, progress: object | null = null) => ({ step: "implement", label: "Umsetzung", agentId: "developer", threadId: "t", attempt: 1, status, summary: null, startedAt: 60_000, progress }) as never;
+  const delivery = (status: string, steps: never[]) => ({ id: "r", taskId: "t", status, step: "implement", rework: 0, note: null, steps }) as never;
+
+  it("is the last running step of a workflow that runs, and nothing while it waits or is over", () => {
+    expect(runningStep(delivery("running", [step("failed"), step("running")]))).toMatchObject({ status: "running" });
+    for (const status of ["waiting_owner", "awaiting_acceptance", "done", "cancelled"]) expect(runningStep(delivery(status, [step("running")]))).toBeNull();
+    expect(runningStep(delivery("running", [step("waiting_approval")]))).toBeNull();
+    expect(runningStep(null)).toBeNull();
+  });
+
+  it("names the machine and its phase, or the step in the cloud, with the time since it began", () => {
+    const coding = step("running", { machine: "Desktop", phase: "coding", since: 300_000, startedAt: 120_000 });
+    expect(progressLine(coding, 420_000)).toBe("programmiert auf Desktop · seit 5 Min.");
+    expect(progressLine(coding, null)).toBe("programmiert auf Desktop");
+    expect(progressLine(step("running"), 120_000)).toBe("Umsetzung · seit 1 Min.");
+    expect([duration(-5), duration(59_000), duration(61 * 60_000)]).toEqual(["unter 1 Min.", "unter 1 Min.", "1 Std. 1 Min."]);
   });
 });

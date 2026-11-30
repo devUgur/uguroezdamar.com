@@ -45,7 +45,7 @@ Phase 1 ist bis auf den Beweislauf fertig (Abschnitt 9). Der Beweislauf wird als
 | Teil | Stand |
 | --- | --- |
 | Lokale Oberflächen sprechen mit `api-dev` | erledigt: `pnpm dev:portal` und `pnpm dev:office` zeigen dieselben Daten wie dev; `UGUR_API=local` holt den Node-Host mit leerer Datenbank zurück |
-| Rechner meldet seine Phasen | erledigt: `source`, `coding`, `verify` als Ereignis `local_implementation` (`phase: progress`) im Gespräch des Schritts |
+| Rechner meldet seine Phasen | erledigt: `source`, `coding`, `verify` als Ereignis `local_implementation` (`phase: progress`) im Gespräch des Schritts. Das Office zeigt sie beim Mitarbeiter, am Ticket, auf der Tafel und im Überblick („Läuft gerade“), mit Rechner und Dauer; `GET /api/deliveries` liefert sie je laufendem Schritt (`progress`) |
 | Verlorener Auftrag gibt das Ticket sofort zurück | erledigt: Der Rechner nennt mit jedem Heartbeat seinen Auftrag. Meldet er sich ohne ihn zurück, läuft der Schritt sofort neu. Bleibt er zwei Minuten weg, ebenfalls; ist kein Rechner da, übernimmt der Cloud-Entwickler. Beim zweiten Verlust entscheidet der Owner |
 | Beweislauf als Test | erledigt: `tests/scenario-ticket-on-a-machine.test.ts` führt ein Ticket mit simuliertem Rechner und simuliertem GitHub von „bereit“ bis zum Merge, in Sekunden |
 | Leerlauf folgt der Uhrzeit | offen, Office-Sitzung |
@@ -366,7 +366,7 @@ Jede Phase endet auf `dev` mit grünem `pnpm check` und einer Abnahme, die der O
 | --- | --- | --- |
 | Das Office zeigte auf den Ticket-Karten keinen Stand des Teams | `GET /api/deliveries` scheiterte an alten Läufen mit dem Schritt `intake`, den kein Ablauf mehr kennt | behoben (`stepLabel`) |
 | Ticket 2 blieb auf „läuft“, obwohl der Rechner fertig war | Zwei `node connect`-Prozesse desselben Rechners nahmen sich gegenseitig die Verbindung; das Ergebnis wurde verworfen, weil seine Verbindung weg war | behoben: Ergebnisse warten auf die nächste Verbindung, ein zweiter Prozess startet nicht, und die verdrängte Verbindung beendet sich (Code 4001) statt zurückzudrängen |
-| Während eines Auftrags (bis 25 Minuten) sieht man im Office nichts | Der Rechner meldet erst am Ende | offen, gehört zum Inspector (Phase 3): Fortschritt je Phase als Ereignis |
+| Während eines Auftrags (bis 25 Minuten) sieht man im Office nichts | Der Rechner meldet erst am Ende | erledigt: Phasen je Auftrag im Inspector |
 | In `video-studio` hat der Chef den Wunsch aus dem Chat allein umgesetzt: Commit und PR #11 in zwei Minuten, ohne Planer und ohne QA | Es gibt zwei Eingänge, Chat und Vorhaben; der Chat führt am Team vorbei | offen, Entscheidung E9 |
 | Der Rückfall auf den Cloud-Entwickler wäre sofort gescheitert | Das Tagesbudget je Agent (1 $) war schon verbraucht | offen, Entscheidung E10 |
 | Der Commit von Ticket 3 scheiterte mit 403 („Resource not accessible by personal access token“) | Die GitHub App aus der Datenbank wurde nur bei Anfragen und Agentenläufen geladen. Die Antwort eines Rechners und der Cron nutzten den alten persönlichen Token | behoben: `githubToken` lädt die App selbst |
@@ -408,7 +408,7 @@ Was schon belegt ist: Das Zeitlimit hat um 18:30 einen hängenden Schritt beende
 
 - Alle Texte englisch, mit Wächter.
 - Routen nach Abschnitt 7 mit Weiterleitungen; doppelte Seiten entfernen.
-- Drei Spalten mit Inspector; Chat, Einstellungen, Ticket und Überblick ziehen aus den Dialogen dorthin. **Gebaut am 30.11.2026:** Überblick (zuerst, was auf den Owner wartet), Mitarbeiter (Gespräch, Arbeit, Einstellungen, Profil), Ticket, Vorhaben, Freigaben, Autonomie, Arbeit und Verbrauch; einklappbar, zwei Breiten, Board in der Mitte. Die Ansicht „Memory“, der Verlauf des Verbrauchs je Anbieter und die Live-Ausgabe fehlen noch; die Texte sind noch deutsch. Die Gestaltung hat der Owner am 30.11.2026 freigegeben. Muster ohne Anmeldung, nur lokal: `/lab/office`.
+- Drei Spalten mit Inspector; Chat, Einstellungen, Ticket und Überblick ziehen aus den Dialogen dorthin. **Gebaut am 30.11.2026:** Überblick (zuerst, was auf den Owner wartet), Mitarbeiter (Gespräch, Arbeit, Einstellungen, Profil), Ticket, Vorhaben, Freigaben, Autonomie, Arbeit und Verbrauch; einklappbar, zwei Breiten, Board in der Mitte. Die Ansicht „Memory“, der Verlauf des Verbrauchs je Anbieter und die wörtliche Ausgabe eines Auftrags fehlen noch (seine Phasen sind zu sehen); die Texte sind noch deutsch. Die Gestaltung hat der Owner am 30.11.2026 freigegeben. Muster ohne Anmeldung, nur lokal: `/lab/office`.
 - Rechner und Arbeitsplätze sind auswählbar und haben ihre Inspector-Ansicht.
 
 **Abnahme:** Kein Dialog verdeckt mehr die Welt. Ein Klick auf eine Figur öffnet rechts ihr Gespräch; ein Klick auf einen Schreibtisch zeigt den Rechner mit laufendem Auftrag. Kein deutsches Wort in der Oberfläche.
@@ -455,7 +455,7 @@ Am 30.11.2026 arbeiteten drei Sitzungen gleichzeitig im selben Checkout. Ein Com
 | Fehler | Ort |
 | --- | --- |
 | Ohne GitHub-Verbindung antwortet `GET /api/github/repositories` mit 500 statt mit einem klaren „nicht verbunden“; die Seite `/projects` wirft deshalb einen Fehler statt eines Hinweises. Sichtbar im lokalen Portal gegen den lokalen Node-Host | `apps/api/src/projects/repositories.ts`, `apps/portal/src/features/projects/queries.ts` |
-| Während eines Auftrags auf dem Rechner (bis 25 Minuten) zeigt das Office nichts | Rechner-CLI und Inspector |
+| Während eines Auftrags auf dem Rechner (bis 25 Minuten) zeigt das Office nichts | erledigt: Phasen im Inspector |
 | Das Limits-Formular im Portal ist nicht im Browser geprüft | `apps/portal/src/features/usage/ui/LimitsForm.tsx` |
 
 ## 10. Was bewusst nicht passiert

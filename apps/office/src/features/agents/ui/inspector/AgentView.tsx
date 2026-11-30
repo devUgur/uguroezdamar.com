@@ -3,8 +3,10 @@
 import { useEffect, useState } from "react";
 import { cn } from "@ugur/core";
 import { loadAgentConfig } from "../../actions";
-import type { AgentConfig, AgentSummary, OfficeScope, OfficeTask } from "../../types";
+import type { AgentConfig, AgentSummary, OfficeDelivery, OfficeScope, OfficeTask } from "../../types";
 import { STATUS_LABEL } from "../board/board";
+import { runningStep } from "../board/progress";
+import { StepProgress } from "../board/StepProgress";
 import { AgentConfigView } from "../office/AgentConfigView";
 import { AgentSettingsPanel } from "../office/AgentSettingsPanel";
 import { WorkSection } from "../office/AgentWorkSections";
@@ -20,6 +22,7 @@ interface AgentViewProps {
   scope: OfficeScope;
   scopeName: string | null;
   tasks: OfficeTask[];
+  deliveries: OfficeDelivery[];
   tab: AgentTab;
   onTab: (tab: AgentTab) => void;
   onSelect: (selection: Selection) => void;
@@ -30,9 +33,11 @@ const TAB_LABEL: Record<AgentTab, string> = { chat: "Gespräch", work: "Arbeit",
 const ACTIVE = new Set(["in_progress", "review", "qa"]);
 
 /** One agent: its state and current ticket, then conversation, work, settings and profile. */
-export function AgentView({ agent, state, scope, scopeName, tasks, tab, onTab, onSelect, onBack }: AgentViewProps) {
+export function AgentView({ agent, state, scope, scopeName, tasks, deliveries, tab, onTab, onSelect, onBack }: AgentViewProps) {
   const activity = state?.activity ?? "idle";
-  const current = tasks.find((task) => task.agent?.id === agent.id && ACTIVE.has(task.status)) ?? null;
+  // What the agent works on right now comes first; otherwise the open ticket that is assigned to it.
+  const work = deliveries.map((delivery) => ({ delivery, step: runningStep(delivery) })).find(({ step }) => step?.agentId === agent.id);
+  const current = (work && tasks.find((task) => task.id === work.delivery.taskId)) ?? tasks.find((task) => task.agent?.id === agent.id && ACTIVE.has(task.status)) ?? null;
 
   return (
     <Panel
@@ -53,6 +58,7 @@ export function AgentView({ agent, state, scope, scopeName, tasks, tab, onTab, o
               <span className="line-clamp-2 text-sm">{current.title}</span>
             </button>
           ) : null}
+          {work?.step ? <StepProgress step={work.step} /> : null}
           <div role="tablist" aria-label={`Ansichten von ${agent.name}`} className="-mb-3 flex gap-4 overflow-x-auto">
             {AGENT_TABS.map((entry) => (
               <button

@@ -260,7 +260,21 @@ export interface OfficeDelivery {
   step: string;
   rework: number;
   note: string | null;
-  steps: { step: string; label: string; agentId: string; threadId: string; attempt: number; status: string; summary: string | null }[];
+  steps: DeliveryStep[];
+}
+
+export interface DeliveryStep {
+  step: string;
+  label: string;
+  agentId: string;
+  threadId: string;
+  attempt: number;
+  status: string;
+  summary: string | null;
+  /** ms; missing from an API before this field. */
+  startedAt?: number;
+  /** Where the machine is that works on a running step; null in the cloud. */
+  progress?: { machine: string | null; phase: "started" | "source" | "coding" | "verify" | "delivering"; since: number; startedAt: number } | null;
 }
 
 /** The policy engine as the office shows it (agent API: GET /api/policies, ADR 0040 P2). */
