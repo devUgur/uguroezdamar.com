@@ -24,19 +24,14 @@
 	--radius-lg: calc(var(--radius) + 2px);
 	--radius-xl: calc(var(--radius) + 4px);
 
-	/* Agent office (/agents): legs while walking, hands while typing. */
-	--animate-agent-step: agent-step 0.32s ease-in-out infinite alternate;
-	--animate-agent-type: agent-type 0.22s steps(2) infinite;
+	--color-room-forum: hsl(var(--room-forum));
+	--color-room-command: hsl(var(--room-command));
+	--color-room-planning: hsl(var(--room-planning));
+	--color-room-dev: hsl(var(--room-dev));
+	--color-room-server: hsl(var(--room-server));
+	--color-room-qa: hsl(var(--room-qa));
+	--color-room-lounge: hsl(var(--room-lounge));
 
-	@keyframes agent-step {
-		from { transform: translateY(0); }
-		to { transform: translateY(-3px); }
-	}
-	@keyframes agent-type {
-		from { transform: translateY(0); }
-		to { transform: translateY(2px); }
-	}
-  
 	--color-background: hsl(var(--background));
 	--color-foreground: hsl(var(--foreground));
 	--color-surface: hsl(var(--surface));
@@ -91,6 +86,30 @@
   
 	--ring: 22 27% 33%;
 	--radius: 4px;
+
+	/* The world (3D office): surfaces, and one color per room. */
+	--world-ground: 38 24% 88%;
+	--world-floor: 38 26% 91%;
+	--world-wall: 40 24% 95%;
+	--world-trim: 34 10% 62%;
+	--world-wood: 30 38% 62%;
+	--world-wood-dark: 25 28% 40%;
+	--world-metal: 210 6% 66%;
+	--world-dark: 220 8% 22%;
+	--world-leaf: 128 22% 38%;
+	--world-pot: 18 34% 52%;
+	--world-paper: 42 40% 94%;
+	--world-shell: 40 18% 93%;
+	--world-visor: 222 22% 12%;
+	--world-screen: 182 62% 62%;
+	--world-attention: 40 92% 58%;
+	--room-forum: 34 16% 48%;
+	--room-command: 16 46% 46%;
+	--room-planning: 38 64% 48%;
+	--room-dev: 208 42% 46%;
+	--room-server: 250 22% 50%;
+	--room-qa: 140 26% 40%;
+	--room-lounge: 344 32% 52%;
 }
 
 .dark {
@@ -123,6 +142,29 @@
 	--destructive-foreground: 0 0% 98%;
   
 	--ring: 22 28% 41%;
+
+	--world-ground: 225 5% 9%;
+	--world-floor: 225 5% 24%;
+	--world-wall: 225 6% 32%;
+	--world-trim: 225 5% 20%;
+	--world-wood: 28 26% 38%;
+	--world-wood-dark: 24 22% 24%;
+	--world-metal: 215 8% 52%;
+	--world-dark: 222 10% 16%;
+	--world-leaf: 132 24% 30%;
+	--world-pot: 16 30% 40%;
+	--world-paper: 40 14% 74%;
+	--world-shell: 40 10% 82%;
+	--world-visor: 224 24% 8%;
+	--world-screen: 182 78% 60%;
+	--world-attention: 38 95% 60%;
+	--room-forum: 34 18% 56%;
+	--room-command: 16 56% 56%;
+	--room-planning: 40 70% 56%;
+	--room-dev: 206 60% 58%;
+	--room-server: 252 46% 66%;
+	--room-qa: 142 38% 50%;
+	--room-lounge: 344 48% 62%;
 }
 
 @layer base {

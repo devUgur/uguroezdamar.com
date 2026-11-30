@@ -1,16 +1,46 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AgentEvent, AgentSummary, OfficeSnapshot } from "../../types";
 import { loadOfficeState } from "../../actions";
 import { useLiveSocket } from "../live/useLiveSocket";
-import { activityOf, bubbleOf, type AgentLiveState } from "./agentState";
+import { activityOf, bubbleOf, currentActivity, type AgentActivity, type AgentLiveState } from "./agentState";
 
 /** How long a reply stays in the bubble after the agent finished. */
 const BUBBLE_MS = 8000;
+/** How often states nobody ended are checked for their age. */
+const STALE_CHECK_MS = 60_000;
 
-/** Live state per agent id, starting from each agent's last stored event. */
+/** What is known of one agent: its activity, the event that set it, and what it says. */
+interface Known {
+  activity: AgentActivity;
+  since: number;
+  eventId: number;
+  bubble: string;
+}
+
+function withSnapshot(known: Record<string, Known>, snapshot: OfficeSnapshot): Record<string, Known> {
+  const next = { ...known };
+  for (const [id, agent] of Object.entries(snapshot.agents)) {
+    // An event this browser has already seen is newer than the snapshot.
+    if ((known[id]?.eventId ?? -1) > agent.lastEventId) continue;
+    next[id] = { activity: agent.activity, since: agent.since ?? 0, eventId: agent.lastEventId, bubble: known[id]?.bubble ?? "" };
+  }
+  return next;
+}
+
+function initialKnown(agents: AgentSummary[], snapshot: OfficeSnapshot | null): Record<string, Known> {
+  const fromList = Object.fromEntries(
+    agents.map((agent) => [agent.id, { activity: activityOf(agent.lastEvent) ?? "idle", since: agent.lastEventAt ?? 0, eventId: -1, bubble: "" } satisfies Known]),
+  );
+  return snapshot ? withSnapshot(fromList, snapshot) : fromList;
+}
+
+/**
+ * What every agent does, live: the API's snapshot first, then events. Both are ordered by event id, and an event that
+ * says nothing about an agent's activity does not touch it. Where the figures are is the simulation's business.
+ */
 export function useOfficeLive(
   agents: AgentSummary[],
   origin: string | null,
@@ -24,32 +54,29 @@ export function useOfficeLive(
     onAnyEventRef.current = onAnyEvent;
   });
   const router = useRouter();
-  const [states, setStates] = useState<Record<string, AgentLiveState>>(() =>
-    Object.fromEntries(agents.map((agent) => [agent.id, { activity: activityOf(agent.lastEvent), bubble: "" }])),
-  );
-  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
-  const [presence, setPresence] = useState<OfficeSnapshot | null>(initialPresence);
+  const [known, setKnown] = useState(() => initialKnown(agents, initialPresence));
   const [presenceError, setPresenceError] = useState<string | null>(initialPresenceError);
-  const [serverOffsetMs, setServerOffsetMs] = useState(() => initialPresence ? initialPresence.serverTime - Date.now() : 0);
-  const snapshotRef = useRef<OfficeSnapshot | null>(initialPresence);
-  const latestEventIds = useRef<Record<string, number>>({});
+  const [loaded, setLoaded] = useState(initialPresence !== null);
+  const [clock, setClock] = useState(() => initialPresence?.serverTime ?? 0);
+  const serverOffset = useRef(initialPresence ? initialPresence.serverTime - Date.now() : 0);
+  const revision = useRef(initialPresence?.revision ?? -1);
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
   const applySnapshot = useCallback((snapshot: OfficeSnapshot) => {
-    if (snapshotRef.current && snapshotRef.current.revision > snapshot.revision) return;
-    snapshotRef.current = snapshot;
-    setPresence(snapshot);
+    if (revision.current > snapshot.revision) return;
+    revision.current = snapshot.revision;
+    serverOffset.current = snapshot.serverTime - Date.now();
+    setClock(snapshot.serverTime);
+    setLoaded(true);
     setPresenceError(null);
-    setServerOffsetMs(snapshot.serverTime - Date.now());
-    setStates((current) => {
-      const next = { ...current };
-      for (const [agentId, motion] of Object.entries(snapshot.agents)) {
-        if ((latestEventIds.current[agentId] ?? 0) <= motion.lastEventId) {
-          next[agentId] = { activity: motion.activity, bubble: current[agentId]?.bubble ?? "" };
-        }
-      }
-      return next;
-    });
+    setKnown((current) => withSnapshot(current, snapshot));
   }, []);
+
+  const refresh = useCallback(async () => {
+    const result = await loadOfficeState();
+    if (result.ok) applySnapshot(result.snapshot);
+    else if (revision.current < 0) setPresenceError(result.error);
+  }, [applySnapshot]);
 
   useEffect(() => {
     const pending = timers.current;
@@ -57,60 +84,58 @@ export function useOfficeLive(
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    const refresh = async () => {
-      const result = await loadOfficeState();
-      if (cancelled) return;
-      if (result.ok) applySnapshot(result.snapshot);
-      else if (!snapshotRef.current) setPresenceError(result.error);
-    };
-    if (!snapshotRef.current) void refresh();
-    const retry = setInterval(() => {
-      if (!snapshotRef.current) void refresh();
-    }, 10_000);
-    return () => {
-      cancelled = true;
-      clearInterval(retry);
-    };
-  }, [applySnapshot]);
+    const timer = setInterval(() => setClock(Date.now() + serverOffset.current), STALE_CHECK_MS);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Without a first snapshot it is asked for until it arrives.
+  useEffect(() => {
+    if (loaded) return;
+    void refresh();
+    const retry = setInterval(() => void refresh(), 10_000);
+    return () => clearInterval(retry);
+  }, [loaded, refresh]);
 
   const { connected } = useLiveSocket(origin, {
-    onOpen: async () => {
-      const result = await loadOfficeState();
-      if (result.ok) applySnapshot(result.snapshot);
-      else if (!snapshotRef.current) setPresenceError(result.error);
-    },
+    onOpen: refresh,
     // Without a socket the room still follows: every reconnect attempt reloads it (ADR 0045, R5).
-    onReconnect: async () => {
-      const result = await loadOfficeState();
-      if (result.ok) applySnapshot(result.snapshot);
-    },
+    onReconnect: refresh,
     onOffice: applySnapshot,
     onEvent: (event) => {
       onAnyEventRef.current?.(event);
       if (event.type === "organization_updated" && event.data?.scope === "instance") {
-        void loadOfficeState().then((result) => result.ok && applySnapshot(result.snapshot));
+        void refresh();
         router.refresh();
         return;
       }
       const agentId = event.agentId;
       if (!agentId) return;
-      latestEventIds.current[agentId] = Math.max(latestEventIds.current[agentId] ?? 0, event.id);
+      const activity = activityOf(event.type, event.data?.phase);
       const bubble = bubbleOf(event.type, event.data ?? {});
-      setStates((current) => ({
-        ...current,
-        [agentId]: { activity: activityOf(event.type), bubble: bubble ?? current[agentId]?.bubble ?? "" },
-      }));
+      if (activity === null && bubble === undefined) return;
+      setKnown((current) => {
+        const before = current[agentId];
+        if (!before || before.eventId > event.id) return current;
+        const changed = activity !== null && activity !== before.activity;
+        return {
+          ...current,
+          [agentId]: { activity: activity ?? before.activity, since: changed ? event.ts : before.since, eventId: activity === null ? before.eventId : event.id, bubble: bubble ?? before.bubble },
+        };
+      });
       // Finished agents keep their last words for a moment, then fall quiet.
+      clearTimeout(timers.current.get(agentId));
       if (event.type === "message" || event.type === "stopped") {
-        clearTimeout(timers.current.get(agentId));
         timers.current.set(
           agentId,
-          setTimeout(() => setStates((current) => ({ ...current, [agentId]: { activity: "idle", bubble: "" } })), BUBBLE_MS),
+          setTimeout(() => setKnown((current) => (current[agentId] ? { ...current, [agentId]: { ...current[agentId], bubble: "" } } : current)), BUBBLE_MS),
         );
       }
     },
   });
 
-  return { states, connected, presence, presenceError, serverOffsetMs };
+  const states = useMemo(
+    () => Object.fromEntries(Object.entries(known).map(([id, { activity, since, bubble }]) => [id, { activity: clock ? currentActivity(activity, since, clock) : activity, bubble } satisfies AgentLiveState])),
+    [known, clock],
+  );
+  return { states, connected, loaded, presenceError };
 }

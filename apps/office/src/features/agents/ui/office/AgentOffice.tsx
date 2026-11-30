@@ -15,6 +15,7 @@ import { InitiativesWidget } from "../initiatives/InitiativesWidget";
 import { OfficeOverview } from "./OfficeOverview";
 import { OfficeSidebar } from "./OfficeSidebar";
 import { OfficeStage } from "./OfficeStage";
+import { useOfficeSimulation } from "../world/useOfficeSimulation";
 import { useOfficeLive } from "./useOfficeLive";
 import { useOfficeScope } from "./useOfficeScope";
 import { PortalUrlProvider } from "../portal";
@@ -47,8 +48,10 @@ export function AgentOffice({ room, initialBoard, liveOrigin, portalUrl, canMana
   const reloadBoard = useCallback(() => {
     refreshOfficeBoard().then(setBoard, (error: unknown) => console.error("office board refresh failed", error));
   }, []);
-  const scheduleRefresh = useCallback(
+  const handOff = useRef<(from: string, to: string) => void>(undefined);
+  const onLiveEvent = useCallback(
     (event: AgentEvent) => {
+      if (event.type === "agent_handoff" && typeof event.data?.from === "string" && typeof event.data.to === "string") handOff.current?.(event.data.from, event.data.to);
       if (!WORK_EVENT.test(event.type)) return;
       clearTimeout(refreshTimer.current);
       refreshTimer.current = setTimeout(reloadBoard, 1_200);
@@ -57,13 +60,18 @@ export function AgentOffice({ room, initialBoard, liveOrigin, portalUrl, canMana
   );
   useEffect(() => () => clearTimeout(refreshTimer.current), []);
 
-  const { states, connected, presence, presenceError, serverOffsetMs } = useOfficeLive(agents, liveOrigin, room.presence, room.presenceError, scheduleRefresh);
+  const { states, connected, loaded, presenceError } = useOfficeLive(agents, liveOrigin, room.presence, room.presenceError, onLiveEvent);
+  const { simulation, captions } = useOfficeSimulation(agents, states);
+  useEffect(() => {
+    handOff.current = (from, to) => simulation.handOff(from, to);
+  }, [simulation]);
   const scopedTasks = useMemo(() => tasksInScope(board.tasks, scope), [board.tasks, scope]);
   const counts = useMemo(() => countByStatus(scopedTasks), [scopedTasks]);
   const [boardOpen, setBoardOpen] = useState(false);
   /** undefined: closed; null: new initiative; id: that initiative. */
   const [initiativeId, setInitiativeId] = useState<string | null | undefined>(undefined);
   const openBoard = useCallback(() => setBoardOpen(true), []);
+  const wallBoard = useMemo(() => ({ title, counts, onOpen: openBoard }), [title, counts, openBoard]);
 
   const searchParams = useSearchParams();
   const [selectedId, setSelectedId] = useState<string | null>(() => {
@@ -89,7 +97,7 @@ export function AgentOffice({ room, initialBoard, liveOrigin, portalUrl, canMana
             </div>
             <div className="flex items-center gap-3">
               <span role="status" aria-live="polite" className={cn("max-w-md text-right text-xs", presenceError ? "text-destructive" : "text-muted-foreground")}>
-                {!liveOrigin ? "API nicht konfiguriert" : presence ? (connected ? "live" : "Live-Verbindung getrennt") : presenceError ?? "verbindet …"}
+                {!liveOrigin ? "API nicht konfiguriert" : loaded ? (connected ? "live" : "Live-Verbindung getrennt") : presenceError ?? "verbindet …"}
               </span>
               <button type="button" onClick={openBoard} className="rounded-md border border-border px-3 py-1.5 text-xs transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 Tafel
@@ -99,7 +107,7 @@ export function AgentOffice({ room, initialBoard, liveOrigin, portalUrl, canMana
 
           {agents.length ? (
             <div className="min-h-0 flex-1">
-              <OfficeStage agents={agents} states={states} presence={presence} serverOffsetMs={serverOffsetMs} selectedId={selectedId} onSelect={setSelectedId} fill board={{ title, counts, onOpen: openBoard }} />
+              <OfficeStage agents={agents} states={states} simulation={simulation} captions={captions} selectedId={selectedId} onSelect={setSelectedId} fill board={wallBoard} />
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">Noch keine Agenten konfiguriert.</p>

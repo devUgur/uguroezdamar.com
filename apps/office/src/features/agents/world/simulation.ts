@@ -1,0 +1,282 @@
+import { Actor } from "./actor";
+import { buildFloorplan, type Floorplan, type Station, type WorldAgent } from "./floorplan";
+import type { StationKind } from "./furniture/furniture";
+import { distance, type Vec2 } from "./geometry";
+import { Navigation } from "./navigation";
+import { hash } from "./random";
+import { choosePause, isPausePlace, stayMs } from "./routine";
+
+/** What the events say an agent does (agentState.ts). The simulation turns it into places and postures. */
+export type Activity = "idle" | "working" | "waiting" | "error";
+
+/** What a figure does with its body at this moment. */
+export type Posture = "walk" | "stand" | "type" | "raise" | "slump" | "talk" | "listen" | "brew" | "lounge" | "drink" | "play" | "read";
+
+export interface FigureView {
+  position: Vec2;
+  yaw: number;
+  odometer: number;
+  posture: Posture;
+  /** Height of the seat while sitting, otherwise 0. */
+  seat: number;
+  carriesCup: boolean;
+}
+
+/** What the label under a name says, as a key; the texts are in ui/world/captions.ts. */
+export type Caption = "working" | "waiting" | "error" | "handoff" | "toDesk" | "toMeeting" | "coffee" | "lounge" | "chat" | "play" | "read" | "toPause";
+
+/** Two agents hand work over: they meet in the forum before the receiver goes to its desk. */
+interface Handoff {
+  from: string;
+  to: string;
+  startedAt: number;
+  /** When both stood together, or null while somebody is on the way. */
+  metAt: number | null;
+}
+
+const STEP_MS = 1000 / 60;
+/** After a longer gap (a tab that slept) nobody watched: everybody is where it belongs. */
+const SLEEP_MS = 20_000;
+const HANDOFF_TALK_MS = 7_000;
+const HANDOFF_PATIENCE_MS = 25_000;
+/** Who talks changes this often. */
+const TALK_TURN_MS = 3_200;
+const MEETING_DISTANCE = 0.9;
+
+const SOCIAL: ReadonlySet<StationKind> = new Set(["bar", "kicker", "meeting"]);
+
+/**
+ * The office in motion. Events go in (setActivity, handOff), poses come out (view). Three rules hold at all times:
+ * whoever sits at a desk works, waits or failed; whoever is free is in the lounge or at a table of the forum; whoever
+ * hands over stands at the forum table. Time is only ever advanced in equal steps, independent of the frame rate.
+ */
+export class OfficeSimulation {
+  readonly plan: Floorplan;
+  private navigation: Navigation | null = null;
+  private readonly actors = new Map<string, Actor>();
+  private readonly activities = new Map<string, Activity>();
+  private readonly cups = new Set<string>();
+  private readonly cameFromWork = new Set<string>();
+  private readonly listeners = new Set<() => void>();
+  private handoffs: Handoff[] = [];
+  private captions: Readonly<Record<string, Caption>> = {};
+  private now: number;
+
+  constructor(agents: WorldAgent[], activities: Readonly<Record<string, Activity>>, now: number) {
+    this.plan = buildFloorplan(agents);
+    this.now = now;
+    for (const agent of agents) {
+      this.activities.set(agent.id, activities[agent.id] ?? "idle");
+      const start = this.goalOf(agent.id);
+      if (start) this.actors.set(agent.id, new Actor(agent.id, start, now));
+    }
+    this.updateCaptions();
+  }
+
+  setActivity(agentId: string, activity: Activity): void {
+    const before = this.activities.get(agentId);
+    if (before === undefined || before === activity) return;
+    this.activities.set(agentId, activity);
+    if (activity === "idle") this.cameFromWork.add(agentId);
+    else this.cameFromWork.delete(agentId);
+  }
+
+  /** Shown only when the giving agent is free: a working one is not called away from its desk for a picture. */
+  handOff(from: string, to: string): void {
+    if (from === to || !this.actors.has(from) || !this.actors.has(to) || this.activities.get(from) !== "idle") return;
+    this.handoffs = [...this.handoffs.filter((handoff) => ![handoff.from, handoff.to].some((id) => id === from || id === to)), { from, to, startedAt: this.now, metAt: null }];
+  }
+
+  /** Brings the office to this time (ms). Every browser steps alike, so a slow frame costs no distance. */
+  advance(now: number): void {
+    if (now - this.now > SLEEP_MS) return this.settle(now);
+    while (this.now + STEP_MS <= now) this.step();
+  }
+
+  /** Everybody at its goal at once, without a way: reduced motion and tabs that slept. */
+  settle(now: number): void {
+    this.now = Math.max(this.now, now);
+    this.handoffs = [];
+    this.assignGoals();
+    for (const actor of this.actors.values()) actor.settle(this.now);
+    this.updateCaptions();
+  }
+
+  view(agentId: string): FigureView | null {
+    const actor = this.actors.get(agentId);
+    if (!actor) return null;
+    const posture = this.postureOf(actor);
+    const seated = !actor.walking && (actor.station.seat ?? 0) > 0;
+    return { position: actor.drawnAt, yaw: actor.yaw, odometer: actor.odometer, posture, seat: seated ? (actor.station.seat ?? 0) : 0, carriesCup: this.cups.has(agentId) };
+  }
+
+  /** Whether the agent has arrived at its desk and works there: then its laptop is open. */
+  isAtDesk(agentId: string): boolean {
+    const actor = this.actors.get(agentId);
+    return Boolean(actor && !actor.walking && actor.station.kind === "desk" && actor.station.ownerId === agentId);
+  }
+
+  /** Agents working at their desks right now; the server room shows it. */
+  get load(): number {
+    let working = 0;
+    for (const [id, activity] of this.activities) if (activity === "working" && this.isAtDesk(id)) working += 1;
+    return working;
+  }
+
+  /** Whether two figures stand at the forum table and hand over. */
+  get handingOver(): boolean {
+    return this.handoffs.some((handoff) => handoff.metAt !== null);
+  }
+
+  /** Whether somebody waits at the coffee machine. */
+  get brewing(): boolean {
+    return [...this.actors.values()].some((actor) => !actor.walking && actor.station.kind === "coffee");
+  }
+
+  /** Whether work happens in this room right now: somebody at its desks, or a handoff at its table. */
+  isRoomBusy(roomId: string): boolean {
+    if (this.handingOver && this.plan.stations.some((station) => station.kind === "meeting" && station.roomId === roomId)) return true;
+    return [...this.actors.values()].some((actor) => actor.station.roomId === roomId && this.activities.get(actor.id) === "working" && this.isAtDesk(actor.id));
+  }
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  };
+
+  /** Changes identity only when a caption changes, for useSyncExternalStore. */
+  readonly getCaptions = (): Readonly<Record<string, Caption>> => this.captions;
+
+  private step(): void {
+    this.now += STEP_MS;
+    this.updateHandoffs();
+    this.assignGoals();
+    const walkers = [...this.actors.values()].filter((actor) => actor.walking);
+    for (const actor of this.actors.values()) {
+      const meets = walkers.some((other) => other !== actor && distance(other.position, actor.position) < MEETING_DISTANCE);
+      actor.step(STEP_MS / 1000, this.now, meets);
+    }
+    this.updateCaptions();
+  }
+
+  private updateHandoffs(): void {
+    this.handoffs = this.handoffs.filter((handoff) => {
+      const pair = [this.actors.get(handoff.from), this.actors.get(handoff.to)];
+      if (handoff.metAt === null && pair.every((actor) => actor && !actor.walking && actor.station.kind === "meeting")) handoff.metAt = this.now;
+      const over = handoff.metAt !== null ? this.now - handoff.metAt > HANDOFF_TALK_MS : this.now - handoff.startedAt > HANDOFF_PATIENCE_MS;
+      // The giver was called to work, or the receiver stopped: the picture yields to what really happens.
+      return !over && this.activities.get(handoff.from) === "idle" && ["working", "idle"].includes(this.activities.get(handoff.to) ?? "");
+    });
+  }
+
+  private assignGoals(): void {
+    for (const actor of this.actors.values()) {
+      const goal = this.goalOf(actor.id);
+      if (goal && goal.id !== actor.station.id) this.send(actor, goal);
+    }
+  }
+
+  private send(actor: Actor, goal: Station): void {
+    if (goal.kind === "desk" || goal.kind === "coffee" || goal.kind === "kicker") this.cups.delete(actor.id);
+    else if (actor.station.kind === "coffee" && !actor.walking) this.cups.add(actor.id);
+    // Measured on the first way: the server renders the page without anybody walking.
+    const navigation = (this.navigation ??= new Navigation(this.plan));
+    actor.walkTo(goal, (from, to) => navigation.path(from, to));
+  }
+
+  private goalOf(agentId: string): Station | null {
+    const current = this.actors.get(agentId)?.station ?? null;
+    const handoff = this.handoffs.find(({ from, to }) => from === agentId || to === agentId);
+    if (handoff) return this.meetingPlace(agentId, handoff, current) ?? current;
+    if (this.activities.get(agentId) !== "idle") return this.plan.desks.get(agentId) ?? current;
+    return this.pausePlace(agentId, current);
+  }
+
+  private meetingPlace(agentId: string, handoff: Handoff, current: Station | null): Station | null {
+    if (current?.kind === "meeting") return current;
+    const places = this.plan.stations.filter((station) => station.kind === "meeting" && !this.takenBy(station, agentId));
+    const partner = this.actors.get(agentId === handoff.from ? handoff.to : handoff.from)?.station;
+    const near = partner?.kind === "meeting" ? partner : null;
+    const from = this.actors.get(agentId)?.position ?? { x: 0, z: 0 };
+    // Beside the partner when it has a place already; otherwise the shortest way.
+    const score = (station: Station) => (near ? distance(station, near) : distance(station, from));
+    return places.sort((a, b) => score(a) - score(b))[0] ?? null;
+  }
+
+  private pausePlace(agentId: string, current: Station | null): Station | null {
+    const actor = this.actors.get(agentId);
+    if (actor && current && isPausePlace(current)) {
+      // Nobody turns around on the way; the pause counts from the moment of arrival.
+      if (actor.arrivedAt === null || this.now - actor.arrivedAt < stayMs(agentId, current, actor.arrivedAt)) return current;
+    }
+    const others = [...this.actors.values()].filter((actor) => actor.id !== agentId);
+    const next = choosePause({
+      agentId,
+      now: this.now,
+      stations: this.plan.stations,
+      current,
+      isFree: (station) => !this.takenBy(station, agentId),
+      hasCompany: (group) => others.some((actor) => actor.station.group === group),
+      afterWork: this.cameFromWork.delete(agentId),
+    });
+    return next ?? (current && isPausePlace(current) ? current : null) ?? this.plan.stations.find((station) => isPausePlace(station)) ?? null;
+  }
+
+  private takenBy(station: Station, exceptId: string): boolean {
+    for (const actor of this.actors.values()) if (actor.id !== exceptId && actor.station.id === station.id) return true;
+    return false;
+  }
+
+  /** The others that have arrived at the same table. */
+  private company(actor: Actor): Actor[] {
+    if (!SOCIAL.has(actor.station.kind)) return [];
+    return [...this.actors.values()].filter((other) => other !== actor && !other.walking && other.station.group === actor.station.group);
+  }
+
+  private postureOf(actor: Actor): Posture {
+    if (actor.walking) return "walk";
+    const activity = this.activities.get(actor.id) ?? "idle";
+    const { kind } = actor.station;
+    if (kind === "desk") return activity === "working" ? "type" : activity === "waiting" ? "raise" : activity === "error" ? "slump" : "stand";
+    if (kind === "coffee") return "brew";
+    if (kind === "shelf") return "read";
+    const company = this.company(actor);
+    if (kind === "kicker") return company.length ? "play" : "stand";
+    if (kind === "sofa") return this.cups.has(actor.id) ? "drink" : "lounge";
+    if (company.length) return this.speaker([actor, ...company], actor.station.group) === actor.id ? "talk" : "listen";
+    return this.cups.has(actor.id) ? "drink" : "stand";
+  }
+
+  /** One talks, the others listen; the turn moves on by the clock. */
+  private speaker(circle: Actor[], group: string): string {
+    const ids = circle.map((actor) => actor.id).sort();
+    const turn = Math.floor(this.now / TALK_TURN_MS);
+    return ids[Math.floor(hash(`${group}:${turn}`) * ids.length)] ?? "";
+  }
+
+  private captionOf(actor: Actor): Caption {
+    const activity = this.activities.get(actor.id) ?? "idle";
+    if (actor.station.kind === "meeting") return actor.walking ? "toMeeting" : "handoff";
+    if (activity !== "idle") return actor.walking && activity === "working" ? "toDesk" : activity;
+    if (actor.walking) return "toPause";
+    switch (actor.station.kind) {
+      case "coffee":
+        return "coffee";
+      case "kicker":
+        return "play";
+      case "shelf":
+        return "read";
+      case "bar":
+        return this.company(actor).length ? "chat" : this.cups.has(actor.id) ? "coffee" : "lounge";
+      default:
+        return this.cups.has(actor.id) ? "coffee" : "lounge";
+    }
+  }
+
+  private updateCaptions(): void {
+    const next = Object.fromEntries([...this.actors.values()].map((actor) => [actor.id, this.captionOf(actor)]));
+    if (Object.keys(next).every((id) => next[id] === this.captions[id])) return;
+    this.captions = next;
+    for (const listener of this.listeners) listener();
+  }
+}

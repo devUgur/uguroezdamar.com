@@ -50,7 +50,7 @@ describe("office presence without Cloudflare", () => {
     (env as { HUB: unknown }).HUB = { get: () => ({ broadcast: async (message: string) => void broadcasts.push(message) }) };
     const { state } = memoryActorState();
     const office = new OfficePresenceCore(state, env);
-    await office.configure({ bounds: { minX: -6, maxX: 6, minZ: -4, maxZ: 6 }, agents: [{ agentId: "chef", desk: { x: 0, z: 0 }, seat: { x: 0, z: 0.8 }, activity: "idle", lastEventId: 0 }] });
+    await office.configure([{ agentId: "chef", activity: "idle", since: 0, lastEventId: 0 }]);
     // Nobody has the office open: the change is stored, nothing is published.
     await office.recordEvent({ id: 0, agentId: "chef", type: "error" });
     expect(broadcasts).toEqual([]);
@@ -69,30 +69,38 @@ describe("office presence without Cloudflare", () => {
     const { env } = apiHarness();
     const { state, values } = memoryActorState();
     const office = new OfficePresenceCore(state, env);
-    const layout = { bounds: { minX: -6, maxX: 6, minZ: -4, maxZ: 6 }, agents: [{ agentId: "chef", desk: { x: 0, z: 0 }, seat: { x: 0, z: 0.8 }, activity: "idle" as const, lastEventId: 0 }] };
-    const first = await office.configure(layout);
+    const agents = [{ agentId: "chef", activity: "idle" as const, since: 0, lastEventId: 0 }];
+    const first = await office.configure(agents);
     const stored = JSON.stringify([...values.entries()]);
-    const again = await office.configure(layout);
+    const again = await office.configure(agents);
     expect(again.revision).toBe(first.revision);
     expect(JSON.stringify([...values.entries()])).toBe(stored);
   });
 
 
-  it("plans motion and wakes itself through the port", async () => {
+  it("knows what agents do, not where they stand, and never wakes itself", async () => {
     const { env } = apiHarness();
     const { state, clock } = memoryActorState();
     const office = new OfficePresenceCore(state, env);
-    const snapshot = await office.configure({
-      bounds: { minX: -6, maxX: 6, minZ: -4, maxZ: 6 },
-      agents: [{ agentId: "chef", desk: { x: 0, z: 0 }, seat: { x: 0, z: 0.8 }, activity: "idle", lastEventId: 0 }],
-    });
-    expect(Object.keys(snapshot.agents)).toEqual(["chef"]);
-    expect(snapshot.placements).toHaveLength(1);
-    // Idle agents wander in the browsers; the room never wakes itself, watched or not (DO quota, 27.11.2026).
-    await office.setViewers(1);
-    expect(clock.alarm).toBeNull();
+    const snapshot = await office.configure([{ agentId: "chef", activity: "working", since: 5, lastEventId: 7 }]);
+    expect(snapshot.agents).toEqual({ chef: { activity: "working", since: 5, lastEventId: 7 } });
+    // An agent that left the team leaves the office (DO quota, 27.11.2026: no alarm, watched or not).
+    expect((await office.configure([])).agents).toEqual({});
     await office.alarm();
     expect(clock.alarm).toBeNull();
+  });
+
+  it("follows a coding run on the owner's machine and ignores events about the work", async () => {
+    const { env } = apiHarness();
+    const { state } = memoryActorState();
+    const office = new OfficePresenceCore(state, env);
+    const agents = [{ agentId: "developer", activity: "idle" as const, since: 0, lastEventId: 0 }];
+    await office.configure(agents);
+    await office.recordEvent({ id: 1, agentId: "developer", type: "local_implementation", phase: "started" });
+    await office.recordEvent({ id: 2, agentId: "developer", type: "agent_handoff", phase: "workflow" });
+    expect((await office.configure(agents)).agents.developer).toMatchObject({ activity: "working" });
+    await office.recordEvent({ id: 3, agentId: "developer", type: "message" });
+    expect((await office.configure(agents)).agents.developer).toMatchObject({ activity: "idle" });
   });
 });
 

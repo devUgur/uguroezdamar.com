@@ -7,14 +7,40 @@ export interface AgentLiveState {
   bubble: string;
 }
 
-const WORKING = new Set(["user_message", "thinking", "model_result", "tool_call", "tool_result", "stage_paused", "approval_decided"]);
+/**
+ * The events that change what an agent does, as in the API (apps/api/src/office/activity.ts; a test compares both).
+ * Any other event says something about the work and leaves the activity alone.
+ */
+export const ACTIVITY_BY_EVENT: Readonly<Record<string, AgentActivity>> = {
+  user_message: "working",
+  thinking: "working",
+  model_result: "working",
+  tool_call: "working",
+  tool_result: "working",
+  stage_paused: "working",
+  approval_decided: "working",
+  approval_requested: "waiting",
+  error: "error",
+  budget_blocked: "error",
+  message: "idle",
+  stopped: "idle",
+};
 
-export function activityOf(eventType: string | null): AgentActivity {
-  if (!eventType) return "idle";
-  if (eventType === "approval_requested") return "waiting";
-  if (eventType === "error" || eventType === "budget_blocked") return "error";
-  if (WORKING.has(eventType)) return "working";
-  return "idle";
+const LOCAL_PHASES: Readonly<Record<string, AgentActivity>> = { started: "working", committed: "idle", discarded: "idle" };
+
+/** The activity after an event, or null when the event does not change it. */
+export function activityOf(eventType: string | null, phase?: unknown): AgentActivity | null {
+  if (!eventType) return null;
+  if (eventType === "local_implementation") return LOCAL_PHASES[String(phase)] ?? null;
+  return ACTIVITY_BY_EVENT[eventType] ?? null;
+}
+
+/** A state nobody ended (a crashed run, an old error) does not hold a figure at its desk for days. */
+const STALE_AFTER_MS: Partial<Record<AgentActivity, number>> = { working: 60 * 60_000, error: 30 * 60_000, waiting: 24 * 60 * 60_000 };
+
+export function currentActivity(activity: AgentActivity, since: number, now: number): AgentActivity {
+  const limit = STALE_AFTER_MS[activity];
+  return limit !== undefined && since > 0 && now - since > limit ? "idle" : activity;
 }
 
 function short(text: unknown, length = 42): string {

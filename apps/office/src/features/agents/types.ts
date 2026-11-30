@@ -114,24 +114,11 @@ export interface AgentSummary {
   lastThreadId: string | null;
 }
 
-/** Shared office motion plan. Camera pose and selection are deliberately not part of this state. */
-export interface OfficeMotion {
-  agentId: string;
-  activity: "idle" | "working" | "waiting" | "error";
-  from: { x: number; z: number };
-  target: { x: number; z: number };
-  startedAt: number;
-  speed: number;
-  restUntil: number | null;
-  lastEventId: number;
-}
-
+/** What every agent does, as the API keeps it; where the figures are is decided in the browser (ADR 0047). */
 export interface OfficeSnapshot {
   revision: number;
   serverTime: number;
-  bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
-  placements: { agentId: string; desk: { x: number; z: number }; seat: { x: number; z: number } }[];
-  agents: Record<string, OfficeMotion>;
+  agents: Record<string, { activity: "idle" | "working" | "waiting" | "error"; since?: number; lastEventId: number }>;
 }
 
 /** Everything a chat needs, loaded together for a dialog that has no page around it. */
@@ -242,7 +229,7 @@ export interface NewTask {
   priority: OfficeTask["priority"];
 }
 
-/** The room: agents, their shared positions and the projects of the scope menu. Loaded once per page view. */
+/** The room: agents, what they do and the projects of the scope menu. Loaded once per page view. */
 export interface OfficeRoom {
   agents: AgentSummary[];
   presence: OfficeSnapshot | null;

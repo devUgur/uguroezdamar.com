@@ -64,7 +64,7 @@ async function orFallback<T>(what: string, load: Promise<T>, fallback: T): Promi
   }
 }
 
-/** The room: agents, their shared positions and the projects of the scope menu. */
+/** The room: agents, what they do and the projects of the scope menu. */
 export async function loadOfficeRoom(): Promise<OfficeRoom> {
   const actor = await requireActor();
   const [office, projects] = await Promise.all([loadAgentOffice(), orFallback("projects", agentsApi<ThreadProject[]>("/api/projects", actor, { quiet: true }), [])]);
