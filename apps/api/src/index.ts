@@ -13,8 +13,7 @@ import { githubStatus } from "./github/credentials.ts";
 import { handleGithubWebhook } from "./github/webhook.ts";
 import { listRepositories, ProjectError, registerProject, unregisterProject } from "./projects/repositories.ts";
 import { handlePortfolioProjects } from "./projects/portfolio.ts";
-import { buildOfficeLayout } from "./office/layout.ts";
-import { officeActivityOf } from "./office/presence.ts";
+import { ACTIVITY_EVENT_TYPES, activityOfEvent, storedPhaseOf } from "./office/activity.ts";
 import { organizationCatalog } from "./organization/catalog.ts";
 import { handleOrganizationManagement } from "./organization/manage.ts";
 import { SubrequestBudget } from "./runtime/budget.ts";
@@ -101,30 +100,29 @@ async function loadThread(env: Env, tenantId: string, id: string): Promise<Threa
   return env.DB.prepare("SELECT * FROM threads WHERE tenant_id = ? AND id = ? AND archived = 0").bind(tenantId, id).first<ThreadRow>();
 }
 
+/** The last event that says what an agent does; events about its work (handoffs, checks, board updates) do not. */
+const LATEST_ACTIVITY_EVENT = `SELECT x.id FROM events x
+  WHERE x.tenant_id = ?1 AND x.agent_id = a.id AND x.type IN (${ACTIVITY_EVENT_TYPES.map((_, index) => `?${index + 2}`).join(", ")})
+  ORDER BY x.id DESC LIMIT 1`;
+
 async function officeSnapshot(env: Env, tenantId: string) {
   const { results } = await env.DB.prepare(
-    `SELECT a.id, a.desk_x, a.desk_y,
-            (SELECT e.type FROM events e WHERE e.tenant_id = ?1 AND e.agent_id = a.id ORDER BY e.id DESC LIMIT 1) AS last_event,
-            (SELECT e.id FROM events e WHERE e.tenant_id = ?1 AND e.agent_id = a.id ORDER BY e.id DESC LIMIT 1) AS last_event_id
-       FROM agents a WHERE a.active = 1 ORDER BY a.created_at`,
+    `SELECT a.id, e.id AS event_id, e.ts, e.type, e.data
+       FROM agents a LEFT JOIN events e ON e.tenant_id = ?1 AND e.id = (${LATEST_ACTIVITY_EVENT})
+      WHERE a.active = 1 ORDER BY a.created_at`,
   )
-    .bind(tenantId)
-    .all<{ id: string; desk_x: number | null; desk_y: number | null; last_event: string | null; last_event_id: number | null }>();
-  const active = results.filter((row) => AGENTS[row.id]);
-  const layout = buildOfficeLayout(active.map((row) => ({ id: row.id, deskX: Number(row.desk_x ?? 0), deskY: Number(row.desk_y ?? 0) })));
-  const byId = new Map(active.map((row) => [row.id, row]));
-  const snapshot = await env.OFFICE.get(officeObjectName(tenantId)).configure({
-    bounds: layout.bounds,
-    agents: layout.agents.map((placement) => {
-      const row = byId.get(placement.agentId);
-      return {
-        ...placement,
-        activity: officeActivityOf(row?.last_event),
-        lastEventId: Number(row?.last_event_id ?? 0),
-      };
-    }),
-  });
-  return snapshot;
+    .bind(tenantId, ...ACTIVITY_EVENT_TYPES)
+    .all<{ id: string; event_id: number | null; ts: number | null; type: string | null; data: string | null }>();
+  return env.OFFICE.get(officeObjectName(tenantId)).configure(
+    results
+      .filter((row) => AGENTS[row.id])
+      .map((row) => ({
+        agentId: row.id,
+        activity: activityOfEvent(row.type, storedPhaseOf(row.data)) ?? "idle",
+        since: Number(row.ts ?? 0),
+        lastEventId: Number(row.event_id ?? 0),
+      })),
+  );
 }
 
 interface ApprovalRow {

@@ -129,9 +129,13 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
     throw error;
   }
 
+  // Who hands over: the role that finished the previous step. The office shows both in conversation (ADR 0047).
+  const previous = await env.DB.prepare("SELECT agent_id FROM workflow_steps WHERE tenant_id = ? AND run_id = ? AND status = 'done' ORDER BY started_at DESC, rowid DESC LIMIT 1")
+    .bind(caller.tenantId, run.id)
+    .first<{ agent_id: string }>();
   await emit(env, {
     tenantId: caller.tenantId, agentId: definition.agentId, threadId, taskId: task.id, projectId: task.project_id ?? undefined,
-    type: "agent_handoff", data: { phase: "workflow", workflowRunId: run.id, step, to: definition.agentId, attempt },
+    type: "agent_handoff", data: { phase: "workflow", workflowRunId: run.id, step, from: previous?.agent_id ?? null, to: definition.agentId, attempt },
   });
   return threadId;
 }

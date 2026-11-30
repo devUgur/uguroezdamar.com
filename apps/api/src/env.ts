@@ -15,7 +15,7 @@ export interface LiveHubPort {
   broadcast(message: string): Promise<number>;
 }
 
-export type OfficePresencePort = Remote<Pick<OfficePresenceCore, "configure" | "setViewers" | "recordEvent">>;
+export type OfficePresencePort = Remote<Pick<OfficePresenceCore, "configure" | "recordEvent">>;
 export type KnowledgeIndexerPort = Remote<Pick<KnowledgeIndexerCore, "start" | "status">>;
 
 /**

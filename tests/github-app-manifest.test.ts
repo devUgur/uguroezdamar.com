@@ -80,6 +80,22 @@ describe("registering the app in one click", () => {
     await env.CONFIG.delete("github:installations");
     await expect(githubToken(env, "owner", "devUgur")).rejects.toThrow(/nicht installiert/);
   });
+
+  it("uses the stored app on paths that never loaded it, like a node's answer or the cron", async () => {
+    // Proof run of 30.11.2026: the commit of a local implementation went out with the personal token and got a 403.
+    const h = harness();
+    await registerApp(h);
+    const env = h.env as Env & { AGENT_GITHUB_TOKEN?: string; AGENT_GH_APP_ID?: string; GITHUB_APP_SOURCE?: string };
+    env.AGENT_GITHUB_TOKEN = "old-personal-token";
+    // A fresh entry: nothing of the app is in the environment yet.
+    delete env.AGENT_GH_APP_ID;
+    delete env.GITHUB_APP_SOURCE;
+    reloadGithubApp(env);
+    vi.stubGlobal("fetch", async () => Response.json([]));
+    await env.CONFIG.delete("github:installations");
+    await expect(githubToken(env, "owner", "devUgur")).rejects.toThrow(/nicht installiert/);
+    expect(env.GITHUB_APP_SOURCE).toBe("database");
+  });
 });
 
 describe("the user sign-in that comes with installing", () => {

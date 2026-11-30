@@ -1,4 +1,5 @@
 import type { Env } from "./env.ts";
+import { phaseOf } from "./office/activity.ts";
 import { hubObjectName, officeObjectName } from "./tenancy.ts";
 
 /** Everything an agent does becomes an event: the portal chat, the office view and cost reports read these. */
@@ -78,7 +79,7 @@ interface EventRow {
  * The events that can change what an agent does in the office (working, waiting, error, idle). Steps in between
  * (thinking, model and tool results, stage pauses) keep it working and need no call to the office's Durable Object.
  */
-const ACTIVITY_EVENTS = new Set<string>(["user_message", "approval_requested", "approval_decided", "message", "stopped", "error", "budget_blocked"]);
+const ACTIVITY_EVENTS = new Set<string>(["user_message", "approval_requested", "approval_decided", "message", "stopped", "error", "budget_blocked", "local_implementation"]);
 
 export async function emit(env: Env, event: AgentEvent): Promise<StoredEvent> {
   const row = await env.DB.prepare(
@@ -110,6 +111,7 @@ export async function emit(env: Env, event: AgentEvent): Promise<StoredEvent> {
       await env.OFFICE.get(officeObjectName(event.tenantId)).recordEvent({
         agentId: stored.agentId,
         type: stored.type,
+        phase: phaseOf(stored.data),
         id: stored.id,
       });
     } catch (error) {

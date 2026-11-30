@@ -1,6 +1,7 @@
 import type { Env } from "../env.ts";
 import { OWNER_TENANT } from "../tenancy.ts";
 import { appConfigured, GithubAccessError, installations, installationToken } from "./app.ts";
+import { loadGithubApp } from "./app-store.ts";
 import { allowedOwnersFor, tenantInstallations, type TenantInstallation } from "./tenants.ts";
 
 /**
@@ -33,6 +34,9 @@ export function personalToken(env: Env, tenantId: string): string {
 
 /** Token for calls on one account's repositories, for one tenant. */
 export async function githubToken(env: Env, tenantId: string, owner: string, beforeFetch?: () => void): Promise<string> {
+  // The app registered from the manifest lives in the database (ADR 0046). Loaded here, not only at the entries, so
+  // every path gets it: a request, an agent's run, a node's answer and the cron. Checked at most once a minute.
+  await loadGithubApp(env);
   if (appConfigured(env)) {
     const token = await installationToken(env, owner, beforeFetch);
     if (token) return token;

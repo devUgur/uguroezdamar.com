@@ -320,9 +320,11 @@ Jede Phase endet auf `dev` mit grünem `pnpm check` und einer Abnahme, die der O
 | Während eines Auftrags (bis 25 Minuten) sieht man im Office nichts | Der Rechner meldet erst am Ende | offen, gehört zum Inspector (Phase 3): Fortschritt je Phase als Ereignis |
 | In `video-studio` hat der Chef den Wunsch aus dem Chat allein umgesetzt: Commit und PR #11 in zwei Minuten, ohne Planer und ohne QA | Es gibt zwei Eingänge, Chat und Vorhaben; der Chat führt am Team vorbei | offen, Entscheidung E9 |
 | Der Rückfall auf den Cloud-Entwickler wäre sofort gescheitert | Das Tagesbudget je Agent (1 $) war schon verbraucht | offen, Entscheidung E10 |
+| Der Commit von Ticket 3 scheiterte mit 403 („Resource not accessible by personal access token“) | Die GitHub App aus der Datenbank wurde nur bei Anfragen und Agentenläufen geladen. Die Antwort eines Rechners und der Cron nutzten den alten persönlichen Token | behoben: `githubToken` lädt die App selbst |
+| Ticket 2 wartet nach bestandener QA auf den Owner | GitHub lehnte den Merge wegen eines Konflikts ab; der Branch stammt von vor dem Merge von PR #7 | offen: bei Konflikt zurück in die Umsetzung auf einem frischen Branch vom Ziel; nächstes Ticket erst nach dem Merge des vorigen |
 | Auf dem Rechner läuft seit über einem Tag der Docker-Stack des geparkten Selbsthostings (Tunnel, API, Postgres) | nie gestoppt | Owner: `docker compose down` in `deployments/docker` |
 
-Was schon belegt ist: Zwei Projekte arbeiten gleichzeitig (Ticket 2 auf dem Rechner, `video-studio` in der Cloud), die Policy „hoch“ lässt Commit und PR ohne Freigabe durch, und `code_verify` wählt Rechner, dann CI.
+Was schon belegt ist: Das Zeitlimit hat um 18:30 einen hängenden Schritt beendet und neu gestartet, die QA lief danach ohne Eingriff, der Sprint hat das nächste Ticket von selbst begonnen. Zwei Projekte arbeiten gleichzeitig (Ticket 2 auf dem Rechner, `video-studio` in der Cloud), die Policy „hoch“ lässt Commit und PR ohne Freigabe durch, und `code_verify` wählt Rechner, dann CI.
 
 **Noch offen:** Beweislauf wiederholen (ein Vorhaben ohne Eingriff bis zum Merge), Aufträge mit Lease auf Cloudflare.
 
