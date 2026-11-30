@@ -4,6 +4,7 @@ import { buildFloorplan, type WorldAgent } from "../apps/office/src/features/age
 import { parseMainView } from "../apps/office/src/features/agents/ui/inspector/selection.ts";
 import { isElsewhere, projectStates } from "../apps/office/src/features/agents/ui/projects/summary.ts";
 import { PROJECT_TONES, projectTones } from "../apps/office/src/features/agents/ui/projects/tones.ts";
+import { VISIBLE_ROWS, wallScroll } from "../apps/office/src/features/agents/ui/world/fixtures/wallScroll.ts";
 import type { OfficeBoard, OfficeTask, ThreadProject } from "../apps/office/src/features/agents/types.ts";
 
 /** The repositories of the office: their colors, how each one stands, and where they hang in the world. */
@@ -74,6 +75,23 @@ describe("the wall with the repositories", () => {
       const walls = buildFloorplan(team(developers)).fixtures.filter((fixture) => fixture.kind === "projects");
       expect(walls.map((fixture) => fixture.roomId), `${developers} developers`).toEqual(["dev-1"]);
     }
+  });
+
+  it("stands still while everything fits, and goes round row by row when it does not", () => {
+    for (const seconds of [0, 2, 100]) expect(wallScroll(seconds, VISIBLE_ROWS, null)).toBe(0);
+    expect(wallScroll(1, 7, null)).toBe(0);
+    expect(wallScroll(3.3, 7, null)).toBe(1);
+    // After the last row it is back at the first.
+    expect(wallScroll(3.2 * 7 + 1, 7, null)).toBe(0);
+    for (let seconds = 0; seconds < 60; seconds += 0.1) {
+      const scrolled = wallScroll(seconds, 7, null);
+      expect(scrolled >= 0 && scrolled < 7).toBe(true);
+    }
+  });
+
+  it("keeps a chosen project in view", () => {
+    expect(wallScroll(42, 7, 5)).toBe(5);
+    expect(wallScroll(42, VISIBLE_ROWS, 3)).toBe(0);
   });
 
   it("has an address", () => {

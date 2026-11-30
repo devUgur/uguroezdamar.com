@@ -57,7 +57,7 @@ export function WorldLab() {
   const insets = useRef<Insets>({ ...NO_INSETS });
   const { simulation, team } = useOfficeSimulation(agents, states);
   const board = useMemo(() => ({ title: `Labor (${TASK_STATUSES.length} Spalten)`, counts: COUNTS, onOpen: () => undefined }), []);
-  const projects = useMemo(() => ({ projects: (["Beispiel A", "Beispiel B", "Beispiel C"] as const).map((name, index) => ({ id: name, name, tone: PROJECT_TONES[index] ?? 1, open: index * 2, running: index })), activeId: null, onOpen: () => undefined }), []);
+  const projects = useMemo(() => ({ projects: Array.from({ length: 13 }, (_, index) => ({ id: `p${index}`, name: `Beispiel ${index + 1}`, tone: PROJECT_TONES[index % PROJECT_TONES.length] ?? 1, open: index, running: index % 3 })), activeId: null, onOpen: () => undefined }), []);
   const select = useCallback((id: string) => setSelectedId((current) => (current === id ? null : id)), []);
   const bubbleFilter = useMemo(() => bubbleFilterOf(prefs), [prefs]);
   const speech = useSpeechBubbles(bubbleFilter, selectedId);

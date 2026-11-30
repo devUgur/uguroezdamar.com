@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { useCursor } from "@react-three/drei";
 import type { CanvasTexture, Vector3 } from "three";
 import type { Fixture } from "../../../world/floorplan";
@@ -17,10 +17,12 @@ interface WallFaceProps {
   texture: CanvasTexture;
   colors: WorldColors;
   onOpen: () => void;
+  /** What moves in front of the face. */
+  children?: ReactNode;
 }
 
 /** A drawn face on an outer wall; it goes with its wall, shows a rim under the pointer and opens with a click. */
-export function WallFace({ fixture, texture, colors, onOpen }: WallFaceProps) {
+export function WallFace({ fixture, texture, colors, onOpen, children }: WallFaceProps) {
   const [hovered, setHovered] = useState(false);
   useCursor(hovered);
   const hidden = useCallback((camera: Vector3, target: Vector3) => hidesRooms({ x: -Math.sin(fixture.yaw), z: -Math.cos(fixture.yaw) }, { x: camera.x - target.x, z: camera.z - target.z }), [fixture]);
@@ -39,6 +41,7 @@ export function WallFace({ fixture, texture, colors, onOpen }: WallFaceProps) {
             <planeGeometry args={[FACE.width, FACE.height]} />
             <meshBasicMaterial map={texture} />
           </mesh>
+          {children}
           <mesh position={[0, 0, -0.004]} visible={hovered}>
             <planeGeometry args={[FACE.width + RIM * 2, FACE.height + RIM * 2]} />
             <meshBasicMaterial color={colors.rooms.dev} />
