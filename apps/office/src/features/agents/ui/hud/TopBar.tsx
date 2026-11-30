@@ -37,25 +37,25 @@ function Hint({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** The one bar of the office, over the world: where one is, whom and what to look at, and what waits. */
+/** The one bar of the office, over the world: where one is, whom and what to look at, and what waits. What it names depends on its own width, not on that of the window. */
 export function TopBar({ title, subtitle, live, waiting, boardOpen, inspectorOpen, onBoard, onInspector, onWaiting, children }: TopBarProps) {
   return (
-    <header className="pointer-events-auto flex h-11 min-w-0 items-center gap-1 rounded-xl border border-border bg-background/95 px-1.5 shadow-sm">
+    <header className="@container pointer-events-auto flex h-11 min-w-0 items-center gap-1 rounded-xl border border-border bg-background/95 px-1.5 shadow-sm">
       <Hint label="Seitenleiste (Strg B)">
         <SidebarTrigger />
       </Hint>
       <Separator orientation="vertical" className="data-[orientation=vertical]:h-5" />
       <Hint label={subtitle}>
-        <h1 className="hidden min-w-0 shrink truncate px-1.5 font-serif text-base md:block">{title}</h1>
+        <h1 className="hidden min-w-12 shrink truncate px-1.5 font-serif text-base @md:block">{title}</h1>
       </Hint>
-      <Separator orientation="vertical" className="hidden data-[orientation=vertical]:h-5 md:block" />
-      <nav aria-label="Büro" className="flex min-w-0 items-center">
+      <Separator orientation="vertical" className="hidden data-[orientation=vertical]:h-5 @md:block" />
+      <nav aria-label="Büro" className="flex shrink-0 items-center">
         {children}
       </nav>
 
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
         <Hint label={live.label}>
-          <span role="status" aria-live="polite" className="hidden items-center px-2 sm:inline-flex">
+          <span role="status" aria-live="polite" className="hidden items-center px-2 @sm:inline-flex">
             <span aria-hidden className={cn("size-2 rounded-full", TONE[live.tone])} />
             <span className="sr-only">{live.label}</span>
           </span>
@@ -68,7 +68,7 @@ export function TopBar({ title, subtitle, live, waiting, boardOpen, inspectorOpe
         </Hint>
         <Button type="button" variant={boardOpen ? "primary" : "ghost"} size="sm" aria-label="Tafel" aria-pressed={boardOpen} onClick={onBoard}>
           <SquareKanbanIcon />
-          <span className="hidden sm:inline">Tafel</span>
+          <span className="hidden @2xl:inline">Tafel</span>
         </Button>
         <Hint label={inspectorOpen ? "Inspector ausblenden" : "Inspector einblenden"}>
           <Button type="button" variant="ghost" size="icon-sm" aria-pressed={inspectorOpen} aria-label="Inspector" onClick={onInspector}>

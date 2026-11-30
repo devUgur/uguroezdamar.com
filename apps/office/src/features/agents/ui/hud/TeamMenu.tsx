@@ -72,14 +72,14 @@ export function TeamMenu({ agents, states, simulation, selectedId, tickets, onSe
           {selected ? (
             <AgentAvatar agent={selected} activity={activityOf(selected.id)} size="sm" />
           ) : (
-            <AvatarGroup className="hidden lg:flex">
+            <AvatarGroup className="hidden @lg:flex">
               {agents.slice(0, 3).map((agent) => (
                 <AgentAvatar key={agent.id} agent={agent} size="sm" className="rounded-full ring-2 ring-background" />
               ))}
             </AvatarGroup>
           )}
-          {selected ? null : <UsersIcon className="lg:hidden" />}
-          <span className="hidden max-w-32 truncate sm:inline">{selected?.name ?? "Team"}</span>
+          {selected ? null : <UsersIcon className="@lg:hidden" />}
+          <span className="hidden max-w-32 truncate @xl:inline">{selected?.name ?? "Team"}</span>
           <ChevronDownIcon className="text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>

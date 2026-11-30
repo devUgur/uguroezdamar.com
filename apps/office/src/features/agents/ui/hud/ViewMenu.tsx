@@ -56,7 +56,7 @@ export function ViewMenu({ prefs, canDraw, camera, onChange }: ViewMenuProps) {
       <DropdownMenuTrigger asChild>
         <Button type="button" variant="ghost" size="sm" aria-label="Ansicht">
           <EyeIcon />
-          <span className="hidden sm:inline">Ansicht</span>
+          <span className="hidden @2xl:inline">Ansicht</span>
           <ChevronDownIcon className="text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>
