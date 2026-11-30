@@ -1,5 +1,5 @@
 import type { MachinesPage } from "../types";
-import { AddMachine } from "./AddMachine";
+import { ConnectSteps } from "./ConnectSteps";
 import { MachineCard } from "./MachineCard";
 
 interface MachinesViewProps {
@@ -48,7 +48,7 @@ export function MachinesView({ page, notice, actionError }: MachinesViewProps) {
           <h2 id="add-title" className="font-serif text-xl">
             Add a machine
           </h2>
-          <AddMachine projects={page.projects} stage={page.stage} />
+          <ConnectSteps stage={page.stage} portalOrigin={page.portalOrigin} />
         </section>
       ) : (
         <p className="text-sm text-muted-foreground">Only the owner can add or remove machines.</p>

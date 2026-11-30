@@ -147,3 +147,29 @@ Anlass: Im Beweislauf blieb ein Ticket 40 Minuten liegen, weil die Plattform ein
 - **`node start`:** verbindet den einen Node dieser Maschine für die Umgebung, ohne dass jemand die Geräte-ID kennen muss.
 - **Portal:** Koppeln, Prüfen und Entfernen liegen unter `/settings/machines` (Feature `machines`). Die Seite liest `GET /api/seats` und zeigt je Maschine, was ihr noch fehlt, mit dem Befehl dazu.
 - **Unverändert:** Einmal-Code, Ed25519-Schlüssel, Passphrase bei jedem Start, Widerruf.
+
+## Nachtrag 30.11.2026: Koppeln per Freigabe im Browser
+
+Der Owner soll beim Verbinden einer Maschine nichts abtippen oder kopieren müssen außer einem Befehl. Vorbild ist die Gerätefreigabe von OAuth (RFC 8628), wie sie `gh auth login` nutzt.
+
+**Ablauf (`apps/api/src/nodes/link.ts`, Migration `0037`):**
+
+1. `pnpm ugur node join` fragt die Passphrase ab, erzeugt Schlüssel und Geräte-ID und meldet sich öffentlich bei `POST /api/nodes/link` mit öffentlichem Schlüssel, Geräte-ID und Rechnername.
+2. Die Plattform antwortet mit einem geheimen `deviceCode` (nur die Maschine kennt ihn, gespeichert als Hash) und einem kurzen `userCode` (acht Zeichen ohne Vokale und ohne verwechselbare Zeichen). Beide gelten zehn Minuten.
+3. Die CLI öffnet das Portal unter `/settings/machines/link?code=<userCode>` und zeigt denselben Code im Terminal.
+4. Der angemeldete Owner sieht Code und Rechnername, vergibt bei Bedarf Namen und Projekt und bestätigt. Erst dann entsteht die Zeile in `execution_nodes`, mit dem Schlüssel aus Schritt 1.
+5. Die CLI fragt alle drei Sekunden mit ihrem `deviceCode` bei `POST /api/nodes/link/poll` nach, bekommt die Freigabe genau einmal und verbindet sich.
+
+**Regeln:**
+
+- **Die Freigabe gilt für den Schlüssel der Anfrage.** Niemand kann danach eine andere Maschine unterschieben.
+- **Der Code im Browser berechtigt zu nichts.** Er findet nur die Anfrage; entscheiden darf allein der Owner (`organization:write`). Der geheime Teil geht nie durch den Browser.
+- **Der Owner vergleicht den Code.** Die Seite sagt, dass er mit dem Terminal übereinstimmen muss und sonst abzulehnen ist. Das ist der Schutz dagegen, eine fremde Anfrage untergeschoben zu bekommen; technisch erzwingen lässt er sich nicht.
+- **Öffentliche Anfragen** sind auf zehn je Minute und Adresse begrenzt, wie das Koppeln mit Einmal-Code. Die Adresse wird nicht gespeichert.
+- **Der Rechnername ist eine Behauptung der Maschine.** Er wird auf Buchstaben, Ziffern und wenige Zeichen gekürzt und im Portal als „nennt sich“ gezeigt.
+- **`--portal`** nennt ein anderes Portal, nur über https oder auf dieser Maschine. Die Seite `Settings · Machines` zeigt den Befehl mit ihrer eigenen Adresse, damit der Browser dort aufgeht, wo der Owner angemeldet ist.
+- **Der Einmal-Code bleibt** als `node join <code>` und `node pair` für Fälle, in denen die Freigabe im Browser nicht geht. Im Portal wird er nicht mehr angeboten.
+
+**Unverändert:** Die Passphrase wird im Terminal gewählt und bei jedem Start gefragt. Das Repository muss auf der Maschine liegen. Beides sind die nächsten Schritte aus Entscheidung E11 im Masterplan.
+
+**Belegt durch:** `tests/node-link.test.ts` (Anfrage, Freigabe, einmaliges Abholen, Ablehnen, Ablauf, Ratenbegrenzung) und `tests/machines-setup.test.ts`. Der Ablauf mit echtem Terminal und echtem Browser ist noch nicht durchgespielt.

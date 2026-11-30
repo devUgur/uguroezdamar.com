@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { agentsApi, isAgentsApiId } from "@/src/adapters/agents-api";
 import { currentOrganizationAccess } from "@/src/server/organization-access";
+import { USER_CODE } from "./setup";
 
 const PAGE = "/settings/machines";
 
@@ -13,43 +14,42 @@ async function owner(): Promise<{ actor: string; scopes: readonly string[] } | n
   return access.canManage ? { actor: access.actor, scopes: ["organization:write"] } : null;
 }
 
-export interface PairingResult {
-  code?: string;
-  expiresAt?: number;
-  error?: string;
-}
-
-/** Creates the one-time code a new machine pairs with. It is shown once and works for ten minutes. */
-export async function createPairingCode(formData: FormData): Promise<PairingResult> {
-  const who = await owner();
-  if (!who) return { error: "Only the owner can add a machine." };
-  const name = String(formData.get("name") ?? "").trim();
-  const projectId = String(formData.get("projectId") ?? "");
-  if (name.length < 2 || name.length > 60) return { error: "Give the machine a name of 2 to 60 characters." };
-  try {
-    const enrollment = await agentsApi<{ code: string; expiresAt: number }>("/api/nodes/enrollments", who.actor, { method: "POST", body: { name, projectId }, scopes: who.scopes });
-    return { code: enrollment.code, expiresAt: enrollment.expiresAt };
-  } catch (error) {
-    return { error: error instanceof Error ? error.message : "The pairing code could not be created." };
-  }
-}
-
-/** Ends an action with a message on the page. redirect() throws, so it stays outside try/catch. */
-function back(kind: "notice" | "error", message: string): never {
+/** Ends an action with a message on a page. redirect() throws, so it stays outside try/catch. */
+function back(path: string, kind: "notice" | "error", message: string): never {
   revalidatePath(PAGE);
-  redirect(`${PAGE}?${kind}=${encodeURIComponent(message)}`);
+  redirect(`${path}${path.includes("?") ? "&" : "?"}${kind}=${encodeURIComponent(message)}`);
+}
+
+/** The owner's decision on a machine that asked to be connected: approve it with a name and a scope, or deny it. */
+export async function decideLink(formData: FormData): Promise<void> {
+  const userCode = String(formData.get("userCode") ?? "");
+  const here = `${PAGE}/link?code=${encodeURIComponent(userCode)}`;
+  const who = await owner();
+  if (!who) back(here, "error", "Only the owner can connect machines.");
+  if (!USER_CODE.test(userCode)) back(PAGE, "error", "This is not a valid code.");
+  const approve = formData.get("decision") === "approve";
+  try {
+    await agentsApi(`/api/nodes/links/${userCode}/${approve ? "approve" : "deny"}`, who.actor, {
+      method: "POST",
+      body: approve ? { name: String(formData.get("name") ?? "").trim(), projectId: String(formData.get("projectId") ?? "") } : {},
+      scopes: who.scopes,
+    });
+  } catch (error) {
+    back(here, "error", error instanceof Error ? error.message : "The decision could not be saved.");
+  }
+  back(here, "notice", approve ? "Machine approved." : "Request denied.");
 }
 
 /** Removes a machine: its connection ends and it gets no more work. Its past runs stay. */
 export async function removeMachine(formData: FormData): Promise<void> {
   const who = await owner();
-  if (!who) back("error", "Only the owner can remove a machine.");
+  if (!who) back(PAGE, "error", "Only the owner can remove a machine.");
   const nodeId = String(formData.get("nodeId") ?? "");
-  if (!isAgentsApiId(nodeId)) back("error", "Unknown machine.");
+  if (!isAgentsApiId(nodeId)) back(PAGE, "error", "Unknown machine.");
   try {
     await agentsApi(`/api/nodes/${encodeURIComponent(nodeId)}`, who.actor, { method: "DELETE", scopes: who.scopes });
   } catch (error) {
-    back("error", error instanceof Error ? error.message : "The machine could not be removed.");
+    back(PAGE, "error", error instanceof Error ? error.message : "The machine could not be removed.");
   }
-  back("notice", "Machine removed. It gets no more work.");
+  back(PAGE, "notice", "Machine removed. It gets no more work.");
 }

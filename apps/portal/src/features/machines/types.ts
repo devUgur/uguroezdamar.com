@@ -39,9 +39,21 @@ export interface MachinesPage {
   projects: { id: string; name: string }[];
   /** The environment the agent API runs in; the commands name it. */
   stage: Stage;
+  /** The address this portal is opened at; the connect command names it, so the browser opens the same portal. */
+  portalOrigin: string;
   /** Only the owner adds and removes machines. */
   canManage: boolean;
   error: string | null;
+}
+
+/** A machine that asked to be connected and waits for the owner's decision (GET /api/nodes/links/:code). */
+export interface LinkRequest {
+  userCode: string;
+  name: string;
+  platform: string | null;
+  status: "pending" | "approved" | "denied" | "collected" | "expired";
+  createdAt: number;
+  expiresAt: number;
 }
 
 /** What one requirement of a machine is, whether it is met, and the command that fixes it. */

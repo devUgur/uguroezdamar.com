@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { ago, commands, memory, nodeIdOf, requirements, setupSteps } from "../apps/portal/src/features/machines/setup.ts";
+import { ago, commands, memory, nodeIdOf, requirements, setupSteps, USER_CODE } from "../apps/portal/src/features/machines/setup.ts";
 import type { Seat } from "../apps/portal/src/features/machines/types.ts";
-import { validPairingCode } from "../tooling/cli/src/commands/node.ts";
+import { portalOrigin, validPairingCode } from "../tooling/cli/src/commands/node.ts";
 
 /**
  * Connecting a machine without looking anything up: the portal shows the steps with the one-time code filled in, and
@@ -25,15 +25,26 @@ const seat = (over: Partial<Seat> = {}): Seat => ({
 });
 
 describe("the steps for a new machine", () => {
-  it("are three, with the code and the stage in the one command that connects", () => {
-    const steps = setupSteps(CODE, "dev");
-    expect(steps.map((step) => step.title)).toEqual(["Get the agent", "Connect the machine", "Check that it arrived"]);
-    expect(steps[1]!.commands).toEqual([`pnpm ugur node join ${CODE} --stage dev`]);
-    expect(setupSteps(CODE, "prod")[1]!.commands[0]).toContain("--stage prod");
-    expect(validPairingCode(CODE)).toBe(true);
+  it("are three, and the one command that connects names the stage and this portal", () => {
+    const steps = setupSteps("dev", "http://localhost:3101");
+    expect(steps.map((step) => step.title)).toEqual(["Get the agent", "Start the connection", "Approve in the browser"]);
+    expect(steps[1]!.commands).toEqual(["pnpm ugur node join --stage dev --portal http://localhost:3101"]);
+    expect(setupSteps("prod", "https://portal.uguroezdamar.com")[1]!.commands[0]).toContain("--stage prod --portal https://portal.uguroezdamar.com");
+    // Nothing secret stands in a command any more: the approval happens in the browser.
+    expect(JSON.stringify(steps)).not.toMatch(/[A-Za-z0-9_-]{40,}/);
   });
 
-  it("refuses what is no pairing code before anything is sent", () => {
+  it("opens only a portal over https, or one on this machine", () => {
+    expect(portalOrigin("prod")).toBe("https://portal.uguroezdamar.com");
+    expect(portalOrigin("dev", "http://localhost:3101/settings")).toBe("http://localhost:3101");
+    expect(portalOrigin("dev", "https://example.org/x?y=1")).toBe("https://example.org");
+    for (const wrong of ["http://example.org", "javascript:alert(1)", "https://user:pw@example.org", "kein url"]) expect(portalOrigin("dev", wrong)).toBeNull();
+  });
+
+  it("accepts the short code as the machine shows it and a one-time pairing code as before", () => {
+    expect("BCDF-2345").toMatch(USER_CODE);
+    for (const wrong of ["bcdf-2345", "BCDF2345", "AEIO-0101", "BCDF-23456"]) expect(wrong).not.toMatch(USER_CODE);
+    expect(validPairingCode(CODE)).toBe(true);
     for (const wrong of [undefined, "", "kurz", `${CODE};rm -rf`, "A".repeat(60)]) expect(validPairingCode(wrong)).toBe(false);
   });
 });

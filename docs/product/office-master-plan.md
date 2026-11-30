@@ -70,8 +70,8 @@ Das Zeitlimit von 40 Minuten bleibt als Fangnetz für Schritte in der Cloud, der
 | Teil | Stand |
 | --- | --- |
 | Seite `Settings · Machines` im Portal (`/settings/machines`) | erledigt: jeder Arbeitsplatz als Karte mit Gerät, Entwickler, laufendem Ticket und letzten Läufen; fehlt einer Maschine etwas (Verbindung, Docker, Claude Code), steht dort der Befehl zum Kopieren |
-| Maschine hinzufügen | erledigt: Name eingeben, dann drei Schritte mit kopierbaren Befehlen; der Einmal-Code steht schon im Befehl |
-| Ein Befehl statt drei | erledigt: `pnpm ugur node join <code>` koppelt und bleibt verbunden; `pnpm ugur node start` verbindet später wieder, ohne die Geräte-ID zu kennen |
+| Maschine hinzufügen | erledigt: drei Schritte mit kopierbaren Befehlen, ohne Code. Der Befehl öffnet den Browser, der Owner vergleicht den kurzen Code und bestätigt (ADR 0042, Nachtrag „Koppeln per Freigabe im Browser“) |
+| Ein Befehl statt drei | erledigt: `pnpm ugur node join` koppelt per Freigabe im Browser und bleibt verbunden; `pnpm ugur node start` verbindet später wieder, ohne die Geräte-ID zu kennen |
 | Aufbau | Feature `apps/portal/src/features/machines`: Befehle und Texte in `setup.ts`, Bausteine `CopyBlock`, `SetupSteps`, `AddMachine`, `MachineCard`, `MachinesView`; Texte englisch |
 | Alte Stelle | Die Node-Verwaltung unter `/organization/manage` ist entfernt und verweist auf die neue Seite |
 | Im Browser gesehen | Desktop und Handybreite mit den Daten von dev. Nicht ausgelöst: „Show the steps“, weil es einen echten Kopplungscode erzeugt |
@@ -79,7 +79,7 @@ Das Zeitlimit von 40 Minuten bleibt als Fangnetz für Schritte in der Cloud, der
 **Was noch Terminal braucht, und der Weg davon weg (Entscheidung E11):**
 
 1. **Heute:** Auf einer neuen Maschine muss das Repository liegen (`git clone`, `pnpm install`), weil der Agent Teil dieses Repositories ist. Die Passphrase wird im Terminal gewählt und bei jedem Start gefragt.
-2. **Nächster Schritt, Freigabe im Browser:** `node join` ohne Code. Der Befehl öffnet das Portal, der angemeldete Owner klickt „Diese Maschine verbinden“, und der Agent holt sich die Kopplung selbst ab (Gerätefreigabe wie bei `gh auth login`). Kein Code mehr zum Kopieren.
+2. **Erledigt am 30.11.2026, Freigabe im Browser:** `node join` ohne Code. Der Befehl öffnet das Portal, der angemeldete Owner bestätigt, und der Agent holt sich die Kopplung selbst ab (Gerätefreigabe wie bei `gh auth login`). Noch nicht mit echtem Terminal und Browser durchgespielt.
 3. **Danach, Agent als eigenes Paket:** ein einzelner Befehl ohne Repository (`npx`-Paket oder eine Datei zum Herunterladen), der Docker prüft, die Freigabe im Browser startet und sich als Dienst einträgt, damit er nach einem Neustart von selbst läuft.
 4. **Offen ist die Passphrase:** Ein Dienst, der von selbst startet, kann keine Passphrase abfragen. Dafür müsste der Schlüssel im Schlüsselspeicher des Betriebssystems liegen statt hinter einer Passphrase. Das ändert eine Sicherheitsregel aus ADR 0042 und ist deshalb eine Entscheidung des Owners.
 
@@ -489,6 +489,7 @@ Am 30.11.2026 arbeiteten drei Sitzungen gleichzeitig im selben Checkout. Ein Com
 | Ohne GitHub-Verbindung antwortet `GET /api/github/repositories` mit 500 statt mit einem klaren „nicht verbunden“; die Seite `/projects` wirft deshalb einen Fehler statt eines Hinweises. Sichtbar im lokalen Portal gegen den lokalen Node-Host | `apps/api/src/projects/repositories.ts`, `apps/portal/src/features/projects/queries.ts` |
 | Während eines Auftrags auf dem Rechner (bis 25 Minuten) zeigt das Office nichts | erledigt: Phasen im Inspector |
 | Tests scheiterten unter Last am Zeitlimit (kalter Start von PGlite und Next, wenn mehrere Sitzungen gleichzeitig prüfen) | erledigt: Zeitlimits in `vitest.config.ts` auf 120 Sekunden; ein echter Hänger fällt weiter durch, nur später |
+| `pnpm test:pg` schwankt: „waits briefly for running checks“ bricht gelegentlich mit „10000 timers“ ab (künstliche Uhr des Tests zusammen mit PGlite); beim nächsten Lauf grün | `tests/api-verify.test.ts` |
 | Das Limits-Formular im Portal ist nicht im Browser geprüft | `apps/portal/src/features/usage/ui/LimitsForm.tsx` |
 
 ## 10. Was bewusst nicht passiert

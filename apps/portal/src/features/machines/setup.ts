@@ -11,7 +11,7 @@ export const nodeIdOf = (seat: Seat): string => seat.id.replace(/^node:/, "");
 export const commands = {
   clone: `git clone ${REPOSITORY_URL}`,
   install: "cd uguroezdamar.com; pnpm install",
-  join: (code: string, stage: Stage) => `pnpm ugur node join ${code} --stage ${stage}`,
+  join: (stage: Stage, portal: string) => `pnpm ugur node join --stage ${stage} --portal ${portal}`,
   start: (stage: Stage) => `pnpm ugur node start --stage ${stage}`,
   claudeToken: "claude setup-token",
   storeToken: (nodeId: string) => `pnpm ugur node coder-token ${nodeId}`,
@@ -23,26 +23,29 @@ export interface SetupStep {
   commands: string[];
 }
 
-/** The steps for a new machine, with the one-time code filled in. */
-export function setupSteps(code: string, stage: Stage): SetupStep[] {
+/** The steps for a new machine. Nothing is copied but the commands: the approval happens in the browser. */
+export function setupSteps(stage: Stage, portal: string): SetupStep[] {
   return [
     {
       title: "Get the agent",
-      text: "Only the first time on this machine. It needs Git, Node 24, pnpm and Docker Desktop running.",
+      text: "Only the first time on that machine. It needs Git, Node 24, pnpm and Docker Desktop running.",
       commands: [commands.clone, commands.install],
     },
     {
-      title: "Connect the machine",
-      text: "Run this in the folder from step 1. It asks you to choose a passphrase that protects the machine's key, then stays connected until you press Ctrl+C.",
-      commands: [commands.join(code, stage)],
+      title: "Start the connection",
+      text: "Run this in the folder from step 1. It asks you to choose a passphrase that protects the machine's key, then opens this portal in the browser.",
+      commands: [commands.join(stage, portal)],
     },
     {
-      title: "Check that it arrived",
-      text: "The machine appears in the list on this page as a new workplace. Reload the list to see it.",
+      title: "Approve in the browser",
+      text: "Check that the code in the browser is the one in the terminal, then approve. The machine connects by itself and appears here as a new workplace.",
       commands: [],
     },
   ];
 }
+
+/** The code a machine shows, as the API accepts it. Checked before anything is asked of the API. */
+export const USER_CODE = /^[BCDFGHJKLMNPQRSTVWXZ2-9]{4}-[BCDFGHJKLMNPQRSTVWXZ2-9]{4}$/;
 
 /** What a machine needs before it takes tickets, each with the command that fixes it. */
 export function requirements(seat: Seat, stage: Stage): Requirement[] {
