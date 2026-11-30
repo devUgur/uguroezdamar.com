@@ -17,7 +17,7 @@ export async function getThread(threadId: string): Promise<ThreadDetail | null> 
   if (!isAgentsApiId(threadId)) return null;
   const actor = await requireActor();
   try {
-    return await agentsApi<ThreadDetail>(`/api/threads/${threadId}`, actor);
+    return await agentsApi<ThreadDetail>(`/api/threads/${threadId}`, actor, { quiet: true });
   } catch (error) {
     if (error instanceof Error && "status" in error && error.status === 404) return null;
     throw error;
@@ -46,7 +46,7 @@ export async function loadAgentOffice(): Promise<{
   const actor = await requireActor();
   const [agents, officeResult] = await Promise.all([
     agentsApi<AgentSummary[]>("/api/agents", actor),
-    agentsApi<OfficeSnapshot>("/api/office/state", actor).then(
+    agentsApi<OfficeSnapshot>("/api/office/state", actor, { quiet: true }).then(
       (snapshot) => ({ snapshot, error: null as string | null }),
       (error: unknown) => ({ snapshot: null, error: officeError(error) }),
     ),
@@ -67,7 +67,7 @@ async function orFallback<T>(what: string, load: Promise<T>, fallback: T): Promi
 /** The room: agents, their shared positions and the projects of the scope menu. */
 export async function loadOfficeRoom(): Promise<OfficeRoom> {
   const actor = await requireActor();
-  const [office, projects] = await Promise.all([loadAgentOffice(), orFallback("projects", agentsApi<ThreadProject[]>("/api/projects", actor), [])]);
+  const [office, projects] = await Promise.all([loadAgentOffice(), orFallback("projects", agentsApi<ThreadProject[]>("/api/projects", actor, { quiet: true }), [])]);
   return { ...office, projects };
 }
 
@@ -81,11 +81,11 @@ interface UsageSummary {
 export async function fetchOfficeBoard(actor: string): Promise<OfficeBoard> {
   const today = new Date().toISOString().slice(0, 10);
   const [tasks, approvals, usage, policies, deliveries, initiatives] = await Promise.all([
-    orFallback("tasks", agentsApi<OfficeTask[]>("/api/tasks", actor), []),
-    orFallback("approvals", agentsApi<Approval[]>("/api/approvals", actor), []),
+    orFallback("tasks", agentsApi<OfficeTask[]>("/api/tasks", actor, { quiet: true }), []),
+    orFallback("approvals", agentsApi<Approval[]>("/api/approvals", actor, { quiet: true }), []),
     orFallback(
       "usage",
-      agentsApi<UsageSummary>(`/api/usage/summary?from=${today}`, actor).then((summary) => ({
+      agentsApi<UsageSummary>(`/api/usage/summary?from=${today}`, actor, { quiet: true }).then((summary) => ({
         costUsd: summary.totals?.costUsd ?? 0,
         calls: summary.totals?.calls ?? 0,
         running: summary.runs?.running ?? 0,
@@ -93,9 +93,9 @@ export async function fetchOfficeBoard(actor: string): Promise<OfficeBoard> {
       })),
       null,
     ),
-    orFallback("policies", agentsApi<PolicyCatalog>("/api/policies", actor), null),
-    orFallback("deliveries", agentsApi<OfficeDelivery[]>("/api/deliveries", actor), []),
-    orFallback("initiatives", agentsApi<OfficeInitiative[]>("/api/initiatives", actor), []),
+    orFallback("policies", agentsApi<PolicyCatalog>("/api/policies", actor, { quiet: true }), null),
+    orFallback("deliveries", agentsApi<OfficeDelivery[]>("/api/deliveries", actor, { quiet: true }), []),
+    orFallback("initiatives", agentsApi<OfficeInitiative[]>("/api/initiatives", actor, { quiet: true }), []),
   ]);
   return { tasks, approvals, usage, policies, deliveries, initiatives };
 }

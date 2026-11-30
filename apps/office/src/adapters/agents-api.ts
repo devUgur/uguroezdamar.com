@@ -36,7 +36,7 @@ export function agentsApiOrigin(): string | null {
 export async function agentsApi<T>(
   path: string,
   actor: string,
-  init: { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; body?: unknown; scopes?: readonly string[] } = {},
+  init: { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; body?: unknown; scopes?: readonly string[]; quiet?: boolean } = {},
 ): Promise<T> {
   const { origin, token } = config();
   let response: Response;
@@ -53,12 +53,12 @@ export async function agentsApi<T>(
       cache: "no-store",
     });
   } catch (error) {
-    console.error("agents api unreachable", path, error instanceof Error ? error.message : error);
+    if (!init.quiet) console.error("agents api unreachable", path, error instanceof Error ? error.message : error);
     throw new AgentsApiError("Agenten-API nicht erreichbar.", 502);
   }
   const data = (await response.json().catch(() => ({}))) as { error?: string };
   if (!response.ok) {
-    console.error("agents api error", path, response.status, data.error);
+    if (!init.quiet) console.error("agents api error", path, response.status, data.error);
     throw new AgentsApiError(data.error ?? `Agenten-API antwortet mit ${response.status}.`, response.status);
   }
   return data as T;
