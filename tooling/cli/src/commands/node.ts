@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createCipheriv, createDecipheriv, createPrivateKey, generateKeyPairSync, randomBytes, randomUUID, scryptSync, sign } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { cpus, freemem, homedir, platform, totalmem } from "node:os";
 import { join } from "node:path";
@@ -287,6 +287,58 @@ let activeSocket: WebSocket | null = null;
 /** One job at a time; a second one is refused, not queued. */
 let busy = false;
 
+/** Close code of the platform when another connection of the same node took over (NodeSession). */
+export const REPLACED_CLOSE_CODE = 4001;
+
+/**
+ * Results that could not be sent because the connection was gone when the job ended. They go out with the next
+ * connection, so a reconnect in the middle of a job does not lose the work (the platform accepts a result by its
+ * job id, not by the connection). Only the newest few are kept.
+ */
+export class ResultOutbox {
+  private readonly waiting: string[] = [];
+  private readonly limit: number;
+  // No parameter property: the CLI runs with Node's type stripping, which does not support them.
+  constructor(limit = 5) {
+    this.limit = limit;
+  }
+  add(message: string): void {
+    this.waiting.push(message);
+    while (this.waiting.length > this.limit) this.waiting.shift();
+  }
+  /** Sends what waits; a message stays when sending fails. Returns how many went out. */
+  flush(send: (message: string) => boolean): number {
+    let sent = 0;
+    while (this.waiting.length) {
+      if (!send(this.waiting[0]!)) break;
+      this.waiting.shift();
+      sent += 1;
+    }
+    return sent;
+  }
+  get size(): number {
+    return this.waiting.length;
+  }
+}
+
+const outbox = new ResultOutbox();
+/** Only an authenticated connection may carry results. */
+let ready = false;
+
+function sendWaitingResults(): void {
+  const sent = outbox.flush((message) => {
+    if (!ready || activeSocket?.readyState !== WebSocket.OPEN) return false;
+    try { activeSocket.send(message); return true; } catch { return false; }
+  });
+  if (!sent && outbox.size) console.log(`Verbindung getrennt: ${outbox.size} Ergebnis(se) warten auf die nächste Verbindung.`);
+}
+
+/** Whether the process that wrote a lock file is still alive. */
+export function processAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
+}
+
 /**
  * Runs the node connection: presence and capabilities, and since L1 check jobs. A job runs only package-manager steps
  * of the contract in a fresh container (node-job.ts); there is no shell command and no other message that acts.
@@ -304,6 +356,13 @@ export async function connectNode(stage: Stage, nodeId: string): Promise<number>
   catch { console.error("Lokales Node-Profil nicht gefunden. Pairing erneut ausführen."); return 1; }
   if (profile.version !== 1 || profile.nodeId !== nodeId || profile.stage !== stage) {
     console.error("Die Node-ID gehört nicht zu diesem Environment.");
+    return 1;
+  }
+  // One process per node on this machine: two would take the connection from each other, and a job's result is lost.
+  const lockPath = join(directory, `${nodeId}.lock`);
+  const holder = Number(await readFile(lockPath, "utf8").catch(() => ""));
+  if (holder !== process.pid && processAlive(holder)) {
+    console.error(`Dieser Node ist auf diesem Rechner schon verbunden (Prozess ${holder}). Beende ihn dort mit Ctrl+C, bevor du ihn erneut startest.`);
     return 1;
   }
   const passphrase = await askHidden("Geräte-Schlüssel-Passphrase: ");
@@ -324,6 +383,8 @@ export async function connectNode(stage: Stage, nodeId: string): Promise<number>
     // No token stored: the node only checks, it does not implement.
   }
   stopping = false;
+  await writeFile(lockPath, String(process.pid), { mode: 0o600 });
+  process.once("exit", () => { try { rmSync(lockPath, { force: true }); } catch { /* nothing to clean up */ } });
   process.once("SIGINT", () => { stopping = true; activeSocket?.close(1000, "node stopping"); });
   console.log(`Node ${nodeId} verbindet sich mit ${stage}. Er meldet Status und Fähigkeiten und führt Prüfaufträge (install, check, test …) nur im Container aus. Mit Ctrl+C beenden.`);
   let attempt = 0;
@@ -356,7 +417,9 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
       }
       if (!authenticated && message.type === "authenticated") {
         authenticated = true;
+        ready = true;
         console.log("Node ist online.");
+        sendWaitingResults();
         const send = async () => {
           if (socket.readyState !== WebSocket.OPEN) return;
           const snapshot = await snapshotNode();
@@ -370,7 +433,8 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
       if (authenticated && message.type === "implement") {
         const job = (message as { job?: unknown }).job;
         const id = job && typeof job === "object" && typeof (job as { id?: unknown }).id === "string" ? (job as { id: string }).id : "";
-        const reply = (result: unknown) => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "implement_result", result })); };
+        // Through the outbox: the connection that brought the job may be gone when the work is done.
+        const reply = (result: unknown) => { outbox.add(JSON.stringify({ type: "implement_result", result })); sendWaitingResults(); };
         const refuse = (summary: string) => reply({ id, ok: false, summary, files: [], verify: { state: "no_check", steps: [] }, durationMs: 0 });
         if (!validImplementJob(job)) return refuse("Auftrag entspricht nicht dem Vertrag (implement, Version 1).");
         if (!coderToken) return refuse("Auf diesem Node ist kein Claude-Token hinterlegt (pnpm ugur node coder-token).");
@@ -403,9 +467,17 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
       if (message.type === "revoked") socket.close(1008, "revoked");
       else if (message.type !== "heartbeat_ack") socket.close(1008, "unsupported message");
     });
-    socket.addEventListener("close", () => {
+    socket.addEventListener("close", (event) => {
       if (heartbeat) clearInterval(heartbeat);
-      if (activeSocket === socket) activeSocket = null;
+      if (activeSocket === socket) {
+        activeSocket = null;
+        ready = false;
+        // Another connection of this node took over: reconnecting would only take it back and forth.
+        if (event.code === REPLACED_CLOSE_CODE) {
+          stopping = true;
+          console.error("Eine andere Verbindung dieses Nodes hat übernommen (zweiter Prozess oder zweiter Rechner mit demselben Schlüssel). Dieser Prozess beendet sich.");
+        }
+      }
       resolve();
     }, { once: true });
     socket.addEventListener("error", () => socket.close(), { once: true });

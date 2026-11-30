@@ -109,3 +109,12 @@ Gate 4 (Executor) folgt als L1: zuerst `code_verify` auf dem Node, danach das Co
   - Eine Antwort gilt nur für den Auftrag, der für diesen Node und Mandanten offen ist, und nur einmal.
 - **Codex:** folgt als zweiter Adapter. Dessen Abo-Anmeldung erneuert sich selbst. Würde der Container sie erneuern, könnte die Anmeldung des Owners auf seinem Rechner ungültig werden. Das muss vorher gelöst sein.
 - **Bekannte Grenze:** Der Container hat offenes Netz. Für die eigenen Repositories des Owners ist das vertretbar. Vor fremden Repositories braucht es einen Egress-Proxy, der nur Modell-API und Paketquellen durchlässt (Gate 6).
+
+## Nachtrag 30.11.2026: eine Verbindung je Node, Ergebnisse überleben einen Abbruch
+
+Anlass war der Beweislauf: Zwei `node connect`-Prozesse desselben Nodes verdrängten sich gegenseitig, und das Ergebnis einer fertigen Umsetzung ging verloren.
+
+- **Ergebnisse:** Die CLI legt jedes Ergebnis einer Umsetzung in einen Ausgang und sendet es über die Verbindung, die gerade steht. Fehlt sie, geht es mit der nächsten hinaus. Die Plattform nimmt ein Ergebnis über die Auftrags-ID an, nicht über die Verbindung, und nur einmal.
+- **Ein Prozess je Rechner:** `node connect` schreibt `~/.ugur/nodes/<id>.lock` mit seiner Prozess-ID und startet nicht, solange der dort genannte Prozess lebt.
+- **Verdrängung:** Übernimmt eine neue Verbindung, schließt die Plattform die alte mit dem Code 4001. Die CLI beendet sich dann, statt sich neu zu verbinden. Das gilt auch für zwei Rechner mit demselben Schlüssel.
+- **Grenze:** Ein Ergebnis im Ausgang liegt nur im Arbeitsspeicher. Endet der Prozess vor der nächsten Verbindung, ist es weg, und das Zeitlimit des Schritts greift ([Masterplan Office](../../product/office-master-plan.md), Phase 1).

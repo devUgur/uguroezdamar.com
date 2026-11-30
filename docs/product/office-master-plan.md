@@ -311,7 +311,20 @@ Jede Phase endet auf `dev` mit grünem `pnpm check` und einer Abnahme, die der O
 - **Bewusst ohne Schlüsseltabelle:** Die drei Aktionen erkennen die Wiederholung am Zustand in GitHub. Eine eigene Tabelle mit Idempotenzschlüsseln wäre eine zweite Wahrheit neben GitHub.
 - **Grenze:** Zwei Aufrufe, die im selben Augenblick laufen, sind damit nicht ausgeschlossen. Der Fall, um den es geht, ist die Stufe, die nach einem Absturz noch einmal läuft.
 
-**Noch offen:** Aufträge mit Lease auf Cloudflare, Beweislauf.
+**Beweislauf, erster Durchgang am 30.11.2026 (noch nicht bestanden):**
+
+| Befund | Ursache | Stand |
+| --- | --- | --- |
+| Das Office zeigte auf den Ticket-Karten keinen Stand des Teams | `GET /api/deliveries` scheiterte an alten Läufen mit dem Schritt `intake`, den kein Ablauf mehr kennt | behoben (`stepLabel`) |
+| Ticket 2 blieb auf „läuft“, obwohl der Rechner fertig war | Zwei `node connect`-Prozesse desselben Rechners nahmen sich gegenseitig die Verbindung; das Ergebnis wurde verworfen, weil seine Verbindung weg war | behoben: Ergebnisse warten auf die nächste Verbindung, ein zweiter Prozess startet nicht, und die verdrängte Verbindung beendet sich (Code 4001) statt zurückzudrängen |
+| Während eines Auftrags (bis 25 Minuten) sieht man im Office nichts | Der Rechner meldet erst am Ende | offen, gehört zum Inspector (Phase 3): Fortschritt je Phase als Ereignis |
+| In `video-studio` hat der Chef den Wunsch aus dem Chat allein umgesetzt: Commit und PR #11 in zwei Minuten, ohne Planer und ohne QA | Es gibt zwei Eingänge, Chat und Vorhaben; der Chat führt am Team vorbei | offen, Entscheidung E9 |
+| Der Rückfall auf den Cloud-Entwickler wäre sofort gescheitert | Das Tagesbudget je Agent (1 $) war schon verbraucht | offen, Entscheidung E10 |
+| Auf dem Rechner läuft seit über einem Tag der Docker-Stack des geparkten Selbsthostings (Tunnel, API, Postgres) | nie gestoppt | Owner: `docker compose down` in `deployments/docker` |
+
+Was schon belegt ist: Zwei Projekte arbeiten gleichzeitig (Ticket 2 auf dem Rechner, `video-studio` in der Cloud), die Policy „hoch“ lässt Commit und PR ohne Freigabe durch, und `code_verify` wählt Rechner, dann CI.
+
+**Noch offen:** Beweislauf wiederholen (ein Vorhaben ohne Eingriff bis zum Merge), Aufträge mit Lease auf Cloudflare.
 
 - Zeitlimit je Ablaufschritt und ein Cron, der abgelaufene Schritte und Aufträge zurückholt.
 - Aufträge mit Lease auch auf Cloudflare (`scheduled_jobs` aus dem Node-Host übernehmen).
@@ -389,6 +402,8 @@ Jede Phase endet auf `dev` mit grünem `pnpm check` und einer Abnahme, die der O
 | E6 | Reihenfolge: zuerst Phase 1 oder zuerst Phase 3? | Beide nebeneinander; bei nur einem Strang zuerst Phase 1 |
 | E7 | Stil der Figuren (Low-Poly-Modelle mit freier Lizenz)? | Ja, Auswahl mit Vorschau zu Beginn von Phase 4 |
 | E8 | „Studio“ als Name des Bereichs über allen Projekten? | Ja |
+| E9 | Ein Eingang statt zwei (Chat und Vorhaben)? | Ja: Alles beginnt als Nachricht an den Chef. Eine kleine Änderung setzt er direkt um, aber jeder Pull Request geht durch die QA. Was mehr als ein Ticket braucht, startet er als Vorhaben mit dem Planer. „Vorhaben anlegen“ bleibt als Abkürzung |
+| E10 | Tagesbudget je Agent behalten? | Nein. Die Limits je Tag, Projekt und Ticket ersetzen es; ein Budget je Rolle blockiert nur den Rückfall auf die Cloud |
 
 ## 12. Verwandte Dokumente
 

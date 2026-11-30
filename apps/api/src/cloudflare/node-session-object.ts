@@ -82,8 +82,9 @@ export class NodeSession extends DurableObject<CloudflareBindings> implements No
       .bind(nodeId).first<{ tenant_id: string; status: string }>();
     if (!node || node.status === "revoked") return new Response("Not found", { status: 404 });
 
-    // One live connection per node. Closing older sockets prevents concurrent heartbeat races.
-    for (const socket of this.ctx.getWebSockets()) socket.close(1012, "reconnecting");
+    // One live connection per node. Closing older sockets prevents concurrent heartbeat races. The code tells the
+    // older process that another one took over, so it stops instead of taking the connection back (4001, node CLI).
+    for (const socket of this.ctx.getWebSockets()) socket.close(4001, "replaced");
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
