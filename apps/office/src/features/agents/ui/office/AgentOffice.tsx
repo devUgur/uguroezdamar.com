@@ -52,7 +52,8 @@ const BAR = 56;
 export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: AgentOfficeProps) {
   const { agents, projects } = room;
   // The office stays while one is in the chats, so that coming back loads nothing.
-  const active = !usePathname().startsWith("/chat");
+  const pathname = usePathname();
+  const active = !/^\/(chat|settings)/.test(pathname);
   const [scope] = useOfficeScope(projects);
   const { selection, tab, view, select, setTab, setView } = useInspector();
   const [prefs, setPrefs] = useStagePrefs();
@@ -67,6 +68,9 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
   const [canDraw, giveUp] = useCanDraw();
   const [worldReady, setWorldReady] = useState(false);
   const markReady = useCallback(() => setWorldReady(true), []);
+  // Behind the frosted board or settings the last frame stands still, so the blur costs nothing.
+  const covered = view === "board" || pathname.startsWith("/settings");
+  const paused = pathname.startsWith("/chat") || (covered && worldReady);
   const desktop = useDesktop();
   // The developer behind the seats is no figure, but the author of tickets: his face is needed too.
   const everybody = useMemo(() => [...people, ...agents.filter((agent) => !people.includes(agent))], [people, agents]);
@@ -137,7 +141,7 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
         onCover={cover}
         world={
           agents.length ? (
-            <OfficeWorld agents={people} states={states} simulation={simulation} team={team} selectedId={follow} onSelect={pick} onMenu={setClick} board={wallBoard} signs={deskSigns} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} paused={!active} onReady={markReady} onFailure={giveUp} bubbles={bubbles} />
+            <OfficeWorld agents={people} states={states} simulation={simulation} team={team} selectedId={follow} onSelect={pick} onMenu={setClick} board={wallBoard} signs={deskSigns} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} paused={paused} onReady={markReady} onFailure={giveUp} bubbles={bubbles} />
           ) : (
             <Empty className="h-full">
               <EmptyHeader>

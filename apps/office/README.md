@@ -21,7 +21,7 @@ Das Office ist die Arbeitsfläche mit den Agenten: 3D-Büro im Vollbild, Bereich
   - Laden: Die Shader entstehen vorab mit `compileAsync`, erst dann laufen Frames; bis dahin zeigt die Karte dasselbe Büro. Porträts werden danach gezeichnet und im Browser behalten (`VERSION` in `usePortraits` erhöhen, wenn sich Figuren oder Farben ändern).
   - Was man mit einer Person tun kann, steht einmal in `hud/AgentActions` (Rechtsklick, Team-Menü, Inspector); ausgeführt wird es in `office/useOfficeActions`.
   - Regel: Keine Ebene hängt die Welt aus oder ändert ihre Größe, auch die Seitenleiste nicht: Die Welt ist so breit wie das Fenster. Was eine Ebene verdeckt, meldet sie über `insets`; die Kamera mittet darauf, ohne dass React etwas rendert.
-  - Über der Zeichenfläche keine Unschärfe (`backdrop-blur`): Sie kostet in jedem Bild GPU-Zeit.
+  - Über der laufenden Zeichenfläche keine Unschärfe (`backdrop-blur`): Sie kostet in jedem Bild GPU-Zeit. Tafel und Einstellungen dürfen sie, weil `AgentOffice` die Welt darunter anhält (`paused`, ADR 0050).
   - Ansicht, Beschriftung, Bildschärfe und Breite des Inspectors merkt sich der Browser (`stagePrefs`), die Seitenleiste ein Cookie. Bereich, Auswahl und Tafel stehen in der Adresse.
   - Die Porträts (`hud/portraits`) sind die Figuren der Welt, einmal je Farbschema klein gezeichnet.
 - Arbeitsplätze (ADR 0048): `ui/office/seats.ts` macht aus `/api/seats` die Figuren der Entwicklung, eine je Rechner und eine für die Cloud; hinter allen steht derselbe Agent `developer`. Schild am Tisch: `ui/world/fixtures/Sign`, Ansicht: `ui/inspector/SeatView`.

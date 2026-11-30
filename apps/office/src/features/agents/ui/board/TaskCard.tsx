@@ -45,7 +45,7 @@ export function TaskCard({ task, projectName, agent, selected, delivery, onSelec
       type="button"
       onClick={onSelect}
       aria-pressed={selected}
-      className={cn("flex w-full flex-col gap-2 rounded-lg border bg-card p-3 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", selected ? "border-ring bg-accent" : "border-transparent")}
+      className={cn("flex w-full flex-col gap-2 rounded-lg border bg-card/75 p-3 text-left shadow-xs transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", selected ? "border-ring bg-accent" : "border-border/60")}
     >
       <span className="line-clamp-3 text-sm leading-snug">{task.title}</span>
       <span className="flex w-full items-center gap-2 text-xs text-muted-foreground">
