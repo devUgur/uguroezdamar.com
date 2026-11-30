@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
+import { cn } from "@ugur/core";
 import { SidebarInset, SidebarProvider, useSidebar } from "@ugur/ui";
 import type { ThreadProject } from "../../types";
 import { PortalUrlProvider } from "../portal";
@@ -12,6 +14,8 @@ interface OfficeShellProps {
   portalUrl: string;
   /** Remembered in a cookie, so the first paint already has the right width; null: never chosen. */
   sidebarOpen: boolean | null;
+  /** The office itself. It stays mounted from its first visit on; other pages lie over it. */
+  office: ReactNode;
   children: ReactNode;
 }
 
@@ -29,13 +33,23 @@ function StartNarrow() {
 }
 
 /** The frame of every office page: the sidebar (icons, wide, or a sheet on the phone) and the page beside it. */
-export function OfficeShell({ projects, portalUrl, sidebarOpen, children }: OfficeShellProps) {
+export function OfficeShell({ projects, portalUrl, sidebarOpen, office, children }: OfficeShellProps) {
+  const away = usePathname().startsWith("/chat");
+  const [visited, setVisited] = useState(!away);
+  if (!away && !visited) setVisited(true);
   return (
     <PortalUrlProvider value={portalUrl}>
       <SidebarProvider defaultOpen={sidebarOpen ?? true} className="h-dvh min-h-0 overflow-hidden">
         {sidebarOpen === null ? <StartNarrow /> : null}
         <OfficeSidebar projects={projects} />
-        <SidebarInset className="min-w-0 overflow-hidden">{children}</SidebarInset>
+        <SidebarInset className="min-w-0 overflow-hidden">
+          {visited ? (
+            <div inert={away} className={cn("absolute inset-0", away && "invisible opacity-0")}>
+              {office}
+            </div>
+          ) : null}
+          {children}
+        </SidebarInset>
       </SidebarProvider>
     </PortalUrlProvider>
   );

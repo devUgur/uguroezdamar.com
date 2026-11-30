@@ -1,14 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useCursor } from "@react-three/drei";
-import { CanvasTexture, type Mesh, SRGBColorSpace, Vector3 } from "three";
+import { CanvasTexture, SRGBColorSpace, type Vector3 } from "three";
 import type { Fixture } from "../../../world/floorplan";
 import { COLUMNS, type StatusCounts } from "../../board/board";
-import { hidesRooms } from "../architecture";
-import { lookedAt } from "../CameraRig";
+import { hidesRooms, WALL_HEIGHT } from "../architecture";
 import type { WorldColors } from "../palette";
+import { CutBelow, Sinking } from "../Sinking";
 
 /** What the wall board shows: the scope's title and its work per status. */
 export interface OfficeWallBoard {
@@ -68,28 +67,25 @@ export function Board({ fixture, colors, board }: BoardProps) {
   useEffect(() => () => texture.dispose(), [texture]);
   const [hovered, setHovered] = useState(false);
   useCursor(hovered);
-  const mesh = useRef<Mesh>(null);
-  const target = useMemo(() => new Vector3(), []);
   // It hangs on a wall and goes with it.
-  useFrame(({ camera, controls }) => {
-    if (!mesh.current) return;
-    lookedAt(controls, target);
-    mesh.current.visible = !hidesRooms({ x: -Math.sin(fixture.yaw), z: -Math.cos(fixture.yaw) }, { x: camera.position.x - target.x, z: camera.position.z - target.z });
-  });
+  const hidden = useCallback((camera: Vector3, target: Vector3) => hidesRooms({ x: -Math.sin(fixture.yaw), z: -Math.cos(fixture.yaw) }, { x: camera.x - target.x, z: camera.z - target.z }), [fixture]);
   return (
-    <mesh
-      ref={mesh}
-      position={[fixture.x, fixture.y, fixture.z]}
-      rotation={[0, fixture.yaw, 0]}
-      onClick={(event) => {
-        event.stopPropagation();
-        if (event.delta < 6) board.onOpen();
-      }}
-      onPointerOver={() => setHovered(true)}
-      onPointerOut={() => setHovered(false)}
-    >
-      <planeGeometry args={[WIDTH, HEIGHT]} />
-      <meshBasicMaterial map={texture} />
-    </mesh>
+    <CutBelow height={0.25}>
+      <Sinking depth={WALL_HEIGHT} hidden={hidden}>
+        <mesh
+          position={[fixture.x, fixture.y, fixture.z]}
+          rotation={[0, fixture.yaw, 0]}
+          onClick={(event) => {
+            event.stopPropagation();
+            if (event.delta < 6) board.onOpen();
+          }}
+          onPointerOver={() => setHovered(true)}
+          onPointerOut={() => setHovered(false)}
+        >
+          <planeGeometry args={[WIDTH, HEIGHT]} />
+          <meshBasicMaterial map={texture} />
+        </mesh>
+      </Sinking>
+    </CutBelow>
   );
 }

@@ -7,6 +7,7 @@ import { DoubleSide, type Group, MeshLambertMaterial, SkinnedMesh } from "three"
 import { hash } from "../../../world/random";
 import { roomOfRole } from "../../../world/rooms";
 import type { OfficeSimulation } from "../../../world/simulation";
+import type { FigureClick } from "../../hud/FigureMenu";
 import type { FigureRegistry } from "../labels";
 import { personColors, type WorldColors } from "../palette";
 import { buildPerson } from "./body";
@@ -22,6 +23,8 @@ interface FigureProps {
   selected: boolean;
   registry: RefObject<FigureRegistry>;
   onSelect: (id: string) => void;
+  /** A right click on somebody, with its place on the screen. */
+  onMenu: (click: FigureClick) => void;
 }
 
 const HIDDEN = 0.0001;
@@ -72,7 +75,7 @@ function usePerson(id: string, role: string, colors: WorldColors) {
 }
 
 /** One agent. Place and posture come from the simulation each frame; this component only moves the joints. */
-export const Figure = memo(function Figure({ id, role, simulation, colors, selected, registry, onSelect }: FigureProps) {
+export const Figure = memo(function Figure({ id, role, simulation, colors, selected, registry, onSelect, onMenu }: FigureProps) {
   const { mesh, bones } = usePerson(id, role, colors);
   const root = useRef<Group>(null);
   const current = useRef<Pose | null>(null);
@@ -117,6 +120,11 @@ export const Figure = memo(function Figure({ id, role, simulation, colors, selec
         event.stopPropagation();
         // The end of a drag is no click.
         if (event.delta < 6) onSelect(id);
+      }}
+      onContextMenu={(event) => {
+        event.stopPropagation();
+        event.nativeEvent.preventDefault();
+        if (event.delta < 6) onMenu({ id, x: event.nativeEvent.clientX, y: event.nativeEvent.clientY });
       }}
       onPointerOver={(event) => {
         event.stopPropagation();

@@ -1,10 +1,11 @@
 import { cn } from "@ugur/core";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@ugur/ui";
-import type { AgentSummary, OfficeDelivery, OfficeTask, ThreadProject } from "../../types";
-import { byColumn, COLUMNS } from "./board";
+import { Button, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@ugur/ui";
+import type { AgentSummary, OfficeDelivery, OfficeTask, TaskStatus, ThreadProject } from "../../types";
+import { COLUMNS } from "./board";
 import { TaskCard } from "./TaskCard";
 
 interface TaskBoardProps {
+  /** In the order they are shown. */
   tasks: OfficeTask[];
   projects: ThreadProject[];
   agents: AgentSummary[];
@@ -16,81 +17,70 @@ interface TaskBoardProps {
   onSelectTask: (task: OfficeTask) => void;
   /** Open workflows, shown on their task's card. */
   deliveries: OfficeDelivery[];
+  /** Shows everything again; missing when nothing is left out. */
+  onReset?: () => void;
 }
 
 const OPEN_DELIVERY = new Set(["running", "waiting_owner", "awaiting_acceptance"]);
 
 /** The order that matters when reading top down: what is stuck, what moves, then what comes. */
-const READING_ORDER = ["blocked", "qa", "review", "in_progress", "ready", "backlog", "done"] as const;
-const LABEL = Object.fromEntries(COLUMNS.map(({ status, label }) => [status, label]));
+const READING_ORDER: TaskStatus[] = ["blocked", "qa", "review", "in_progress", "ready", "backlog", "done"];
+const MARK: Record<TaskStatus, string> = { backlog: "bg-border", ready: "bg-muted-foreground", in_progress: "bg-room-dev", review: "bg-room-server", qa: "bg-room-planning", blocked: "bg-destructive", done: "bg-room-qa" };
+const LABEL = Object.fromEntries(COLUMNS.map(({ status, label }) => [status, label])) as Record<TaskStatus, string>;
 
-/** The tickets by status. A column without tickets takes only the room of its name. */
-export function TaskBoard({ tasks, projects, agents, company, layout, selectedId, onSelectTask, deliveries }: TaskBoardProps) {
-  const columns = byColumn(tasks);
+/** The tickets by status. A status without tickets has no column; its name stands at the end. */
+export function TaskBoard({ tasks, projects, agents, company, layout, selectedId, onSelectTask, deliveries, onReset }: TaskBoardProps) {
   const open = new Map(deliveries.filter((delivery) => OPEN_DELIVERY.has(delivery.status)).map((delivery) => [delivery.taskId, delivery]));
   const names = new Map(projects.map((project) => [project.id, project.name]));
-  const card = (task: OfficeTask, row: boolean) => (
-    <li key={task.id}>
-      <TaskCard
-        task={task}
-        row={row}
-        projectName={company ? (task.projectId ? (names.get(task.projectId) ?? task.projectId) : "ohne Projekt") : null}
-        agent={agents.find((agent) => agent.id === task.agent?.id) ?? null}
-        selected={task.id === selectedId}
-        delivery={open.get(task.id) ?? null}
-        onSelect={() => onSelectTask(task)}
-      />
-    </li>
-  );
+  const order = layout === "list" ? READING_ORDER : COLUMNS.map(({ status }) => status);
+  const groups = order.map((status) => ({ status, own: tasks.filter((task) => task.status === status) }));
+  const filled = groups.filter(({ own }) => own.length);
+  const empty = groups.filter(({ own }) => !own.length).map(({ status }) => LABEL[status]);
 
   if (!tasks.length) {
     return (
       <Empty className="flex-1">
         <EmptyHeader>
           <EmptyTitle>Keine Aufgaben</EmptyTitle>
-          <EmptyDescription>In diesem Bereich passt gerade keine Aufgabe zur Auswahl.</EmptyDescription>
+          <EmptyDescription>{onReset ? "Zur Auswahl passt gerade keine Aufgabe." : "In diesem Bereich gibt es noch keine Aufgaben."}</EmptyDescription>
         </EmptyHeader>
+        {onReset ? (
+          <EmptyContent>
+            <Button type="button" variant="outline" size="sm" onClick={onReset}>
+              Alles zeigen
+            </Button>
+          </EmptyContent>
+        ) : null}
       </Empty>
     );
   }
 
-  if (layout === "list") {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
-        {READING_ORDER.filter((status) => columns[status].length).map((status) => (
-          <section key={status} aria-label={LABEL[status]} className="flex flex-col gap-2">
-            <h3 className={cn("flex items-baseline justify-between font-sans text-sm font-medium", status === "blocked" && "text-destructive")}>
-              {LABEL[status]}
-              <span className="font-mono text-xs text-muted-foreground">{columns[status].length}</span>
-            </h3>
-            <ul className="flex flex-col gap-1.5">{columns[status].map((task) => card(task, true))}</ul>
-          </section>
-        ))}
-      </div>
-    );
-  }
-
   return (
-    <div className="flex min-h-0 flex-1 snap-x scroll-p-4 gap-3 overflow-x-auto p-4">
-      {COLUMNS.map(({ status, label }) => {
-        const count = columns[status].length;
-        if (!count) {
-          return (
-            <section key={status} aria-label={`${label}, leer`} className="flex w-9 shrink-0 justify-center rounded-lg border border-dashed border-border py-3">
-              <h3 className="font-sans text-xs text-muted-foreground [writing-mode:vertical-rl]">{label}</h3>
-            </section>
-          );
-        }
-        return (
-          <section key={status} aria-label={label} className="flex min-h-0 w-[min(19rem,80vw)] shrink-0 snap-start flex-col gap-2 rounded-lg bg-muted p-2 xl:w-auto xl:min-w-48 xl:flex-1">
-            <header className="flex items-baseline justify-between px-1 pt-0.5">
-              <h3 className={cn("font-sans text-sm font-medium", status === "blocked" && "text-destructive")}>{label}</h3>
-              <span className="font-mono text-xs text-muted-foreground">{count}</span>
-            </header>
-            <ul className="flex min-h-0 flex-col gap-2 overflow-y-auto p-0.5">{columns[status].map((task) => card(task, false))}</ul>
-          </section>
-        );
-      })}
+    <div className={cn("min-h-0 flex-1 [scrollbar-width:thin]", layout === "list" ? "flex flex-col gap-5 overflow-y-auto px-4 pt-1 pb-4" : "flex snap-x scroll-px-4 gap-4 overflow-x-auto px-4 pb-3")}>
+      {filled.map(({ status, own }) => (
+        <section key={status} aria-label={LABEL[status]} className={cn("flex flex-col gap-2", layout === "columns" && "min-h-0 w-[min(15rem,80vw)] shrink-0 snap-start @4xl:w-auto @4xl:min-w-44 @4xl:flex-1")}>
+          <header className="flex items-center gap-2 pb-1">
+            <span aria-hidden className={cn("size-2 rounded-full", MARK[status])} />
+            <h3 className="font-sans text-sm font-medium tracking-normal">{LABEL[status]}</h3>
+            <span className="font-mono text-xs text-muted-foreground">{own.length}</span>
+          </header>
+          <ul className={cn("flex flex-col gap-2", layout === "columns" ? "min-h-0 overflow-y-auto pb-1 [scrollbar-width:thin]" : "@3xl:grid @3xl:grid-cols-2")}>
+            {own.map((task) => (
+              <li key={task.id}>
+                <TaskCard
+                  task={task}
+                  projectName={company ? (task.projectId ? (names.get(task.projectId) ?? task.projectId) : "ohne Projekt") : null}
+                  agent={agents.find((agent) => agent.id === task.agent?.id) ?? null}
+                  selected={task.id === selectedId}
+                  delivery={open.get(task.id) ?? null}
+                  onSelect={() => onSelectTask(task)}
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      {empty.length ? <p className={cn("text-xs text-muted-foreground", layout === "columns" && "w-24 shrink-0 pt-1")}>Leer: {empty.join(", ")}</p> : null}
     </div>
   );
 }

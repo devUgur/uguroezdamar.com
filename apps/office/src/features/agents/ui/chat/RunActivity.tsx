@@ -19,7 +19,7 @@ export function RunActivity({ pending, activity, streaming, running, status }: R
     <div className="flex flex-col gap-4" aria-live="polite">
       {pending.map((text, index) => (
         <div key={index} className="flex justify-end">
-          <div className="max-w-[min(42rem,85%)] rounded-lg bg-primary px-4 py-3 text-sm text-primary-foreground opacity-80">
+          <div className="max-w-[min(42rem,85%)] rounded-2xl rounded-br-sm bg-accent px-3.5 py-2 text-sm text-accent-foreground opacity-80">
             <p className="whitespace-pre-wrap break-words">{text}</p>
           </div>
         </div>

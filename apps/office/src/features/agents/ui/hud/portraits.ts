@@ -8,12 +8,16 @@ import { personColors, type WorldColors } from "../world/palette";
 /** Sharp on the largest avatar (40 px) of a screen with three pixels per pixel. */
 const SIZE = 128;
 
+/** Between two pictures the page gets its turn. */
+const breath = () => new Promise<void>((resolve) => setTimeout(resolve, 30));
+
 /**
  * Pictures of the team: head and shoulders of the very figures that walk through the office, drawn once into small
  * images with a renderer of their own that is gone afterwards.
  */
-export function drawPortraits(team: readonly { id: string; role: string }[], colors: WorldColors): Record<string, string> {
+export async function drawPortraits(team: readonly { id: string; role: string }[], colors: WorldColors, stopped: () => boolean): Promise<Record<string, string>> {
   const renderer = new WebGLRenderer({ alpha: true, antialias: true });
+  const pictures: Record<string, string> = {};
   try {
     renderer.setSize(SIZE, SIZE, false);
     renderer.toneMapping = NoToneMapping;
@@ -24,30 +28,30 @@ export function drawPortraits(team: readonly { id: string; role: string }[], col
     const camera = new PerspectiveCamera(24, 1, 0.1, 10);
     camera.position.set(0.32, 1.3, 1.82);
     camera.lookAt(0, 1.2, 0);
-
-    return Object.fromEntries(
-      team.map(({ id, role }) => {
-        const look = lookOf(id);
-        const geometry = buildPerson(look, personColors(colors, look, roomOfRole(role)));
-        const material = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide });
-        const { bones, skeleton, root } = createSkeleton();
-        bones.cup.scale.setScalar(0.0001);
-        bones.book.scale.setScalar(0.0001);
-        const mesh = new SkinnedMesh(geometry, material);
-        mesh.add(root);
-        mesh.bind(skeleton);
-        mesh.frustumCulled = false;
-        scene.add(mesh);
-        renderer.render(scene, camera);
-        // Read in the same task, while the drawing buffer is still there.
-        const picture = renderer.domElement.toDataURL("image/png");
-        scene.remove(mesh);
-        geometry.dispose();
-        material.dispose();
-        skeleton.dispose();
-        return [id, picture];
-      }),
-    );
+    // One material for everybody: its shader is made once.
+    const material = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide });
+    for (const { id, role } of team) {
+      if (stopped()) break;
+      const look = lookOf(id);
+      const geometry = buildPerson(look, personColors(colors, look, roomOfRole(role)));
+      const { bones, skeleton, root } = createSkeleton();
+      bones.cup.scale.setScalar(0.0001);
+      bones.book.scale.setScalar(0.0001);
+      const mesh = new SkinnedMesh(geometry, material);
+      mesh.add(root);
+      mesh.bind(skeleton);
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+      renderer.render(scene, camera);
+      // Read in the same task, while the drawing buffer is still there.
+      pictures[id] = renderer.domElement.toDataURL("image/webp", 0.9);
+      scene.remove(mesh);
+      geometry.dispose();
+      skeleton.dispose();
+      await breath();
+    }
+    material.dispose();
+    return pictures;
   } finally {
     renderer.dispose();
     renderer.forceContextLoss();

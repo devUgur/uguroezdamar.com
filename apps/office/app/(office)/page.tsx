@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import { OfficePage } from "@/src/features/agents";
 
 export const metadata: Metadata = { title: "Büro" };
 
-/** The office. `?project=<id>` sets the scope and `?agent=<id>` opens an agent's sheet; both are read in the browser. */
+/** The office itself is part of the frame (layout.tsx); this page only gives it its address. `?project=<id>` sets the scope. */
 export default function Office() {
-  return <OfficePage />;
+  return null;
 }

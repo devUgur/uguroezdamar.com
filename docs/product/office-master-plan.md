@@ -271,10 +271,10 @@ Wie in einem Spiel: Die Welt ist immer da, wird nie ausgehängt und nie neu aufg
 | Ebene | Inhalt |
 | --- | --- |
 | Seitenleiste links | Bereichswahl (Studio oder Projekt), Büro, Tafel, Chats, Portal, Einstellungen. Einklappbar auf Symbole (Strg B), auf dem Handy ein Blatt. Derselbe Rahmen für Büro und Chats |
-| Kopfleiste, schwebend | Bereich, **Team** als Menü mit Porträts (Auswahl führt die Kamera hin), **Ansicht** (3D oder Karte, Kamera, Beschriftung, Bildschärfe), Verbindung, „wartet auf dich“, Tafel, Inspector |
+| Kopfleiste, schwebend | Bereich, **Team** als Menü mit Porträts (Auswahl sieht der Person ins Gesicht und folgt ihr; Untermenü und Rechtsklick auf die Figur bieten dieselben Aktionen), **Ansicht** (3D oder Karte, Kamera, Beschriftung, Bildschärfe), Verbindung, „wartet auf dich“, Tafel, Inspector |
 | Unten links | **Räume** als Menü mit Untermenüs (hinfliegen, wer dort ist, Funktion des Raums wie Tafel, Verbrauch oder Freigaben) und die Kamera |
 | **Inspector** rechts | Liegt über der Welt, in der Breite ziehbar, ganz einklappbar; eingeklappt bleibt die Auswahl als kleine Karte. Unter 1024 px ein Blatt von unten. Die Kamera mittet auf den freien Teil des Bildes |
-| **Tafel** | Dialog nur über der Welt, mit Suche, Filter, Spalten oder Liste. Der Inspector daneben bleibt bedienbar und zeigt das gewählte Ticket. Keine eigene Ansicht mehr |
+| **Tafel** | Dialog nur über der Welt, mit Schnellfiltern (braucht dich, läuft, blockiert), Suche, Filter, Sortierung, Spalten oder Liste. Der Inspector daneben bleibt bedienbar und zeigt das gewählte Ticket. Keine eigene Ansicht mehr |
 
 Der Inspector hat `AgentChatDialog`, `AgentConfigSheet`, `BoardDialog` und `InitiativeDialog` ersetzt (Stand 30.11.2026, `ui/inspector/`). Die Welt bleibt sichtbar.
 

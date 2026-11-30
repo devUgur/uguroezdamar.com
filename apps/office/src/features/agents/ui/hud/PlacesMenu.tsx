@@ -64,7 +64,7 @@ export function PlacesMenu({ simulation, agents, camera, onSelect, onAction }: P
       }}
     >
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="outline" className="bg-background shadow-sm">
+        <Button type="button" variant="outline" className="h-9 py-0 shadow-sm">
           <MapPinIcon data-icon="inline-start" />
           Räume
           <ChevronUpIcon data-icon="inline-end" className="text-muted-foreground" />

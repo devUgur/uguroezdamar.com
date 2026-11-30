@@ -147,8 +147,8 @@ export function OfficeLab() {
     );
   }
   return (
-    <OfficeShell projects={PROJECTS} portalUrl="" sidebarOpen={null}>
-      <AgentOffice room={ROOM} initialBoard={BOARD} liveOrigin={null} canManage />
+    <OfficeShell projects={PROJECTS} portalUrl="" sidebarOpen={null} office={<AgentOffice room={ROOM} initialBoard={BOARD} liveOrigin={null} canManage />}>
+      {null}
     </OfficeShell>
   );
 }

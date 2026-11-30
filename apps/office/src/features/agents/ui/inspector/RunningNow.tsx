@@ -1,8 +1,10 @@
 "use client";
 
+import { cn } from "@ugur/core";
 import type { AgentSummary, OfficeBoard, OfficeScope } from "../../types";
 import { progressLine, runningStep } from "../board/progress";
 import { useNow } from "../board/useNow";
+import { groupTitle, rowButton, rowList } from "./frame";
 import type { Selection } from "./selection";
 
 interface RunningNowProps {
@@ -22,14 +24,14 @@ export function RunningNow({ board, scope, agents, onSelect }: RunningNowProps) 
   const now = useNow(running.length > 0);
   if (!running.length) return null;
   return (
-    <section aria-labelledby="inspector-running" className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
-      <h3 id="inspector-running" className="flex items-baseline justify-between font-sans text-sm font-medium">
+    <section aria-labelledby="inspector-running" className="flex flex-col gap-2">
+      <h3 id="inspector-running" className={cn(groupTitle, "flex items-center gap-2")}>
         Läuft gerade <span className="font-mono">{running.length}</span>
       </h3>
-      <ul className="flex flex-col divide-y divide-border">
+      <ul className={rowList}>
         {running.map(({ step, task }) => (
           <li key={step.threadId}>
-            <button type="button" onClick={() => onSelect({ kind: "task", id: task.id })} className="flex w-full flex-col gap-0.5 rounded-sm py-2 text-left hover:underline hover:underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <button type="button" onClick={() => onSelect({ kind: "task", id: task.id })} className={rowButton}>
               <span className="line-clamp-2 text-sm">{task.title}</span>
               <span className="text-xs text-muted-foreground">
                 {agents.find((agent) => agent.id === step.agentId)?.name ?? step.agentId} · {progressLine(step, now)}
