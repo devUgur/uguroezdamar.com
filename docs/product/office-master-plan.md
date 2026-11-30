@@ -260,7 +260,7 @@ Die Auswahl steht in der URL (`/?select=agent:dev-desktop&tab=chat`). Ein Link f
 
 **Umsetzung:** eine Tabelle `resource_usage_daily` (Anbieter, Messgröße, Menge, Grenze, Tag) hinter dem vorhandenen `InfraUsagePort`, gefüllt von einem täglichen Cron. Ein Cron-Aufruf am Tag kostet einen Worker-Request.
 
-**Budgets als harte Grenzen:** je Ticket (aus der Klassifizierung, heute gespeichert und ungenutzt), je Projekt und Tag, gesamt und Tag. Bei 80 % erscheint eine Warnung im Überblick, bei 100 % stoppt der Verteiler neue Aufträge.
+**Budgets als harte Grenzen:** je Ticket, je Projekt und Tag, gesamt und Tag (umgesetzt in Phase 1, vom Owner eingestellt). Bei 100 % starten keine neuen Modellaufrufe und keine neuen Tickets. Offen ist die Warnung bei 80 % im Überblick des Office.
 
 **Sparhebel, nach Wirkung:**
 1. Umsetzung über das Abo auf dem Rechner statt über API-Tokens.
@@ -296,7 +296,15 @@ Jede Phase endet auf `dev` mit grünem `pnpm check` und einer Abnahme, die der O
 - **Pausierte Agenten:** Ein Agent mit `active = 0` bekommt keinen Schritt; der Ablauf wartet mit dem Grund auf den Owner.
 - **Gespräche von Schritten:** Ein spätes oder gestopptes Gespräch eines Schritts ändert den Status des Tickets nicht mehr an der Engine vorbei.
 
-**Noch offen:** Aufträge mit Lease auf Cloudflare, Budgets je Ticket, Projekt und gesamt, globale Obergrenze, Idempotenzschlüssel, Beweislauf.
+**Stand 30.11.2026, zweiter Teil erledigt (Limits, `apps/api/src/work/limits.ts`, Migration `0035`):**
+- **Geld:** Tagesbudget für alle Projekte (Standard 10 $), optional je Projekt, und ein Budget je Ticket über alle seine Läufe (Standard 2 $). Geprüft wird vor jeder Stufe eines Laufs und vor dem Start eines Tickets. Ist ein Limit erreicht, endet der Lauf mit dem Grund, und der Ablauf wartet auf den Owner.
+- **Gleichzeitig:** höchstens 3 Tickets insgesamt und 1 je Projekt in Umsetzung (beides einstellbar). Ein abgelehntes Ticket bleibt auf „bereit“.
+- **Weiter ohne Eingriff:** Ein Sprint, der wegen voller Plätze oder leerem Budget stand, läuft weiter, sobald ein Ticket endet, spätestens beim nächsten Cron.
+- **Einstellen:** `GET/PUT /api/limits` (nur Owner, mit Versionsprüfung, Ereignis `limits_changed`). Im Portal unter „Verbrauch“ das Formular „Limits“ für alle Projekte; Limits je Projekt vorerst nur über die API.
+- **Bewusst anders als geplant:** Das Kostenlimit aus der Ticket-Klassifizierung (ADR 0043) wird nicht als harte Grenze benutzt. Die Werte sind Schätzungen einer Stichwort-Heuristik (0,20 $ für ein Standard-Ticket) und würden echte Tickets abbrechen. Hart ist nur, was der Owner einstellt.
+- **Grenze:** Läufe über das Abo auf dem Rechner kosten hier 0 $ und werden nur durch die Obergrenze für gleichzeitige Tickets gebremst.
+
+**Noch offen:** Aufträge mit Lease auf Cloudflare, Idempotenzschlüssel, Beweislauf.
 
 - Zeitlimit je Ablaufschritt und ein Cron, der abgelaufene Schritte und Aufträge zurückholt.
 - Aufträge mit Lease auch auf Cloudflare (`scheduled_jobs` aus dem Node-Host übernehmen).
