@@ -37,6 +37,13 @@ Jeder Aufruf eines Durable Objects zählt als ein Request: RPC, `fetch`, Alarm u
 
 **D1 statt Durable Objects (R6a):** Jede Nachricht eines Gesprächs ist jetzt eine geschriebene Zeile in D1 (Grenze 100.000 am Tag), dazu je Stufe ein paar Zeilen für den Laufzustand. Ein Agenten-Tag mit 20 Stufen schreibt etwa 300 Zeilen; die Grenze trägt damit über 300 solcher Tage.
 
+## Cron: hängende Schritte beenden
+
+Ein Cron-Trigger ruft den Worker alle 15 Minuten auf (`triggers.crons` in `apps/api/wrangler.jsonc`, Handler `scheduled` in `src/cloudflare/worker.ts`). Er beendet Ablaufschritte, die 40 Minuten lang nichts gemeldet haben ([Masterplan Office](../product/office-master-plan.md), Phase 1).
+
+- **Kosten ohne Arbeit:** 96 Worker-Requests am Tag je Umgebung und je Aufruf eine D1-Abfrage über die laufenden Schritte. Kein Durable-Objects-Request.
+- **Kosten bei einem Treffer:** ein Durable-Objects-Request zum Stoppen des Gesprächs und, wenn der Schritt neu startet, die Requests eines normalen Schrittstarts.
+
 ## Wer zuhört: `live_presence`
 
 Der `LiveHub` schreibt beim Verbinden und beim Schließen jedes Sockets, wie viele Verbindungen offen sind und wie viele davon Office-Ansichten sind (Migration `0029_live_presence.sql`). Sender lesen das in D1, bevor sie den Hub aufrufen.

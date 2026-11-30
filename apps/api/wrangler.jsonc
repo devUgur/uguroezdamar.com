@@ -12,6 +12,8 @@
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "api.uguroezdamar.com", "custom_domain": true }],
+  // Every 15 minutes: close workflow steps that stopped reporting (src/maintenance.ts). 96 Worker requests a day.
+  "triggers": { "crons": ["*/15 * * * *"] },
   "observability": { "enabled": true },
   "vars": {
     "DEFAULT_REPO": "devUgur/uguroezdamar.com",
@@ -58,6 +60,7 @@
     "dev": {
       "name": "uguroezdamar-api-dev",
       "routes": [{ "pattern": "api-dev.uguroezdamar.com", "custom_domain": true }],
+      "triggers": { "crons": ["*/15 * * * *"] },
       "vars": {
         "DEFAULT_REPO": "devUgur/uguroezdamar.com",
         "GITHUB_OWNERS": "devUgur",

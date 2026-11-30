@@ -61,6 +61,9 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
   const definition = stepDefinition(run.kind, step);
   const task = await loadTask(env, caller.tenantId, run.task_id);
   if (!task) throw new Error("Aufgabe nicht gefunden.");
+  // A paused agent takes no step; the run then waits for Ugur with this reason.
+  const agent = await env.DB.prepare("SELECT active FROM agents WHERE id = ?").bind(definition.agentId).first<{ active: number }>();
+  if (agent && !agent.active) throw new Error(`${AGENTS[definition.agentId]?.name ?? definition.agentId} ist pausiert.`);
   const threadId = crypto.randomUUID();
   // The step is recorded before its agent starts, so even a very fast run finds it when it ends.
   await env.DB.prepare("INSERT INTO workflow_steps (id, tenant_id, run_id, step, agent_id, thread_id, attempt, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'running')")

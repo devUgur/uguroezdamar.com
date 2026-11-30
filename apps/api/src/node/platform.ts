@@ -11,6 +11,7 @@ import { ThreadRuntime } from "../runtime/thread-runtime.ts";
 import { sqlThread } from "../runtime/thread-store.ts";
 import { actorHost, type ActorHost } from "./actors.ts";
 import { NodeLiveHub } from "./hub.ts";
+import { runMaintenance } from "../maintenance.ts";
 import { pgliteSql } from "./postgres.ts";
 import type { SqlPort } from "../platform/ports.ts";
 import { fileBlobs, memoryBlobs, noInference, noVectors, sqliteKeyValue } from "./storage.ts";
@@ -153,6 +154,7 @@ export function nodePlatform(options: NodePlatformOptions): NodePlatform {
   /** The sweep: due jobs nobody holds, e.g. of a host that stopped. Returns how many this host took. */
   async function poll(): Promise<number> {
     if (closed) return 0;
+    void runMaintenance(env).catch(report("maintenance failed"));
     let started = 0;
     for (const job of await dueJobs(DB)) {
       if (running.has(job.threadKey)) continue;

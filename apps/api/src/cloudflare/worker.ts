@@ -1,4 +1,5 @@
 import api from "../index.ts";
+import { runMaintenance } from "../maintenance.ts";
 import { platformFrom, type CloudflareBindings } from "./platform.ts";
 
 /**
@@ -16,5 +17,9 @@ export { GitGateway, PreviewGateway, RegistryGateway } from "./gateways.ts";
 export default {
   fetch(request: Request, bindings: CloudflareBindings): Promise<Response> {
     return api.fetch(request, platformFrom(bindings));
+  },
+  /** Cron (wrangler.jsonc "triggers"): closes workflow steps that stopped reporting. */
+  scheduled(_controller: ScheduledController, bindings: CloudflareBindings, ctx: ExecutionContext): void {
+    ctx.waitUntil(runMaintenance(platformFrom(bindings)).catch((error: unknown) => console.error("maintenance failed", error instanceof Error ? error.message : error)));
   },
 } satisfies ExportedHandler<CloudflareBindings>;
