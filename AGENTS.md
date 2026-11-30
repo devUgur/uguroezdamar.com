@@ -32,9 +32,9 @@ Diese Datei ist die einzige Regelquelle für Menschen und Agenten. Editor-spezif
 ```bash
 pnpm ugur setup     # einmalig: Infisical und Neon im Browser anmelden
 pnpm dev            # Site :3100 mit dev-Secrets
-pnpm dev:portal     # Portal :3101 und lokale Agenten-API :3103 (Node-Host, ohne Cloudflare)
-pnpm dev:office     # Portal :3101, Office :3102 und Node-Host :3103 (Anmeldung über das Portal)
-                    # UGUR_API=dev: statt des Node-Hosts api-dev auf Cloudflare (teilt das Kontingent mit Produktion)
+pnpm dev:portal     # Portal :3101 gegen api-dev: dieselben Projekte und Daten wie auf dev
+pnpm dev:office     # Portal :3101 und Office :3102 gegen api-dev (Anmeldung über das Portal)
+                    # UGUR_API=local: statt api-dev der lokale Node-Host :3103 mit eigener, leerer Datenbank
 pnpm dev:all        # beide
 pnpm dev:clean      # blockierte Ports freigeben und dev starten
 pnpm kill:ports     # blockierte Ports (3100, 3101 etc.) beenden

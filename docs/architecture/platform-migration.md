@@ -202,7 +202,7 @@
   - `hub.ts`: Live-Hub mit Einmal-Ticket und `live_presence`.
   - `storage.ts`: KV in SQLite, Dateien auf der Platte.
 - **Prozess:** `apps/node-host` ist der Prozess, Node 24 mit `--experimental-transform-types`, `ws` für die WebSocket-Verbindung.
-- **Lokaler Lauf:** `pnpm dev:portal` und `pnpm dev:office` starten ihn mit und setzen `API_URL` auf `http://localhost:3103`. Mit `UGUR_API=dev` geht ein lokaler Lauf bewusst an api-dev.
+- **Lokaler Lauf (seit 30.11.2026 umgekehrt, Masterplan S1):** `pnpm dev:portal` und `pnpm dev:office` sprechen mit api-dev, damit lokal dieselben Daten zu sehen sind wie auf dev. Nur mit `UGUR_API=local` starten sie den Node-Host mit und setzen `API_URL` auf `http://localhost:3103`. Bis dahin war es umgekehrt: Der Node-Host war der Standard, api-dev gab es nur mit `UGUR_API=dev`.
 - **Noch nicht lokal:** Wissenssuche (kein Vektorindex, keine Workers-AI-Embeddings; kommt mit pgvector in R2), Workstation (ADR 0036) und Ausführungs-Nodes (ADR 0042). Modellschlüssel kommen aus der Umgebung oder werden im lokalen Portal eingetragen. Den Schlüssel dafür erzeugt der Host einmal je Datenordner.
 
 **Stand R2 (27.11.2026):**

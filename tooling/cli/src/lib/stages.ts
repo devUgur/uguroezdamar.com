@@ -32,11 +32,12 @@ export const LOCAL_ORIGINS = {
 } as const;
 
 /**
- * Where portal and office of a local run find the agent API: the local Node host, unless `UGUR_API=dev` asks for
- * api-dev on Cloudflare on purpose (cloud-dev). That run shares the account's Durable Objects quota with production.
+ * Where portal and office of a local run find the agent API: api-dev on Cloudflare, so a local run shows the same
+ * projects, tickets and usage as office-dev (office master plan, S1: one place to look). `UGUR_API=local` asks for
+ * the local Node host on purpose, with its own empty database (ADR 0045), e.g. to work without a network.
  */
 export function remoteApi(): boolean {
-  return process.env.UGUR_API === "dev";
+  return process.env.UGUR_API !== "local";
 }
 
 /** The address variables of a local run, replacing the hosted values of the `dev` stage. */

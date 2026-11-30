@@ -23,7 +23,7 @@ export function selectApps(filters: string[], all = false): AppName[] | { unknow
   const unknown = filters.filter((filter) => !APPS.includes(filter as AppName));
   if (unknown.length > 0) return { unknown };
   const chosen = filters.length > 0 ? APPS.filter((app) => filters.includes(app)) : all ? APPS : DEFAULT_APPS;
-  // Portal and office talk to the agent API; a local run brings its own (ADR 0045), unless UGUR_API=dev.
+  // Portal and office talk to api-dev; only UGUR_API=local brings the Node host with its own database (ADR 0045).
   const needsApi = chosen.some((app) => app === "portal" || app === "office");
   return needsApi && !remoteApi() && !chosen.includes("node-host") ? [...chosen, "node-host"] : chosen;
 }
