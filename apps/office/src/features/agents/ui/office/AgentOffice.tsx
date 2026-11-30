@@ -5,7 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@ugur/ui";
 import type { OfficeBoard, OfficeRoom } from "../../types";
 import { BoardDialog } from "../board/BoardDialog";
-import { bubblesByPerson, type BubbleFilter } from "../bubbles/bubbles";
+import { bubblesByPerson } from "../bubbles/bubbles";
+import { bubbleFilterOf } from "../bubbles/filter";
 import { useSpeechBubbles } from "../bubbles/useSpeechBubbles";
 import { CommandBar } from "../command/CommandBar";
 import { Portraits } from "../hud/AgentAvatar";
@@ -28,7 +29,9 @@ import { useDesktop } from "../inspector/useDesktop";
 import { useInspector } from "../inspector/useInspector";
 import type { CameraApi } from "../world/CameraRig";
 import type { Insets } from "../world/framing";
-import { DEVELOPER, personOf } from "./seats";
+import { LiveFeedProvider } from "../stream/feed";
+import { LivePanel } from "../stream/LivePanel";
+import { seatOf } from "./seats";
 import { useCompanion } from "./useCompanion";
 import { useOfficeActions } from "./useOfficeActions";
 import { useOfficeData } from "./useOfficeData";
@@ -58,14 +61,11 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
   const [scope] = useOfficeScope(projects);
   const { selection, tab, view, select, setTab, setView } = useInspector();
   const [prefs, setPrefs] = useStagePrefs();
-  const bubbleFilter = useMemo<BubbleFilter | null>(
-    () => (prefs?.bubbles ? { kinds: prefs.bubbleKinds, muted: prefs.bubbleMuted, onlySelected: prefs.bubbleOnlySelected } : null),
-    [prefs?.bubbles, prefs?.bubbleKinds, prefs?.bubbleMuted, prefs?.bubbleOnlySelected],
-  );
-  // A seat is the developer's place: the agent behind it is the developer (seats.ts).
-  const selectedAgent = selection?.kind === "seat" ? DEVELOPER : selection?.kind === "agent" ? selection.id : null;
-  const speech = useSpeechBubbles(bubbleFilter, selectedAgent);
-  const { board, tasks, counts, waiting, tickets, approvals, people, states, absent, signs, simulation, team, live, reload, decide } = useOfficeData(room, initialBoard, liveOrigin, scope, speech.push);
+  const bubbleFilter = useMemo(() => bubbleFilterOf(prefs), [prefs]);
+  // Known only with the seats, which come with the data; the bubbles ask at the moment somebody speaks.
+  const [chosen, setChosen] = useState<string | null>(null);
+  const speech = useSpeechBubbles(bubbleFilter, chosen);
+  const { board, tasks, counts, waiting, tickets, approvals, people, states, absent, signs, simulation, team, live, feed, reload, decide } = useOfficeData(room, initialBoard, liveOrigin, scope, speech.push, (delta, speaker) => speech.write(speaker, delta.text));
   const [canDraw, giveUp] = useCanDraw();
   const [worldReady, setWorldReady] = useState(false);
   const markReady = useCallback(() => setWorldReady(true), []);
@@ -89,9 +89,10 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
   const open = desktop ? (prefs?.inspectorOpen ?? false) : sheet && active;
   const selectedId = useCompanion(selection, board.seats);
   const selected = people.find((person) => person.id === selectedId) ?? null;
+  if (chosen !== selectedId) setChosen(selectedId);
   const bubbles = useMemo(
-    () => (bubbleFilter ? bubblesByPerson(speech.bubbles, bubbleFilter, selectedAgent, (agentId) => personOf(board.seats, agentId)) : null),
-    [bubbleFilter, speech.bubbles, selectedAgent, board.seats],
+    () => (bubbleFilter ? bubblesByPerson(speech.bubbles, bubbleFilter, selectedId, speech.writing) : null),
+    [bubbleFilter, speech.bubbles, speech.writing, selectedId],
   );
 
   const setOpen = useCallback((next: boolean) => (desktop ? setPrefs({ inspectorOpen: next }) : setSheet(next)), [desktop, setPrefs]);
@@ -111,7 +112,7 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
     [setView],
   );
   const { team: crew, pick, act: actOn } = useOfficeActions({ people, states, seats: board.seats, absent, tickets, selectedId, simulation, camera, select, show, showTickets });
-  const openSeat = useCallback((id: string) => show({ kind: "seat", id }), [show]);
+  const openSeat = useCallback((id: string) => show({ kind: "seat", id }, "work"), [show]);
   const deskSigns = useMemo(() => ({ byOwner: signs, onOpen: openSeat }), [signs, openSeat]);
   const follow = selected && !absent.includes(selected.id) ? selected.id : null;
   const openBoard = useCallback(() => setView("board"), [setView]);
@@ -135,6 +136,7 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
 
   return (
     <Portraits value={portraits}>
+      <LiveFeedProvider value={feed}>
       <StageLayout
         desktop={prefs ? desktop : null}
         open={open}
@@ -199,7 +201,7 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
                 select(null);
                 camera.current?.overview();
               }} />
-              {prefs ? <ViewMenu prefs={prefs} canDraw={canDraw !== false} camera={camera} agents={agents} onChange={setPrefs} /> : null}
+              {prefs ? <ViewMenu prefs={prefs} canDraw={canDraw !== false} camera={camera} agents={people} onChange={setPrefs} /> : null}
             </TopBar>
           </div>
           {/* Bottom: places and camera left, the central input in the middle, the selection right. With the inspector open,
@@ -212,7 +214,10 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
             {open || !agents.length ? (
               <span className="hidden lg:block" />
             ) : (
-              <CommandBar agents={agents} states={live.states} scope={scope} selectedAgent={selectedAgent} onOpenChat={(id) => show({ kind: "agent", id }, "chat")} className="order-1 w-full lg:order-none" />
+              <div className="order-1 flex w-full flex-col gap-2 lg:order-none">
+                {selected && prefs?.stream ? <LivePanel key={selected.id} person={selected} seat={seatOf(board.seats, selected.id)} state={states[selected.id]} tasks={board.tasks} onOpen={() => actOn(selected.id, { kind: "open", tab: "log" })} onHide={() => setPrefs({ stream: false })} /> : null}
+                <CommandBar agents={people} absent={absent} states={states} scope={scope} selectedAgent={selectedId} onOpenChat={(id) => actOn(id, { kind: "open", tab: "chat" })} onSent={reload} />
+              </div>
             )}
             <div className="order-3 flex justify-end empty:hidden lg:order-none">
               {open ? null : <InspectorPill agent={selected} state={selected ? states[selected.id] : undefined} ticket={selected ? tickets[selected.id]?.title : undefined} onOpen={() => setOpen(true)} />}
@@ -236,6 +241,7 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
           onSelect={show}
         />
       </StageLayout>
+      </LiveFeedProvider>
     </Portraits>
   );
 }

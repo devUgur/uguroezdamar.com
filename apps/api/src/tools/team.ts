@@ -1,0 +1,141 @@
+import { AGENTS } from "../agents/registry.ts";
+import type { Env } from "../env.ts";
+import type { Tool } from "./port.ts";
+
+/**
+ * Who works on what right now (ADR 0051). A conversation with an agent is its own thread and knows nothing of the run
+ * the same agent has on a ticket; with this tool every agent can say what it, or anybody else, is doing. Only given to
+ * conversations (runtime/thread-runtime.ts), so runs on tickets pay no tokens for it.
+ */
+export const TEAM_STATUS = "team_status";
+
+const LAST_EVENTS = 6;
+const STEP_TEXT = 160;
+
+interface OpenRow {
+  thread_id: string;
+  agent_id: string;
+  step: string | null;
+  status: string;
+  title: string | null;
+  project_id: string | null;
+  repo: string | null;
+  private: number;
+  seat: string | null;
+  started_at: number;
+}
+
+const cut = (value: unknown, length = STEP_TEXT) => {
+  const text = (typeof value === "string" ? value : value === undefined || value === null ? "" : JSON.stringify(value)).replace(/\s+/g, " ").trim();
+  return text.length > length ? `${text.slice(0, length - 1)}…` : text;
+};
+
+/** One event as a line; null for those that say nothing about the work. */
+export function workLine(type: string, data: Record<string, unknown>): string | null {
+  switch (type) {
+    case "tool_call":
+      return `Werkzeug ${cut(data.tool, 40)} ${cut(data.args)}`.trim();
+    case "message":
+      return `sagt: ${cut(data.text)}`;
+    case "model_result":
+      return data.text ? `sagt: ${cut(data.text)}` : null;
+    case "coder_step":
+      if (data.kind === "text") return `sagt: ${cut(data.text)}`;
+      return data.kind === "tool_call" ? `Werkzeug ${cut(data.tool, 40)} ${cut(data.args)}`.trim() : null;
+    case "local_implementation":
+      return `Rechner: ${cut(data.step ?? data.phase, 40)}`;
+    case "approval_requested":
+      return `wartet auf Ugurs Freigabe: ${cut(data.summary ?? data.tool)}`;
+    case "error":
+      return `Fehler: ${cut(data.message)}`;
+    default:
+      return null;
+  }
+}
+
+async function openWork(env: Env, tenantId: string, projectId: string, ownThread: string): Promise<OpenRow[]> {
+  const seat = "COALESCE(n.name, 'Cloud') AS seat";
+  const { results } = await env.DB.prepare(
+    `SELECT s.thread_id, s.agent_id, s.step, s.status, t.title, t.project_id, p.repo, (p.visibility <> 'public') AS private, ${seat}, s.started_at
+       FROM workflow_steps s
+       JOIN workflow_runs w ON w.id = s.run_id AND w.tenant_id = s.tenant_id AND w.status = 'running'
+       JOIN tasks t ON t.id = w.task_id AND t.tenant_id = w.tenant_id
+       LEFT JOIN projects p ON p.id = t.project_id AND p.tenant_id = t.tenant_id
+       LEFT JOIN runs r ON r.tenant_id = s.tenant_id AND r.id = (SELECT id FROM runs WHERE tenant_id = s.tenant_id AND thread_id = s.thread_id ORDER BY started_at DESC LIMIT 1)
+       LEFT JOIN execution_nodes n ON n.tenant_id = s.tenant_id AND 'node:' || n.id = r.seat_id
+      WHERE s.tenant_id = ? AND s.status IN ('running', 'waiting_approval') AND (? = '' OR t.project_id = ?)
+      ORDER BY s.started_at DESC LIMIT 12`,
+  ).bind(tenantId, projectId, projectId).all<OpenRow>();
+  const { results: talks } = await env.DB.prepare(
+    `SELECT r.thread_id, r.agent_id, NULL AS step, r.status, h.title, r.project_id, p.repo, (p.visibility <> 'public') AS private, ${seat}, r.started_at / 1000 AS started_at
+       FROM runs r
+       JOIN threads h ON h.id = r.thread_id AND h.tenant_id = r.tenant_id
+       LEFT JOIN projects p ON p.id = r.project_id AND p.tenant_id = r.tenant_id
+       LEFT JOIN execution_nodes n ON n.tenant_id = r.tenant_id AND 'node:' || n.id = h.seat_id
+      WHERE r.tenant_id = ? AND r.status = 'running' AND r.kind = 'chat' AND r.thread_id <> ? AND (? = '' OR r.project_id = ?)
+      ORDER BY r.started_at DESC LIMIT 8`,
+  ).bind(tenantId, ownThread, projectId, projectId).all<OpenRow>();
+  return [...results, ...talks];
+}
+
+async function lastLines(env: Env, tenantId: string, threadId: string): Promise<string[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT type, data FROM events WHERE tenant_id = ? AND thread_id = ?
+        AND type IN ('tool_call', 'message', 'model_result', 'coder_step', 'local_implementation', 'approval_requested', 'error')
+      ORDER BY id DESC LIMIT 25`,
+  ).bind(tenantId, threadId).all<{ type: string; data: string | null }>();
+  const lines: string[] = [];
+  for (const row of results) {
+    try {
+      const line = workLine(row.type, JSON.parse(row.data ?? "{}") as Record<string, unknown>);
+      if (line) lines.push(line);
+    } catch {
+      // An unreadable event says nothing.
+    }
+    if (lines.length === LAST_EVENTS) break;
+  }
+  return lines.reverse();
+}
+
+const teamStatus: Tool = {
+  spec: {
+    name: TEAM_STATUS,
+    description: "Wer arbeitet gerade woran: laufende und wartende Schritte aller Agenten mit Platz (Rechner oder Cloud), Beginn und den letzten Handlungen. Für Fragen wie „Was machst du gerade?“.",
+    parameters: { type: "object", properties: {} },
+  },
+  async run(_args, context) {
+    const rows = await openWork(context.env, context.tenantId, context.projectId, context.threadId ?? "");
+    // What agents do in a private repository is content of it: it stays with the models that may see it (ADR 0033).
+    const repos = [...new Set(rows.flatMap((row) => (row.private && row.repo ? [row.repo] : [])))];
+    if (repos.length) await context.markPrivate?.(repos);
+    const now = Date.now() / 1000;
+    const work = await Promise.all(
+      rows.map(async (row) => ({
+        agent: AGENTS[row.agent_id]?.name ?? row.agent_id,
+        you: row.agent_id === context.agentId,
+        place: row.seat,
+        doing: row.title ?? "Gespräch",
+        step: row.step ?? "Gespräch",
+        status: row.status === "waiting_approval" ? "wartet auf Ugurs Freigabe, arbeitet nicht" : "arbeitet",
+        project: row.project_id,
+        sinceMinutes: Math.max(0, Math.round((now - row.started_at) / 60)),
+        last: await lastLines(context.env, context.tenantId, row.thread_id),
+      })),
+    );
+    return { scope: context.projectId || "alle Projekte", working: work, ...(work.length ? {} : { note: "Gerade arbeitet niemand und nichts wartet auf eine Freigabe." }) };
+  },
+};
+
+export const teamTools: Tool[] = [teamStatus];
+
+/** What a conversation adds to an agent's prompt; a run on a ticket does not get it. */
+export function conversationRule(seat: { name: string; online: boolean } | null): string {
+  return [
+    "",
+    "Dies ist ein Gespräch mit Ugur, kein Ticket: Antworte ihm direkt in normalem Text, auch wenn dein Auftrag oben ein festes Ausgabeformat nennt.",
+    `Fragt er, was du oder jemand im Team gerade tut oder warum etwas wartet, rufe ${TEAM_STATUS} auf; du selbst weißt von deinen Läufen an Tickets sonst nichts.`,
+    ...(seat
+      ? [`Du bist der Entwickler am Rechner „${seat.name}“ (${seat.online ? "online" : "offline"}). Tickets setzt dort Claude Code um, nur über die Tafel; dieses Gespräch führst du über die Cloud, ohne Zugriff auf Dateien des Rechners.`]
+      : []),
+  ].join("\n");
+}

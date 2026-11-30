@@ -4,7 +4,8 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { Button, ThemeToggle, TooltipProvider } from "@ugur/ui";
 import { TASK_STATUSES, type AgentSummary } from "../../types";
 import { countByStatus } from "../board/board";
-import { bubblesByPerson, type BubbleFilter } from "../bubbles/bubbles";
+import { bubblesByPerson } from "../bubbles/bubbles";
+import { bubbleFilterOf } from "../bubbles/filter";
 import { sampleEvents } from "../bubbles/samples";
 import { useSpeechBubbles } from "../bubbles/useSpeechBubbles";
 import { CommandBar } from "../command/CommandBar";
@@ -55,12 +56,9 @@ export function WorldLab() {
   const { simulation, team } = useOfficeSimulation(agents, states);
   const board = useMemo(() => ({ title: `Labor (${TASK_STATUSES.length} Spalten)`, counts: COUNTS, onOpen: () => undefined }), []);
   const select = useCallback((id: string) => setSelectedId((current) => (current === id ? null : id)), []);
-  const bubbleFilter = useMemo<BubbleFilter | null>(
-    () => (prefs?.bubbles ? { kinds: prefs.bubbleKinds, muted: prefs.bubbleMuted, onlySelected: prefs.bubbleOnlySelected } : null),
-    [prefs?.bubbles, prefs?.bubbleKinds, prefs?.bubbleMuted, prefs?.bubbleOnlySelected],
-  );
+  const bubbleFilter = useMemo(() => bubbleFilterOf(prefs), [prefs]);
   const speech = useSpeechBubbles(bubbleFilter, selectedId);
-  const bubbles = useMemo(() => (bubbleFilter ? bubblesByPerson(speech.bubbles, bubbleFilter, selectedId, (id) => id) : null), [bubbleFilter, speech.bubbles, selectedId]);
+  const bubbles = useMemo(() => (bubbleFilter ? bubblesByPerson(speech.bubbles, bubbleFilter, selectedId, speech.writing) : null), [bubbleFilter, speech.bubbles, speech.writing, selectedId]);
 
   return (
     <TooltipProvider>
@@ -77,7 +75,7 @@ export function WorldLab() {
           <Button variant="secondary" size="sm" onClick={() => setLarge((value) => !value)}>
             {large ? "kleines Team" : "großes Team"}
           </Button>
-          <Button variant="secondary" size="sm" disabled={!prefs?.bubbles} title={prefs?.bubbles ? undefined : "Erst unter Ansicht einschalten"} onClick={() => sampleEvents().forEach(speech.push)}>
+          <Button variant="secondary" size="sm" disabled={!prefs?.bubbles} title={prefs?.bubbles ? undefined : "Erst unter Ansicht einschalten"} onClick={() => sampleEvents().forEach((event) => speech.push(event))}>
             Sprechblasen-Szene
           </Button>
           {prefs ? <ViewMenu prefs={prefs} canDraw={canDraw !== false} camera={camera} agents={agents} onChange={setPrefs} /> : null}
@@ -90,7 +88,7 @@ export function WorldLab() {
             <CameraDock camera={camera} />
           </div>
           {/* Only to look at: without sign-in, sending fails. */}
-          <CommandBar agents={agents} states={states} scope={null} selectedAgent={selectedId} onOpenChat={() => undefined} className="absolute bottom-3 left-1/2 w-[min(40rem,calc(100%-24rem))] -translate-x-1/2" />
+          <CommandBar absent={[]} agents={agents} states={states} scope={null} selectedAgent={selectedId} onOpenChat={() => undefined} className="absolute bottom-3 left-1/2 w-[min(40rem,calc(100%-24rem))] -translate-x-1/2" />
         </div>
       </main>
     </TooltipProvider>

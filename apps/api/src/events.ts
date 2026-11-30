@@ -134,7 +134,7 @@ export async function emit(env: Env, event: AgentEvent): Promise<StoredEvent> {
 
 export async function recentEvents(
   env: Env,
-  options: { tenantId: string; sinceId?: number; beforeId?: number; agentId?: string; threadId?: string; limit?: number },
+  options: { tenantId: string; sinceId?: number; beforeId?: number; agentId?: string; threadId?: string; seatId?: string; agentsOnly?: boolean; limit?: number },
 ): Promise<StoredEvent[]> {
   const limit = Math.min(Math.max(options.limit ?? 100, 1), 500);
   const conditions: string[] = [];
@@ -156,6 +156,15 @@ export async function recentEvents(
     conditions.push("thread_id = ?");
     params.push(options.threadId);
   }
+  // A seat's work: the runs on that machine and the conversations with its developer; the cloud has all the rest.
+  if (options.seatId === "cloud") {
+    conditions.push("agent_id = 'developer' AND thread_id NOT IN (SELECT thread_id FROM runs WHERE tenant_id = ? AND seat_id IS NOT NULL AND thread_id IS NOT NULL UNION SELECT id FROM threads WHERE tenant_id = ? AND seat_id IS NOT NULL)");
+    params.push(options.tenantId, options.tenantId);
+  } else if (options.seatId) {
+    conditions.push("thread_id IN (SELECT thread_id FROM runs WHERE tenant_id = ? AND seat_id = ? UNION SELECT id FROM threads WHERE tenant_id = ? AND seat_id = ?)");
+    params.push(options.tenantId, options.seatId, options.tenantId, options.seatId);
+  }
+  if (options.agentsOnly) conditions.push("agent_id IS NOT NULL");
   const more = conditions.map((condition) => ` AND ${condition}`).join("");
   const { results } = await env.DB.prepare(`SELECT * FROM events WHERE tenant_id = ?${more} ORDER BY id DESC LIMIT ?`)
     .bind(...params, limit)

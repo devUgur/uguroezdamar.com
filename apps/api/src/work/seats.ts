@@ -12,6 +12,7 @@ export const nodeSeat = (nodeId: string) => `node:${nodeId}`;
 
 /** A run older than this without an end no longer counts as the seat's current work (its step is closed by then). */
 const RECENT_RUNS = 5;
+const CONVERSATIONS = 10;
 
 export interface SeatJob {
   taskId: string;
@@ -20,12 +21,15 @@ export interface SeatJob {
   threadId: string;
   /** Where the machine is in its job: source, coding or verify; null for the cloud and before the first report. */
   phase: string | null;
+  /** Nobody works while a step waits for Ugur's approval; the seat still holds its ticket. */
+  status: "running" | "waiting_approval";
   /** Seconds since the epoch (workflow_steps). */
   startedAt: number;
 }
 
 export interface SeatRun {
   runId: string;
+  threadId: string | null;
   taskId: string | null;
   title: string | null;
   projectId: string | null;
@@ -50,6 +54,8 @@ export interface Seat {
   lastSeenAt: number | null;
   jobs: SeatJob[];
   recent: SeatRun[];
+  /** Newest conversations with the developer of this machine; empty for the cloud, which has all the others. */
+  conversations: string[];
 }
 
 interface NodeRow {
@@ -68,6 +74,7 @@ interface OpenRunRow {
   title: string;
   project_id: string | null;
   started_at: number;
+  status: SeatJob["status"];
 }
 
 function capabilitiesOf(raw: string | null): { device: Seat["device"]; capabilities: Seat["capabilities"] } {
@@ -85,12 +92,12 @@ function capabilitiesOf(raw: string | null): { device: Seat["device"]; capabilit
 
 /** Every seat of a tenant with what it works on now and what it did last. */
 export async function listSeats(env: Env, tenantId: string): Promise<Seat[]> {
-  const [nodes, open, recent, phases] = await Promise.all([
+  const [nodes, open, recent, phases, talks] = await Promise.all([
     env.DB.prepare("SELECT id, name, status, project_id, capabilities_json, last_seen_at FROM execution_nodes WHERE tenant_id = ? AND status <> 'revoked' ORDER BY created_at").bind(tenantId).all<NodeRow>(),
     // What is being implemented right now: the open implementation steps, each with the seat of its newest run (a
     // step that waits for an approval has no running run any more, but still belongs to its seat).
     env.DB.prepare(
-      `SELECT r.seat_id, s.thread_id, t.id AS task_id, t.title, t.project_id, s.started_at
+      `SELECT r.seat_id, s.thread_id, t.id AS task_id, t.title, t.project_id, s.started_at, s.status
          FROM workflow_steps s
          JOIN workflow_runs w ON w.id = s.run_id AND w.tenant_id = s.tenant_id
          JOIN tasks t ON t.id = w.task_id AND t.tenant_id = w.tenant_id
@@ -99,17 +106,18 @@ export async function listSeats(env: Env, tenantId: string): Promise<Seat[]> {
         ORDER BY s.started_at`,
     ).bind(tenantId).all<OpenRunRow>(),
     env.DB.prepare(
-      `SELECT r.id, r.seat_id, r.task_id, t.title, r.project_id, r.status, r.started_at, r.ended_at
+      `SELECT r.id, r.seat_id, r.thread_id, r.task_id, t.title, r.project_id, r.status, r.started_at, r.ended_at
          FROM runs r LEFT JOIN tasks t ON t.id = r.task_id AND t.tenant_id = r.tenant_id
         WHERE r.tenant_id = ? AND r.agent_id = 'developer' AND r.kind = 'task' AND r.status <> 'running'
         ORDER BY r.started_at DESC LIMIT 60`,
-    ).bind(tenantId).all<{ id: string; seat_id: string | null; task_id: string | null; title: string | null; project_id: string | null; status: string; started_at: number; ended_at: number | null }>(),
+    ).bind(tenantId).all<{ id: string; seat_id: string | null; thread_id: string | null; task_id: string | null; title: string | null; project_id: string | null; status: string; started_at: number; ended_at: number | null }>(),
     // The newest phase a machine reported for each conversation.
     env.DB.prepare(
       `SELECT e.thread_id, e.data FROM events e
         WHERE e.tenant_id = ? AND e.type = 'local_implementation'
           AND e.id IN (SELECT MAX(id) FROM events WHERE tenant_id = ? AND type = 'local_implementation' AND ts > (unixepoch() - 7200) * 1000 GROUP BY thread_id)`,
     ).bind(tenantId, tenantId).all<{ thread_id: string | null; data: string | null }>(),
+    env.DB.prepare("SELECT id, seat_id FROM threads WHERE tenant_id = ? AND seat_id IS NOT NULL AND archived = 0 ORDER BY updated_at DESC LIMIT 60").bind(tenantId).all<{ id: string; seat_id: string }>(),
   ]);
 
   const phaseOf = new Map<string, string>();
@@ -124,12 +132,14 @@ export async function listSeats(env: Env, tenantId: string): Promise<Seat[]> {
   const jobsOf = (seatId: string | null): SeatJob[] =>
     open.results
       .filter((row) => (row.seat_id ?? null) === seatId)
-      .map((row) => ({ taskId: row.task_id, title: row.title, projectId: row.project_id, threadId: row.thread_id, phase: phaseOf.get(row.thread_id) ?? null, startedAt: row.started_at }));
+      .map((row) => ({ taskId: row.task_id, title: row.title, projectId: row.project_id, threadId: row.thread_id, phase: phaseOf.get(row.thread_id) ?? null, status: row.status, startedAt: row.started_at }));
   const recentOf = (seatId: string | null): SeatRun[] =>
     recent.results
       .filter((row) => (row.seat_id ?? null) === seatId)
       .slice(0, RECENT_RUNS)
-      .map((row) => ({ runId: row.id, taskId: row.task_id, title: row.title, projectId: row.project_id, status: row.status, startedAt: row.started_at, endedAt: row.ended_at }));
+      .map((row) => ({ runId: row.id, threadId: row.thread_id, taskId: row.task_id, title: row.title, projectId: row.project_id, status: row.status, startedAt: row.started_at, endedAt: row.ended_at }));
+
+  const conversationsOf = (seatId: string) => talks.results.filter((row) => row.seat_id === seatId).slice(0, CONVERSATIONS).map((row) => row.id);
 
   const seats: Seat[] = nodes.results.map((node) => {
     const id = nodeSeat(node.id);
@@ -144,6 +154,7 @@ export async function listSeats(env: Env, tenantId: string): Promise<Seat[]> {
       lastSeenAt: node.last_seen_at,
       jobs: jobsOf(id),
       recent: recentOf(id),
+      conversations: conversationsOf(id),
     };
   });
   seats.push({
@@ -158,8 +169,25 @@ export async function listSeats(env: Env, tenantId: string): Promise<Seat[]> {
     lastSeenAt: null,
     jobs: jobsOf(null),
     recent: recentOf(null),
+    conversations: [],
   });
   return seats;
+}
+
+/** Whether a machine of this tenant is this seat ("node:<id>"). */
+export async function seatExists(env: Env, tenantId: string, seatId: string): Promise<boolean> {
+  if (!seatId.startsWith("node:")) return false;
+  return Boolean(await env.DB.prepare("SELECT 1 FROM execution_nodes WHERE tenant_id = ? AND id = ? AND status <> 'revoked'").bind(tenantId, seatId.slice(5)).first());
+}
+
+/** A coding CLI on a machine works on the step of this conversation at the moment. */
+export async function localJobRunning(env: Env, tenantId: string, threadId: string): Promise<boolean> {
+  return Boolean(
+    await env.DB.prepare(
+      `SELECT 1 FROM workflow_steps s JOIN runs r ON r.tenant_id = s.tenant_id AND r.thread_id = s.thread_id
+        WHERE s.tenant_id = ? AND s.thread_id = ? AND s.status = 'running' AND r.status = 'running' AND r.seat_id IS NOT NULL`,
+    ).bind(tenantId, threadId).first(),
+  );
 }
 
 function json(data: unknown, status = 200): Response {

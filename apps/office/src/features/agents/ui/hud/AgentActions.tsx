@@ -1,6 +1,6 @@
 "use client";
 
-import { CirclePlusIcon, EyeIcon, ListTodoIcon, MessageSquareIcon, MonitorIcon, PanelRightIcon, SlidersHorizontalIcon, SquareKanbanIcon, TicketIcon, UserRoundIcon, XIcon, type LucideIcon } from "lucide-react";
+import { ActivityIcon, CirclePlusIcon, EyeIcon, ListTodoIcon, MessageSquareIcon, MonitorIcon, PanelRightIcon, SlidersHorizontalIcon, SquareKanbanIcon, TicketIcon, UserRoundIcon, XIcon, type LucideIcon } from "lucide-react";
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "@ugur/ui";
 import type { AgentSummary, Seat } from "../../types";
 import type { AgentTab } from "../inspector/selection";
@@ -29,6 +29,7 @@ interface AgentActionsProps {
 }
 
 const VIEWS: { tab: AgentTab; label: string; icon: LucideIcon }[] = [
+  { tab: "log", label: "Verlauf", icon: ActivityIcon },
   { tab: "work", label: "Arbeit", icon: ListTodoIcon },
   { tab: "settings", label: "Einstellungen", icon: SlidersHorizontalIcon },
   { tab: "profile", label: "Profil", icon: UserRoundIcon },

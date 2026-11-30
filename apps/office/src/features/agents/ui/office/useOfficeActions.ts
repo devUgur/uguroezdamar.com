@@ -61,11 +61,14 @@ export function useOfficeActions({ people, states, seats, absent, tickets, selec
       switch (action.kind) {
         case "face":
           return pick(id);
-        case "open":
-          return show({ kind: "agent", id: agentId }, action.tab);
+        case "open": {
+          // Role and settings belong to the agent; conversation and history to the one developer at his seat.
+          const seat = action.tab === "settings" || action.tab === "profile" ? null : seatOf(seats, id);
+          return show(seat ? { kind: "seat", id: seat.id } : { kind: "agent", id: agentId }, action.tab);
+        }
         case "seat": {
           const seat = seatOf(seats, id);
-          return seat ? show({ kind: "seat", id: seat.id }) : undefined;
+          return seat ? show({ kind: "seat", id: seat.id }, "work") : undefined;
         }
         case "task":
           return show({ kind: "task", id: action.id });

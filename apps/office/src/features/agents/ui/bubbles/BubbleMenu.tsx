@@ -1,17 +1,23 @@
 "use client";
 
 import { MessageCircleIcon } from "lucide-react";
-import { DropdownMenuCheckboxItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "@ugur/ui";
+import { DropdownMenuCheckboxItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "@ugur/ui";
 import type { AgentSummary } from "../../types";
-import type { StagePrefs } from "../hud/stagePrefs";
+import { speakersOf, withSpeakers, type Speakers, type StagePrefs } from "../hud/stagePrefs";
 import { BUBBLE_KIND_LABEL, BUBBLE_KINDS, type BubbleKind } from "./bubbles";
 
 interface BubbleMenuProps {
   prefs: StagePrefs;
-  /** The team: the developer is one agent, whichever seat speaks for him. */
+  /** Everybody in the office, every developer at his seat. */
   agents: AgentSummary[];
   onChange: (change: Partial<StagePrefs>) => void;
 }
+
+const SPEAKERS: { value: Speakers; label: string }[] = [
+  { value: "all", label: "Alle" },
+  { value: "selected", label: "Nur wer ausgewählt ist" },
+  { value: "none", label: "Keine" },
+];
 
 function toggle<T>(list: readonly T[], value: T, on: boolean): T[] {
   return on ? [...list.filter((entry) => entry !== value), value] : list.filter((entry) => entry !== value);
@@ -20,19 +26,36 @@ function toggle<T>(list: readonly T[], value: T, on: boolean): T[] {
 /** Keeps the menu open: filters are seldom set with one click. */
 const stayOpen = (event: Event) => event.preventDefault();
 
-/** Speech bubbles in the view menu: on or off, which kinds of events, and from whom. */
+/** Speech bubbles and stream in the view menu: from whom, how much, and which kinds of events. */
 export function BubbleMenu({ prefs, agents, onChange }: BubbleMenuProps) {
-  const off = !prefs.bubbles;
+  const speakers = speakersOf(prefs);
+  const off = speakers === "none";
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>
         <MessageCircleIcon />
-        Sprechblasen
+        Sprechblasen & Stream
       </DropdownMenuSubTrigger>
       <DropdownMenuPortal>
-        <DropdownMenuSubContent className="max-h-[min(32rem,var(--radix-dropdown-menu-content-available-height))] w-60 overflow-y-auto">
-          <DropdownMenuCheckboxItem checked={prefs.bubbles} onSelect={stayOpen} onCheckedChange={(bubbles) => onChange({ bubbles })}>
-            Sprechblasen zeigen
+        <DropdownMenuSubContent className="max-h-[min(36rem,var(--radix-dropdown-menu-content-available-height))] w-72 overflow-y-auto">
+          <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Sprechblasen</DropdownMenuLabel>
+          <DropdownMenuRadioGroup value={speakers} onValueChange={(next) => onChange(withSpeakers(next as Speakers))}>
+            {SPEAKERS.map(({ value, label }) => (
+              <DropdownMenuRadioItem key={value} value={value} onSelect={stayOpen}>
+                {label}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Wie</DropdownMenuLabel>
+          <DropdownMenuCheckboxItem disabled={off} checked={prefs.bubbleWriting} onSelect={stayOpen} onCheckedChange={(bubbleWriting) => onChange({ bubbleWriting })}>
+            Text live mitschreiben
+          </DropdownMenuCheckboxItem>
+          <DropdownMenuCheckboxItem disabled={off} checked={prefs.bubbleLong} onSelect={stayOpen} onCheckedChange={(bubbleLong) => onChange({ bubbleLong })}>
+            Lange Blasen
+          </DropdownMenuCheckboxItem>
+          <DropdownMenuCheckboxItem checked={prefs.stream} onSelect={stayOpen} onCheckedChange={(stream) => onChange({ stream })}>
+            Stream der Auswahl über dem Eingabefeld
           </DropdownMenuCheckboxItem>
           <DropdownMenuSeparator />
           <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Was</DropdownMenuLabel>
@@ -49,9 +72,6 @@ export function BubbleMenu({ prefs, agents, onChange }: BubbleMenuProps) {
           ))}
           <DropdownMenuSeparator />
           <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Von wem</DropdownMenuLabel>
-          <DropdownMenuCheckboxItem disabled={off} checked={prefs.bubbleOnlySelected} onSelect={stayOpen} onCheckedChange={(bubbleOnlySelected) => onChange({ bubbleOnlySelected })}>
-            Nur wer ausgewählt ist
-          </DropdownMenuCheckboxItem>
           {agents.map((agent) => (
             <DropdownMenuCheckboxItem
               key={agent.id}

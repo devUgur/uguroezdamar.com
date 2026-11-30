@@ -1,12 +1,13 @@
 import { githubTools } from "./github.ts";
 import { knowledgeTools } from "./knowledge.ts";
 import { sandboxTools } from "./sandbox.ts";
+import { teamTools } from "./team.ts";
 import { verifyTools } from "./verify.ts";
 import { workTools } from "./work.ts";
 import { workspaceTools } from "./workspace.ts";
 import type { Tool } from "./port.ts";
 
-const ALL: Tool[] = [...githubTools, ...workspaceTools, ...knowledgeTools, ...sandboxTools, ...verifyTools, ...workTools];
+const ALL: Tool[] = [...githubTools, ...workspaceTools, ...knowledgeTools, ...sandboxTools, ...verifyTools, ...workTools, ...teamTools];
 const BY_NAME = new Map(ALL.map((tool) => [tool.spec.name, tool]));
 
 export function toolsByName(names: readonly string[]): Tool[] {

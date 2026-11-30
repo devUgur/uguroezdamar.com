@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { cn } from "@ugur/core";
-import { ChartColumnIcon, ChevronRightIcon, CircleCheckIcon, LightbulbIcon, ListTodoIcon, MonitorIcon, ShieldCheckIcon, SlidersHorizontalIcon, type LucideIcon } from "lucide-react";
+import { ActivityIcon, ChartColumnIcon, ChevronRightIcon, CircleCheckIcon, LightbulbIcon, ListTodoIcon, MonitorIcon, ShieldCheckIcon, SlidersHorizontalIcon, type LucideIcon } from "lucide-react";
 import { Badge } from "@ugur/ui";
 import type { AgentSummary, OfficeBoard, OfficeScope } from "../../types";
 import { COLUMNS, type StatusCounts } from "../board/board";
@@ -116,6 +116,7 @@ export function Overview({ title, scope, board, counts, waiting, agents, people,
         <Area icon={LightbulbIcon} title="Vorhaben" text={initiatives[0] ? `${initiatives[0].title} · ${phaseOf(initiatives[0]).text}` : "Beschreibe, was entstehen soll"} value={initiatives.length} onOpen={() => onSelect({ kind: "initiatives" })} />
         <Area icon={ShieldCheckIcon} title="Freigaben" text={approvals ? "warten auf dich" : "keine offen"} value={approvals} alert={approvals > 0} onOpen={() => onSelect({ kind: "approvals" })} />
         <Area icon={SlidersHorizontalIcon} title="Autonomie" text={!policies ? "nicht lesbar" : level ? LEVEL_LABEL[level] : levels.map((entry) => `${LEVEL_LABEL[entry.level]} ${entry.count}`).join(" · ") || "keine Projekte"} onOpen={() => onSelect({ kind: "autonomy" })} />
+        <Area icon={ActivityIcon} title="Verlauf" text="Jeder Schritt aller Agenten, live, mit Tokens" onOpen={() => onSelect({ kind: "activity" })} />
         <Area icon={ChartColumnIcon} title="Verbrauch heute" text={spend && usage ? `${spend.calls} Aufrufe · ${usage.running} Läufe aktiv` : "nicht lesbar"} value={spend ? `$${spend.costUsd.toFixed(2)}` : "–"} onOpen={() => onSelect({ kind: "usage" })} />
       </ul>
 

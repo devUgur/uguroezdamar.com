@@ -14,13 +14,15 @@ interface AgentChatProps {
   /** Scope from the office navigation: null is the company level. */
   projectId: string | null;
   scopeName: string | null;
+  /** The machine whose developer one talks to; null: the cloud, and every other agent. */
+  seatId?: string | null;
 }
 
 /**
  * The agent's newest conversation in this scope. Looking at an agent creates nothing: a new conversation begins with
  * its first message.
  */
-export function AgentChat({ agent, projectId, scopeName }: AgentChatProps) {
+export function AgentChat({ agent, projectId, scopeName, seatId = null }: AgentChatProps) {
   /** undefined: loading; null: no conversation yet. */
   const [view, setView] = useState<ChatView | null | undefined>(undefined);
   const [failed, setFailed] = useState<string | null>(null);
@@ -28,14 +30,14 @@ export function AgentChat({ agent, projectId, scopeName }: AgentChatProps) {
 
   useEffect(() => {
     let cancelled = false;
-    findAgentChat(agent.id, projectId).then(
+    findAgentChat(agent.id, projectId, seatId).then(
       (found) => !cancelled && setView((current) => current ?? found),
       (error: unknown) => !cancelled && setFailed(error instanceof Error ? error.message : "Gespräch konnte nicht geladen werden."),
     );
     return () => {
       cancelled = true;
     };
-  }, [agent.id, projectId]);
+  }, [agent.id, projectId, seatId]);
 
   const threadId = view?.detail.thread.id;
   const refresh = useCallback(() => {
@@ -48,7 +50,7 @@ export function AgentChat({ agent, projectId, scopeName }: AgentChatProps) {
 
   async function begin(text: string): Promise<boolean> {
     try {
-      const opened = await openAgentChat(agent.id, true, projectId);
+      const opened = await openAgentChat(agent.id, true, projectId, seatId);
       const result = await sendMessage(opened.detail.thread.id, text);
       if (!result.ok) toast.error(result.error ?? "Nachricht konnte nicht gesendet werden.");
       // The conversation exists now, also when the message failed: the next try continues it.
@@ -72,6 +74,7 @@ export function AgentChat({ agent, projectId, scopeName }: AgentChatProps) {
               ? `Neues Gespräch im Projekt ${scopeName}. ${agent.name} liest das Repository; was geschrieben wird, entscheidet die Autonomie des Projekts.`
               : `Neues Gespräch auf Firmenebene, ohne Repository. Für Arbeit am Code wähle links ein Projekt.`}
           </p>
+          {seatId ? <p>Dieses Gespräch führt der Entwickler über die Cloud. Auf dem Rechner selbst läuft Arbeit als Ticket von der Tafel.</p> : null}
           {view ? (
             <Button type="button" variant="outline" size="sm" onClick={() => setFresh(false)}>
               Zum letzten Gespräch

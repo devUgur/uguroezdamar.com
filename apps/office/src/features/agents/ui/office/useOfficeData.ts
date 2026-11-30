@@ -7,7 +7,10 @@ import { countByStatus, tasksInScope } from "../board/board";
 import { currentTickets } from "../board/tickets";
 import { needsOwner } from "../inspector/needsOwner";
 import { useOfficeSimulation } from "../world/useOfficeSimulation";
-import { absentFrom, peopleOf, personOf, signsOf, statesOf } from "./seats";
+import type { LiveDelta } from "../live/useLiveSocket";
+import { createFeed } from "../stream/feed";
+import { activityOf } from "./agentState";
+import { absentFrom, DEVELOPER, peopleOf, personOf, personOfThread, signsOf, speakerOf, statesOf, withApprovals, type ThreadActivity } from "./seats";
 import { useOfficeLive } from "./useOfficeLive";
 
 /** Live events after which the board data is stale. */
@@ -22,8 +25,10 @@ export function useOfficeData(
   initialBoard: OfficeBoard,
   liveOrigin: string | null,
   scope: OfficeScope,
-  /** Every live event, e.g. for the speech bubbles. */
-  onEvent?: (event: AgentEvent) => void,
+  /** Every live event with the person it comes from, e.g. for the speech bubbles. */
+  onEvent?: (event: AgentEvent, speaker: string | null) => void,
+  /** Text somebody is writing at this moment. */
+  onDelta?: (delta: LiveDelta, speaker: string) => void,
 ) {
   const { agents } = room;
   const [board, setBoard] = useState(initialBoard);
@@ -31,6 +36,12 @@ export function useOfficeData(
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const forward = useRef(onEvent);
   forward.current = onEvent;
+  const forwardDelta = useRef(onDelta);
+  forwardDelta.current = onDelta;
+  const [feed] = useState(createFeed);
+  const seatsNow = useRef(initialBoard.seats);
+  /** What the developer does in each conversation heard of since the office is open. */
+  const [talks, setTalks] = useState<Record<string, ThreadActivity>>({});
   const handOff = useRef<(from: string, to: string) => void>(undefined);
 
   const reload = useCallback(() => {
@@ -38,20 +49,46 @@ export function useOfficeData(
   }, []);
   const onLiveEvent = useCallback(
     (event: AgentEvent) => {
-      forward.current?.(event);
+      const speaker = speakerOf(seatsNow.current, event);
+      forward.current?.(event, speaker);
+      feed.event(event, speaker);
+      const activity = event.agentId === DEVELOPER && event.threadId && speaker ? activityOf(event.type, event.data?.phase) : null;
+      if (activity && event.threadId && speaker) {
+        const { threadId, ts } = event;
+        setTalks((current) => {
+          const before = current[threadId];
+          if (before?.activity === activity && before.person === speaker) return current;
+          // The newest conversations are enough; an old one that is over says nothing.
+          return Object.fromEntries([[threadId, { person: speaker, activity, since: ts }] as const, ...Object.entries(current).filter(([id]) => id !== threadId)].slice(0, 40));
+        });
+      }
       if (event.type === "agent_handoff" && typeof event.data?.from === "string" && typeof event.data.to === "string") handOff.current?.(event.data.from, event.data.to);
       if (!WORK_EVENT.test(event.type)) return;
       clearTimeout(timer.current);
       timer.current = setTimeout(reload, 1_200);
     },
-    [reload],
+    [reload, feed],
+  );
+  const onLiveDelta = useCallback(
+    (delta: LiveDelta) => {
+      if (!delta.agentId) return;
+      const speaker = personOfThread(seatsNow.current, delta.agentId, delta.threadId);
+      forwardDelta.current?.(delta, speaker);
+      feed.delta(delta, speaker);
+    },
+    [feed],
   );
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  const live = useOfficeLive(agents, liveOrigin, room.presence, room.presenceError, onLiveEvent);
+  const live = useOfficeLive(agents, liveOrigin, room.presence, room.presenceError, onLiveEvent, onLiveDelta);
   const { seats } = board;
+  seatsNow.current = seats;
   const people = useMemo(() => peopleOf(agents, seats), [agents, seats]);
-  const states = useMemo(() => statesOf(live.states, seats), [live.states, seats]);
+  const asking = useMemo(
+    () => board.approvals.filter((approval) => !decided.has(approval.id)).map((approval) => personOfThread(seats, approval.agentId, approval.threadId ?? undefined)),
+    [board.approvals, decided, seats],
+  );
+  const states = useMemo(() => withApprovals(statesOf(live.states, seats, Object.values(talks)), asking), [live.states, seats, talks, asking]);
   const absent = useMemo(() => absentFrom(seats), [seats]);
   const { simulation, team } = useOfficeSimulation(people, states, absent);
   useEffect(() => {
@@ -74,5 +111,5 @@ export function useOfficeData(
   const approvals = useMemo(() => current.approvals.filter((approval) => !scope || !approval.projectId || approval.projectId === scope), [current.approvals, scope]);
   const decide = useCallback((id: string) => setDecided((ids) => new Set(ids).add(id)), []);
 
-  return { board: current, tasks, counts, waiting, tickets, approvals, people, states, absent, signs, simulation, team, live, reload, decide };
+  return { board: current, tasks, counts, waiting, tickets, approvals, people, states, absent, signs, simulation, team, live, feed, reload, decide };
 }

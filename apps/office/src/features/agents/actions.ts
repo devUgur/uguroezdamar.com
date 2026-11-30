@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { AgentsApiError, agentsApi, agentsApiOrigin, isAgentsApiId } from "@/src/adapters/agents-api";
 import { getCurrentSession } from "@/src/adapters/session";
 import { fetchOfficeBoard } from "./queries";
+import { addressOf } from "./person";
 import type { AgentConfig, AgentEvent, AgentSettings, AgentSettingsForm, AgentSummary, ChatView, ModelCatalog, AutonomyLevel, ModelChoice, NewTask, OfficeBoard, OfficeSnapshot, SentTo, TaskPatch, Thread, ThreadDetail } from "./types";
 
 export interface ActionResult {
@@ -131,29 +132,39 @@ export async function loadAgentConfig(agentId: string): Promise<AgentConfig> {
   return agentsApi<AgentConfig>(`/api/agents/${agentId}/config`, who);
 }
 
+/** "cloud" is the developer without a machine: his conversations carry no seat. */
+function assertSeat(seatId: string | null): void {
+  if (seatId !== null && !/^node:[A-Za-z0-9-]{1,60}$/.test(seatId)) throw new Error("Unbekannter Arbeitsplatz.");
+}
+
+/** The newest open conversation with an agent in a scope; a developer at a machine has conversations of his own. */
+function conversation(threads: Thread[], agentId: string, projectId: string | null, seatId: string | null): Thread | undefined {
+  return threads.find((thread) => thread.agentId === agentId && thread.projectId === projectId && (thread.seatId ?? null) === seatId && !thread.taskId);
+}
+
 /**
  * The agent's newest open thread in the office's current scope, or a new one there: where the inspector's conversation begins.
  * The scope comes from the office navigation (company or one project), never from a picker in the chat.
  */
-export async function openAgentChat(agentId: string, fresh = false, projectId: string | null = null): Promise<ChatView> {
+export async function openAgentChat(agentId: string, fresh = false, projectId: string | null = null, seatId: string | null = null): Promise<ChatView> {
   const who = await actor();
   if (!/^[a-z0-9-]{1,40}$/.test(agentId)) throw new Error("Unbekannter Agent.");
   if (projectId !== null && !isProjectId(projectId)) throw new Error("Ungültiges Projekt.");
+  assertSeat(seatId);
   const agents = await agentsApi<AgentSummary[]>("/api/agents", who);
   if (!agents.some((entry) => entry.id === agentId)) throw new Error("Unbekannter Agent.");
-  const existing = fresh
-    ? undefined
-    : (await agentsApi<Thread[]>("/api/threads", who)).find((thread) => thread.agentId === agentId && thread.projectId === projectId && !thread.taskId);
-  const threadId = existing?.id ?? (await agentsApi<Thread>("/api/threads", who, { method: "POST", body: { agentId, projectId } })).id;
+  const existing = fresh ? undefined : conversation(await agentsApi<Thread[]>("/api/threads", who), agentId, projectId, seatId);
+  const threadId = existing?.id ?? (await agentsApi<Thread>("/api/threads", who, { method: "POST", body: { agentId, projectId, seatId } })).id;
   return chatView(threadId, who);
 }
 
 /** The agent's newest open thread in the scope, or null: looking at an agent creates no conversation. */
-export async function findAgentChat(agentId: string, projectId: string | null): Promise<ChatView | null> {
+export async function findAgentChat(agentId: string, projectId: string | null, seatId: string | null = null): Promise<ChatView | null> {
   const who = await actor();
   if (!/^[a-z0-9-]{1,40}$/.test(agentId)) throw new Error("Unbekannter Agent.");
   if (projectId !== null && !isProjectId(projectId)) throw new Error("Ungültiges Projekt.");
-  const thread = (await agentsApi<Thread[]>("/api/threads", who)).find((entry) => entry.agentId === agentId && entry.projectId === projectId && !entry.taskId);
+  assertSeat(seatId);
+  const thread = conversation(await agentsApi<Thread[]>("/api/threads", who), agentId, projectId, seatId);
   return thread ? chatView(thread.id, who) : null;
 }
 
@@ -191,23 +202,28 @@ export async function sendToAgents(target: "all" | string[], projectId: string |
   const [agents, threads] = await Promise.all([agentsApi<AgentSummary[]>("/api/agents", who), agentsApi<Thread[]>("/api/threads", who)]);
   const lead = agents.find((agent) => agent.id === LEAD) ?? agents[0];
   const wanted = target === "all" ? (lead ? [lead.id] : []) : [...new Set(target)];
-  if (!wanted.length || wanted.length > MOST_RECIPIENTS || !wanted.every((id) => /^[a-z0-9-]{1,40}$/.test(id))) throw new Error("Ungültige Empfänger.");
-  const recipients = wanted.map((id) => agents.find((agent) => agent.id === id)).filter((agent): agent is AgentSummary => agent !== undefined);
-  if (recipients.length !== wanted.length) throw new Error("Unbekannter Agent.");
-  const names = recipients.map((agent) => agent.name);
+  if (!wanted.length || wanted.length > MOST_RECIPIENTS) throw new Error("Ungültige Empfänger.");
+  const recipients = wanted.map((to) => {
+    const { agentId, seatId } = addressOf(to);
+    assertSeat(seatId);
+    const agent = agents.find((entry) => entry.id === agentId);
+    if (!agent) throw new Error("Unbekannter Agent.");
+    return { to, seatId, agent };
+  });
+  const names = recipients.map(({ agent }) => agent.name);
   const team = agents.filter((agent) => agent.id !== lead?.id).map((agent) => agent.name);
   const message = (agent: AgentSummary) => (target === "all" ? forTeam(trimmed, team, projectId !== null) : forGroup(trimmed, names, agent.name));
 
   const results = await Promise.all(
-    recipients.map(async (agent): Promise<SentTo> => {
+    recipients.map(async ({ to, seatId, agent }): Promise<SentTo> => {
       try {
-        const existing = threads.find((thread) => thread.agentId === agent.id && thread.projectId === projectId && !thread.taskId);
-        const threadId = existing?.id ?? (await agentsApi<Thread>("/api/threads", who, { method: "POST", body: { agentId: agent.id, projectId } })).id;
+        const existing = conversation(threads, agent.id, projectId, seatId);
+        const threadId = existing?.id ?? (await agentsApi<Thread>("/api/threads", who, { method: "POST", body: { agentId: agent.id, projectId, seatId } })).id;
         const body = { text: message(agent).slice(0, 20_000) };
         const result = await agentsApi<{ accepted: boolean; busy?: boolean; message?: string }>(`/api/threads/${threadId}/chat`, who, { method: "POST", body });
-        return { agentId: agent.id, ok: result.accepted, threadId, message: result.message, busy: result.busy === true };
+        return { to, ok: result.accepted, threadId, message: result.message, busy: result.busy === true };
       } catch (error) {
-        return { agentId: agent.id, ok: false, error: error instanceof Error ? error.message : "Unbekannter Fehler" };
+        return { to, ok: false, error: error instanceof Error ? error.message : "Unbekannter Fehler" };
       }
     }),
   );
@@ -257,6 +273,18 @@ export async function eventsSince(threadId: string, sinceId: number): Promise<Ag
 export async function eventsBefore(threadId: string, beforeId: number): Promise<AgentEvent[]> {
   assertThread(threadId);
   return agentsApi<AgentEvent[]>(`/api/events?thread=${threadId}&before=${Math.max(1, Math.floor(beforeId))}&limit=200`, await actor());
+}
+
+/** What agents did, newest page first asked for: everybody's, one agent's or one workplace's (ADR 0051). */
+export async function loadActivity(of: { agentId?: string; seatId?: string }, beforeId?: number): Promise<AgentEvent[]> {
+  const who = await actor();
+  const query = new URLSearchParams({ agents: "1", limit: "200" });
+  if (of.agentId && /^[a-z0-9-]{1,40}$/.test(of.agentId)) query.set("agent", of.agentId);
+  if (of.seatId && /^(?:cloud|node:[A-Za-z0-9-]{1,60})$/.test(of.seatId)) query.set("seat", of.seatId);
+  if (beforeId) query.set("before", String(Math.max(1, Math.floor(beforeId))));
+  const events = await agentsApi<AgentEvent[]>(`/api/events?${query}`, who);
+  // An API from before these filters answers with everything.
+  return events.filter((event) => event.agentId && (!of.agentId || event.agentId === of.agentId));
 }
 
 /** Settings form of an agent: its stored settings, the models it may use and whether the viewer may change them. */

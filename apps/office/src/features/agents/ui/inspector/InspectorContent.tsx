@@ -9,7 +9,8 @@ import { NewInitiativeForm } from "../initiatives/NewInitiativeForm";
 import { phaseOf } from "../initiatives/phase";
 import type { AgentLiveState } from "../office/agentState";
 import type { AgentAction, PersonFacts } from "../hud/AgentActions";
-import { personOf } from "../office/seats";
+import { DEVELOPER, personOf } from "../office/seats";
+import { ActivityStream } from "../stream/ActivityStream";
 import { AgentView } from "./AgentView";
 import { ApprovalsView } from "./ApprovalsView";
 import { AutonomyView } from "./AutonomyView";
@@ -52,6 +53,12 @@ export function InspectorContent({ selection, tab, title, scope, board, tasks, a
   switch (selection.kind) {
     case "usage":
       return <UsageView scope={scope} usage={board.usage} projects={projects} onBack={back} />;
+    case "activity":
+      return (
+        <Panel title="Verlauf" kicker="Alles, was die Agenten tun" onBack={back} flush>
+          <ActivityStream tasks={board.tasks} people={people} seats={board.seats} />
+        </Panel>
+      );
     case "work":
       return <WorkView title={title} tasks={tasks} projects={projects} company={scope === null} onBoard={onBoard} onSelect={onSelect} onBack={back} />;
     case "approvals":
@@ -96,7 +103,7 @@ export function InspectorContent({ selection, tab, title, scope, board, tasks, a
     case "seat": {
       const seat = board.seats.find((entry) => entry.id === selection.id);
       if (!seat) return <Missing what="Arbeitsplatz" onBack={back} />;
-      return <SeatView seat={seat} person={people.find((person) => person.id === seat.occupant.id) ?? null} deliveries={board.deliveries} projectName={projectName} onSelect={onSelect} onBack={back} />;
+      return <SeatView seat={seat} person={people.find((person) => person.id === seat.occupant.id) ?? null} developer={agents.find((entry) => entry.id === DEVELOPER) ?? null} state={team.find(({ person }) => person.id === seat.occupant.id) ? { activity: team.find(({ person }) => person.id === seat.occupant.id)?.activity ?? "idle", since: 0, bubble: "" } : undefined} scope={scope} scopeName={scope ? projectName(scope) : null} tasks={board.tasks} tab={tab} onTab={onTab} deliveries={board.deliveries} projectName={projectName} onSelect={onSelect} onBack={back} />;
     }
     case "task": {
       const task = board.tasks.find((entry) => entry.id === selection.id);

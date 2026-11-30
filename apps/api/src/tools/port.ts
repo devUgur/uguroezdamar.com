@@ -40,6 +40,11 @@ export interface Tool {
    * at once, instead of asking Ugur to approve it (durchstich-plan.md, D0). Null when the call is complete.
    */
   check?(args: Record<string, unknown>): string | null;
+  /**
+   * The result when the call would change nothing, because what it asks for is already there; null otherwise. Only
+   * reads. Asked before the policy, so Ugur never has to approve something that has already happened.
+   */
+  already?(args: Record<string, unknown>, context: ToolContext): Promise<unknown>;
 }
 
 export class ToolInputError extends Error {}

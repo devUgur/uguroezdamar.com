@@ -12,14 +12,17 @@ import { RecipientPicker } from "./RecipientPicker";
 import { defaultRecipients, followSelection, recipientIds, runsFor, type Recipients } from "./recipients";
 
 interface CommandBarProps {
-  /** The team; the developer is one agent, whichever seat he works at. */
+  /** Everybody one can talk to: the agents, the developer once per seat. */
   agents: AgentSummary[];
+  absent: readonly string[];
   states: Record<string, AgentLiveState>;
   scope: OfficeScope;
-  /** The agent behind the selection in the office: a single recipient follows it. */
+  /** Who is selected in the office: a single recipient follows. */
   selectedAgent: string | null;
-  /** Opens one agent's conversation in the inspector, where the answer comes. */
-  onOpenChat: (agentId: string) => void;
+  /** Opens one person's conversation in the inspector, where the answer comes. */
+  onOpenChat: (personId: string) => void;
+  /** A message went out: a new conversation may exist now. */
+  onSent?: () => void;
   className?: string;
 }
 
@@ -32,7 +35,7 @@ function typingSomewhere(target: EventTarget | null): boolean {
  * The office's own input, bottom centre: speak or write to one agent, several or all. Each one answers in its
  * conversation in this scope, the one the inspector shows.
  */
-export function CommandBar({ agents, states, scope, selectedAgent, onOpenChat, className }: CommandBarProps) {
+export function CommandBar({ agents, absent, states, scope, selectedAgent, onOpenChat, onSent, className }: CommandBarProps) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [recipients, setRecipients] = useState<Recipients>(() => defaultRecipients(agents, selectedAgent));
@@ -63,18 +66,19 @@ export function CommandBar({ agents, states, scope, selectedAgent, onOpenChat, c
       const failed = results.filter((result) => !result.ok);
       const sent = results.filter((result) => result.ok);
       if (failed.length) {
-        toast.error(`Nicht angekommen bei ${names(failed.map((result) => result.agentId))}`, { description: failed[0]?.error ?? failed[0]?.message });
+        toast.error(`Nicht angekommen bei ${names(failed.map((result) => result.to))}`, { description: failed[0]?.error ?? failed[0]?.message });
         if (!sent.length) setText(value);
       }
+      if (sent.length) onSent?.();
       const only = sent.length === 1 ? sent[0] : undefined;
       if (only && recipients === "all") {
-        toast.success(`An ${names([only.agentId])} gesendet: er verteilt an das Team.`, { action: { label: "Gespräch öffnen", onClick: () => onOpenChat(only.agentId) } });
+        toast.success(`An ${names([only.to])} gesendet: er verteilt an das Team.`, { action: { label: "Gespräch öffnen", onClick: () => onOpenChat(only.to) } });
       } else if (only) {
-        toast.success(only.busy ? `${names([only.agentId])} liest es beim nächsten Schritt.` : `An ${names([only.agentId])} gesendet.`, {
-          action: { label: "Gespräch öffnen", onClick: () => onOpenChat(only.agentId) },
+        toast.success(only.busy ? `${names([only.to])} liest es beim nächsten Schritt.` : `An ${names([only.to])} gesendet.`, {
+          action: { label: "Gespräch öffnen", onClick: () => onOpenChat(only.to) },
         });
       } else if (sent.length) {
-        toast.success(`An ${sent.length} Agenten gesendet.`, { description: names(sent.map((result) => result.agentId)) });
+        toast.success(`An ${sent.length} Agenten gesendet.`, { description: names(sent.map((result) => result.to)) });
       }
     } catch (error) {
       setText(value);
@@ -96,7 +100,7 @@ export function CommandBar({ agents, states, scope, selectedAgent, onOpenChat, c
         void submit();
       }}
     >
-      <RecipientPicker agents={agents} states={states} value={recipients} onChange={setRecipients} />
+      <RecipientPicker agents={agents} absent={absent} states={states} value={recipients} onChange={setRecipients} />
       <label htmlFor="office-command" className="sr-only">
         Nachricht
       </label>

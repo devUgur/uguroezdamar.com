@@ -8,15 +8,18 @@ import {
   bubbleOfEvent,
   bubblesByPerson,
   cut,
+  endsWriting,
   enqueue,
   MAX_QUEUED,
   MAX_SHOWN,
   passes,
+  tail,
   type Bubble,
   type BubbleState,
 } from "../apps/office/src/features/agents/ui/bubbles/bubbles.ts";
 import { defaultRecipients, followSelection, recipientLabel, runsFor, toggleRecipient } from "../apps/office/src/features/agents/ui/command/recipients.ts";
-import { DEFAULT_PREFS, parsePrefs } from "../apps/office/src/features/agents/ui/hud/stagePrefs.ts";
+import { bubbleFilterOf } from "../apps/office/src/features/agents/ui/bubbles/filter.ts";
+import { DEFAULT_PREFS, parsePrefs, speakersOf, withSpeakers } from "../apps/office/src/features/agents/ui/hud/stagePrefs.ts";
 
 const bubble = (id: number, text = `Satz ${id}`, agentId = "chef"): Bubble => ({ id, agentId, kind: "speech", tone: "speech", text });
 
@@ -86,9 +89,33 @@ describe("bubbles one after another", () => {
     expect(passes({ ...filter, onlySelected: true }, "chef", "speech", "developer")).toBe(false);
     expect(passes({ ...filter, onlySelected: true }, "chef", "speech", null)).toBe(true);
 
-    let state: BubbleState = enqueue({}, bubble(1, "Hallo", "developer"));
+    let state: BubbleState = enqueue({}, bubble(1, "Hallo", "developer@cloud"));
     state = advance(state, 5_000);
-    expect(Object.keys(bubblesByPerson(state, filter, null, (id) => (id === "developer" ? "seat-cloud" : id)))).toEqual(["seat-cloud"]);
+    expect(Object.keys(bubblesByPerson(state, filter, null))).toEqual(["developer@cloud"]);
+    // An agent's id mutes it at every seat, a person's only there.
+    expect(passes({ ...filter, muted: ["developer"] }, "developer@cloud", "speech", null)).toBe(false);
+    expect(passes({ ...filter, muted: ["developer@node:1"] }, "developer@cloud", "speech", null)).toBe(true);
+  });
+
+  it("speaks only for the selection when everybody else is silent", () => {
+    const filter = bubbleFilterOf({ ...DEFAULT_PREFS, ...withSpeakers("selected") })!;
+    expect(passes(filter, "chef", "speech", null)).toBe(false);
+    expect(passes(filter, "chef", "speech", "chef")).toBe(true);
+    expect(passes(filter, "reviewer", "speech", "chef")).toBe(false);
+    expect(bubbleFilterOf({ ...DEFAULT_PREFS, ...withSpeakers("none") })).toBeNull();
+    for (const speakers of ["all", "selected", "none"] as const) expect(speakersOf(parsePrefs(JSON.stringify(withSpeakers(speakers))))).toBe(speakers);
+  });
+
+  it("shows the end of a text that is still being written, after what was said", () => {
+    expect(tail("kurz")).toBe("kurz");
+    expect(tail("wort ".repeat(60) + "Ende", 40)).toMatch(/^….*Ende$/);
+    const filter = bubbleFilterOf({ ...DEFAULT_PREFS, ...withSpeakers("all") })!;
+    const state = advance(enqueue({}, bubble(1)), 5_000);
+    const writing = { chef: { text: "Ich lese gerade", at: 1 } };
+    expect(bubblesByPerson(state, filter, null, writing).chef?.map((entry) => [entry.text, entry.writing ?? false])).toEqual([["Satz 1", false], ["Ich lese gerade", true]]);
+    expect(bubblesByPerson(state, { ...filter, writing: false }, null, writing).chef).toHaveLength(1);
+    expect(endsWriting("message", {})).toBe(true);
+    expect(endsWriting("coder_step", { kind: "usage" })).toBe(false);
   });
 
   it("are off until switched on, and a stored filter is read safely", () => {

@@ -11,6 +11,8 @@ export interface Thread {
   /** null: the conversation is on the company level, without a repository; a project is an inner scope. */
   projectId: string | null;
   taskId: string | null;
+  /** The machine whose developer this conversation is with; null or missing: the cloud, and every other agent. */
+  seatId?: string | null;
   title: string | null;
   model: ModelChoice | null;
   createdBy: string | null;
@@ -59,6 +61,8 @@ export interface AgentEvent {
   type: string;
   agentId?: string;
   threadId?: string;
+  taskId?: string;
+  projectId?: string;
   data?: Record<string, unknown>;
   tokensIn?: number;
   tokensOut?: number;
@@ -123,7 +127,8 @@ export interface OfficeSnapshot {
 
 /** What became of a message from the office's central input, for one agent. */
 export interface SentTo {
-  agentId: string;
+  /** The person of the office the message went to: an agent, or the developer of one seat. */
+  to: string;
   ok: boolean;
   threadId?: string;
   /** The agent was at work: the message joins its run at the next step. */
@@ -253,13 +258,16 @@ export interface Seat {
   projectId: string | null;
   lastSeenAt: number | null;
   /** What is being implemented here right now; on a machine one job at most. */
-  jobs: { taskId: string; title: string; projectId: string | null; threadId: string; phase: string | null; startedAt: number }[];
+  jobs: { taskId: string; title: string; projectId: string | null; threadId: string; phase: string | null; status?: "running" | "waiting_approval"; startedAt: number }[];
   recent: SeatRun[];
+  /** Newest conversations with the developer of this machine; missing from an API before ADR 0051. */
+  conversations?: string[];
 }
 
 /** Times in milliseconds, as the usage ledger keeps them; jobs and lastSeenAt count in seconds. */
 export interface SeatRun {
   runId: string;
+  threadId?: string | null;
   taskId: string | null;
   title: string | null;
   projectId: string | null;

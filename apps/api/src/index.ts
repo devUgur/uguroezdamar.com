@@ -23,7 +23,7 @@ import { handleKnowledge } from "./knowledge/routes.ts";
 import { handleUsage } from "./usage/routes.ts";
 import { handleLimits } from "./work/limits.ts";
 import { handleData } from "./data/routes.ts";
-import { handleSeats } from "./work/seats.ts";
+import { CLOUD_SEAT, handleSeats, localJobRunning, seatExists } from "./work/seats.ts";
 import { infraUsage } from "./usage/infra.ts";
 import { sharedThreadView } from "./runtime/shared-view.ts";
 import { approvalPreview } from "./approval-preview.ts";
@@ -75,6 +75,7 @@ interface ThreadRow {
   agent_id: string;
   project_id: string | null;
   task_id: string | null;
+  seat_id?: string | null;
   title: string | null;
   model: string | null;
   created_by: string | null;
@@ -90,6 +91,8 @@ function toThread(row: ThreadRow) {
     // No project: the conversation is on the company level, without a repository (plan stage 4, office scope).
     projectId: row.project_id ?? null,
     taskId: row.task_id,
+    // The machine whose developer this conversation is with; null: the cloud.
+    seatId: row.seat_id ?? null,
     title: row.title,
     model: row.model ? (JSON.parse(row.model) as { provider: string; model: string }) : null,
     createdBy: row.created_by,
@@ -240,7 +243,7 @@ async function handleThreads(request: Request, env: Env, caller: Caller, path: s
   }
 
   if (path === "/api/threads" && method === "POST") {
-    const input = await body<{ agentId: string; projectId: string | null; title: string; model: { provider: string; model: string } | null }>(request);
+    const input = await body<{ agentId: string; projectId: string | null; seatId: string | null; title: string; model: { provider: string; model: string } | null }>(request);
     const agentId = input.agentId && AGENTS[input.agentId] ? input.agentId : DEFAULT_AGENT;
     const activeAgent = await env.DB.prepare("SELECT 1 FROM agents WHERE id = ? AND active = 1").bind(agentId).first();
     if (!activeAgent) return json({ error: "Der ausgewählte Agent ist nicht aktiv." }, 409);
@@ -248,9 +251,12 @@ async function handleThreads(request: Request, env: Env, caller: Caller, path: s
       const project = await env.DB.prepare("SELECT 1 FROM projects WHERE tenant_id = ? AND id = ? AND status = 'active'").bind(caller.tenantId, input.projectId).first();
       if (!project) return json({ error: "Unbekanntes oder entferntes Projekt" }, 400);
     }
+    // Only the developer has several seats; the cloud's is the conversation without one.
+    const seatId = input.seatId && input.seatId !== CLOUD_SEAT ? input.seatId : null;
+    if (seatId && (agentId !== "developer" || !(await seatExists(env, caller.tenantId, seatId)))) return json({ error: "Unbekannter Arbeitsplatz" }, 400);
     const id = crypto.randomUUID();
-    await env.DB.prepare("INSERT INTO threads (id, tenant_id, agent_id, project_id, title, model, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .bind(id, caller.tenantId, agentId, input.projectId || null, input.title?.slice(0, 120) ?? null, input.model ? JSON.stringify(input.model) : null, caller.actor)
+    await env.DB.prepare("INSERT INTO threads (id, tenant_id, agent_id, project_id, seat_id, title, model, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(id, caller.tenantId, agentId, input.projectId || null, seatId, input.title?.slice(0, 120) ?? null, input.model ? JSON.stringify(input.model) : null, caller.actor)
       .run();
     const row = await loadThread(env, caller.tenantId, id);
     return json(row ? toThread(row) : { id }, 201);
@@ -343,6 +349,10 @@ async function handleThreads(request: Request, env: Env, caller: Caller, path: s
     if (!text) return json({ error: "Leere Nachricht" }, 400);
     const activeAgent = await env.DB.prepare("SELECT 1 FROM agents WHERE id = ? AND active = 1").bind(thread.agent_id).first();
     if (!activeAgent) return json({ error: "Der Agent dieser Unterhaltung ist deaktiviert." }, 409);
+    // A machine works on this step right now: a run of the cloud in the same conversation would end it under its hands.
+    if (thread.task_id && (await localJobRunning(env, caller.tenantId, threadId))) {
+      return json({ error: "Hier arbeitet gerade ein Rechner; sein Lauf nimmt keine Nachrichten an. Frag den Entwickler in seinem eigenen Gespräch." }, 409);
+    }
     // The first message names the thread.
     await env.DB.prepare("/* tenant:parent */ UPDATE threads SET title = COALESCE(title, ?), updated_at = unixepoch() WHERE id = ?")
       .bind(text.replace(/\s+/g, " ").slice(0, 80), threadId)
@@ -519,6 +529,10 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
         sinceId: Number(url.searchParams.get("since") ?? 0) || undefined,
         beforeId: Number(url.searchParams.get("before") ?? 0) || undefined,
         threadId: url.searchParams.get("thread") ?? undefined,
+        agentId: url.searchParams.get("agent") ?? undefined,
+        seatId: url.searchParams.get("seat") ?? undefined,
+        // Only what agents did: the timeline of the office leaves out machines coming and going.
+        agentsOnly: url.searchParams.get("agents") === "1",
         limit: Number(url.searchParams.get("limit") ?? 150),
       }),
     );

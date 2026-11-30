@@ -178,6 +178,12 @@ async function runTool(call: ToolCall, deps: LoopDeps, step: number): Promise<st
     await deps.emit({ type: "tool_result", data: { tool: call.name, callId: call.id, ok: false, preview: problem, step } });
     return JSON.stringify({ error: problem, hint: "Rufe das Werkzeug mit vollständigen Argumenten erneut auf." });
   }
+  // Nothing to do, nothing to approve. A failing look only means the ordinary way is taken.
+  const done = tool.already ? await tool.already(args, deps.context).catch(() => null) : null;
+  if (done) {
+    await deps.emit({ type: "tool_result", data: { tool: call.name, callId: call.id, ok: true, preview: preview(done), step, durationMs: Date.now() - started } });
+    return JSON.stringify(done);
+  }
   const verdict = await deps.policy(tool, args);
   const policy = { class: verdict.class, level: verdict.level, reason: verdict.reason, version: verdict.policyVersion };
   if (verdict.decision === "deny") {

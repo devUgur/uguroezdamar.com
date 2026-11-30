@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseSelection, selectionValue } from "../apps/office/src/features/agents/ui/inspector/selection.ts";
-import { absentFrom, agentIdOf, doingAt, peopleOf, personOf, signsOf, statesOf } from "../apps/office/src/features/agents/ui/office/seats.ts";
+import { absentFrom, agentIdOf, doingAt, peopleOf, personOf, personOfThread, signsOf, speakerOf, statesOf, withApprovals } from "../apps/office/src/features/agents/ui/office/seats.ts";
+import { addressOf } from "../apps/office/src/features/agents/person.ts";
 import { OfficeSimulation } from "../apps/office/src/features/agents/world/simulation.ts";
 
 const agent = (id: string, role: string, x: number) => ({ id, name: id, role, desk: { x, y: 1 } }) as never;
@@ -27,6 +28,26 @@ describe("a machine is a workplace (S2)", () => {
     expect(statesOf({ developer: state("working") }, [seat("node:1"), seat("cloud")])["developer@cloud"]?.activity).toBe("working");
     // The only seat with a job is the one that waits for an approval.
     expect(statesOf({ developer: state("waiting") }, seats)["developer@node:1"]?.activity).toBe("waiting");
+  });
+
+  it("waits instead of working while its job waits for an approval", () => {
+    const seats = [seat("node:1"), seat("cloud", { jobs: [job({ status: "waiting_approval" })] })];
+    const states = statesOf({ developer: state("idle") }, seats);
+    expect(states["developer@cloud"]?.activity).toBe("waiting");
+    expect(doingAt(seats[1]!)).toBe("wartet auf deine Freigabe");
+    expect(signsOf(seats, (id) => id)["developer@cloud"]).toMatchObject({ text: "wartet auf dich", working: false });
+    // Asked something meanwhile, he answers: that is work.
+    expect(statesOf({ developer: state("working") }, seats, [{ person: "developer@cloud", activity: "working", since: 1 }])["developer@cloud"]?.activity).toBe("working");
+    expect(withApprovals({ chef: state("idle"), reviewer: state("working") }, ["chef", "reviewer"])).toMatchObject({ chef: { activity: "waiting" }, reviewer: { activity: "working" } });
+  });
+
+  it("knows at which seat a conversation belongs", () => {
+    const seats = [seat("node:1", { conversations: ["talk"], recent: [{ threadId: "old" }] }), seat("node:2", { jobs: [job()] }), seat("cloud")];
+    expect(["talk", "old", "x", "unknown"].map((thread) => personOfThread(seats, "developer", thread))).toEqual(["developer@node:1", "developer@node:1", "developer@node:2", "developer@cloud"]);
+    expect(personOfThread(seats, "chef", "talk")).toBe("chef");
+    expect(speakerOf(seats, { agentId: "developer", threadId: "new", data: { nodeId: "2" } })).toBe("developer@node:2");
+    expect(speakerOf(seats, { threadId: "new" })).toBeNull();
+    expect(["chef", "developer@cloud", "developer@node:1"].map(addressOf)).toEqual([{ agentId: "chef", seatId: null }, { agentId: "developer", seatId: null }, { agentId: "developer", seatId: "node:1" }]);
   });
 
   it("works at two seats at the same time", () => {

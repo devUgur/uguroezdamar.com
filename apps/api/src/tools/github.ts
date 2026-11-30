@@ -321,6 +321,13 @@ const commitFiles: Tool = {
   },
 };
 
+/** The open pull request of a branch into its base, as the tool returns it; null without one. */
+async function openPull(context: ToolContext, branch: string, base: string): Promise<{ number: number; url: string; existing: true } | null> {
+  const owner = context.repo.split("/")[0] ?? "";
+  const open = await gh<{ number: number; html_url: string }[]>(context, `/repos/${context.repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}&base=${encodeURIComponent(base)}&per_page=1`);
+  return open[0] ? { number: open[0].number, url: open[0].html_url, existing: true } : null;
+}
+
 const openPullRequest: Tool = {
   requiresApproval: true,
   requiresProject: true,
@@ -342,15 +349,20 @@ const openPullRequest: Tool = {
       required: ["branch", "title", "body"],
     },
   },
+  async already(args, context) {
+    const policy = await policyOf(context);
+    const branch = str(args, "branch");
+    assertWritableBranch(branch, policy);
+    return openPull(context, branch, pullBase(policy, branch));
+  },
   async run(args, context) {
     const policy = await policyOf(context);
     const branch = str(args, "branch");
     assertWritableBranch(branch, policy);
     const base = pullBase(policy, branch);
     // Repeating the call is harmless: an open pull request of this branch into the same base is returned as it is.
-    const owner = context.repo.split("/")[0] ?? "";
-    const open = await gh<{ number: number; html_url: string }[]>(context, `/repos/${context.repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}&base=${encodeURIComponent(base)}&per_page=1`).catch(() => []);
-    if (open[0]) return { number: open[0].number, url: open[0].html_url, existing: true };
+    const open = await openPull(context, branch, base).catch(() => null);
+    if (open) return open;
     const pull = await gh<{ number: number; html_url: string }>(context, `/repos/${context.repo}/pulls`, {
       method: "POST",
       body: JSON.stringify({

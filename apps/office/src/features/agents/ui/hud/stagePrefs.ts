@@ -15,11 +15,32 @@ export interface StagePrefs {
   bubbleMuted: string[];
   /** Only the agent selected in the office speaks, when one is selected. */
   bubbleOnlySelected: boolean;
+  /** With bubbles off, whoever is selected still speaks. */
+  bubbleSelected: boolean;
+  /** Text shows while it is written, not only once it is finished. */
+  bubbleWriting: boolean;
+  /** More of what is said in one bubble. */
+  bubbleLong: boolean;
+  /** The run of whoever is selected, live over the input, while the inspector is closed. */
+  stream: boolean;
 }
 
-export const DEFAULT_PREFS: StagePrefs = { mode: "3d", labels: "all", quality: "auto", inspectorOpen: true, inspectorWidth: 384, bubbles: false, bubbleKinds: [...BUBBLE_KINDS], bubbleMuted: [], bubbleOnlySelected: false };
+/** Who speaks: everybody, whoever is selected, or nobody. */
+export type Speakers = "all" | "selected" | "none";
 
-const AGENT_ID = /^[A-Za-z0-9-]{1,60}$/;
+export function speakersOf(prefs: StagePrefs): Speakers {
+  if (prefs.bubbles) return prefs.bubbleOnlySelected ? "selected" : "all";
+  return prefs.bubbleSelected ? "selected" : "none";
+}
+
+export function withSpeakers(speakers: Speakers): Partial<StagePrefs> {
+  return { bubbles: speakers === "all", bubbleOnlySelected: false, bubbleSelected: speakers === "selected" };
+}
+
+export const DEFAULT_PREFS: StagePrefs = { mode: "3d", labels: "all", quality: "auto", inspectorOpen: true, inspectorWidth: 384, bubbles: false, bubbleKinds: [...BUBBLE_KINDS], bubbleMuted: [], bubbleOnlySelected: false, bubbleSelected: true, bubbleWriting: true, bubbleLong: false, stream: true };
+
+/** An agent, or the developer of one seat ("developer@node:…"). */
+const AGENT_ID = /^[A-Za-z0-9-]{1,60}(?:@[A-Za-z0-9:-]{1,70})?$/;
 
 function oneOf<T extends string>(value: unknown, options: readonly T[], fallback: T): T {
   return options.find((option) => option === value) ?? fallback;
@@ -44,5 +65,9 @@ export function parsePrefs(stored: string | null): StagePrefs {
     bubbleKinds: Array.isArray(value.bubbleKinds) ? BUBBLE_KINDS.filter((kind) => (value.bubbleKinds as unknown[]).includes(kind)) : [...DEFAULT_PREFS.bubbleKinds],
     bubbleMuted: Array.isArray(value.bubbleMuted) ? value.bubbleMuted.filter((id): id is string => typeof id === "string" && AGENT_ID.test(id)).slice(0, 100) : [],
     bubbleOnlySelected: value.bubbleOnlySelected === true,
+    bubbleSelected: value.bubbleSelected !== false,
+    bubbleWriting: value.bubbleWriting !== false,
+    bubbleLong: value.bubbleLong === true,
+    stream: value.stream !== false,
   };
 }

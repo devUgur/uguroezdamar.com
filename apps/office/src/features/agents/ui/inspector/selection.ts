@@ -3,17 +3,17 @@
  * one place and the back button works.
  */
 export type Selection =
-  | { kind: "usage" | "work" | "approvals" | "autonomy" | "initiatives" }
+  | { kind: "usage" | "activity" | "work" | "approvals" | "autonomy" | "initiatives" }
   | { kind: "new-task" | "new-initiative" }
   | { kind: "agent" | "task" | "initiative" | "seat"; id: string };
 
-export const AGENT_TABS = ["chat", "work", "settings", "profile"] as const;
+export const AGENT_TABS = ["chat", "log", "work", "settings", "profile"] as const;
 export type AgentTab = (typeof AGENT_TABS)[number];
 
 /** The middle of the office: the world or the board in full width. */
 export type MainView = "world" | "board";
 
-const AREAS = ["usage", "work", "approvals", "autonomy", "initiatives"] as const;
+const AREAS = ["usage", "activity", "work", "approvals", "autonomy", "initiatives"] as const;
 /** "cloud" or "node:<id>" (GET /api/seats). */
 const SEAT = /^(?:cloud|node:[A-Za-z0-9-]{1,60})$/;
 const ID = /^[A-Za-z0-9-]{1,60}$/;
