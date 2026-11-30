@@ -100,14 +100,20 @@ export async function storeCoderToken(nodeId: string): Promise<number> {
     console.error("Passphrase passt nicht zu diesem Node.");
     return 1;
   }
-  const token = await askHidden("Claude-Token aus `claude setup-token` einfügen: ");
-  if (!token || !/^sk-ant-[A-Za-z0-9_-]{20,}$/.test(token.trim())) {
-    console.error("Das sieht nicht wie ein Claude-Token aus (sk-ant-…). Abgebrochen.");
+  // The token is one long line that terminals wrap. Reading it from the clipboard keeps all its parts; a typed
+  // line would end at the first break (the cause of a cut token).
+  console.log("Kopiere in der Ausgabe von `claude setup-token` den ganzen Token (bei Umbruch alle Zeilen, Text drumherum stört nicht).");
+  await askHidden("Danach hier Enter drücken: ");
+  const token = extractClaudeToken(readClipboard() ?? "");
+  if (!token) {
+    console.error("In der Zwischenablage steht kein vollständiger Claude-Token (sk-ant-oat01-…). Bitte erneut kopieren. Abgebrochen.");
     return 1;
   }
-  // claude setup-token prints one long line that terminals wrap; copying only the first part gives a short token.
-  if (token.trim().length < 90) {
-    console.error(`Der Token ist mit ${token.trim().length} Zeichen zu kurz; vermutlich wurde nur der erste Teil einer umgebrochenen Zeile kopiert. Bitte die ganze Zeile kopieren. Abgebrochen.`);
+  console.log(`Gefunden: ${token.slice(0, 14)}… (${token.length} Zeichen). Prüfe ihn im Coder-Container …`);
+  // Only a token that works is stored: a cut or expired one fails here, not in the middle of a ticket.
+  const check = await checkCoderToken(token, (line) => console.log(line));
+  if (!check.ok) {
+    console.error(`Claude Code nimmt den Token nicht an, nichts gespeichert: ${check.output.slice(-200)}`);
     return 1;
   }
   const tokenPath = join(directory, `${nodeId}.claude.json`);
@@ -119,8 +125,43 @@ export async function storeCoderToken(nodeId: string): Promise<number> {
     console.error("Die Token-Datei ließ sich nicht auf dieses Windows-Konto beschränken. Abgebrochen.");
     return 1;
   }
-  console.log("Claude-Token verschlüsselt gespeichert. Beim nächsten `node connect` meldet der Node Claude Code als Entwickler.");
+  console.log("Token funktioniert und ist verschlüsselt gespeichert. Leere jetzt die Zwischenablage; beim nächsten `node connect` meldet der Node Claude Code als Entwickler.");
   return 0;
+}
+
+/**
+ * The Claude token in a copied text: the line that starts it plus the following lines that are only token characters
+ * (a terminal's wrap), joined. Null without a complete token.
+ */
+export function extractClaudeToken(text: string): string | null {
+  const lines = text.replace(/\r/g, "").split("\n");
+  const start = lines.findIndex((line) => /sk-ant-oat\d{2}-/.test(line));
+  if (start < 0) return null;
+  let token = (lines[start] ?? "").slice((lines[start] ?? "").search(/sk-ant-oat\d{2}-/)).trim();
+  if (!/^[A-Za-z0-9_-]+$/.test(token)) token = token.match(/^[A-Za-z0-9_-]+/)?.[0] ?? "";
+  for (const line of lines.slice(start + 1)) {
+    const part = line.trim();
+    if (!part || !/^[A-Za-z0-9_-]+$/.test(part)) break;
+    token += part;
+  }
+  return /^sk-ant-oat\d{2}-[A-Za-z0-9_-]{80,}$/.test(token) ? token : null;
+}
+
+/** The clipboard as text, read with the platform's own tool; null when none is available. */
+function readClipboard(): string | null {
+  const commands: [string, string[]][] = platform() === "win32"
+    ? [["powershell", ["-NoProfile", "-NonInteractive", "-Command", "Get-Clipboard -Raw"]]]
+    : platform() === "darwin"
+      ? [["pbpaste", []]]
+      : [["wl-paste", ["--no-newline"]], ["xclip", ["-selection", "clipboard", "-o"]]];
+  for (const [command, args] of commands) {
+    try {
+      return execFileSync(command, args, { encoding: "utf8", timeout: 5_000, stdio: ["ignore", "pipe", "ignore"] });
+    } catch {
+      // Try the next tool.
+    }
+  }
+  return null;
 }
 
 /** Tests the stored token on exactly the path a job uses: the coder container. Shows only its start and length. */

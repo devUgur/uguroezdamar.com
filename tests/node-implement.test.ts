@@ -124,3 +124,19 @@ describe("what the node may run and return", () => {
     expect(validImplementJob({ version: 1, kind: "implement", id: "22222222-2222-4333-8444-555555555555", repo: "a/b", sha: BASE, coder: "claude", prompt: "x", maxSeconds: 60, source: { path: "https://evil.example/x", token: "a".repeat(64) } })).toBe(false);
   });
 });
+
+describe("reading the Claude token from a copied text", () => {
+  const token = `sk-ant-oat01-${"Ab9_-".repeat(20)}xyz`;
+  it("joins a token the terminal wrapped and ignores the text around it", async () => {
+    const { extractClaudeToken } = await import("../tooling/cli/src/commands/node.ts");
+    const wrapped = `Your OAuth token (valid for 1 year):\r\n\r\n${token.slice(0, 60)}\r\n${token.slice(60)}\r\n\r\nStore this token securely.`;
+    expect(extractClaudeToken(wrapped)).toBe(token);
+    expect(extractClaudeToken(`  ${token}  `)).toBe(token);
+  });
+
+  it("refuses a token cut at the wrap", async () => {
+    const { extractClaudeToken } = await import("../tooling/cli/src/commands/node.ts");
+    expect(extractClaudeToken(token.slice(0, 88))).toBeNull();
+    expect(extractClaudeToken("kein Token hier")).toBeNull();
+  });
+});
