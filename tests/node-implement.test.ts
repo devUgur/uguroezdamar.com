@@ -110,6 +110,16 @@ describe("the developer on the owner's machine", () => {
     expect(h.dispatched).toHaveLength(2);
     expect(h.dispatched[1]!.prompt).toContain("code_verify ist rot");
   });
+  it("drops an answer that arrives after its step was closed", async () => {
+    const h = setup("max");
+    await start(h);
+    const job = h.dispatched[0]!;
+    await h.db.prepare("UPDATE workflow_steps SET status = 'failed' WHERE status = 'running'").run();
+    await localImplementationFinished(h.env, "owner", NODE, { id: job.id, ok: true, summary: "Fertig.", files: [{ path: "README.md", content: "x" }], verify: { state: "passed", steps: [] }, durationMs: 0 });
+    expect(h.github.some((call) => call.url.endsWith("/git/commits") && call.method === "POST")).toBe(false);
+    const discarded = await h.db.prepare("SELECT data FROM events WHERE type = 'local_implementation' ORDER BY id DESC").first<{ data: string }>();
+    expect(JSON.parse(discarded!.data)).toMatchObject({ phase: "discarded" });
+  });
 });
 
 describe("what the node may run and return", () => {

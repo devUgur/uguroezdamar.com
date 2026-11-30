@@ -289,6 +289,15 @@ Jede Phase endet auf `dev` mit grünem `pnpm check` und einer Abnahme, die der O
 
 ### Phase 1: Verlässlicher Durchlauf
 
+**Stand 30.11.2026, erster Teil erledigt:**
+- **Zeitlimit:** Ein laufender Schritt, dessen Gespräch 40 Minuten lang kein Ereignis schreibt, wird beendet (`reapStaleSteps` in `workflow/engine.ts`). Beim ersten Mal startet derselbe Schritt neu, beim zweiten Mal und bei der QA wartet das Ticket mit Grund auf den Owner. Schritte, die auf eine Freigabe warten, bleiben unberührt.
+- **Uhr:** Auf Cloudflare ruft ein Cron alle 15 Minuten `runMaintenance` auf (`src/maintenance.ts`), auf dem Node-Host der vorhandene Sweep.
+- **Rechner:** Eine Antwort, die nach dem Ende ihres Schritts eintrifft, wird protokolliert und verworfen; sie erzeugt keinen Commit mehr. Ein belegter oder nicht erreichbarer Rechner lehnt nicht das Ticket ab, sondern die Umsetzung geht wie bisher an den Cloud-Entwickler.
+- **Pausierte Agenten:** Ein Agent mit `active = 0` bekommt keinen Schritt; der Ablauf wartet mit dem Grund auf den Owner.
+- **Gespräche von Schritten:** Ein spätes oder gestopptes Gespräch eines Schritts ändert den Status des Tickets nicht mehr an der Engine vorbei.
+
+**Noch offen:** Aufträge mit Lease auf Cloudflare, Budgets je Ticket, Projekt und gesamt, globale Obergrenze, Idempotenzschlüssel, Beweislauf.
+
 - Zeitlimit je Ablaufschritt und ein Cron, der abgelaufene Schritte und Aufträge zurückholt.
 - Aufträge mit Lease auch auf Cloudflare (`scheduled_jobs` aus dem Node-Host übernehmen).
 - Rechner: belegter Rechner reiht ein statt abzulehnen; ein Verbindungsabbruch beendet den Auftrag sichtbar und gibt das Ticket zurück.

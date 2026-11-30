@@ -154,6 +154,14 @@ export async function localImplementationFinished(env: Env, tenantId: string, no
     await stepFinished(env, { tenantId, threadId: pending.threadId, outcome, output });
   };
 
+  // The step may be over by now (time limit, cancelled): a late answer is recorded and changes nothing in the repository.
+  const open = await env.DB.prepare("SELECT 1 FROM workflow_steps WHERE tenant_id = ? AND thread_id = ? AND status IN ('running', 'waiting_approval')").bind(tenantId, pending.threadId).first();
+  if (!open) {
+    await finishRun(env, tenantId, pending.runId, "failed", { outcome: "Antwort des Nodes kam nach dem Ende des Schritts und wurde verworfen." });
+    await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "local_implementation", data: { phase: "discarded", jobId: result.id, reason: "step_closed" } });
+    return;
+  }
+
   const files = committable(result.files);
   if (!result.ok || typeof files === "string") {
     await finish(result.ok ? "done" : "failed", `Lokale Umsetzung ohne Commit: ${typeof files === "string" ? files : "der Lauf ist gescheitert"}.\n\n${result.summary}`);
