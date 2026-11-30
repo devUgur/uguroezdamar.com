@@ -44,7 +44,7 @@ export function NodeManager({ nodes, projects, environment, error }: {
     {pairing ? <div className="rounded-md border border-border p-4" role="status">
       <p className="text-sm font-medium">Einmaliger Code · gültig bis {new Date(pairing.expiresAt * 1000).toLocaleTimeString("de-DE")}</p>
       <code className="mt-2 block select-all break-all rounded bg-muted p-3 font-mono text-sm">{pairing.code}</code>
-      <p className="mt-2 text-xs text-muted-foreground">Der Code wird nur jetzt angezeigt. Auf dem Zielgerät `pnpm ugur node pair --stage {environment}` starten und Code sowie eine eigene Passphrase in den verdeckten Prompts eingeben. Danach `pnpm ugur node connect &lt;Geräte-ID&gt; --stage {environment}` starten. Der Node meldet nur Präsenz und Fähigkeiten; Aufgaben bleiben gesperrt.</p>
+      <p className="mt-2 text-xs text-muted-foreground">Der Code wird nur jetzt angezeigt. Auf dem Zielgerät `pnpm ugur node pair --stage {environment}` starten und Code sowie eine eigene Passphrase in den verdeckten Prompts eingeben. Danach `pnpm ugur node connect &lt;Geräte-ID&gt; --stage {environment}` starten. Ein verbundener Node prüft Code im Container (`code_verify`) und setzt Tickets mit Claude Code um, wenn ein Coder-Token hinterlegt ist und das Projekt auf Autonomie „hoch“ oder „max“ steht.</p>
     </div> : null}
     <ul className="divide-y divide-border rounded-md border border-border">
       {nodes.length ? nodes.map((node) => <li key={node.id} className="flex flex-wrap items-center justify-between gap-3 p-3 text-sm">

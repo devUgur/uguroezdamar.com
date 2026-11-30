@@ -107,7 +107,7 @@ export async function handlePublicNodeEnroll(request: Request, env: Env): Promis
     try { await emit(env, { tenantId: node.tenant_id, projectId: node.project_id ?? undefined, type: "node_registered", data: { nodeId, name: node.name } }); }
     catch { console.error("node registration audit event failed", nodeId); }
   }
-  return json({ nodeId, status: "paired", message: "Gerät registriert. Es ist noch nicht mit der Control Plane verbunden und kann keine Aufgaben ausführen." }, 201);
+  return json({ nodeId, status: "paired", message: "Gerät registriert. Es übernimmt Prüfungen und Umsetzung, sobald es mit `pnpm ugur node connect` verbunden ist." }, 201);
 }
 
 /** Compares two hex digests without stopping at the first difference. */
