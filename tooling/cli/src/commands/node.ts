@@ -1,8 +1,8 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createCipheriv, createDecipheriv, createPrivateKey, generateKeyPairSync, randomBytes, randomUUID, scryptSync, sign } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
 import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { cpus, freemem, homedir, platform, totalmem } from "node:os";
+import { cpus, freemem, homedir, hostname, platform, totalmem } from "node:os";
 import { join } from "node:path";
 import { askHidden } from "../lib/prompt.ts";
 import { checkCoderToken, runImplement, validImplementJob } from "./node-implement.ts";
@@ -21,12 +21,94 @@ export function validPairingCode(code: string | undefined | null): code is strin
   return typeof code === "string" && /^[A-Za-z0-9_-]{40,48}$/.test(code);
 }
 
+/** Where the owner approves a machine. `--portal` names another one, e.g. a portal running on this machine. */
+const PORTAL_ORIGINS: Record<Stage, string> = {
+  dev: "https://uguroezdamar-portal-git-dev-devugur1s-projects.vercel.app",
+  prod: "https://portal.uguroezdamar.com",
+};
+
+/** The portal to open: https, or http on this machine only, and nothing but an origin. Null when it is neither. */
+export function portalOrigin(stage: Stage, override?: string): string | null {
+  if (!override) return PORTAL_ORIGINS[stage];
+  try {
+    const url = new URL(override);
+    const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+    if (url.username || url.password || (url.protocol !== "https:" && !(local && url.protocol === "http:"))) return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+/** Opens the address in the user's browser. False when no opener is there, e.g. on a server without a desktop. */
+function openBrowser(url: string): Promise<boolean> {
+  const [command, args]: [string, string[]] =
+    platform() === "win32" ? ["rundll32", ["url.dll,FileProtocolHandler", url]] : platform() === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
+  return new Promise((resolve) => {
+    try {
+      const child = spawn(command, args, { stdio: "ignore", detached: true, windowsHide: true });
+      child.once("error", () => resolve(false));
+      child.once("spawn", () => { child.unref(); resolve(true); });
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
 /**
- * One command for a new machine (the portal shows it with the code filled in): pair, then stay connected. The code
- * may stand on the command line because it works once and for ten minutes only; the passphrase is always asked hidden.
+ * Asks the platform to connect this machine and waits until the owner decided in the browser (apps/api nodes/link.ts,
+ * in the manner of the OAuth device grant). Returns null when he approved, else why not.
  */
-export async function joinNode(stage: Stage, code: string | undefined): Promise<number> {
-  const paired = await pairNode(stage, code);
+async function linkInBrowser(stage: Stage, nodeId: string, publicKey: string, portal: string): Promise<string | null> {
+  const api = API_ORIGINS[stage];
+  const post = (path: string, body: unknown) =>
+    fetch(`${api}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(10_000) });
+  let link: { deviceCode?: string; userCode?: string; expiresIn?: number; interval?: number; error?: string };
+  try {
+    const started = await post("/api/nodes/link", { nodeId, publicKey, name: hostname(), platform: platform() });
+    link = (await started.json().catch(() => ({}))) as typeof link;
+    if (!started.ok || !link.deviceCode || !link.userCode) return link.error ?? `Die Anfrage wurde abgelehnt (${started.status}).`;
+  } catch {
+    return "Die Plattform ist nicht erreichbar.";
+  }
+  const url = `${portal}/settings/machines/link?code=${encodeURIComponent(link.userCode)}`;
+  console.log("");
+  console.log(`Im Browser bestätigen: ${url}`);
+  console.log(`Code: ${link.userCode}   (im Browser muss derselbe Code stehen)`);
+  if (!(await openBrowser(url))) console.log("Der Browser ließ sich nicht öffnen. Öffne die Adresse von Hand, auch auf einem anderen Gerät.");
+  console.log("Warte auf die Bestätigung …");
+
+  const deadline = Date.now() + (link.expiresIn ?? 600) * 1000;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, (link.interval ?? 3) * 1000));
+    try {
+      const answer = (await (await post("/api/nodes/link/poll", { deviceCode: link.deviceCode })).json().catch(() => ({}))) as { status?: string };
+      if (answer.status === "approved") return null;
+      if (answer.status === "denied") return "Im Browser abgelehnt.";
+      if (answer.status === "expired") return "Die Anfrage ist abgelaufen. Den Befehl noch einmal starten.";
+    } catch {
+      // A short network loss: ask again until the time is up.
+    }
+  }
+  return "Zehn Minuten ohne Bestätigung. Den Befehl noch einmal starten.";
+}
+
+/**
+ * One command for a new machine: connect it and stay connected. Without a code the browser opens and the signed-in
+ * owner approves there; nothing is copied. With a one-time code from the portal it pairs directly, for machines whose
+ * request cannot reach a browser. The passphrase is always asked hidden.
+ */
+export async function joinNode(stage: Stage, code: string | undefined, portalOverride?: string): Promise<number> {
+  let browser: { portal: string } | undefined;
+  if (!code) {
+    const portal = portalOrigin(stage, portalOverride);
+    if (!portal) {
+      console.error("--portal muss eine https-Adresse sein, oder http://localhost für ein Portal auf dieser Maschine.");
+      return 1;
+    }
+    browser = { portal };
+  }
+  const paired = await pairNode(stage, code, browser);
   if (paired !== 0 || !joined) return paired || 1;
   console.log("");
   return connectNode(stage, joined.nodeId);
@@ -56,9 +138,9 @@ export async function startNode(stage: Stage): Promise<number> {
   return connectNode(stage, ids[0]!);
 }
 
-export async function pairNode(stage: Stage, given?: string): Promise<number> {
-  const code = given ?? (await askHidden("Einmaligen Pairing-Code aus dem Owner-Portal eingeben: "));
-  if (!validPairingCode(code)) {
+export async function pairNode(stage: Stage, given?: string, browser?: { portal: string }): Promise<number> {
+  const code = browser ? "" : given ?? (await askHidden("Einmaligen Pairing-Code aus dem Owner-Portal eingeben: "));
+  if (!browser && !validPairingCode(code)) {
     console.error("Pairing abgebrochen: Code ungültig oder es wird ein interaktives Terminal benötigt.");
     return 1;
   }
@@ -100,6 +182,18 @@ export async function pairNode(stage: Stage, given?: string): Promise<number> {
     return 1;
   }
   const publicKeyBase64 = publicKey.export({ type: "spki", format: "der" }).toString("base64url");
+  if (browser) {
+    const refused = await linkInBrowser(stage, nodeId, publicKeyBase64, browser.portal);
+    if (refused) {
+      await rm(keyPath, { force: true });
+      await rm(profilePath, { force: true });
+      console.error(`Nicht verbunden: ${refused}`);
+      return 1;
+    }
+    joined = { nodeId, passphrase };
+    console.log(`Maschine verbunden (${stage}). Geräte-ID: ${nodeId}`);
+    return 0;
+  }
   let response: Response;
   try {
     response = await fetch(`${API_ORIGINS[stage]}/api/nodes/enroll`, {

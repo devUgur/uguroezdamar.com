@@ -44,7 +44,8 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
   projects inspect <owner>/<repo>  Read selected public metadata and a bounded README excerpt; no persistence
   projects draft <owner>/<repo> --slug <slug>  Prepare a local schema-valid draft; --apply writes, never publishes
   node inspect              Read-only snapshot of local CPU, memory, Docker, GPU and loopback model services
-  node join <code>          New machine in one step: pair with the code from the portal (Machines), then stay connected
+  node join [--portal <url>] New machine in one step: the browser opens, you approve there, it stays connected
+  node join <code>          The same with a one-time code instead of the browser
   node start                Connect this machine's node again (asks the passphrase), until Ctrl+C
   node pair --stage dev     Pair this device with a one-time owner code and a local encryption passphrase
   node connect <node-id>    Presence, check jobs and, with a coder token, implementation jobs until Ctrl+C
@@ -137,7 +138,7 @@ async function main(): Promise<number> {
     case "node inspect":
       return inspectNode();
     case "node join":
-      return joinNode(stage, positionals[2]);
+      return joinNode(stage, positionals[2], values.portal);
     case "node start":
       return startNode(stage);
     case "node pair":
