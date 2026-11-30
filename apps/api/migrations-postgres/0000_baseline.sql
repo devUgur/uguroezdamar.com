@@ -545,6 +545,19 @@ CREATE TABLE tool_calls (
   ts BIGINT NOT NULL
 );
 
+CREATE TABLE work_limits (
+  tenant_id TEXT NOT NULL REFERENCES tenants(id),
+  scope TEXT NOT NULL CHECK (scope IN ('tenant', 'project')),
+  scope_id TEXT NOT NULL DEFAULT '',
+  daily_usd DOUBLE PRECISION,
+  ticket_usd DOUBLE PRECISION,
+  max_parallel BIGINT,
+  version BIGINT NOT NULL DEFAULT 1,
+  updated_by TEXT,
+  updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  PRIMARY KEY (tenant_id, scope, scope_id)
+);
+
 CREATE TABLE workflow_runs (
   id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL,
@@ -603,6 +616,7 @@ CREATE INDEX idx_knowledge_chunks_source ON knowledge_chunks(tenant_id, project_
 CREATE INDEX idx_memories_tenant ON memories(tenant_id, project_id);
 CREATE INDEX idx_model_calls_agent_ts ON model_calls(tenant_id, agent_id, ts);
 CREATE INDEX idx_model_calls_run ON model_calls(tenant_id, run_id);
+CREATE INDEX idx_model_calls_task ON model_calls(tenant_id, task_id);
 CREATE INDEX idx_model_calls_tenant_ts ON model_calls(tenant_id, ts DESC);
 CREATE INDEX idx_node_enrollment_attempts_window ON node_enrollment_attempts(window_start);
 CREATE INDEX idx_node_enrollments_expiry ON node_enrollments(expires_at);

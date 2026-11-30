@@ -22,6 +22,7 @@ import { officeObjectName, threadObjectName } from "./tenancy.ts";
 import { toolByName } from "./tools/registry.ts";
 import { handleKnowledge } from "./knowledge/routes.ts";
 import { handleUsage } from "./usage/routes.ts";
+import { handleLimits } from "./work/limits.ts";
 import { infraUsage } from "./usage/infra.ts";
 import { sharedThreadView } from "./runtime/shared-view.ts";
 import { approvalPreview } from "./approval-preview.ts";
@@ -432,6 +433,9 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   if (path === "/api/usage/infra" && method === "GET") return json(await infraUsage(env, caller.tenantId));
   const usage = await handleUsage(request, env, caller, path);
   if (usage) return usage;
+
+  const limits = await handleLimits(request, env, caller, path);
+  if (limits) return limits;
 
   const policies = await handlePolicies(request, env, caller, path);
   if (policies) return policies;

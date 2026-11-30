@@ -2,6 +2,7 @@ import { readWorkingMemory } from "../knowledge/store.ts";
 import { loadAgentSettings, stepsOf } from "../agents/settings.ts";
 import { buildContext, PRIOR_MESSAGES, SUMMARIZE_AFTER, summaryPrompt, type ThreadSummary, unsummarized } from "./context.ts";
 import { finishRun, recordModelCall, recordToolCall, spentTodayFromLedger, startRun } from "../usage/ledger.ts";
+import { budgetBlock } from "../work/limits.ts";
 import { anyStrict, effectivePolicy } from "../projects/policy.ts";
 import { AGENTS } from "../agents/registry.ts";
 import { APPROVAL_TTL_SECONDS, describeApproval } from "../approvals.ts";
@@ -331,6 +332,13 @@ export class ThreadRuntime implements AgentRuntimePort {
       await emit(this.env, { ...base, type: "budget_blocked", data: { budget: dailyBudget, spent } });
       await emit(this.env, { ...base, type: "message", data: { text: reply } });
       return { kind: "failed", reply };
+    }
+    // The owner's limits for the day, the project and this ticket (work/limits.ts).
+    const blocked = await budgetBlock(this.env, tenantId, projectId, run.taskId);
+    if (blocked) {
+      await emit(this.env, { ...base, type: "budget_blocked", data: { scope: blocked.scope, budget: blocked.limitUsd, spent: blocked.spentUsd } });
+      await emit(this.env, { ...base, type: "message", data: { text: blocked.message } });
+      return { kind: "failed", reply: blocked.message };
     }
 
     if (project && project.status !== "active") {

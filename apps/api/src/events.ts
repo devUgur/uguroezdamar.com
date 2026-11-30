@@ -13,6 +13,7 @@ export type EventType =
   | "message"
   | "error"
   | "budget_blocked"
+  | "limits_changed"
   | "stage_paused"
   | "stopped"
   | "task_created"
