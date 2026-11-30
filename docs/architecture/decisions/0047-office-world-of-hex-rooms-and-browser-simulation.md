@@ -34,7 +34,7 @@ Die Koordinaten lagen doppelt in `apps/api` und `apps/office`. Jede Änderung an
 6. **Möbel sind Daten.** Ein Möbelstück beschreibt Aussehen, Standfläche, Plätze und bewegliche Teile an einer Stelle (`world/furniture/`). Wegfindung, Simulation, 3D und 2D lesen dieselbe Beschreibung. Ein neues Möbelstück ist eine Funktion und ein Eintrag im Raum.
 7. **Rendering mit WebGPU** über `WebGPURenderer` von Three.js, der ohne WebGPU selbst auf WebGL 2 zurückfällt. Kein neues Paket: alles Nötige ist in `three` und `drei` enthalten. Einzelheiten im Nachtrag.
 8. **Die 2D-Karte zeichnet dieselbe Simulation.** Es gibt keine eigene Bewegung für 2D und keine lokale Vorschau mehr.
-9. **Leerlauf darf sichtbar sein** (Entscheidung des Owners vom 30.11.2026). Das ändert „Keine Bewegung ohne Ereignis“ im Masterplan: Pausen sind Stimmung, beanspruchen keine Aussage über Arbeit und kosten keinen Request. Sie dürfen sich zwischen zwei Browsern unterscheiden; Arbeit, Warten, Fehler und Übergabe nicht.
+9. **Leerlauf darf sichtbar sein** (Entscheidung des Owners vom 30.11.2026). Das ändert „Keine Bewegung ohne Ereignis“ im Masterplan: Pausen sind Stimmung, beanspruchen keine Aussage über Arbeit und kosten keinen Request. Seit Nachtrag 2 sind auch sie in jedem Browser gleich.
 
 ## Alternativen
 
@@ -79,3 +79,18 @@ Die Koordinaten lagen doppelt in `apps/api` und `apps/office`. Jede Änderung an
 - **Alle Farben sind Tokens** (`--world-*`, `--room-*`, `--skin-*`, `--hair-*`, `--cloth-*` in `globals.css`), hell und dunkel.
 
 **Verifikation:** `tests/office-figures.test.ts` (Aussehen, Skelett, Posen, Wände), `tests/office-world.test.ts`, Sichtprüfung auf `/lab` hell, dunkel, mobil, 2D und mit WebGL 2. Gestaltung vom Owner am 30.11.2026 freigegeben. Offen: das angemeldete Office mit einem echten Lauf und die Touch-Bedienung.
+
+## Nachtrag 2, 30.11.2026: Neuladen ändert das Bild nicht
+
+**Anlass:** Nach dem Neuladen standen pausierende Figuren woanders, weil jeder Browser den Leerlauf ab dem Moment des Ladens auslost.
+
+**Änderung:**
+
+- **Pausen aus der Uhr.** `PausePlan` (`world/routine.ts`) bestimmt aus Uhrzeit und Agenten-IDs, wer welche Minute wo verbringt, für das ganze Team. Wer zu arbeiten beginnt, verschiebt niemanden sonst.
+- **Nachspielen beim Öffnen.** Die Simulation rechnet beim ersten Bild die letzte und die laufende Pause ungesehen nach (etwa 0,1 s, hinter dem Ladehinweis), mit Zeitschritten auf einem gemeinsamen Raster. Das gilt auch nach einem schlafenden Tab. Kein zusätzlicher Request.
+- **Beginn einer Tätigkeit.** Der Schnappschuss trägt `since` (seit wann; 0, wenn unbekannt) und `seenAt` (zuletzt gehört). Spätere Ereignisse derselben Tätigkeit beginnen sie nicht neu; veraltet ist, wer lange nicht gehört wurde.
+- **Neue Phasen** von `local_implementation`: `progress` heißt arbeitet, `lost` heißt frei.
+
+**Grenze:** Eine Übergabe am Forumstisch, die vor dem Laden begann, wird nicht wiederholt. Zwei Geräte mit verstellter Uhr zeigen um diesen Abstand versetzte Wege.
+
+**Verifikation:** `tests/office-world.test.ts` („same picture after every reload“), dazu zwei Browser und ein Neuladen auf `/lab`: gleiche Beschriftungen, 0,0 px Abstand.
