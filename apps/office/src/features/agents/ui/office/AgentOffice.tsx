@@ -1,24 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
 import { cn } from "@ugur/core";
 import { refreshOfficeBoard } from "../../actions";
-import type { AgentEvent, AgentSummary, OfficeBoard, OfficeRoom } from "../../types";
-import { BoardDialog } from "../board/BoardDialog";
+import type { AgentEvent, OfficeBoard, OfficeRoom } from "../../types";
 import { countByStatus, tasksInScope } from "../board/board";
-import { AgentChatDialog } from "./AgentChatDialog";
-import { AgentConfigSheet } from "./AgentConfigSheet";
-import { AutonomyWidget } from "./AutonomyWidget";
-import { InitiativeDialog } from "../initiatives/InitiativeDialog";
-import { InitiativesWidget } from "../initiatives/InitiativesWidget";
-import { OfficeOverview } from "./OfficeOverview";
+import { TaskBoard } from "../board/TaskBoard";
+import { Inspector } from "../inspector/Inspector";
+import { InspectorContent } from "../inspector/InspectorContent";
+import { needsOwner } from "../inspector/needsOwner";
+import { Overview } from "../inspector/Overview";
+import { useInspector } from "../inspector/useInspector";
+import { PortalUrlProvider } from "../portal";
+import { useOfficeSimulation } from "../world/useOfficeSimulation";
 import { OfficeSidebar } from "./OfficeSidebar";
 import { OfficeStage } from "./OfficeStage";
-import { useOfficeSimulation } from "../world/useOfficeSimulation";
 import { useOfficeLive } from "./useOfficeLive";
 import { useOfficeScope } from "./useOfficeScope";
-import { PortalUrlProvider } from "../portal";
 
 interface AgentOfficeProps {
   room: OfficeRoom;
@@ -33,17 +31,19 @@ interface AgentOfficeProps {
 const WORK_EVENT = /^(task_|approval_|policy_|workflow_|agent_handoff$|project_policy_changed$|message$|stopped$|error$)/;
 
 /**
- * The office: scope menu, 3D room with the wall board, overview and the agent sheets. Room and board data are loaded
- * once; the scope (?project=) filters them in the browser, so a switch never reloads the page or the 3D scene. Live
- * work events refresh the board data in the background.
+ * The office: scope menu, the world or the board in the middle, and the inspector beside it. Room and board data are
+ * loaded once; scope (?project=) and selection (?select=) live in the address and only filter them in the browser.
+ * Live work events refresh the board data in the background.
  */
 export function AgentOffice({ room, initialBoard, liveOrigin, portalUrl, canManage }: AgentOfficeProps) {
   const { agents, projects } = room;
   const [scope, setScope] = useOfficeScope(projects);
+  const { selection, tab, view, select, setTab, setView } = useInspector();
   const project = projects.find((entry) => entry.id === scope) ?? null;
   const title = project?.name ?? "Firma";
 
   const [board, setBoard] = useState(initialBoard);
+  const [decided, setDecided] = useState<ReadonlySet<string>>(new Set());
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const reloadBoard = useCallback(() => {
     refreshOfficeBoard().then(setBoard, (error: unknown) => console.error("office board refresh failed", error));
@@ -65,96 +65,96 @@ export function AgentOffice({ room, initialBoard, liveOrigin, portalUrl, canMana
   useEffect(() => {
     handOff.current = (from, to) => simulation.handOff(from, to);
   }, [simulation]);
-  const scopedTasks = useMemo(() => tasksInScope(board.tasks, scope), [board.tasks, scope]);
-  const counts = useMemo(() => countByStatus(scopedTasks), [scopedTasks]);
-  const [boardOpen, setBoardOpen] = useState(false);
-  /** undefined: closed; null: new initiative; id: that initiative. */
-  const [initiativeId, setInitiativeId] = useState<string | null | undefined>(undefined);
-  const openBoard = useCallback(() => setBoardOpen(true), []);
-  const wallBoard = useMemo(() => ({ title, counts, onOpen: openBoard }), [title, counts, openBoard]);
 
-  const searchParams = useSearchParams();
-  const [selectedId, setSelectedId] = useState<string | null>(() => {
-    const requested = searchParams.get("agent");
-    return agents.some((agent) => agent.id === requested) ? requested : null;
-  });
-  const [chat, setChat] = useState<{ agent: AgentSummary; fresh: boolean } | null>(null);
-  const selected = agents.find((agent) => agent.id === selectedId) ?? null;
+  // A decided approval leaves at once, not only with the next refresh.
+  const current = useMemo(() => ({ ...board, approvals: board.approvals.filter((approval) => !decided.has(approval.id)) }), [board, decided]);
+  const tasks = useMemo(() => tasksInScope(current.tasks, scope), [current.tasks, scope]);
+  const counts = useMemo(() => countByStatus(tasks), [tasks]);
+  const waiting = useMemo(() => needsOwner(current, scope), [current, scope]);
+  const approvals = current.approvals.filter((approval) => !scope || !approval.projectId || approval.projectId === scope);
+
+  const openBoard = useCallback(() => setView("board"), [setView]);
+  const wallBoard = useMemo(() => ({ title, counts, onOpen: openBoard }), [title, counts, openBoard]);
+  const selectAgent = useCallback((id: string) => select({ kind: "agent", id }), [select]);
+  const selectedAgent = selection?.kind === "agent" ? selection.id : null;
 
   return (
     <PortalUrlProvider value={portalUrl}>
-    <div className="flex h-dvh flex-col overflow-hidden md:flex-row">
-      <OfficeSidebar projects={projects} portalUrl={portalUrl} scope={scope} onScopeChange={setScope} />
+      <div className="flex h-dvh flex-col overflow-hidden md:flex-row">
+        <OfficeSidebar projects={projects} portalUrl={portalUrl} scope={scope} onScopeChange={setScope} />
 
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4 lg:flex-row lg:overflow-hidden lg:p-6">
-        <section aria-label="Büro" className="flex min-h-[28rem] min-w-0 flex-1 flex-col gap-3 lg:min-h-0">
-          <div className="flex flex-wrap items-end justify-between gap-2">
-            <div className="flex flex-col gap-0.5">
-              <h1 className="font-serif text-2xl">{title}</h1>
-              <p className="text-xs text-muted-foreground">
-                {project ? "Chats arbeiten in diesem Projekt und seinem Repository." : "Firmenebene: Chats ohne Repository. Für Code oben ein Projekt wählen."}
-              </p>
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-3 sm:p-4 lg:flex-row lg:overflow-hidden">
+          <section aria-label={view === "board" ? "Tafel" : "Büro"} className="flex min-w-0 shrink-0 flex-col gap-3 lg:min-h-0 lg:flex-1 lg:shrink">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <h1 className="truncate font-serif text-2xl">{title}</h1>
+                <p className="text-xs text-muted-foreground">{project ? (project.repo ?? "Projekt ohne Repository") : "Alle Projekte. Für Arbeit am Code ein Projekt wählen."}</p>
+              </div>
+              <div className="flex items-center gap-3">
+                <span role="status" aria-live="polite" className={cn("max-w-xs text-right text-xs", presenceError ? "text-destructive" : "text-muted-foreground")}>
+                  {!liveOrigin ? "API nicht konfiguriert" : loaded ? (connected ? "live" : "Live-Verbindung getrennt") : (presenceError ?? "verbindet …")}
+                </span>
+                <div role="group" aria-label="Mitte" className="flex overflow-hidden rounded-md border border-border text-xs">
+                  {(["world", "board"] as const).map((option) => (
+                    <button key={option} type="button" aria-pressed={view === option} onClick={() => setView(option)} className={cn("px-3 py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", view === option ? "bg-primary text-primary-foreground" : "hover:bg-card")}>
+                      {option === "world" ? "Büro" : "Tafel"}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
-            <div className="flex items-center gap-3">
-              <span role="status" aria-live="polite" className={cn("max-w-md text-right text-xs", presenceError ? "text-destructive" : "text-muted-foreground")}>
-                {!liveOrigin ? "API nicht konfiguriert" : loaded ? (connected ? "live" : "Live-Verbindung getrennt") : presenceError ?? "verbindet …"}
-              </span>
-              <button type="button" onClick={openBoard} className="rounded-md border border-border px-3 py-1.5 text-xs transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                Tafel
-              </button>
-            </div>
-          </div>
 
-          {agents.length ? (
-            <div className="min-h-0 flex-1">
-              <OfficeStage agents={agents} states={states} simulation={simulation} team={team} selectedId={selectedId} onSelect={setSelectedId} fill board={wallBoard} />
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">Noch keine Agenten konfiguriert.</p>
-          )}
-        </section>
+            {view === "board" ? (
+              <div className="flex h-[70dvh] min-h-0 flex-col lg:h-auto lg:flex-1">
+                <TaskBoard
+                  tasks={tasks}
+                  projects={projects}
+                  company={scope === null}
+                  onPickProject={setScope}
+                  selectedId={selection?.kind === "task" ? selection.id : null}
+                  deliveries={current.deliveries}
+                  onSelectTask={(task) => select({ kind: "task", id: task.id })}
+                />
+              </div>
+            ) : agents.length ? (
+              <div className="h-[36rem] min-h-0 lg:h-auto lg:flex-1">
+                <OfficeStage agents={agents} states={states} simulation={simulation} team={team} selectedId={selectedAgent} onSelect={selectAgent} fill board={wallBoard} />
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">Noch keine Agenten konfiguriert.</p>
+            )}
+          </section>
 
-        <aside aria-label="Überblick" className="shrink-0 lg:w-80 lg:overflow-y-auto">
-          <OfficeOverview scope={scope} counts={counts} usage={board.usage} approvals={board.approvals} portalUrl={portalUrl} onOpenBoard={openBoard}>
-            <InitiativesWidget scope={scope} initiatives={board.initiatives} onOpen={setInitiativeId} />
-            <AutonomyWidget scope={scope} projects={projects} policies={board.policies} canManage={canManage} onChanged={reloadBoard} />
-          </OfficeOverview>
-        </aside>
-      </main>
-
-      <BoardDialog
-        open={boardOpen}
-        onOpenChange={setBoardOpen}
-        title={title}
-        scope={scope}
-        tasks={scopedTasks}
-        projects={projects}
-        agents={agents}
-        deliveries={board.deliveries}
-        portalUrl={portalUrl}
-        onPickProject={setScope}
-        onChanged={reloadBoard}
-      />
-      <InitiativeDialog
-        openId={initiativeId}
-        onClose={() => setInitiativeId(undefined)}
-        scope={scope}
-        projects={projects}
-        initiatives={board.initiatives}
-        agents={agents}
-        onChanged={reloadBoard}
-      />
-      <AgentConfigSheet
-        agent={selected}
-        state={selected ? states[selected.id] : undefined}
-        onClose={() => setSelectedId(null)}
-        onChat={(agent, fresh) => {
-          setSelectedId(null);
-          setChat({ agent, fresh });
-        }}
-      />
-      <AgentChatDialog agent={chat?.agent ?? null} fresh={chat?.fresh ?? false} projectId={scope} onClose={() => setChat(null)} />
-    </div>
+          <Inspector
+            selected={selection !== null}
+            waiting={waiting.length}
+            onClose={() => select(null)}
+            overview={<Overview title={title} scope={scope} board={current} counts={counts} waiting={waiting} agents={agents} states={states} onSelect={select} />}
+          >
+            {selection ? (
+              <InspectorContent
+                selection={selection}
+                tab={tab}
+                view={view}
+                title={title}
+                scope={scope}
+                board={current}
+                tasks={tasks}
+                approvals={approvals}
+                projects={projects}
+                agents={agents}
+                states={states}
+                canManage={canManage}
+                onSelect={select}
+                onTab={setTab}
+                onView={setView}
+                onDecided={(id) => setDecided((ids) => new Set(ids).add(id))}
+                onChanged={reloadBoard}
+              />
+            ) : null}
+          </Inspector>
+        </main>
+      </div>
     </PortalUrlProvider>
   );
 }

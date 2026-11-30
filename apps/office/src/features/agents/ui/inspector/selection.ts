@@ -1,0 +1,51 @@
+/**
+ * What the inspector shows. It lives in the address (?select=agent:developer&tab=settings), so a link leads to exactly
+ * one place and the back button works.
+ */
+export type Selection =
+  | { kind: "usage" | "work" | "approvals" | "autonomy" | "initiatives" }
+  | { kind: "new-task" | "new-initiative" }
+  | { kind: "agent" | "task" | "initiative"; id: string };
+
+export const AGENT_TABS = ["chat", "work", "settings", "profile"] as const;
+export type AgentTab = (typeof AGENT_TABS)[number];
+
+/** The middle of the office: the world or the board in full width. */
+export type MainView = "world" | "board";
+
+const AREAS = ["usage", "work", "approvals", "autonomy", "initiatives"] as const;
+const ID = /^[A-Za-z0-9-]{1,60}$/;
+
+interface Query {
+  get(name: string): string | null;
+}
+
+export function parseSelection(query: Query): Selection | null {
+  const value = query.get("select");
+  if (!value) {
+    // Links from before the inspector (portal: ?agent=chef).
+    const agent = query.get("agent");
+    return agent && ID.test(agent) ? { kind: "agent", id: agent } : null;
+  }
+  const area = AREAS.find((entry) => entry === value);
+  if (area) return { kind: area };
+  if (value === "task:new") return { kind: "new-task" };
+  if (value === "initiative:new") return { kind: "new-initiative" };
+  const [kind, id = ""] = value.split(":");
+  if ((kind === "agent" || kind === "task" || kind === "initiative") && ID.test(id)) return { kind, id };
+  return null;
+}
+
+export function selectionValue(selection: Selection): string {
+  if (selection.kind === "new-task") return "task:new";
+  if (selection.kind === "new-initiative") return "initiative:new";
+  return "id" in selection ? `${selection.kind}:${selection.id}` : selection.kind;
+}
+
+export function parseTab(query: Query): AgentTab {
+  return AGENT_TABS.find((tab) => tab === query.get("tab")) ?? "chat";
+}
+
+export function parseMainView(query: Query): MainView {
+  return query.get("view") === "board" ? "board" : "world";
+}

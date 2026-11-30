@@ -124,7 +124,7 @@ async function chatView(threadId: string, who: string): Promise<ChatView> {
   return { detail, catalog, liveOrigin: agentsApiOrigin() };
 }
 
-/** Configuration shown in the office's side sheet. Names and states only, never secret values. */
+/** Configuration shown in the office's inspector. Names and states only, never secret values. */
 export async function loadAgentConfig(agentId: string): Promise<AgentConfig> {
   const who = await actor();
   if (!/^[a-z0-9-]{1,40}$/.test(agentId)) throw new Error("Unbekannter Agent.");
@@ -132,7 +132,7 @@ export async function loadAgentConfig(agentId: string): Promise<AgentConfig> {
 }
 
 /**
- * The agent's newest open thread in the office's current scope, or a new one there: what the office's chat dialog shows.
+ * The agent's newest open thread in the office's current scope, or a new one there: where the inspector's conversation begins.
  * The scope comes from the office navigation (company or one project), never from a picker in the chat.
  */
 export async function openAgentChat(agentId: string, fresh = false, projectId: string | null = null): Promise<ChatView> {
@@ -146,6 +146,15 @@ export async function openAgentChat(agentId: string, fresh = false, projectId: s
     : (await agentsApi<Thread[]>("/api/threads", who)).find((thread) => thread.agentId === agentId && thread.projectId === projectId && !thread.taskId);
   const threadId = existing?.id ?? (await agentsApi<Thread>("/api/threads", who, { method: "POST", body: { agentId, projectId } })).id;
   return chatView(threadId, who);
+}
+
+/** The agent's newest open thread in the scope, or null: looking at an agent creates no conversation. */
+export async function findAgentChat(agentId: string, projectId: string | null): Promise<ChatView | null> {
+  const who = await actor();
+  if (!/^[a-z0-9-]{1,40}$/.test(agentId)) throw new Error("Unbekannter Agent.");
+  if (projectId !== null && !isProjectId(projectId)) throw new Error("Ungültiges Projekt.");
+  const thread = (await agentsApi<Thread[]>("/api/threads", who)).find((entry) => entry.agentId === agentId && entry.projectId === projectId && !entry.taskId);
+  return thread ? chatView(thread.id, who) : null;
 }
 
 export async function loadChat(threadId: string): Promise<ChatView> {

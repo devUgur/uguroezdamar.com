@@ -1,0 +1,117 @@
+"use client";
+
+import type { AgentSummary, Approval, OfficeBoard, OfficeScope, OfficeTask, ThreadProject } from "../../types";
+import { STATUS_LABEL } from "../board/board";
+import { NewTaskForm } from "../board/NewTaskForm";
+import { TaskDetail } from "../board/TaskDetail";
+import { InitiativeDetail } from "../initiatives/InitiativeDetail";
+import { NewInitiativeForm } from "../initiatives/NewInitiativeForm";
+import { phaseOf } from "../initiatives/phase";
+import type { AgentLiveState } from "../office/agentState";
+import { AgentView } from "./AgentView";
+import { ApprovalsView } from "./ApprovalsView";
+import { AutonomyView } from "./AutonomyView";
+import { Panel } from "./frame";
+import { InitiativesView } from "./InitiativesView";
+import type { AgentTab, MainView, Selection } from "./selection";
+import { UsageView } from "./UsageView";
+import { WorkView } from "./WorkView";
+
+interface InspectorContentProps {
+  selection: Selection;
+  tab: AgentTab;
+  view: MainView;
+  title: string;
+  scope: OfficeScope;
+  board: OfficeBoard;
+  /** The scope's tasks as the board shows them. */
+  tasks: OfficeTask[];
+  approvals: Approval[];
+  projects: ThreadProject[];
+  agents: AgentSummary[];
+  states: Record<string, AgentLiveState>;
+  canManage: boolean;
+  onSelect: (selection: Selection | null) => void;
+  onTab: (tab: AgentTab) => void;
+  onView: (view: MainView) => void;
+  onDecided: (approvalId: string) => void;
+  onChanged: () => void;
+}
+
+/** The view of the inspector for what is selected. */
+export function InspectorContent({ selection, tab, view, title, scope, board, tasks, approvals, projects, agents, states, canManage, onSelect, onTab, onView, onDecided, onChanged }: InspectorContentProps) {
+  const back = () => onSelect(null);
+  const projectName = (id: string | null) => projects.find((project) => project.id === id)?.name ?? id ?? "ohne Projekt";
+
+  switch (selection.kind) {
+    case "usage":
+      return <UsageView scope={scope} usage={board.usage} projects={projects} onBack={back} />;
+    case "work":
+      return <WorkView title={title} tasks={tasks} projects={projects} company={scope === null} view={view} onView={onView} onSelect={onSelect} onBack={back} />;
+    case "approvals":
+      return <ApprovalsView title={title} approvals={approvals} onDecided={onDecided} onBack={back} />;
+    case "autonomy":
+      return <AutonomyView scope={scope} projects={projects} policies={board.policies} canManage={canManage} onChanged={onChanged} onBack={back} />;
+    case "initiatives":
+      return <InitiativesView scope={scope} initiatives={board.initiatives} projects={projects} onSelect={onSelect} onBack={back} />;
+    case "new-task":
+      return (
+        <Panel title="Neue Aufgabe" kicker={title} onBack={back}>
+          <NewTaskForm
+            key={scope ?? ""}
+            projects={projects}
+            scope={scope}
+            onCancel={() => onSelect({ kind: "work" })}
+            onCreated={() => {
+              onChanged();
+              onSelect({ kind: "work" });
+            }}
+          />
+        </Panel>
+      );
+    case "new-initiative":
+      return (
+        <Panel title="Neues Vorhaben" kicker={title} onBack={back}>
+          <NewInitiativeForm
+            scope={scope}
+            projects={projects}
+            onCreated={() => {
+              onChanged();
+              onSelect({ kind: "initiatives" });
+            }}
+          />
+        </Panel>
+      );
+    case "agent": {
+      const agent = agents.find((entry) => entry.id === selection.id);
+      if (!agent) return <Missing what="Agent" onBack={back} />;
+      return <AgentView agent={agent} state={states[agent.id]} scope={scope} scopeName={scope ? projectName(scope) : null} tasks={board.tasks} tab={tab} onTab={onTab} onSelect={onSelect} onBack={back} />;
+    }
+    case "task": {
+      const task = board.tasks.find((entry) => entry.id === selection.id);
+      if (!task) return <Missing what="Aufgabe" onBack={back} />;
+      return (
+        <Panel title={task.title} kicker={`${STATUS_LABEL[task.status]} · ${projectName(task.projectId)}`} onBack={back}>
+          <TaskDetail key={task.id} task={task} agents={agents} delivery={board.deliveries.find((delivery) => delivery.taskId === task.id) ?? null} onChanged={onChanged} />
+        </Panel>
+      );
+    }
+    case "initiative": {
+      const initiative = board.initiatives.find((entry) => entry.id === selection.id);
+      if (!initiative) return <Missing what="Vorhaben" onBack={back} />;
+      return (
+        <Panel title={initiative.title} kicker={`Vorhaben · ${projectName(initiative.projectId)} · ${phaseOf(initiative).text}`} onBack={back}>
+          <InitiativeDetail key={initiative.id} initiative={initiative} agents={agents} onChanged={onChanged} />
+        </Panel>
+      );
+    }
+  }
+}
+
+function Missing({ what, onBack }: { what: string; onBack: () => void }) {
+  return (
+    <Panel title="Nicht gefunden" kicker={what} onBack={onBack}>
+      <p className="text-sm text-muted-foreground">Das gibt es hier nicht (mehr).</p>
+    </Panel>
+  );
+}

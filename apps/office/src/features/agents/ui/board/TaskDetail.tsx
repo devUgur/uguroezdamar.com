@@ -17,7 +17,6 @@ interface TaskDetailProps {
   delivery: OfficeDelivery | null;
   /** Reloads the board after a change. */
   onChanged: () => void;
-  onClose: () => void;
 }
 
 const UNASSIGNED = "__none";
@@ -30,7 +29,7 @@ const PRIORITIES: { value: OfficeTask["priority"]; label: string }[] = [
 const VERDICT: Record<string, string> = { pass: "bestanden", changes_requested: "Nacharbeit nötig", needs_human: "braucht dich" };
 
 /** One task on the board: what it is about and everything Ugur can do with it, each step checked again by the API. */
-export function TaskDetail({ task, agents, delivery, onChanged, onClose }: TaskDetailProps) {
+export function TaskDetail({ task, agents, delivery, onChanged }: TaskDetailProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [note, setNote] = useState("");
@@ -52,20 +51,10 @@ export function TaskDetail({ task, agents, delivery, onChanged, onClose }: TaskD
   const noteValid = note.trim().length >= COMPLETION_NOTE.min && note.trim().length <= COMPLETION_NOTE.max;
 
   return (
-    <aside aria-label={`Aufgabe ${task.title}`} className="flex min-h-0 w-full shrink-0 flex-col gap-4 overflow-y-auto rounded-lg border border-border bg-card p-4 lg:w-96">
-      <header className="flex items-start justify-between gap-2">
-        <div className="flex flex-col gap-1">
-          <span className="text-xs uppercase tracking-wide text-muted-foreground">{STATUS_LABEL[task.status]}</span>
-          <h3 className="text-base font-medium leading-snug">{task.title}</h3>
-        </div>
-        <button type="button" onClick={onClose} className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground">
-          Zurück
-        </button>
-      </header>
-
+    <>
       {task.description ? <p className="whitespace-pre-line text-sm text-muted-foreground">{task.description}</p> : null}
       <section className="flex flex-col gap-1">
-        <h4 className="text-xs uppercase tracking-wide text-muted-foreground">Abnahmekriterien</h4>
+        <h3 className="text-xs uppercase tracking-wide text-muted-foreground">Abnahmekriterien</h3>
         <p className="whitespace-pre-line text-sm">{task.acceptanceCriteria ?? "Keine. Ohne Kriterien kann QA nicht bestehen."}</p>
       </section>
       {task.latestReview ? (
@@ -165,6 +154,6 @@ export function TaskDetail({ task, agents, delivery, onChanged, onClose }: TaskD
         </Link>
       ) : null}
       {task.completionNote ? <p className="text-xs text-muted-foreground">Abnahme: {task.completionNote}</p> : null}
-    </aside>
+    </>
   );
 }

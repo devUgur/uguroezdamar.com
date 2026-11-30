@@ -42,8 +42,7 @@ export function NewTaskForm({ projects, scope, onCreated, onCancel }: NewTaskFor
   }
 
   return (
-    <form action={submit} className="flex min-h-0 w-full shrink-0 flex-col gap-3 overflow-y-auto rounded-lg border border-border bg-card p-4 lg:w-96">
-      <h3 className="text-base font-medium">Neue Aufgabe</h3>
+    <form action={submit} className="flex flex-col gap-3">
       {scope ? null : (
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">
           Projekt

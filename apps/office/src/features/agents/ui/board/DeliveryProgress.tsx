@@ -51,10 +51,10 @@ export function DeliveryProgress({ delivery, agents, onChanged, steps = DELIVERY
 
   return (
     <section className="flex flex-col gap-2">
-      <h4 className="flex items-baseline justify-between text-xs uppercase tracking-wide text-muted-foreground">
+      <h3 className="flex items-baseline justify-between text-xs uppercase tracking-wide text-muted-foreground">
         <span>{title}</span>
         <span className={cn(delivery.status === "waiting_owner" && "text-destructive")}>{STATUS_TEXT[delivery.status]}</span>
-      </h4>
+      </h3>
       {delivery.note ? <p className="rounded-md border border-border p-2 text-xs">{delivery.note}</p> : null}
       <ol className="flex flex-col gap-1.5">
         {steps.map((definition) => {

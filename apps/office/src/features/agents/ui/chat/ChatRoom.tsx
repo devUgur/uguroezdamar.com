@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { cn } from "@ugur/core";
 import { toast } from "@ugur/ui";
 import { sendMessage, stopThread } from "../../actions";
 import type { ModelCatalog, ThreadDetail } from "../../types";
@@ -25,14 +26,17 @@ interface ChatRoomProps {
   headerActions?: ReactNode;
   /** The office sets the scope by navigation: the chat shows it instead of offering a picker. */
   scopeLocked?: boolean;
+  /** In the inspector: no title of its own, tighter spacing. */
+  compact?: boolean;
+  recipient?: string;
 }
 
 /** One thread: stored history, the run in progress, open approvals and the composer. */
-export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions, scopeLocked = false }: ChatRoomProps) {
+export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions, scopeLocked = false, compact = false, recipient }: ChatRoomProps) {
   const { thread, messages, status, approvals, events, projects } = detail;
   const project = (projects ?? []).find((entry) => entry.id === thread.projectId) ?? null;
   const [pending, setPending] = useState<string[]>([]);
-  const bottom = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const failure = latestRunFailure(events);
 
   const { run, connected, markRunning, reset, dropApproval } = useLiveRun({
@@ -51,7 +55,9 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
   }, [messages, status.running, approvals, reset]);
 
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "end" });
+    // Only this list scrolls; scrollIntoView would also move the page or the inspector around it.
+    const list = scroller.current;
+    if (list) list.scrollTop = list.scrollHeight;
   }, [messages, pending, run.streaming, run.activity.length, run.approvals.length]);
 
   async function send(text: string): Promise<boolean> {
@@ -74,8 +80,8 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex flex-wrap items-center gap-3 border-b border-border px-6 py-3">
-        <h1 className="min-w-0 flex-1 truncate font-serif text-xl">{thread.title ?? "Neuer Chat"}</h1>
+      <header className={cn("flex shrink-0 flex-wrap items-center border-b border-border", compact ? "gap-x-2 gap-y-1 px-4 py-2" : "gap-3 px-6 py-3")}>
+        {compact ? <h3 className="min-w-0 basis-full truncate font-sans text-xs text-muted-foreground">{thread.title ?? "Neues Gespräch"}</h3> : <h1 className="min-w-0 flex-1 truncate font-serif text-xl">{thread.title ?? "Neuer Chat"}</h1>}
         <span className="text-xs text-muted-foreground" title="Live-Verbindung zur Agenten-API">
           {liveOrigin ? (connected ? "live" : "verbindet …") : "API nicht konfiguriert"}
         </span>
@@ -95,8 +101,8 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
         {headerActions}
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-3xl flex-col gap-6 px-6 py-8">
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+        <div className={cn("mx-auto flex max-w-3xl flex-col gap-6", compact ? "px-4 py-4" : "px-6 py-8")}>
           {messages.length === 0 && !pending.length ? (
             <p className="text-sm text-muted-foreground">
               {project
@@ -110,11 +116,10 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
           {run.approvals.map((approval) => (
             <ApprovalCard key={approval.id} approval={approval} onDecided={dropApproval} />
           ))}
-          <div ref={bottom} />
         </div>
       </div>
 
-      <Composer running={run.running} onSend={send} onStop={() => void stop()} />
+      <Composer running={run.running} recipient={recipient} onSend={send} onStop={() => void stop()} />
     </div>
   );
 }

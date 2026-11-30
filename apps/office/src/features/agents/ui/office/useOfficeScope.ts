@@ -18,6 +18,8 @@ export function useOfficeScope(projects: ThreadProject[]): [OfficeScope, (next: 
     const url = new URL(window.location.href);
     if (next) url.searchParams.set("project", next);
     else url.searchParams.delete("project");
+    // Agents belong to every scope; anything else selected may not exist in the next one.
+    if (!url.searchParams.get("select")?.startsWith("agent:")) url.searchParams.delete("select");
     url.searchParams.delete("agent");
     window.history.pushState(null, "", `${url.pathname}${url.search}`);
   }, []);

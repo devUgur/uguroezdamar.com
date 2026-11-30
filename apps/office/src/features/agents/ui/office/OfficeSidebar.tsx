@@ -35,7 +35,7 @@ export function OfficeSidebar({ projects, portalUrl, scope = null, onScopeChange
   const roomHref = scope ? `/?project=${encodeURIComponent(scope)}` : "/";
 
   return (
-    <aside className="flex shrink-0 flex-col gap-4 border-b border-border bg-card p-3 md:h-full md:w-60 md:border-b-0 md:border-r md:p-4">
+    <aside className="flex shrink-0 flex-col gap-2 border-b border-border bg-card p-3 md:h-full md:gap-4 md:w-60 md:border-b-0 md:border-r md:p-4">
       <div className="flex items-center justify-between gap-2">
         <Link href={roomHref} prefetch={false} className="font-serif text-xl">
           Office
@@ -43,19 +43,21 @@ export function OfficeSidebar({ projects, portalUrl, scope = null, onScopeChange
         <ThemeToggle />
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <span className="text-xs uppercase tracking-wider text-muted-foreground">Bereich</span>
-        <ScopeSelect projects={projects} value={scope} onChange={changeScope} />
-      </div>
+      <div className="flex items-center gap-2 md:flex-col md:items-stretch md:gap-4">
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5 md:flex-none">
+          <span className="hidden text-xs uppercase tracking-wider text-muted-foreground md:block">Bereich</span>
+          <ScopeSelect projects={projects} value={scope} onChange={changeScope} />
+        </div>
 
-      <nav aria-label="Office" className="flex gap-1 md:flex-col">
-        <Link href={roomHref} prefetch={false} aria-current={inRoom ? "page" : undefined} className={cn(itemClass, inRoom && "bg-accent font-medium")}>
-          Büro
-        </Link>
-        <Link href="/chat" aria-current={pathname.startsWith("/chat") ? "page" : undefined} className={cn(itemClass, pathname.startsWith("/chat") && "bg-accent font-medium")}>
-          Chats
-        </Link>
-      </nav>
+        <nav aria-label="Office" className="flex gap-1 md:flex-col">
+          <Link href={roomHref} prefetch={false} aria-current={inRoom ? "page" : undefined} className={cn(itemClass, inRoom && "bg-accent font-medium")}>
+            Büro
+          </Link>
+          <Link href="/chat" aria-current={pathname.startsWith("/chat") ? "page" : undefined} className={cn(itemClass, pathname.startsWith("/chat") && "bg-accent font-medium")}>
+            Chats
+          </Link>
+        </nav>
+      </div>
 
       <nav aria-label="Portal" className="mt-auto hidden flex-col gap-1 border-t border-border pt-4 md:flex">
         <p className="px-3 pb-1 text-xs uppercase tracking-wider text-muted-foreground">Portal</p>

@@ -52,7 +52,7 @@ function ProjectRow({ summary, onPick }: { summary: ProjectSummary; onPick: () =
     >
       <span className="flex items-baseline justify-between gap-2">
         <span className="truncate text-sm font-medium">{summary.project.name}</span>
-        <span className="font-mono text-xs text-muted-foreground">{summary.open} offen</span>
+        <span className="shrink-0 whitespace-nowrap font-mono text-xs text-muted-foreground">{summary.open} offen</span>
       </span>
       <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
         {COLUMNS.filter((column) => column.status !== "done" && summary.counts[column.status]).map((column) => (

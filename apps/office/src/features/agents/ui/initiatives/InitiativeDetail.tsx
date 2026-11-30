@@ -6,7 +6,7 @@ import { Button, toast } from "@ugur/ui";
 import { answerInitiative, approveInitiative } from "../../actions";
 import type { AgentSummary, OfficeInitiative } from "../../types";
 import { DeliveryProgress } from "../board/DeliveryProgress";
-import { PLANNING_STEPS, phaseOf } from "./InitiativesWidget";
+import { PLANNING_STEPS } from "./phase";
 
 interface InitiativeDetailProps {
   initiative: OfficeInitiative;
@@ -23,7 +23,6 @@ export function InitiativeDetail({ initiative, agents, onChanged }: InitiativeDe
   const [artifact, setArtifact] = useState(initiative.artifacts.at(-1)?.kind ?? null);
   const open = initiative.questions.filter((question) => !question.answer);
   const shown = initiative.artifacts.find((entry) => entry.kind === artifact) ?? null;
-  const phase = phaseOf(initiative);
 
   function act(work: () => Promise<{ ok: boolean; error?: string }>, success: string) {
     startTransition(async () => {
@@ -37,11 +36,9 @@ export function InitiativeDetail({ initiative, agents, onChanged }: InitiativeDe
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto lg:flex-row">
-      <div className="flex min-w-0 flex-col gap-4 lg:w-96 lg:shrink-0">
+    <>
         <section className="flex flex-col gap-1">
-          <span className={cn("text-xs", phase.needsOwner ? "text-destructive" : "text-muted-foreground")}>{phase.text}</span>
-          <p className="whitespace-pre-line text-sm">{initiative.brief}</p>
+            <p className="whitespace-pre-line text-sm">{initiative.brief}</p>
           {Object.keys(initiative.backlog).length ? (
             <p className="text-xs text-muted-foreground">
               Backlog: {initiative.backlog.epic ?? 0} Epics, {initiative.backlog.story ?? 0} Stories, {initiative.backlog.task ?? 0} Tasks
@@ -92,9 +89,8 @@ export function InitiativeDetail({ initiative, agents, onChanged }: InitiativeDe
         ) : null}
 
         {initiative.planning ? <DeliveryProgress delivery={initiative.planning} agents={agents} onChanged={onChanged} steps={PLANNING_STEPS} title="Planung" /> : null}
-      </div>
 
-      <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+      <section aria-label="Ergebnisse" className="flex flex-col gap-2">
         <nav aria-label="Artefakte" className="flex flex-wrap gap-1">
           {initiative.artifacts.map((entry) => (
             <button
@@ -110,11 +106,11 @@ export function InitiativeDetail({ initiative, agents, onChanged }: InitiativeDe
           ))}
         </nav>
         {shown ? (
-          <article className="min-h-0 flex-1 overflow-y-auto whitespace-pre-line rounded-lg border border-border bg-card p-4 text-sm leading-relaxed">{shown.content}</article>
+          <article className="whitespace-pre-line break-words rounded-lg border border-border bg-card p-4 text-sm leading-relaxed">{shown.content}</article>
         ) : (
           <p className="text-sm text-muted-foreground">Noch keine Ergebnisse. Das erste Artefakt erscheint, sobald der Eingang fertig ist.</p>
         )}
       </section>
-    </div>
+    </>
   );
 }

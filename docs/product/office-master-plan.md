@@ -227,7 +227,7 @@ Jeder Auftrag hat eine Lease. Läuft sie ab, kommt das Ticket zurück in die Sch
 | Mitte | Die Welt (3D, 2D als Rückfall) oder das Board in voller Breite |
 | Rechts, **Inspector** | Immer sichtbar, einklappbar, in der Breite verstellbar. Zeigt, was ausgewählt ist |
 
-Der Inspector ersetzt `AgentChatDialog`, `AgentConfigSheet`, `BoardDialog`, `InitiativeDialog` und `KnowledgeGraphDialog`. Die Welt bleibt dabei sichtbar.
+Der Inspector hat `AgentChatDialog`, `AgentConfigSheet`, `BoardDialog` und `InitiativeDialog` ersetzt (Stand 30.11.2026, `ui/inspector/`). Die Welt bleibt sichtbar; nur unter 1024 px Breite, wo keine Spalte Platz hat, steht der Überblick unter der Welt und eine Auswahl öffnet sich als Blatt von unten.
 
 | Auswahl | Inspector zeigt | Reiter |
 | --- | --- | --- |
@@ -238,7 +238,7 @@ Der Inspector ersetzt `AgentChatDialog`, `AgentConfigSheet`, `BoardDialog`, `Ini
 | Board an der Wand | Sprint und Spalten kompakt; „Open board“ wechselt die Mitte | — |
 | Server-Rack | Verbrauch je Anbieter gegen die Grenze | Today · History |
 
-Die Auswahl steht in der URL (`/?select=agent:dev-desktop&tab=chat`). Ein Link führt damit genau an eine Stelle, und der Browser-Zurück-Knopf funktioniert.
+Die Auswahl steht in der URL (`/?select=agent:developer&tab=chat`, `?view=board` für das Board in der Mitte). Ein Link führt damit genau an eine Stelle, und der Browser-Zurück-Knopf funktioniert.
 
 ### Die Welt
 
@@ -395,7 +395,7 @@ Was schon belegt ist: Das Zeitlimit hat um 18:30 einen hängenden Schritt beende
 
 - Alle Texte englisch, mit Wächter.
 - Routen nach Abschnitt 7 mit Weiterleitungen; doppelte Seiten entfernen.
-- Drei Spalten mit Inspector; Chat, Einstellungen, Ticket und Überblick ziehen aus den Dialogen dorthin.
+- Drei Spalten mit Inspector; Chat, Einstellungen, Ticket und Überblick ziehen aus den Dialogen dorthin. **Gebaut am 30.11.2026:** Überblick (zuerst, was auf den Owner wartet), Mitarbeiter (Gespräch, Arbeit, Einstellungen, Profil), Ticket, Vorhaben, Freigaben, Autonomie, Arbeit und Verbrauch; einklappbar, zwei Breiten, Board in der Mitte. Die Ansicht „Memory“, der Verlauf des Verbrauchs je Anbieter und die Live-Ausgabe fehlen noch, die Texte sind noch deutsch, und die Gestaltung hat der Owner noch nicht freigegeben. Muster ohne Anmeldung, nur lokal: `/lab/office`.
 - Rechner und Arbeitsplätze sind auswählbar und haben ihre Inspector-Ansicht.
 
 **Abnahme:** Kein Dialog verdeckt mehr die Welt. Ein Klick auf eine Figur öffnet rechts ihr Gespräch; ein Klick auf einen Schreibtisch zeigt den Rechner mit laufendem Auftrag. Kein deutsches Wort in der Oberfläche.

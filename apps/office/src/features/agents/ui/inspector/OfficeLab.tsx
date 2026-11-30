@@ -1,0 +1,133 @@
+"use client";
+
+import { useSearchParams } from "next/navigation";
+import type { AgentSummary, ChatMessage, OfficeBoard, OfficeDelivery, OfficeRoom, OfficeTask, TaskStatus } from "../../types";
+import { ChatRoom } from "../chat/ChatRoom";
+import { AgentOffice } from "../office/AgentOffice";
+import { Panel } from "./frame";
+
+const THREAD = "00000000-0000-4000-8000-000000000000";
+const NOW = 1_796_050_000;
+
+const agent = (id: string, name: string, role: string, x: number, summary: string): AgentSummary => ({ id, name, role, summary, modelAlias: "", dailyBudgetUsd: 1, desk: { x, y: 1 }, lastEvent: null, lastEventAt: NOW * 1000, lastThreadId: null });
+
+const AGENTS = [
+  agent("chef", "Chef-Agent", "ceo", 1, "Nimmt Wünsche an, stellt Rückfragen und berichtet."),
+  agent("product-owner", "Product Owner", "product-analyst", 2, "Plant Vorhaben: Anforderungen, Tickets, Sprint."),
+  agent("developer", "Entwickler", "coding-agent", 3, "Setzt zugewiesene Aufgaben um: Branch, Commit, Pull Request."),
+  agent("reviewer", "QA-Reviewer", "qa-reviewer", 4, "Prüft Aufgaben unabhängig anhand der Abnahmekriterien."),
+];
+
+const PROJECTS = [
+  { id: "beispiel-a", name: "Beispielprojekt A", repo: "beispiel/a", visibility: "private" as const },
+  { id: "beispiel-b", name: "Beispielprojekt B", repo: "beispiel/b", visibility: "public" as const },
+];
+
+const task = (id: string, title: string, status: TaskStatus, agentId: string | null, projectId = "beispiel-a"): OfficeTask => ({
+  id,
+  projectId,
+  title,
+  status,
+  priority: status === "blocked" ? "high" : "normal",
+  storyPoints: 2,
+  threadId: null,
+  updatedAt: NOW,
+  agent: agentId ? { id: agentId, name: AGENTS.find((entry) => entry.id === agentId)?.name ?? agentId } : null,
+  description: "Wozu das Ticket da ist und was es nicht umfasst.",
+  acceptanceCriteria: "Das Skript läuft ohne Befund.\nDie Beschreibung nennt den Weg zum Ausprobieren.",
+  completionNote: null,
+  kind: "task",
+  parentId: null,
+  latestReview: null,
+});
+
+const step = (name: string, status: string, agentId: string, summary: string | null = null) => ({ step: name, label: name, agentId, threadId: THREAD, attempt: 1, status, summary });
+const delivery = (taskId: string, status: OfficeDelivery["status"], note: string | null, steps: OfficeDelivery["steps"]): OfficeDelivery => ({ id: `run-${taskId}`, taskId, status, step: steps.at(-1)?.step ?? "implement", rework: 0, note, steps });
+
+const BOARD: OfficeBoard = {
+  tasks: [
+    task("t1", "Abschnitt „Entwicklung“ in der README ergänzen", "in_progress", "developer"),
+    task("t2", "Prüfskript für Markdown anlegen", "qa", "reviewer"),
+    task("t3", "Workflow für die Prüfung in der CI", "blocked", "developer"),
+    task("t4", "Konventionen festhalten", "ready", null),
+    task("t5", "Startseite übersetzen", "backlog", null, "beispiel-b"),
+    task("t6", "Projekt einrichten", "in_progress", "chef", "beispiel-b"),
+  ],
+  approvals: [
+    {
+      id: "a1",
+      agentId: "developer",
+      threadId: THREAD,
+      action: "repo_commit_files",
+      summary: "Commit auf agent/ci: „Workflow anlegen“ – schreiben .github/workflows/check.yml",
+      risk: "security",
+      warnings: ["Sicherheitsrelevant – .github/workflows/check.yml: CI/Deploy-Workflow"],
+      expiresAt: NOW + 86_400,
+      projectId: "beispiel-a",
+      preview: { kind: "files", branch: "agent/ci", message: "Workflow anlegen", files: [{ path: ".github/workflows/check.yml", delete: false, excerpt: "on: push\njobs:\n  check:\n    runs-on: ubuntu-latest", lines: 4 }] },
+    },
+  ],
+  usage: { costUsd: 1.37, calls: 84, running: 2, byProject: { "beispiel-a": { costUsd: 1.12, calls: 61 }, "beispiel-b": { costUsd: 0.25, calls: 23 } } },
+  policies: {
+    version: "1",
+    levels: ["manual", "balanced", "high", "max"],
+    defaultLevel: "balanced",
+    classes: [
+      { id: "branch", label: "Commit auf agent/…", levels: { manual: "approve", balanced: "allow", high: "allow", max: "allow" }, hard: false },
+      { id: "pr", label: "Pull Request nach dev", levels: { manual: "approve", balanced: "approve", high: "allow", max: "allow" }, hard: false },
+      { id: "pipeline", label: "CI/CD, Deploy-Konfiguration", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
+    ],
+    projects: [
+      { projectId: "beispiel-a", level: "balanced", version: 1, updatedBy: null },
+      { projectId: "beispiel-b", level: "high", version: 1, updatedBy: null },
+    ],
+  },
+  deliveries: [
+    delivery("t1", "running", null, [step("implement", "running", "developer")]),
+    delivery("t2", "awaiting_acceptance", "Wartet auf deine Abnahme: Autonomie „Ausgewogen“.", [step("implement", "done", "developer", "Übergabe:\n- Branch agent/check"), step("qa", "done", "reviewer", "Kriterien erfüllt.")]),
+    delivery("t3", "waiting_owner", "Der Commit braucht eine Freigabe.", [step("implement", "failed", "developer")]),
+  ],
+  initiatives: [
+    {
+      id: "i1",
+      projectId: "beispiel-a",
+      title: "README und CI",
+      brief: "Eine verständliche README und eine automatische Prüfung.",
+      createdAt: NOW,
+      planning: delivery("i1", "waiting_owner", null, [step("intake", "done", "chef")]),
+      questions: [{ id: "q1", question: "Soll die Prüfung auch bei Pull Requests laufen?", why: "Davon hängt der Auslöser ab.", proposal: "Ja, bei Push und Pull Request.", answer: null, askedBy: "chef" }],
+      artifacts: [{ kind: "intake", version: 1, content: "Ziel: Wer das Projekt öffnet, versteht es in einer Minute.\n\nOffen: Auslöser der Prüfung.", agentId: "chef", createdAt: NOW }],
+      backlog: { epic: 2, task: 4 },
+    },
+  ],
+};
+
+const ROOM: OfficeRoom = {
+  agents: AGENTS,
+  presence: { revision: 1, serverTime: NOW * 1000, agents: { chef: { activity: "idle", lastEventId: 1 }, "product-owner": { activity: "idle", lastEventId: 1 }, developer: { activity: "working", lastEventId: 1 }, reviewer: { activity: "waiting", lastEventId: 1 } } },
+  presenceError: null,
+  projects: PROJECTS,
+};
+
+const MESSAGES: ChatMessage[] = [
+  { role: "user", content: "Ergänze in der README einen Abschnitt „Entwicklung“." },
+  { role: "assistant", content: "Der Abschnitt steht auf `agent/readme`. Die Prüfung ist grün:\n\n- `npm run check` ohne Befund\n- ein Pull Request ist offen" },
+];
+
+const THREAD_ROW = { id: THREAD, agentId: "developer", projectId: "beispiel-a", taskId: null, title: "README ergänzen", model: null, createdBy: null, createdAt: 0, updatedAt: 0, lastEvent: null };
+const DETAIL = { thread: THREAD_ROW, projects: PROJECTS, messages: MESSAGES, status: { running: false, step: 0 }, approvals: BOARD.approvals, events: [] };
+
+/** The office with sample work. `?chat=1` shows a conversation the way the inspector frames it. */
+export function OfficeLab() {
+  const params = useSearchParams();
+  if (params.get("chat")) {
+    return (
+      <div className="h-dvh w-96 border-r border-border bg-surface">
+        <Panel title="Entwickler" kicker="Gespräch im Inspector" flush>
+          <ChatRoom detail={DETAIL} catalog={{ providers: [], agentAliases: {} }} liveOrigin={null} onRefresh={() => undefined} scopeLocked compact recipient="Entwickler" />
+        </Panel>
+      </div>
+    );
+  }
+  return <AgentOffice room={ROOM} initialBoard={BOARD} liveOrigin={null} portalUrl="" canManage />;
+}
