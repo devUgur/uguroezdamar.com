@@ -1,0 +1,128 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { SendHorizontalIcon } from "lucide-react";
+import { cn } from "@ugur/core";
+import { Button, Kbd, Textarea, toast } from "@ugur/ui";
+import { sendToAgents } from "../../actions";
+import type { AgentSummary, OfficeScope } from "../../types";
+import { VoiceButton } from "../chat/VoiceButton";
+import type { AgentLiveState } from "../office/agentState";
+import { RecipientPicker } from "./RecipientPicker";
+import { defaultRecipients, followSelection, recipientIds, type Recipients } from "./recipients";
+
+interface CommandBarProps {
+  /** The team; the developer is one agent, whichever seat he works at. */
+  agents: AgentSummary[];
+  states: Record<string, AgentLiveState>;
+  scope: OfficeScope;
+  /** The agent behind the selection in the office: a single recipient follows it. */
+  selectedAgent: string | null;
+  /** Opens one agent's conversation in the inspector, where the answer comes. */
+  onOpenChat: (agentId: string) => void;
+  className?: string;
+}
+
+/** A key that types nothing into a field: "/" then focuses the bar, as in a game's chat. */
+function typingSomewhere(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+}
+
+/**
+ * The office's own input, bottom centre: speak or write to one agent, several or all. Each one answers in its
+ * conversation in this scope, the one the inspector shows.
+ */
+export function CommandBar({ agents, states, scope, selectedAgent, onOpenChat, className }: CommandBarProps) {
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [recipients, setRecipients] = useState<Recipients>(() => defaultRecipients(agents, selectedAgent));
+  const field = useRef<HTMLTextAreaElement>(null);
+  const names = (ids: string[]) => ids.map((id) => agents.find((agent) => agent.id === id)?.name ?? id).join(", ");
+
+  useEffect(() => setRecipients((current) => followSelection(current, agents, selectedAgent)), [agents, selectedAgent]);
+
+  useEffect(() => {
+    const focus = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey || typingSomewhere(event.target)) return;
+      event.preventDefault();
+      field.current?.focus();
+    };
+    window.addEventListener("keydown", focus);
+    return () => window.removeEventListener("keydown", focus);
+  }, []);
+
+  const ids = recipientIds(recipients, agents);
+
+  async function submit() {
+    const value = text.trim();
+    if (!value || sending || !ids.length) return;
+    setSending(true);
+    setText("");
+    try {
+      const results = await sendToAgents(ids, scope, value);
+      const failed = results.filter((result) => !result.ok);
+      const sent = results.filter((result) => result.ok);
+      if (failed.length) {
+        toast.error(`Nicht angekommen bei ${names(failed.map((result) => result.agentId))}`, { description: failed[0]?.error ?? failed[0]?.message });
+        if (!sent.length) setText(value);
+      }
+      const only = sent.length === 1 ? sent[0] : undefined;
+      if (only) {
+        toast.success(only.busy ? `${names([only.agentId])} liest es beim nächsten Schritt.` : `An ${names([only.agentId])} gesendet.`, {
+          action: { label: "Gespräch öffnen", onClick: () => onOpenChat(only.agentId) },
+        });
+      } else if (sent.length) {
+        toast.success(`An ${sent.length} Agenten gesendet.`, { description: names(sent.map((result) => result.agentId)) });
+      }
+    } catch (error) {
+      setText(value);
+      toast.error(error instanceof Error ? error.message : "Nachricht konnte nicht gesendet werden.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const placeholder = recipients === "all" ? "Nachricht an alle Agenten …" : ids.length > 1 ? `Nachricht an ${ids.length} Agenten …` : `Nachricht an ${names(ids) || "…"} …`;
+  return (
+    <form
+      aria-label="Nachricht an die Agenten"
+      className={cn("pointer-events-auto flex items-end gap-1 rounded-2xl border border-border bg-background/95 p-1.5 shadow-lg backdrop-blur-sm", className)}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit();
+      }}
+    >
+      <RecipientPicker agents={agents} states={states} value={recipients} onChange={setRecipients} />
+      <label htmlFor="office-command" className="sr-only">
+        Nachricht
+      </label>
+      <Textarea
+        ref={field}
+        id="office-command"
+        value={text}
+        rows={1}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          // The world's camera keys stay out of the field.
+          event.stopPropagation();
+          if (event.key === "Escape") field.current?.blur();
+          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            void submit();
+          }
+        }}
+        placeholder={placeholder}
+        className="max-h-40 min-h-9 flex-1 resize-none border-0 bg-transparent px-2 py-2 shadow-none focus-visible:ring-0 dark:bg-transparent"
+      />
+      {text ? null : (
+        <Kbd className="mb-2 hidden lg:inline-flex" title="Mit / ins Eingabefeld">
+          /
+        </Kbd>
+      )}
+      <VoiceButton value={text} onChange={setText} disabled={sending} className="rounded-full" />
+      <Button type="submit" size="icon" className="rounded-full" aria-label="Senden" title="Senden (Enter)" disabled={sending || !text.trim() || !ids.length}>
+        <SendHorizontalIcon />
+      </Button>
+    </form>
+  );
+}

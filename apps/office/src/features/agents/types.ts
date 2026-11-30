@@ -121,6 +121,17 @@ export interface OfficeSnapshot {
   agents: Record<string, { activity: "idle" | "working" | "waiting" | "error"; since?: number; seenAt?: number; lastEventId: number }>;
 }
 
+/** What became of a message from the office's central input, for one agent. */
+export interface SentTo {
+  agentId: string;
+  ok: boolean;
+  threadId?: string;
+  /** The agent was at work: the message joins its run at the next step. */
+  busy?: boolean;
+  message?: string;
+  error?: string;
+}
+
 /** Everything a chat needs, loaded together for a dialog that has no page around it. */
 export interface ChatView {
   detail: ThreadDetail;

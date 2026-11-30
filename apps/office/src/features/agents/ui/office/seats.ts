@@ -3,7 +3,7 @@ import { DOING } from "../board/progress";
 import type { AgentLiveState } from "./agentState";
 
 /** The agent whose work the seats do: every seat has a developer of its own in the world. */
-const DEVELOPER = "developer";
+export const DEVELOPER = "developer";
 const PHASES = ["source", "coding", "verify"] as const;
 
 /** Who is seen in the office: the team, with one developer per seat instead of the one agent behind them. */

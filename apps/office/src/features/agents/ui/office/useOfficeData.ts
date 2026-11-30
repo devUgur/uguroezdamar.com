@@ -17,11 +17,20 @@ const WORK_EVENT = /^(task_|approval_|policy_|workflow_|node_|agent_handoff$|loc
  * Everything the office shows, live: what the agents do, the simulation that moves them, and the work of the scope.
  * Room and board are loaded once by the page; events refresh the board in the background.
  */
-export function useOfficeData(room: OfficeRoom, initialBoard: OfficeBoard, liveOrigin: string | null, scope: OfficeScope) {
+export function useOfficeData(
+  room: OfficeRoom,
+  initialBoard: OfficeBoard,
+  liveOrigin: string | null,
+  scope: OfficeScope,
+  /** Every live event, e.g. for the speech bubbles. */
+  onEvent?: (event: AgentEvent) => void,
+) {
   const { agents } = room;
   const [board, setBoard] = useState(initialBoard);
   const [decided, setDecided] = useState<ReadonlySet<string>>(new Set());
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const forward = useRef(onEvent);
+  forward.current = onEvent;
   const handOff = useRef<(from: string, to: string) => void>(undefined);
 
   const reload = useCallback(() => {
@@ -29,6 +38,7 @@ export function useOfficeData(room: OfficeRoom, initialBoard: OfficeBoard, liveO
   }, []);
   const onLiveEvent = useCallback(
     (event: AgentEvent) => {
+      forward.current?.(event);
       if (event.type === "agent_handoff" && typeof event.data?.from === "string" && typeof event.data.to === "string") handOff.current?.(event.data.from, event.data.to);
       if (!WORK_EVENT.test(event.type)) return;
       clearTimeout(timer.current);

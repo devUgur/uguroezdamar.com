@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { cn } from "@ugur/core";
 import { Spinner, toast } from "@ugur/ui";
 import type { AgentSummary } from "../../types";
+import type { ShownBubble } from "../bubbles/bubbles";
 import type { OfficeSimulation } from "../../world/simulation";
 import type { AgentLiveState } from "../office/agentState";
 import { cameraKeys } from "../world/cameraKeys";
@@ -79,13 +80,15 @@ interface OfficeWorldProps {
   /** The scene is drawn. */
   onReady?: () => void;
   onFailure: () => void;
+  /** Speech bubbles by person; null while they are switched off. */
+  bubbles: Readonly<Record<string, readonly ShownBubble[]>> | null;
 }
 
 /**
  * The office itself, over the whole stage: the 3D scene or the flat map of the same simulation. Nothing that lies over
  * it unmounts or resizes it; the layers only tell it, in `insets`, which part they cover.
  */
-export const OfficeWorld = memo(function OfficeWorld({ agents, states, simulation, team, selectedId, onSelect, onMenu, board, signs, camera, insets, prefs, canDraw, paused, onReady, onFailure }: OfficeWorldProps) {
+export const OfficeWorld = memo(function OfficeWorld({ agents, states, simulation, team, selectedId, onSelect, onMenu, board, signs, camera, insets, prefs, canDraw, paused, onReady, onFailure, bubbles }: OfficeWorldProps) {
   const [ready, setReady] = useState(false);
   const labels = useRef<LabelElements>(new Map());
   const keys = useMemo(() => cameraKeys(camera), [camera]);
@@ -114,7 +117,7 @@ export const OfficeWorld = memo(function OfficeWorld({ agents, states, simulatio
       <SceneBoundary onError={onFailure}>
         <OfficeScene team={team} simulation={simulation} selectedId={selectedId} onSelect={onSelect} onMenu={onMenu} labels={labels} camera={camera} insets={insets} quality={prefs.quality} onReady={markReady} paused={paused} board={board} signs={signs} />
       </SceneBoundary>
-      <FigureLabels agents={agents} states={states} simulation={simulation} selectedId={selectedId} elements={labels} mode={prefs.labels} />
+      <FigureLabels agents={agents} states={states} simulation={simulation} selectedId={selectedId} elements={labels} mode={prefs.labels} bubbles={bubbles} />
       {/* The same office, drawn at once: it is there before the scene is, and gives way to it. */}
       {fading ? (
         <div className={cn("absolute inset-0 z-20 bg-muted pt-16 pb-16 transition-opacity duration-500", FREE, ready && "pointer-events-none opacity-0")}>

@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { AgentsApiError, agentsApi, agentsApiOrigin, isAgentsApiId } from "@/src/adapters/agents-api";
 import { getCurrentSession } from "@/src/adapters/session";
 import { fetchOfficeBoard } from "./queries";
-import type { AgentConfig, AgentEvent, AgentSettings, AgentSettingsForm, AgentSummary, ChatView, ModelCatalog, AutonomyLevel, ModelChoice, NewTask, OfficeBoard, OfficeSnapshot, TaskPatch, Thread, ThreadDetail } from "./types";
+import type { AgentConfig, AgentEvent, AgentSettings, AgentSettingsForm, AgentSummary, ChatView, ModelCatalog, AutonomyLevel, ModelChoice, NewTask, OfficeBoard, OfficeSnapshot, SentTo, TaskPatch, Thread, ThreadDetail } from "./types";
 
 export interface ActionResult {
   ok: boolean;
@@ -155,6 +155,49 @@ export async function findAgentChat(agentId: string, projectId: string | null): 
   if (projectId !== null && !isProjectId(projectId)) throw new Error("Ungültiges Projekt.");
   const thread = (await agentsApi<Thread[]>("/api/threads", who)).find((entry) => entry.agentId === agentId && entry.projectId === projectId && !entry.taskId);
   return thread ? chatView(thread.id, who) : null;
+}
+
+/** At most this many agents get one message at once. */
+const MOST_RECIPIENTS = 12;
+
+/** Each one learns who else got the message, so the team does not do the same work twice without knowing. */
+function forGroup(text: string, names: string[], self: string): string {
+  const others = names.filter((name) => name !== self);
+  return others.length ? `${text}\n\n(Diese Nachricht ging gleichzeitig auch an: ${others.join(", ")}.)` : text;
+}
+
+/**
+ * The central input of the office: one message to one, several or all agents. Each one gets it in its newest
+ * conversation in the scope, the same one the inspector shows, so its answer is found there; an agent without one gets
+ * a new conversation. A busy agent reads it at its next step.
+ */
+export async function sendToAgents(agentIds: string[], projectId: string | null, text: string): Promise<SentTo[]> {
+  const who = await actor();
+  const trimmed = text.trim();
+  if (!trimmed) throw new Error("Leere Nachricht.");
+  if (projectId !== null && !isProjectId(projectId)) throw new Error("Ungültiges Projekt.");
+  const wanted = [...new Set(agentIds)];
+  if (!wanted.length || wanted.length > MOST_RECIPIENTS || !wanted.every((id) => /^[a-z0-9-]{1,40}$/.test(id))) throw new Error("Ungültige Empfänger.");
+  const [agents, threads] = await Promise.all([agentsApi<AgentSummary[]>("/api/agents", who), agentsApi<Thread[]>("/api/threads", who)]);
+  const recipients = wanted.map((id) => agents.find((agent) => agent.id === id)).filter((agent): agent is AgentSummary => agent !== undefined);
+  if (recipients.length !== wanted.length) throw new Error("Unbekannter Agent.");
+  const names = recipients.map((agent) => agent.name);
+
+  const results = await Promise.all(
+    recipients.map(async (agent): Promise<SentTo> => {
+      try {
+        const existing = threads.find((thread) => thread.agentId === agent.id && thread.projectId === projectId && !thread.taskId);
+        const threadId = existing?.id ?? (await agentsApi<Thread>("/api/threads", who, { method: "POST", body: { agentId: agent.id, projectId } })).id;
+        const body = { text: forGroup(trimmed, names, agent.name).slice(0, 20_000) };
+        const result = await agentsApi<{ accepted: boolean; busy?: boolean; message?: string }>(`/api/threads/${threadId}/chat`, who, { method: "POST", body });
+        return { agentId: agent.id, ok: result.accepted, threadId, message: result.message, busy: result.busy === true };
+      } catch (error) {
+        return { agentId: agent.id, ok: false, error: error instanceof Error ? error.message : "Unbekannter Fehler" };
+      }
+    }),
+  );
+  revalidatePath("/chat", "layout");
+  return results;
 }
 
 export async function loadChat(threadId: string): Promise<ChatView> {
