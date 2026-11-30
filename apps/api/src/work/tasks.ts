@@ -7,6 +7,19 @@ import { sprintBelongsTo } from "./sprints.ts";
 import { syncTaskIssue } from "../github/issues.ts";
 import { GithubAccessError } from "../github/app.ts";
 import { cancelDelivery, completeDelivery, deliveryAccepted, listDeliveries, retryDelivery, startDelivery, WorkflowError } from "../workflow/engine.ts";
+import {
+  classifyTask,
+  effectiveAliasForTier,
+  COMPLEXITIES,
+  RISKS,
+  UNCERTAINTIES,
+  MODEL_TIERS,
+  REASONING_LEVELS,
+  EXECUTION_MODES,
+  REVIEW_LEVELS,
+  TASK_TYPES,
+  type TaskIntelligence,
+} from "../intelligence/task-intelligence.ts";
 
 export const TASK_STATUSES = ["backlog", "ready", "in_progress", "review", "qa", "blocked", "done"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
@@ -62,6 +75,26 @@ export interface TaskRow {
   github_issue_number?: number | null;
   github_issue_url?: string | null;
   github_issue_state?: string | null;
+  task_type: string;
+  complexity: string;
+  risk: string;
+  uncertainty: string;
+  required_skills: string;
+  capabilities: string;
+  context_scope: string;
+  model_tier: string;
+  reasoning: string;
+  execution_mode: string;
+  review_level: string;
+  max_input_tokens: number | null;
+  max_output_tokens: number | null;
+  max_cost_usd: number | null;
+  planned_confidence: number;
+  classification_version: number;
+  manual_override: number;
+  effective_alias: string;
+  escalated: number;
+  escalated_at: number | null;
 }
 
 function stringList(value: string | null | undefined): string[] {
@@ -78,6 +111,28 @@ function json(data: unknown, status = 200): Response {
 }
 
 function asTask(row: TaskRow) {
+  const intelligence: TaskIntelligence = {
+    taskType: TASK_TYPES.includes(row.task_type as never) ? row.task_type as TaskIntelligence["taskType"] : "implementation",
+    complexity: COMPLEXITIES.includes(row.complexity as never) ? row.complexity as TaskIntelligence["complexity"] : "standard",
+    risk: RISKS.includes(row.risk as never) ? row.risk as TaskIntelligence["risk"] : "low",
+    uncertainty: UNCERTAINTIES.includes(row.uncertainty as never) ? row.uncertainty as TaskIntelligence["uncertainty"] : "low",
+    requiredSkills: stringList(row.required_skills),
+    capabilities: stringList(row.capabilities),
+    contextScope: stringList(row.context_scope),
+    modelTier: MODEL_TIERS.includes(row.model_tier as never) ? row.model_tier as TaskIntelligence["modelTier"] : "T2",
+    reasoning: REASONING_LEVELS.includes(row.reasoning as never) ? row.reasoning as TaskIntelligence["reasoning"] : "medium",
+    executionMode: EXECUTION_MODES.includes(row.execution_mode as never) ? row.execution_mode as TaskIntelligence["executionMode"] : "cloud",
+    reviewLevel: REVIEW_LEVELS.includes(row.review_level as never) ? row.review_level as TaskIntelligence["reviewLevel"] : "standard",
+    maxInputTokens: row.max_input_tokens,
+    maxOutputTokens: row.max_output_tokens,
+    maxCostUsd: row.max_cost_usd,
+    confidence: row.planned_confidence,
+    classificationVersion: row.classification_version,
+    manualOverride: row.manual_override === 1,
+    effectiveAlias: row.effective_alias,
+    escalated: row.escalated === 1,
+    escalatedAt: row.escalated_at,
+  };
   return {
     id: row.id,
     projectId: row.project_id,
@@ -117,6 +172,7 @@ function asTask(row: TaskRow) {
       url: row.github_issue_url,
       state: row.github_issue_state,
     } : null,
+    intelligence,
   };
 }
 
@@ -194,16 +250,37 @@ export async function createTask(env: Env, caller: Caller, input: Record<string,
       .all<{ id: string }>();
     if (results.length !== dependsOn.length) return { error: "Eine Abhängigkeit gehört nicht zu diesem Projekt." };
   }
+  let intelligence = classifyTask({ title, description, acceptanceCriteria, role });
+  if (input.intelligence && typeof input.intelligence === "object") {
+    const override = input.intelligence as Partial<TaskIntelligence>;
+    if (override.modelTier && MODEL_TIERS.includes(override.modelTier)) {
+      intelligence = {
+        ...intelligence,
+        ...override,
+        modelTier: override.modelTier,
+        effectiveAlias: effectiveAliasForTier(override.modelTier),
+        manualOverride: true,
+      };
+    }
+  }
   const id = crypto.randomUUID();
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO tasks (id, tenant_id, project_id, sprint_id, parent_id, kind, role, title, input, description, acceptance_criteria, priority, story_points, created_by, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'backlog')`,
+      `INSERT INTO tasks (id, tenant_id, project_id, sprint_id, parent_id, kind, role, title, input, description, acceptance_criteria, priority, story_points, created_by, status,
+        task_type, complexity, risk, uncertainty, required_skills, capabilities, context_scope, model_tier, reasoning, execution_mode, review_level,
+        max_input_tokens, max_output_tokens, max_cost_usd, planned_confidence, classification_version, manual_override, effective_alias)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'backlog',
+        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
       id, caller.tenantId, projectId, sprintId, parentId, kind, role, title,
       // `input` is the legacy copy of the description; the column list needs a value for it.
       description.slice(0, 10_000) || null, description.slice(0, 10_000) || null,
       acceptanceCriteria.slice(0, 5_000) || null, priority ?? "normal", storyPoints, caller.actor,
+      intelligence.taskType, intelligence.complexity, intelligence.risk, intelligence.uncertainty,
+      JSON.stringify(intelligence.requiredSkills), JSON.stringify(intelligence.capabilities), JSON.stringify(intelligence.contextScope),
+      intelligence.modelTier, intelligence.reasoning, intelligence.executionMode, intelligence.reviewLevel,
+      intelligence.maxInputTokens, intelligence.maxOutputTokens, intelligence.maxCostUsd, intelligence.confidence,
+      intelligence.classificationVersion, intelligence.manualOverride ? 1 : 0, intelligence.effectiveAlias,
     ),
     ...dependsOn.map((dependency) => env.DB.prepare("INSERT OR IGNORE INTO task_dependencies (tenant_id, task_id, depends_on) VALUES (?, ?, ?)").bind(caller.tenantId, id, dependency)),
   ]);
@@ -316,6 +393,42 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
     const active = await env.DB.prepare("SELECT 1 FROM agents WHERE id = ? AND active = 1").bind(input.agentId).first();
     if (!active) return json({ error: "Agent ist nicht aktiv." }, 400);
   }
+  let intelligenceUpdate: TaskIntelligence | null = null;
+  if (input.intelligence !== undefined) {
+    if (!input.intelligence || typeof input.intelligence !== "object") return json({ error: "Intelligence muss ein Objekt sein." }, 400);
+    const override = input.intelligence as Partial<TaskIntelligence>;
+    if (override.modelTier && !MODEL_TIERS.includes(override.modelTier)) return json({ error: "Unbekannte Modellklasse." }, 400);
+    const existingIntelligence: TaskIntelligence = {
+      taskType: TASK_TYPES.includes(existing.task_type as never) ? existing.task_type as TaskIntelligence["taskType"] : "implementation",
+      complexity: COMPLEXITIES.includes(existing.complexity as never) ? existing.complexity as TaskIntelligence["complexity"] : "standard",
+      risk: RISKS.includes(existing.risk as never) ? existing.risk as TaskIntelligence["risk"] : "low",
+      uncertainty: UNCERTAINTIES.includes(existing.uncertainty as never) ? existing.uncertainty as TaskIntelligence["uncertainty"] : "low",
+      requiredSkills: stringList(existing.required_skills),
+      capabilities: stringList(existing.capabilities),
+      contextScope: stringList(existing.context_scope),
+      modelTier: MODEL_TIERS.includes(existing.model_tier as never) ? existing.model_tier as TaskIntelligence["modelTier"] : "T2",
+      reasoning: REASONING_LEVELS.includes(existing.reasoning as never) ? existing.reasoning as TaskIntelligence["reasoning"] : "medium",
+      executionMode: EXECUTION_MODES.includes(existing.execution_mode as never) ? existing.execution_mode as TaskIntelligence["executionMode"] : "cloud",
+      reviewLevel: REVIEW_LEVELS.includes(existing.review_level as never) ? existing.review_level as TaskIntelligence["reviewLevel"] : "standard",
+      maxInputTokens: existing.max_input_tokens,
+      maxOutputTokens: existing.max_output_tokens,
+      maxCostUsd: existing.max_cost_usd,
+      confidence: existing.planned_confidence,
+      classificationVersion: existing.classification_version,
+      manualOverride: existing.manual_override === 1,
+      effectiveAlias: existing.effective_alias,
+      escalated: existing.escalated === 1,
+      escalatedAt: existing.escalated_at,
+    };
+    intelligenceUpdate = {
+      ...existingIntelligence,
+      ...override,
+      modelTier: override.modelTier ?? existingIntelligence.modelTier,
+      effectiveAlias: override.modelTier ? effectiveAliasForTier(override.modelTier) : existingIntelligence.effectiveAlias,
+      manualOverride: true,
+      classificationVersion: existingIntelligence.classificationVersion + 1,
+    };
+  }
   const allowedText: ReadonlyArray<[string, string, number]> = [
     ["title", "title", 200], ["description", "description", 10_000], ["acceptanceCriteria", "acceptance_criteria", 5_000],
   ];
@@ -337,6 +450,24 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
        completion_note = CASE WHEN ? = 'done' THEN ? ELSE completion_note END,
        completed_by = CASE WHEN ? = 'done' THEN ? ELSE completed_by END,
        completed_at = CASE WHEN ? = 'done' THEN unixepoch() ELSE completed_at END,
+       task_type = COALESCE(?, task_type),
+       complexity = COALESCE(?, complexity),
+       risk = COALESCE(?, risk),
+       uncertainty = COALESCE(?, uncertainty),
+       required_skills = COALESCE(?, required_skills),
+       capabilities = COALESCE(?, capabilities),
+       context_scope = COALESCE(?, context_scope),
+       model_tier = COALESCE(?, model_tier),
+       reasoning = COALESCE(?, reasoning),
+       execution_mode = COALESCE(?, execution_mode),
+       review_level = COALESCE(?, review_level),
+       max_input_tokens = COALESCE(?, max_input_tokens),
+       max_output_tokens = COALESCE(?, max_output_tokens),
+       max_cost_usd = COALESCE(?, max_cost_usd),
+       planned_confidence = COALESCE(?, planned_confidence),
+       classification_version = COALESCE(?, classification_version),
+       manual_override = COALESCE(?, manual_override),
+       effective_alias = COALESCE(?, effective_alias),
        updated_at = unixepoch() WHERE id = ? AND status = ?`,
   ).bind(
     input.title === undefined ? existing.title : (input.title as string).trim(),
@@ -351,6 +482,24 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
     input.status === "done" && existing.status !== "done" ? "done" : null,
     caller.actor,
     input.status === "done" && existing.status !== "done" ? "done" : null,
+    intelligenceUpdate?.taskType ?? null,
+    intelligenceUpdate?.complexity ?? null,
+    intelligenceUpdate?.risk ?? null,
+    intelligenceUpdate?.uncertainty ?? null,
+    intelligenceUpdate ? JSON.stringify(intelligenceUpdate.requiredSkills) : null,
+    intelligenceUpdate ? JSON.stringify(intelligenceUpdate.capabilities) : null,
+    intelligenceUpdate ? JSON.stringify(intelligenceUpdate.contextScope) : null,
+    intelligenceUpdate?.modelTier ?? null,
+    intelligenceUpdate?.reasoning ?? null,
+    intelligenceUpdate?.executionMode ?? null,
+    intelligenceUpdate?.reviewLevel ?? null,
+    intelligenceUpdate?.maxInputTokens ?? null,
+    intelligenceUpdate?.maxOutputTokens ?? null,
+    intelligenceUpdate?.maxCostUsd ?? null,
+    intelligenceUpdate?.confidence ?? null,
+    intelligenceUpdate?.classificationVersion ?? null,
+    intelligenceUpdate?.manualOverride ? 1 : null,
+    intelligenceUpdate?.effectiveAlias ?? null,
     id,
     existing.status,
   ).run();
@@ -358,6 +507,34 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
   if (input.status === "done" && existing.status !== "done") await deliveryAccepted(env, caller.tenantId, id);
   const task = await loadTask(env, caller.tenantId, id);
   if (!task) return json({ error: "Aufgabe konnte nicht geladen werden." }, 500);
+  if (input.status === "done" && existing.status !== "done") {
+    const usage = await env.DB.prepare(
+      `SELECT COALESCE(SUM(tokens_in), 0) AS tokensIn, COALESCE(SUM(tokens_out), 0) AS tokensOut, COALESCE(SUM(cost_usd), 0) AS costUsd
+       FROM runs WHERE tenant_id = ? AND task_id = ?`,
+    ).bind(caller.tenantId, id).first<{ tokensIn: number; tokensOut: number; costUsd: number }>();
+    const review = await env.DB.prepare(
+      `SELECT verdict FROM task_reviews WHERE tenant_id = ? AND task_id = ? ORDER BY created_at DESC, id DESC LIMIT 1`,
+    ).bind(caller.tenantId, id).first<{ verdict: string | null }>();
+    await env.DB.prepare(
+      `INSERT INTO task_outcomes (tenant_id, task_id, planned_tier, effective_alias, quality_result, test_result, attempts, rework_count, tokens_in, tokens_out, cost_usd, escalated)
+       VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?)
+       ON CONFLICT(task_id) DO UPDATE SET planned_tier = excluded.planned_tier, effective_alias = excluded.effective_alias,
+         quality_result = excluded.quality_result, test_result = excluded.test_result, attempts = task_outcomes.attempts + 1,
+         rework_count = task_outcomes.rework_count + 1, tokens_in = excluded.tokens_in, tokens_out = excluded.tokens_out,
+         cost_usd = excluded.cost_usd, escalated = excluded.escalated, recorded_at = unixepoch()`,
+    ).bind(
+      caller.tenantId,
+      id,
+      task.model_tier,
+      task.effective_alias,
+      review?.verdict === "pass" ? "accepted" : "manual_acceptance",
+      review?.verdict ?? null,
+      usage?.tokensIn ?? 0,
+      usage?.tokensOut ?? 0,
+      usage?.costUsd ?? 0,
+      task.escalated,
+    ).run();
+  }
   await publish(env, caller, task, "task_updated");
   return json(asTask(task));
 }

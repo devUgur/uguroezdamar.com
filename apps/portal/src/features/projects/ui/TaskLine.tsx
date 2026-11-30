@@ -32,6 +32,7 @@ export function TaskLine({ task, projectId, sprints }: TaskLineProps) {
       <span className="text-xs text-muted-foreground">
         {task.storyPoints ? `${task.storyPoints} SP` : ""}
         {task.agent ? ` · ${task.agent.name}` : ""}
+        {task.intelligence ? ` · ${task.intelligence.modelTier} · ${task.intelligence.complexity}` : ""}
       </span>
       {task.threadId ? (
         <a href={officeUrl(`/chat/${task.threadId}`)} className="text-xs underline underline-offset-2">

@@ -51,6 +51,16 @@ const taskCreate: Tool = {
         dependsOn: { type: "array", items: { type: "string" }, description: "IDs der Tickets, die vorher fertig sein müssen" },
         priority: { type: "string", enum: ["low", "normal", "high", "urgent"] },
         storyPoints: { type: "number" },
+        intelligence: {
+          type: "object",
+          description: "Optionaler manueller Override der geplanten Task-Klassifizierung: modelTier T0 bis T4 sowie reasoning, executionMode und reviewLevel.",
+          properties: {
+            modelTier: { type: "string", enum: ["T0", "T1", "T2", "T3", "T4"] },
+            reasoning: { type: "string", enum: ["low", "medium", "high"] },
+            executionMode: { type: "string", enum: ["local", "cloud", "hybrid"] },
+            reviewLevel: { type: "string", enum: ["none", "standard", "independent"] },
+          },
+        },
       },
       required: ["title", "acceptanceCriteria"],
     },

@@ -102,7 +102,7 @@ CREATE TABLE tasks (
   status TEXT NOT NULL DEFAULT 'open',
   created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
   updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
-, description TEXT, acceptance_criteria TEXT, priority TEXT NOT NULL DEFAULT 'normal', story_points DOUBLE PRECISION, created_by TEXT, completion_note TEXT, completed_by TEXT, completed_at BIGINT, tenant_id TEXT NOT NULL DEFAULT 'owner', sprint_id TEXT REFERENCES sprints(id), github_issue_number BIGINT, github_issue_url TEXT, github_issue_state TEXT, github_issue_updated_at BIGINT, kind TEXT NOT NULL DEFAULT 'task' CHECK (kind IN ('initiative', 'epic', 'story', 'task')), role TEXT,
+, description TEXT, acceptance_criteria TEXT, priority TEXT NOT NULL DEFAULT 'normal', story_points DOUBLE PRECISION, created_by TEXT, completion_note TEXT, completed_by TEXT, completed_at BIGINT, tenant_id TEXT NOT NULL DEFAULT 'owner', sprint_id TEXT REFERENCES sprints(id), github_issue_number BIGINT, github_issue_url TEXT, github_issue_state TEXT, github_issue_updated_at BIGINT, kind TEXT NOT NULL DEFAULT 'task' CHECK (kind IN ('initiative', 'epic', 'story', 'task')), role TEXT, task_type TEXT NOT NULL DEFAULT 'implementation', complexity TEXT NOT NULL DEFAULT 'standard', risk TEXT NOT NULL DEFAULT 'low', uncertainty TEXT NOT NULL DEFAULT 'low', required_skills TEXT NOT NULL DEFAULT '[]', capabilities TEXT NOT NULL DEFAULT '[]', context_scope TEXT NOT NULL DEFAULT '[]', model_tier TEXT NOT NULL DEFAULT 'T2', reasoning TEXT NOT NULL DEFAULT 'medium', execution_mode TEXT NOT NULL DEFAULT 'cloud', review_level TEXT NOT NULL DEFAULT 'standard', max_input_tokens BIGINT, max_output_tokens BIGINT, max_cost_usd DOUBLE PRECISION, planned_confidence DOUBLE PRECISION NOT NULL DEFAULT 0.5, classification_version BIGINT NOT NULL DEFAULT 1, manual_override BIGINT NOT NULL DEFAULT 0, effective_alias TEXT NOT NULL DEFAULT 'coder', escalated BIGINT NOT NULL DEFAULT 0, escalated_at BIGINT,
   rowid BIGINT GENERATED ALWAYS AS IDENTITY
 );
 
@@ -265,7 +265,7 @@ CREATE TABLE model_calls (
   attempts TEXT,
   error TEXT,
   ts BIGINT NOT NULL
-);
+, planned_tier TEXT, effective_alias TEXT, escalated BIGINT NOT NULL DEFAULT 0);
 
 CREATE TABLE node_enrollment_attempts (
   ip_hash TEXT PRIMARY KEY,
@@ -443,6 +443,22 @@ CREATE TABLE task_dependencies (
   PRIMARY KEY (tenant_id, task_id, depends_on)
 );
 
+CREATE TABLE task_outcomes (
+  tenant_id TEXT NOT NULL REFERENCES tenants(id),
+  task_id TEXT PRIMARY KEY REFERENCES tasks(id),
+  planned_tier TEXT NOT NULL,
+  effective_alias TEXT,
+  quality_result TEXT NOT NULL,
+  test_result TEXT,
+  attempts BIGINT NOT NULL DEFAULT 1,
+  rework_count BIGINT NOT NULL DEFAULT 0,
+  tokens_in BIGINT NOT NULL DEFAULT 0,
+  tokens_out BIGINT NOT NULL DEFAULT 0,
+  cost_usd DOUBLE PRECISION NOT NULL DEFAULT 0,
+  escalated BIGINT NOT NULL DEFAULT 0,
+  recorded_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
+);
+
 CREATE TABLE threads (
   id TEXT PRIMARY KEY,
   agent_id TEXT NOT NULL REFERENCES agents(id),
@@ -605,9 +621,11 @@ CREATE INDEX idx_runs_tenant_started ON runs(tenant_id, started_at DESC);
 CREATE INDEX idx_runs_tenant_thread ON runs(tenant_id, thread_id);
 CREATE INDEX idx_scheduled_jobs_due ON scheduled_jobs(due_at);
 CREATE INDEX idx_sprints_project ON sprints(tenant_id, project_id, status);
+CREATE INDEX idx_task_outcomes_tenant ON task_outcomes(tenant_id, recorded_at DESC);
 CREATE INDEX idx_task_reviews_task_created ON task_reviews(task_id, created_at DESC);
 CREATE INDEX idx_task_reviews_tenant ON task_reviews(tenant_id);
 CREATE UNIQUE INDEX idx_tasks_github_issue ON tasks(project_id, github_issue_number) WHERE github_issue_number IS NOT NULL;
+CREATE INDEX idx_tasks_intelligence ON tasks(tenant_id, model_tier, complexity, risk);
 CREATE INDEX idx_tasks_parent ON tasks(tenant_id, parent_id);
 CREATE INDEX idx_tasks_project_status_updated ON tasks(project_id, status, updated_at DESC);
 CREATE INDEX idx_tasks_sprint ON tasks(tenant_id, sprint_id);

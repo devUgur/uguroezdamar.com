@@ -346,6 +346,14 @@ export class ThreadRuntime implements AgentRuntimePort {
     const writeMode = project?.write_mode === "dev-first" ? "dev-first" : "pr-only";
     const budget = new SubrequestBudget();
     const router = await ModelRouter.load(this.env, tenantId);
+    const taskIntelligence = run.taskId
+      ? await this.env.DB.prepare(
+          "SELECT effective_alias, model_tier, reasoning, execution_mode, review_level, escalated FROM tasks WHERE tenant_id = ? AND id = ?",
+        ).bind(tenantId, run.taskId).first<{ effective_alias: string; model_tier: string; reasoning: string; execution_mode: string; review_level: string; escalated: number }>()
+      : null;
+    const effectiveAlias = taskIntelligence?.effective_alias || definition.modelAlias;
+    const effectiveEffort = settings.effort
+      ?? (taskIntelligence?.reasoning === "high" ? "high" : taskIntelligence?.reasoning === "low" ? "low" : null);
     const pinned = parsePinned(thread?.model);
     // Private content stays on models that do not evaluate it: always in a private project, in a chat pinned to
     // such a model (a failing model then never falls back to an evaluating provider), and in a thread that has
@@ -398,12 +406,25 @@ export class ThreadRuntime implements AgentRuntimePort {
         const started = Date.now();
         let firstToken: number | null = null;
         const strict = privateContent();
-        const call = { tenantId, runId: run.runId, agentId, projectId, threadId, taskId: run.taskId, step: currentStep(), alias: definition.modelAlias, strictPolicy: strict };
+        const call = {
+          tenantId,
+          runId: run.runId,
+          agentId,
+          projectId,
+          threadId,
+          taskId: run.taskId,
+          step: currentStep(),
+          alias: effectiveAlias,
+          strictPolicy: strict,
+          plannedTier: taskIntelligence?.model_tier ?? null,
+          effectiveAlias,
+          escalated: taskIntelligence?.escalated === 1,
+        };
         let result: RoutedResult;
         try {
           result = await router.chat(
-            definition.modelAlias,
-            { ...request, temperature: 0.3, maxTokens: 8192, effort: settings.effort ?? undefined },
+            effectiveAlias,
+            { ...request, temperature: 0.3, maxTokens: 8192, effort: effectiveEffort ?? undefined },
             {
               budget,
               preferred: settings.model ?? undefined,
@@ -417,7 +438,7 @@ export class ThreadRuntime implements AgentRuntimePort {
           );
         } catch (error) {
           if (!(error instanceof BudgetExhausted)) {
-            await recordModelCall(this.env, { ...call, provider: "router", model: definition.modelAlias, status: "error", latencyMs: Date.now() - started, error: error instanceof Error ? error.message : String(error) });
+            await recordModelCall(this.env, { ...call, provider: "router", model: effectiveAlias, status: "error", latencyMs: Date.now() - started, error: error instanceof Error ? error.message : String(error) });
           }
           throw error;
         }
@@ -577,11 +598,12 @@ export class ThreadRuntime implements AgentRuntimePort {
     const nextTaskStatus = outcome !== "done" ? "blocked" : verdict === "changes_requested" ? "in_progress" : "qa";
     const statements = await this.env.DB.batch([
       this.env.DB.prepare(
-        `/* tenant:parent */ UPDATE tasks SET status = ?, updated_at = unixepoch()
+        `/* tenant:parent */ UPDATE tasks SET status = ?, escalated = CASE WHEN ? = 'changes_requested' THEN 1 ELSE escalated END,
+          escalated_at = CASE WHEN ? = 'changes_requested' THEN unixepoch() ELSE escalated_at END, updated_at = unixepoch()
           WHERE id = ? AND status = 'qa' AND EXISTS (
             SELECT 1 FROM task_reviews WHERE id = ? AND status = 'running'
           )`,
-      ).bind(nextTaskStatus, run.taskId, reviewId),
+      ).bind(nextTaskStatus, verdict, verdict, run.taskId, reviewId),
       this.env.DB.prepare(
         `/* tenant:parent */ UPDATE task_reviews SET status = ?, verdict = ?, summary = ?, findings = ?, evidence = ?, raw_output = ?, error = ?, completed_at = unixepoch()
           WHERE id = ? AND status = 'running'`,

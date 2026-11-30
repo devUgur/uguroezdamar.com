@@ -66,6 +66,17 @@ export interface ProjectTask {
   storyPoints: number | null;
   agent: { id: string; name: string } | null;
   threadId: string | null;
+  intelligence?: {
+    taskType: string;
+    complexity: string;
+    risk: string;
+    modelTier: string;
+    reasoning: string;
+    executionMode: string;
+    reviewLevel: string;
+    confidence: number;
+    manualOverride: boolean;
+  } | null;
 }
 
 /** A preview URL of a branch or pull request (GET /api/projects/:id/previews, ADR 0036). */

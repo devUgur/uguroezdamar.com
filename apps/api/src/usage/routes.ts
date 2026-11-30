@@ -112,7 +112,8 @@ export async function usageCalls(env: Env, tenantId: string, filter: UsageFilter
             c.project_id AS projectId, c.thread_id AS threadId, c.task_id AS taskId, c.step, c.alias, c.provider, c.model, c.status,
             c.tokens_in AS tokensIn, c.tokens_out AS tokensOut, c.cache_read_tokens AS cacheReadTokens, c.cache_write_tokens AS cacheWriteTokens,
             c.input_usd_per_m AS inputUsdPerM, c.output_usd_per_m AS outputUsdPerM, c.price_source AS priceSource, c.cost_usd AS costUsd,
-            c.latency_ms AS latencyMs, c.first_token_ms AS firstTokenMs, c.key_source AS keySource, c.strict_policy AS strictPolicy, c.error
+            c.latency_ms AS latencyMs, c.first_token_ms AS firstTokenMs, c.key_source AS keySource, c.strict_policy AS strictPolicy,
+            c.planned_tier AS plannedTier, c.effective_alias AS effectiveAlias, c.escalated AS escalated, c.error
        FROM model_calls c WHERE ${where.sql} ORDER BY c.ts DESC LIMIT ?`,
   )
     .bind(...where.params, Math.min(Math.max(limit, 1), MAX_EXPORT_ROWS))
@@ -148,7 +149,8 @@ export async function runTrace(env: Env, tenantId: string, runId: string) {
     env.DB.prepare(
       `SELECT id, ts, step, alias, provider, model, status, tokens_in AS tokensIn, tokens_out AS tokensOut, cache_read_tokens AS cacheReadTokens,
               cache_write_tokens AS cacheWriteTokens, cost_usd AS costUsd, price_source AS priceSource, latency_ms AS latencyMs, first_token_ms AS firstTokenMs,
-              key_source AS keySource, strict_policy AS strictPolicy, attempts, error
+              key_source AS keySource, strict_policy AS strictPolicy, planned_tier AS plannedTier, effective_alias AS effectiveAlias,
+              escalated, attempts, error
          FROM model_calls WHERE tenant_id = ? AND run_id = ? ORDER BY ts, id`,
     )
       .bind(tenantId, runId)

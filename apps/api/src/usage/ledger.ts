@@ -44,6 +44,9 @@ export interface ModelCallRecord {
   strictPolicy?: boolean;
   attempts?: string[];
   error?: string | null;
+  plannedTier?: string | null;
+  effectiveAlias?: string | null;
+  escalated?: boolean;
 }
 
 export interface ToolCallRecord {
@@ -91,13 +94,14 @@ export function recordModelCall(env: Env, call: ModelCallRecord): Promise<void> 
     const statements = [
       env.DB.prepare(
         `INSERT INTO model_calls (tenant_id, run_id, agent_id, project_id, thread_id, task_id, step, alias, provider, model, status, tokens_in, tokens_out,
-           cache_read_tokens, cache_write_tokens, input_usd_per_m, output_usd_per_m, price_source, cost_usd, latency_ms, first_token_ms, key_source, strict_policy, attempts, error, ts)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           cache_read_tokens, cache_write_tokens, input_usd_per_m, output_usd_per_m, price_source, cost_usd, latency_ms, first_token_ms, key_source, strict_policy, attempts, error, planned_tier, effective_alias, escalated, ts)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(
         call.tenantId, call.runId ?? null, call.agentId ?? null, call.projectId || null, call.threadId ?? null, call.taskId ?? null, call.step ?? null,
         call.alias ?? null, call.provider, call.model, call.status, call.tokensIn ?? 0, call.tokensOut ?? 0, call.cacheReadTokens ?? 0, call.cacheWriteTokens ?? 0,
         call.inputUsdPerM ?? 0, call.outputUsdPerM ?? 0, call.priceSource ?? "catalog", call.costUsd ?? 0, call.latencyMs ?? null, call.firstTokenMs ?? null,
-        call.keySource ?? null, call.strictPolicy ? 1 : 0, call.attempts ? JSON.stringify(call.attempts) : null, call.error?.slice(0, 1_000) ?? null, Date.now(),
+        call.keySource ?? null, call.strictPolicy ? 1 : 0, call.attempts ? JSON.stringify(call.attempts) : null, call.error?.slice(0, 1_000) ?? null,
+        call.plannedTier ?? null, call.effectiveAlias ?? null, call.escalated ? 1 : 0, Date.now(),
       ),
     ];
     if (call.runId) {
