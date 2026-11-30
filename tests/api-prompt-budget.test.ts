@@ -19,7 +19,8 @@ describe("prompt budget", () => {
     // +initiative_start and ask_owner (ADR 0041, 27.11.2026): the chef starts team planning and asks Ugur; measured 8,390.
     expect(fixedPart("chef").size).toBeLessThan(8_500);
     // +knowledge_search in stage 3 (26.11.2026): about 260 characters for the reviewer.
-    expect(fixedPart("reviewer").size).toBeLessThan(5_200);
+    // +the verification rule for every role (local-developer-plan.md, 30.11.2026): about 270 characters; measured 5,302.
+    expect(fixedPart("reviewer").size).toBeLessThan(5_450);
   });
 
   it("keeps every working rule of the chef", () => {

@@ -29,6 +29,10 @@ export const DELIVERY: StepDefinition[] = [
   },
 ];
 
+/** A platform rule for every role (local-developer-plan.md): only a real, green run makes work checkable. */
+export const VERIFY_CONVENTION =
+  "Jedes Repository braucht ein Prüfskript, das code_verify ausführt (package.json mit „check“ und den dafür nötigen devDependencies). Es gehört immer zum Ticket, das es als Erstes braucht, ebenso Korrekturen, die die Prüfung grün machen; beides ist nie ein Verstoß gegen den Umfang.";
+
 /** QA may send the work back this often; then Ugur decides. */
 export const MAX_REWORK = 2;
 

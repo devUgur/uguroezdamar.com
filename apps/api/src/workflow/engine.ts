@@ -4,7 +4,7 @@ import { emit } from "../events.ts";
 import { syncTaskIssue } from "../github/issues.ts";
 import { threadObjectName } from "../tenancy.ts";
 import { loadTask } from "../work/tasks.ts";
-import { handoffOf, MAX_REWORK } from "./delivery.ts";
+import { handoffOf, MAX_REWORK, VERIFY_CONVENTION } from "./delivery.ts";
 import { flowOf, nextStep, stepDefinition } from "./flows.ts";
 import { conceptVerdict, MAX_CONCEPT_REWORK } from "./planning.ts";
 import type { WorkflowPort } from "./port.ts";
@@ -200,7 +200,7 @@ export function verificationGap(verification: { way: string; state: string } | n
   if (!verification) return "code_verify wurde nicht aufgerufen. Prüfe den letzten Commit des PR-Branches mit code_verify.";
   if (verification.state === "passed") return null;
   if (verification.state === "no_check" || verification.state === "no_ci") {
-    return "code_verify hat nichts ausführen können (kein Prüfskript). Lege es in diesem Ticket an: package.json mit dem Skript „check“, das die Abnahmekriterien prüft (für Markdown z. B. markdownlint-cli2 als devDependency). Dann erneut code_verify.";
+    return `code_verify hat nichts ausführen können (kein Prüfskript). Lege es in diesem Ticket an: package.json mit dem Skript „check“, das die Abnahmekriterien prüft (für Markdown z. B. markdownlint-cli2 als devDependency). Dann erneut code_verify. ${VERIFY_CONVENTION}`;
   }
   if (verification.state === "pending") return "Die Prüfung läuft noch. Rufe code_verify erneut auf, bis ein Ergebnis da ist.";
   return "code_verify ist rot. Behebe die Fehler aus dem Log-Ende, committe auf denselben Branch und prüfe erneut.";
@@ -293,7 +293,8 @@ export async function retryWorkflow(env: Env, caller: Caller, taskId: string, no
   if (run.kind === "delivery") {
     await env.DB.prepare("/* tenant:parent */ UPDATE tasks SET status = 'in_progress', updated_at = unixepoch() WHERE id = ? AND status IN ('blocked', 'review', 'qa')").bind(taskId).run();
   }
-  const reason = note || (run.kind === "delivery" && run.step === "qa" ? "Ugur hat nach der QA eine weitere Runde gestartet." : "");
+  const waited = await env.DB.prepare("SELECT note FROM workflow_runs WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, run.id).first<{ note: string | null }>();
+  const reason = note || (waited?.note ? `Ugur startet eine weitere Runde. Grund, warum der Ablauf wartete: ${waited.note}` : run.kind === "delivery" && run.step === "qa" ? "Ugur hat nach der QA eine weitere Runde gestartet." : "");
   await startStep(env, caller, run, step, run.kind === "delivery" && step === "implement" ? await withBranch(env, run, reason) : reason, (await attemptsOf(env, run, step)) + 1);
   await changed(env, run, "running", step);
 }

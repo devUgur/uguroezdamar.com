@@ -132,6 +132,8 @@ describe("delivery workflow", () => {
     expect(run?.note).toContain("nach 4 Runden");
     expect((await request(`/api/tasks/${taskId}/delivery/retry`, { method: "POST" })).status).toBe(200);
     expect(await openStep(db)).toMatchObject({ step: "implement", attempt: 5 });
+    // The new round learns why the run waited.
+    expect(chats.at(-1)?.text).toContain("Grund, warum der Ablauf wartete");
   });
 
   it("hands a failed step to Ugur, lets him retry it, and can be cancelled", async () => {
