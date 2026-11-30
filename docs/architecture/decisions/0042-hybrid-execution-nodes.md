@@ -118,3 +118,7 @@ Anlass war der Beweislauf: Zwei `node connect`-Prozesse desselben Nodes verdrän
 - **Ein Prozess je Rechner:** `node connect` schreibt `~/.ugur/nodes/<id>.lock` mit seiner Prozess-ID und startet nicht, solange der dort genannte Prozess lebt.
 - **Verdrängung:** Übernimmt eine neue Verbindung, schließt die Plattform die alte mit dem Code 4001. Die CLI beendet sich dann, statt sich neu zu verbinden. Das gilt auch für zwei Rechner mit demselben Schlüssel.
 - **Grenze:** Ein Ergebnis im Ausgang liegt nur im Arbeitsspeicher. Endet der Prozess vor der nächsten Verbindung, ist es weg, und das Zeitlimit des Schritts greift ([Masterplan Office](../../product/office-master-plan.md), Phase 1).
+
+## Nachtrag 30.11.2026: Lauf ohne Änderungen
+
+Ändert Claude Code nichts, war die Arbeit oft schon in einer früheren Runde committet. Steht der Ticket-Branch noch genau auf dem Commit, auf dem der Node gearbeitet hat, und enthält er eigene Commits gegenüber dem Zielbranch, dann öffnet die Plattform den fehlenden PR und hält den Lauf des Nodes als Nachweis für diesen Commit fest. Fehlt der Branch, wurde er bewegt oder enthält er nichts Eigenes, entsteht kein Nachweis, und der Wächter schickt das Ticket in die nächste Runde.

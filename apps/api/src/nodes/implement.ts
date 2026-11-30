@@ -31,6 +31,8 @@ interface Pending {
   repo: string;
   branch: string;
   title: string;
+  /** Commit the node worked on and checked; missing in jobs from before this field. */
+  sha?: string;
 }
 
 /** A node that can be the developer now: autonomy high or max (commits and PRs need no approval), online, with the CLI. */
@@ -91,7 +93,7 @@ export async function startLocalImplementation(env: Env, input: { tenantId: stri
   const token = [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   const grant: SourceGrant = { tenantId: input.tenantId, nodeId: coder.nodeId, repo: project.repo, sha, tokenHash: await digest(token) };
   const runId = crypto.randomUUID();
-  const pending: Pending = { tenantId: input.tenantId, nodeId: coder.nodeId, projectId: input.projectId, taskId: input.taskId, threadId: input.threadId, runId, repo: project.repo, branch, title: input.title };
+  const pending: Pending = { tenantId: input.tenantId, nodeId: coder.nodeId, projectId: input.projectId, taskId: input.taskId, threadId: input.threadId, runId, repo: project.repo, branch, title: input.title, sha };
   const ttl = IMPLEMENT_SECONDS + 15 * 60;
   await Promise.all([
     env.CONFIG.put(sourceGrantKey(id), JSON.stringify(grant), { expirationTtl: ttl }),
@@ -137,6 +139,37 @@ export function committable(files: ChangedFile[]): ChangedFile[] | string {
   return files.map((file) => (file.delete ? { path: file.path, delete: true } : { path: file.path, content: file.content }));
 }
 
+/** Opens the ticket's pull request unless the branch already has an open one. */
+async function ensurePullRequest(env: Env, ctx: ToolContext, pending: Pending, result: ImplementResult): Promise<void> {
+  const owner = pending.repo.split("/")[0] ?? "";
+  const open = await gh<{ number: number }[]>(ctx, `/repos/${pending.repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${pending.branch}`)}&per_page=1`);
+  if (open.length) return;
+  const pullTool = toolByName("repo_open_pull_request");
+  if (!pullTool) throw new Error("GitHub-Werkzeuge fehlen.");
+  const pull = (await pullTool.run({ branch: pending.branch, title: pending.title.slice(0, 120), body: `${result.summary.slice(0, 6_000)}\n\nLokal umgesetzt (Claude Code auf dem Node des Owners), Prüfung auf dem Node: ${result.verify.state}.` }, ctx)) as { number: number };
+  await recordToolCall(env, { tenantId: pending.tenantId, runId: pending.runId, agentId: "developer", projectId: pending.projectId, tool: "repo_open_pull_request", argsPreview: JSON.stringify({ branch: pending.branch }), ok: true, resultPreview: JSON.stringify(pull) });
+}
+
+/**
+ * The CLI changed nothing. When the ticket's branch still is the commit it worked on and holds work of its own, the
+ * work was already done in an earlier round: that commit gets its pull request and the node's run as evidence.
+ * False when there is nothing to deliver.
+ */
+async function deliverUnchanged(env: Env, ctx: ToolContext, pending: Pending, result: ImplementResult): Promise<boolean> {
+  if (!pending.sha) return false;
+  const project = await env.DB.prepare("SELECT default_branch, write_mode FROM projects WHERE tenant_id = ? AND id = ?")
+    .bind(pending.tenantId, pending.projectId).first<{ default_branch: string | null; write_mode: string | null }>();
+  const base = project?.write_mode === "dev-first" ? "dev" : project?.default_branch || "main";
+  const head = await gh<{ object: { sha: string } }>(ctx, `/repos/${pending.repo}/git/ref/heads/${pending.branch}`).then((ref) => ref.object.sha).catch(() => null);
+  // No branch yet, or someone moved it: the node's run says nothing about what is there now.
+  if (head !== pending.sha) return false;
+  const compare = await gh<{ ahead_by: number }>(ctx, `/repos/${pending.repo}/compare/${encodeURIComponent(base)}...${pending.sha}`);
+  if (!compare.ahead_by) return false;
+  await ensurePullRequest(env, ctx, pending, result);
+  await emit(env, { tenantId: pending.tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "code_verified", data: { way: "node", state: result.verify.state, ref: pending.branch, commit: pending.sha } });
+  return true;
+}
+
 /**
  * The node's answer: commit, pull request, the run's evidence, then the step ends like any other, so the workflow's
  * guards decide (no PR or no green run → another round; green → QA).
@@ -162,26 +195,31 @@ export async function localImplementationFinished(env: Env, tenantId: string, no
     return;
   }
 
+  const ctx = context(env, pending);
+  if (result.ok && !result.files.length) {
+    try {
+      if (await deliverUnchanged(env, ctx, pending, result)) {
+        await finish("done", `${result.summary}\n\nKeine weiteren Änderungen nötig: ${pending.branch} steht auf ${pending.sha?.slice(0, 7)}, Prüfung auf dem Node: ${result.verify.state}.`);
+        return;
+      }
+    } catch (error) {
+      await finish("failed", `Lokale Umsetzung ohne Änderungen: Pull Request gescheitert: ${error instanceof Error ? error.message : String(error)}`);
+      return;
+    }
+  }
   const files = committable(result.files);
   if (!result.ok || typeof files === "string") {
     await finish(result.ok ? "done" : "failed", `Lokale Umsetzung ohne Commit: ${typeof files === "string" ? files : "der Lauf ist gescheitert"}.\n\n${result.summary}`);
     return;
   }
-  const ctx = context(env, pending);
   try {
     const commitTool = toolByName("repo_commit_files");
-    const pullTool = toolByName("repo_open_pull_request");
-    if (!commitTool || !pullTool) throw new Error("GitHub-Werkzeuge fehlen.");
+    if (!commitTool) throw new Error("GitHub-Werkzeuge fehlen.");
     const message = `${pending.title}`.slice(0, 120);
     const committed = (await commitTool.run({ branch: pending.branch, message, files }, ctx)) as { commit: string };
     await recordToolCall(env, { tenantId, runId: pending.runId, agentId: "developer", projectId: pending.projectId, tool: "repo_commit_files", argsPreview: JSON.stringify({ branch: pending.branch, message, files: files.length }), ok: true, resultPreview: JSON.stringify({ commit: committed.commit }) });
 
-    const owner = pending.repo.split("/")[0] ?? "";
-    const open = await gh<{ number: number }[]>(ctx, `/repos/${pending.repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${pending.branch}`)}&per_page=1`);
-    if (!open.length) {
-      const pull = (await pullTool.run({ branch: pending.branch, title: pending.title.slice(0, 120), body: `${result.summary.slice(0, 6_000)}\n\nLokal umgesetzt (Claude Code auf dem Node des Owners), Prüfung auf dem Node: ${result.verify.state}.` }, ctx)) as { number: number };
-      await recordToolCall(env, { tenantId, runId: pending.runId, agentId: "developer", projectId: pending.projectId, tool: "repo_open_pull_request", argsPreview: JSON.stringify({ branch: pending.branch }), ok: true, resultPreview: JSON.stringify(pull) });
-    }
+    await ensurePullRequest(env, ctx, pending, result);
     // The node checked exactly the tree that was committed: that run is the evidence for this commit.
     await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "code_verified", data: { way: "node", state: result.verify.state, ref: pending.branch, commit: committed.commit } });
     await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "local_implementation", data: { phase: "committed", jobId: result.id, commit: committed.commit, files: files.length, verify: result.verify.state, durationMs: result.durationMs } });

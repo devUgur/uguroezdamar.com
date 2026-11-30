@@ -15,7 +15,18 @@ const NODE = "d6fd9abe-5902-40bc-a333-d2176ffbb709";
 const BASE = "b".repeat(40);
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
-function setup(level: "max" | "balanced", coders = ["claude"]) {
+const HEAD = "d".repeat(40);
+const unchanged = (id: string) => ({
+  id,
+  ok: true,
+  summary: "Alles schon da.\nÜbergabe:\n- nichts zu tun",
+  files: [],
+  verify: { state: "passed" as const, steps: [{ name: "check", command: "npm run check", exitCode: 0, durationMs: 900, output: "ok", truncated: false }] },
+  durationMs: 1_000,
+});
+
+function setup(level: "max" | "balanced", coders = ["claude"], git: { branchHead?: string; ahead?: number; movedTo?: string } = {}) {
+  let refReads = 0;
   const chats: string[] = [];
   const dispatched: ImplementJob[] = [];
   const agents = { get: () => ({ chat: async (input: { text: string }) => { chats.push(input.text); return { accepted: true }; }, stop: async () => undefined }) };
@@ -27,7 +38,9 @@ function setup(level: "max" | "balanced", coders = ["claude"]) {
     const method = init?.method ?? "GET";
     github.push({ method, url });
     if (url.includes("/git/ref/heads/main")) return json({ object: { sha: BASE } });
+    if (url.includes("/git/ref/heads/agent/") && git.branchHead) return json({ object: { sha: refReads++ && git.movedTo ? git.movedTo : git.branchHead } });
     if (url.includes("/git/ref/heads/agent/")) return json({ message: "Not Found" }, 404);
+    if (url.includes("/compare/")) return json({ ahead_by: git.ahead ?? 0 });
     if (url.endsWith("/git/refs") && method === "POST") return json({});
     if (url.includes(`/git/commits/${BASE}`)) return json({ tree: { sha: "t1" } });
     if (url.endsWith("/git/trees")) return json({ sha: "t2" });
@@ -110,6 +123,31 @@ describe("the developer on the owner's machine", () => {
     expect(h.dispatched).toHaveLength(2);
     expect(h.dispatched[1]!.prompt).toContain("code_verify ist rot");
   });
+
+  it("opens the pull request for work an earlier round already committed when nothing is left to change", async () => {
+    const h = setup("max", ["claude"], { branchHead: HEAD, ahead: 2 });
+    await start(h);
+    const job = h.dispatched[0]!;
+    expect(job.sha).toBe(HEAD);
+    await localImplementationFinished(h.env, "owner", NODE, unchanged(job.id));
+    expect(h.github.some((call) => call.method === "POST" && call.url.endsWith("/git/commits"))).toBe(false);
+    expect(h.github.filter((call) => call.method === "POST" && call.url.endsWith("/pulls"))).toHaveLength(1);
+    const verified = await h.db.prepare("SELECT data FROM events WHERE type = 'code_verified'").first<{ data: string }>();
+    expect(JSON.parse(verified!.data)).toMatchObject({ way: "node", state: "passed", commit: HEAD });
+    expect(await step(h)).toMatchObject({ step: "qa" });
+  });
+
+  it("claims nothing without changes when the branch is missing, moved or holds no work", async () => {
+    for (const git of [{}, { branchHead: HEAD, ahead: 0 }, { branchHead: HEAD, ahead: 2, movedTo: "9".repeat(40) }]) {
+      const h = setup("max", ["claude"], git);
+      await start(h);
+      await localImplementationFinished(h.env, "owner", NODE, unchanged(h.dispatched[0]!.id));
+      expect(h.github.some((call) => call.method === "POST" && call.url.endsWith("/pulls"))).toBe(false);
+      expect(await h.db.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'code_verified'").first()).toMatchObject({ n: 0 });
+      expect(await step(h)).toMatchObject({ step: "implement" });
+    }
+  });
+
   it("drops an answer that arrives after its step was closed", async () => {
     const h = setup("max");
     await start(h);
