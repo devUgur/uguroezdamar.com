@@ -39,12 +39,12 @@ interface Pending {
   usage?: Usage;
 }
 
-function cut(text: string, max: number): string {
+export function cut(text: string, max: number): string {
   const clean = redactOutput(text);
   return clean.length > max ? `${clean.slice(0, max)}…` : clean;
 }
 
-function stringify(value: unknown): string {
+export function stringify(value: unknown): string {
   if (typeof value === "string") return value;
   if (Array.isArray(value)) {
     // Tool results come as a list of blocks; only their text is worth showing.
@@ -53,7 +53,7 @@ function stringify(value: unknown): string {
   return value === undefined ? "" : JSON.stringify(value);
 }
 
-function count(value: unknown): number {
+export function count(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
 }
 

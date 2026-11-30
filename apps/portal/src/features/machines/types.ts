@@ -25,7 +25,7 @@ export interface Seat {
   status: "online" | "offline";
   occupant: { id: string; role: "developer"; name: string };
   device: { platform: string | null; logicalCpus: number | null; memoryBytes: number | null } | null;
-  capabilities: { containers: boolean; coders: string[] } | null;
+  capabilities: { containers: boolean; coders: string[]; clis?: { id: string; desktopLogin: boolean }[] } | null;
   projectId: string | null;
   lastSeenAt: number | null;
   jobs: SeatJob[];

@@ -3,6 +3,7 @@ import { Button } from "@ugur/ui";
 import { startProjectChat } from "../actions";
 import type { Project, ProjectKnowledge, ProjectPreviews, ProjectTask, Sprint } from "../types";
 import { KnowledgeSection } from "./KnowledgeSection";
+import { CoderForm } from "./CoderForm";
 import { ModelPolicyForm } from "./ModelPolicyForm";
 import { PlanningForms } from "./PlanningForms";
 import { PreviewSection } from "./PreviewSection";
@@ -111,6 +112,13 @@ export function ProjectDetailView({ project, sprints, tasks, knowledge, previews
           Datenrichtlinie für Modelle
         </h2>
         <ModelPolicyForm project={project} />
+      </section>
+
+      <section className="flex flex-col gap-4" aria-labelledby="coder-title">
+        <h2 id="coder-title" className="font-serif text-xl">
+          Umsetzung auf deinen Rechnern
+        </h2>
+        <CoderForm project={project} />
       </section>
 
       <section className="flex flex-col gap-4" aria-labelledby="plan-title">

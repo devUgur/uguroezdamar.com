@@ -36,7 +36,8 @@ Dieser Abschnitt sagt, woran gerade gearbeitet wird. Es gibt genau einen Schritt
 | Danach | **S3 Mehrere Projekte gleichzeitig.** Verteiler mit Schlange und Vorrang je Projekt; im Office steht an jeder Figur das Projekt und das Ticket, mit Projektfarbe und Filter | Zwei Tickets aus zwei Projekten laufen gleichzeitig auf zwei Plätzen, und man sieht, wer woran sitzt | wie S2 |
 | Danach | **S4 Verbrauch vollständig und lesbar.** Jeder Aufruf an jeden Anbieter mit Verlauf, Abo-Läufe als eigene Art, Ansicht im Office | Eine Seite: heute und Verlauf je Anbieter gegen die Grenze | Plan-Sitzung |
 | Später | **S5 Englisch und Routen.** Alle Texte englisch mit Wächter, Routen nach Abschnitt 7 | Kein deutsches Wort in der Oberfläche | offen |
-| Später | Codex als zweites CLI, lokale Modelle, Egress-Proxy (Phase 6) | | |
+| Gebaut, Abnahme mit echten Anmeldungen offen | **Mehrere CLIs und Abos.** Claude Code, Codex und GitHub Copilot hinter einem Vertrag, Wahl je Projekt, Ausweichen bei leerem Kontingent ([ADR 0052](../architecture/decisions/0052-coding-clis-behind-one-contract.md)) | Rechner meldet mehrere CLIs; ein Ticket läuft über Codex | CLI-Sitzung |
+| Später | Lokale Modelle, Egress-Proxy (Phase 6) | | |
 
 Phase 1 ist bis auf den Beweislauf fertig (Abschnitt 9). Der Beweislauf wird als Szenario-Test in S1 nachgeholt und danach einmal auf dev bestätigt.
 

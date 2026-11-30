@@ -21,7 +21,8 @@ import { run } from "./lib/exec.ts";
 import { accessHint, withSecrets } from "./lib/infisical.ts";
 import { parseStage, STAGES, type Stage } from "./lib/stages.ts";
 import { discoverProjects, draftProject, inspectProject } from "./commands/projects.ts";
-import { connectNode, inspectNode, joinNode, pairNode, startNode, storeCoderToken, testCoderToken } from "./commands/node.ts";
+import { nodeCoder } from "./commands/node-coder.ts";
+import { connectNode, inspectNode, joinNode, pairNode, startNode } from "./commands/node.ts";
 
 const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
 
@@ -52,8 +53,10 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
   node start                Connect this machine's node again (asks the passphrase), until Ctrl+C
   node pair --stage dev     Pair this device with a one-time owner code and a local encryption passphrase
   node connect <node-id>    Presence, check jobs and, with a coder token, implementation jobs until Ctrl+C
-  node coder-token <node-id> Store the Claude subscription token (claude setup-token) encrypted for this node
-  node coder-test <node-id>  Check the stored token in the coder container (shows only its start and length)
+  node coder list            AI CLIs on this machine and which of them this node may use
+  node coder login <cli>     Sign a CLI in for this node with your plan: claude, codex or copilot
+  node coder test <cli>      Ask the CLI one question in its container with the stored sign-in
+  node coder logout <cli>    Delete the stored sign-in from this machine (revoke it at the provider yourself)
   secrets audit              Compare Infisical with the secrets manifest (names only)
   secrets set <KEY>          Set a declared key from a hidden prompt (both stages unless --stage)
   secrets generate [--apply] Create missing random keys and tokens; --rotate replaces existing ones
@@ -150,10 +153,13 @@ async function main(): Promise<number> {
       return pairNode(stage);
     case "node connect":
       return connectNode(stage, positionals[2] ?? "");
+    case "node coder":
+      return nodeCoder(stage, positionals[2] ?? "list", positionals[3], positionals[4]);
+    // The names from before the second CLI (ADR 0052).
     case "node coder-token":
-      return storeCoderToken(positionals[2] ?? "");
+      return nodeCoder(stage, "login", "claude", positionals[2]);
     case "node coder-test":
-      return testCoderToken(positionals[2] ?? "");
+      return nodeCoder(stage, "test", "claude", positionals[2]);
     case "cf login":
     case "cf whoami":
       return cloudflare(sub);

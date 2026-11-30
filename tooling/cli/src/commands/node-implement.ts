@@ -1,22 +1,26 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { platform, tmpdir } from "node:os";
 import { join } from "node:path";
-import { CoderStream, type CoderItem } from "./coder-stream.ts";
+import { CODER_TIERS, type CoderAdapter, type CoderFailure, type CoderId, type CoderTier } from "../coders/port.ts";
+import { coderById } from "../coders/registry.ts";
+import type { CoderSession } from "../coders/vault.ts";
+import type { CoderItem, CoderLine } from "./coder-stream.ts";
 import { dockerArgs, IMAGE, redactOutput, type StepOutcome } from "./node-job.ts";
 
 /**
- * The developer on the owner's machine (local-developer-plan.md, L3). Claude Code works on a fresh checkout in a
- * container: its own image, no host paths but the job folder, no capabilities, no GitHub access. It authenticates
- * with the owner's long-lived subscription token (`claude setup-token`), passed only to this container. Afterwards
- * the node collects the changed files and checks them itself with the repository's own "check" script; the platform
- * commits them. The CLI never commits or pushes.
+ * The developer on the owner's machine (local-developer-plan.md, L3; ADR 0052). A coding CLI works on a fresh checkout
+ * in a container: its own image, no host paths but the job folder, no capabilities, no GitHub access. It signs in with
+ * the owner's plan through a sign-in of this node, opened for this one container. Afterwards the node collects the
+ * changed files and checks them itself with the repository's own "check" script; the platform commits them. The CLI
+ * never commits or pushes. Which CLI it is, is the adapter's business (coders/).
  */
-export const CODER_IMAGE = "ugur-coder:claude-2.1.332";
-const CODER_DOCKERFILE = `FROM ${IMAGE}
+export const coderImage = (adapter: CoderAdapter): string => `ugur-coder:${adapter.id}-${adapter.version}`;
+
+const dockerfile = (adapter: CoderAdapter): string => `FROM ${IMAGE}
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
-RUN npm install -g @anthropic-ai/claude-code@2.1.332 && npm cache clean --force
+RUN npm install -g ${adapter.package}@${adapter.version} && npm cache clean --force
 `;
 const WINDOWS_TAR = "C:/Windows/System32/tar.exe";
 const TAR = platform() === "win32" && existsSync(WINDOWS_TAR) ? WINDOWS_TAR : "tar";
@@ -29,7 +33,9 @@ export interface ImplementJob {
   id: string;
   repo: string;
   sha: string;
-  coder: "claude";
+  coder: CoderId;
+  /** How demanding the ticket is; an older platform names none. */
+  tier?: CoderTier;
   prompt: string;
   maxSeconds: number;
   source: { path: string; token: string };
@@ -42,6 +48,8 @@ export interface ImplementOutcome {
   files: { path: string; content?: string; delete?: boolean }[];
   verify: { state: "passed" | "failed" | "no_check"; steps: StepOutcome[] };
   durationMs: number;
+  /** Set when the plan's quota is used up or the sign-in is dead, so the platform takes another CLI. */
+  reason?: CoderFailure;
 }
 
 export function validImplementJob(value: unknown): value is ImplementJob {
@@ -49,7 +57,8 @@ export function validImplementJob(value: unknown): value is ImplementJob {
   const job = value as Record<string, unknown>;
   const source = job.source as Record<string, unknown> | undefined;
   return (
-    job.version === 1 && job.kind === "implement" && job.coder === "claude" &&
+    job.version === 1 && job.kind === "implement" && coderById(job.coder) !== null &&
+    (job.tier === undefined || CODER_TIERS.includes(job.tier as CoderTier)) &&
     typeof job.id === "string" && /^[0-9a-f-]{36}$/.test(job.id) &&
     typeof job.repo === "string" && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(job.repo) &&
     typeof job.sha === "string" && /^[0-9a-f]{40}$/.test(job.sha) &&
@@ -60,7 +69,7 @@ export function validImplementJob(value: unknown): value is ImplementJob {
   );
 }
 
-function exec(command: string, args: string[], options: { cwd?: string; input?: string; timeoutMs?: number; keep?: number; onTimeout?: () => void } = {}): Promise<{ code: number; output: string; timedOut: boolean }> {
+function exec(command: string, args: string[], options: { cwd?: string; input?: string; timeoutMs?: number; keep?: number; onTimeout?: () => void } = {}): Promise<{ code: number; output: string; stdout: string; timedOut: boolean }> {
   return new Promise((resolve) => {
     const child = spawn(command, args, { cwd: options.cwd, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     const keep = options.keep ?? 20_000;
@@ -70,7 +79,14 @@ function exec(command: string, args: string[], options: { cwd?: string; input?: 
       output += chunk.toString("utf8");
       if (output.length > keep * 2) output = output.slice(-keep);
     };
-    child.stdout.on("data", append);
+    const out: Buffer[] = [];
+    let size = 0;
+    child.stdout.on("data", (chunk: Buffer) => {
+      append(chunk);
+      size += chunk.byteLength;
+      // Unchanged and complete, for callers that parse it; a listing beyond 4 MB is refused by its own limits anyway.
+      if (size <= 4_000_000) out.push(chunk);
+    });
     child.stderr.on("data", append);
     child.on("error", (error) => append(Buffer.from(`\n${error.message}`)));
     const timer = options.timeoutMs ? setTimeout(() => { timedOut = true; options.onTimeout?.(); child.kill(); }, options.timeoutMs) : undefined;
@@ -78,40 +94,97 @@ function exec(command: string, args: string[], options: { cwd?: string; input?: 
     else child.stdin.end();
     child.on("close", (code) => {
       if (timer) clearTimeout(timer);
-      resolve({ code: code ?? 1, output: redactOutput(output.length > keep ? output.slice(-keep) : output), timedOut });
+      resolve({ code: code ?? 1, output: redactOutput(output.length > keep ? output.slice(-keep) : output), stdout: Buffer.concat(out).toString("utf8"), timedOut });
     });
   });
 }
 
-/** Git on the host, only on the job's own folder: no hooks, no global config, a fixed identity. */
-function git(folder: string, args: string[]) {
-  return exec("git", ["-c", "core.hooksPath=/dev/null", "-c", "core.autocrlf=false", "-c", "user.name=ugur-node", "-c", "user.email=node@localhost", ...args], { cwd: folder, timeoutMs: 60_000 });
+/**
+ * Git on the CLI's work, in a container without network. The tree is a stranger's after the run: on the host, a git
+ * configuration or a filter in it could start programs there. The repository itself lies outside the folder the CLI sees.
+ */
+export function gitArgs(work: string, repository: string, image: string, user: string, args: string[]): string[] {
+  const base = dockerArgs({ name: "git", argv: ["npm", "--version"], timeoutSeconds: 1, network: false }, work, "unnamed", user);
+  const imageAt = base.indexOf(IMAGE);
+  const nameAt = base.indexOf("--name");
+  return [
+    ...base.slice(0, nameAt), ...base.slice(nameAt + 2, imageAt),
+    "--mount", `type=bind,source=${repository},target=/git`,
+    "--env", "GIT_DIR=/git", "--env", "GIT_WORK_TREE=/work", "--env", "GIT_CONFIG_GLOBAL=/dev/null", "--env", "GIT_CONFIG_NOSYSTEM=1",
+    image, "git", "-c", "core.hooksPath=/dev/null", "-c", "core.autocrlf=false", "-c", "core.fileMode=false", "-c", "core.quotePath=false", "-c", "user.name=ugur-node", "-c", "user.email=node@localhost", ...args,
+  ];
 }
 
-/** Builds the coder image once; later jobs reuse it. */
-export async function ensureCoderImage(log: (line: string) => void): Promise<string | null> {
-  if ((await exec("docker", ["image", "inspect", CODER_IMAGE], { timeoutMs: 15_000 })).code === 0) return null;
-  log(`Baue das Coder-Image ${CODER_IMAGE} (einmalig) …`);
-  const built = await exec("docker", ["build", "-t", CODER_IMAGE, "-"], { input: CODER_DOCKERFILE, timeoutMs: 15 * 60_000, keep: 4_000 });
+type Git = (args: string[]) => ReturnType<typeof exec>;
+
+/** Builds a coder image once; later jobs reuse it. */
+export async function ensureCoderImage(adapter: CoderAdapter, log: (line: string) => void): Promise<string | null> {
+  const image = coderImage(adapter);
+  if ((await exec("docker", ["image", "inspect", image], { timeoutMs: 15_000 })).code === 0) return null;
+  log(`Baue das Coder-Image ${image} (einmalig, einige Minuten) …`);
+  const built = await exec("docker", ["build", "-t", image, "-"], { input: dockerfile(adapter), timeoutMs: 15 * 60_000, keep: 4_000 });
   return built.code === 0 ? null : `Coder-Image ließ sich nicht bauen: ${built.output.slice(-600)}`;
 }
 
-/** The docker arguments of the coding run: like a check step, but with network (model API, registries) and the token. */
-export function coderArgs(folder: string, container: string, user: string): string[] {
+/** The docker arguments of a coder container: like a check step, but with network (model API, registries) and the sign-in. */
+export function coderArgs(folder: string, container: string, user: string, adapter: CoderAdapter, session: Pick<CoderSession, "env" | "mounts">, command: string[]): string[] {
   const base = dockerArgs({ name: "implement", argv: ["npm", "--version"], timeoutSeconds: 1, network: true }, folder, container, user);
   // Swap the image and command of the check step for the coder's; everything before the image stays as it is.
   const imageAt = base.indexOf(IMAGE);
   return [
     ...base.slice(0, imageAt),
     "--memory", "6g",
-    "--env", "CLAUDE_CODE_OAUTH_TOKEN",
-    "--env", "DISABLE_AUTOUPDATER=1",
-    "--env", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
+    ...session.mounts,
+    // By name only: the value comes from the environment of the docker client, never from the command line.
+    ...Object.keys(session.env).flatMap((name) => ["--env", name]),
+    ...Object.entries(adapter.env).flatMap(([name, value]) => ["--env", `${name}=${value}`]),
     "--interactive",
-    CODER_IMAGE,
-    // stream-json: every step arrives as one line while the CLI works, so the office can show it live (ADR 0049).
-    "claude", "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--dangerously-skip-permissions", "--max-turns", "80", "--no-session-persistence",
+    coderImage(adapter),
+    ...command,
   ];
+}
+
+export function nodeUser(): string {
+  return platform() === "win32" || typeof process.getuid !== "function" ? "1000:1000" : `${process.getuid()}:${process.getgid?.() ?? process.getuid()}`;
+}
+
+interface CoderRun {
+  code: number;
+  output: string;
+  timedOut: boolean;
+  result: { text: string; ok: boolean } | null;
+}
+
+/** One run of a CLI in its container, with the prompt on stdin. The container is gone when this returns. */
+async function runCoder(input: { folder: string; container: string; adapter: CoderAdapter; session: CoderSession; tier: CoderTier; prompt: string; maxSeconds: number; onLine?: (line: CoderLine) => void }): Promise<CoderRun> {
+  const reader = input.adapter.reader();
+  let result: CoderRun["result"] = null;
+  const forward = (lines: CoderLine[]) => {
+    for (const line of lines) {
+      if (line.result) result = line.result;
+      input.onLine?.(line);
+    }
+  };
+  const run = await new Promise<Omit<CoderRun, "result">>((resolve) => {
+    const child = spawn("docker", coderArgs(input.folder, input.container, nodeUser(), input.adapter, input.session, input.adapter.command(input.tier)), { env: { ...process.env, ...input.session.env }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    // stdout is the transcript; only stderr (and a non-JSON stdout) is kept as raw output for a failure message.
+    let output = "";
+    let timedOut = false;
+    child.stdout.on("data", (chunk: Buffer) => {
+      const text = chunk.toString("utf8");
+      forward(reader.push(text));
+      if (!text.trimStart().startsWith("{")) output = (output + text).slice(-20_000);
+    });
+    child.stderr.on("data", (chunk: Buffer) => { output = (output + chunk.toString("utf8")).slice(-20_000); });
+    child.stdin.on("error", () => undefined);
+    const timer = setTimeout(() => { timedOut = true; child.kill(); }, input.maxSeconds * 1000);
+    child.on("error", (error) => { output = (output + error.message).slice(-20_000); });
+    child.on("close", (code) => { clearTimeout(timer); forward(reader.end()); resolve({ code: code ?? 1, output, timedOut }); });
+    child.stdin.end(input.prompt);
+  });
+  // The client may end before its container: what the sign-in's folder holds is read only once nothing writes it.
+  await exec("docker", ["rm", "--force", input.container], { timeoutMs: 30_000 });
+  return { ...run, result };
 }
 
 async function fetchInto(origin: string, job: ImplementJob, folder: string): Promise<string | null> {
@@ -126,12 +199,23 @@ async function fetchInto(origin: string, job: ImplementJob, folder: string): Pro
   return unpacked.code === 0 ? null : `Archiv ließ sich nicht entpacken: ${unpacked.output.slice(-400)}`;
 }
 
+/** A file of the CLI's tree as a plain file; null for anything else: a link would read a file of this machine. */
+async function plainFile(path: string, max: number): Promise<Buffer | null> {
+  try {
+    const info = await lstat(path);
+    return info.isFile() && info.size <= max ? await readFile(path) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The changed files against the checkout, as the platform's commit tool takes them. */
-async function changedFiles(work: string): Promise<ImplementOutcome["files"] | string> {
-  await git(work, ["add", "-A"]);
-  const status = await git(work, ["diff", "--cached", "--name-status", "--no-renames", "-z"]);
+async function changedFiles(work: string, git: Git, secrets: string[]): Promise<ImplementOutcome["files"] | string> {
+  const added = await git(["add", "-A"]);
+  if (added.code !== 0) return `git add gescheitert: ${added.output.slice(-300)}`;
+  const status = await git(["diff", "--cached", "--name-status", "--no-renames", "-z"]);
   if (status.code !== 0) return `git diff gescheitert: ${status.output.slice(-300)}`;
-  const parts = status.output.split("\0").filter(Boolean);
+  const parts = status.stdout.split("\0").filter(Boolean);
   const files: ImplementOutcome["files"] = [];
   let total = 0;
   for (let index = 0; index + 1 < parts.length; index += 2) {
@@ -142,11 +226,14 @@ async function changedFiles(work: string): Promise<ImplementOutcome["files"] | s
       files.push({ path, delete: true });
       continue;
     }
-    const bytes = await readFile(join(work, path));
+    const bytes = await plainFile(join(work, path), MAX_TOTAL_BYTES);
+    if (!bytes) return `Keine normale Datei oder zu groß: ${path}`;
     if (bytes.includes(0)) return `Binärdatei geändert: ${path}`;
     total += bytes.byteLength;
     if (total > MAX_TOTAL_BYTES) return "Änderungen größer als 600 KB.";
-    files.push({ path, content: bytes.toString("utf8") });
+    const content = bytes.toString("utf8");
+    if (secrets.some((secret) => content.includes(secret))) return `Die Anmeldung der CLI steht in ${path}. Nichts übernommen.`;
+    files.push({ path, content });
   }
   if (files.length > MAX_FILES) return `Zu viele geänderte Dateien (${files.length}).`;
   return files;
@@ -156,7 +243,7 @@ async function changedFiles(work: string): Promise<ImplementOutcome["files"] | s
 async function verifyTree(work: string, folder: string, jobId: string, user: string, log: (line: string) => void): Promise<ImplementOutcome["verify"]> {
   let scripts: Record<string, unknown> = {};
   try {
-    scripts = (JSON.parse(await readFile(join(work, "package.json"), "utf8")) as { scripts?: Record<string, unknown> }).scripts ?? {};
+    scripts = (JSON.parse((await plainFile(join(work, "package.json"), 1_000_000))?.toString("utf8") ?? "{}") as { scripts?: Record<string, unknown> }).scripts ?? {};
   } catch {
     return { state: "no_check", steps: [] };
   }
@@ -180,26 +267,41 @@ async function verifyTree(work: string, folder: string, jobId: string, user: str
   return { state: "passed", steps };
 }
 
-/** One short prompt in the coder container with the given token: does the subscription answer? */
-export async function checkCoderToken(token: string, log: (line: string) => void): Promise<{ ok: boolean; output: string }> {
-  const image = await ensureCoderImage(log);
+/** One short prompt on exactly the path a job uses: does the plan answer? */
+export async function checkCoder(adapter: CoderAdapter, session: CoderSession, log: (line: string) => void): Promise<{ ok: boolean; output: string }> {
+  const image = await ensureCoderImage(adapter, log);
   if (image) return { ok: false, output: image };
   const folder = await mkdtemp(join(tmpdir(), "ugur-coder-test-"));
-  const user = platform() === "win32" || typeof process.getuid !== "function" ? "1000:1000" : `${process.getuid()}:${process.getgid?.() ?? process.getuid()}`;
   try {
-    const args = coderArgs(folder, `ugur-coder-test-${Date.now()}`, user).map((arg) => (arg === "80" ? "1" : arg));
-    const result = await new Promise<{ code: number; output: string }>((resolve) => {
-      const child = spawn("docker", args, { env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: token }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
-      let output = "";
-      child.stdout.on("data", (chunk: Buffer) => { output += chunk.toString("utf8"); });
-      child.stderr.on("data", (chunk: Buffer) => { output += chunk.toString("utf8"); });
-      const timer = setTimeout(() => child.kill(), 120_000);
-      child.on("close", (code) => { clearTimeout(timer); resolve({ code: code ?? 1, output }); });
-      child.stdin.end("Antworte nur mit OK.");
-    });
-    return { ok: result.code === 0, output: redactOutput(result.output).slice(-400) };
+    const run = await runCoder({ folder, container: `ugur-coder-test-${process.pid}-${Date.now()}`, adapter, session, tier: "small", prompt: "Antworte nur mit OK. Benutze keine Werkzeuge.", maxSeconds: 120 });
+    const said = redactOutput(run.result?.text || run.output).slice(-400);
+    if (run.timedOut) return { ok: false, output: `Keine Antwort in 120 Sekunden. ${said}` };
+    return { ok: run.code === 0 && run.result?.ok === true, output: said };
   } finally {
     await rm(folder, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+/** Lets a CLI sign in inside its container; it writes its login into `folder`. The owner sees its output. */
+export async function loginInContainer(adapter: CoderAdapter, folder: string, log: (line: string) => void): Promise<boolean> {
+  const { credential } = adapter;
+  if (credential.kind !== "file") return false;
+  const image = await ensureCoderImage(adapter, log);
+  if (image) { log(image); return false; }
+  const work = await mkdtemp(join(tmpdir(), "ugur-coder-login-"));
+  const container = `ugur-coder-login-${process.pid}`;
+  const session = { env: { [credential.variable]: credential.directory }, mounts: ["--mount", `type=bind,source=${folder},target=${credential.directory}`] };
+  try {
+    const code = await new Promise<number>((resolve) => {
+      const child = spawn("docker", coderArgs(work, container, nodeUser(), adapter, session, credential.login), { env: { ...process.env, ...session.env }, stdio: ["ignore", "inherit", "inherit"] });
+      const timer = setTimeout(() => child.kill(), 16 * 60_000);
+      child.on("error", () => resolve(1));
+      child.on("close", (exit) => { clearTimeout(timer); resolve(exit ?? 1); });
+    });
+    return code === 0;
+  } finally {
+    await exec("docker", ["rm", "--force", container], { timeoutMs: 30_000 });
+    await rm(work, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 
@@ -209,59 +311,52 @@ export interface CoderTranscript {
   delta(text: string): void;
 }
 
+/** Opens the sign-in of a job's CLI; null when this node has none (coders/vault.ts). */
+export type OpenSession = (adapter: CoderAdapter) => Promise<CoderSession | null>;
+
 /** Runs one implementation job end to end and always removes its folder. */
-export async function runImplement(origin: string, job: ImplementJob, token: string, log: (line: string) => void = () => undefined, phase: (name: "source" | "coding" | "verify") => void = () => undefined, transcript?: CoderTranscript): Promise<ImplementOutcome> {
+export async function runImplement(origin: string, job: ImplementJob, open: OpenSession, log: (line: string) => void = () => undefined, phase: (name: "source" | "coding" | "verify") => void = () => undefined, transcript?: CoderTranscript): Promise<ImplementOutcome> {
   const started = Date.now();
   const folder = await mkdtemp(join(tmpdir(), "ugur-impl-"));
-  const user = platform() === "win32" || typeof process.getuid !== "function" ? "1000:1000" : `${process.getuid()}:${process.getgid?.() ?? process.getuid()}`;
-  const fail = (summary: string): ImplementOutcome => ({ id: job.id, ok: false, summary, files: [], verify: { state: "no_check", steps: [] }, durationMs: Date.now() - started });
+  const user = nodeUser();
+  const fail = (summary: string, reason?: CoderFailure): ImplementOutcome => ({ id: job.id, ok: false, summary, files: [], verify: { state: "no_check", steps: [] }, durationMs: Date.now() - started, ...(reason ? { reason } : {}) });
   try {
-    log(`Umsetzung ${job.id.slice(0, 8)}: ${job.repo}@${job.sha.slice(0, 7)} mit Claude Code`);
-    const image = await ensureCoderImage(log);
+    const adapter = coderById(job.coder);
+    if (!adapter) return fail("Dieses CLI kennt der Node nicht.");
+    log(`Umsetzung ${job.id.slice(0, 8)}: ${job.repo}@${job.sha.slice(0, 7)} mit ${adapter.label}`);
+    const image = await ensureCoderImage(adapter, log);
     if (image) return fail(image);
     phase("source");
     const source = await fetchInto(origin, job, folder);
     if (source) return fail(source);
     const work = join(folder, "work");
+    const repository = join(folder, "git");
+    await mkdir(repository);
+    const git: Git = (args) => exec("docker", gitArgs(work, repository, coderImage(adapter), user, args), { timeoutMs: 180_000 });
     // A baseline commit, so the diff afterwards shows exactly what the CLI changed.
-    await git(work, ["init", "-q"]);
-    await git(work, ["add", "-A"]);
-    const baseline = await git(work, ["commit", "-q", "--no-verify", "-m", "baseline"]);
-    if (baseline.code !== 0) return fail(`Ausgangsstand ließ sich nicht festhalten: ${baseline.output.slice(-300)}`);
+    for (const args of [["init", "-q"], ["add", "-A"], ["commit", "-q", "--no-verify", "--allow-empty", "-m", "baseline"]]) {
+      const step = await git(args);
+      if (step.code !== 0) return fail(`Ausgangsstand ließ sich nicht festhalten: ${step.output.slice(-300)}`);
+    }
 
-    const container = `ugur-impl-${job.id.slice(0, 8)}`;
     phase("coding");
-    const stream = new CoderStream();
-    let final: string | null = null;
-    const forward = (lines: ReturnType<CoderStream["push"]>) => {
-      for (const line of lines) {
-        if (line.result) final = line.result.text;
+    const session = await open(adapter);
+    if (!session) return fail(`Auf diesem Node ist ${adapter.label} nicht angemeldet (pnpm ugur node coder login ${adapter.id}).`, "auth");
+    const coding = await runCoder({
+      folder: work, container: `ugur-impl-${job.id.slice(0, 8)}`, adapter, session, tier: job.tier ?? "standard", prompt: job.prompt, maxSeconds: job.maxSeconds,
+      onLine: (line) => {
         if (line.items.length) transcript?.items(line.items);
         if (line.delta) transcript?.delta(line.delta);
-      }
-    };
-    const coding = await new Promise<{ code: number; output: string; timedOut: boolean }>((resolve) => {
-      const child = spawn("docker", coderArgs(work, container, user), { env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: token }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
-      // stdout is the transcript; only stderr (and a non-JSON stdout) is kept as raw output for a failure message.
-      let output = "";
-      let timedOut = false;
-      child.stdout.on("data", (chunk: Buffer) => {
-        const text = chunk.toString("utf8");
-        forward(stream.push(text));
-        if (!text.trimStart().startsWith("{")) output = (output + text).slice(-20_000);
-      });
-      child.stderr.on("data", (chunk: Buffer) => { output = (output + chunk.toString("utf8")).slice(-20_000); });
-      const timer = setTimeout(() => { timedOut = true; void exec("docker", ["kill", container]); child.kill(); }, job.maxSeconds * 1000);
-      child.on("close", (code) => { clearTimeout(timer); forward(stream.end()); resolve({ code: code ?? 1, output, timedOut }); });
-      child.stdin.end(job.prompt);
-    });
-    log(`  Claude Code: ${coding.timedOut ? "Zeit abgelaufen" : `Exit ${coding.code}`}`);
-    const summary = redactOutput(final ?? coding.output).slice(-12_000);
-    if (coding.timedOut) return fail(`Claude Code hat die Zeitgrenze von ${Math.round(job.maxSeconds / 60)} Minuten erreicht.\n${summary}`);
-    if (coding.code !== 0) return fail(`Claude Code endete mit Exit ${coding.code}.\n${summary}`);
+      },
+    }).finally(() => session.close());
+    log(`  ${adapter.label}: ${coding.timedOut ? "Zeit abgelaufen" : `Exit ${coding.code}`}`);
+    const said = coding.result?.text || coding.output;
+    const summary = redactOutput(said).slice(-12_000);
+    if (coding.timedOut) return fail(`${adapter.label} hat die Zeitgrenze von ${Math.round(job.maxSeconds / 60)} Minuten erreicht.\n${summary}`);
+    if (coding.code !== 0 || coding.result?.ok === false) return fail(`${adapter.label} endete mit Exit ${coding.code}.\n${summary}`, adapter.failure(`${coding.output}\n${said}`));
 
     // Collected before the check, so its artifacts (node_modules, a generated lockfile) never reach the commit.
-    const files = await changedFiles(work);
+    const files = await changedFiles(work, git, session.secrets);
     if (typeof files === "string") return fail(files);
     phase("verify");
     const verify = await verifyTree(work, folder, job.id, user, log);

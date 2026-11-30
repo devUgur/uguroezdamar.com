@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { processAlive, REPLACED_CLOSE_CODE, ResultOutbox } from "../tooling/cli/src/commands/node.ts";
+import { processAlive } from "../tooling/cli/src/coders/vault.ts";
+import { REPLACED_CLOSE_CODE, ResultOutbox } from "../tooling/cli/src/commands/node.ts";
 
 /**
  * Found in the proof run of 30.11.2026: two `node connect` processes of the same node took the connection from each

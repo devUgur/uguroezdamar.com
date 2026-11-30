@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { emit } from "../events.ts";
 import type { StepResult } from "../workstation/port.ts";
 import { localImplementationDelta, localImplementationFinished, localImplementationLost, localImplementationProgress, localImplementationTranscript, reconcileLocalImplementation } from "../nodes/implement.ts";
-import type { ChangedFile, ImplementJob, ImplementResult, NodeJob, NodeJobResult, NodeSessionPort } from "../nodes/port.ts";
+import { type ChangedFile, type ImplementJob, type ImplementResult, type NodeJob, type NodeJobResult, type NodeSessionPort, safeClis, safeCoders } from "../nodes/port.ts";
 import { platformFrom } from "./platform.ts";
 import type { CloudflareBindings } from "./platform.ts";
 
@@ -303,6 +303,7 @@ function implementResult(value: unknown): ImplementResult | null {
     // A "passed" needs every reported step green; anything else is not evidence.
     verify: { state: state === "passed" && checked && checked.steps.length > 0 && checked.ok ? "passed" : state === "passed" ? "failed" : state, steps: checked?.steps ?? [] },
     durationMs: typeof raw.durationMs === "number" ? raw.durationMs : 0,
+    ...(raw.reason === "limit" || raw.reason === "auth" ? { reason: raw.reason } : {}),
   };
 }
 
@@ -375,7 +376,8 @@ function safeCapabilities(value: unknown): Record<string, unknown> | null {
     gpus,
     localModelServices: providers,
     // Coding CLIs the node can run as the developer (L3); only known names.
-    coders: Array.isArray(caps.coders) ? caps.coders.filter((name): name is string => name === "claude").slice(0, 2) : [],
+    coders: safeCoders(caps.coders),
+    clis: safeClis(caps.clis),
   };
 }
 

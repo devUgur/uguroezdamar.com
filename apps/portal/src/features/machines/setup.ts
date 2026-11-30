@@ -13,8 +13,7 @@ export const commands = {
   install: "cd uguroezdamar.com; pnpm install",
   join: (stage: Stage, portal: string) => `pnpm ugur node join --stage ${stage} --portal ${portal}`,
   start: (stage: Stage) => `pnpm ugur node start --stage ${stage}`,
-  claudeToken: "claude setup-token",
-  storeToken: (nodeId: string) => `pnpm ugur node coder-token ${nodeId}`,
+  login: (coder: string, nodeId: string, stage: Stage) => `pnpm ugur node coder login ${coder} ${nodeId} --stage ${stage}`,
 } as const;
 
 export interface SetupStep {
@@ -47,6 +46,33 @@ export function setupSteps(stage: Stage, portal: string): SetupStep[] {
 /** The code a machine shows, as the API accepts it. Checked before anything is asked of the API. */
 export const USER_CODE = /^[BCDFGHJKLMNPQRSTVWXZ2-9]{4}-[BCDFGHJKLMNPQRSTVWXZ2-9]{4}$/;
 
+/** The coding CLIs a machine can work with, each with the plan it uses (apps/api/src/nodes/port.ts). */
+export const CODERS = [
+  { id: "claude", label: "Claude Code", plan: "Claude Pro, Max or Ultra" },
+  { id: "codex", label: "Codex", plan: "ChatGPT Plus or Pro" },
+  { id: "copilot", label: "GitHub Copilot", plan: "Copilot" },
+] as const;
+
+export interface CoderState {
+  id: string;
+  label: string;
+  plan: string;
+  signedIn: boolean;
+  /** The CLI is installed on the machine itself: a sign that the owner has the plan, nothing more. */
+  found: boolean;
+  command: string;
+}
+
+/** Every CLI of one machine: signed in for the node, or the command that does it. */
+export function coderStates(seat: Seat, stage: Stage): CoderState[] {
+  return CODERS.map((coder) => ({
+    ...coder,
+    signedIn: seat.capabilities?.coders.includes(coder.id) === true,
+    found: seat.capabilities?.clis?.some((cli) => cli.id === coder.id) === true,
+    command: commands.login(coder.id, nodeIdOf(seat), stage),
+  }));
+}
+
 /** What a machine needs before it takes tickets, each with the command that fixes it. */
 export function requirements(seat: Seat, stage: Stage): Requirement[] {
   const nodeId = nodeIdOf(seat);
@@ -54,10 +80,10 @@ export function requirements(seat: Seat, stage: Stage): Requirement[] {
     { label: "Connected", met: seat.status === "online", hint: "Start the agent on that machine.", command: commands.start(stage) },
     { label: "Docker running", met: seat.capabilities?.containers === true, hint: "Start Docker Desktop on that machine, then restart the agent.", command: commands.start(stage) },
     {
-      label: "Claude Code signed in",
-      met: seat.capabilities?.coders.includes("claude") === true,
-      hint: "Create a token with your Claude subscription and store it for this machine, then restart the agent.",
-      command: `${commands.claudeToken}; ${commands.storeToken(nodeId)}`,
+      label: "A coding CLI signed in",
+      met: (seat.capabilities?.coders.length ?? 0) > 0,
+      hint: "Sign in with one of your plans below. Claude Code is the default.",
+      command: commands.login("claude", nodeId, stage),
     },
   ];
 }

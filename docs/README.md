@@ -17,6 +17,7 @@ Diese Dokumentation ist die zentrale, gepflegte Referenz für Architektur, Engin
 | [Content & Portfolio](product/content-and-portfolio.md) | Inhaltsmodell, Publish-Entscheidung und redaktionelle Qualität |
 | [Portfolio R3: Ladezeit, Interaktion und Lokalisierung](product/portfolio-r3-experience-plan.md) | Font-Performance, Cursorbewegung, zweisprachige Routen und Release-Abnahme |
 | [Secrets & Entwicklungsumgebung](operations/secrets.md) | Infisical, Secrets-Manifest, `pnpm ugur`-CLI, Datenbank-Befehle, Rotation |
+| [Coding-CLIs und Abos](operations/coding-clis.md) | Claude Code, Codex und Copilot auf einem Rechner anmelden, prüfen, abmelden |
 | [Graphify-Pilot](operations/graphify.md) | Lokaler, code-only Repository-Graph ohne externe Modellverarbeitung |
 | [Cloudflare und Kontotrennung](operations/cloudflare.md) | Wrangler-Profile je Repository, DNS-Zuständigkeit, Vercel-Cutover und minimale Berechtigungen |
 | [Selbst hosten mit Docker](operations/self-hosting.md) | Postgres, Agenten-API, Portal und Office ohne Cloudflare und Vercel (ADR 0045) |

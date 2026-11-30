@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, commands, memory, nodeIdOf, requirements, setupSteps, USER_CODE } from "../apps/portal/src/features/machines/setup.ts";
+import { ago, coderStates, commands, memory, nodeIdOf, requirements, setupSteps, USER_CODE } from "../apps/portal/src/features/machines/setup.ts";
 import type { Seat } from "../apps/portal/src/features/machines/types.ts";
 import { portalOrigin, validPairingCode } from "../tooling/cli/src/commands/node.ts";
 
@@ -56,13 +56,25 @@ describe("what a machine still needs", () => {
 
   it("names each missing piece with the command that fixes it", () => {
     const open = requirements(seat({ status: "offline", capabilities: { containers: false, coders: [] } }), "dev").filter((requirement) => !requirement.met);
-    expect(open.map((requirement) => requirement.label)).toEqual(["Connected", "Docker running", "Claude Code signed in"]);
+    expect(open.map((requirement) => requirement.label)).toEqual(["Connected", "Docker running", "A coding CLI signed in"]);
     expect(open[0]!.command).toBe(commands.start("dev"));
-    // Composed from its parts: written out, the line looks like an npm access token to GitHub's push protection.
-    expect(open[2]!.command).toBe(`${commands.claudeToken}; ${commands.storeToken(nodeIdOf(seat()))}`);
-    expect(open[2]!.command).toContain("node coder-token");
+    expect(open[2]!.command).toBe(`pnpm ugur node coder login claude ${nodeIdOf(seat())} --stage dev`);
     // A machine that never reported counts as not ready, not as ready.
     expect(requirements(seat({ capabilities: null }), "dev").filter((requirement) => !requirement.met)).toHaveLength(2);
+  });
+});
+
+describe("the plans of a machine", () => {
+  it("shows what is signed in for the node, and for the rest the command, whatever the desktop has", () => {
+    const states = coderStates(seat({ capabilities: { containers: true, coders: ["claude"], clis: [{ id: "codex", desktopLogin: true }] } }), "dev");
+    expect(states.map(({ id, signedIn, found }) => ({ id, signedIn, found }))).toEqual([
+      { id: "claude", signedIn: true, found: false },
+      { id: "codex", signedIn: false, found: true },
+      { id: "copilot", signedIn: false, found: false },
+    ]);
+    expect(states[1]!.command).toBe(`pnpm ugur node coder login codex ${nodeIdOf(seat())} --stage dev`);
+    // Any one CLI makes the machine ready.
+    expect(requirements(seat({ capabilities: { containers: true, coders: ["codex"] } }), "dev").every((requirement) => requirement.met)).toBe(true);
   });
 });
 

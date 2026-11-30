@@ -1,0 +1,45 @@
+import { CoderStream } from "../commands/coder-stream.ts";
+import { commonFailure, type CoderAdapter, type CoderTier } from "./port.ts";
+
+/** Aliases, not versions: the CLI resolves them to what the plan offers. */
+const MODELS: Record<CoderTier, string> = { small: "haiku", standard: "sonnet", large: "opus" };
+
+/**
+ * The Claude token in a copied text: the line that starts it plus the following lines that are only token characters
+ * (a terminal's wrap), joined. Null without a complete token.
+ */
+export function extractClaudeToken(text: string): string | null {
+  const lines = text.replace(/\r/g, "").split("\n");
+  const start = lines.findIndex((line) => /sk-ant-oat\d{2}-/.test(line));
+  if (start < 0) return null;
+  let token = (lines[start] ?? "").slice((lines[start] ?? "").search(/sk-ant-oat\d{2}-/)).trim();
+  if (!/^[A-Za-z0-9_-]+$/.test(token)) token = token.match(/^[A-Za-z0-9_-]+/)?.[0] ?? "";
+  for (const line of lines.slice(start + 1)) {
+    const part = line.trim();
+    if (!part || !/^[A-Za-z0-9_-]+$/.test(part)) break;
+    token += part;
+  }
+  return /^sk-ant-oat\d{2}-[A-Za-z0-9_-]{80,}$/.test(token) ? token : null;
+}
+
+/**
+ * Claude Code with the owner's plan. The token comes from `claude setup-token`: made for scripts, valid for a year,
+ * separate from the desktop login. ANTHROPIC_API_KEY would outrank it, so the container never gets one. Not `--bare`:
+ * that mode ignores the plan's token.
+ */
+export const claude: CoderAdapter = {
+  id: "claude",
+  label: "Claude Code",
+  package: "@anthropic-ai/claude-code",
+  version: "2.1.332",
+  credential: { kind: "env", variable: "CLAUDE_CODE_OAUTH_TOKEN" },
+  env: { DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
+  instructions: "Führe `claude setup-token` aus und kopiere den ganzen Token (bei Umbruch alle Zeilen, Text drumherum stört nicht).",
+  extract: extractClaudeToken,
+  command: (tier) => [
+    // stream-json: every step arrives as one line while the CLI works, so the office can show it live (ADR 0049).
+    "claude", "-p", "--model", MODELS[tier], "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--dangerously-skip-permissions", "--max-turns", "80", "--no-session-persistence",
+  ],
+  reader: () => new CoderStream(),
+  failure: commonFailure,
+};

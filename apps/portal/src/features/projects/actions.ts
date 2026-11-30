@@ -179,6 +179,21 @@ export async function setModelPolicy(formData: FormData): Promise<void> {
   backTo(projectId, "notice", modelPolicy === "open" ? "Richtlinie offen: alle Anbieter mit Schlüssel dürfen dieses Projekt sehen." : modelPolicy === "strict" ? "Richtlinie streng: nur Anbieter ohne Datenauswertung." : "Richtlinie folgt wieder dem Repository.");
 }
 
+/** Only the owner decides whose plan implements a project on his machines (ADR 0052). */
+export async function setCoder(formData: FormData): Promise<void> {
+  const projectId = String(formData.get("projectId") ?? "");
+  const coder = String(formData.get("coder") ?? "") || null;
+  const access = await currentOrganizationAccess();
+  if (!PROJECT_ID.test(projectId)) back("error", "Ungültiges Projekt.");
+  if (!access.canManage) backTo(projectId, "error", "Nur der Owner darf das CLI wählen.");
+  try {
+    await agentsApi(`/api/projects/${projectId}`, access.actor, { method: "PATCH", body: { coder }, scopes: ["providers:write"] });
+  } catch (error) {
+    backTo(projectId, "error", failure(error));
+  }
+  backTo(projectId, "notice", coder ? "CLI gespeichert. Auf deinen Rechnern arbeitet nur noch dieses an dem Projekt." : "Die Plattform wählt das CLI wieder selbst.");
+}
+
 /** Starts (or refreshes) the knowledge index of a project; it runs in the background in stages. */
 export async function reindexKnowledge(formData: FormData): Promise<void> {
   const projectId = String(formData.get("projectId") ?? "");

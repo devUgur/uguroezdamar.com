@@ -107,7 +107,7 @@ function defaultUser(): string {
   return `${process.getuid()}:${process.getgid?.() ?? process.getuid()}`;
 }
 
-const SECRETS = [/\bgh[pousr]_[A-Za-z0-9]{20,}\b/g, /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g, /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{16,}/gi, /\/\/[^/\s:@]+:[^/\s@]+@/g];
+const SECRETS = [/\bsk-[A-Za-z0-9_-]{20,}/g, /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g, /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g, /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{16,}/gi, /\/\/[^/\s:@]+:[^/\s@]+@/g];
 
 export function redactOutput(text: string): string {
   return SECRETS.reduce((result, pattern) => result.replace(pattern, "[geschwärzt]"), text);

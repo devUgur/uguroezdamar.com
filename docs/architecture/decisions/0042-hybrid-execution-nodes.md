@@ -173,3 +173,7 @@ Der Owner soll beim Verbinden einer Maschine nichts abtippen oder kopieren müss
 **Unverändert:** Die Passphrase wird im Terminal gewählt und bei jedem Start gefragt. Das Repository muss auf der Maschine liegen. Beides sind die nächsten Schritte aus Entscheidung E11 im Masterplan.
 
 **Belegt durch:** `tests/node-link.test.ts` (Anfrage, Freigabe, einmaliges Abholen, Ablehnen, Ablauf, Ratenbegrenzung) und `tests/machines-setup.test.ts`. Der Ablauf mit echtem Terminal und echtem Browser ist noch nicht durchgespielt.
+
+## Nachtrag 01.12.2026: mehrere CLIs
+
+Codex und GitHub Copilot sind neben Claude Code angebunden, die Anmeldung von Codex ist gelöst: [ADR 0052](0052-coding-clis-behind-one-contract.md). `node coder-token` heißt jetzt `node coder login claude`; der alte Name gilt weiter.

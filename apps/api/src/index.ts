@@ -6,7 +6,8 @@ import type { Env } from "./env.ts";
 import { emit, recentEvents } from "./events.ts";
 import { ModelRouter } from "./models/router.ts";
 import { handleModels, PROVIDERS_WRITE } from "./models/routes.ts";
-import { effectivePolicy, MODEL_POLICIES, setProjectPolicy, type ModelPolicy } from "./projects/policy.ts";
+import { isNodeCoder, NODE_CODERS } from "./nodes/port.ts";
+import { effectivePolicy, MODEL_POLICIES, setProjectCoder, setProjectPolicy, type ModelPolicy } from "./projects/policy.ts";
 import { GithubAccessError } from "./github/app.ts";
 import { completeConnect, startConnect } from "./github/connect.ts";
 import { githubStatus } from "./github/credentials.ts";
@@ -551,7 +552,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
 
   if (path === "/api/projects" && method === "GET") {
     const { results } = await env.DB.prepare(
-      `SELECT id, name, repo, domain, status, visibility, model_policy, default_branch AS defaultBranch, write_mode AS writeMode
+      `SELECT id, name, repo, domain, status, visibility, model_policy, coder, default_branch AS defaultBranch, write_mode AS writeMode
          FROM projects WHERE tenant_id = ? AND status = 'active' ORDER BY name`,
     )
       .bind(caller.tenantId)
@@ -611,7 +612,13 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   // The owner decides which providers may see a project's content (ADR 0033); null returns to the repository's default.
   if (projectMatch && method === "PATCH") {
     if (!caller.scopes.includes(PROVIDERS_WRITE)) return json({ error: "Nur der Owner darf die Datenrichtlinie eines Projekts ändern." }, 403);
-    const { modelPolicy } = await body<{ modelPolicy: ModelPolicy | null }>(request);
+    const { modelPolicy, coder } = await body<{ modelPolicy: ModelPolicy | null; coder?: unknown }>(request);
+    if (coder !== undefined) {
+      if (coder !== null && !isNodeCoder(coder)) return json({ error: `coder: ${NODE_CODERS.join(" | ")} | null` }, 400);
+      if (!(await setProjectCoder(env, caller.tenantId, projectMatch[1] ?? "", coder))) return json({ error: "Projekt nicht gefunden" }, 404);
+      await emit(env, { tenantId: caller.tenantId, projectId: projectMatch[1], type: "project_policy_changed", data: { coder, by: caller.actor } });
+      return json({ ok: true });
+    }
     if (modelPolicy !== null && !MODEL_POLICIES.includes(modelPolicy as ModelPolicy)) return json({ error: "modelPolicy: strict | open | null" }, 400);
     if (!(await setProjectPolicy(env, caller.tenantId, projectMatch[1] ?? "", modelPolicy ?? null))) return json({ error: "Projekt nicht gefunden" }, 404);
     await emit(env, { tenantId: caller.tenantId, projectId: projectMatch[1], type: "project_policy_changed", data: { modelPolicy: modelPolicy ?? null, by: caller.actor } });

@@ -9,7 +9,7 @@ export const commands = {
   install: "cd uguroezdamar.com; pnpm install",
   join: (stage: Stage, origin: string) => `pnpm ugur node join --stage ${stage} --portal ${origin}`,
   start: (stage: Stage) => `pnpm ugur node start --stage ${stage}`,
-  token: (nodeId: string) => `claude setup-token; pnpm ugur node coder-token ${nodeId}`,
+  login: (coder: string, nodeId: string, stage: Stage) => `pnpm ugur node coder login ${coder} ${nodeId} --stage ${stage}`,
 } as const;
 
 export const nodeId = (seat: Pick<Seat, "id">): string => seat.id.replace(/^node:/, "");
@@ -40,7 +40,7 @@ export function missing(seat: Seat, stage: Stage): Missing[] {
   const list: Missing[] = [];
   if (seat.status !== "online") list.push({ label: "Nicht verbunden", hint: "Den Agenten auf diesem Rechner starten.", command: commands.start(stage) });
   if (!seat.capabilities?.containers) list.push({ label: "Docker läuft nicht", hint: "Docker Desktop starten, dann den Agenten neu starten.", command: commands.start(stage) });
-  if (!seat.capabilities?.coders.includes("claude")) list.push({ label: "Claude Code nicht angemeldet", hint: "Token mit dem Claude-Abo erzeugen und für diesen Rechner ablegen, dann den Agenten neu starten.", command: commands.token(nodeId(seat)) });
+  if (!seat.capabilities?.coders.length) list.push({ label: "Kein Coding-CLI angemeldet", hint: "Eines deiner Abos für diesen Rechner anmelden: claude, codex oder copilot.", command: commands.login("claude", nodeId(seat), stage) });
   return list;
 }
 

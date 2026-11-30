@@ -75,9 +75,47 @@ export function validSteps(steps: unknown): steps is NodeStep[] {
   });
 }
 
-/** Coding CLIs a node may run as the developer (local-developer-plan.md, L3). Codex follows as a second adapter. */
-export const NODE_CODERS = ["claude"] as const;
+/** Coding CLIs a node may run as the developer (ADR 0052), in the order they are taken when a project chose none. */
+export const NODE_CODERS = ["claude", "codex", "copilot"] as const;
 export type NodeCoder = (typeof NODE_CODERS)[number];
+export const CODER_LABELS: Record<NodeCoder, string> = { claude: "Claude Code", codex: "Codex", copilot: "GitHub Copilot" };
+
+export function isNodeCoder(value: unknown): value is NodeCoder {
+  return NODE_CODERS.includes(value as NodeCoder);
+}
+
+/** How demanding a ticket is; the node's adapter maps it to its own models. */
+export const CODER_TIERS = ["small", "standard", "large"] as const;
+export type CoderTier = (typeof CODER_TIERS)[number];
+
+/** The planned model class of a ticket (ADR 0043) as the CLI's tier. */
+export function coderTier(modelTier: string | null | undefined): CoderTier {
+  return modelTier === "T0" || modelTier === "T1" ? "small" : modelTier === "T3" || modelTier === "T4" ? "large" : "standard";
+}
+
+/** The CLIs a node says it is signed in with, cut to the known ones. */
+export function safeCoders(value: unknown): NodeCoder[] {
+  return Array.isArray(value) ? NODE_CODERS.filter((coder) => value.includes(coder)) : [];
+}
+
+/** The AI CLIs a node found on its machine: names only, for display. */
+export function safeClis(value: unknown): { id: string; desktopLogin: boolean }[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 12).flatMap((item: unknown) => {
+    const { id, desktopLogin } = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+    return typeof id === "string" && /^[a-z0-9-]{1,30}$/.test(id) ? [{ id, desktopLogin: desktopLogin === true }] : [];
+  });
+}
+
+/**
+ * The CLI that takes a ticket on one node. A project's own choice is final: its code goes to no other provider. Without
+ * one, a project with a strict data policy stays with Claude Code, as before there were others; an open one takes the
+ * first that is signed in and has quota left.
+ */
+export function pickCoder(available: readonly NodeCoder[], project: { coder: NodeCoder | null; strict: boolean }): NodeCoder | null {
+  const allowed: readonly NodeCoder[] = project.coder ? [project.coder] : project.strict ? ["claude"] : NODE_CODERS;
+  return allowed.find((coder) => available.includes(coder)) ?? null;
+}
 
 /**
  * An implementation job (L3): the coding CLI works on a fresh checkout of `sha` in a container, the node returns the
@@ -90,6 +128,7 @@ export interface ImplementJob {
   repo: string;
   sha: string;
   coder: NodeCoder;
+  tier?: CoderTier;
   /** Ticket, criteria, handoffs and rules, as the cloud developer would get them. */
   prompt: string;
   maxSeconds: number;
@@ -111,6 +150,8 @@ export interface ImplementResult {
   /** The node's check of the changed tree: install and the "check" script, or no_check without one. */
   verify: { state: "passed" | "failed" | "no_check"; steps: StepResult[] };
   durationMs: number;
+  /** The plan's quota is used up, or the sign-in no longer counts: another CLI or the cloud takes the step. */
+  reason?: "limit" | "auth";
 }
 
 export function validImplementJob(value: unknown): value is ImplementJob {
@@ -122,7 +163,8 @@ export function validImplementJob(value: unknown): value is ImplementJob {
     typeof job.id === "string" && /^[0-9a-f-]{36}$/.test(job.id) &&
     typeof job.repo === "string" && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(job.repo) &&
     typeof job.sha === "string" && /^[0-9a-f]{40}$/.test(job.sha) &&
-    NODE_CODERS.includes(job.coder as NodeCoder) &&
+    isNodeCoder(job.coder) &&
+    (job.tier === undefined || CODER_TIERS.includes(job.tier as CoderTier)) &&
     typeof job.prompt === "string" && job.prompt.length > 0 && job.prompt.length <= 60_000 &&
     typeof job.maxSeconds === "number" && job.maxSeconds > 0 && job.maxSeconds <= 3_600 &&
     !!source && typeof source.path === "string" && /^\/api\/nodes\/jobs\/[0-9a-f-]{36}\/source$/.test(source.path) &&

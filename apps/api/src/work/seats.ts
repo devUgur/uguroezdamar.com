@@ -1,5 +1,6 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
+import { safeClis } from "../nodes/port.ts";
 
 /**
  * Seats (office master plan, S2): the places where tickets are implemented. Every paired machine is one seat with its
@@ -47,7 +48,7 @@ export interface Seat {
   /** The developer who sits here. One per seat: the figure the Office shows at this workplace. */
   occupant: { id: string; role: "developer"; name: string };
   device: { platform: string | null; logicalCpus: number | null; memoryBytes: number | null } | null;
-  capabilities: { containers: boolean; coders: string[] } | null;
+  capabilities: { containers: boolean; coders: string[]; clis: { id: string; desktopLogin: boolean }[] } | null;
   /** The project this machine is bound to; null means every project. */
   projectId: string | null;
   /** Seconds since the epoch. */
@@ -79,11 +80,11 @@ interface OpenRunRow {
 
 function capabilitiesOf(raw: string | null): { device: Seat["device"]; capabilities: Seat["capabilities"] } {
   try {
-    const caps = JSON.parse(raw ?? "null") as { host?: { platform?: string; logicalCpus?: number; memoryBytes?: number }; containers?: { available?: boolean }; coders?: string[] } | null;
+    const caps = JSON.parse(raw ?? "null") as { host?: { platform?: string; logicalCpus?: number; memoryBytes?: number }; containers?: { available?: boolean }; coders?: string[]; clis?: unknown } | null;
     if (!caps) return { device: null, capabilities: null };
     return {
       device: { platform: caps.host?.platform ?? null, logicalCpus: caps.host?.logicalCpus ?? null, memoryBytes: caps.host?.memoryBytes ?? null },
-      capabilities: { containers: caps.containers?.available === true, coders: Array.isArray(caps.coders) ? caps.coders.filter((name) => typeof name === "string") : [] },
+      capabilities: { containers: caps.containers?.available === true, coders: Array.isArray(caps.coders) ? caps.coders.filter((name) => typeof name === "string") : [], clis: safeClis(caps.clis) },
     };
   } catch {
     return { device: null, capabilities: null };

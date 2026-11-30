@@ -12,6 +12,8 @@ export interface Project {
   modelPolicy: "strict" | "open";
   /** False while the policy just follows the repository's visibility. */
   modelPolicyExplicit: boolean;
+  /** The CLI that implements tickets on the owner's machines (ADR 0052); null lets the platform choose. */
+  coder?: string | null;
 }
 
 /** A repository the agent token can see; `projectId` is set once it is registered as a project. */

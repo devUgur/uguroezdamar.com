@@ -104,6 +104,9 @@ function apply(entries: TranscriptEntry[], event: AgentEvent): void {
   if (note) entries.push({ key: `note-${event.id}`, kind: "note", ...note });
 }
 
+/** Names of the coding CLIs (apps/api/src/nodes/port.ts). */
+const CODER_LABELS: Record<string, string> = { claude: "Claude Code", codex: "Codex", copilot: "GitHub Copilot" };
+
 /** One item of the coder on a node: the same shapes as a cloud step, marked local. */
 function applyCoder(entries: TranscriptEntry[], event: AgentEvent, data: Record<string, unknown>): void {
   const number = num(data.step);
@@ -128,7 +131,7 @@ function applyCoder(entries: TranscriptEntry[], event: AgentEvent, data: Record<
       const seconds = Math.round(num(data.durationMs) / 1000);
       const notional = num(data.notionalUsd);
       const price = notional ? `, entspricht ca. ${notional.toFixed(2)} $ (über das Abo)` : "";
-      entries.push({ key: `coder-${event.id}`, kind: "note", tone: data.ok === false ? "error" : "info", text: `Claude Code fertig: ${num(data.turns)} Züge in ${seconds} s${price}` });
+      entries.push({ key: `coder-${event.id}`, kind: "note", tone: data.ok === false ? "error" : "info", text: `${CODER_LABELS[str(data.coder)] ?? "Claude Code"} fertig: ${num(data.turns)} Züge in ${seconds} s${price}` });
       return;
     }
     default:

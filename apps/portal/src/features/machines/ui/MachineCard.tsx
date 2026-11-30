@@ -3,6 +3,7 @@ import { Card } from "@ugur/ui";
 import { removeMachine } from "../actions";
 import { ago, memory, nodeIdOf, requirements } from "../setup";
 import type { Seat, Stage } from "../types";
+import { CoderList } from "./CoderList";
 import { CopyBlock } from "./CopyBlock";
 
 interface MachineCardProps {
@@ -80,6 +81,8 @@ export function MachineCard({ seat, stage, projectName, canManage }: MachineCard
           ))}
         </section>
       ) : null}
+
+      {isNode && canManage ? <CoderList seat={seat} stage={stage} /> : null}
 
       {seat.recent.length ? (
         <section aria-label="Last runs" className="border-t border-border pt-3">

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { committable, localImplementationFinished } from "../apps/api/src/nodes/implement.ts";
 import type { ImplementJob } from "../apps/api/src/nodes/port.ts";
+import { envSession } from "../tooling/cli/src/coders/vault.ts";
+import { claude } from "../tooling/cli/src/coders/claude.ts";
 import { coderArgs, validImplementJob } from "../tooling/cli/src/commands/node-implement.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
@@ -198,7 +200,7 @@ describe("the developer on the owner's machine", () => {
 
 describe("what the node may run and return", () => {
   it("keeps the token out of the command line and refuses unsafe paths", () => {
-    const args = coderArgs("/tmp/job/work", "ugur-impl-1", "1000:1000");
+    const args = coderArgs("/tmp/job/work", "ugur-impl-1", "1000:1000", claude, envSession(claude, "sk-ant-oat01-geheim"), claude.command("standard"));
     expect(args).toEqual(expect.arrayContaining(["--env", "CLAUDE_CODE_OAUTH_TOKEN", "--cap-drop", "ALL", "--read-only"]));
     expect(args.join(" ")).not.toMatch(/sk-ant-/);
     expect(args.filter((arg) => arg.startsWith("type=bind"))).toEqual(["type=bind,source=/tmp/job/work,target=/work"]);
@@ -212,14 +214,14 @@ describe("what the node may run and return", () => {
 describe("reading the Claude token from a copied text", () => {
   const token = `sk-ant-oat01-${"Ab9_-".repeat(20)}xyz`;
   it("joins a token the terminal wrapped and ignores the text around it", async () => {
-    const { extractClaudeToken } = await import("../tooling/cli/src/commands/node.ts");
+    const { extractClaudeToken } = await import("../tooling/cli/src/coders/claude.ts");
     const wrapped = `Your OAuth token (valid for 1 year):\r\n\r\n${token.slice(0, 60)}\r\n${token.slice(60)}\r\n\r\nStore this token securely.`;
     expect(extractClaudeToken(wrapped)).toBe(token);
     expect(extractClaudeToken(`  ${token}  `)).toBe(token);
   });
 
   it("refuses a token cut at the wrap", async () => {
-    const { extractClaudeToken } = await import("../tooling/cli/src/commands/node.ts");
+    const { extractClaudeToken } = await import("../tooling/cli/src/coders/claude.ts");
     expect(extractClaudeToken(token.slice(0, 88))).toBeNull();
     expect(extractClaudeToken("kein Token hier")).toBeNull();
   });
