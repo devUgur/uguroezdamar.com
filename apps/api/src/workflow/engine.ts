@@ -6,7 +6,7 @@ import { threadObjectName } from "../tenancy.ts";
 import { budgetBlock, capacityBlock } from "../work/limits.ts";
 import { loadTask } from "../work/tasks.ts";
 import { handoffOf, MAX_REWORK, VERIFY_CONVENTION } from "./delivery.ts";
-import { flowOf, nextStep, stepDefinition } from "./flows.ts";
+import { flowOf, nextStep, stepLabel } from "./flows.ts";
 import { pullRequestBranch } from "./branch.ts";
 import { type Completion, completeWithoutOwner } from "./complete.ts";
 import { conceptVerdict, MAX_CONCEPT_REWORK } from "./planning.ts";
@@ -137,7 +137,7 @@ export async function stepFinished(env: Env, input: { tenantId: string; threadId
   if (!closed.meta.changes) return true;
 
   if (input.outcome !== "done") {
-    await waitForOwner(env, run, `${stepDefinition(run.kind, step.step).label} ist nicht durchgelaufen: ${input.output.slice(0, 500)}`, true);
+    await waitForOwner(env, run, `${stepLabel(run.kind, step.step)} ist nicht durchgelaufen: ${input.output.slice(0, 500)}`, true);
     return true;
   }
   if (run.kind === "planning") {
@@ -150,7 +150,7 @@ export async function stepFinished(env: Env, input: { tenantId: string; threadId
       .run();
     const open = await env.DB.prepare("SELECT COUNT(*) AS n FROM owner_questions WHERE tenant_id = ? AND initiative_id = ? AND answer IS NULL").bind(input.tenantId, run.task_id).first<{ n: number }>();
     if (open?.n) {
-      await waitForOwner(env, run, `${open.n} Rückfrage(n) an dich. Mit deinen Antworten läuft „${stepDefinition(run.kind, step.step).label}“ erneut.`);
+      await waitForOwner(env, run, `${open.n} Rückfrage(n) an dich. Mit deinen Antworten läuft „${stepLabel(run.kind, step.step)}“ erneut.`);
       return true;
     }
   }
@@ -273,7 +273,7 @@ async function advance(env: Env, run: WorkflowRunRow, finished: string, output: 
     await startStep(env, caller, run, next, note, (await attemptsOf(env, run, next)) + 1);
     await changed(env, run, "running", next);
   } catch (error) {
-    await waitForOwner(env, run, `${stepDefinition(run.kind, next).label} konnte nicht starten: ${error instanceof Error ? error.message : String(error)}`, true);
+    await waitForOwner(env, run, `${stepLabel(run.kind, next)} konnte nicht starten: ${error instanceof Error ? error.message : String(error)}`, true);
   }
 }
 
@@ -304,7 +304,7 @@ export async function reapStaleSteps(env: Env, silenceSeconds = STEP_SILENCE_SEC
     await env.AGENTS.get(threadObjectName(row.tenant_id, row.thread_id)).stop().catch(() => undefined);
     const run = await env.DB.prepare(`SELECT ${RUN_COLUMNS} FROM workflow_runs WHERE tenant_id = ? AND id = ?`).bind(row.tenant_id, row.run_id).first<WorkflowRunRow>();
     if (!run || run.status !== "running") continue;
-    const label = stepDefinition(run.kind, row.step).label;
+    const label = stepLabel(run.kind, row.step);
     const note = `${label} hat ${minutes} Minuten lang nichts gemeldet und wurde beendet.`;
     await emit(env, { tenantId: row.tenant_id, threadId: row.thread_id, taskId: run.task_id, projectId: run.project_id ?? undefined, type: "workflow_step_timeout", data: { workflowRunId: run.id, step: row.step, minutes } });
     if (run.kind === "delivery" && row.step === "qa") {
@@ -558,7 +558,7 @@ export async function listWorkflows(env: Env, tenantId: string, kind: "delivery"
     updatedAt: run.updated_at,
     steps: steps.results
       .filter((step) => step.run_id === run.id)
-      .map((step) => ({ step: step.step, label: stepDefinition(run.kind, step.step).label, agentId: step.agent_id, threadId: step.thread_id, attempt: step.attempt, status: step.status, summary: step.summary })),
+      .map((step) => ({ step: step.step, label: stepLabel(run.kind, step.step), agentId: step.agent_id, threadId: step.thread_id, attempt: step.attempt, status: step.status, summary: step.summary })),
   }));
 }
 

@@ -17,6 +17,24 @@ export function stepDefinition(kind: string, step: string): StepDefinition {
   return definition;
 }
 
+/** Steps of earlier versions of the flows: their runs stay in the history and still need a name. */
+const RETIRED_LABELS: Record<string, string> = {
+  intake: "Eingang",
+  requirements: "Anforderungen",
+  plan: "Plan",
+  architecture: "Architektur",
+  review: "Konzeptprüfung",
+  backlog: "Backlog",
+  sprint: "Sprintplanung",
+  summary: "Zusammenfassung",
+  report: "Bericht",
+};
+
+/** The name of a step for people. Unlike stepDefinition it never throws: old runs contain steps no flow has any more. */
+export function stepLabel(kind: string, step: string): string {
+  return FLOWS[kind as WorkflowKind]?.find((entry) => entry.id === step)?.label ?? RETIRED_LABELS[step] ?? step;
+}
+
 export function nextStep(kind: string, step: string): string | undefined {
   const flow = flowOf(kind);
   return flow[flow.findIndex((entry) => entry.id === step) + 1]?.id;

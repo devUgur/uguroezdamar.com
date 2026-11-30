@@ -166,3 +166,17 @@ describe("delivery workflow", () => {
     expect((await request(`/api/tasks/${created.id}/delivery`, { method: "POST" })).status).toBe(409);
   });
 });
+
+describe("the list of deliveries", () => {
+  it("still names the steps of runs from before the flow was slimmed", async () => {
+    const { request, db } = setup();
+    const taskId = await readyTask(request);
+    await request(`/api/tasks/${taskId}/delivery`, { method: "POST" });
+    const run = await db.prepare("SELECT id FROM workflow_runs WHERE task_id = ?").bind(taskId).first<{ id: string }>();
+    await db.prepare("INSERT INTO workflow_steps (id, tenant_id, run_id, step, agent_id, thread_id, attempt, status, summary) VALUES ('old-1', 'owner', ?, 'intake', 'chef', 'old-thread', 1, 'done', 'früher')").bind(run!.id).run();
+    const listed = await request("/api/deliveries");
+    expect(listed.status).toBe(200);
+    const steps = (listed.body as { steps: { step: string; label: string }[] }[])[0]!.steps;
+    expect(steps).toEqual(expect.arrayContaining([expect.objectContaining({ step: "intake", label: "Eingang" }), expect.objectContaining({ step: "implement" })]));
+  });
+});

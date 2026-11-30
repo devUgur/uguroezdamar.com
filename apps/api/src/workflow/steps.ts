@@ -7,7 +7,7 @@ import { startLocalImplementation } from "../nodes/implement.ts";
 import { loadTask, startTaskReview } from "../work/tasks.ts";
 import { pullRequestBranch } from "./branch.ts";
 import { HANDOFF_RULE } from "./delivery.ts";
-import { stepDefinition } from "./flows.ts";
+import { stepDefinition, stepLabel } from "./flows.ts";
 import { PLANNING_RULE } from "./planning.ts";
 
 /** A workflow run as the engine reads it from SQL. */
@@ -30,7 +30,7 @@ async function handoffs(env: Env, tenantId: string, run: WorkflowRunRow): Promis
     .all<{ step: string; agent_id: string; summary: string | null }>();
   return results
     .filter((row) => row.summary)
-    .map((row) => `### ${stepDefinition(run.kind, row.step).label} (${AGENTS[row.agent_id]?.name ?? row.agent_id})\n${row.summary}`)
+    .map((row) => `### ${stepLabel(run.kind, row.step)} (${AGENTS[row.agent_id]?.name ?? row.agent_id})\n${row.summary}`)
     .join("\n\n");
 }
 
@@ -48,7 +48,7 @@ async function planningContext(env: Env, tenantId: string, initiativeId: string)
   const parts: string[] = [];
   if (answers.results.length) parts.push(`Ugurs Antworten:\n${answers.results.map((row) => `- ${row.question}\n  → ${row.answer}`).join("\n")}`);
   // Each artifact keeps its end in view; the whole context stays within the prompt limit.
-  for (const row of artifacts.results) parts.push(`## Artefakt ${stepDefinition("planning", row.kind).label}\n${row.content.slice(0, 6_000)}`);
+  for (const row of artifacts.results) parts.push(`## Artefakt ${stepLabel("planning", row.kind)}\n${row.content.slice(0, 6_000)}`);
   return parts.join("\n\n");
 }
 
