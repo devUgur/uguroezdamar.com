@@ -273,6 +273,22 @@ CREATE TABLE node_enrollment_attempts (
   attempts BIGINT NOT NULL
 );
 
+CREATE TABLE node_link_requests (
+  id TEXT PRIMARY KEY,
+  device_code_hash TEXT NOT NULL UNIQUE,
+  user_code TEXT NOT NULL UNIQUE,
+  node_id TEXT NOT NULL,
+  public_key TEXT NOT NULL,
+  claimed_name TEXT NOT NULL,
+  claimed_platform TEXT,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'denied', 'collected')),
+  tenant_id TEXT,
+  decided_by TEXT,
+  decided_at BIGINT,
+  expires_at BIGINT NOT NULL,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
+);
+
 CREATE TABLE organization_audit (
   id TEXT PRIMARY KEY,
   actor TEXT NOT NULL,
@@ -620,6 +636,7 @@ CREATE INDEX idx_model_calls_task ON model_calls(tenant_id, task_id);
 CREATE INDEX idx_model_calls_tenant_ts ON model_calls(tenant_id, ts DESC);
 CREATE INDEX idx_node_enrollment_attempts_window ON node_enrollment_attempts(window_start);
 CREATE INDEX idx_node_enrollments_expiry ON node_enrollments(expires_at);
+CREATE INDEX idx_node_link_requests_expiry ON node_link_requests(expires_at);
 CREATE INDEX idx_organization_audit_entity ON organization_audit(scope, entity_id, created_at DESC);
 CREATE INDEX idx_owner_questions_initiative ON owner_questions(tenant_id, initiative_id, answered_at);
 CREATE INDEX idx_planning_artifacts_initiative ON planning_artifacts(tenant_id, initiative_id, kind, version DESC);

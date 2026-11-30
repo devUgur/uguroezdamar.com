@@ -8,11 +8,11 @@ import { nodeSessionName } from "./port.ts";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PROJECT = /^[a-z0-9-]{1,60}$/;
 
-function json(data: unknown, status = 200): Response {
+export function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 }
 
-async function digest(value: string): Promise<string> {
+export async function digest(value: string): Promise<string> {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -28,7 +28,7 @@ function randomCode(): string {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-async function parseBody(request: Request): Promise<Record<string, unknown> | null> {
+export async function parseBody(request: Request): Promise<Record<string, unknown> | null> {
   const length = Number(request.headers.get("content-length") ?? 0);
   if (length > 4_096) return null;
   const reader = request.body?.getReader();
@@ -53,6 +53,36 @@ async function parseBody(request: Request): Promise<Record<string, unknown> | nu
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
+/**
+ * At most ten public attempts a minute from one address, for pairing and for asking to be linked. The address itself
+ * is not kept: only a keyed hash for the short window.
+ */
+export async function tooManyAttempts(request: Request, env: Env): Promise<boolean> {
+  const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
+  const ipHash = await fingerprint(ip, env.API_SERVICE_TOKEN ?? "");
+  const windowStart = Math.floor(Date.now() / 60_000) * 60;
+  await env.DB.prepare("DELETE FROM node_enrollment_attempts WHERE window_start < ?").bind(windowStart - 86_400).run();
+  const limit = await env.DB.prepare(
+    `INSERT INTO node_enrollment_attempts (ip_hash, window_start, attempts) VALUES (?, ?, 1)
+     ON CONFLICT (ip_hash) DO UPDATE SET
+       attempts = CASE WHEN node_enrollment_attempts.window_start = excluded.window_start THEN node_enrollment_attempts.attempts + 1 ELSE 1 END,
+       window_start = excluded.window_start RETURNING attempts`,
+  ).bind(ipHash, windowStart).first<{ attempts: number }>();
+  return Number(limit?.attempts ?? 0) > 10;
+}
+
+/** Whether the text is an Ed25519 public key (SPKI, base64url): only such a key is stored for a machine. */
+export async function validEd25519Key(publicKey: string): Promise<boolean> {
+  try {
+    const base64 = publicKey.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(publicKey.length / 4) * 4, "=");
+    const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+    await crypto.subtle.importKey("spki", bytes, { name: "Ed25519" }, false, ["verify"]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Public one-time exchange. Possession of a live pairing code is the only authority this route accepts. */
 export async function handlePublicNodeEnroll(request: Request, env: Env): Promise<Response> {
   if (request.method !== "POST") return json({ error: "Methode nicht erlaubt" }, 405);
@@ -63,26 +93,9 @@ export async function handlePublicNodeEnroll(request: Request, env: Env): Promis
   const publicKey = typeof input?.publicKey === "string" && /^[A-Za-z0-9_-]{40,256}$/.test(input.publicKey) ? input.publicKey : null;
   if (!code || !nodeId || !publicKey) return json({ error: "Pairing-Code oder Geräteschlüssel ungültig oder abgelaufen." }, 400);
 
-  const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
-  const ipHash = await fingerprint(ip, env.API_SERVICE_TOKEN);
-  const windowStart = Math.floor(Date.now() / 60_000) * 60;
-  await env.DB.prepare("DELETE FROM node_enrollment_attempts WHERE window_start < ?").bind(windowStart - 86_400).run();
-  const limit = await env.DB.prepare(
-    `INSERT INTO node_enrollment_attempts (ip_hash, window_start, attempts) VALUES (?, ?, 1)
-     ON CONFLICT (ip_hash) DO UPDATE SET
-       attempts = CASE WHEN node_enrollment_attempts.window_start = excluded.window_start THEN node_enrollment_attempts.attempts + 1 ELSE 1 END,
-       window_start = excluded.window_start RETURNING attempts`,
-  ).bind(ipHash, windowStart).first<{ attempts: number }>();
-  if (Number(limit?.attempts ?? 0) > 10) return json({ error: "Zu viele Pairing-Versuche. Bitte eine Minute warten." }, 429);
-
+  if (await tooManyAttempts(request, env)) return json({ error: "Zu viele Pairing-Versuche. Bitte eine Minute warten." }, 429);
   // Verify that this is a valid Ed25519 SPKI key before persisting it.
-  try {
-    const base64 = publicKey.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(publicKey.length / 4) * 4, "=");
-    const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
-    await crypto.subtle.importKey("spki", bytes, { name: "Ed25519" }, false, ["verify"]);
-  } catch {
-    return json({ error: "Pairing-Code oder Geräteschlüssel ungültig oder abgelaufen." }, 400);
-  }
+  if (!(await validEd25519Key(publicKey))) return json({ error: "Pairing-Code oder Geräteschlüssel ungültig oder abgelaufen." }, 400);
 
   const codeHash = await digest(code);
   const now = Math.floor(Date.now() / 1000);

@@ -35,6 +35,7 @@ import { handleTasks } from "./work/tasks.ts";
 import { HandoffError, issueHandoff, redeemHandoff } from "./handoff.ts";
 import { handlePolicies } from "./policy/routes.ts";
 import { handleInitiatives } from "./work/initiatives.ts";
+import { handleNodeLinks, handlePublicNodeLinkPoll, handlePublicNodeLinkStart } from "./nodes/link.ts";
 import { handleNodes, handlePublicNodeEnroll, handlePublicNodeSource } from "./nodes/routes.ts";
 import { nodeSessionName } from "./nodes/port.ts";
 
@@ -381,6 +382,9 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
 
   // Public, single-use device pairing. Its 256-bit code is short-lived and never grants API or repository access.
   if (path === "/api/nodes/enroll" && method === "POST") return handlePublicNodeEnroll(request, env);
+  // Connecting a machine by approval in the browser: the machine asks and collects without a login (nodes/link.ts).
+  if (path === "/api/nodes/link") return handlePublicNodeLinkStart(request, env);
+  if (path === "/api/nodes/link/poll") return handlePublicNodeLinkPoll(request, env);
   if (path === "/api/nodes/connect" && method === "GET" && request.headers.get("upgrade")?.toLowerCase() === "websocket") {
     const nodeId = url.searchParams.get("nodeId") ?? "";
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(nodeId)) return json({ error: "Node nicht gefunden." }, 404);
@@ -417,6 +421,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   if (path === "/api/live-ticket" && method === "POST") {
     return json({ ticket: await env.HUB.get("main").issueTicket() });
   }
+  const nodeLinks = await handleNodeLinks(request, env, caller, path);
+  if (nodeLinks) return nodeLinks;
   const nodes = await handleNodes(request, env, caller, path);
   if (nodes) return nodes;
 
