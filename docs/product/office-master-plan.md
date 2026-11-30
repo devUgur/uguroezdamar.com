@@ -92,6 +92,17 @@ Das Zeitlimit von 40 Minuten bleibt als Fangnetz für Schritte in der Cloud, der
 | Ansicht im Office | gebaut: Chat und Protokoll je Gespräch, Tokens und Kosten im Kopf, ältere Schritte nachladen; Einstieg über „Läuft gerade“, Arbeitsplatz und Lieferfortschritt |
 | Bestätigung auf dev mit echtem Lauf | offen: braucht einen Cloud-Lauf und einen Lauf auf einem gekoppelten Rechner mit neuem CLI-Stand |
 
+**Einstellungen im Office (01.12.2026, [ADR 0050](../architecture/decisions/0050-office-settings-and-data-view.md)):**
+
+| Teil | Stand |
+| --- | --- |
+| Menü | gebaut: `/settings` als Fenster über dem Büro, erreichbar über die Seitenleiste, Strg + Komma, den Serverraum (Menü „Räume“ und Klick auf ein Rack) |
+| Aus dem Portal übernommen | gebaut: Modelle und Schlüssel, Standardmodell je Rolle, Verbrauch mit Läufen, Limits (neu: auch je Projekt), Projekte mit GitHub, Sprints und Wissen, Mitarbeiter und Rollen, Autonomie, Rechner mit Freigabe im Browser |
+| Datenbank | gebaut: `GET /api/data`, Umgebung, Zeilen je Tabelle, Zeilen ansehen; nur lesend, Geheimnisse verdeckt |
+| Tafel | Glasfläche; die Welt steht darunter still |
+| Bleibt im Portal | Team und Einladungen, Anfragen der Website, Portfolio (Neon) |
+| Offen | Abnahme durch den Owner; danach Entscheidung, ob die Portal-Seiten entfallen. Schreibende Aktionen sind nicht gegen dev ausgelöst, nur getestet |
+
 **Bewusst noch nicht:** eigene Einstellungen je Platz (Modell, Budget) und eine feste Zahl von Cloud-Plätzen. Rolle und Mitarbeiter sind in der Tabelle `agents` weiter eins; ADR 0048 nennt, wann sich das ändert.
 
 ## 1. Die Idee in drei Sätzen

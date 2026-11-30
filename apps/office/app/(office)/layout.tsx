@@ -2,15 +2,17 @@ export const dynamic = "force-dynamic";
 
 import type { ReactNode } from "react";
 import { cookies } from "next/headers";
-import { portalUrl, requireSession } from "@/src/adapters/session";
+import { getCurrentSession, portalUrl } from "@/src/adapters/session";
 import { listProjectsOrNone, OfficePage, OfficeShell } from "@/src/features/agents";
+import { SignIn } from "@/src/ui/SignIn";
 
 /**
  * Every office page needs the office session; without it the sign-in through the portal starts (ADR 0039). Frame and
  * office stay while one moves between office and chats: the 3D world is built once per visit.
  */
 export default async function OfficeLayout({ children }: { children: ReactNode }) {
-  await requireSession();
+  // The layout does not know the page; the browser does, so a link into the office survives the sign-in.
+  if (!(await getCurrentSession())) return <SignIn />;
   const [projects, jar] = await Promise.all([listProjectsOrNone(), cookies()]);
   const remembered = jar.get("sidebar_state")?.value;
   return (

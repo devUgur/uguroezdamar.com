@@ -1,0 +1,75 @@
+import Link from "next/link";
+import { LockIcon } from "lucide-react";
+import { Badge, Button } from "@ugur/ui";
+import { ActionForm, Submit } from "@/src/ui/ActionForm";
+import { Block, listBox, Nothing, Notice, Page } from "@/src/ui/parts";
+import { unregisterProject } from "../actions";
+import type { Projects } from "../queries";
+import type { Project } from "../types";
+import { GithubPanel } from "./GithubPanel";
+import { RepositoryPicker } from "./RepositoryPicker";
+
+interface ProjectsPageProps {
+  data: Projects;
+  /** What GitHub's way back says. */
+  notice?: string;
+  error?: string;
+}
+
+const WRITES: Record<Project["writeMode"], string> = { "dev-first": "schreibt auf dev, Release per Pull Request", "pr-only": "nur agent/-Branches und Pull Requests" };
+
+function ProjectRow({ project, canManage }: { project: Project; canManage: boolean }) {
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
+      <div className="min-w-0 flex-1 basis-60">
+        <p className="flex items-center gap-2 text-sm font-medium">
+          <Link href={`/settings/projects/${project.id}`} className="truncate underline-offset-4 hover:underline">
+            {project.name}
+          </Link>
+          {project.visibility === "private" ? <LockIcon aria-label="privat" className="size-3.5 shrink-0 text-muted-foreground" /> : null}
+          <Badge variant="outline">{project.modelPolicy === "strict" ? "Daten streng" : "Daten offen"}</Badge>
+        </p>
+        <p className="truncate text-xs text-muted-foreground">
+          <span className="font-mono">{project.repo ?? "ohne Repository"}</span> · {WRITES[project.writeMode]} · Ziel {project.defaultBranch}
+        </p>
+      </div>
+      <Button asChild variant="outline" size="sm">
+        <Link href={`/settings/projects/${project.id}`}>Öffnen</Link>
+      </Button>
+      {canManage && project.id !== "uguroezdamar" ? (
+        <ActionForm action={unregisterProject} values={{ projectId: project.id }}>
+          <Submit variant="ghost" confirm="Wirklich entfernen?">
+            Entfernen
+          </Submit>
+        </ActionForm>
+      ) : null}
+    </li>
+  );
+}
+
+/** /settings/projects: which repositories the agents may work on, and how they reach GitHub. */
+export function ProjectsPage({ data, notice, error }: ProjectsPageProps) {
+  const { projects, repositories, app, canManage } = data;
+  return (
+    <Page title="Projekte & GitHub" intro="Schreiben dürfen die Agenten nur in registrierten Projekten, auf eigenen Branches und nach den Regeln der Autonomie. In Projekten mit strenger Datenrichtlinie antworten nur Anbieter ohne Datenauswertung.">
+      {notice ? <Notice>{notice}</Notice> : null}
+      {error ? <Notice tone="error">{error}</Notice> : null}
+      <Block title={`Projekte (${projects.value?.length ?? 0})`}>
+        {projects.error ? <Notice tone="error">{projects.error}</Notice> : null}
+        {projects.value?.length ? (
+          <ul className={listBox}>
+            {projects.value.map((project) => (
+              <ProjectRow key={project.id} project={project} canManage={canManage} />
+            ))}
+          </ul>
+        ) : projects.value ? (
+          <Nothing>Noch kein Projekt registriert.</Nothing>
+        ) : null}
+      </Block>
+      <Block title="GitHub-Verbindung">{app.value ? <GithubPanel app={app.value} canManage={canManage} /> : <Notice tone="error">{app.error}</Notice>}</Block>
+      <Block title="Repository hinzufügen" hint="Alles, was die GitHub-Verbindung sieht. Sehen heißt noch nicht schreiben: Erst als Projekt arbeiten die Agenten darin.">
+        {repositories.value ? <RepositoryPicker repositories={repositories.value} canManage={canManage} /> : <Notice tone="error">{repositories.error}</Notice>}
+      </Block>
+    </Page>
+  );
+}

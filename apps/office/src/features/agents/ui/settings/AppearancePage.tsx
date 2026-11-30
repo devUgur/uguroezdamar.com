@@ -1,0 +1,125 @@
+"use client";
+
+import { ExternalLinkIcon, LogOutIcon, MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
+import { Button, ToggleGroup, ToggleGroupItem, useThemeChoice } from "@ugur/ui";
+import { Block, listBox, Page } from "@/src/ui/parts";
+import type { StagePrefs } from "../hud/stagePrefs";
+import { useStagePrefs } from "../hud/useStagePrefs";
+
+interface AppearancePageProps {
+  email: string;
+  owner: boolean;
+  portalUrl: string;
+}
+
+interface ChoiceProps {
+  label: string;
+  hint?: string;
+  value: string | undefined;
+  options: { value: string; label: string; icon?: typeof SunIcon }[];
+  onChange: (value: string) => void;
+}
+
+function Choice({ label, hint, value, options, onChange }: ChoiceProps) {
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-3 p-4">
+      <div className="min-w-0">
+        <p className="text-sm font-medium">{label}</p>
+        {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
+      </div>
+      <ToggleGroup type="single" variant="outline" size="sm" value={value ?? ""} onValueChange={(next) => next && onChange(next)} aria-label={label}>
+        {options.map(({ value: option, label: text, icon: Icon }) => (
+          <ToggleGroupItem key={option} value={option} className="gap-1.5 px-2.5">
+            {Icon ? <Icon /> : null}
+            {text}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+    </li>
+  );
+}
+
+const THEMES = [
+  { value: "light", label: "Hell", icon: SunIcon },
+  { value: "dark", label: "Dunkel", icon: MoonIcon },
+  { value: "system", label: "System", icon: MonitorIcon },
+];
+
+/** /settings/appearance: what belongs to the person and this browser, not to the work. */
+export function AppearancePage({ email, owner, portalUrl }: AppearancePageProps) {
+  const { theme, setTheme } = useThemeChoice();
+  const [prefs, setPrefs] = useStagePrefs();
+  return (
+    <Page title="Darstellung & Konto" intro="Gilt nur für dich in diesem Browser.">
+      <Block title="Darstellung">
+        <ul className={listBox}>
+          <Choice label="Farben" value={prefs ? (theme ?? "system") : undefined} options={THEMES} onChange={setTheme} />
+          <Choice
+            label="Büro als"
+            hint="Die Karte braucht keine Grafikkarte."
+            value={prefs?.mode}
+            options={[
+              { value: "3d", label: "3D-Welt" },
+              { value: "2d", label: "Karte" },
+            ]}
+            onChange={(mode) => setPrefs({ mode: mode as StagePrefs["mode"] })}
+          />
+          <Choice
+            label="Namen über den Figuren"
+            value={prefs?.labels}
+            options={[
+              { value: "all", label: "Alle" },
+              { value: "work", label: "Wer arbeitet" },
+              { value: "none", label: "Keine" },
+            ]}
+            onChange={(labels) => setPrefs({ labels: labels as StagePrefs["labels"] })}
+          />
+          <Choice
+            label="Bildschärfe"
+            hint="Sparsam schont Akku und Grafikkarte."
+            value={prefs?.quality}
+            options={[
+              { value: "auto", label: "Automatisch" },
+              { value: "high", label: "Scharf" },
+              { value: "low", label: "Sparsam" },
+            ]}
+            onChange={(quality) => setPrefs({ quality: quality as StagePrefs["quality"] })}
+          />
+          <Choice
+            label="Sprechblasen"
+            hint="Was die Agenten gerade tun, über ihren Köpfen. Welche, stellst du unter Ansicht ein."
+            value={prefs ? (prefs.bubbles ? "on" : "off") : undefined}
+            options={[
+              { value: "on", label: "An" },
+              { value: "off", label: "Aus" },
+            ]}
+            onChange={(bubbles) => setPrefs({ bubbles: bubbles === "on" })}
+          />
+        </ul>
+      </Block>
+      <Block title="Konto">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 bg-card/60 p-4">
+          <div className="min-w-0">
+            <p className="truncate text-sm font-medium">{email}</p>
+            <p className="text-xs text-muted-foreground">{owner ? "Owner: darf alles ändern" : "Admin: darf ansehen und arbeiten, Einstellungen ändert der Owner"}</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline" size="sm">
+              <a href={portalUrl}>
+                <ExternalLinkIcon />
+                Portal öffnen
+              </a>
+            </Button>
+            <form action="/auth/logout" method="post">
+              <Button type="submit" variant="outline" size="sm">
+                <LogOutIcon />
+                Abmelden
+              </Button>
+            </form>
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground">Konten und Einladungen, Anfragen der Website und das öffentliche Portfolio bleiben im Portal.</p>
+      </Block>
+    </Page>
+  );
+}

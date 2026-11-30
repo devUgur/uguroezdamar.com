@@ -1,0 +1,118 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { agentsApi, isAgentsApiId } from "@/src/adapters/agents-api";
+import { officeOrigin, ownerAction, reason } from "@/src/adapters/viewer";
+import { field, PROJECT_ID, type ActionState } from "@/src/lib/action";
+
+function projectId(form: FormData): string {
+  const id = field(form, "projectId");
+  if (!PROJECT_ID.test(id)) throw new Error("Ungültiges Projekt.");
+  return id;
+}
+
+export async function registerProject(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction(null, async ({ actor }) => {
+    const repo = field(form, "repo");
+    const { created } = await agentsApi<{ created: boolean }>("/api/projects", actor, { method: "POST", body: { repo } });
+    revalidatePath("/", "layout");
+    return created ? `${repo} ist jetzt ein Projekt.` : `${repo} war schon ein Projekt und ist aktualisiert.`;
+  });
+}
+
+export async function unregisterProject(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction(null, async ({ actor }) => {
+    await agentsApi(`/api/projects/${projectId(form)}`, actor, { method: "DELETE" });
+    revalidatePath("/", "layout");
+    return "Projekt entfernt. Gespräche und Aufgaben bleiben als Verlauf erhalten.";
+  });
+}
+
+/** A new conversation in this project's repository. */
+export async function startProjectChat(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction(null, async ({ actor }) => {
+    const thread = await agentsApi<{ id: string }>("/api/threads", actor, { method: "POST", body: { projectId: projectId(form) } });
+    if (!isAgentsApiId(thread.id)) throw new Error("Unerwartete Antwort der API.");
+    redirect(`/chat/${thread.id}`);
+  });
+}
+
+/** GitHub's page for installing the app; it sends the browser back here when that is done. */
+export async function connectGithub(): Promise<ActionState> {
+  return ownerAction(null, async ({ actor }) => {
+    const { url } = await agentsApi<{ url: string }>("/api/github/connect", actor, { method: "POST", body: { returnTo: `${await officeOrigin()}/settings/projects` } });
+    if (!url.startsWith("https://github.com/apps/")) throw new Error("Unerwartete Antwort der API.");
+    redirect(url);
+  });
+}
+
+/** Prepares the one-click registration of the platform's GitHub App (ADR 0046); the browser posts it to GitHub. */
+export async function startGithubApp(): Promise<{ action: string; manifest: string } | { error: string }> {
+  try {
+    let started: { action: string; manifest: string } | null = null;
+    const state = await ownerAction("github:write", async ({ actor, scopes }) => {
+      started = await agentsApi<{ action: string; manifest: string }>("/api/github/app/manifest", actor, { method: "POST", body: { returnTo: `${await officeOrigin()}/settings/projects` }, scopes });
+      return "";
+    });
+    const target = started as { action: string; manifest: string } | null;
+    if (!state.ok || !target) return { error: state.message };
+    if (!/^https:\/\/github\.com\/(organizations\/[A-Za-z0-9-]+\/)?settings\/apps\/new\?state=/.test(target.action)) return { error: "Unerwartete Antwort der API." };
+    return target;
+  } catch (error) {
+    return { error: reason(error) };
+  }
+}
+
+/** Which model providers may see a project's content (ADR 0033); empty follows the repository. */
+export async function setModelPolicy(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction("providers:write", async ({ actor, scopes }) => {
+    const value = field(form, "modelPolicy");
+    const modelPolicy = value === "strict" || value === "open" ? value : null;
+    await agentsApi(`/api/projects/${projectId(form)}`, actor, { method: "PATCH", body: { modelPolicy }, scopes });
+    revalidatePath("/settings/projects", "layout");
+    return modelPolicy === "open" ? "Offen: alle Anbieter mit Schlüssel dürfen dieses Projekt sehen." : modelPolicy === "strict" ? "Streng: nur Anbieter ohne Datenauswertung." : "Die Richtlinie folgt wieder dem Repository.";
+  });
+}
+
+/** Starts or refreshes the knowledge index; it runs in the background in stages. */
+export async function reindexKnowledge(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction(null, async ({ actor }) => {
+    await agentsApi(`/api/projects/${projectId(form)}/knowledge/reindex`, actor, { method: "POST" });
+    revalidatePath("/settings/projects", "layout");
+    return "Indexierung gestartet. Sie läuft im Hintergrund.";
+  });
+}
+
+export async function createSprint(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction(null, async ({ actor }) => {
+    await agentsApi(`/api/projects/${projectId(form)}/sprints`, actor, {
+      method: "POST",
+      body: { name: field(form, "name"), goal: field(form, "goal"), startsAt: field(form, "startsAt"), endsAt: field(form, "endsAt") },
+    });
+    revalidatePath("/settings/projects", "layout");
+    return "Sprint angelegt.";
+  });
+}
+
+export async function changeSprintStatus(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction(null, async ({ actor }) => {
+    const sprintId = field(form, "sprintId");
+    const status = field(form, "status");
+    if (!isAgentsApiId(sprintId)) throw new Error("Ungültiger Sprint.");
+    await agentsApi(`/api/sprints/${sprintId}`, actor, { method: "PATCH", body: { status } });
+    revalidatePath("/settings/projects", "layout");
+    return status === "active" ? "Sprint gestartet." : "Sprint abgeschlossen; offene Aufgaben sind zurück im Backlog.";
+  });
+}
+
+export async function moveTaskToSprint(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction(null, async ({ actor }) => {
+    const taskId = field(form, "taskId");
+    const sprintId = field(form, "sprintId");
+    if (!isAgentsApiId(taskId) || (sprintId && !isAgentsApiId(sprintId))) throw new Error("Ungültige Aufgabe.");
+    await agentsApi(`/api/tasks/${taskId}`, actor, { method: "PATCH", body: { sprintId: sprintId || null } });
+    revalidatePath("/settings/projects", "layout");
+    return sprintId ? "Aufgabe eingeplant." : "Aufgabe zurück im Backlog.";
+  });
+}

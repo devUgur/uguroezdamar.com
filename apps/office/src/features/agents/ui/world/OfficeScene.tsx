@@ -42,6 +42,7 @@ export interface OfficeSceneProps {
   paused: boolean;
   board: OfficeWallBoard;
   signs: OfficeSigns;
+  onServers?: () => void;
 }
 
 /**
@@ -86,7 +87,7 @@ function Clock({ simulation, reducedMotion, onReady }: { simulation: OfficeSimul
  * The office in 3D. It renders when the team, the selection or the theme changes; everything that moves reads the
  * simulation in its own frame callback, without React.
  */
-function OfficeScene({ team, simulation, selectedId, onSelect, onMenu, labels, camera, insets, quality: wanted, onReady, paused, board, signs }: OfficeSceneProps) {
+function OfficeScene({ team, simulation, selectedId, onSelect, onMenu, labels, camera, insets, quality: wanted, onReady, paused, board, signs, onServers }: OfficeSceneProps) {
   const colors = useWorldColors();
   const quality = useQuality(wanted);
   const reducedMotion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches, []);
@@ -116,7 +117,7 @@ function OfficeScene({ team, simulation, selectedId, onSelect, onMenu, labels, c
       {plan.rooms.map((room) => (
         <RoomMark key={room.id} room={room} simulation={simulation} colors={colors} />
       ))}
-      <Fixtures simulation={simulation} colors={colors} board={board} signs={signs} />
+      <Fixtures simulation={simulation} colors={colors} board={board} signs={signs} onServers={onServers} />
       <FigureShadows ids={ids} simulation={simulation} color={colors.world.ink} />
       {team.map(({ id, role }) => (
         <Figure key={id} id={id} role={role} simulation={simulation} colors={colors} selected={selectedId === id} registry={figures} onSelect={onSelect} onMenu={onMenu} />

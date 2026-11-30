@@ -21,7 +21,7 @@ export function ms(value: number | null | undefined): string {
 
 export function time(value: number | null | undefined): string {
   if (!value) return "–";
-  return new Date(value).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return new Date(value).toLocaleString("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
 export function percent(part: number, whole: number): string {

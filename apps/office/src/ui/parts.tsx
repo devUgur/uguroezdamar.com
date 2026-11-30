@@ -18,7 +18,7 @@ interface PageProps {
 /** One page of the settings. */
 export function Page({ title, intro, actions, children }: PageProps) {
   return (
-    <main className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-8">
+    <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-8">
       <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div className="flex max-w-2xl min-w-0 flex-col gap-1.5">
           <h1 className="font-serif text-2xl break-words">{title}</h1>
@@ -27,7 +27,7 @@ export function Page({ title, intro, actions, children }: PageProps) {
         {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
       </header>
       {children}
-    </main>
+    </div>
   );
 }
 

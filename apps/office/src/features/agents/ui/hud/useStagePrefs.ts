@@ -1,34 +1,46 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { DEFAULT_PREFS, parsePrefs, type StagePrefs } from "./stagePrefs";
 
 const STORAGE_KEY = "office-stage";
 
-/** Null until the stored values are read: nothing is mounted with the defaults first. */
-export function useStagePrefs(): [StagePrefs | null, (change: Partial<StagePrefs>) => void] {
-  const [prefs, setPrefs] = useState<StagePrefs | null>(null);
+const listeners = new Set<() => void>();
+/** What is stored; read once, then kept here, so a blocked storage still remembers for this visit. */
+let stored: string | null | undefined;
 
-  useEffect(() => {
-    let stored: string | null = null;
+function read(): string {
+  if (stored === undefined) {
     try {
       stored = localStorage.getItem(STORAGE_KEY);
     } catch {
-      /* storage may be blocked */
+      stored = null;
     }
-    setPrefs(parsePrefs(stored));
-  }, []);
+  }
+  return stored ?? "";
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/**
+ * Null until the stored values are read: nothing is mounted with the defaults first. The office and its settings read
+ * the same choice; a change in one shows in the other.
+ */
+export function useStagePrefs(): [StagePrefs | null, (change: Partial<StagePrefs>) => void] {
+  const value = useSyncExternalStore<string | null>(subscribe, read, () => null);
+  const prefs = useMemo(() => (value === null ? null : parsePrefs(value || null)), [value]);
 
   const change = useCallback((patch: Partial<StagePrefs>) => {
-    setPrefs((current) => {
-      const next = { ...(current ?? DEFAULT_PREFS), ...patch };
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        /* storage may be blocked */
-      }
-      return next;
-    });
+    stored = JSON.stringify({ ...DEFAULT_PREFS, ...parsePrefs(read() || null), ...patch });
+    try {
+      localStorage.setItem(STORAGE_KEY, stored);
+    } catch {
+      /* storage may be blocked */
+    }
+    for (const listener of listeners) listener();
   }, []);
 
   return [prefs, change];

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { cn } from "@ugur/core";
 import { ChartColumnIcon, ChevronRightIcon, CircleCheckIcon, LightbulbIcon, ListTodoIcon, MonitorIcon, ShieldCheckIcon, SlidersHorizontalIcon, type LucideIcon } from "lucide-react";
@@ -10,7 +11,6 @@ import { AgentAvatar } from "../hud/AgentAvatar";
 import { phaseOf } from "../initiatives/phase";
 import { ACTIVITY_LABEL, type AgentLiveState } from "../office/agentState";
 import { LEVEL_LABEL } from "../office/autonomy";
-import { usePortalUrl } from "../portal";
 import { groupTitle, Panel, rowButton, rowList } from "./frame";
 import type { OwnerItem } from "./needsOwner";
 import { RunningNow } from "./RunningNow";
@@ -90,7 +90,6 @@ function Area({ icon: Icon, title, text, value, alert = false, onOpen }: AreaPro
 
 /** The inspector without a selection: what needs Ugur, what runs, then every area of the office as a way in. */
 export function Overview({ title, scope, board, counts, waiting, agents, people, absent, states, onSelect, onPick }: OverviewProps) {
-  const portalUrl = usePortalUrl();
   const { usage, policies, seats } = board;
   const spend = usage ? (scope ? (usage.byProject[scope] ?? { costUsd: 0, calls: 0 }) : usage) : null;
   const open = COLUMNS.filter((column) => column.status !== "done").reduce((sum, column) => sum + counts[column.status], 0);
@@ -139,10 +138,10 @@ export function Overview({ title, scope, board, counts, waiting, agents, people,
             );
           })}
         </ul>
-        <a href={`${portalUrl}/settings/machines`} className="flex items-center gap-2 self-start rounded-sm text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <Link href="/settings/machines" className="flex items-center gap-2 self-start rounded-sm text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <MonitorIcon aria-hidden className="size-3.5" />
           {seats.length ? `${online} von ${seats.length} Plätzen online` : "Rechner"} · verbinden
-        </a>
+        </Link>
       </section>
     </Panel>
   );

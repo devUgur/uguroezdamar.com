@@ -28,15 +28,6 @@ export interface GithubRepository {
   projectId: string | null;
 }
 
-/** How the API reaches GitHub (GET /api/github/status, ADR 0031). */
-export interface GithubStatus {
-  mode: "app" | "token" | "none";
-  tokenConfigured: boolean;
-  installations: { installationId: number; account: string; selection: string; allowed: boolean }[];
-  /** Accounts allowed by hand (the owner's GITHUB_OWNERS) that have no recorded installation. */
-  configuredOnly: string[];
-}
-
 export type SprintStatus = "planned" | "active" | "done";
 
 /** A sprint of one project (GET /api/projects/:id/sprints). */
@@ -66,17 +57,6 @@ export interface ProjectTask {
   storyPoints: number | null;
   agent: { id: string; name: string } | null;
   threadId: string | null;
-  intelligence?: {
-    taskType: string;
-    complexity: string;
-    risk: string;
-    modelTier: string;
-    reasoning: string;
-    executionMode: string;
-    reviewLevel: string;
-    confidence: number;
-    manualOverride: boolean;
-  } | null;
 }
 
 /** A preview URL of a branch or pull request (GET /api/projects/:id/previews, ADR 0036). */
@@ -94,14 +74,6 @@ export interface Preview {
 export interface ProjectPreviews {
   available: boolean;
   previews: Preview[];
-}
-
-export interface ProjectOverview {
-  project: Project | null;
-  sprints: Sprint[];
-  tasks: ProjectTask[];
-  previews: ProjectPreviews;
-  error: string | null;
 }
 
 /** Knowledge index of a project (agent API: GET /api/projects/:id/knowledge). */
@@ -129,10 +101,12 @@ export interface WorkingMemoryEntry {
   updatedAt: number;
 }
 
-export interface ProjectKnowledge {
-  status: KnowledgeStatus | null;
-  memory: WorkingMemoryEntry[];
-  query: string;
-  hits: KnowledgeHit[];
+/** The platform's GitHub App (GET /api/github/app, ADR 0046). */
+export interface GithubApp {
+  source: "database" | "secrets" | "none";
+  app: { slug: string; ownerLogin?: string } | null;
+  installations: { id: number; account: string; selection: string; missing: string[]; reviewUrl: string }[];
+  user: { login: string } | null;
   error: string | null;
+  legacyToken: boolean;
 }

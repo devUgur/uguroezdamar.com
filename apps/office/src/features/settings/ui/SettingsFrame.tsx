@@ -61,7 +61,7 @@ export function SettingsFrame({ stage, children }: { stage: string; children: Re
         container={container}
         title="Einstellungen"
         description="Alles, was die Arbeit mit den Agenten bestimmt"
-        className="@container inset-2 sm:inset-3 lg:inset-5"
+        className="@container inset-2 data-[state=open]:animate-none sm:inset-3 lg:inset-5"
         toolbar={<span className="max-w-full truncate rounded-full border border-border/60 px-2 py-0.5 font-mono text-xs text-muted-foreground">{stage}</span>}
       >
         <div className="flex min-h-0 flex-1 flex-col @4xl:flex-row">

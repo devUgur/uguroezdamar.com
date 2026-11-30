@@ -1,3 +1,4 @@
+export { AppearancePage } from "./ui/settings/AppearancePage";
 export { ChatPage } from "./ui/chat/ChatPage";
 export { ThreadList } from "./ui/chat/ThreadList";
 export { OfficePage } from "./ui/office/OfficePage";

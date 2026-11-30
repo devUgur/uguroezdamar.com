@@ -2,7 +2,7 @@
 
 import { useState, type RefObject } from "react";
 import { cn } from "@ugur/core";
-import { ChartColumnIcon, ChevronUpIcon, HouseIcon, MapPinIcon, NavigationIcon, ShieldCheckIcon, SquareKanbanIcon, type LucideIcon } from "lucide-react";
+import { ChartColumnIcon, ChevronUpIcon, DatabaseIcon, HouseIcon, MapPinIcon, NavigationIcon, ServerIcon, ShieldCheckIcon, SquareKanbanIcon, type LucideIcon } from "lucide-react";
 import {
   Button,
   DropdownMenu,
@@ -25,7 +25,7 @@ import type { CameraApi } from "../world/CameraRig";
 import { AgentAvatar } from "./AgentAvatar";
 
 /** What one can do in a room besides looking at it. */
-export type PlaceAction = "board" | "usage" | "approvals";
+export type PlaceAction = "board" | "usage" | "approvals" | "machines" | "data";
 
 interface PlacesMenuProps {
   simulation: OfficeSimulation;
@@ -46,10 +46,15 @@ const DOT: Record<RoomKind, string> = {
   lounge: "bg-room-lounge",
 };
 
-const ACTIONS: Partial<Record<RoomKind, { action: PlaceAction; label: string; icon: LucideIcon }>> = {
-  command: { action: "approvals", label: "Freigaben", icon: ShieldCheckIcon },
-  planning: { action: "board", label: "Tafel öffnen", icon: SquareKanbanIcon },
-  server: { action: "usage", label: "Verbrauch", icon: ChartColumnIcon },
+const ACTIONS: Partial<Record<RoomKind, { action: PlaceAction; label: string; icon: LucideIcon }[]>> = {
+  command: [{ action: "approvals", label: "Freigaben", icon: ShieldCheckIcon }],
+  planning: [{ action: "board", label: "Tafel öffnen", icon: SquareKanbanIcon }],
+  dev: [{ action: "machines", label: "Rechner verbinden", icon: ServerIcon }],
+  server: [
+    { action: "machines", label: "Server & Rechner", icon: ServerIcon },
+    { action: "data", label: "Datenbank", icon: DatabaseIcon },
+    { action: "usage", label: "Verbrauch", icon: ChartColumnIcon },
+  ],
 };
 
 /** The rooms: each opens what is there, who is there, and flies to it. */
@@ -82,7 +87,7 @@ export function PlacesMenu({ simulation, agents, camera, onSelect, onAction }: P
         <DropdownMenuGroup>
           {rooms.map((room) => {
             const here = agents.filter((agent) => present[agent.id] === room.id);
-            const extra = ACTIONS[room.kind];
+            const extras = ACTIONS[room.kind] ?? [];
             const fly = () => camera.current?.flyTo(room.center);
             return (
               <DropdownMenuSub key={room.id}>
@@ -97,12 +102,12 @@ export function PlacesMenu({ simulation, agents, camera, onSelect, onAction }: P
                       <NavigationIcon />
                       Hinfliegen
                     </DropdownMenuItem>
-                    {extra ? (
-                      <DropdownMenuItem onSelect={() => onAction(extra.action)}>
+                    {extras.map((extra) => (
+                      <DropdownMenuItem key={extra.action} onSelect={() => onAction(extra.action)}>
                         <extra.icon />
                         {extra.label}
                       </DropdownMenuItem>
-                    ) : null}
+                    ))}
                     {here.length ? (
                       <>
                         <DropdownMenuSeparator />

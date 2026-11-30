@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { CloudIcon, ExternalLinkIcon, MessageSquareIcon, MonitorIcon } from "lucide-react";
+import { CloudIcon, SlidersHorizontalIcon, MessageSquareIcon, MonitorIcon } from "lucide-react";
 import { Badge, Button, Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@ugur/ui";
 import type { AgentSummary, OfficeDelivery, Seat, SeatRun } from "../../types";
 import { runningStep } from "../board/progress";
@@ -10,7 +10,6 @@ import { StepProgress } from "../board/StepProgress";
 import { AgentAvatar } from "../hud/AgentAvatar";
 import { Facts } from "../office/ConfigParts";
 import { doingAt } from "../office/seats";
-import { usePortalUrl } from "../portal";
 import { groupTitle, Panel, rowButton, rowList } from "./frame";
 import type { AgentTab, Selection } from "./selection";
 
@@ -64,7 +63,6 @@ function Run({ run, onSelect }: { run: SeatRun; onSelect: SeatViewProps["onSelec
 
 /** A workplace: the machine or the cloud, what runs there now and what ran last. */
 export function SeatView({ seat, person, deliveries, projectName, onSelect, onBack }: SeatViewProps) {
-  const portalUrl = usePortalUrl();
   const online = seat.status === "online";
   const doing = doingAt(seat);
   return (
@@ -134,10 +132,10 @@ export function SeatView({ seat, person, deliveries, projectName, onSelect, onBa
           Entwickler öffnen
         </Button>
         <Button asChild variant="ghost" size="sm">
-          <a href={`${portalUrl}/settings/machines`}>
-            <ExternalLinkIcon data-icon="inline-start" />
+          <Link href="/settings/machines">
+            <SlidersHorizontalIcon data-icon="inline-start" />
             Rechner verwalten
-          </a>
+          </Link>
         </Button>
       </div>
     </Panel>

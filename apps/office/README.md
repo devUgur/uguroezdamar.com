@@ -12,6 +12,7 @@ Das Office ist die Arbeitsfläche mit den Agenten: 3D-Büro im Vollbild, Bereich
 
 - `app/` ist nur Routing:
   - `(office)/`: geschützt durch die Office-Session. Rahmen und Büro liegen im Layout und bleiben beim Wechsel zu `/chat` bestehen: Die Welt wird je Besuch einmal gebaut und steht still, solange man sie nicht sieht. `/` ist das Büro; der Bereich ist `?project=<id>` und wird im Browser gewechselt, ohne Anfrage und ohne die 3D-Szene neu aufzubauen. `/chat` sind die Chats.
+  - `(office)/settings/…`: die Einstellungen als Fenster über dem stehenden Büro (ADR 0050). Jede Seite ist ein Feature: `settings` (Rahmen, Menü, Übersicht), `projects`, `organization`, `autonomy`, `models`, `usage`, `machines`, `data`; „Darstellung & Konto“ liegt bei `agents`. Das Menü steht einmal in `settings/sections.ts`.
   - `auth/`: Login, Callback und Logout.
 - `src/features/agents/world/` ist die Welt als reines TypeScript ohne React und Three.js ([ADR 0047](../../docs/architecture/decisions/0047-office-world-of-hex-rooms-and-browser-simulation.md)): Wabe und Räume (`hex`, `rooms`, `floorplan`), Möbel als Daten (`furniture/`), Wegfindung (`navigation`), Figur (`actor`), Pausen (`routine`) und `simulation`. `ui/world/` zeichnet sie in 3D (WebGPU, ein Durchgang) und 2D. Menschen: `ui/world/figure/` (`looks` Aussehen, `body` Netz, `skeleton` Gelenke, `poses` Haltung). Wände: `world/furniture/walls.ts`. Kamera: `CameraRig`, `framing` (Bildausschnitt), `cameraKeys`.
   - Regel für die Bildrate: Was sich nie bewegt, kommt nach `Building` oder `Ground`; was sich bewegt, liest die Simulation in `useFrame` und setzt keinen React-Zustand.
@@ -26,6 +27,8 @@ Das Office ist die Arbeitsfläche mit den Agenten: 3D-Büro im Vollbild, Bereich
   - Die Porträts (`hud/portraits`) sind die Figuren der Welt, einmal je Farbschema klein gezeichnet.
 - Arbeitsplätze (ADR 0048): `ui/office/seats.ts` macht aus `/api/seats` die Figuren der Entwicklung, eine je Rechner und eine für die Cloud; hinter allen steht derselbe Agent `developer`. Schild am Tisch: `ui/world/fixtures/Sign`, Ansicht: `ui/inspector/SeatView`.
 - `src/features/agents/` enthält Büro, Tafel (`ui/board/`), Chat, Einstellungen, Queries und Server Actions.
+- `src/ui/` sind die Bausteine der Einstellungen: `parts` (Seite, Block, Tabelle), `ActionForm` (Formular mit Rückmeldung, das Eingaben bei einem Fehler behält), `CopyBlock`.
+- `src/adapters/viewer.ts`: `ownerAction` prüft in jeder Server Action Session und Owner und nennt der API genau einen Scope.
 - `src/adapters/agents-api.ts` ruft die API auf (Service-Token, nur serverseitig).
 - `src/adapters/session*.ts` enthält die signierte Office-Session.
 - Keine Datenbank, kein `@ugur/server`: Alle Daten kommen aus `apps/api`.

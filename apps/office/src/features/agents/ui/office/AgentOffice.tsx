@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useRef, useState } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@ugur/ui";
 import type { OfficeBoard, OfficeRoom } from "../../types";
 import { BoardDialog } from "../board/BoardDialog";
@@ -53,6 +53,7 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
   const { agents, projects } = room;
   // The office stays while one is in the chats, so that coming back loads nothing.
   const pathname = usePathname();
+  const router = useRouter();
   const active = !/^\/(chat|settings)/.test(pathname);
   const [scope] = useOfficeScope(projects);
   const { selection, tab, view, select, setTab, setView } = useInspector();
@@ -114,11 +115,13 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
   const deskSigns = useMemo(() => ({ byOwner: signs, onOpen: openSeat }), [signs, openSeat]);
   const follow = selected && !absent.includes(selected.id) ? selected.id : null;
   const openBoard = useCallback(() => setView("board"), [setView]);
+  const openServers = useCallback(() => router.push("/settings/machines"), [router]);
   const wallBoard = useMemo(() => ({ title, counts, onOpen: openBoard }), [title, counts, openBoard]);
   const cover = useCallback((next: Partial<Insets>) => void Object.assign(insets.current, next), []);
 
   function act(action: PlaceAction) {
     if (action === "board") openBoard();
+    else if (action === "machines" || action === "data") router.push(`/settings/${action}`);
     else show({ kind: action });
   }
 
@@ -141,7 +144,7 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
         onCover={cover}
         world={
           agents.length ? (
-            <OfficeWorld agents={people} states={states} simulation={simulation} team={team} selectedId={follow} onSelect={pick} onMenu={setClick} board={wallBoard} signs={deskSigns} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} paused={paused} onReady={markReady} onFailure={giveUp} bubbles={bubbles} />
+            <OfficeWorld agents={people} states={states} simulation={simulation} team={team} selectedId={follow} onSelect={pick} onMenu={setClick} board={wallBoard} onServers={openServers} signs={deskSigns} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} paused={paused} onReady={markReady} onFailure={giveUp} bubbles={bubbles} />
           ) : (
             <Empty className="h-full">
               <EmptyHeader>
