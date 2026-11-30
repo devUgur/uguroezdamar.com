@@ -34,11 +34,15 @@ export function RecipientPicker({ agents, states, value, onChange }: RecipientPi
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Nachricht geht an</DropdownMenuLabel>
         <DropdownMenuCheckboxItem checked={value === "all"} onSelect={stayOpen} onCheckedChange={(all) => onChange(all ? "all" : agents[0] ? [agents[0].id] : [])}>
           <UsersIcon />
-          Alle Agenten
+          <span className="grid min-w-0 leading-tight">
+            <span>Ganzes Team</span>
+            <span className="text-xs text-muted-foreground">Der Chef verteilt: ein Lauf statt {agents.length}</span>
+          </span>
         </DropdownMenuCheckboxItem>
         <DropdownMenuSeparator />
+        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Gezielt (jeder ein eigener Lauf)</DropdownMenuLabel>
         {agents.map((agent) => (
-          <DropdownMenuCheckboxItem key={agent.id} checked={chosen.includes(agent.id)} onSelect={stayOpen} onCheckedChange={() => onChange(toggleRecipient(value, agent.id, agents))}>
+          <DropdownMenuCheckboxItem key={agent.id} checked={value !== "all" && chosen.includes(agent.id)} onSelect={stayOpen} onCheckedChange={() => onChange(toggleRecipient(value, agent.id, agents))}>
             <AgentAvatar agent={agent} activity={states[agent.id]?.activity} size="sm" />
             <span className="grid min-w-0 leading-tight">
               <span className="truncate">{agent.name}</span>

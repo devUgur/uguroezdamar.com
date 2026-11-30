@@ -9,7 +9,7 @@ import type { AgentSummary, OfficeScope } from "../../types";
 import { VoiceButton } from "../chat/VoiceButton";
 import type { AgentLiveState } from "../office/agentState";
 import { RecipientPicker } from "./RecipientPicker";
-import { defaultRecipients, followSelection, recipientIds, type Recipients } from "./recipients";
+import { defaultRecipients, followSelection, recipientIds, runsFor, type Recipients } from "./recipients";
 
 interface CommandBarProps {
   /** The team; the developer is one agent, whichever seat he works at. */
@@ -59,7 +59,7 @@ export function CommandBar({ agents, states, scope, selectedAgent, onOpenChat, c
     setSending(true);
     setText("");
     try {
-      const results = await sendToAgents(ids, scope, value);
+      const results = await sendToAgents(recipients === "all" ? "all" : ids, scope, value);
       const failed = results.filter((result) => !result.ok);
       const sent = results.filter((result) => result.ok);
       if (failed.length) {
@@ -67,7 +67,9 @@ export function CommandBar({ agents, states, scope, selectedAgent, onOpenChat, c
         if (!sent.length) setText(value);
       }
       const only = sent.length === 1 ? sent[0] : undefined;
-      if (only) {
+      if (only && recipients === "all") {
+        toast.success(`An ${names([only.agentId])} gesendet: er verteilt an das Team.`, { action: { label: "Gespräch öffnen", onClick: () => onOpenChat(only.agentId) } });
+      } else if (only) {
         toast.success(only.busy ? `${names([only.agentId])} liest es beim nächsten Schritt.` : `An ${names([only.agentId])} gesendet.`, {
           action: { label: "Gespräch öffnen", onClick: () => onOpenChat(only.agentId) },
         });
@@ -82,7 +84,9 @@ export function CommandBar({ agents, states, scope, selectedAgent, onOpenChat, c
     }
   }
 
-  const placeholder = recipients === "all" ? "Nachricht an alle Agenten …" : ids.length > 1 ? `Nachricht an ${ids.length} Agenten …` : `Nachricht an ${names(ids) || "…"} …`;
+  const runs = runsFor(recipients, agents);
+  const placeholder =
+    recipients === "all" ? "An das Team: der Chef verteilt …" : runs > 1 ? `An ${runs} Agenten, ${runs} Läufe parallel …` : `Nachricht an ${names(ids) || "…"} …`;
   return (
     <form
       aria-label="Nachricht an die Agenten"

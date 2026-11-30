@@ -159,36 +159,51 @@ export async function findAgentChat(agentId: string, projectId: string | null): 
 
 /** At most this many agents get one message at once. */
 const MOST_RECIPIENTS = 12;
+/** Takes what is meant for everybody and decides who works on it. */
+const LEAD = "chef";
 
-/** Each one learns who else got the message, so the team does not do the same work twice without knowing. */
+/** Each one learns, in one line, who else got the message, so the team does not do the same work twice. */
 function forGroup(text: string, names: string[], self: string): string {
   const others = names.filter((name) => name !== self);
-  return others.length ? `${text}\n\n(Diese Nachricht ging gleichzeitig auch an: ${others.join(", ")}.)` : text;
+  return others.length ? `${text}\n\n(Ging auch an: ${others.join(", ")}.)` : text;
+}
+
+/** For the whole team: one run of the chef, who answers or hands on, instead of one run per agent. */
+function forTeam(text: string, team: string[], inProject: boolean): string {
+  const handOn = inProject ? "braucht es das Team, starte initiative_start" : "braucht es das Team, sag Ugur, wen er ansprechen soll";
+  return `${text}\n\n(An das ganze Team gerichtet. Du verteilst: beantworte selbst, was du kannst; ${handOn}. Team: ${team.join(", ")}.)`;
 }
 
 /**
- * The central input of the office: one message to one, several or all agents. Each one gets it in its newest
- * conversation in the scope, the same one the inspector shows, so its answer is found there; an agent without one gets
- * a new conversation. A busy agent reads it at its next step.
+ * The central input of the office. Each recipient gets the message in its newest conversation in the scope, the same
+ * one the inspector shows, so its answer is found there; an agent without one gets a new conversation. A busy agent
+ * reads it at its next step.
+ *
+ * Tokens decide the routing: every recipient is a run of its own with prompt, tools and context. So "everybody" goes
+ * to the chef alone, who answers or plans with the team; only agents chosen by name get a copy each.
  */
-export async function sendToAgents(agentIds: string[], projectId: string | null, text: string): Promise<SentTo[]> {
+export async function sendToAgents(target: "all" | string[], projectId: string | null, text: string): Promise<SentTo[]> {
   const who = await actor();
   const trimmed = text.trim();
   if (!trimmed) throw new Error("Leere Nachricht.");
   if (projectId !== null && !isProjectId(projectId)) throw new Error("Ungültiges Projekt.");
-  const wanted = [...new Set(agentIds)];
-  if (!wanted.length || wanted.length > MOST_RECIPIENTS || !wanted.every((id) => /^[a-z0-9-]{1,40}$/.test(id))) throw new Error("Ungültige Empfänger.");
+  if (target !== "all" && !(Array.isArray(target) && target.every((id) => typeof id === "string"))) throw new Error("Ungültige Empfänger.");
   const [agents, threads] = await Promise.all([agentsApi<AgentSummary[]>("/api/agents", who), agentsApi<Thread[]>("/api/threads", who)]);
+  const lead = agents.find((agent) => agent.id === LEAD) ?? agents[0];
+  const wanted = target === "all" ? (lead ? [lead.id] : []) : [...new Set(target)];
+  if (!wanted.length || wanted.length > MOST_RECIPIENTS || !wanted.every((id) => /^[a-z0-9-]{1,40}$/.test(id))) throw new Error("Ungültige Empfänger.");
   const recipients = wanted.map((id) => agents.find((agent) => agent.id === id)).filter((agent): agent is AgentSummary => agent !== undefined);
   if (recipients.length !== wanted.length) throw new Error("Unbekannter Agent.");
   const names = recipients.map((agent) => agent.name);
+  const team = agents.filter((agent) => agent.id !== lead?.id).map((agent) => agent.name);
+  const message = (agent: AgentSummary) => (target === "all" ? forTeam(trimmed, team, projectId !== null) : forGroup(trimmed, names, agent.name));
 
   const results = await Promise.all(
     recipients.map(async (agent): Promise<SentTo> => {
       try {
         const existing = threads.find((thread) => thread.agentId === agent.id && thread.projectId === projectId && !thread.taskId);
         const threadId = existing?.id ?? (await agentsApi<Thread>("/api/threads", who, { method: "POST", body: { agentId: agent.id, projectId } })).id;
-        const body = { text: forGroup(trimmed, names, agent.name).slice(0, 20_000) };
+        const body = { text: message(agent).slice(0, 20_000) };
         const result = await agentsApi<{ accepted: boolean; busy?: boolean; message?: string }>(`/api/threads/${threadId}/chat`, who, { method: "POST", body });
         return { agentId: agent.id, ok: result.accepted, threadId, message: result.message, busy: result.busy === true };
       } catch (error) {

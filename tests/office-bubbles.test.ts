@@ -15,7 +15,7 @@ import {
   type Bubble,
   type BubbleState,
 } from "../apps/office/src/features/agents/ui/bubbles/bubbles.ts";
-import { defaultRecipients, followSelection, recipientIds, recipientLabel, toggleRecipient } from "../apps/office/src/features/agents/ui/command/recipients.ts";
+import { defaultRecipients, followSelection, recipientLabel, runsFor, toggleRecipient } from "../apps/office/src/features/agents/ui/command/recipients.ts";
 import { DEFAULT_PREFS, parsePrefs } from "../apps/office/src/features/agents/ui/hud/stagePrefs.ts";
 
 const bubble = (id: number, text = `Satz ${id}`, agentId = "chef"): Bubble => ({ id, agentId, kind: "speech", tone: "speech", text });
@@ -115,15 +115,18 @@ describe("recipients of the central input", () => {
     expect(defaultRecipients(team, "seat-x")).toEqual(["chef"]);
   });
 
-  it("puts groups together and calls a full group everybody", () => {
+  it("puts groups together; the whole team is one run of the chef, a list of everybody is a run each", () => {
     let value = toggleRecipient(["chef"], "developer", team);
     expect(value).toEqual(["chef", "developer"]);
     expect(recipientLabel(value, team)).toBe("Chef-Agent +1");
+    expect(runsFor(value, team)).toBe(2);
     value = toggleRecipient(value, "reviewer", team);
-    expect(value).toBe("all");
-    expect(recipientLabel(value, team)).toBe("Alle (3)");
-    expect(toggleRecipient("all", "chef", team)).toEqual(["developer", "reviewer"]);
-    expect(recipientIds("all", team)).toEqual(["chef", "developer", "reviewer"]);
+    expect(value).toEqual(["chef", "developer", "reviewer"]);
+    expect(runsFor(value, team)).toBe(3);
+    expect(recipientLabel("all", team)).toBe("Alle über den Chef");
+    expect(runsFor("all", team)).toBe(1);
+    expect(toggleRecipient("all", "reviewer", team)).toEqual(["reviewer"]);
+    expect(toggleRecipient(["chef"], "chef", team)).toEqual([]);
   });
 
   it("lets a single recipient follow the selection, but keeps a group", () => {
