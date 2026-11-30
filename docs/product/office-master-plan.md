@@ -40,6 +40,19 @@ Dieser Abschnitt sagt, woran gerade gearbeitet wird. Es gibt genau einen Schritt
 
 Phase 1 ist bis auf den Beweislauf fertig (Abschnitt 9). Der Beweislauf wird als Szenario-Test in S1 nachgeholt und danach einmal auf dev bestätigt.
 
+**Stand S1 (30.11.2026):**
+
+| Teil | Stand |
+| --- | --- |
+| Lokale Oberflächen sprechen mit `api-dev` | erledigt: `pnpm dev:portal` und `pnpm dev:office` zeigen dieselben Daten wie dev; `UGUR_API=local` holt den Node-Host mit leerer Datenbank zurück |
+| Rechner meldet seine Phasen | erledigt: `source`, `coding`, `verify` als Ereignis `local_implementation` (`phase: progress`) im Gespräch des Schritts |
+| Verlorener Auftrag gibt das Ticket sofort zurück | erledigt: Der Rechner nennt mit jedem Heartbeat seinen Auftrag. Meldet er sich ohne ihn zurück, läuft der Schritt sofort neu. Bleibt er zwei Minuten weg, ebenfalls; ist kein Rechner da, übernimmt der Cloud-Entwickler. Beim zweiten Verlust entscheidet der Owner |
+| Beweislauf als Test | erledigt: `tests/scenario-ticket-on-a-machine.test.ts` führt ein Ticket mit simuliertem Rechner und simuliertem GitHub von „bereit“ bis zum Merge, in Sekunden |
+| Leerlauf folgt der Uhrzeit | offen, Office-Sitzung |
+| Bestätigung auf dev | offen: braucht Docker auf dem Rechner, einen neu gestarteten `node connect` und Autonomie „max“ für `mein-neues-projekt` |
+
+Das Zeitlimit von 40 Minuten bleibt als Fangnetz für Schritte in der Cloud, deren Lauf ohne Meldung endet.
+
 ## 1. Die Idee in drei Sätzen
 
 Ugur ist ein einzelner Entwickler ohne Firma. Das Office ist sein persönlicher Arbeitsraum: Er beschreibt einen Wunsch für eines seiner Repositories, und ein kleines Team aus Agenten plant, baut, prüft und merged ihn, in der Cloud oder auf seinen eigenen Rechnern. Alles, was dabei passiert und verbraucht wird, ist im Office als spielbare 3D-Welt sichtbar und einstellbar.

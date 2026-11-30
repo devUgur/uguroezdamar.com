@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import type { StepResult } from "../workstation/port.ts";
-import { localImplementationFinished } from "../nodes/implement.ts";
+import { localImplementationFinished, localImplementationLost, localImplementationProgress, reconcileLocalImplementation } from "../nodes/implement.ts";
 import type { ChangedFile, ImplementJob, ImplementResult, NodeJob, NodeJobResult, NodeSessionPort } from "../nodes/port.ts";
 import { platformFrom } from "./platform.ts";
 import type { CloudflareBindings } from "./platform.ts";
@@ -10,6 +10,10 @@ const MAX_MESSAGE_BYTES = 8_192;
 const MAX_RESULT_BYTES = 960 * 1024;
 /** The node sends a heartbeat every 4 minutes (tooling/cli node.ts); three missed ones end the session. */
 const HEARTBEAT_TIMEOUT_MS = 12 * 60_000;
+/** How long a node may be away (a deploy, a short network loss) before its job is given back. */
+const AWAY_GRACE_MS = 2 * 60_000;
+const LAST_BEAT = "last_beat";
+const AWAY = "away_node";
 const encoder = new TextEncoder();
 
 interface Attachment {
@@ -134,6 +138,12 @@ export class NodeSession extends DurableObject<CloudflareBindings> implements No
       if (result) await localImplementationFinished(platformFrom(this.env), attachment.tenantId, attachment.nodeId, result);
       return;
     }
+    if (message.type === "job_progress") {
+      if (typeof message.id === "string" && typeof message.phase === "string") {
+        await localImplementationProgress(platformFrom(this.env), attachment.tenantId, attachment.nodeId, { id: message.id, phase: message.phase });
+      }
+      return;
+    }
     if (message.type === "job_result") {
       const result = jobResult(message.result);
       // Only a job this object sent and still waits for; anything else is dropped, not trusted.
@@ -160,8 +170,13 @@ export class NodeSession extends DurableObject<CloudflareBindings> implements No
       socket.close(1008, "revoked");
       return;
     }
+    await this.ctx.storage.put(LAST_BEAT, Date.now());
     await this.ctx.storage.setAlarm(Date.now() + HEARTBEAT_TIMEOUT_MS);
     socket.send(JSON.stringify({ type: "heartbeat_ack" }));
+    // A node that reports its job (newer CLI) is compared with what it was given: a restarted process has lost it.
+    if (Object.hasOwn(message, "job")) {
+      await reconcileLocalImplementation(platformFrom(this.env), attachment.tenantId, attachment.nodeId, typeof message.job === "string" ? message.job : null);
+    }
   }
 
   async webSocketClose(socket: WebSocket): Promise<void> {
@@ -172,7 +187,11 @@ export class NodeSession extends DurableObject<CloudflareBindings> implements No
     const updated = await this.env.DB.prepare(
       "UPDATE execution_nodes SET status = 'offline', active_session_id = NULL WHERE tenant_id = ? AND id = ? AND active_session_id = ? AND status = 'online'",
     ).bind(attachment.tenantId, attachment.nodeId, attachment.sessionId).run();
-    if (updated.meta.changes === 1) await this.ctx.storage.deleteAlarm();
+    if (updated.meta.changes === 1) {
+      // The node may come back in a moment. If it stays away, the alarm gives its job back (alarm()).
+      await this.ctx.storage.put(AWAY, { tenantId: attachment.tenantId, nodeId: attachment.nodeId });
+      await this.ctx.storage.setAlarm(Date.now() + AWAY_GRACE_MS);
+    }
   }
 
   async webSocketError(socket: WebSocket): Promise<void> {
@@ -208,15 +227,29 @@ export class NodeSession extends DurableObject<CloudflareBindings> implements No
       return;
     }
     socket.serializeAttachment({ ...attachment, authenticated: true } satisfies Attachment);
+    await this.ctx.storage.delete(AWAY);
+    await this.ctx.storage.put(LAST_BEAT, Date.now());
     await this.ctx.storage.setAlarm(Date.now() + HEARTBEAT_TIMEOUT_MS);
     socket.send(JSON.stringify({ type: "authenticated" }));
   }
 
   async alarm(): Promise<void> {
-    // Closing from this side does not always reach webSocketClose, so the node is marked offline here as well.
-    for (const socket of this.ctx.getWebSockets()) {
-      await this.webSocketClose(socket);
-      socket.close(1001, "heartbeat timeout");
+    const authenticated = () => this.ctx.getWebSockets().some((socket) => (socket.deserializeAttachment() as Attachment | null)?.authenticated);
+    const lastBeat = (await this.ctx.storage.get<number>(LAST_BEAT)) ?? 0;
+    if (authenticated() && Date.now() - lastBeat < HEARTBEAT_TIMEOUT_MS) {
+      // An earlier alarm (the grace of a connection that was replaced) fired while the node is well: keep watching it.
+      await this.ctx.storage.setAlarm(lastBeat + HEARTBEAT_TIMEOUT_MS);
+    } else {
+      // Closing from this side does not always reach webSocketClose, so the node is marked offline here as well.
+      for (const socket of this.ctx.getWebSockets()) {
+        await this.webSocketClose(socket);
+        socket.close(1001, "heartbeat timeout");
+      }
+    }
+    const away = await this.ctx.storage.get<{ tenantId: string; nodeId: string }>(AWAY);
+    if (away && !authenticated()) {
+      await this.ctx.storage.delete(AWAY);
+      await localImplementationLost(platformFrom(this.env), away.tenantId, away.nodeId, "Der Rechner ist nicht mehr verbunden.");
     }
   }
 }

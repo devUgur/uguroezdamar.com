@@ -322,6 +322,8 @@ export class ResultOutbox {
 }
 
 const outbox = new ResultOutbox();
+/** The implementation this process works on; reported with every heartbeat, so the platform notices a lost job at once. */
+let currentJob: string | null = null;
 /** Only an authenticated connection may carry results. */
 let ready = false;
 
@@ -423,7 +425,7 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
         const send = async () => {
           if (socket.readyState !== WebSocket.OPEN) return;
           const snapshot = await snapshotNode();
-          socket.send(JSON.stringify({ type: "heartbeat", capabilities: { host: snapshot.host, containers: snapshot.containers, gpus: snapshot.gpus.slice(0, 16), localModelServices: snapshot.localModelServices.map((service) => ({ name: service.name, models: service.models.slice(0, 25) })), coders: coderToken && snapshot.containers.available ? ["claude"] : [] } }));
+          socket.send(JSON.stringify({ type: "heartbeat", job: currentJob, capabilities: { host: snapshot.host, containers: snapshot.containers, gpus: snapshot.gpus.slice(0, 16), localModelServices: snapshot.localModelServices.map((service) => ({ name: service.name, models: service.models.slice(0, 25) })), coders: coderToken && snapshot.containers.available ? ["claude"] : [] } }));
         };
         await send();
         // Every 4 minutes: the session ends after 12 minutes without one (NodeSession). Fewer wake-ups, fewer writes.
@@ -440,9 +442,13 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
         if (!coderToken) return refuse("Auf diesem Node ist kein Claude-Token hinterlegt (pnpm ugur node coder-token).");
         if (busy) return refuse("Der Node bearbeitet schon einen Auftrag.");
         busy = true;
-        void runImplement(API_ORIGINS[stage], job, coderToken, (line) => console.log(line))
+        currentJob = id;
+        const phase = (name: string) => {
+          if (ready && activeSocket?.readyState === WebSocket.OPEN) activeSocket.send(JSON.stringify({ type: "job_progress", id, phase: name }));
+        };
+        void runImplement(API_ORIGINS[stage], job, coderToken, (line) => console.log(line), phase)
           .then(reply)
-          .finally(() => { busy = false; });
+          .finally(() => { busy = false; currentJob = null; });
         return;
       }
       if (authenticated && message.type === "job") {

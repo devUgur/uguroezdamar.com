@@ -60,11 +60,11 @@ describe("steps that stopped reporting", () => {
 
     expect((await runMaintenance(h.env)).staleSteps).toBe(1);
     expect(h.stopped.some((name) => name.endsWith(first.thread_id))).toBe(true);
-    expect((await h.db.prepare("SELECT status, summary FROM workflow_steps WHERE thread_id = ?").bind(first.thread_id).first())).toMatchObject({ status: "failed", summary: expect.stringContaining("Zeitlimit") });
+    expect((await h.db.prepare("SELECT status, summary FROM workflow_steps WHERE thread_id = ?").bind(first.thread_id).first())).toMatchObject({ status: "failed", summary: expect.stringContaining("40 Minuten ohne Meldung") });
     const second = (await openStep(h))!;
     expect(second).toMatchObject({ step: "implement", attempt: 2 });
     expect(second.thread_id).not.toBe(first.thread_id);
-    expect(h.chats.at(-1)?.text).toContain("nichts gemeldet");
+    expect(h.chats.at(-1)?.text).toContain("ohne Ergebnis beendet");
     expect((await runOf(h, taskId))?.status).toBe("running");
     expect((await h.db.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'workflow_step_timeout'").first<{ n: number }>())?.n).toBe(1);
 

@@ -21,7 +21,9 @@ describe("project content", () => {
     // The site reads `content/` relative to its own directory, as `next build` runs it.
     vi.spyOn(process, "cwd").mockReturnValue(siteDir);
     content = await import("../apps/site/src/content/projects");
-  });
+    // The import compiles the site's content toolchain. On a busy machine (several checks at once) that took longer
+    // than the default hook limit and failed runs that had nothing to do with content.
+  }, 120_000);
 
   it("parses every file in content/projects", async () => {
     const projects = await content.getProjects({ includeDrafts: true });

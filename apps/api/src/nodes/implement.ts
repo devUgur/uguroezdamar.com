@@ -7,7 +7,7 @@ import { gh } from "../tools/github.ts";
 import type { ToolContext } from "../tools/port.ts";
 import { toolByName } from "../tools/registry.ts";
 import { finishRun, recordToolCall, startRun } from "../usage/ledger.ts";
-import { stepFinished } from "../workflow/engine.ts";
+import { stepFinished, stepLost } from "../workflow/engine.ts";
 import { digest, type SourceGrant, sourceGrantKey } from "./executor.ts";
 import { type ChangedFile, type ImplementJob, type ImplementResult, type NodeCoder, nodeSessionName } from "./port.ts";
 
@@ -21,6 +21,10 @@ const SEEN_WITHIN_SECONDS = 12 * 60;
 const IMPLEMENT_SECONDS = 25 * 60;
 const MAX_FILES = 40;
 const pendingKey = (jobId: string) => `node-impl:${jobId}`;
+/** The one implementation a node works on, so the platform can tell at once when the node no longer has it. */
+const openJobKey = (nodeId: string) => `node-impl-open:${nodeId}`;
+export const IMPLEMENT_PHASES = ["source", "coding", "verify"] as const;
+export type ImplementPhase = (typeof IMPLEMENT_PHASES)[number];
 
 interface Pending {
   tenantId: string;
@@ -99,6 +103,7 @@ export async function startLocalImplementation(env: Env, input: { tenantId: stri
   await Promise.all([
     env.CONFIG.put(sourceGrantKey(id), JSON.stringify(grant), { expirationTtl: ttl }),
     env.CONFIG.put(pendingKey(id), JSON.stringify(pending), { expirationTtl: ttl }),
+    env.CONFIG.put(openJobKey(coder.nodeId), id, { expirationTtl: ttl }),
   ]);
   const job: ImplementJob = {
     version: 1,
@@ -113,7 +118,7 @@ export async function startLocalImplementation(env: Env, input: { tenantId: stri
   };
   const sent = await env.NODE_SESSIONS?.get(nodeSessionName(coder.nodeId)).dispatch(job).catch(() => false);
   if (!sent) {
-    await Promise.all([env.CONFIG.delete(sourceGrantKey(id)), env.CONFIG.delete(pendingKey(id))]);
+    await Promise.all([env.CONFIG.delete(sourceGrantKey(id)), env.CONFIG.delete(pendingKey(id)), env.CONFIG.delete(openJobKey(coder.nodeId))]);
     return false;
   }
   await startRun(env, { id: runId, tenantId: input.tenantId, agentId: "developer", projectId: input.projectId, threadId: input.threadId, taskId: input.taskId, kind: "task", startedAt: Date.now() });
@@ -217,7 +222,7 @@ export async function localImplementationFinished(env: Env, tenantId: string, no
   if (!raw) return;
   const pending = JSON.parse(raw) as Pending;
   if (pending.tenantId !== tenantId || pending.nodeId !== nodeId) return;
-  await Promise.all([env.CONFIG.delete(pendingKey(result.id)), env.CONFIG.delete(sourceGrantKey(result.id))]);
+  await Promise.all([env.CONFIG.delete(pendingKey(result.id)), env.CONFIG.delete(sourceGrantKey(result.id)), env.CONFIG.delete(openJobKey(nodeId))]);
 
   const finish = async (outcome: "done" | "failed", output: string) => {
     await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "message", data: { text: output.slice(0, 8_000) } });
@@ -269,4 +274,50 @@ export async function localImplementationFinished(env: Env, tenantId: string, no
   } catch (error) {
     await finish("failed", `Lokale Umsetzung: Commit oder Pull Request gescheitert: ${error instanceof Error ? error.message : String(error)}`);
   }
+}
+
+async function openJob(env: Env, tenantId: string, nodeId: string): Promise<{ id: string; pending: Pending } | null> {
+  const id = await env.CONFIG.get(openJobKey(nodeId));
+  if (!id) return null;
+  const raw = await env.CONFIG.get(pendingKey(id));
+  if (!raw) return null;
+  const pending = JSON.parse(raw) as Pending;
+  return pending.tenantId === tenantId && pending.nodeId === nodeId ? { id, pending } : null;
+}
+
+/**
+ * The node says where it is in its job. Shown in the step's conversation, so the Office has something to show during
+ * a long run, and counted as a sign of life by the silence limit.
+ */
+export async function localImplementationProgress(env: Env, tenantId: string, nodeId: string, progress: { id: string; phase: string }): Promise<boolean> {
+  const open = await openJob(env, tenantId, nodeId);
+  if (!open || open.id !== progress.id || !IMPLEMENT_PHASES.includes(progress.phase as ImplementPhase)) return false;
+  const { pending } = open;
+  await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "local_implementation", data: { phase: "progress", step: progress.phase, jobId: open.id, nodeId } });
+  return true;
+}
+
+/**
+ * The node no longer works on its job: it reconnected without it (its process restarted), or it stayed away. The step
+ * ends now and runs again, on another machine or in the cloud. True when a job was given back.
+ */
+export async function localImplementationLost(env: Env, tenantId: string, nodeId: string, cause: string): Promise<boolean> {
+  const open = await openJob(env, tenantId, nodeId);
+  if (!open) return false;
+  const { pending } = open;
+  await Promise.all([env.CONFIG.delete(pendingKey(open.id)), env.CONFIG.delete(sourceGrantKey(open.id)), env.CONFIG.delete(openJobKey(nodeId))]);
+  await finishRun(env, tenantId, pending.runId, "failed", { outcome: cause.slice(0, 500) });
+  await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "local_implementation", data: { phase: "lost", jobId: open.id, nodeId, reason: cause } });
+  await stepLost(env, { tenantId, threadId: pending.threadId, cause });
+  return true;
+}
+
+/**
+ * Compares what the node says it works on with what the platform gave it. Called with every heartbeat of a node that
+ * reports its job (`job` is null when it is idle). A finished job is not lost: its result arrives before the heartbeat.
+ */
+export async function reconcileLocalImplementation(env: Env, tenantId: string, nodeId: string, reported: string | null): Promise<boolean> {
+  const open = await openJob(env, tenantId, nodeId);
+  if (!open || open.id === reported) return false;
+  return localImplementationLost(env, tenantId, nodeId, "Der Rechner hat sich neu verbunden und arbeitet nicht mehr an diesem Auftrag.");
 }

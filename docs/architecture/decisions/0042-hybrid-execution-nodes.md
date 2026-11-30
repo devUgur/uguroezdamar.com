@@ -130,3 +130,13 @@ Befund: Commits und Pull Requests aus L3 liefen am Policy-Aufruf vorbei; bei „
 - **Commit und Pull Request** gehen durch `decide()` mit der Stufe zum Zeitpunkt der Antwort, jede Entscheidung steht in `policy_decisions`. Braucht sie Ugur, entsteht eine normale Freigabe mit den genauen Argumenten, der Schritt wartet, und GitHub bleibt unberührt. Nach der Entscheidung führt der Entwickler in der Cloud das Gespräch des Schritts weiter.
 - **Pfade** bestehen nur aus einfachen Namen; `./x` oder `a//b` können die Pfadregeln nicht umgehen.
 - **Merge** (`workflow/complete.ts`): Enthält der Pull Request geschützte Dateien (`PROTECTED_PATHS`, auch als Quelle einer Umbenennung) oder lässt sich die Dateiliste nicht vollständig lesen, bleibt die Abnahme bei Ugur, auch bei „max“.
+
+## Nachtrag 30.11.2026: der Node meldet Phasen und seinen Auftrag
+
+Anlass: Im Beweislauf blieb ein Ticket 40 Minuten liegen, weil die Plattform einen verlorenen Auftrag nur über das Zeitlimit bemerkte, und im Office war während eines Auftrags nichts zu sehen.
+
+- **Phasen:** Die CLI sendet `job_progress` mit `source`, `coding` oder `verify`. Die Plattform schreibt daraus das Ereignis `local_implementation` mit `phase: progress` in das Gespräch des Schritts. Angenommen wird nur der Auftrag, der für genau diesen Node offen ist.
+- **Auftrag im Heartbeat:** Jeder Heartbeat nennt den Auftrag, an dem der Prozess arbeitet, oder `null`. Die Plattform merkt sich je Node den offenen Auftrag (`node-impl-open:<nodeId>` im KV). Stimmen beide nicht überein, ist der Auftrag verloren, etwa nach einem Neustart des Prozesses: Der Schritt endet sofort und läuft neu. Ein fertiges Ergebnis geht vor dem ersten Heartbeat hinaus und zählt deshalb nicht als verloren. Eine ältere CLI nennt keinen Auftrag; für sie wird nicht abgeglichen.
+- **Node bleibt weg:** Schließt die Verbindung, wartet `NodeSession` zwei Minuten (ein Deploy trennt jede Verbindung kurz). Ist der Node dann nicht zurück, gibt der Alarm den Auftrag zurück. Der Alarm schließt eine Verbindung nur noch, wenn ihr letzter Heartbeat wirklich überfällig ist.
+- **Neuer Durchgang:** Für beide Fälle gilt dieselbe Regel wie beim Zeitlimit (`closeAndRetry` in `workflow/engine.ts`): einmal neu, auf einem anderen Node oder beim Cloud-Entwickler; beim zweiten Mal entscheidet der Owner.
+- **Nicht live belegt:** Der Abgleich und der Alarm sind durch Tests des Kerns belegt (`tests/scenario-ticket-on-a-machine.test.ts`). `NodeSession` selbst hat keinen eigenen Test; ihr Verhalten zeigt erst der Lauf auf dev.

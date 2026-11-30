@@ -31,6 +31,7 @@ export type EventType =
   | "policy_allowed"
   | "workflow_updated"
   | "workflow_step_timeout"
+  | "workflow_step_lost"
   | "knowledge_indexed"
   | "node_pairing_created"
   | "node_registered"

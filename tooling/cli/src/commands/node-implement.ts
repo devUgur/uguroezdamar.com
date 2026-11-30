@@ -202,7 +202,7 @@ export async function checkCoderToken(token: string, log: (line: string) => void
 }
 
 /** Runs one implementation job end to end and always removes its folder. */
-export async function runImplement(origin: string, job: ImplementJob, token: string, log: (line: string) => void = () => undefined): Promise<ImplementOutcome> {
+export async function runImplement(origin: string, job: ImplementJob, token: string, log: (line: string) => void = () => undefined, phase: (name: "source" | "coding" | "verify") => void = () => undefined): Promise<ImplementOutcome> {
   const started = Date.now();
   const folder = await mkdtemp(join(tmpdir(), "ugur-impl-"));
   const user = platform() === "win32" || typeof process.getuid !== "function" ? "1000:1000" : `${process.getuid()}:${process.getgid?.() ?? process.getuid()}`;
@@ -211,6 +211,7 @@ export async function runImplement(origin: string, job: ImplementJob, token: str
     log(`Umsetzung ${job.id.slice(0, 8)}: ${job.repo}@${job.sha.slice(0, 7)} mit Claude Code`);
     const image = await ensureCoderImage(log);
     if (image) return fail(image);
+    phase("source");
     const source = await fetchInto(origin, job, folder);
     if (source) return fail(source);
     const work = join(folder, "work");
@@ -221,6 +222,7 @@ export async function runImplement(origin: string, job: ImplementJob, token: str
     if (baseline.code !== 0) return fail(`Ausgangsstand ließ sich nicht festhalten: ${baseline.output.slice(-300)}`);
 
     const container = `ugur-impl-${job.id.slice(0, 8)}`;
+    phase("coding");
     const coding = await new Promise<{ code: number; output: string; timedOut: boolean }>((resolve) => {
       const child = spawn("docker", coderArgs(work, container, user), { env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: token }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
       let output = "";
@@ -245,6 +247,7 @@ export async function runImplement(origin: string, job: ImplementJob, token: str
     // Collected before the check, so its artifacts (node_modules, a generated lockfile) never reach the commit.
     const files = await changedFiles(work);
     if (typeof files === "string") return fail(files);
+    phase("verify");
     const verify = await verifyTree(work, folder, job.id, user, log);
     log(`  ${files.length} Datei(en) geändert, Prüfung: ${verify.state}`);
     return { id: job.id, ok: true, summary, files, verify, durationMs: Date.now() - started };

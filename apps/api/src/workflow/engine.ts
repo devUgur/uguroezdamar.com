@@ -279,7 +279,8 @@ async function advance(env: Env, run: WorkflowRunRow, finished: string, output: 
 
 /** A running step that reported nothing for this long counts as stuck (a node job may run 25 minutes in silence). */
 export const STEP_SILENCE_SECONDS = 40 * 60;
-const TIMEOUT_PREFIX = "Zeitlimit:";
+/** Marks a step that ended without a result (silence or a lost machine); counted to allow one retry only. */
+const TIMEOUT_PREFIX = "Ohne Ergebnis:";
 
 /**
  * Closes steps that stopped reporting: the agent's run died, or a node lost its connection in the middle of a job.
@@ -295,38 +296,65 @@ export async function reapStaleSteps(env: Env, silenceSeconds = STEP_SILENCE_SEC
       ORDER BY s.started_at LIMIT 20`,
   ).bind(silenceSeconds, silenceSeconds).all<{ id: string; tenant_id: string; run_id: string; step: string; thread_id: string }>();
   let reaped = 0;
+  const minutes = Math.round(silenceSeconds / 60);
   for (const row of results) {
-    const minutes = Math.round(silenceSeconds / 60);
-    const closed = await env.DB.prepare("UPDATE workflow_steps SET status = 'failed', summary = ?, finished_at = unixepoch() WHERE tenant_id = ? AND id = ? AND status = 'running'")
-      .bind(`${TIMEOUT_PREFIX} ${minutes} Minuten ohne Meldung.`, row.tenant_id, row.id).run();
-    if (!closed.meta.changes) continue;
-    reaped += 1;
-    await env.AGENTS.get(threadObjectName(row.tenant_id, row.thread_id)).stop().catch(() => undefined);
-    const run = await env.DB.prepare(`SELECT ${RUN_COLUMNS} FROM workflow_runs WHERE tenant_id = ? AND id = ?`).bind(row.tenant_id, row.run_id).first<WorkflowRunRow>();
-    if (!run || run.status !== "running") continue;
-    const label = stepLabel(run.kind, row.step);
-    const note = `${label} hat ${minutes} Minuten lang nichts gemeldet und wurde beendet.`;
-    await emit(env, { tenantId: row.tenant_id, threadId: row.thread_id, taskId: run.task_id, projectId: run.project_id ?? undefined, type: "workflow_step_timeout", data: { workflowRunId: run.id, step: row.step, minutes } });
-    if (run.kind === "delivery" && row.step === "qa") {
-      await env.DB.prepare("/* tenant:parent */ UPDATE task_reviews SET status = 'failed', error = ?, completed_at = unixepoch() WHERE thread_id = ? AND status = 'running'").bind(note, row.thread_id).run();
-      await waitForOwner(env, run, note, true);
-      continue;
-    }
-    const { results: failed } = await env.DB.prepare("SELECT summary FROM workflow_steps WHERE tenant_id = ? AND run_id = ? AND step = ? AND status = 'failed'")
-      .bind(row.tenant_id, run.id, row.step).all<{ summary: string | null }>();
-    if (failed.filter((step) => step.summary?.startsWith(TIMEOUT_PREFIX)).length > 1) {
-      await waitForOwner(env, run, `${note} Das war das zweite Mal.`, true);
-      continue;
-    }
-    try {
-      const hint = `${note} Dies ist ein neuer Durchgang.`;
-      await startStep(env, workflowCaller(row.tenant_id), run, row.step, run.kind === "delivery" && row.step === "implement" ? await withBranch(env, run, hint) : hint, (await attemptsOf(env, run, row.step)) + 1);
-      await changed(env, run, "running", row.step, "neuer Durchgang nach Zeitlimit");
-    } catch (error) {
-      await waitForOwner(env, run, `${note} Der neue Durchgang konnte nicht starten: ${error instanceof Error ? error.message : String(error)}`, true);
-    }
+    if (await closeAndRetry(env, row, `${minutes} Minuten ohne Meldung.`, "workflow_step_timeout", { minutes })) reaped += 1;
   }
   return reaped;
+}
+
+interface OpenStep {
+  id: string;
+  tenant_id: string;
+  run_id: string;
+  step: string;
+  thread_id: string;
+}
+
+/**
+ * A running step ended without a result: it went silent, or its machine is gone. The step is closed, its agent
+ * stopped, and the first time the same step runs again, so the ticket goes on without Ugur; QA and a second loss wait
+ * for him. False when the step was already closed by something else.
+ */
+async function closeAndRetry(env: Env, row: OpenStep, cause: string, event: "workflow_step_timeout" | "workflow_step_lost", data: Record<string, unknown> = {}): Promise<boolean> {
+  const closed = await env.DB.prepare("UPDATE workflow_steps SET status = 'failed', summary = ?, finished_at = unixepoch() WHERE tenant_id = ? AND id = ? AND status = 'running'")
+    .bind(`${TIMEOUT_PREFIX} ${cause}`, row.tenant_id, row.id).run();
+  if (!closed.meta.changes) return false;
+  await env.AGENTS.get(threadObjectName(row.tenant_id, row.thread_id)).stop().catch(() => undefined);
+  const run = await env.DB.prepare(`SELECT ${RUN_COLUMNS} FROM workflow_runs WHERE tenant_id = ? AND id = ?`).bind(row.tenant_id, row.run_id).first<WorkflowRunRow>();
+  if (!run || run.status !== "running") return true;
+  const label = stepLabel(run.kind, row.step);
+  const note = `${label} wurde ohne Ergebnis beendet: ${cause}`;
+  await emit(env, { tenantId: row.tenant_id, threadId: row.thread_id, taskId: run.task_id, projectId: run.project_id ?? undefined, type: event, data: { workflowRunId: run.id, step: row.step, ...data } });
+  if (run.kind === "delivery" && row.step === "qa") {
+    await env.DB.prepare("/* tenant:parent */ UPDATE task_reviews SET status = 'failed', error = ?, completed_at = unixepoch() WHERE thread_id = ? AND status = 'running'").bind(note, row.thread_id).run();
+    await waitForOwner(env, run, note, true);
+    return true;
+  }
+  const { results: failed } = await env.DB.prepare("SELECT summary FROM workflow_steps WHERE tenant_id = ? AND run_id = ? AND step = ? AND status = 'failed'")
+    .bind(row.tenant_id, run.id, row.step).all<{ summary: string | null }>();
+  if (failed.filter((step) => step.summary?.startsWith(TIMEOUT_PREFIX)).length > 1) {
+    await waitForOwner(env, run, `${note} Das war das zweite Mal.`, true);
+    return true;
+  }
+  try {
+    const hint = `${note} Dies ist ein neuer Durchgang.`;
+    await startStep(env, workflowCaller(row.tenant_id), run, row.step, run.kind === "delivery" && row.step === "implement" ? await withBranch(env, run, hint) : hint, (await attemptsOf(env, run, row.step)) + 1);
+    await changed(env, run, "running", row.step, "neuer Durchgang");
+  } catch (error) {
+    await waitForOwner(env, run, `${note} Der neue Durchgang konnte nicht starten: ${error instanceof Error ? error.message : String(error)}`, true);
+  }
+  return true;
+}
+
+/**
+ * The machine that worked on a step is gone or no longer knows the job (nodes/implement.ts). Unlike the time limit
+ * this is known at once, so the ticket goes on within seconds instead of after the silence limit.
+ */
+export async function stepLost(env: Env, input: { tenantId: string; threadId: string; cause: string }): Promise<boolean> {
+  const row = await env.DB.prepare("SELECT id, tenant_id, run_id, step, thread_id FROM workflow_steps WHERE tenant_id = ? AND thread_id = ? AND status = 'running'")
+    .bind(input.tenantId, input.threadId).first<OpenStep>();
+  return row ? closeAndRetry(env, row, input.cause, "workflow_step_lost") : false;
 }
 
 /** Ugur lets the waiting step run again: after a failure, his answers to questions, or a review without verdict. */
