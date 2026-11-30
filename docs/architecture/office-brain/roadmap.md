@@ -1,5 +1,7 @@
 # Office Brain – Umsetzungsroadmap
 
+> **Fahrplan ersetzt (30.11.2026):** Stand, Zielbild und Reihenfolge stehen jetzt im [Masterplan Office](../../product/office-master-plan.md). Dieses Dokument bleibt als Verlauf und Detailquelle erhalten; bei Widerspruch gilt der Masterplan.
+
 - Status: Agentenchat, Office-Präsenz, Aufgabenboard, Projektkatalog und owner-geschützte Organisationsverwaltung umgesetzt; Workstations und Previews gebaut, Aktivierung offen; automatische Orchestrierung folgt
 - Stand: 26.11.2026
 - Ziel: Aus dem bestehenden Portal und Agenten-Control-Plane schrittweise eine nachvollziehbare AI-Software-Organisation entwickeln

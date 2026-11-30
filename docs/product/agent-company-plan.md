@@ -1,5 +1,7 @@
 # Plan: Von zwei Agenten zur KI-Entwicklungsfirma
 
+> **Fahrplan ersetzt (30.11.2026):** Stand, Zielbild und Reihenfolge stehen jetzt im [Masterplan Office](office-master-plan.md). Dieses Dokument bleibt als Verlauf und Detailquelle erhalten; bei Widerspruch gilt der Masterplan.
+
 - Stand: 27.11.2026 (Plattform-Fahrplan ergänzt, ADR 0040)
 - Gilt für: `apps/api`, `apps/office`, `apps/portal`
 - Ergänzt: [Office-Brain-Roadmap](../architecture/office-brain/roadmap.md), ADR 0024–0040

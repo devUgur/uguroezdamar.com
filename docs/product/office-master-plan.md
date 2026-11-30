@@ -54,13 +54,13 @@ Der Begriff „KI-Entwicklungsfirma“ entfällt. Der Bereich über allen Projek
 
 **D. Rollen ohne Arbeit.** Tech Lead, DevOps und Scrum Master stehen in keinem Ablauf. Sie haben Plätze im Büro, laufen herum und tun nichts.
 
-**E. Code ohne Aufrufer.**
+**E. Code ohne Aufrufer.** (Stand vor Phase 0; Wissensgraph, Episoden und Context Assembler sind seit dem 30.11.2026 nicht mehr in der Arbeitskopie, siehe Phase 0.)
 - `knowledge/context-assembler.ts` (`assembleAgentContext`) wird nirgends aufgerufen.
 - `recordEpisode` wird nirgends aufgerufen; `episode_search` findet deshalb nie etwas.
 - Der Graph-Import existiert nur als Route, die nichts aufruft.
 - Aus der Ticket-Klassifizierung (ADR 0043) werden `execution_mode`, `review_level` und das Kostenlimit gespeichert, aber nie benutzt.
 
-**F. Arbeitskopie.** 63 Dateien sind nicht committet, darunter die Migrationen `0028`, `0030` und `0031`. Die Migrationen `0032` bis `0034` sind dagegen committet. Die ADRs 0043 und 0044 stehen auf „accepted“, ihr Code liegt aber nur lokal. Solange das so ist, beschreibt die Dokumentation einen Stand, den `dev` nicht hat.
+**F. Arbeitskopie.** (Erledigt in Phase 0.) 63 Dateien sind nicht committet, darunter die Migrationen `0028`, `0030` und `0031`. Die Migrationen `0032` bis `0034` sind dagegen committet. Die ADRs 0043 und 0044 stehen auf „accepted“, ihr Code liegt aber nur lokal. Solange das so ist, beschreibt die Dokumentation einen Stand, den `dev` nicht hat.
 
 **G. Oberfläche.**
 - **Sprache:** Office rund 97 % deutsch, Portal rund 75 % deutsch und 25 % englisch, API-Texte, Prompts und Werkzeugbeschreibungen vollständig deutsch. Es gibt keinen Mechanismus, der das ordnet.
@@ -98,9 +98,9 @@ Der Stapel ist breiter geworden, als ein Einzelner ihn braucht. Regel: Was dem W
 | Cloudflare-Workstation im Container (ADR 0036) | **ruht** | die Rechner übernehmen Bauen und Testen; erst mit Workers Paid wieder prüfen |
 | Mandanten für Fremde (ADR 0032, Stufe 3 und 4) | **ruht** | es gibt einen Nutzer. `tenant_id` und der SQL-Wächter bleiben |
 | Open Source (P6), Projektvorlagen, DevOps-Provisionierung (6b) | **ruht** | erst wenn der eigene Betrieb trägt |
-| GitHub Projects V2 mit eigener OAuth App | **geht** | ADR 0046 ersetzt den Zugang; Issues reichen als Spiegel |
+| GitHub Projects V2 mit eigener OAuth App | **entfernt** (30.11.2026) | ADR 0046 ersetzt den Zugang; Issues reichen als Spiegel |
 | Portfolio-Produkte im Portal (`/portfolio`) | **ruht** | Gruppierung ohne Nutzer; die Site liest ihre Inhalte aus Git |
-| Wissensgraph, episodisches Gedächtnis, Context Assembler (ADR 0044) | **entscheiden: anschließen oder entfernen** | heute toter Code, siehe Abschnitt 11 |
+| Wissensgraph, episodisches Gedächtnis, Context Assembler | **entfernt** (30.11.2026) | ohne Daten und Aufrufer; siehe Phase 0 |
 | Graphify im Portal-Agenten | **ruht** | lokaler Pilot genügt |
 | Rollen Tech Lead, Scrum Master, DevOps | **aus dem Büro nehmen** | bleiben als Rollenprofil im Katalog, bekommen keinen Platz, bis ein Ablauf sie braucht |
 | Schritt „Bericht“ durch ein Modell | **bleibt weg** | der Bericht entsteht aus Ereignissen |
@@ -274,14 +274,18 @@ Die Auswahl steht in der URL (`/?select=agent:dev-desktop&tab=chat`). Ein Link f
 
 Jede Phase endet auf `dev` mit grünem `pnpm check` und einer Abnahme, die der Owner im Office nachvollziehen kann. Die Phasen 1 und 3 berühren verschiedene Dateien und können nebeneinander laufen.
 
-### Phase 0: Sauberer Boden
+### Phase 0: Sauberer Boden (erledigt 30.11.2026)
 
-- Arbeitskopie klären: die 63 offenen Dateien prüfen, in kleinen Commits übernehmen oder verwerfen. Zuerst die Migrationen `0028`, `0030` und `0031`.
-- Entscheidung E4 umsetzen: Code ohne Aufrufer anschließen oder entfernen.
-- Veraltete Texte korrigieren (Rechner „können keine Aufgaben ausführen“).
-- `docs/plan01.md` und `docs/plan02.md` entfernen; ihr Inhalt steht in ADR 0043.
+- **Übernommen:** Ticket-Klassifizierung (ADR 0043, Migration `0030`), Neu-Indexierung des Wissens bei einem Push auf den Zielbranch, leisere Fehlerprotokolle im Office.
+- **Verworfen:** GitHub Projects OAuth (Migration `0028`). ADR 0046 hat die eigene OAuth App ersetzt, und die neue Owner-Prüfung sperrte den Verbinden-Fluss für andere Mandanten.
+- **Verworfen:** Wissensgraph, episodisches Gedächtnis und Context Assembler (Migration `0031`, ADR 0044). Sie hatten keine Daten und keine Aufrufer und hätten den festen Prompt des Chefs von unter 8.500 auf 10.317 Zeichen vergrößert. ADR 0044 war nie committet; Entscheidung E4 ist damit im Sinn der Empfehlung getroffen.
+- **Nicht übernommen:** der Wechsel von `@cloudflare/workers-types` auf eine erzeugte Typdatei und die geänderte Observability in `wrangler.jsonc`. Beides war nicht begründet und nicht geprüft.
+- **Entfernt:** `docs/plan01.md` und `docs/plan02.md`; ihr Inhalt steht in ADR 0043.
+- **Korrigiert:** Texte in API und Portal, nach denen ein Rechner keine Aufgaben ausführen könne.
+- **Sicherung:** Die ganze Arbeitskopie vor dem Aufräumen liegt lokal als Patch unter `.parked/` (nicht in Git).
+- **Lücken in der Nummerierung:** In `apps/api/migrations` fehlen die Nummern `0014`, `0015`, `0027`, `0028` und `0031`. Die letzten beiden fehlen bewusst; angewendete Migrationen werden nicht umnummeriert.
 
-**Abnahme:** `git status` ist leer, `dev` und die Dokumentation beschreiben denselben Stand.
+**Abnahme:** `pnpm check` grün mit 381 Tests; `git status` leer.
 
 ### Phase 1: Verlässlicher Durchlauf
 
@@ -354,9 +358,9 @@ Jede Phase endet auf `dev` mit grünem `pnpm check` und einer Abnahme, die der O
 | Nr. | Frage | Empfehlung |
 | --- | --- | --- |
 | E1 | Workers Paid (5 $ im Monat)? | Ja, sobald die Karte funktioniert. Die Tagesgrenze der Durable Objects hat den Chat schon zweimal stillgelegt; mit dem Cron aus Phase 1 und mehreren Plätzen steigt die Last |
-| E2 | Park-Liste aus Abschnitt 3 so annehmen? | Ja. Sie ändert ADR 0032, 0035, 0036, 0044 und 0045 im Status „ruht“, nicht im Inhalt |
+| E2 | Park-Liste aus Abschnitt 3 so annehmen? | Ja. Sie ändert ADR 0032, 0035, 0036 und 0045 im Status „ruht“, nicht im Inhalt |
 | E3 | Dokumentation und `AGENTS.md` auf Englisch? | Vorerst nein. Erst die Oberfläche; die Doku liest nur der Owner |
-| E4 | Wissensgraph, Episoden und Context Assembler: anschließen oder entfernen? | Entfernen bis auf die Tabellen. Arbeitsgedächtnis und Wissenssuche tragen heute; den Rest erst bauen, wenn eine Messung zeigt, dass Kontext fehlt |
+| E4 | Wissensgraph, Episoden und Context Assembler: anschließen oder entfernen? | **Entschieden 30.11.2026:** entfernt, samt Tabellen (die Migration war nie angewendet). Neu bauen erst, wenn eine Messung zeigt, dass Kontext fehlt |
 | E5 | Tech Lead, Scrum Master, DevOps aus dem Büro nehmen? | Ja |
 | E6 | Reihenfolge: zuerst Phase 1 oder zuerst Phase 3? | Beide nebeneinander; bei nur einem Strang zuerst Phase 1 |
 | E7 | Stil der Figuren (Low-Poly-Modelle mit freier Lizenz)? | Ja, Auswahl mit Vorschau zu Beginn von Phase 4 |
