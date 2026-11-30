@@ -52,12 +52,20 @@ export async function completeWithoutOwner(env: Env, run: WorkflowRunRow, branch
   const pull = pulls.ok ? pulls.body.find((entry) => entry.base.ref === base) : undefined;
   if (!pull) return { merged: false, reason: `kein offener Pull Request von ${branch} nach ${base}` };
 
-  // The run must be of exactly the commit that would be merged.
-  const verified = await env.DB.prepare(
-    `SELECT 1 AS found FROM events WHERE tenant_id = ? AND type = 'code_verified'
-       AND thread_id IN (SELECT thread_id FROM workflow_steps WHERE tenant_id = ? AND run_id = ?)
-       AND data LIKE ? AND data LIKE ? LIMIT 1`,
-  ).bind(run.tenant_id, run.tenant_id, run.id, '%"state":"passed"%', `%"commit":"${pull.head.sha}"%`).first();
+  // The run must be of exactly the commit that would be merged. Filtered here, not with LIKE: D1 caps patterns at
+  // 50 characters, and a commit alone has 40.
+  const { results: runs } = await env.DB.prepare(
+    `SELECT data FROM events WHERE tenant_id = ? AND type = 'code_verified'
+       AND thread_id IN (SELECT thread_id FROM workflow_steps WHERE tenant_id = ? AND run_id = ?)`,
+  ).bind(run.tenant_id, run.tenant_id, run.id).all<{ data: string | null }>();
+  const verified = runs.some((row) => {
+    try {
+      const data = JSON.parse(row.data ?? "null") as { state?: string; commit?: string } | null;
+      return data?.state === "passed" && data.commit === pull.head.sha;
+    } catch {
+      return false;
+    }
+  });
   if (!verified) return { merged: false, reason: `kein grüner Lauf auf dem Head-Commit ${pull.head.sha.slice(0, 7)}` };
 
   const merge = await github<{ sha?: string; message?: string }>(token, `/repos/${project.repo}/pulls/${pull.number}/merge`, {
