@@ -137,7 +137,39 @@ export async function handleGithubWebhook(request: Request, env: Env): Promise<R
     return reply(202, synced ? { ok: true, synced } : { ok: true, ignored: "stale_issue_update" });
   }
 
+  if (event === "push") {
+    const pushPayload = payload as { ref?: string; repository?: { full_name?: string } };
+    const repo = pushPayload.repository?.full_name?.toLowerCase();
+    const ref = pushPayload.ref ?? "";
+    if (!repo || !ref.startsWith("refs/heads/")) {
+      await markDelivery();
+      return reply(202, { ok: true, ignored: "incomplete_push_payload" });
+    }
+    const branch = ref.slice("refs/heads/".length);
+    const { results: projects } = await env.DB.prepare(
+      `/* tenant:platform */ SELECT id, tenant_id, repo, default_branch, write_mode
+         FROM projects
+        WHERE lower(repo) = ? AND status = 'active'
+          AND (tenant_id IN (SELECT tenant_id FROM tenant_installations WHERE installation_id = ? AND status = 'active')
+               OR (tenant_id = 'owner' AND NOT EXISTS (SELECT 1 FROM tenant_installations WHERE installation_id = ?)))`,
+    )
+      .bind(repo, id ?? -1, id ?? -1)
+      .all<{ id: string; tenant_id: string; repo: string; default_branch: string; write_mode: string }>();
+
+    let triggered = 0;
+    for (const project of projects) {
+      const targetBranch = project.write_mode === "dev-first" ? "dev" : project.default_branch;
+      if (branch !== targetBranch) continue;
+      await env.INDEXER.get(`${project.tenant_id}:${project.id}`)
+        .start({ tenantId: project.tenant_id, projectId: project.id, repo: project.repo, ref: targetBranch })
+        .catch(() => undefined);
+      triggered += 1;
+    }
+    await markDelivery();
+    return reply(202, triggered ? { ok: true, event: "push", reindexed: triggered } : { ok: true, ignored: "push_untracked_branch" });
+  }
+
   await markDelivery();
-  // Other events (push, pull_request, check_suite) are accepted and ignored until something consumes them.
+  // Other events (pull_request, check_suite) are accepted and ignored until something consumes them.
   return reply(202, { ok: true, ignored: event ?? null });
 }
