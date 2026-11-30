@@ -20,6 +20,7 @@ export interface SeatJob {
   threadId: string;
   /** Where the machine is in its job: source, coding or verify; null for the cloud and before the first report. */
   phase: string | null;
+  /** Seconds since the epoch (workflow_steps). */
   startedAt: number;
 }
 
@@ -29,6 +30,7 @@ export interface SeatRun {
   title: string | null;
   projectId: string | null;
   status: string;
+  /** Milliseconds since the epoch (runs), unlike a job's start and lastSeenAt, which are seconds. */
   startedAt: number;
   endedAt: number | null;
 }
@@ -44,6 +46,7 @@ export interface Seat {
   capabilities: { containers: boolean; coders: string[] } | null;
   /** The project this machine is bound to; null means every project. */
   projectId: string | null;
+  /** Seconds since the epoch. */
   lastSeenAt: number | null;
   jobs: SeatJob[];
   recent: SeatRun[];

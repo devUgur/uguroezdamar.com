@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { emit } from "../events.ts";
 import type { StepResult } from "../workstation/port.ts";
 import { localImplementationFinished, localImplementationLost, localImplementationProgress, reconcileLocalImplementation } from "../nodes/implement.ts";
 import type { ChangedFile, ImplementJob, ImplementResult, NodeJob, NodeJobResult, NodeSessionPort } from "../nodes/port.ts";
@@ -191,6 +192,7 @@ export class NodeSession extends DurableObject<CloudflareBindings> implements No
       // The node may come back in a moment. If it stays away, the alarm gives its job back (alarm()).
       await this.ctx.storage.put(AWAY, { tenantId: attachment.tenantId, nodeId: attachment.nodeId });
       await this.ctx.storage.setAlarm(Date.now() + AWAY_GRACE_MS);
+      await this.announce(attachment, "node_offline");
     }
   }
 
@@ -227,10 +229,23 @@ export class NodeSession extends DurableObject<CloudflareBindings> implements No
       return;
     }
     socket.serializeAttachment({ ...attachment, authenticated: true } satisfies Attachment);
+    await this.announce(attachment, "node_online");
     await this.ctx.storage.delete(AWAY);
     await this.ctx.storage.put(LAST_BEAT, Date.now());
     await this.ctx.storage.setAlarm(Date.now() + HEARTBEAT_TIMEOUT_MS);
     socket.send(JSON.stringify({ type: "authenticated" }));
+  }
+
+  /**
+   * Tells the Office that a machine came or went, so it loads the seats again instead of asking in intervals
+   * (work/seats.ts). A failure here must never disturb the connection itself.
+   */
+  private async announce(attachment: Attachment, type: "node_online" | "node_offline"): Promise<void> {
+    try {
+      await emit(platformFrom(this.env), { tenantId: attachment.tenantId, type, data: { nodeId: attachment.nodeId, seatId: `node:${attachment.nodeId}` } });
+    } catch (error) {
+      console.error("node presence event failed", error instanceof Error ? error.message : error);
+    }
   }
 
   async alarm(): Promise<void> {

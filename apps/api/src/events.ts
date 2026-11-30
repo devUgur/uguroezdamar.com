@@ -36,6 +36,8 @@ export type EventType =
   | "node_pairing_created"
   | "node_registered"
   | "node_revoked"
+  | "node_online"
+  | "node_offline"
 
   | "sandbox_run"
   | "code_verified"
