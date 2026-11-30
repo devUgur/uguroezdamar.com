@@ -19,6 +19,8 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@ugur/ui";
+import type { AgentSummary } from "../../types";
+import { BubbleMenu } from "../bubbles/BubbleMenu";
 import type { CameraApi } from "../world/CameraRig";
 import type { StagePrefs } from "./stagePrefs";
 
@@ -27,6 +29,8 @@ interface ViewMenuProps {
   /** The 3D scene can be drawn in this browser. */
   canDraw: boolean;
   camera: RefObject<CameraApi | null>;
+  /** The team, for the speech bubbles' filter. */
+  agents: AgentSummary[];
   onChange: (change: Partial<StagePrefs>) => void;
 }
 
@@ -48,8 +52,8 @@ const CAMERA: { label: string; keys: string; act: (camera: CameraApi) => void }[
   { label: "Nach rechts drehen", keys: "E", act: (camera) => camera.turn(Math.PI / 6) },
 ];
 
-/** How the office is shown: 3D or map, names, sharpness, and the camera with its keys. */
-export function ViewMenu({ prefs, canDraw, camera, onChange }: ViewMenuProps) {
+/** How the office is shown: 3D or map, names, speech bubbles, sharpness, and the camera with its keys. */
+export function ViewMenu({ prefs, canDraw, camera, agents, onChange }: ViewMenuProps) {
   const flat = prefs.mode === "2d" || !canDraw;
   return (
     <DropdownMenu>
@@ -131,6 +135,7 @@ export function ViewMenu({ prefs, canDraw, camera, onChange }: ViewMenuProps) {
               </DropdownMenuSubContent>
             </DropdownMenuPortal>
           </DropdownMenuSub>
+          {flat ? null : <BubbleMenu prefs={prefs} agents={agents} onChange={onChange} />}
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>

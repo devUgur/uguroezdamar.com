@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { ArrowUpIcon, SquareIcon } from "lucide-react";
 import { Button, Textarea } from "@ugur/ui";
+import { VoiceButton } from "./VoiceButton";
 
 interface ComposerProps {
   running: boolean;
@@ -57,6 +58,7 @@ export function Composer({ running, recipient = "Chef-Agent", tools, onSend, onS
         />
         <div className="flex items-center gap-1 p-1.5 pt-0">
           <div className="flex min-w-0 flex-1 items-center gap-1">{tools}</div>
+          <VoiceButton value={text} onChange={setText} disabled={sending} size="icon-sm" />
           {running ? (
             <Button type="button" variant="outline" size="icon-sm" aria-label="Stopp" title="Stopp" onClick={onStop}>
               <SquareIcon />

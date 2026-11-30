@@ -5,6 +5,9 @@ import { usePathname } from "next/navigation";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@ugur/ui";
 import type { OfficeBoard, OfficeRoom } from "../../types";
 import { BoardDialog } from "../board/BoardDialog";
+import { bubblesByPerson, type BubbleFilter } from "../bubbles/bubbles";
+import { useSpeechBubbles } from "../bubbles/useSpeechBubbles";
+import { CommandBar } from "../command/CommandBar";
 import { Portraits } from "../hud/AgentAvatar";
 import { NO_FILTER } from "../board/filter";
 import { CameraDock } from "../hud/CameraDock";
@@ -25,6 +28,7 @@ import { useDesktop } from "../inspector/useDesktop";
 import { useInspector } from "../inspector/useInspector";
 import type { CameraApi } from "../world/CameraRig";
 import type { Insets } from "../world/framing";
+import { DEVELOPER, personOf } from "./seats";
 import { useCompanion } from "./useCompanion";
 import { useOfficeActions } from "./useOfficeActions";
 import { useOfficeData } from "./useOfficeData";
@@ -51,8 +55,15 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
   const active = !usePathname().startsWith("/chat");
   const [scope] = useOfficeScope(projects);
   const { selection, tab, view, select, setTab, setView } = useInspector();
-  const { board, tasks, counts, waiting, tickets, approvals, people, states, absent, signs, simulation, team, live, reload, decide } = useOfficeData(room, initialBoard, liveOrigin, scope);
   const [prefs, setPrefs] = useStagePrefs();
+  const bubbleFilter = useMemo<BubbleFilter | null>(
+    () => (prefs?.bubbles ? { kinds: prefs.bubbleKinds, muted: prefs.bubbleMuted, onlySelected: prefs.bubbleOnlySelected } : null),
+    [prefs?.bubbles, prefs?.bubbleKinds, prefs?.bubbleMuted, prefs?.bubbleOnlySelected],
+  );
+  // A seat is the developer's place: the agent behind it is the developer (seats.ts).
+  const selectedAgent = selection?.kind === "seat" ? DEVELOPER : selection?.kind === "agent" ? selection.id : null;
+  const speech = useSpeechBubbles(bubbleFilter, selectedAgent);
+  const { board, tasks, counts, waiting, tickets, approvals, people, states, absent, signs, simulation, team, live, reload, decide } = useOfficeData(room, initialBoard, liveOrigin, scope, speech.push);
   const [canDraw, giveUp] = useCanDraw();
   const [worldReady, setWorldReady] = useState(false);
   const markReady = useCallback(() => setWorldReady(true), []);
@@ -73,6 +84,10 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
   const open = desktop ? (prefs?.inspectorOpen ?? false) : sheet && active;
   const selectedId = useCompanion(selection, board.seats);
   const selected = people.find((person) => person.id === selectedId) ?? null;
+  const bubbles = useMemo(
+    () => (bubbleFilter ? bubblesByPerson(speech.bubbles, bubbleFilter, selectedAgent, (agentId) => personOf(board.seats, agentId)) : null),
+    [bubbleFilter, speech.bubbles, selectedAgent, board.seats],
+  );
 
   const setOpen = useCallback((next: boolean) => (desktop ? setPrefs({ inspectorOpen: next }) : setSheet(next)), [desktop, setPrefs]);
   /** Something to read: the inspector shows it. Choosing somebody in the world only moves the camera there. */
@@ -122,7 +137,7 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
         onCover={cover}
         world={
           agents.length ? (
-            <OfficeWorld agents={people} states={states} simulation={simulation} team={team} selectedId={follow} onSelect={pick} onMenu={setClick} board={wallBoard} signs={deskSigns} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} paused={!active} onReady={markReady} onFailure={giveUp} />
+            <OfficeWorld agents={people} states={states} simulation={simulation} team={team} selectedId={follow} onSelect={pick} onMenu={setClick} board={wallBoard} signs={deskSigns} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} paused={!active} onReady={markReady} onFailure={giveUp} bubbles={bubbles} />
           ) : (
             <Empty className="h-full">
               <EmptyHeader>
@@ -177,15 +192,24 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
                 select(null);
                 camera.current?.overview();
               }} />
-              {prefs ? <ViewMenu prefs={prefs} canDraw={canDraw !== false} camera={camera} onChange={setPrefs} /> : null}
+              {prefs ? <ViewMenu prefs={prefs} canDraw={canDraw !== false} camera={camera} agents={agents} onChange={setPrefs} /> : null}
             </TopBar>
           </div>
-          <div className="absolute inset-x-3 bottom-3 flex flex-wrap items-end justify-between gap-2">
-            <div className="pointer-events-auto flex flex-wrap gap-2">
+          {/* Bottom: places and camera left, the central input in the middle, the selection right. With the inspector open,
+              its conversation is the input; on narrow screens the input takes a row of its own. */}
+          <div className="absolute inset-x-3 bottom-3 flex flex-col gap-2 lg:grid lg:grid-cols-[1fr_minmax(0,40rem)_1fr] lg:items-end">
+            <div className="pointer-events-auto order-2 flex flex-wrap items-end gap-2 lg:order-none">
               <PlacesMenu simulation={simulation} agents={people} camera={camera} onSelect={pick} onAction={act} />
               {prefs?.mode === "2d" || canDraw === false ? null : <CameraDock camera={camera} />}
             </div>
-            {open ? null : <InspectorPill agent={selected} state={selected ? states[selected.id] : undefined} ticket={selected ? tickets[selected.id]?.title : undefined} onOpen={() => setOpen(true)} />}
+            {open || !agents.length ? (
+              <span className="hidden lg:block" />
+            ) : (
+              <CommandBar agents={agents} states={live.states} scope={scope} selectedAgent={selectedAgent} onOpenChat={(id) => show({ kind: "agent", id }, "chat")} className="order-1 w-full lg:order-none" />
+            )}
+            <div className="order-3 flex justify-end empty:hidden lg:order-none">
+              {open ? null : <InspectorPill agent={selected} state={selected ? states[selected.id] : undefined} ticket={selected ? tickets[selected.id]?.title : undefined} onOpen={() => setOpen(true)} />}
+            </div>
           </div>
         </div>
         <FigureMenu click={click} facts={crew.find(({ person }) => person.id === click?.id) ?? null} onAction={(action) => click && actOn(click.id, action)} onClose={() => setClick(null)} />
