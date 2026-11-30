@@ -7,6 +7,7 @@ import { countByStatus } from "../board/board";
 import { bubblesByPerson, type BubbleFilter } from "../bubbles/bubbles";
 import { sampleEvents } from "../bubbles/samples";
 import { useSpeechBubbles } from "../bubbles/useSpeechBubbles";
+import { CommandBar } from "../command/CommandBar";
 import { CameraDock } from "../hud/CameraDock";
 import { OfficeWorld, useCanDraw } from "../hud/OfficeWorld";
 import { PlacesMenu } from "../hud/PlacesMenu";
@@ -88,6 +89,8 @@ export function WorldLab() {
             <PlacesMenu simulation={simulation} agents={agents} camera={camera} onSelect={select} onAction={() => undefined} />
             <CameraDock camera={camera} />
           </div>
+          {/* Only to look at: without sign-in, sending fails. */}
+          <CommandBar agents={agents} states={states} scope={null} selectedAgent={selectedId} onOpenChat={() => undefined} className="absolute bottom-3 left-1/2 w-[min(40rem,calc(100%-24rem))] -translate-x-1/2" />
         </div>
       </main>
     </TooltipProvider>
