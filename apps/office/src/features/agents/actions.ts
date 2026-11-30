@@ -39,10 +39,13 @@ function assertThread(threadId: string): void {
   if (!isAgentsApiId(threadId)) throw new Error("Ungültiger Thread.");
 }
 
-export async function createThread(): Promise<void> {
-  const thread = await agentsApi<Thread>("/api/threads", await actor(), { method: "POST", body: {} });
+export async function createThread(form: FormData): Promise<void> {
+  const projectId = form.get("projectId");
+  const within = typeof projectId === "string" && projectId !== "";
+  if (within && !isProjectId(projectId)) throw new Error("Ungültiges Projekt.");
+  const thread = await agentsApi<Thread>("/api/threads", await actor(), { method: "POST", body: within ? { projectId } : {} });
   revalidatePath("/chat", "layout");
-  redirect(`/chat/${thread.id}`);
+  redirect(within ? `/chat/${thread.id}?project=${projectId}` : `/chat/${thread.id}`);
 }
 
 export async function sendMessage(threadId: string, text: string): Promise<ActionResult> {

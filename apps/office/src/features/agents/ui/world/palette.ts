@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Color, SRGBColorSpace } from "three";
 import type { MaterialSlot } from "../../world/parts";
 import { ROOM_KINDS, type RoomKind } from "../../world/rooms";
+import { PROJECT_TONES, type ProjectTone } from "../projects/tones";
 import { CLOTHS, HAIRS, SKINS, type Cloth, type Look } from "./figure/looks";
 import type { PersonColors } from "./figure/body";
 
@@ -21,6 +22,7 @@ export interface WorldColors {
   app: Tokens<typeof APP_TOKENS>;
   world: Tokens<typeof WORLD_TOKENS>;
   rooms: Record<RoomKind, Color>;
+  projects: Record<ProjectTone, Color>;
   skins: Tokens<typeof SKINS>;
   hairs: Tokens<typeof HAIRS>;
   cloths: Tokens<typeof CLOTHS>;
@@ -41,7 +43,7 @@ function read(styles: CSSStyleDeclaration, name: string): Color {
 export function readWorldColors(): WorldColors {
   const styles = getComputedStyle(document.documentElement);
   const pick = <T extends string>(names: readonly T[], prefix = "") => Object.fromEntries(names.map((name) => [name, read(styles, prefix + name)])) as Record<T, Color>;
-  const colors = { app: pick(APP_TOKENS), world: pick(WORLD_TOKENS, "world-"), rooms: pick(ROOM_KINDS, "room-"), skins: pick(SKINS, "skin-"), hairs: pick(HAIRS, "hair-"), cloths: pick(CLOTHS, "cloth-") };
+  const colors = { app: pick(APP_TOKENS), world: pick(WORLD_TOKENS, "world-"), rooms: pick(ROOM_KINDS, "room-"), projects: Object.fromEntries(PROJECT_TONES.map((tone) => [tone, read(styles, `project-${tone}`)])) as Record<ProjectTone, Color>, skins: pick(SKINS, "skin-"), hairs: pick(HAIRS, "hair-"), cloths: pick(CLOTHS, "cloth-") };
   return { ...colors, dark: colors.app.background.getHSL({ h: 0, s: 0, l: 0 }).l < 0.4 };
 }
 

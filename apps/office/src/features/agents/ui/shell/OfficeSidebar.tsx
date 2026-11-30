@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Building2Icon, ChartColumnIcon, CpuIcon, DatabaseIcon, FolderGit2Icon, MessagesSquareIcon, ServerIcon, ShieldCheckIcon, SquareKanbanIcon, UsersIcon, type LucideIcon } from "lucide-react";
+import { Building2Icon, ChartColumnIcon, CpuIcon, DatabaseIcon, FolderGit2Icon, GitBranchIcon, MessagesSquareIcon, ServerIcon, ShieldCheckIcon, SquareKanbanIcon, UsersIcon, type LucideIcon } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -18,14 +18,21 @@ import {
   useSidebar,
 } from "@ugur/ui";
 import type { ThreadProject } from "../../types";
+import type { MainView } from "../inspector/selection";
 import { useInspector } from "../inspector/useInspector";
 import { useOfficeScope } from "../office/useOfficeScope";
 import { AccountMenu } from "./AccountMenu";
 import { ScopeMenu } from "./ScopeMenu";
 
+const VIEWS: { view: MainView; label: string; icon: LucideIcon }[] = [
+  { view: "world", label: "Büro", icon: Building2Icon },
+  { view: "board", label: "Tafel", icon: SquareKanbanIcon },
+  { view: "projects", label: "Projekte", icon: FolderGit2Icon },
+];
+
 /** The sections of the settings one needs most; the settings themselves have all of them. */
 const SETTINGS: { path: string; label: string; icon: LucideIcon }[] = [
-  { path: "/settings/projects", label: "Projekte & GitHub", icon: FolderGit2Icon },
+  { path: "/settings/projects", label: "GitHub & Repositories", icon: GitBranchIcon },
   { path: "/settings/models", label: "Modelle & Schlüssel", icon: CpuIcon },
   { path: "/settings/usage", label: "Verbrauch & Limits", icon: ChartColumnIcon },
   { path: "/settings/organization", label: "Mitarbeiter & Rollen", icon: UsersIcon },
@@ -45,9 +52,11 @@ export function OfficeSidebar({ projects }: { projects: ThreadProject[] }) {
   const inSettings = pathname.startsWith("/settings");
   /** Another page than the office: its views are links then. */
   const elsewhere = inChat || inSettings;
-  const boardOpen = !elsewhere && view === "board";
-  const roomHref = scope ? `/?project=${encodeURIComponent(scope)}` : "/";
-  const boardHref = `${roomHref}${scope ? "&" : "?"}view=board`;
+  const inProject = scope ? `project=${encodeURIComponent(scope)}` : "";
+  const hrefOf = (target: MainView) => {
+    const query = [inProject, target === "world" ? "" : `view=${target}`].filter(Boolean).join("&");
+    return query ? `/?${query}` : "/";
+  };
   const close = () => setOpenMobile(false);
 
   return (
@@ -61,51 +70,32 @@ export function OfficeSidebar({ projects }: { projects: ThreadProject[] }) {
           <SidebarGroupLabel>Office</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={!elsewhere && !boardOpen} tooltip="Büro">
-                  {elsewhere ? (
-                    <Link href={roomHref} prefetch={false} onClick={close}>
-                      <Building2Icon />
-                      <span>Büro</span>
-                    </Link>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setView("world");
-                        close();
-                      }}
-                    >
-                      <Building2Icon />
-                      <span>Büro</span>
-                    </button>
-                  )}
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={boardOpen} tooltip="Tafel">
-                  {elsewhere ? (
-                    <Link href={boardHref} prefetch={false} onClick={close}>
-                      <SquareKanbanIcon />
-                      <span>Tafel</span>
-                    </Link>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setView("board");
-                        close();
-                      }}
-                    >
-                      <SquareKanbanIcon />
-                      <span>Tafel</span>
-                    </button>
-                  )}
-                </SidebarMenuButton>
-              </SidebarMenuItem>
+              {VIEWS.map(({ view: target, label, icon: Icon }) => (
+                <SidebarMenuItem key={target}>
+                  <SidebarMenuButton asChild isActive={!elsewhere && view === target} tooltip={label}>
+                    {elsewhere ? (
+                      <Link href={hrefOf(target)} prefetch={false} onClick={close}>
+                        <Icon />
+                        <span>{label}</span>
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setView(target);
+                          close();
+                        }}
+                      >
+                        <Icon />
+                        <span>{label}</span>
+                      </button>
+                    )}
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
               <SidebarMenuItem>
                 <SidebarMenuButton asChild isActive={inChat} tooltip="Chats">
-                  <Link href="/chat" onClick={close}>
+                  <Link href={inProject ? `/chat?${inProject}` : "/chat"} onClick={close}>
                     <MessagesSquareIcon />
                     <span>Chats</span>
                   </Link>

@@ -13,7 +13,7 @@ function summary({ source, app, legacyToken }: GithubApp): string {
 }
 
 /** The one GitHub App of the platform (ADR 0046): create it, install it, and see which installation lacks a right. */
-export function GithubPanel({ app, canManage }: { app: GithubApp; canManage: boolean }) {
+export function GithubPanel({ app, canManage, from = "settings" }: { app: GithubApp; canManage: boolean; from?: "settings" | "office" }) {
   const registered = app.source === "database";
   return (
     <Box className="flex flex-col gap-4">
@@ -24,7 +24,7 @@ export function GithubPanel({ app, canManage }: { app: GithubApp; canManage: boo
         </p>
         {canManage ? (
           registered ? (
-            <ActionForm action={connectGithub}>
+            <ActionForm action={connectGithub} values={{ from }}>
               <Submit variant="outline">{app.installations.length ? "Weiteres Konto verbinden" : "Mit GitHub verbinden"}</Submit>
             </ActionForm>
           ) : (

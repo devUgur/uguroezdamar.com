@@ -1,13 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useCursor } from "@react-three/drei";
-import { CanvasTexture, SRGBColorSpace, type Vector3 } from "three";
+import { useEffect, useMemo } from "react";
+import { CanvasTexture, SRGBColorSpace } from "three";
 import type { Fixture } from "../../../world/floorplan";
 import { COLUMNS, type StatusCounts } from "../../board/board";
-import { hidesRooms, WALL_HEIGHT } from "../architecture";
 import type { WorldColors } from "../palette";
-import { CutBelow, Sinking } from "../Sinking";
+import { FACE, WallFace } from "./WallFace";
 
 /** What the wall board shows: the scope's title and its work per status. */
 export interface OfficeWallBoard {
@@ -22,10 +20,7 @@ interface BoardProps {
   board: OfficeWallBoard;
 }
 
-const WIDTH = 3.16;
-const HEIGHT = 1.38;
-/** Texture pixels per meter of board: sharp enough to read from the default camera. */
-const PX = 320;
+const { width: WIDTH, height: HEIGHT, px: PX } = FACE;
 
 /** Draws title and work per status into a texture: plain WebGPU, no DOM layer over the canvas. */
 function drawBoard({ title, counts }: OfficeWallBoard, { app }: WorldColors): CanvasTexture {
@@ -65,27 +60,5 @@ function drawBoard({ title, counts }: OfficeWallBoard, { app }: WorldColors): Ca
 export function Board({ fixture, colors, board }: BoardProps) {
   const texture = useMemo(() => drawBoard(board, colors), [board, colors]);
   useEffect(() => () => texture.dispose(), [texture]);
-  const [hovered, setHovered] = useState(false);
-  useCursor(hovered);
-  // It hangs on a wall and goes with it.
-  const hidden = useCallback((camera: Vector3, target: Vector3) => hidesRooms({ x: -Math.sin(fixture.yaw), z: -Math.cos(fixture.yaw) }, { x: camera.x - target.x, z: camera.z - target.z }), [fixture]);
-  return (
-    <CutBelow height={0.25}>
-      <Sinking depth={WALL_HEIGHT} hidden={hidden}>
-        <mesh
-          position={[fixture.x, fixture.y, fixture.z]}
-          rotation={[0, fixture.yaw, 0]}
-          onClick={(event) => {
-            event.stopPropagation();
-            if (event.delta < 6) board.onOpen();
-          }}
-          onPointerOver={() => setHovered(true)}
-          onPointerOut={() => setHovered(false)}
-        >
-          <planeGeometry args={[WIDTH, HEIGHT]} />
-          <meshBasicMaterial map={texture} />
-        </mesh>
-      </Sinking>
-    </CutBelow>
-  );
+  return <WallFace fixture={fixture} texture={texture} colors={colors} onOpen={board.onOpen} />;
 }

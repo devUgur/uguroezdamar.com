@@ -3,13 +3,23 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { agentsApi, isAgentsApiId } from "@/src/adapters/agents-api";
+import { getCurrentSession } from "@/src/adapters/session";
 import { officeOrigin, ownerAction, reason } from "@/src/adapters/viewer";
 import { field, PROJECT_ID, type ActionState } from "@/src/lib/action";
+import { fetchConnections } from "./queries";
+import type { Connections } from "./types";
 
 function projectId(form: FormData): string {
   const id = field(form, "projectId");
   if (!PROJECT_ID.test(id)) throw new Error("Ungültiges Projekt.");
   return id;
+}
+
+/** What the office asks for when one opens the way to connect repositories. */
+export async function loadConnections(): Promise<Connections | { error: string }> {
+  const session = await getCurrentSession();
+  if (!session) return { error: "Nicht angemeldet. Bitte die Seite neu laden." };
+  return { ...(await fetchConnections(session.email)), canManage: session.canManage };
 }
 
 export async function registerProject(_: ActionState | null, form: FormData): Promise<ActionState> {
@@ -38,10 +48,10 @@ export async function startProjectChat(_: ActionState | null, form: FormData): P
   });
 }
 
-/** GitHub's page for installing the app; it sends the browser back here when that is done. */
-export async function connectGithub(): Promise<ActionState> {
+/** GitHub's page for installing the app; it sends the browser back to where one started when that is done. */
+export async function connectGithub(_: ActionState | null, form: FormData): Promise<ActionState> {
   return ownerAction(null, async ({ actor }) => {
-    const { url } = await agentsApi<{ url: string }>("/api/github/connect", actor, { method: "POST", body: { returnTo: `${await officeOrigin()}/settings/projects` } });
+    const { url } = await agentsApi<{ url: string }>("/api/github/connect", actor, { method: "POST", body: { returnTo: `${await officeOrigin()}${field(form, "from") === "office" ? "/?view=projects" : "/settings/projects"}` } });
     if (!url.startsWith("https://github.com/apps/")) throw new Error("Unerwartete Antwort der API.");
     redirect(url);
   });

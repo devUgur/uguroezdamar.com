@@ -4,7 +4,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject
 import dynamic from "next/dynamic";
 import { cn } from "@ugur/core";
 import { Spinner, toast } from "@ugur/ui";
-import type { AgentSummary } from "../../types";
+import type { AgentSummary, OfficeScope } from "../../types";
 import type { ShownBubble } from "../bubbles/bubbles";
 import type { OfficeSimulation } from "../../world/simulation";
 import type { AgentLiveState } from "../office/agentState";
@@ -12,6 +12,7 @@ import { cameraKeys } from "../world/cameraKeys";
 import type { CameraApi } from "../world/CameraRig";
 import { FigureLabels } from "../world/FigureLabels";
 import type { OfficeWallBoard } from "../world/fixtures/Board";
+import type { OfficeProjectWall } from "../world/fixtures/ProjectWall";
 import type { OfficeSigns } from "../world/fixtures/Sign";
 import type { Insets } from "../world/framing";
 import type { LabelElements } from "../world/labels";
@@ -70,6 +71,8 @@ interface OfficeWorldProps {
   onMenu: (click: FigureClick) => void;
   /** The board on the wall of the planning room. */
   board: OfficeWallBoard;
+  /** The wall with the repositories on the dev floor. */
+  projects: OfficeProjectWall;
   signs: OfficeSigns;
   /** A click on a server rack. */
   onServers?: () => void;
@@ -84,13 +87,16 @@ interface OfficeWorldProps {
   onFailure: () => void;
   /** Speech bubbles by person; null while they are switched off. */
   bubbles: Readonly<Record<string, readonly ShownBubble[]>> | null;
+  /** The project everybody works in, by person. */
+  work: Readonly<Record<string, string | null>>;
+  scope: OfficeScope;
 }
 
 /**
  * The office itself, over the whole stage: the 3D scene or the flat map of the same simulation. Nothing that lies over
  * it unmounts or resizes it; the layers only tell it, in `insets`, which part they cover.
  */
-export const OfficeWorld = memo(function OfficeWorld({ agents, states, simulation, team, selectedId, onSelect, onMenu, board, signs, onServers, camera, insets, prefs, canDraw, paused, onReady, onFailure, bubbles }: OfficeWorldProps) {
+export const OfficeWorld = memo(function OfficeWorld({ agents, states, simulation, team, selectedId, onSelect, onMenu, board, projects, signs, onServers, camera, insets, prefs, canDraw, paused, onReady, onFailure, bubbles, work, scope }: OfficeWorldProps) {
   const [ready, setReady] = useState(false);
   const labels = useRef<LabelElements>(new Map());
   const keys = useMemo(() => cameraKeys(camera), [camera]);
@@ -117,9 +123,9 @@ export const OfficeWorld = memo(function OfficeWorld({ agents, states, simulatio
       className="relative h-full w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
     >
       <SceneBoundary onError={onFailure}>
-        <OfficeScene team={team} simulation={simulation} selectedId={selectedId} onSelect={onSelect} onMenu={onMenu} labels={labels} camera={camera} insets={insets} quality={prefs.quality} onReady={markReady} paused={paused} board={board} signs={signs} onServers={onServers} />
+        <OfficeScene team={team} simulation={simulation} selectedId={selectedId} onSelect={onSelect} onMenu={onMenu} labels={labels} camera={camera} insets={insets} quality={prefs.quality} onReady={markReady} paused={paused} board={board} projects={projects} signs={signs} onServers={onServers} />
       </SceneBoundary>
-      <FigureLabels agents={agents} states={states} simulation={simulation} selectedId={selectedId} elements={labels} mode={prefs.labels} bubbles={bubbles} />
+      <FigureLabels agents={agents} states={states} simulation={simulation} selectedId={selectedId} elements={labels} mode={prefs.labels} bubbles={bubbles} work={work} scope={scope} />
       {/* The same office, drawn at once: it is there before the scene is, and gives way to it. */}
       {fading ? (
         <div className={cn("absolute inset-0 z-20 bg-muted pt-16 pb-16 transition-opacity duration-500", FREE, ready && "pointer-events-none opacity-0")}>

@@ -2,6 +2,7 @@ import { cn } from "@ugur/core";
 import { CircleDashedIcon, SignalHighIcon, SignalLowIcon, type LucideIcon } from "lucide-react";
 import type { AgentSummary, OfficeDelivery, OfficeTask } from "../../types";
 import { AgentAvatar } from "../hud/AgentAvatar";
+import { ProjectName } from "../projects/marks";
 import { PRIORITY_LABEL } from "./filter";
 import { DOING, runningStep } from "./progress";
 
@@ -10,8 +11,8 @@ const PRIORITY_ICON: Partial<Record<OfficeTask["priority"], LucideIcon>> = { urg
 
 interface TaskCardProps {
   task: OfficeTask;
-  /** Named on the company level only. */
-  projectName: string | null;
+  /** The company level names the project of each ticket. */
+  company: boolean;
   agent: AgentSummary | null;
   selected: boolean;
   /** Its open way through the team, if there is one. */
@@ -38,7 +39,7 @@ function Priority({ priority }: { priority: OfficeTask["priority"] }) {
 }
 
 /** A ticket on the board: its title, and one quiet line about who and how it stands. */
-export function TaskCard({ task, projectName, agent, selected, delivery, onSelect }: TaskCardProps) {
+export function TaskCard({ task, company, agent, selected, delivery, onSelect }: TaskCardProps) {
   const owner = task.agent?.name ?? "nicht zugewiesen";
   return (
     <button
@@ -47,11 +48,12 @@ export function TaskCard({ task, projectName, agent, selected, delivery, onSelec
       aria-pressed={selected}
       className={cn("flex w-full flex-col gap-2 rounded-lg border bg-card/75 p-3 text-left shadow-xs transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", selected ? "border-ring bg-accent" : "border-border/60")}
     >
+      {company ? <ProjectName id={task.projectId} className="max-w-full text-xs text-muted-foreground" /> : null}
       <span className="line-clamp-3 text-sm leading-snug">{task.title}</span>
       <span className="flex w-full items-center gap-2 text-xs text-muted-foreground">
         {agent ? <AgentAvatar agent={agent} size="sm" /> : <CircleDashedIcon aria-hidden className="size-5 shrink-0" />}
         <span className="sr-only">{owner}</span>
-        {delivery ? <Standing delivery={delivery} /> : <span className="min-w-0 truncate">{projectName ?? owner}</span>}
+        {delivery ? <Standing delivery={delivery} /> : <span className="min-w-0 truncate">{owner}</span>}
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
           <Priority priority={task.priority} />
           {task.storyPoints ? <span className="font-mono">{task.storyPoints}</span> : null}

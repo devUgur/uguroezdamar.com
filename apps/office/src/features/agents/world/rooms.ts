@@ -102,12 +102,13 @@ export const ROOMS: Record<RoomKind, RoomBlueprint> = {
     direction: "northEast",
     capacity: 4,
     floor: "planks",
-    walls: { back: "window", left: "brick", right: "shelves" },
+    // The repositories hang where one sees them from the default camera, also above a full row of desks.
+    walls: { back: "window", left: "projects", right: "brick" },
     // A full room leaves its back wall free: there the next one begins.
     furnish: (desks) => [
       { piece: rug(1.5), at: { x: 0, z: -0.5 } },
       ...(desks < 3
-        ? [...desksAt([["back", -0.9], ["back", 0.9]], desks), against("left", bookshelf({ rows: 3 }), 0.32), { piece: beanbag(), at: { x: 0.2, z: -0.5 }, yaw: 0.3 }, ...corners(plant(0.9), floorLamp())]
+        ? [...desksAt([["back", -0.9], ["back", 0.9]], desks), against("right", bookshelf({ rows: 3 }), 0.32), { piece: beanbag(), at: { x: 0.2, z: -0.5 }, yaw: 0.3 }, ...corners(plant(0.9), floorLamp())]
         : desksAt([["left", -0.85], ["left", 0.85], ["right", -0.85], ["right", 0.85]], desks)),
     ],
   },

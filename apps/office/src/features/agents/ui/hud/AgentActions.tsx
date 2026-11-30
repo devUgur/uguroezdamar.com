@@ -3,6 +3,7 @@
 import { CirclePlusIcon, EyeIcon, ListTodoIcon, MessageSquareIcon, MonitorIcon, PanelRightIcon, SlidersHorizontalIcon, SquareKanbanIcon, TicketIcon, UserRoundIcon, XIcon, type LucideIcon } from "lucide-react";
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "@ugur/ui";
 import type { AgentSummary, Seat } from "../../types";
+import type { Ticket } from "../board/tickets";
 import type { AgentTab } from "../inspector/selection";
 import { ACTIVITY_LABEL, type AgentActivity } from "../office/agentState";
 import { AgentAvatar } from "./AgentAvatar";
@@ -16,7 +17,7 @@ export interface PersonFacts {
   activity: AgentActivity;
   /** Nobody is there to look at: their machine is off. */
   absent: boolean;
-  ticket: { id: string; title: string } | null;
+  ticket: Ticket | null;
   seat: Seat | null;
   selected: boolean;
 }

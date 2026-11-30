@@ -10,7 +10,7 @@ export interface WallParts {
 }
 
 /** What an outer wall is for. */
-export type WallStyle = "window" | "gallery" | "board" | "notes" | "brick" | "shelves";
+export type WallStyle = "window" | "gallery" | "board" | "projects" | "notes" | "brick" | "shelves";
 
 export const WALL_HEIGHT = 2.5;
 export const WALL_LOW = 0.3;
@@ -103,6 +103,19 @@ function boardWall(width: number): WallParts {
   return { low: wall.low, high: [...wall.high, box("woodDark", [3.3, 1.5, 0.05], [0, 1.62, 0.02], { bevel: 0.018 }), box("wood", [2.8, 0.04, 0.1], [0, 0.95, 0.06], { bevel: 0.012 }), ...[-0.3, 0, 0.3].map((x, index) => box((["accent", "blossom", "dark"] as const)[index] ?? "dark", [0.12, 0.025, 0.025], [x, 0.985, 0.07], { bevel: 0.008 }))] };
 }
 
+/** A framed panel under three lamps: on it hang the repositories (ui/world/fixtures/ProjectWall). */
+function projectsWall(width: number): WallParts {
+  const wall = shell(width, "plaster");
+  return {
+    low: wall.low,
+    high: [
+      ...wall.high,
+      box("woodDark", [3.3, 1.5, 0.05], [0, 1.62, 0.02], { bevel: 0.018 }),
+      ...[-0.9, 0, 0.9].flatMap((x) => [box("brass", [0.025, 0.025, 0.2], [x, 2.42, 0.1]), cylinder("warm", 0.07, 0.09, [x, 2.38, 0.2], 0.04)]),
+    ],
+  };
+}
+
 const NOTE_SLOTS = ["sunny", "blossom", "leafLight", "curtain", "paper"] as const;
 
 function notesWall(width: number): WallParts {
@@ -143,7 +156,7 @@ function shelvesWall(width: number): WallParts {
   return { low: wall.low, high: [...wall.high, ...things, ring("wood", 0.19, 0.025, [1.35, 1.75, 0.03]), cylinder("paper", 0.18, 0.02, [1.35, 1.75, 0.02], 0.18, [Math.PI / 2, 0, 0]), box("dark", [0.015, 0.11, 0.01], [1.35, 1.8, 0.036]), box("dark", [0.08, 0.015, 0.01], [1.385, 1.75, 0.036])] };
 }
 
-const BUILD: Record<WallStyle, (width: number) => WallParts> = { window: windowWall, gallery: galleryWall, board: boardWall, notes: notesWall, brick: brickWall, shelves: shelvesWall };
+const BUILD: Record<WallStyle, (width: number) => WallParts> = { window: windowWall, gallery: galleryWall, board: boardWall, projects: projectsWall, notes: notesWall, brick: brickWall, shelves: shelvesWall };
 
 export function outerWall(style: WallStyle, width: number): WallParts {
   return BUILD[style](width);

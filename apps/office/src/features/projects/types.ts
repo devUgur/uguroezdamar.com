@@ -101,6 +101,16 @@ export interface WorkingMemoryEntry {
   updatedAt: number;
 }
 
+/** A part of a page that loads on its own: what failed is said in its place. */
+export type Part<T> = { value: T; error: null } | { value: null; error: string };
+
+/** How the API reaches the repositories, and which ones it sees. */
+export interface Connections {
+  repositories: Part<GithubRepository[]>;
+  app: Part<GithubApp>;
+  canManage: boolean;
+}
+
 /** The platform's GitHub App (GET /api/github/app, ADR 0046). */
 export interface GithubApp {
   source: "database" | "secrets" | "none";

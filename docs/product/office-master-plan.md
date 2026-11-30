@@ -103,6 +103,16 @@ Das Zeitlimit von 40 Minuten bleibt als Fangnetz für Schritte in der Cloud, der
 | Bleibt im Portal | Team und Einladungen, Anfragen der Website, Portfolio (Neon) |
 | Offen | Abnahme durch den Owner; danach Entscheidung, ob die Portal-Seiten entfallen. Schreibende Aktionen sind nicht gegen dev ausgelöst, nur getestet |
 
+**Projektübergreifend arbeiten (01.12.2026, Teil von S3 in der Oberfläche):**
+
+| Teil | Stand |
+| --- | --- |
+| Projektwand | gebaut: im Entwicklungsraum, ein Feld je Repository mit Farbe, offenen und laufenden Tickets; Klick, Kopfleiste, Seitenleiste und Menü „Räume“ öffnen dasselbe Glasmenü |
+| Repositories verwalten | gebaut: Stand je Projekt, Wechsel in das Projekt, Tafel, Aufgabe, Gespräch, Autonomie; unter „Verbinden“ GitHub-Konto, Repository verbinden und entfernen |
+| Filter | gebaut: Bereich gilt für Büro, Tafel und Chats, wählbar auch am Eingabefeld; Projektreihe auf der Tafel |
+| Projektfarbe | gebaut: an der Figur (Projekt des Tickets), auf Karten und in Menüs; wer in einem anderen Projekt arbeitet, ist im gewählten Bereich blasser beschriftet und im Team-Menü getrennt |
+| Offen | Abnahme durch den Owner; Projekt eines freien Gesprächs an der Figur (die API meldet es nicht); Schlange und Vorrang je Projekt; weitere Anbieter neben GitHub |
+
 **Bewusst noch nicht:** eigene Einstellungen je Platz (Modell, Budget) und eine feste Zahl von Cloud-Plätzen. Rolle und Mitarbeiter sind in der Tabelle `agents` weiter eins; ADR 0048 nennt, wann sich das ändert.
 
 ## 1. Die Idee in drei Sätzen

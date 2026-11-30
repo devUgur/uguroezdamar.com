@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDownUpIcon, FlagIcon, FolderGit2Icon, ListFilterIcon, SquareKanbanIcon, UsersIcon, XIcon } from "lucide-react";
+import { ArrowDownUpIcon, FlagIcon, ListFilterIcon, SquareKanbanIcon, UsersIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import {
   Badge,
@@ -19,7 +19,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@ugur/ui";
-import type { AgentSummary, ThreadProject } from "../../types";
+import type { AgentSummary } from "../../types";
 import { AgentAvatar } from "../hud/AgentAvatar";
 import { COLUMNS, STATUS_LABEL } from "./board";
 import { activeChoices, NOBODY, NO_FILTER, PRIORITIES, PRIORITY_LABEL, SORT, toggled, type BoardFilter, type Sort } from "./filter";
@@ -27,8 +27,6 @@ import { activeChoices, NOBODY, NO_FILTER, PRIORITIES, PRIORITY_LABEL, SORT, tog
 interface BoardFilterMenuProps {
   filter: BoardFilter;
   agents: AgentSummary[];
-  /** Empty inside of a project: then there is nothing to choose. */
-  projects: ThreadProject[];
   onChange: (filter: BoardFilter) => void;
 }
 
@@ -59,8 +57,9 @@ function Boxes<T extends string>({ options, chosen, onToggle }: { options: { val
   ));
 }
 
-export function BoardFilterMenu({ filter, agents, projects, onChange }: BoardFilterMenuProps) {
-  const active = activeChoices(filter);
+export function BoardFilterMenu({ filter, agents, onChange }: BoardFilterMenuProps) {
+  // Projects have a row of their own on the board.
+  const active = activeChoices(filter) - filter.projects.length;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -72,11 +71,6 @@ export function BoardFilterMenu({ filter, agents, projects, onChange }: BoardFil
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuGroup>
-          {projects.length > 1 ? (
-            <Choices icon={<FolderGit2Icon />} label="Projekt" hint={filter.projects.length || null}>
-              <Boxes options={projects.map(({ id, name }) => ({ value: id, label: <span className="truncate">{name}</span> }))} chosen={filter.projects} onToggle={(id) => onChange({ ...filter, projects: toggled(filter.projects, id) })} />
-            </Choices>
-          ) : null}
           <Choices icon={<UsersIcon />} label="Zuständig" hint={filter.agents.length || null}>
             <Boxes
               options={[
@@ -116,7 +110,7 @@ export function BoardFilterMenu({ filter, agents, projects, onChange }: BoardFil
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
-          <DropdownMenuItem disabled={!active} onSelect={() => onChange({ ...NO_FILTER, text: filter.text, quick: filter.quick, sort: filter.sort })}>
+          <DropdownMenuItem disabled={!active} onSelect={() => onChange({ ...NO_FILTER, text: filter.text, quick: filter.quick, sort: filter.sort, projects: filter.projects })}>
             <XIcon />
             Filter zurücksetzen
           </DropdownMenuItem>
@@ -127,9 +121,8 @@ export function BoardFilterMenu({ filter, agents, projects, onChange }: BoardFil
 }
 
 /** The active choices in a row, each with the way to drop it. */
-export function ActiveFilters({ filter, agents, projects, onChange }: BoardFilterMenuProps) {
+export function ActiveFilters({ filter, agents, onChange }: BoardFilterMenuProps) {
   const chips = [
-    ...filter.projects.map((id) => ({ key: id, label: projects.find((project) => project.id === id)?.name ?? id, next: { ...filter, projects: toggled(filter.projects, id) } })),
     ...filter.agents.map((id) => ({ key: id, label: id === NOBODY ? "nicht zugewiesen" : (agents.find((agent) => agent.id === id)?.name ?? id), next: { ...filter, agents: toggled(filter.agents, id) } })),
     ...filter.priorities.map((entry) => ({ key: entry, label: PRIORITY_LABEL[entry], next: { ...filter, priorities: toggled(filter.priorities, entry) } })),
     ...filter.statuses.map((entry) => ({ key: entry, label: STATUS_LABEL[entry], next: { ...filter, statuses: toggled(filter.statuses, entry) } })),

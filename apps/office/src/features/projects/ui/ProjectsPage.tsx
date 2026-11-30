@@ -3,11 +3,11 @@ import { LockIcon } from "lucide-react";
 import { Badge, Button } from "@ugur/ui";
 import { ActionForm, Submit } from "@/src/ui/ActionForm";
 import { Block, listBox, Nothing, Notice, Page } from "@/src/ui/parts";
-import { unregisterProject } from "../actions";
+import { registerProject, unregisterProject } from "../actions";
 import type { Projects } from "../queries";
 import type { Project } from "../types";
 import { GithubPanel } from "./GithubPanel";
-import { RepositoryPicker } from "./RepositoryPicker";
+import { RepositoryList } from "./RepositoryList";
 
 interface ProjectsPageProps {
   data: Projects;
@@ -68,7 +68,7 @@ export function ProjectsPage({ data, notice, error }: ProjectsPageProps) {
       </Block>
       <Block title="GitHub-Verbindung">{app.value ? <GithubPanel app={app.value} canManage={canManage} /> : <Notice tone="error">{app.error}</Notice>}</Block>
       <Block title="Repository hinzufügen" hint="Alles, was die GitHub-Verbindung sieht. Sehen heißt noch nicht schreiben: Erst als Projekt arbeiten die Agenten darin.">
-        {repositories.value ? <RepositoryPicker repositories={repositories.value} canManage={canManage} /> : <Notice tone="error">{repositories.error}</Notice>}
+        {repositories.value ? <RepositoryList repositories={repositories.value} canManage={canManage} onAdd={registerProject} onRemove={unregisterProject} /> : <Notice tone="error">{repositories.error}</Notice>}
       </Block>
     </Page>
   );

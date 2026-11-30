@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SendHorizontalIcon } from "lucide-react";
 import { cn } from "@ugur/core";
 import { Button, Kbd, Textarea, toast } from "@ugur/ui";
@@ -16,6 +16,8 @@ interface CommandBarProps {
   agents: AgentSummary[];
   states: Record<string, AgentLiveState>;
   scope: OfficeScope;
+  /** Says and changes which project the message is about. */
+  scopeSwitch?: ReactNode;
   /** The agent behind the selection in the office: a single recipient follows it. */
   selectedAgent: string | null;
   /** Opens one agent's conversation in the inspector, where the answer comes. */
@@ -32,7 +34,7 @@ function typingSomewhere(target: EventTarget | null): boolean {
  * The office's own input, bottom centre: speak or write to one agent, several or all. Each one answers in its
  * conversation in this scope, the one the inspector shows.
  */
-export function CommandBar({ agents, states, scope, selectedAgent, onOpenChat, className }: CommandBarProps) {
+export function CommandBar({ agents, states, scope, scopeSwitch, selectedAgent, onOpenChat, className }: CommandBarProps) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [recipients, setRecipients] = useState<Recipients>(() => defaultRecipients(agents, selectedAgent));
@@ -96,6 +98,7 @@ export function CommandBar({ agents, states, scope, selectedAgent, onOpenChat, c
         void submit();
       }}
     >
+      {scopeSwitch}
       <RecipientPicker agents={agents} states={states} value={recipients} onChange={setRecipients} />
       <label htmlFor="office-command" className="sr-only">
         Nachricht

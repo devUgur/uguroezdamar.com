@@ -2,10 +2,11 @@
 
 import { memo, type RefObject } from "react";
 import { cn } from "@ugur/core";
-import type { AgentSummary } from "../../types";
+import type { AgentSummary, OfficeScope } from "../../types";
 import type { OfficeSimulation } from "../../world/simulation";
 import type { ShownBubble } from "../bubbles/bubbles";
 import { SpeechBubbles } from "../bubbles/SpeechBubbles";
+import { ProjectName } from "../projects/marks";
 import type { AgentLiveState } from "../office/agentState";
 import { CAPTION_LABEL } from "./captions";
 import type { LabelElements } from "./labels";
@@ -21,12 +22,16 @@ interface LabelProps {
   bubbles: readonly ShownBubble[] | undefined;
   /** Only the bubbles: the names are switched off. */
   nameless: boolean;
+  /** The project of the ticket at hand. */
+  projectId: string | null;
+  /** That project is not the one of the scope. */
+  elsewhere: boolean;
 }
 
 const NONE: readonly ShownBubble[] = [];
 
 /** Agents on a pause show only their name, so work stands out. */
-const Label = memo(function Label({ agent, state, simulation, selected, elements, bubbles, nameless }: LabelProps) {
+const Label = memo(function Label({ agent, state, simulation, selected, elements, bubbles, nameless, projectId, elsewhere }: LabelProps) {
   const caption = useCaption(simulation, agent.id);
   const activity = state?.activity ?? "idle";
   const detailed = activity !== "idle" || caption === "handoff" || caption === "toMeeting" || selected;
@@ -36,7 +41,7 @@ const Label = memo(function Label({ agent, state, simulation, selected, elements
         if (element) elements.current.set(agent.id, element);
         else elements.current.delete(agent.id);
       }}
-      className={cn("invisible absolute left-0 top-0 flex flex-col items-center gap-1 whitespace-nowrap will-change-transform select-none", detailed && "z-10")}
+      className={cn("invisible absolute left-0 top-0 flex flex-col items-center gap-1 whitespace-nowrap will-change-transform select-none", detailed && "z-10", elsewhere && !selected && "opacity-45")}
     >
       {bubbles ? <SpeechBubbles bubbles={bubbles} /> : null}
       {!bubbles && state?.bubble ? <div className="max-w-56 truncate rounded-md border border-border bg-card px-2 py-1 text-xs shadow-sm">{state.bubble}</div> : null}
@@ -44,6 +49,7 @@ const Label = memo(function Label({ agent, state, simulation, selected, elements
       <div className={cn("rounded px-1.5 py-0.5 text-center", nameless && "hidden", detailed ? "bg-background/90 text-xs shadow-sm" : "bg-background/60 text-[0.6875rem]")}>
         <span className={detailed ? "font-semibold" : "text-muted-foreground"}>{agent.name}</span>
         {detailed && caption ? <span className={cn("ml-1", activity === "error" ? "rounded bg-destructive px-1 text-destructive-foreground" : "text-muted-foreground")}>{CAPTION_LABEL[caption]}</span> : null}
+        {projectId && activity !== "idle" ? <ProjectName id={projectId} className="flex max-w-40 justify-center text-[0.6875rem] text-muted-foreground" /> : null}
       </div>
     </div>
   );
@@ -59,10 +65,13 @@ interface FigureLabelsProps {
   mode: "all" | "work" | "none";
   /** Speech bubbles by person; null while they are switched off. */
   bubbles: Readonly<Record<string, readonly ShownBubble[]>> | null;
+  /** The project everybody works in, by person. */
+  work: Readonly<Record<string, string | null>>;
+  scope: OfficeScope;
 }
 
 /** Name, state and speech bubble of every figure as ordinary DOM above the 3D canvas; the scene moves them. */
-export function FigureLabels({ agents, states, simulation, selectedId, elements, mode, bubbles }: FigureLabelsProps) {
+export function FigureLabels({ agents, states, simulation, selectedId, elements, mode, bubbles, work, scope }: FigureLabelsProps) {
   const named = (id: string) => mode === "all" || (mode === "work" && (id === selectedId || (states[id]?.activity ?? "idle") !== "idle"));
   // Whoever speaks is shown, also when names are off: then only the bubbles.
   const shown = agents.filter(({ id }) => named(id) || bubbles?.[id]?.length);
@@ -78,6 +87,8 @@ export function FigureLabels({ agents, states, simulation, selectedId, elements,
           elements={elements}
           bubbles={bubbles ? (bubbles[agent.id] ?? NONE) : undefined}
           nameless={!named(agent.id)}
+          projectId={work[agent.id] ?? null}
+          elsewhere={Boolean(scope && work[agent.id] && work[agent.id] !== scope && (states[agent.id]?.activity ?? "idle") !== "idle")}
         />
       ))}
     </div>

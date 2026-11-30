@@ -1,13 +1,12 @@
 import { cn } from "@ugur/core";
 import { Button, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@ugur/ui";
-import type { AgentSummary, OfficeDelivery, OfficeTask, TaskStatus, ThreadProject } from "../../types";
+import type { AgentSummary, OfficeDelivery, OfficeTask, TaskStatus } from "../../types";
 import { COLUMNS } from "./board";
 import { TaskCard } from "./TaskCard";
 
 interface TaskBoardProps {
   /** In the order they are shown. */
   tasks: OfficeTask[];
-  projects: ThreadProject[];
   agents: AgentSummary[];
   /** Company level: cards name their project. */
   company: boolean;
@@ -29,9 +28,8 @@ const MARK: Record<TaskStatus, string> = { backlog: "bg-border", ready: "bg-mute
 const LABEL = Object.fromEntries(COLUMNS.map(({ status, label }) => [status, label])) as Record<TaskStatus, string>;
 
 /** The tickets by status. A status without tickets has no column; its name stands at the end. */
-export function TaskBoard({ tasks, projects, agents, company, layout, selectedId, onSelectTask, deliveries, onReset }: TaskBoardProps) {
+export function TaskBoard({ tasks, agents, company, layout, selectedId, onSelectTask, deliveries, onReset }: TaskBoardProps) {
   const open = new Map(deliveries.filter((delivery) => OPEN_DELIVERY.has(delivery.status)).map((delivery) => [delivery.taskId, delivery]));
-  const names = new Map(projects.map((project) => [project.id, project.name]));
   const order = layout === "list" ? READING_ORDER : COLUMNS.map(({ status }) => status);
   const groups = order.map((status) => ({ status, own: tasks.filter((task) => task.status === status) }));
   const filled = groups.filter(({ own }) => own.length);
@@ -69,7 +67,7 @@ export function TaskBoard({ tasks, projects, agents, company, layout, selectedId
               <li key={task.id}>
                 <TaskCard
                   task={task}
-                  projectName={company ? (task.projectId ? (names.get(task.projectId) ?? task.projectId) : "ohne Projekt") : null}
+                  company={company}
                   agent={agents.find((agent) => agent.id === task.agent?.id) ?? null}
                   selected={task.id === selectedId}
                   delivery={open.get(task.id) ?? null}

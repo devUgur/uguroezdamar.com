@@ -4,9 +4,7 @@ import { agentsApi } from "@/src/adapters/agents-api";
 import { requireSession } from "@/src/adapters/session";
 import { reason } from "@/src/adapters/viewer";
 import { PROJECT_ID } from "@/src/lib/action";
-import type { GithubApp, GithubRepository, KnowledgeHit, KnowledgeStatus, Project, ProjectPreviews, ProjectTask, Sprint, WorkingMemoryEntry } from "./types";
-
-type Part<T> = { value: T; error: null } | { value: null; error: string };
+import type { Connections, GithubApp, GithubRepository, KnowledgeHit, KnowledgeStatus, Part, Project, ProjectPreviews, ProjectTask, Sprint, WorkingMemoryEntry } from "./types";
 
 /** A part that fails is reported in its place; the rest of the page still works. */
 const part = <T>(load: Promise<T>): Promise<Part<T>> =>
@@ -15,22 +13,21 @@ const part = <T>(load: Promise<T>): Promise<Part<T>> =>
     (error: unknown) => ({ value: null, error: reason(error) }),
   );
 
-export interface Projects {
+export interface Projects extends Connections {
   projects: Part<Project[]>;
-  repositories: Part<GithubRepository[]>;
-  app: Part<GithubApp>;
-  canManage: boolean;
+}
+
+/** The repositories GitHub shows, and how the API reaches GitHub. */
+export async function fetchConnections(actor: string): Promise<Omit<Connections, "canManage">> {
+  const [repositories, app] = await Promise.all([part(agentsApi<GithubRepository[]>("/api/github/repositories", actor)), part(agentsApi<GithubApp>("/api/github/app", actor))]);
+  return { repositories, app };
 }
 
 /** Registered projects, the repositories GitHub shows, and how the API reaches GitHub. */
 export async function getProjects(): Promise<Projects> {
   const { email, canManage } = await requireSession("/settings/projects");
-  const [projects, repositories, app] = await Promise.all([
-    part(agentsApi<Project[]>("/api/projects", email)),
-    part(agentsApi<GithubRepository[]>("/api/github/repositories", email)),
-    part(agentsApi<GithubApp>("/api/github/app", email)),
-  ]);
-  return { projects, repositories, app, canManage };
+  const [projects, connections] = await Promise.all([part(agentsApi<Project[]>("/api/projects", email)), fetchConnections(email)]);
+  return { projects, ...connections, canManage };
 }
 
 export interface ProjectDetail {

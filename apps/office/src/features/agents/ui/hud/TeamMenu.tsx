@@ -3,8 +3,11 @@
 import { useState } from "react";
 import { ChevronDownIcon, HouseIcon, UsersIcon } from "lucide-react";
 import { AvatarGroup, Button, DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@ugur/ui";
+import type { OfficeScope } from "../../types";
 import type { OfficeSimulation } from "../../world/simulation";
 import { ACTIVITY_LABEL, type AgentActivity } from "../office/agentState";
+import { ProjectDot } from "../projects/marks";
+import { isElsewhere } from "../projects/summary";
 import { CAPTION_LABEL } from "../world/captions";
 import { useCaption } from "../world/useOfficeSimulation";
 import { AgentActions, type AgentAction, type PersonFacts } from "./AgentActions";
@@ -12,6 +15,8 @@ import { AgentAvatar } from "./AgentAvatar";
 
 interface TeamMenuProps {
   team: PersonFacts[];
+  /** Inside of a project, whoever works in another one is listed apart. */
+  scope: OfficeScope;
   simulation: OfficeSimulation;
   /** Choosing somebody: the camera goes there. */
   onPick: (id: string) => void;
@@ -36,7 +41,10 @@ function Member({ facts, simulation, onPick, onAction }: { facts: PersonFacts } 
         <AgentAvatar agent={person} activity={absent ? undefined : activity} className={absent ? "opacity-60" : undefined} />
         <span className="grid min-w-0 flex-1 leading-tight">
           <span className="truncate font-medium">{person.name}</span>
-          <span className="truncate text-xs text-muted-foreground">{doing}</span>
+          <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+            {ticket && !absent && activity !== "idle" ? <ProjectDot id={ticket.projectId} className="size-2" /> : null}
+            <span className="truncate">{doing}</span>
+          </span>
         </span>
       </DropdownMenuSubTrigger>
       <DropdownMenuPortal>
@@ -49,7 +57,7 @@ function Member({ facts, simulation, onPick, onAction }: { facts: PersonFacts } 
 }
 
 /** The team with faces, by what matters first. */
-export function TeamMenu({ team, simulation, onPick, onAction, onOverview }: TeamMenuProps) {
+export function TeamMenu({ team, scope, simulation, onPick, onAction, onOverview }: TeamMenuProps) {
   const [open, setOpen] = useState(false);
   const pick = (id: string) => {
     onPick(id);
@@ -57,8 +65,10 @@ export function TeamMenu({ team, simulation, onPick, onAction, onOverview }: Tea
     setOpen(false);
   };
   const chosen = team.find((facts) => facts.selected) ?? null;
+  const here = team.filter((facts) => !facts.absent && !(facts.activity !== "idle" && isElsewhere(facts.ticket, scope)));
   const groups = [
-    ...GROUPS.map(({ label, activities }) => ({ label, members: team.filter((facts) => !facts.absent && activities.includes(facts.activity)) })),
+    ...GROUPS.map(({ label, activities }) => ({ label, members: here.filter((facts) => activities.includes(facts.activity)) })),
+    { label: "In einem anderen Projekt", members: team.filter((facts) => !facts.absent && !here.includes(facts)) },
     { label: "Offline", members: team.filter((facts) => facts.absent) },
   ].filter(({ members }) => members.length);
   return (

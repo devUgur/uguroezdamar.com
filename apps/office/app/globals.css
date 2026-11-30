@@ -24,6 +24,16 @@
 	--radius-lg: calc(var(--radius) + 2px);
 	--radius-xl: calc(var(--radius) + 4px);
 
+	/* One color per project, the same in the world and in every menu (ui/projects/tones.ts). */
+	--color-project-1: hsl(var(--project-1));
+	--color-project-2: hsl(var(--project-2));
+	--color-project-3: hsl(var(--project-3));
+	--color-project-4: hsl(var(--project-4));
+	--color-project-5: hsl(var(--project-5));
+	--color-project-6: hsl(var(--project-6));
+	--color-project-7: hsl(var(--project-7));
+	--color-project-8: hsl(var(--project-8));
+
 	--color-room-forum: hsl(var(--room-forum));
 	--color-room-command: hsl(var(--room-command));
 	--color-room-planning: hsl(var(--room-planning));
@@ -164,6 +174,14 @@
 	--room-dev: 208 46% 50%;
 	--room-server: 256 32% 56%;
 	--room-qa: 146 32% 44%;
+	--project-1: 208 46% 50%;
+	--project-2: 14 58% 52%;
+	--project-3: 146 34% 42%;
+	--project-4: 40 74% 50%;
+	--project-5: 256 36% 58%;
+	--project-6: 346 50% 56%;
+	--project-7: 186 46% 42%;
+	--project-8: 84 34% 44%;
 	--room-lounge: 346 46% 58%;
 	--skin-porcelain: 24 66% 84%;
 	--skin-peach: 24 62% 76%;
@@ -262,6 +280,14 @@
 	--room-dev: 208 48% 52%;
 	--room-server: 256 38% 60%;
 	--room-qa: 146 32% 44%;
+	--project-1: 208 52% 58%;
+	--project-2: 14 58% 58%;
+	--project-3: 146 34% 50%;
+	--project-4: 40 64% 54%;
+	--project-5: 256 44% 66%;
+	--project-6: 346 48% 62%;
+	--project-7: 186 46% 50%;
+	--project-8: 84 34% 52%;
 	--room-lounge: 346 44% 56%;
 	--skin-porcelain: 24 46% 76%;
 	--skin-peach: 24 44% 68%;

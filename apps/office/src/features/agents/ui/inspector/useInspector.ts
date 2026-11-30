@@ -27,7 +27,7 @@ export function useInspector() {
   }, []);
 
   const setView = useCallback((next: MainView) => {
-    changeAddress((query) => (next === "board" ? query.set("view", "board") : query.delete("view")));
+    changeAddress((query) => (next === "world" ? query.delete("view") : query.set("view", next)));
   }, []);
 
   return { selection, tab, view, select, setTab, setView };

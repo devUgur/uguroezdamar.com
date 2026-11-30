@@ -65,7 +65,7 @@ export function useOfficeData(
   const waiting = useMemo(() => needsOwner(current, scope), [current, scope]);
   const tickets = useMemo(() => {
     const known = currentTickets(current);
-    for (const seat of seats) if (seat.jobs[0]) known[seat.occupant.id] = { id: seat.jobs[0].taskId, title: seat.jobs[0].title };
+    for (const seat of seats) if (seat.jobs[0]) known[seat.occupant.id] = { id: seat.jobs[0].taskId, title: seat.jobs[0].title, projectId: seat.jobs[0].projectId };
     return known;
   }, [current, seats]);
   // Written anew only when a sign says something else: each one is a picture.

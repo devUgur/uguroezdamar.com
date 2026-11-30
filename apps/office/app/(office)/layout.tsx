@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { cookies } from "next/headers";
 import { getCurrentSession, portalUrl } from "@/src/adapters/session";
 import { listProjectsOrNone, OfficePage, OfficeShell } from "@/src/features/agents";
+import { ConnectDesk } from "@/src/features/projects";
 import { SignIn } from "@/src/ui/SignIn";
 
 /**
@@ -20,7 +21,7 @@ export default async function OfficeLayout({ children }: { children: ReactNode }
       projects={projects}
       portalUrl={portalUrl()}
       sidebarOpen={remembered ? remembered !== "false" : null}
-      office={<OfficePage />}
+      office={<OfficePage connect={<ConnectDesk />} />}
     >
       {children}
     </OfficeShell>

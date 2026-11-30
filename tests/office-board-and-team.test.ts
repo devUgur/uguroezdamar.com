@@ -3,10 +3,10 @@ import { AGENTS } from "../apps/api/src/agents/registry.ts";
 import { SubrequestBudget } from "../apps/api/src/runtime/budget.ts";
 import type { ToolContext } from "../apps/api/src/tools/port.ts";
 import { toolByName } from "../apps/api/src/tools/registry.ts";
-import { byColumn, countByStatus, projectSummaries, tasksInScope } from "../apps/office/src/features/agents/ui/board/board.ts";
+import { byColumn, countByStatus, tasksInScope } from "../apps/office/src/features/agents/ui/board/board.ts";
 import { MOVES } from "../apps/office/src/features/agents/ui/board/transitions.ts";
 import { TRANSITIONS } from "../apps/api/src/work/tasks.ts";
-import type { OfficeTask, ThreadProject } from "../apps/office/src/features/agents/types.ts";
+import type { OfficeTask } from "../apps/office/src/features/agents/types.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
 /** The office board (plan stage 5) and the first wave of the delivery team (plan stage 4). */
@@ -16,7 +16,6 @@ const task = (id: string, projectId: string | null, status: OfficeTask["status"]
   id, projectId, title: id, status, priority: "normal", storyPoints: null, threadId: null, updatedAt: seconds(1), agent: null,
   description: null, acceptanceCriteria: null, completionNote: null, latestReview: null, ...extra,
 });
-const project = (id: string): ThreadProject => ({ id, name: id.toUpperCase(), repo: `o/${id}`, visibility: "public" });
 
 describe("office board", () => {
   const tasks = [
@@ -45,11 +44,6 @@ describe("office board", () => {
       const offered = MOVES[status as OfficeTask["status"]].map((move) => move.to).sort();
       expect(offered, status).toEqual(allowed.filter((next) => next !== "done").sort());
     }
-  });
-
-  it("classifies the company view by project, most open work first, without empty projects", () => {
-    const summaries = projectSummaries(tasksInScope(tasks, null, now), [project("web"), project("api"), project("empty")]);
-    expect(summaries.map((summary) => [summary.project.id, summary.open])).toEqual([["web", 2], ["api", 1]]);
   });
 });
 

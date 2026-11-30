@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@ugur/core";
-import { SidebarInset, SidebarProvider, useSidebar } from "@ugur/ui";
+import { SidebarInset, SidebarProvider, toast, useSidebar } from "@ugur/ui";
 import { rememberPlace } from "@/src/lib/place";
 import type { ThreadProject } from "../../types";
-import { useAddress } from "../office/address";
+import { changeAddress, useAddress } from "../office/address";
+import { ProjectMarksProvider } from "../projects/marks";
 import { PortalUrlProvider } from "../portal";
 import { OfficeSidebar } from "./OfficeSidebar";
 
@@ -55,6 +56,24 @@ function SettingsAccess() {
   return null;
 }
 
+/** What GitHub's way back into the office says (the settings show it on their own page). */
+function WayBack() {
+  const pathname = usePathname();
+  const query = useAddress();
+  const notice = query.get("notice");
+  const error = query.get("error");
+  useEffect(() => {
+    if (pathname.startsWith("/settings") || (!notice && !error)) return;
+    if (error) toast.error(error);
+    else toast.success(notice);
+    changeAddress((next) => {
+      next.delete("notice");
+      next.delete("error");
+    }, true);
+  }, [pathname, notice, error]);
+  return null;
+}
+
 /** The frame of every office page: the sidebar (icons, wide, or a sheet on the phone) and the page beside it. */
 export function OfficeShell({ projects, portalUrl, sidebarOpen, office, children }: OfficeShellProps) {
   const pathname = usePathname();
@@ -65,19 +84,22 @@ export function OfficeShell({ projects, portalUrl, sidebarOpen, office, children
   if (!away && !visited) setVisited(true);
   return (
     <PortalUrlProvider value={portalUrl}>
-      <SidebarProvider defaultOpen={sidebarOpen ?? true} className="h-dvh min-h-0 overflow-hidden">
-        <SettingsAccess />
-        {sidebarOpen === null ? <StartNarrow /> : null}
-        <OfficeSidebar projects={projects} />
-        <SidebarInset className="min-w-0 overflow-hidden">
-          {visited ? (
-            <div inert={covered} className={cn("absolute inset-0", away && "invisible opacity-0")}>
-              {office}
-            </div>
-          ) : null}
-          {children}
-        </SidebarInset>
-      </SidebarProvider>
+      <ProjectMarksProvider projects={projects}>
+        <SidebarProvider defaultOpen={sidebarOpen ?? true} className="h-dvh min-h-0 overflow-hidden">
+          <SettingsAccess />
+          <WayBack />
+          {sidebarOpen === null ? <StartNarrow /> : null}
+          <OfficeSidebar projects={projects} />
+          <SidebarInset className="min-w-0 overflow-hidden">
+            {visited ? (
+              <div inert={covered} className={cn("absolute inset-0", away && "invisible opacity-0")}>
+                {office}
+              </div>
+            ) : null}
+            {children}
+          </SidebarInset>
+        </SidebarProvider>
+      </ProjectMarksProvider>
     </PortalUrlProvider>
   );
 }

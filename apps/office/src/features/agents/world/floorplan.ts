@@ -145,7 +145,12 @@ function layWalls(rooms: Room[]): { walls: Wall[]; doorways: Doorway[] } {
       const [from, to] = corners.filter((corner) => (corner.x - room.center.x) * normal.x + (corner.z - room.center.z) * normal.z > APOTHEM - 0.01);
       if (!from || !to) continue;
       const neighbour = byCell.get(hexKey(cell));
-      if (!neighbour) walls.push({ roomId: room.id, kind: room.kind, from, to, normal, style: ROOMS[room.kind].walls[wallSide(room, normal)] });
+      if (!neighbour) {
+        const style = ROOMS[room.kind].walls[wallSide(room, normal)];
+        // The repositories hang once, in the first dev room; a room that grows outward has several walls on one side.
+        const again = style === "projects" && walls.some((wall) => wall.style === "projects");
+        walls.push({ roomId: room.id, kind: room.kind, from, to, normal, style: again ? "brick" : style });
+      }
       // Every doorway once, from the room that comes first.
       if (neighbour && rooms.indexOf(neighbour) > rooms.indexOf(room)) {
         const reach = APOTHEM + GAP / 2;
@@ -188,11 +193,11 @@ export function buildFloorplan(agents: WorldAgent[]): Floorplan {
   }
 
   for (const wall of walls) {
-    if (wall.style !== "board") continue;
+    if (wall.style !== "board" && wall.style !== "projects") continue;
     const inside = 0.056;
     plan.fixtures.push({
-      id: `${wall.roomId}/board`,
-      kind: "board",
+      id: `${wall.roomId}/${wall.style}`,
+      kind: wall.style,
       roomId: wall.roomId,
       y: 1.62,
       x: (wall.from.x + wall.to.x) / 2 - wall.normal.x * inside,

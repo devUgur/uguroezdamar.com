@@ -12,6 +12,7 @@ import { CameraRig, type CameraApi } from "./CameraRig";
 import { Figure } from "./figure/Figure";
 import type { OfficeWallBoard } from "./fixtures/Board";
 import { Fixtures } from "./fixtures/Fixtures";
+import type { OfficeProjectWall } from "./fixtures/ProjectWall";
 import type { OfficeSigns } from "./fixtures/Sign";
 import { FigureShadows, Ground } from "./Ground";
 import type { Insets } from "./framing";
@@ -41,6 +42,7 @@ export interface OfficeSceneProps {
   /** Nobody looks: the scene stays as it is and draws nothing. */
   paused: boolean;
   board: OfficeWallBoard;
+  projects: OfficeProjectWall;
   signs: OfficeSigns;
   onServers?: () => void;
 }
@@ -87,7 +89,7 @@ function Clock({ simulation, reducedMotion, onReady }: { simulation: OfficeSimul
  * The office in 3D. It renders when the team, the selection or the theme changes; everything that moves reads the
  * simulation in its own frame callback, without React.
  */
-function OfficeScene({ team, simulation, selectedId, onSelect, onMenu, labels, camera, insets, quality: wanted, onReady, paused, board, signs, onServers }: OfficeSceneProps) {
+function OfficeScene({ team, simulation, selectedId, onSelect, onMenu, labels, camera, insets, quality: wanted, onReady, paused, board, projects, signs, onServers }: OfficeSceneProps) {
   const colors = useWorldColors();
   const quality = useQuality(wanted);
   const reducedMotion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches, []);
@@ -117,7 +119,7 @@ function OfficeScene({ team, simulation, selectedId, onSelect, onMenu, labels, c
       {plan.rooms.map((room) => (
         <RoomMark key={room.id} room={room} simulation={simulation} colors={colors} />
       ))}
-      <Fixtures simulation={simulation} colors={colors} board={board} signs={signs} onServers={onServers} />
+      <Fixtures simulation={simulation} colors={colors} board={board} projects={projects} signs={signs} onServers={onServers} />
       <FigureShadows ids={ids} simulation={simulation} color={colors.world.ink} />
       {team.map(({ id, role }) => (
         <Figure key={id} id={id} role={role} simulation={simulation} colors={colors} selected={selectedId === id} registry={figures} onSelect={onSelect} onMenu={onMenu} />

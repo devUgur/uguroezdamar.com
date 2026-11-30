@@ -10,8 +10,8 @@ export type Selection =
 export const AGENT_TABS = ["chat", "work", "settings", "profile"] as const;
 export type AgentTab = (typeof AGENT_TABS)[number];
 
-/** The middle of the office: the world or the board in full width. */
-export type MainView = "world" | "board";
+/** The middle of the office: the world, or what lies over it in full width. */
+export type MainView = "world" | "board" | "projects";
 
 const AREAS = ["usage", "work", "approvals", "autonomy", "initiatives"] as const;
 /** "cloud" or "node:<id>" (GET /api/seats). */
@@ -50,5 +50,6 @@ export function parseTab(query: Query): AgentTab {
 }
 
 export function parseMainView(query: Query): MainView {
-  return query.get("view") === "board" ? "board" : "world";
+  const view = query.get("view");
+  return view === "board" || view === "projects" ? view : "world";
 }

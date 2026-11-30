@@ -7,6 +7,7 @@ import type { AgentSummary, OfficeDelivery, OfficeTask, ThreadProject } from "..
 import type { Selection } from "../inspector/selection";
 import { ActiveFilters, BoardFilterMenu } from "./BoardFilterMenu";
 import { activeChoices, filterTasks, NO_FILTER, QUICK, quickCounts, type BoardFilter, type Quick } from "./filter";
+import { ProjectDot } from "../projects/marks";
 import { TaskBoard } from "./TaskBoard";
 
 interface BoardDialogProps {
@@ -66,7 +67,7 @@ export function BoardDialog({ open, onOpenChange, container, title, tasks, proje
             <SearchIcon aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input type="search" value={filter.text} onChange={(event) => onFilter({ ...filter, text: event.target.value })} placeholder="Suchen …" aria-label="Aufgaben durchsuchen" className="h-8 pl-8" />
           </div>
-          <BoardFilterMenu filter={filter} agents={agents} projects={offered} onChange={onFilter} />
+          <BoardFilterMenu filter={filter} agents={agents} onChange={onFilter} />
           <ToggleGroup type="single" variant="outline" size="sm" value={layout} onValueChange={(value) => value && setChosen(value === "list" ? "list" : "columns")} aria-label="Darstellung">
             <ToggleGroupItem value="columns" aria-label="Spalten">
               <Columns3Icon />
@@ -76,11 +77,20 @@ export function BoardDialog({ open, onOpenChange, container, title, tasks, proje
             </ToggleGroupItem>
           </ToggleGroup>
         </div>
-        <ActiveFilters filter={filter} agents={agents} projects={projects} onChange={onFilter} />
+        {offered.length > 1 ? (
+          <ToggleGroup type="multiple" variant="outline" size="sm" spacing={1} value={[...filter.projects]} onValueChange={(chosen) => onFilter({ ...filter, projects: chosen })} aria-label="Projekte" className="w-full flex-wrap">
+            {offered.map((project) => (
+              <ToggleGroupItem key={project.id} value={project.id} className="h-7 gap-1.5 rounded-full px-2.5 text-xs">
+                <ProjectDot id={project.id} className="size-2" />
+                {project.name}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        ) : null}
+        <ActiveFilters filter={filter} agents={agents} onChange={onFilter} />
       </div>
       <TaskBoard
         tasks={visible}
-        projects={projects}
         agents={agents}
         company={company}
         layout={layout}

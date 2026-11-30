@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@ugur/ui";
 import type { OfficeBoard, OfficeRoom } from "../../types";
@@ -26,6 +26,11 @@ import { Overview } from "../inspector/Overview";
 import type { AgentTab, Selection } from "../inspector/selection";
 import { useDesktop } from "../inspector/useDesktop";
 import { useInspector } from "../inspector/useInspector";
+import { useProjectTones } from "../projects/marks";
+import type { ProjectAction } from "../projects/ProjectCard";
+import { ProjectsDialog } from "../projects/ProjectsDialog";
+import { ScopeSwitch } from "../projects/ScopeSwitch";
+import { projectStates } from "../projects/summary";
 import type { CameraApi } from "../world/CameraRig";
 import type { Insets } from "../world/framing";
 import { DEVELOPER, personOf } from "./seats";
@@ -40,6 +45,8 @@ interface AgentOfficeProps {
   liveOrigin: string | null;
   /** Owner rights from the office session: autonomy and agent settings are editable. */
   canManage: boolean;
+  /** The way to connect repositories; another feature brings it (app/(office)/layout.tsx). */
+  connect?: ReactNode;
 }
 
 /** The bar with its distance to the edge: the camera keeps this strip free. */
@@ -49,13 +56,13 @@ const BAR = 56;
  * The office like a game: the world fills the stage, and bar, board and inspector lie over it. Scope (?project=),
  * selection (?select=) and board (?view=board) live in the address and only filter loaded data in the browser.
  */
-export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: AgentOfficeProps) {
+export function AgentOffice({ room, initialBoard, liveOrigin, canManage, connect = null }: AgentOfficeProps) {
   const { agents, projects } = room;
   // The office stays while one is in the chats, so that coming back loads nothing.
   const pathname = usePathname();
   const router = useRouter();
   const active = !/^\/(chat|settings)/.test(pathname);
-  const [scope] = useOfficeScope(projects);
+  const [scope, setScope] = useOfficeScope(projects);
   const { selection, tab, view, select, setTab, setView } = useInspector();
   const [prefs, setPrefs] = useStagePrefs();
   const bubbleFilter = useMemo<BubbleFilter | null>(
@@ -70,7 +77,7 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
   const [worldReady, setWorldReady] = useState(false);
   const markReady = useCallback(() => setWorldReady(true), []);
   // Behind the frosted board or settings the last frame stands still, so the blur costs nothing.
-  const covered = view === "board" || pathname.startsWith("/settings");
+  const covered = view !== "world" || pathname.startsWith("/settings");
   const paused = pathname.startsWith("/chat") || (covered && worldReady);
   const desktop = useDesktop();
   // The developer behind the seats is no figure, but the author of tickets: his face is needed too.
@@ -116,13 +123,33 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
   const follow = selected && !absent.includes(selected.id) ? selected.id : null;
   const openBoard = useCallback(() => setView("board"), [setView]);
   const openServers = useCallback(() => router.push("/settings/machines"), [router]);
+  const openProjects = useCallback(() => setView("projects"), [setView]);
+  const tones = useProjectTones();
+  const projectList = useMemo(() => projectStates(board, projects, tickets), [board, projects, tickets]);
+  const projectWall = useMemo(
+    () => ({ projects: projectList.map(({ project: { id, name }, open: count, running }) => ({ id, name, tone: tones[id] ?? 1, open: count, running })), activeId: scope, onOpen: openProjects }),
+    [projectList, tones, scope, openProjects],
+  );
+  const work = useMemo(() => Object.fromEntries(Object.entries(tickets).map(([id, ticket]) => [id, ticket.projectId])), [tickets]);
   const wallBoard = useMemo(() => ({ title, counts, onOpen: openBoard }), [title, counts, openBoard]);
   const cover = useCallback((next: Partial<Insets>) => void Object.assign(insets.current, next), []);
 
   function act(action: PlaceAction) {
     if (action === "board") openBoard();
+    else if (action === "projects") openProjects();
     else if (action === "machines" || action === "data") router.push(`/settings/${action}`);
     else show({ kind: action });
+  }
+
+  /** Something to do in one project: it becomes the scope, so everything that opens belongs to it. */
+  function actIn(projectId: string, action: ProjectAction) {
+    setScope(projectId);
+    if (action === "board") return openBoard();
+    if (action === "task") return show({ kind: "new-task" });
+    if (action === "autonomy") return show({ kind: "autonomy" });
+    setView("world");
+    const lead = agents.find((agent) => agent.role === "ceo") ?? agents[0];
+    if (lead) show({ kind: "agent", id: lead.id }, "chat");
   }
 
   const status: LiveStatus = !liveOrigin
@@ -144,7 +171,7 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
         onCover={cover}
         world={
           agents.length ? (
-            <OfficeWorld agents={people} states={states} simulation={simulation} team={team} selectedId={follow} onSelect={pick} onMenu={setClick} board={wallBoard} onServers={openServers} signs={deskSigns} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} paused={paused} onReady={markReady} onFailure={giveUp} bubbles={bubbles} />
+            <OfficeWorld agents={people} states={states} simulation={simulation} team={team} selectedId={follow} onSelect={pick} onMenu={setClick} board={wallBoard} projects={projectWall} work={work} scope={scope} onServers={openServers} signs={deskSigns} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} paused={paused} onReady={markReady} onFailure={giveUp} bubbles={bubbles} />
           ) : (
             <Empty className="h-full">
               <EmptyHeader>
@@ -185,17 +212,16 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
         <div ref={setStage} className="absolute inset-0">
           <div className="relative z-10 p-3">
             <TopBar
-              title={title}
-              subtitle={project ? (project.repo ?? "Projekt ohne Repository") : "Alle Projekte. Für Arbeit am Code ein Projekt wählen."}
+              scope={<ScopeSwitch projects={projects} look="title" />}
               live={status}
               waiting={waiting.length}
-              boardOpen={view === "board"}
+              view={view}
               inspectorOpen={open}
-              onBoard={() => setView(view === "board" ? "world" : "board")}
+              onView={setView}
               onInspector={() => setOpen(!open)}
               onWaiting={() => show(waiting.length === 1 ? (waiting[0]?.target ?? null) : null)}
             >
-              <TeamMenu team={crew} simulation={simulation} onPick={pick} onAction={actOn} onOverview={() => {
+              <TeamMenu team={crew} scope={scope} simulation={simulation} onPick={pick} onAction={actOn} onOverview={() => {
                 select(null);
                 camera.current?.overview();
               }} />
@@ -212,7 +238,7 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
             {open || !agents.length ? (
               <span className="hidden lg:block" />
             ) : (
-              <CommandBar agents={agents} states={live.states} scope={scope} selectedAgent={selectedAgent} onOpenChat={(id) => show({ kind: "agent", id }, "chat")} className="order-1 w-full lg:order-none" />
+              <CommandBar agents={agents} states={live.states} scope={scope} scopeSwitch={<ScopeSwitch projects={projects} look="chip" />} selectedAgent={selectedAgent} onOpenChat={(id) => show({ kind: "agent", id }, "chat")} className="order-1 w-full lg:order-none" />
             )}
             <div className="order-3 flex justify-end empty:hidden lg:order-none">
               {open ? null : <InspectorPill agent={selected} state={selected ? states[selected.id] : undefined} ticket={selected ? tickets[selected.id]?.title : undefined} onOpen={() => setOpen(true)} />}
@@ -234,6 +260,20 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
           filter={filter}
           onFilter={setFilter}
           onSelect={show}
+        />
+        <ProjectsDialog
+          open={view === "projects"}
+          onOpenChange={(next) => setView(next ? "projects" : "world")}
+          container={stage}
+          states={projectList}
+          scope={scope}
+          people={people}
+          connect={connect}
+          onScope={(next) => {
+            setScope(next);
+            setView("world");
+          }}
+          onAction={actIn}
         />
       </StageLayout>
     </Portraits>

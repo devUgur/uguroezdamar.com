@@ -1,0 +1,130 @@
+"use client";
+
+import { useDeferredValue, useState, type ReactNode } from "react";
+import { LayersIcon, SearchIcon } from "lucide-react";
+import { Button, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle, Input, StageDialog, ToggleGroup, ToggleGroupItem } from "@ugur/ui";
+import type { AgentSummary, OfficeScope } from "../../types";
+import { ProjectCard, type ProjectAction } from "./ProjectCard";
+import type { ProjectState } from "./summary";
+
+const QUICK = {
+  all: { label: "Alle", matches: () => true },
+  running: { label: "Läuft", matches: (state: ProjectState) => state.running > 0 },
+  owner: { label: "Braucht dich", matches: (state: ProjectState) => state.waiting > 0 },
+  blocked: { label: "Blockiert", matches: (state: ProjectState) => state.blocked > 0 },
+} as const;
+type Quick = keyof typeof QUICK;
+
+interface ProjectsDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** The stage beside the inspector. */
+  container: HTMLElement | null;
+  states: ProjectState[];
+  scope: OfficeScope;
+  people: AgentSummary[];
+  /** Connecting repositories (feature projects); it is mounted only while it is shown. */
+  connect: ReactNode;
+  onScope: (scope: OfficeScope) => void;
+  onAction: (projectId: string, action: ProjectAction) => void;
+}
+
+/** All repositories over the world, as the board lies over it: what each one does, and the way to connect more. */
+export function ProjectsDialog({ open, onOpenChange, container, states, scope, people, connect, onScope, onAction }: ProjectsDialogProps) {
+  const [chosen, setChosen] = useState<"overview" | "connect" | null>(null);
+  const [quick, setQuick] = useState<Quick>("all");
+  const [text, setText] = useState("");
+  const wanted = useDeferredValue(text).trim().toLocaleLowerCase("de");
+  const tab = chosen ?? (states.length ? "overview" : "connect");
+  const visible = states.filter((state) => QUICK[quick].matches(state) && `${state.project.name} ${state.project.repo ?? ""}`.toLocaleLowerCase("de").includes(wanted));
+
+  return (
+    <StageDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      container={container}
+      title="Projekte"
+      description="Alle Repositories, an denen das Team arbeitet"
+      className="@container inset-x-2 top-16 bottom-2 sm:inset-x-3 sm:bottom-3"
+      toolbar={
+        connect ? (
+          <ToggleGroup type="single" variant="outline" size="sm" value={tab} onValueChange={(value) => value && setChosen(value === "connect" ? "connect" : "overview")} aria-label="Ansicht">
+            <ToggleGroupItem value="overview" className="px-3">
+              Übersicht
+            </ToggleGroupItem>
+            <ToggleGroupItem value="connect" className="px-3">
+              Verbinden
+            </ToggleGroupItem>
+          </ToggleGroup>
+        ) : null
+      }
+    >
+      {tab === "connect" && connect ? (
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 [scrollbar-width:thin] @4xl:p-6">{connect}</div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+            <ToggleGroup type="single" size="sm" value={quick} onValueChange={(value) => value && setQuick(value as Quick)} aria-label="Schnellfilter" className="max-w-full overflow-x-auto">
+              {Object.entries(QUICK).map(([value, { label, matches }]) => {
+                const count = states.filter(matches).length;
+                return (
+                  <ToggleGroupItem key={value} value={value} disabled={value !== "all" && value !== quick && !count} className="gap-1.5 rounded-md px-2.5">
+                    {label}
+                    <span className="font-mono text-xs text-muted-foreground">{count}</span>
+                  </ToggleGroupItem>
+                );
+              })}
+            </ToggleGroup>
+            <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2 @3xl:flex-none">
+              <div className="relative min-w-24 flex-1 @3xl:w-48 @3xl:flex-none">
+                <SearchIcon aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input type="search" value={text} onChange={(event) => setText(event.target.value)} placeholder="Suchen …" aria-label="Projekte durchsuchen" className="h-8 pl-8" />
+              </div>
+              <Button type="button" variant="outline" size="sm" disabled={scope === null} onClick={() => onScope(null)}>
+                <LayersIcon />
+                Alle zeigen
+              </Button>
+            </div>
+          </div>
+          {visible.length ? (
+            <ul className="grid min-h-0 flex-1 auto-rows-max grid-cols-1 gap-3 overflow-y-auto px-4 pt-1 pb-4 [scrollbar-width:thin] @2xl:grid-cols-2 @5xl:grid-cols-3">
+              {visible.map((state) => (
+                <li key={state.project.id} className="flex min-w-0 *:flex-1">
+                  <ProjectCard
+                    state={state}
+                    active={state.project.id === scope}
+                    people={people.filter((person) => state.people.includes(person.id))}
+                    onChoose={() => onScope(state.project.id)}
+                    onAction={(action) => onAction(state.project.id, action)}
+                  />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty className="flex-1">
+              <EmptyHeader>
+                <EmptyTitle>{states.length ? "Kein Projekt passt" : "Noch kein Projekt"}</EmptyTitle>
+                <EmptyDescription>{states.length ? "Zur Auswahl passt gerade kein Projekt." : "Verbinde ein Repository, damit das Team daran arbeiten kann."}</EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                {states.length ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setQuick("all");
+                      setText("");
+                    }}
+                  >
+                    Alles zeigen
+                  </Button>
+                ) : null}
+              </EmptyContent>
+            </Empty>
+          )}
+        </>
+      )}
+    </StageDialog>
+  );
+}

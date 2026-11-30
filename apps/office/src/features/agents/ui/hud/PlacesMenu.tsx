@@ -2,7 +2,7 @@
 
 import { useState, type RefObject } from "react";
 import { cn } from "@ugur/core";
-import { ChartColumnIcon, ChevronUpIcon, DatabaseIcon, HouseIcon, MapPinIcon, NavigationIcon, ServerIcon, ShieldCheckIcon, SquareKanbanIcon, type LucideIcon } from "lucide-react";
+import { ChartColumnIcon, ChevronUpIcon, DatabaseIcon, FolderGit2Icon, HouseIcon, MapPinIcon, NavigationIcon, ServerIcon, ShieldCheckIcon, SquareKanbanIcon, type LucideIcon } from "lucide-react";
 import {
   Button,
   DropdownMenu,
@@ -25,7 +25,7 @@ import type { CameraApi } from "../world/CameraRig";
 import { AgentAvatar } from "./AgentAvatar";
 
 /** What one can do in a room besides looking at it. */
-export type PlaceAction = "board" | "usage" | "approvals" | "machines" | "data";
+export type PlaceAction = "board" | "projects" | "usage" | "approvals" | "machines" | "data";
 
 interface PlacesMenuProps {
   simulation: OfficeSimulation;
@@ -49,7 +49,10 @@ const DOT: Record<RoomKind, string> = {
 const ACTIONS: Partial<Record<RoomKind, { action: PlaceAction; label: string; icon: LucideIcon }[]>> = {
   command: [{ action: "approvals", label: "Freigaben", icon: ShieldCheckIcon }],
   planning: [{ action: "board", label: "Tafel öffnen", icon: SquareKanbanIcon }],
-  dev: [{ action: "machines", label: "Rechner verbinden", icon: ServerIcon }],
+  dev: [
+    { action: "projects", label: "Projekte & Repositories", icon: FolderGit2Icon },
+    { action: "machines", label: "Rechner verbinden", icon: ServerIcon },
+  ],
   server: [
     { action: "machines", label: "Server & Rechner", icon: ServerIcon },
     { action: "data", label: "Datenbank", icon: DatabaseIcon },

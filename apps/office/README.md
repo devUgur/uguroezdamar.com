@@ -25,6 +25,9 @@ Das Office ist die Arbeitsfläche mit den Agenten: 3D-Büro im Vollbild, Bereich
   - Über der laufenden Zeichenfläche keine Unschärfe (`backdrop-blur`): Sie kostet in jedem Bild GPU-Zeit. Tafel und Einstellungen dürfen sie, weil `AgentOffice` die Welt darunter anhält (`paused`, ADR 0050).
   - Ansicht, Beschriftung, Bildschärfe und Breite des Inspectors merkt sich der Browser (`stagePrefs`), die Seitenleiste ein Cookie. Bereich, Auswahl und Tafel stehen in der Adresse.
   - Die Porträts (`hud/portraits`) sind die Figuren der Welt, einmal je Farbschema klein gezeichnet.
+- Projekte: Der Bereich (`?project=`) gilt für Büro, Tafel und Chats und wird überall über dasselbe Menü gewechselt (`ui/projects/ScopeChoices`; Seitenleiste, Kopfleiste, Eingabefeld). Jedes Projekt hat eine Farbe aus seiner Kennung (`ui/projects/tones`, Tokens `--project-1` bis `--project-8`), zu sehen an Figuren, Karten, Menüs und der Projektwand.
+  - Die Projektwand (`ui/world/fixtures/ProjectWall`) hängt einmal, im ersten Entwicklungsraum. Ein Klick öffnet `ui/projects/ProjectsDialog` (`?view=projects`): Stand je Projekt und unter „Verbinden“ GitHub und Repositories.
+  - „Verbinden“ ist `ConnectDesk` aus dem Feature `projects`; das Layout reicht es hinein, weil Features einander nicht importieren. GitHub ist die einzige Quelle; eine weitere wäre ein zweiter Block mit derselben `RepositoryList`.
 - Arbeitsplätze (ADR 0048): `ui/office/seats.ts` macht aus `/api/seats` die Figuren der Entwicklung, eine je Rechner und eine für die Cloud; hinter allen steht derselbe Agent `developer`. Schild am Tisch: `ui/world/fixtures/Sign`, Ansicht: `ui/inspector/SeatView`.
 - `src/features/agents/` enthält Büro, Tafel (`ui/board/`), Chat, Einstellungen, Queries und Server Actions.
 - `src/ui/` sind die Bausteine der Einstellungen: `parts` (Seite, Block, Tabelle), `ActionForm` (Formular mit Rückmeldung, das Eingaben bei einem Fehler behält), `CopyBlock`.

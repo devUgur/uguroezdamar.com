@@ -14,6 +14,7 @@ import { PlacesMenu } from "../hud/PlacesMenu";
 import { useStagePrefs } from "../hud/useStagePrefs";
 import { ViewMenu } from "../hud/ViewMenu";
 import { ACTIVITY_LABEL, type AgentActivity, type AgentLiveState } from "../office/agentState";
+import { PROJECT_TONES } from "../projects/tones";
 import type { CameraApi } from "./CameraRig";
 import { NO_INSETS, type Insets } from "./framing";
 import { useOfficeSimulation } from "./useOfficeSimulation";
@@ -36,6 +37,7 @@ const EXTRA = [1, 2, 3, 4].map((number) => sample(`dev-${number}`, `Entwickler $
 
 const ACTIVITIES = Object.keys(ACTIVITY_LABEL) as AgentActivity[];
 const NO_SIGNS = { byOwner: {}, onOpen: () => undefined };
+const NO_WORK = {};
 const COUNTS = countByStatus([]);
 
 function everybody(activity: AgentActivity, agents: AgentSummary[], since = 0): Record<string, AgentLiveState> {
@@ -54,6 +56,7 @@ export function WorldLab() {
   const insets = useRef<Insets>({ ...NO_INSETS });
   const { simulation, team } = useOfficeSimulation(agents, states);
   const board = useMemo(() => ({ title: `Labor (${TASK_STATUSES.length} Spalten)`, counts: COUNTS, onOpen: () => undefined }), []);
+  const projects = useMemo(() => ({ projects: (["Beispiel A", "Beispiel B", "Beispiel C"] as const).map((name, index) => ({ id: name, name, tone: PROJECT_TONES[index] ?? 1, open: index * 2, running: index })), activeId: null, onOpen: () => undefined }), []);
   const select = useCallback((id: string) => setSelectedId((current) => (current === id ? null : id)), []);
   const bubbleFilter = useMemo<BubbleFilter | null>(
     () => (prefs?.bubbles ? { kinds: prefs.bubbleKinds, muted: prefs.bubbleMuted, onlySelected: prefs.bubbleOnlySelected } : null),
@@ -84,7 +87,7 @@ export function WorldLab() {
           <ThemeToggle />
         </div>
         <div className="relative min-h-0 flex-1">
-          <OfficeWorld agents={agents} states={states} simulation={simulation} team={team} selectedId={selectedId} onSelect={select} onMenu={({ id }) => select(id)} board={board} signs={NO_SIGNS} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} paused={false} onFailure={giveUp} bubbles={bubbles} />
+          <OfficeWorld agents={agents} states={states} simulation={simulation} team={team} selectedId={selectedId} onSelect={select} onMenu={({ id }) => select(id)} board={board} projects={projects} work={NO_WORK} scope={null} signs={NO_SIGNS} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} paused={false} onFailure={giveUp} bubbles={bubbles} />
           <div className="absolute bottom-3 left-3 flex gap-2">
             <PlacesMenu simulation={simulation} agents={agents} camera={camera} onSelect={select} onAction={() => undefined} />
             <CameraDock camera={camera} />
