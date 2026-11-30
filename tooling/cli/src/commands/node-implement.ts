@@ -178,6 +178,29 @@ async function verifyTree(work: string, folder: string, jobId: string, user: str
   return { state: "passed", steps };
 }
 
+/** One short prompt in the coder container with the given token: does the subscription answer? */
+export async function checkCoderToken(token: string, log: (line: string) => void): Promise<{ ok: boolean; output: string }> {
+  const image = await ensureCoderImage(log);
+  if (image) return { ok: false, output: image };
+  const folder = await mkdtemp(join(tmpdir(), "ugur-coder-test-"));
+  const user = platform() === "win32" || typeof process.getuid !== "function" ? "1000:1000" : `${process.getuid()}:${process.getgid?.() ?? process.getuid()}`;
+  try {
+    const args = coderArgs(folder, `ugur-coder-test-${Date.now()}`, user).map((arg) => (arg === "80" ? "1" : arg));
+    const result = await new Promise<{ code: number; output: string }>((resolve) => {
+      const child = spawn("docker", args, { env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: token }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+      let output = "";
+      child.stdout.on("data", (chunk: Buffer) => { output += chunk.toString("utf8"); });
+      child.stderr.on("data", (chunk: Buffer) => { output += chunk.toString("utf8"); });
+      const timer = setTimeout(() => child.kill(), 120_000);
+      child.on("close", (code) => { clearTimeout(timer); resolve({ code: code ?? 1, output }); });
+      child.stdin.end("Antworte nur mit OK.");
+    });
+    return { ok: result.code === 0, output: redactOutput(result.output).slice(-400) };
+  } finally {
+    await rm(folder, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
 /** Runs one implementation job end to end and always removes its folder. */
 export async function runImplement(origin: string, job: ImplementJob, token: string, log: (line: string) => void = () => undefined): Promise<ImplementOutcome> {
   const started = Date.now();

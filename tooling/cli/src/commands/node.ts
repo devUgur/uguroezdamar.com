@@ -4,7 +4,7 @@ import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { cpus, freemem, homedir, platform, totalmem } from "node:os";
 import { join } from "node:path";
 import { askHidden } from "../lib/prompt.ts";
-import { runImplement, validImplementJob } from "./node-implement.ts";
+import { checkCoderToken, runImplement, validImplementJob } from "./node-implement.ts";
 import { runJob, validJob } from "./node-job.ts";
 import type { Stage } from "../lib/stages.ts";
 
@@ -105,6 +105,11 @@ export async function storeCoderToken(nodeId: string): Promise<number> {
     console.error("Das sieht nicht wie ein Claude-Token aus (sk-ant-…). Abgebrochen.");
     return 1;
   }
+  // claude setup-token prints one long line that terminals wrap; copying only the first part gives a short token.
+  if (token.trim().length < 90) {
+    console.error(`Der Token ist mit ${token.trim().length} Zeichen zu kurz; vermutlich wurde nur der erste Teil einer umgebrochenen Zeile kopiert. Bitte die ganze Zeile kopieren. Abgebrochen.`);
+    return 1;
+  }
   const tokenPath = join(directory, `${nodeId}.claude.json`);
   await writeFile(tokenPath, encryptPrivateKey(token.trim(), passphrase), { mode: 0o600 });
   if (platform() !== "win32") await chmod(tokenPath, 0o600);
@@ -116,6 +121,28 @@ export async function storeCoderToken(nodeId: string): Promise<number> {
   }
   console.log("Claude-Token verschlüsselt gespeichert. Beim nächsten `node connect` meldet der Node Claude Code als Entwickler.");
   return 0;
+}
+
+/** Tests the stored token on exactly the path a job uses: the coder container. Shows only its start and length. */
+export async function testCoderToken(nodeId: string): Promise<number> {
+  if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(nodeId)) {
+    console.error("Node-ID ungültig.");
+    return 1;
+  }
+  const directory = join(homedir(), ".ugur", "nodes");
+  const passphrase = await askHidden("Geräte-Schlüssel-Passphrase: ");
+  if (!passphrase) { console.error("Ein interaktives Terminal ist erforderlich."); return 1; }
+  let token: string;
+  try {
+    token = decryptPrivateKey(JSON.parse(await readFile(join(directory, `${nodeId}.claude.json`), "utf8")) as EncryptedKey, passphrase);
+  } catch {
+    console.error("Kein Token gespeichert oder die Passphrase passt nicht.");
+    return 1;
+  }
+  console.log(`Gespeicherter Token: ${token.slice(0, 14)}… (${token.length} Zeichen)`);
+  const result = await checkCoderToken(token, (line) => console.log(line));
+  console.log(result.ok ? "Claude Code antwortet: Der Token funktioniert." : `Claude Code meldet: ${result.output}`);
+  return result.ok ? 0 : 1;
 }
 
 interface EncryptedKey {
