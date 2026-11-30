@@ -22,7 +22,10 @@ export interface DevOptions {
 export function selectApps(filters: string[], all = false): AppName[] | { unknown: string[] } {
   const unknown = filters.filter((filter) => !APPS.includes(filter as AppName));
   if (unknown.length > 0) return { unknown };
-  const chosen = filters.length > 0 ? APPS.filter((app) => filters.includes(app)) : all ? APPS : DEFAULT_APPS;
+  // "All" are the three surfaces. The Node host is no surface: it comes only when someone names it or asks for the
+  // local API, so `pnpm dev:all` never takes port 3103 by itself.
+  const surfaces = APPS.filter((app) => app !== "node-host");
+  const chosen = filters.length > 0 ? APPS.filter((app) => filters.includes(app)) : all ? surfaces : DEFAULT_APPS;
   // Portal and office talk to api-dev; only UGUR_API=local brings the Node host with its own database (ADR 0045).
   const needsApi = chosen.some((app) => app === "portal" || app === "office");
   return needsApi && !remoteApi() && !chosen.includes("node-host") ? [...chosen, "node-host"] : chosen;
@@ -94,6 +97,8 @@ export async function dev(filters: string[], options: DevOptions = {}): Promise<
   if (occupied.length > 0) {
     const list = occupied.map((app) => `${port(app)} (${app})`).join(", ");
     console.error(`Cannot start dev: port ${list} is already in use. Run \`pnpm kill:ports\` or stop the running app, then retry.`);
+    // The self-hosting stack (deployments/docker) binds the same ports and comes back whenever Docker starts.
+    console.error("If Docker is running: the self-hosting stack uses these ports too. Stop it with `docker compose -p uguroezdamar down` (its data stays).");
     return 1;
   }
 
