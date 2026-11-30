@@ -1,0 +1,171 @@
+import type { Caller } from "../auth.ts";
+import type { Env } from "../env.ts";
+
+/**
+ * Seats (office master plan, S2): the places where tickets are implemented. Every paired machine is one seat with its
+ * own developer; the cloud is one more. A seat works on one ticket at a time, so more machines mean more tickets at
+ * the same time. This module only reads: a machine's seat is its row in execution_nodes, what it works on comes from
+ * the workflow steps and runs. The Office shows each seat as a workplace with its developer.
+ */
+export const CLOUD_SEAT = "cloud";
+export const nodeSeat = (nodeId: string) => `node:${nodeId}`;
+
+/** A run older than this without an end no longer counts as the seat's current work (its step is closed by then). */
+const RECENT_RUNS = 5;
+
+export interface SeatJob {
+  taskId: string;
+  title: string;
+  projectId: string | null;
+  threadId: string;
+  /** Where the machine is in its job: source, coding or verify; null for the cloud and before the first report. */
+  phase: string | null;
+  startedAt: number;
+}
+
+export interface SeatRun {
+  runId: string;
+  taskId: string | null;
+  title: string | null;
+  projectId: string | null;
+  status: string;
+  startedAt: number;
+  endedAt: number | null;
+}
+
+export interface Seat {
+  id: string;
+  kind: "node" | "cloud";
+  name: string;
+  status: "online" | "offline";
+  /** The developer who sits here. One per seat: the figure the Office shows at this workplace. */
+  occupant: { id: string; role: "developer"; name: string };
+  device: { platform: string | null; logicalCpus: number | null; memoryBytes: number | null } | null;
+  capabilities: { containers: boolean; coders: string[] } | null;
+  /** The project this machine is bound to; null means every project. */
+  projectId: string | null;
+  lastSeenAt: number | null;
+  jobs: SeatJob[];
+  recent: SeatRun[];
+}
+
+interface NodeRow {
+  id: string;
+  name: string;
+  status: string;
+  project_id: string | null;
+  capabilities_json: string | null;
+  last_seen_at: number | null;
+}
+
+interface OpenRunRow {
+  seat_id: string | null;
+  thread_id: string;
+  task_id: string;
+  title: string;
+  project_id: string | null;
+  started_at: number;
+}
+
+function capabilitiesOf(raw: string | null): { device: Seat["device"]; capabilities: Seat["capabilities"] } {
+  try {
+    const caps = JSON.parse(raw ?? "null") as { host?: { platform?: string; logicalCpus?: number; memoryBytes?: number }; containers?: { available?: boolean }; coders?: string[] } | null;
+    if (!caps) return { device: null, capabilities: null };
+    return {
+      device: { platform: caps.host?.platform ?? null, logicalCpus: caps.host?.logicalCpus ?? null, memoryBytes: caps.host?.memoryBytes ?? null },
+      capabilities: { containers: caps.containers?.available === true, coders: Array.isArray(caps.coders) ? caps.coders.filter((name) => typeof name === "string") : [] },
+    };
+  } catch {
+    return { device: null, capabilities: null };
+  }
+}
+
+/** Every seat of a tenant with what it works on now and what it did last. */
+export async function listSeats(env: Env, tenantId: string): Promise<Seat[]> {
+  const [nodes, open, recent, phases] = await Promise.all([
+    env.DB.prepare("SELECT id, name, status, project_id, capabilities_json, last_seen_at FROM execution_nodes WHERE tenant_id = ? AND status <> 'revoked' ORDER BY created_at").bind(tenantId).all<NodeRow>(),
+    // What is being implemented right now: the open implementation steps, each with the seat of its newest run (a
+    // step that waits for an approval has no running run any more, but still belongs to its seat).
+    env.DB.prepare(
+      `SELECT r.seat_id, s.thread_id, t.id AS task_id, t.title, t.project_id, s.started_at
+         FROM workflow_steps s
+         JOIN workflow_runs w ON w.id = s.run_id AND w.tenant_id = s.tenant_id
+         JOIN tasks t ON t.id = w.task_id AND t.tenant_id = w.tenant_id
+         LEFT JOIN runs r ON r.tenant_id = s.tenant_id AND r.id = (SELECT id FROM runs WHERE tenant_id = s.tenant_id AND thread_id = s.thread_id ORDER BY started_at DESC LIMIT 1)
+        WHERE s.tenant_id = ? AND s.step = 'implement' AND s.status IN ('running', 'waiting_approval') AND w.status = 'running'
+        ORDER BY s.started_at`,
+    ).bind(tenantId).all<OpenRunRow>(),
+    env.DB.prepare(
+      `SELECT r.id, r.seat_id, r.task_id, t.title, r.project_id, r.status, r.started_at, r.ended_at
+         FROM runs r LEFT JOIN tasks t ON t.id = r.task_id AND t.tenant_id = r.tenant_id
+        WHERE r.tenant_id = ? AND r.agent_id = 'developer' AND r.kind = 'task' AND r.status <> 'running'
+        ORDER BY r.started_at DESC LIMIT 60`,
+    ).bind(tenantId).all<{ id: string; seat_id: string | null; task_id: string | null; title: string | null; project_id: string | null; status: string; started_at: number; ended_at: number | null }>(),
+    // The newest phase a machine reported for each conversation.
+    env.DB.prepare(
+      `SELECT e.thread_id, e.data FROM events e
+        WHERE e.tenant_id = ? AND e.type = 'local_implementation'
+          AND e.id IN (SELECT MAX(id) FROM events WHERE tenant_id = ? AND type = 'local_implementation' AND ts > (unixepoch() - 7200) * 1000 GROUP BY thread_id)`,
+    ).bind(tenantId, tenantId).all<{ thread_id: string | null; data: string | null }>(),
+  ]);
+
+  const phaseOf = new Map<string, string>();
+  for (const row of phases.results) {
+    try {
+      const data = JSON.parse(row.data ?? "null") as { phase?: string; step?: string } | null;
+      if (row.thread_id && data?.phase === "progress" && data.step) phaseOf.set(row.thread_id, data.step);
+    } catch {
+      // An unreadable event says nothing about the phase.
+    }
+  }
+  const jobsOf = (seatId: string | null): SeatJob[] =>
+    open.results
+      .filter((row) => (row.seat_id ?? null) === seatId)
+      .map((row) => ({ taskId: row.task_id, title: row.title, projectId: row.project_id, threadId: row.thread_id, phase: phaseOf.get(row.thread_id) ?? null, startedAt: row.started_at }));
+  const recentOf = (seatId: string | null): SeatRun[] =>
+    recent.results
+      .filter((row) => (row.seat_id ?? null) === seatId)
+      .slice(0, RECENT_RUNS)
+      .map((row) => ({ runId: row.id, taskId: row.task_id, title: row.title, projectId: row.project_id, status: row.status, startedAt: row.started_at, endedAt: row.ended_at }));
+
+  const seats: Seat[] = nodes.results.map((node) => {
+    const id = nodeSeat(node.id);
+    return {
+      id,
+      kind: "node",
+      name: node.name,
+      status: node.status === "online" ? "online" : "offline",
+      occupant: { id: `developer@${id}`, role: "developer", name: `Developer · ${node.name}` },
+      ...capabilitiesOf(node.capabilities_json),
+      projectId: node.project_id,
+      lastSeenAt: node.last_seen_at,
+      jobs: jobsOf(id),
+      recent: recentOf(id),
+    };
+  });
+  seats.push({
+    id: CLOUD_SEAT,
+    kind: "cloud",
+    name: "Cloud",
+    status: "online",
+    occupant: { id: `developer@${CLOUD_SEAT}`, role: "developer", name: "Developer · Cloud" },
+    device: null,
+    capabilities: null,
+    projectId: null,
+    lastSeenAt: null,
+    jobs: jobsOf(null),
+    recent: recentOf(null),
+  });
+  return seats;
+}
+
+function json(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+}
+
+/** GET /api/seats: the workplaces of the tenant, for the Office and its inspector. */
+export async function handleSeats(request: Request, env: Env, caller: Caller, path: string): Promise<Response | null> {
+  if (path !== "/api/seats") return null;
+  if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+  return json({ seats: await listSeats(env, caller.tenantId) });
+}

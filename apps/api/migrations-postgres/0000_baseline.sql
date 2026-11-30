@@ -423,7 +423,7 @@ CREATE TABLE runs (
   cost_usd DOUBLE PRECISION NOT NULL DEFAULT 0,
   
   outcome TEXT
-);
+, seat_id TEXT);
 
 CREATE TABLE scheduled_jobs (
   thread_key TEXT PRIMARY KEY,
@@ -631,6 +631,7 @@ CREATE INDEX idx_portfolio_project_repositories_repository
 CREATE UNIQUE INDEX idx_portfolio_projects_tenant_name ON portfolio_projects(tenant_id, lower(name));
 CREATE INDEX idx_portfolio_projects_tenant_status ON portfolio_projects(tenant_id, status, priority, updated_at DESC);
 CREATE INDEX idx_projects_tenant ON projects(tenant_id, status);
+CREATE INDEX idx_runs_seat ON runs(tenant_id, seat_id, started_at DESC);
 CREATE INDEX idx_runs_tenant_started ON runs(tenant_id, started_at DESC);
 CREATE INDEX idx_runs_tenant_thread ON runs(tenant_id, thread_id);
 CREATE INDEX idx_scheduled_jobs_due ON scheduled_jobs(due_at);

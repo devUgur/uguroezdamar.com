@@ -16,6 +16,8 @@ export interface RunStart {
   taskId?: string;
   kind: RunKind;
   startedAt: number;
+  /** Where the work happens: node:<node id> for a machine; left out for the cloud (work/seats.ts). */
+  seatId?: string;
 }
 
 export interface ModelCallRecord {
@@ -73,8 +75,8 @@ async function safely(what: string, work: () => Promise<unknown>): Promise<void>
 
 export function startRun(env: Env, run: RunStart): Promise<void> {
   return safely("start run", () =>
-    env.DB.prepare("INSERT OR IGNORE INTO runs (id, tenant_id, agent_id, project_id, thread_id, task_id, kind, started_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(run.id, run.tenantId, run.agentId, run.projectId || null, run.threadId ?? null, run.taskId ?? null, run.kind, run.startedAt)
+    env.DB.prepare("INSERT OR IGNORE INTO runs (id, tenant_id, agent_id, project_id, thread_id, task_id, kind, started_at, seat_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(run.id, run.tenantId, run.agentId, run.projectId || null, run.threadId ?? null, run.taskId ?? null, run.kind, run.startedAt, run.seatId ?? null)
       .run(),
   );
 }

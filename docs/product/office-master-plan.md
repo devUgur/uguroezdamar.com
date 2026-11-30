@@ -31,8 +31,8 @@ Dieser Abschnitt sagt, woran gerade gearbeitet wird. Es gibt genau einen Schritt
 
 | Stand | Schritt | Was der Owner danach auf dev sieht | Wer |
 | --- | --- | --- | --- |
-| **Jetzt** | **S1 Ein Ort, ein Bild.** Lokale Oberflächen sprechen standardmäßig mit `api-dev`. Leerlauf der Figuren folgt der Uhrzeit (gebaut, [ADR 0047, Nachtrag 2](../architecture/decisions/0047-office-world-of-hex-rooms-and-browser-simulation.md)). Verbindungsabbruch eines Rechners gibt das Ticket sofort zurück, der Rechner meldet Beginn und Ende je Phase | Lokal und auf `office-dev` dieselben sechs Projekte und derselbe Verbrauch; Neuladen ändert das Bild nicht; ein gezogener Stecker führt in Sekunden zu einem neuen Versuch | Plan-Sitzung (API, CLI), Office-Sitzung (Leerlauf) |
-| Danach | **S2 Rechner ist ein Arbeitsplatz.** Mitarbeiter und Arbeitsplätze als eigene Daten (Phase 2). Ein gekoppelter Rechner erscheint als Arbeitsbereich mit seinem Entwickler; ein Klick zeigt Gerät, laufenden Auftrag und letzte Läufe | Zweiten Rechner koppeln: ein zweiter Arbeitsbereich mit eigenem Entwickler erscheint | Plan-Sitzung (Daten, API), Inspector-Sitzung (Ansicht), Office-Sitzung (Platz in der Welt) |
+| Erledigt, vom Owner abgenommen am 30.11.2026 | **S1 Ein Ort, ein Bild.** Lokale Oberflächen sprechen standardmäßig mit `api-dev`. Leerlauf der Figuren folgt der Uhrzeit (gebaut, [ADR 0047, Nachtrag 2](../architecture/decisions/0047-office-world-of-hex-rooms-and-browser-simulation.md)). Verbindungsabbruch eines Rechners gibt das Ticket sofort zurück, der Rechner meldet Beginn und Ende je Phase | Lokal und auf `office-dev` dieselben sechs Projekte und derselbe Verbrauch; Neuladen ändert das Bild nicht; ein gezogener Stecker führt in Sekunden zu einem neuen Versuch | Plan-Sitzung (API, CLI), Office-Sitzung (Leerlauf) |
+| **Jetzt** | **S2 Rechner ist ein Arbeitsplatz.** Mitarbeiter und Arbeitsplätze als eigene Daten (Phase 2). Ein gekoppelter Rechner erscheint als Arbeitsbereich mit seinem Entwickler; ein Klick zeigt Gerät, laufenden Auftrag und letzte Läufe | Zweiten Rechner koppeln: ein zweiter Arbeitsbereich mit eigenem Entwickler erscheint | Plan-Sitzung (Daten, API), Inspector-Sitzung (Ansicht), Office-Sitzung (Platz in der Welt) |
 | Danach | **S3 Mehrere Projekte gleichzeitig.** Verteiler mit Schlange und Vorrang je Projekt; im Office steht an jeder Figur das Projekt und das Ticket, mit Projektfarbe und Filter | Zwei Tickets aus zwei Projekten laufen gleichzeitig auf zwei Plätzen, und man sieht, wer woran sitzt | wie S2 |
 | Danach | **S4 Verbrauch vollständig und lesbar.** Jeder Aufruf an jeden Anbieter mit Verlauf, Abo-Läufe als eigene Art, Ansicht im Office | Eine Seite: heute und Verlauf je Anbieter gegen die Grenze | Plan-Sitzung |
 | Später | **S5 Englisch und Routen.** Alle Texte englisch mit Wächter, Routen nach Abschnitt 7 | Kein deutsches Wort in der Oberfläche | offen |
@@ -52,6 +52,20 @@ Phase 1 ist bis auf den Beweislauf fertig (Abschnitt 9). Der Beweislauf wird als
 | Bestätigung auf dev | offen: braucht Docker auf dem Rechner, einen neu gestarteten `node connect` und Autonomie „max“ für `mein-neues-projekt` |
 
 Das Zeitlimit von 40 Minuten bleibt als Fangnetz für Schritte in der Cloud, deren Lauf ohne Meldung endet.
+
+**Stand S2 (30.11.2026):**
+
+| Teil | Stand |
+| --- | --- |
+| Arbeitsplätze als Daten | erledigt ([ADR 0048](../architecture/decisions/0048-seats-are-machines.md)): Jeder gekoppelte Rechner ist ein Arbeitsplatz, die Cloud ein weiterer. Keine eigene Tabelle; ein Lauf nennt seinen Platz in `runs.seat_id` |
+| `GET /api/seats` | erledigt: je Platz Name, Gerät, Fähigkeiten, eigener Entwickler (`occupant`), laufendes Ticket mit Projekt und Phase, die letzten fünf Läufe |
+| Ein Ticket je Rechner | erledigt: Ein beschäftigter Rechner wird übersprungen; der nächste freie bekommt das Ticket, sonst die Cloud |
+| Beweis als Test | erledigt: `tests/scenario-two-machines.test.ts` lässt zwei Tickets aus zwei Projekten gleichzeitig auf zwei Rechnern laufen, das dritte in der Cloud |
+| Platz in der Welt je Rechner | offen, Office-Sitzung: ein Schreibtisch je Eintrag aus `/api/seats`, mit dem `occupant` als Figur |
+| Rechner als Auswahl im Inspector | offen, Inspector-Sitzung: Gerät, laufender Auftrag mit Phase, letzte Läufe |
+| Bestätigung auf dev mit zweitem Rechner | offen: braucht einen zweiten gekoppelten Rechner |
+
+**Bewusst noch nicht:** eigene Einstellungen je Platz (Modell, Budget) und eine feste Zahl von Cloud-Plätzen. Rolle und Mitarbeiter sind in der Tabelle `agents` weiter eins; ADR 0048 nennt, wann sich das ändert.
 
 ## 1. Die Idee in drei Sätzen
 
@@ -456,6 +470,7 @@ Am 30.11.2026 arbeiteten drei Sitzungen gleichzeitig im selben Checkout. Ein Com
 | --- | --- |
 | Ohne GitHub-Verbindung antwortet `GET /api/github/repositories` mit 500 statt mit einem klaren „nicht verbunden“; die Seite `/projects` wirft deshalb einen Fehler statt eines Hinweises. Sichtbar im lokalen Portal gegen den lokalen Node-Host | `apps/api/src/projects/repositories.ts`, `apps/portal/src/features/projects/queries.ts` |
 | Während eines Auftrags auf dem Rechner (bis 25 Minuten) zeigt das Office nichts | erledigt: Phasen im Inspector |
+| `pnpm test:pg` scheitert unter Last an 40 Sekunden Zeitlimit (kalter Start von PGlite, wenn mehrere Sitzungen gleichzeitig prüfen) | `tests/api-github-connect.test.ts`, `vitest.config.ts` |
 | Das Limits-Formular im Portal ist nicht im Browser geprüft | `apps/portal/src/features/usage/ui/LimitsForm.tsx` |
 
 ## 10. Was bewusst nicht passiert

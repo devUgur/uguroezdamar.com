@@ -7,6 +7,7 @@ import { gh } from "../tools/github.ts";
 import type { ToolContext } from "../tools/port.ts";
 import { toolByName } from "../tools/registry.ts";
 import { finishRun, recordToolCall, startRun } from "../usage/ledger.ts";
+import { nodeSeat } from "../work/seats.ts";
 import { stepFinished, stepLost } from "../workflow/engine.ts";
 import { digest, type SourceGrant, sourceGrantKey } from "./executor.ts";
 import { type ChangedFile, type ImplementJob, type ImplementResult, type NodeCoder, nodeSessionName } from "./port.ts";
@@ -48,12 +49,16 @@ export async function localCoder(env: Env, tenantId: string, projectId: string):
   const { results } = await env.DB.prepare(
     `SELECT id, capabilities_json FROM execution_nodes
       WHERE tenant_id = ? AND status = 'online' AND (project_id IS NULL OR project_id = ?) AND last_seen_at > unixepoch() - ?
-      ORDER BY last_seen_at DESC LIMIT 5`,
+      ORDER BY last_seen_at DESC LIMIT 8`,
   ).bind(tenantId, projectId, SEEN_WITHIN_SECONDS).all<{ id: string; capabilities_json: string }>();
   for (const row of results) {
     try {
       const caps = JSON.parse(row.capabilities_json) as { containers?: { available?: boolean }; coders?: string[] };
-      if (caps.containers?.available && caps.coders?.includes("claude")) return { nodeId: row.id, coder: "claude" };
+      if (!caps.containers?.available || !caps.coders?.includes("claude")) continue;
+      // One ticket per machine (office master plan, S2): a machine that works is skipped, so a second machine takes the
+      // second ticket and the cloud developer takes what is left.
+      if (await env.CONFIG.get(openJobKey(row.id))) continue;
+      return { nodeId: row.id, coder: "claude" };
     } catch {
       // Unreadable capabilities: not a coder.
     }
@@ -121,7 +126,7 @@ export async function startLocalImplementation(env: Env, input: { tenantId: stri
     await Promise.all([env.CONFIG.delete(sourceGrantKey(id)), env.CONFIG.delete(pendingKey(id)), env.CONFIG.delete(openJobKey(coder.nodeId))]);
     return false;
   }
-  await startRun(env, { id: runId, tenantId: input.tenantId, agentId: "developer", projectId: input.projectId, threadId: input.threadId, taskId: input.taskId, kind: "task", startedAt: Date.now() });
+  await startRun(env, { id: runId, tenantId: input.tenantId, agentId: "developer", projectId: input.projectId, threadId: input.threadId, taskId: input.taskId, kind: "task", startedAt: Date.now(), seatId: nodeSeat(coder.nodeId) });
   await emit(env, {
     tenantId: input.tenantId,
     agentId: "developer",
