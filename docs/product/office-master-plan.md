@@ -322,12 +322,20 @@ Jede Phase endet auf `dev` mit grünem `pnpm check` und einer Abnahme, die der O
 | In `video-studio` hat der Chef den Wunsch aus dem Chat allein umgesetzt: Commit und PR #11 in zwei Minuten, ohne Planer und ohne QA | Es gibt zwei Eingänge, Chat und Vorhaben; der Chat führt am Team vorbei | offen, Entscheidung E9 |
 | Der Rückfall auf den Cloud-Entwickler wäre sofort gescheitert | Das Tagesbudget je Agent (1 $) war schon verbraucht | offen, Entscheidung E10 |
 | Der Commit von Ticket 3 scheiterte mit 403 („Resource not accessible by personal access token“) | Die GitHub App aus der Datenbank wurde nur bei Anfragen und Agentenläufen geladen. Die Antwort eines Rechners und der Cron nutzten den alten persönlichen Token | behoben: `githubToken` lädt die App selbst |
-| Ticket 2 wartet nach bestandener QA auf den Owner | GitHub lehnte den Merge wegen eines Konflikts ab; der Branch stammt von vor dem Merge von PR #7 | offen: bei Konflikt zurück in die Umsetzung auf einem frischen Branch vom Ziel; nächstes Ticket erst nach dem Merge des vorigen |
+| Ticket 2 wartete nach bestandener QA auf den Owner | GitHub lehnte den Merge wegen eines Konflikts ab; der Branch stammt von vor dem Merge von PR #7 | behoben: Bei einem bestätigten Konflikt geht das Ticket zurück in die Umsetzung auf einem frischen Branch vom Ziel (`…-r2`), der alte PR wird mit Begründung geschlossen. Das zählt als Nacharbeit; nach zwei Runden entscheidet der Owner |
 | Auf dem Rechner läuft seit über einem Tag der Docker-Stack des geparkten Selbsthostings (Tunnel, API, Postgres) | nie gestoppt | Owner: `docker compose down` in `deployments/docker` |
 
 Was schon belegt ist: Das Zeitlimit hat um 18:30 einen hängenden Schritt beendet und neu gestartet, die QA lief danach ohne Eingriff, der Sprint hat das nächste Ticket von selbst begonnen. Zwei Projekte arbeiten gleichzeitig (Ticket 2 auf dem Rechner, `video-studio` in der Cloud), die Policy „hoch“ lässt Commit und PR ohne Freigabe durch, und `code_verify` wählt Rechner, dann CI.
 
-**Noch offen:** Beweislauf wiederholen (ein Vorhaben ohne Eingriff bis zum Merge), Aufträge mit Lease auf Cloudflare.
+**Stand 30.11.2026, vierter Teil erledigt (Policy für den Rechner, `c4a05f7`):**
+- Commit und PR vom Rechner laufen durch `decide()` mit der aktuellen Stufe. Freigaben entstehen als normale Karte, der Schritt wartet.
+- Der Merge sperrt bei geschützten Dateien (CI, Deploy, Anmeldung, Freigaberegeln) auf jeder Stufe.
+- **Grenze:** Nach einer Freigabe führt der Cloud-Entwickler das Gespräch des Schritts weiter, ohne den Verlauf des Rechners.
+- **Nicht live belegt:** Ein Auftrag an den Rechner startet erst ab Stufe „hoch“, und das Projekt steht seit dem Beweislauf auf „ausgewogen“.
+
+**Folge für den Beweislauf:** Ein Durchlauf ganz ohne Eingriff geht nur mit Tickets ohne geschützte Dateien. Ticket 3 des Testvorhabens legt einen GitHub-Actions-Workflow an; es verlangt richtigerweise eine Freigabe, und sein Merge bleibt beim Owner.
+
+**Noch offen:** Beweislauf wiederholen (ein Ticket ohne geschützte Dateien ohne Eingriff bis zum Merge), Aufträge mit Lease auf Cloudflare.
 
 - Zeitlimit je Ablaufschritt und ein Cron, der abgelaufene Schritte und Aufträge zurückholt.
 - Aufträge mit Lease auch auf Cloudflare (`scheduled_jobs` aus dem Node-Host übernehmen).
@@ -400,7 +408,6 @@ Am 30.11.2026 arbeiteten drei Sitzungen gleichzeitig im selben Checkout. Ein Com
 | --- | --- |
 | Ohne GitHub-Verbindung antwortet `GET /api/github/repositories` mit 500 statt mit einem klaren „nicht verbunden“; die Seite `/projects` wirft deshalb einen Fehler statt eines Hinweises. Sichtbar im lokalen Portal gegen den lokalen Node-Host | `apps/api/src/projects/repositories.ts`, `apps/portal/src/features/projects/queries.ts` |
 | Während eines Auftrags auf dem Rechner (bis 25 Minuten) zeigt das Office nichts | Rechner-CLI und Inspector |
-| Der Sprint startet das nächste Ticket, obwohl das vorige nicht gemergt ist | `apps/api/src/workflow/engine.ts` |
 | Das Limits-Formular im Portal ist nicht im Browser geprüft | `apps/portal/src/features/usage/ui/LimitsForm.tsx` |
 
 ## 10. Was bewusst nicht passiert

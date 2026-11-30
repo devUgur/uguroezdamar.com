@@ -14,7 +14,15 @@ import type { WorkflowRunRow } from "./steps.ts";
  */
 const API = "https://api.github.com";
 
-export type Completion = { merged: true; number: number; sha: string } | { merged: false; reason: string };
+/** A pull request GitHub refused because its branch no longer fits the target: the ticket is done again on a fresh branch. */
+export interface MergeConflict {
+  repo: string;
+  number: number;
+  branch: string;
+  base: string;
+}
+
+export type Completion = { merged: true; number: number; sha: string } | { merged: false; reason: string; conflict?: MergeConflict };
 
 interface ProjectRow {
   id: string;
@@ -79,7 +87,15 @@ export async function completeWithoutOwner(env: Env, run: WorkflowRunRow, branch
       method: "PUT",
       body: JSON.stringify({ merge_method: "squash", sha: pull.head.sha }),
     });
-    if (!merge.ok || !merge.body.sha) return { merged: false, reason: `GitHub hat den Merge abgelehnt (${merge.status}): ${merge.body.message ?? ""}`.trim() };
+    if (!merge.ok || !merge.body.sha) {
+      const reason = `GitHub hat den Merge abgelehnt (${merge.status}): ${merge.body.message ?? ""}`.trim();
+      // Only a real conflict sends the ticket back (engine.ts): GitHub says so in the refusal, and the pull request confirms it.
+      if (merge.status === 405 && /conflict/i.test(merge.body.message ?? "")) {
+        const state = await github<{ mergeable_state?: string }>(token, `/repos/${project.repo}/pulls/${pull.number}`);
+        if (state.ok && state.body.mergeable_state === "dirty") return { merged: false, reason, conflict: { repo: project.repo, number: pull.number, branch, base } };
+      }
+      return { merged: false, reason };
+    }
     mergedSha = merge.body.sha;
   } else {
     // Repeating this step is harmless: a pull request this platform already merged (the step stopped between the
@@ -113,4 +129,18 @@ export async function completeWithoutOwner(env: Env, run: WorkflowRunRow, branch
     data: { status: "done", source: "qa-autonomy", pullRequest: pull.number, merged: mergedSha, verifiedCommit: pull.head.sha },
   });
   return { merged: true, number: pull.number, sha: mergedSha };
+}
+
+/**
+ * Closes a pull request that a fresh one replaces, with the reason as a comment. Best effort: the ticket goes on
+ * even when GitHub does not answer, and Ugur can reopen it.
+ */
+export async function closeSupersededPull(env: Env, tenantId: string, conflict: MergeConflict, comment: string): Promise<void> {
+  try {
+    const token = await githubToken(env, tenantId, conflict.repo.split("/")[0] ?? "");
+    await github(token, `/repos/${conflict.repo}/issues/${conflict.number}/comments`, { method: "POST", body: JSON.stringify({ body: comment }) });
+    await github(token, `/repos/${conflict.repo}/pulls/${conflict.number}`, { method: "PATCH", body: JSON.stringify({ state: "closed" }) });
+  } catch (error) {
+    console.error("superseded pull request not closed", error instanceof Error ? error.message : error);
+  }
 }

@@ -8,7 +8,7 @@ import { loadTask } from "../work/tasks.ts";
 import { handoffOf, MAX_REWORK, VERIFY_CONVENTION } from "./delivery.ts";
 import { flowOf, nextStep, stepLabel } from "./flows.ts";
 import { pullRequestBranch } from "./branch.ts";
-import { type Completion, completeWithoutOwner } from "./complete.ts";
+import { closeSupersededPull, type Completion, completeWithoutOwner, type MergeConflict } from "./complete.ts";
 import { conceptVerdict, MAX_CONCEPT_REWORK } from "./planning.ts";
 import type { WorkflowPort } from "./port.ts";
 import { startStep, type WorkflowRunRow } from "./steps.ts";
@@ -262,7 +262,7 @@ async function advance(env: Env, run: WorkflowRunRow, finished: string, output: 
   // After the last step of its flow a run waits for Ugur: he accepts the work or approves the plan. At autonomy
   // "max" a passed QA with a green run of the head commit finishes the ticket without him (complete.ts).
   if (!next) {
-    if (run.kind === "delivery" && (await finishWithoutOwner(env, run))) return;
+    if (run.kind === "delivery" && (await finishWithoutOwner(env, run)) !== "waiting") return;
     await env.DB.prepare("UPDATE workflow_runs SET status = 'awaiting_acceptance', updated_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(run.tenant_id, run.id).run();
     await changed(env, run, "awaiting_acceptance", finished);
     if (run.kind === "delivery") await continueSprintOf(env, run.tenant_id, run.task_id);
@@ -365,7 +365,7 @@ export async function cancelWorkflow(env: Env, caller: Caller, taskId: string): 
  * Tries to merge and close a ticket whose QA passed (complete.ts). True when it is done; otherwise the reason stays as
  * the run's note, so Ugur sees why it waits for him.
  */
-async function finishWithoutOwner(env: Env, run: WorkflowRunRow): Promise<boolean> {
+async function finishWithoutOwner(env: Env, run: WorkflowRunRow): Promise<"merged" | "reworking" | "waiting"> {
   let completion: Completion;
   try {
     completion = await completeWithoutOwner(env, run, await pullRequestBranch(env, run));
@@ -373,13 +373,46 @@ async function finishWithoutOwner(env: Env, run: WorkflowRunRow): Promise<boolea
     completion = { merged: false, reason: error instanceof Error ? error.message : String(error) };
   }
   if (!completion.merged) {
+    if (completion.conflict && run.rework < MAX_REWORK && (await reworkAfterConflict(env, run, completion.conflict))) return "reworking";
     await env.DB.prepare("UPDATE workflow_runs SET note = ? WHERE tenant_id = ? AND id = ?").bind(`Wartet auf deine Abnahme: ${completion.reason}`.slice(0, 2_000), run.tenant_id, run.id).run();
-    return false;
+    return "waiting";
   }
   await env.DB.prepare("UPDATE workflow_runs SET status = 'done', note = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?")
     .bind(`Von der QA abgenommen und als #${completion.number} gemergt.`, run.tenant_id, run.id).run();
   await changed(env, run, "done", run.step, `PR #${completion.number} gemergt`);
   await continueSprintOf(env, run.tenant_id, run.task_id);
+  return "merged";
+}
+
+/** The name of the branch a ticket starts over on: the old name with the round appended. */
+export function freshBranch(branch: string, round: number): string {
+  return `${branch.replace(/-r\d+$/, "").slice(0, 70)}-r${round}`;
+}
+
+/**
+ * A pull request that passed QA but conflicts with its target (the target moved on since the branch was made). The
+ * ticket goes back to implementation on a fresh branch from the current target, and the old pull request is closed.
+ * This counts as a rework round, so it ends with Ugur after MAX_REWORK. True when the new round started.
+ */
+async function reworkAfterConflict(env: Env, run: WorkflowRunRow, conflict: MergeConflict): Promise<boolean> {
+  const branch = freshBranch(conflict.branch, run.rework + 2);
+  const note = [
+    `Der Pull Request #${conflict.number} hat die QA bestanden, ließ sich aber nicht mergen: Sein Branch ${conflict.branch} steht im Konflikt mit ${conflict.base}, das sich seither geändert hat. Er wurde geschlossen.`,
+    `Setze das Ticket auf dem neuen Branch ${branch} um. Er geht vom aktuellen Stand von ${conflict.base} aus: Lies zuerst, was dort schon erledigt ist, und ändere nur, was diesem Ticket noch fehlt. Übernimm nichts ungeprüft vom alten Branch.`,
+    `Prüfe mit code_verify und öffne einen neuen Pull Request von ${branch}.`,
+  ].join("\n");
+  try {
+    await env.DB.batch([
+      env.DB.prepare("UPDATE workflow_runs SET rework = rework + 1 WHERE tenant_id = ? AND id = ?").bind(run.tenant_id, run.id),
+      env.DB.prepare("/* tenant:parent */ UPDATE tasks SET status = 'in_progress', updated_at = unixepoch() WHERE id = ? AND status IN ('qa', 'review')").bind(run.task_id),
+    ]);
+    await startStep(env, workflowCaller(run.tenant_id), run, "implement", note, (await attemptsOf(env, run, "implement")) + 1, { branch });
+  } catch (error) {
+    console.error("rework after a merge conflict did not start", error instanceof Error ? error.message : error);
+    return false;
+  }
+  await closeSupersededPull(env, run.tenant_id, conflict, `Geschlossen von der Plattform: Konflikt mit ${conflict.base}. Das Ticket wird auf ${branch} vom aktuellen Stand neu umgesetzt.`);
+  await emit(env, { tenantId: run.tenant_id, taskId: run.task_id, projectId: run.project_id ?? undefined, type: "workflow_updated", data: { workflowRunId: run.id, kind: run.kind, status: "running", step: "implement", note: `Merge-Konflikt in #${conflict.number}: neuer Durchgang auf ${branch}` } });
   return true;
 }
 
@@ -387,7 +420,7 @@ async function finishWithoutOwner(env: Env, run: WorkflowRunRow): Promise<boolea
 export async function completeDelivery(env: Env, caller: Caller, taskId: string): Promise<{ merged: boolean; note: string | null }> {
   const run = await openRun(env, caller.tenantId, taskId);
   if (!run || run.kind !== "delivery" || run.status !== "awaiting_acceptance") throw new WorkflowError("Dieses Ticket wartet nicht auf eine Abnahme.");
-  const merged = await finishWithoutOwner(env, run);
+  const merged = (await finishWithoutOwner(env, run)) === "merged";
   const row = await env.DB.prepare("SELECT note FROM workflow_runs WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, run.id).first<{ note: string | null }>();
   return { merged, note: row?.note ?? null };
 }

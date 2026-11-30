@@ -57,7 +57,7 @@ async function planningContext(env: Env, tenantId: string, initiativeId: string)
  * the step's instruction. QA uses the existing independent review (work/tasks.ts), so its rules stay in one place.
  * Returns the thread of the step, or throws when the agent did not take the work.
  */
-export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, step: string, note = "", attempt = 1): Promise<string> {
+export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, step: string, note = "", attempt = 1, options: { branch?: string } = {}): Promise<string> {
   const definition = stepDefinition(run.kind, step);
   const task = await loadTask(env, caller.tenantId, run.task_id);
   if (!task) throw new Error("Aufgabe nicht gefunden.");
@@ -107,7 +107,7 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
           ].filter(Boolean).join("\n\n");
       // The developer on the owner's machine when one is online (local-developer-plan.md, L3); else the cloud developer.
       const local = run.kind === "delivery" && step === "implement" && task.project_id
-        ? await startLocalImplementation(env, { tenantId: caller.tenantId, projectId: task.project_id, taskId: task.id, threadId, title: task.title, prompt, branch: await pullRequestBranch(env, run) }).catch((error: unknown) => {
+        ? await startLocalImplementation(env, { tenantId: caller.tenantId, projectId: task.project_id, taskId: task.id, threadId, title: task.title, prompt, branch: options.branch ?? (await pullRequestBranch(env, run)) }).catch((error: unknown) => {
             console.error("local implementation not started", error instanceof Error ? error.message : error);
             return false;
           })
