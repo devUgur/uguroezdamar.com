@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Building2Icon, ChartColumnIcon, CpuIcon, ExternalLinkIcon, FolderGit2Icon, ListTodoIcon, MessagesSquareIcon, SquareKanbanIcon, UsersIcon, type LucideIcon } from "lucide-react";
+import { Building2Icon, ChartColumnIcon, CpuIcon, DatabaseIcon, FolderGit2Icon, MessagesSquareIcon, ServerIcon, ShieldCheckIcon, SquareKanbanIcon, UsersIcon, type LucideIcon } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -12,7 +12,6 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
-  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
@@ -21,28 +20,32 @@ import {
 import type { ThreadProject } from "../../types";
 import { useInspector } from "../inspector/useInspector";
 import { useOfficeScope } from "../office/useOfficeScope";
-import { usePortalUrl } from "../portal";
 import { AccountMenu } from "./AccountMenu";
 import { ScopeMenu } from "./ScopeMenu";
 
-const PORTAL_LINKS: { path: string; label: string; icon: LucideIcon }[] = [
-  { path: "/work", label: "Aufgaben", icon: ListTodoIcon },
-  { path: "/usage", label: "Verbrauch & Kosten", icon: ChartColumnIcon },
-  { path: "/projects", label: "Repositories", icon: FolderGit2Icon },
-  { path: "/models", label: "Modelle", icon: CpuIcon },
-  { path: "/organization", label: "Organisation", icon: UsersIcon },
+/** The sections of the settings one needs most; the settings themselves have all of them. */
+const SETTINGS: { path: string; label: string; icon: LucideIcon }[] = [
+  { path: "/settings/projects", label: "Projekte & GitHub", icon: FolderGit2Icon },
+  { path: "/settings/models", label: "Modelle & Schlüssel", icon: CpuIcon },
+  { path: "/settings/usage", label: "Verbrauch & Limits", icon: ChartColumnIcon },
+  { path: "/settings/organization", label: "Mitarbeiter & Rollen", icon: UsersIcon },
+  { path: "/settings/autonomy", label: "Autonomie", icon: ShieldCheckIcon },
+  { path: "/settings/machines", label: "Server & Rechner", icon: ServerIcon },
+  { path: "/settings/data", label: "Datenbank", icon: DatabaseIcon },
 ];
 
-/** Scope first, then the office's views, then the way into the portal. Collapsed it keeps the icons with tooltips. */
+/** Scope first, then the office's views, then what one sets up. Collapsed it keeps the icons with tooltips. */
 export function OfficeSidebar({ projects }: { projects: ThreadProject[] }) {
   const pathname = usePathname();
-  const portalUrl = usePortalUrl();
   const { setOpenMobile } = useSidebar();
   const [scope] = useOfficeScope(projects);
   const { view, setView } = useInspector();
   // The lab shows the same room on another path.
   const inChat = pathname.startsWith("/chat");
-  const boardOpen = !inChat && view === "board";
+  const inSettings = pathname.startsWith("/settings");
+  /** Another page than the office: its views are links then. */
+  const elsewhere = inChat || inSettings;
+  const boardOpen = !elsewhere && view === "board";
   const roomHref = scope ? `/?project=${encodeURIComponent(scope)}` : "/";
   const boardHref = `${roomHref}${scope ? "&" : "?"}view=board`;
   const close = () => setOpenMobile(false);
@@ -59,8 +62,8 @@ export function OfficeSidebar({ projects }: { projects: ThreadProject[] }) {
           <SidebarGroupContent>
             <SidebarMenu>
               <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={!inChat && !boardOpen} tooltip="Büro">
-                  {inChat ? (
+                <SidebarMenuButton asChild isActive={!elsewhere && !boardOpen} tooltip="Büro">
+                  {elsewhere ? (
                     <Link href={roomHref} prefetch={false} onClick={close}>
                       <Building2Icon />
                       <span>Büro</span>
@@ -81,7 +84,7 @@ export function OfficeSidebar({ projects }: { projects: ThreadProject[] }) {
               </SidebarMenuItem>
               <SidebarMenuItem>
                 <SidebarMenuButton asChild isActive={boardOpen} tooltip="Tafel">
-                  {inChat ? (
+                  {elsewhere ? (
                     <Link href={boardHref} prefetch={false} onClick={close}>
                       <SquareKanbanIcon />
                       <span>Tafel</span>
@@ -113,22 +116,17 @@ export function OfficeSidebar({ projects }: { projects: ThreadProject[] }) {
         </SidebarGroup>
 
         <SidebarGroup>
-          <SidebarGroupLabel>Portal</SidebarGroupLabel>
+          <SidebarGroupLabel>Einrichten</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {PORTAL_LINKS.map(({ path, label, icon: Icon }) => (
+              {SETTINGS.map(({ path, label, icon: Icon }) => (
                 <SidebarMenuItem key={path}>
-                  <SidebarMenuButton asChild tooltip={`${label} (Portal)`}>
-                    <a href={`${portalUrl}${path}`}>
+                  <SidebarMenuButton asChild isActive={pathname.startsWith(path)} tooltip={label}>
+                    <Link href={path} prefetch={false} onClick={close}>
                       <Icon />
                       <span>{label}</span>
-                    </a>
+                    </Link>
                   </SidebarMenuButton>
-                  <SidebarMenuAction asChild showOnHover>
-                    <a href={`${portalUrl}${path}`} target="_blank" rel="noreferrer" aria-label={`${label} in neuem Tab`}>
-                      <ExternalLinkIcon />
-                    </a>
-                  </SidebarMenuAction>
                 </SidebarMenuItem>
               ))}
             </SidebarMenu>

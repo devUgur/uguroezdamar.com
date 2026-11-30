@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { activeChoices, filterTasks, NO_FILTER, NOBODY, toggled } from "../apps/office/src/features/agents/ui/board/filter.ts";
+import { activeChoices, filterTasks, NO_FILTER, NOBODY, quickCounts, toggled } from "../apps/office/src/features/agents/ui/board/filter.ts";
+import { faceSide, shortestTurn } from "../apps/office/src/features/agents/ui/world/framing.ts";
 import { currentTickets } from "../apps/office/src/features/agents/ui/board/tickets.ts";
 import { DEFAULT_PREFS, parsePrefs } from "../apps/office/src/features/agents/ui/hud/stagePrefs.ts";
 
@@ -30,6 +31,19 @@ describe("filter of the board", () => {
     expect(ids(filterTasks(tasks, { ...NO_FILTER, priorities: ["high"] }))).toEqual(["a"]);
     expect(toggled(toggled([] as string[], "x"), "x")).toEqual([]);
   });
+
+  it("offers what most often matters as one choice, with how many there are", () => {
+    const deliveries = [{ taskId: "a", status: "running" }, { taskId: "c", status: "awaiting_acceptance" }] as never;
+    expect(quickCounts(tasks, NO_FILTER, deliveries)).toEqual({ all: 3, owner: 1, running: 1, blocked: 1 });
+    expect(ids(filterTasks(tasks, { ...NO_FILTER, quick: "owner" }, deliveries))).toEqual(["c"]);
+  });
+
+  it("orders by priority, by time or by title", () => {
+    const some = [task("x", { title: "Z", updatedAt: 3 }), task("y", { title: "A", updatedAt: 1, priority: "urgent" }), task("z", { title: "M", updatedAt: 2, priority: "low" })];
+    expect(ids(filterTasks(some, NO_FILTER))).toEqual(["y", "x", "z"]);
+    expect(ids(filterTasks(some, { ...NO_FILTER, sort: "updated" }))).toEqual(["x", "z", "y"]);
+    expect(ids(filterTasks(some, { ...NO_FILTER, sort: "title" }))).toEqual(["y", "z", "x"]);
+  });
 });
 
 describe("what each agent works on", () => {
@@ -38,7 +52,21 @@ describe("what each agent works on", () => {
       tasks: [task("a", { status: "in_progress", agent: { id: "developer" } }), task("b", { status: "qa", agent: { id: "reviewer" } }), task("c"), task("d", { status: "done", agent: { id: "chef" } })],
       deliveries: [{ taskId: "c", status: "running", steps: [{ status: "running", agentId: "developer" }] }] as never,
     };
-    expect(currentTickets(board)).toEqual({ developer: "Ticket c", reviewer: "Ticket b" });
+    expect(currentTickets(board)).toEqual({ developer: { id: "c", title: "Ticket c" }, reviewer: { id: "b", title: "Ticket b" } });
+  });
+});
+
+describe("the way of the camera", () => {
+  it("turns the shorter way round", () => {
+    expect(shortestTurn(0, Math.PI * 1.5)).toBeCloseTo(-Math.PI / 2);
+    expect(shortestTurn(7, 7 + Math.PI * 4)).toBeCloseTo(7);
+    expect(shortestTurn(-3, 3)).toBeCloseTo(3 - Math.PI * 2);
+  });
+
+  it("looks at a face from the side it is already on", () => {
+    expect(faceSide(0, 1)).toBeGreaterThan(0);
+    expect(faceSide(0, -1)).toBeLessThan(0);
+    expect(faceSide(Math.PI, -3)).toBeGreaterThan(0);
   });
 });
 

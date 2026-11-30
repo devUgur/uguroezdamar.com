@@ -1,5 +1,5 @@
+import Link from "next/link";
 import type { OfficeBoard, OfficeScope, ThreadProject } from "../../types";
-import { usePortalUrl } from "../portal";
 import { groupTitle, Panel, textLink } from "./frame";
 
 interface UsageViewProps {
@@ -11,7 +11,6 @@ interface UsageViewProps {
 
 /** Today's spend: the scope's total, and on the company level each project's share. */
 export function UsageView({ scope, usage, projects, onBack }: UsageViewProps) {
-  const portalUrl = usePortalUrl();
   const total = usage ? (scope ? (usage.byProject[scope] ?? { costUsd: 0, calls: 0 }) : usage) : null;
   const names = new Map(projects.map((project) => [project.id, project.name]));
   const rows = usage && !scope ? Object.entries(usage.byProject).sort(([, left], [, right]) => right.costUsd - left.costUsd) : [];
@@ -60,9 +59,9 @@ export function UsageView({ scope, usage, projects, onBack }: UsageViewProps) {
       ) : null}
 
       <p className="text-xs text-muted-foreground">Läufe von Claude Code auf deinem Rechner gehen über dein Abo und stehen hier mit $0.</p>
-      <a href={`${portalUrl}/usage${scope ? `?project=${encodeURIComponent(scope)}` : ""}`} className={textLink}>
-        Verlauf, Modelle und Limits im Portal
-      </a>
+      <Link href={`/settings/usage${scope ? `?project=${encodeURIComponent(scope)}` : ""}`} className={textLink}>
+        Verlauf, Modelle und Limits
+      </Link>
     </Panel>
   );
 }

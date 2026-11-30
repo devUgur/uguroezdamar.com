@@ -63,6 +63,30 @@
 	--color-sidebar-ring: hsl(var(--sidebar-ring));
 }
 
+/* Speech bubbles over the figures: appear, rise slowly and fade. Its length is BUBBLE_LIFE_MS in ui/bubbles/bubbles.ts. */
+@theme {
+	--animate-bubble-rise: bubble-rise 9s ease-out forwards;
+
+	@keyframes bubble-rise {
+		0% {
+			opacity: 0;
+			transform: translateY(0.5rem) scale(0.94);
+		}
+		5% {
+			opacity: 1;
+			transform: translateY(0) scale(1);
+		}
+		80% {
+			opacity: 1;
+			transform: translateY(-0.5rem);
+		}
+		100% {
+			opacity: 0;
+			transform: translateY(-1.75rem);
+		}
+	}
+}
+
 /* LIGHT MODE */
 :root {
 	--background: 40 29% 94%; /* #F4F1EB */

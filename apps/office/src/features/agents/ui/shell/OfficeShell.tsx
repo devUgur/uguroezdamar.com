@@ -1,17 +1,23 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { cn } from "@ugur/core";
 import { SidebarInset, SidebarProvider, useSidebar } from "@ugur/ui";
+import { rememberPlace } from "@/src/lib/place";
 import type { ThreadProject } from "../../types";
+import { useAddress } from "../office/address";
 import { PortalUrlProvider } from "../portal";
 import { OfficeSidebar } from "./OfficeSidebar";
 
 interface OfficeShellProps {
   projects: ThreadProject[];
-  /** Origin of the admin portal of the same stage: settings live there. */
+  /** Origin of the admin portal of the same stage: accounts and the website live there. */
   portalUrl: string;
   /** Remembered in a cookie, so the first paint already has the right width; null: never chosen. */
   sidebarOpen: boolean | null;
+  /** The office itself. It stays mounted from its first visit on; other pages lie over it. */
+  office: ReactNode;
   children: ReactNode;
 }
 
@@ -28,14 +34,49 @@ function StartNarrow() {
   return null;
 }
 
+/** Closing the settings leads back to where one was; Ctrl+, opens them from anywhere. */
+function SettingsAccess() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const query = useAddress().toString();
+  const inside = pathname.startsWith("/settings");
+  useEffect(() => {
+    if (!inside) rememberPlace(query ? `${pathname}?${query}` : pathname);
+  }, [inside, pathname, query]);
+  useEffect(() => {
+    const open = (event: KeyboardEvent) => {
+      if (event.key !== "," || !(event.ctrlKey || event.metaKey)) return;
+      event.preventDefault();
+      router.push("/settings");
+    };
+    window.addEventListener("keydown", open);
+    return () => window.removeEventListener("keydown", open);
+  }, [router]);
+  return null;
+}
+
 /** The frame of every office page: the sidebar (icons, wide, or a sheet on the phone) and the page beside it. */
-export function OfficeShell({ projects, portalUrl, sidebarOpen, children }: OfficeShellProps) {
+export function OfficeShell({ projects, portalUrl, sidebarOpen, office, children }: OfficeShellProps) {
+  const pathname = usePathname();
+  const away = pathname.startsWith("/chat");
+  // The settings lie over the office: it is seen, but nothing in it can be reached.
+  const covered = away || pathname.startsWith("/settings");
+  const [visited, setVisited] = useState(!away);
+  if (!away && !visited) setVisited(true);
   return (
     <PortalUrlProvider value={portalUrl}>
       <SidebarProvider defaultOpen={sidebarOpen ?? true} className="h-dvh min-h-0 overflow-hidden">
+        <SettingsAccess />
         {sidebarOpen === null ? <StartNarrow /> : null}
         <OfficeSidebar projects={projects} />
-        <SidebarInset className="min-w-0 overflow-hidden">{children}</SidebarInset>
+        <SidebarInset className="min-w-0 overflow-hidden">
+          {visited ? (
+            <div inert={covered} className={cn("absolute inset-0", away && "invisible opacity-0")}>
+              {office}
+            </div>
+          ) : null}
+          {children}
+        </SidebarInset>
       </SidebarProvider>
     </PortalUrlProvider>
   );

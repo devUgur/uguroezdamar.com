@@ -35,7 +35,7 @@ export function ModelPicker({ threadId, value, catalog, defaultAlias, privateCon
 
   return (
     <Select value={current} onValueChange={change} disabled={pending}>
-      <SelectTrigger className="h-8 w-auto max-w-56 min-w-0 rounded-md" aria-label="Modell">
+      <SelectTrigger className="h-8 w-auto max-w-40 min-w-0 justify-start gap-1 rounded-md border-0 bg-transparent px-2 text-xs text-muted-foreground shadow-none hover:bg-accent hover:text-foreground" aria-label="Modell">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

@@ -8,6 +8,8 @@ import { InitiativeDetail } from "../initiatives/InitiativeDetail";
 import { NewInitiativeForm } from "../initiatives/NewInitiativeForm";
 import { phaseOf } from "../initiatives/phase";
 import type { AgentLiveState } from "../office/agentState";
+import type { AgentAction, PersonFacts } from "../hud/AgentActions";
+import { personOf } from "../office/seats";
 import { AgentView } from "./AgentView";
 import { ApprovalsView } from "./ApprovalsView";
 import { AutonomyView } from "./AutonomyView";
@@ -31,17 +33,19 @@ interface InspectorContentProps {
   agents: AgentSummary[];
   /** Who is seen in the world: the agents, with one developer per seat. */
   people: AgentSummary[];
+  team: PersonFacts[];
   states: Record<string, AgentLiveState>;
   canManage: boolean;
   onSelect: (selection: Selection | null, tab?: AgentTab) => void;
   onTab: (tab: AgentTab) => void;
   onBoard: () => void;
+  onAction: (personId: string, action: AgentAction) => void;
   onDecided: (approvalId: string) => void;
   onChanged: () => void;
 }
 
 /** The view of the inspector for what is selected. */
-export function InspectorContent({ selection, tab, title, scope, board, tasks, approvals, projects, agents, people, states, canManage, onSelect, onTab, onBoard, onDecided, onChanged }: InspectorContentProps) {
+export function InspectorContent({ selection, tab, title, scope, board, tasks, approvals, projects, agents, people, team, states, canManage, onSelect, onTab, onBoard, onAction, onDecided, onChanged }: InspectorContentProps) {
   const back = () => onSelect(null);
   const projectName = (id: string | null) => projects.find((project) => project.id === id)?.name ?? id ?? "ohne Projekt";
 
@@ -87,7 +91,7 @@ export function InspectorContent({ selection, tab, title, scope, board, tasks, a
     case "agent": {
       const agent = agents.find((entry) => entry.id === selection.id);
       if (!agent) return <Missing what="Agent" onBack={back} />;
-      return <AgentView agent={agent} state={states[agent.id]} scope={scope} scopeName={scope ? projectName(scope) : null} tasks={board.tasks} deliveries={board.deliveries} tab={tab} onTab={onTab} onSelect={onSelect} onBack={back} />;
+      return <AgentView agent={agent} state={states[agent.id]} facts={team.find(({ person }) => person.id === personOf(board.seats, agent.id)) ?? null} onAction={onAction} scope={scope} scopeName={scope ? projectName(scope) : null} tasks={board.tasks} deliveries={board.deliveries} tab={tab} onTab={onTab} onSelect={onSelect} onBack={back} />;
     }
     case "seat": {
       const seat = board.seats.find((entry) => entry.id === selection.id);

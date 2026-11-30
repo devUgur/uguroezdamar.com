@@ -1,6 +1,7 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCursor } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { Color, type InstancedMesh, Matrix4 } from "three";
 import type { Fixture } from "../../../world/floorplan";
@@ -12,6 +13,8 @@ interface RackProps {
   fixture: Fixture;
   simulation: OfficeSimulation;
   colors: WorldColors;
+  /** A click on its front. */
+  onOpen?: () => void;
 }
 
 const ROWS = 11;
@@ -19,11 +22,13 @@ const COLUMNS = 7;
 const COUNT = ROWS * COLUMNS;
 
 /** Lights of a server rack: the more agents work, the busier they blink. Without work they only glow. */
-export function Rack({ fixture, simulation, colors }: RackProps) {
+export function Rack({ fixture, simulation, colors, onOpen }: RackProps) {
   const mesh = useRef<InstancedMesh>(null);
   const lit = useMemo(() => [colors.world.screen, colors.rooms.server], [colors]);
   const color = useMemo(() => new Color(), []);
   const tick = useRef(-1);
+  const [hovered, setHovered] = useState(false);
+  useCursor(hovered && Boolean(onOpen));
 
   useLayoutEffect(() => {
     const matrix = new Matrix4();
@@ -51,6 +56,19 @@ export function Rack({ fixture, simulation, colors }: RackProps) {
 
   return (
     <group position={[fixture.x, fixture.y, fixture.z]} rotation={[0, fixture.yaw, 0]}>
+      {/* The front as one target: the lights themselves are too small to hit. */}
+      <mesh
+        visible={false}
+        onClick={(event) => {
+          if (!onOpen || event.delta >= 6) return;
+          event.stopPropagation();
+          onOpen();
+        }}
+        onPointerOver={() => setHovered(true)}
+        onPointerOut={() => setHovered(false)}
+      >
+        <planeGeometry args={[0.66, 1.6]} />
+      </mesh>
       <instancedMesh ref={mesh} args={[undefined, undefined, COUNT]}>
         <boxGeometry args={[0.045, 0.02, 0.006]} />
         <meshBasicMaterial />

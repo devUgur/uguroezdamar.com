@@ -42,6 +42,8 @@ export type EventType =
   | "sandbox_run"
   | "code_verified"
   | "local_implementation"
+  /** One step of the coding CLI on a node: text, tool call, tool result, tokens (ADR 0049). */
+  | "coder_step"
   | "preview_deployed";
 
 export interface AgentEvent {
@@ -132,7 +134,7 @@ export async function emit(env: Env, event: AgentEvent): Promise<StoredEvent> {
 
 export async function recentEvents(
   env: Env,
-  options: { tenantId: string; sinceId?: number; agentId?: string; threadId?: string; limit?: number },
+  options: { tenantId: string; sinceId?: number; beforeId?: number; agentId?: string; threadId?: string; limit?: number },
 ): Promise<StoredEvent[]> {
   const limit = Math.min(Math.max(options.limit ?? 100, 1), 500);
   const conditions: string[] = [];
@@ -140,6 +142,11 @@ export async function recentEvents(
   if (options.sinceId) {
     conditions.push("id > ?");
     params.push(options.sinceId);
+  }
+  // Older pages of a long transcript (ADR 0049): the newest events before the given one.
+  if (options.beforeId) {
+    conditions.push("id < ?");
+    params.push(options.beforeId);
   }
   if (options.agentId) {
     conditions.push("agent_id = ?");

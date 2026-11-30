@@ -16,7 +16,7 @@ import { loadGithubApp } from "../github/app-store.ts";
 import { emit } from "../events.ts";
 import type { ChatMessage, ToolCall } from "../models/port.ts";
 import { ModelRouter, type PinnedModel, type RoutedResult } from "../models/router.ts";
-import { OWNER_TENANT } from "../tenancy.ts";
+import { hubObjectName, OWNER_TENANT } from "../tenancy.ts";
 import { BudgetExhausted, SubrequestBudget } from "./budget.ts";
 import { DELTA_FLUSH_MS, HISTORY_LIMIT, STALE_RUN_MS } from "./limits.ts";
 import { runAgentLoop, type LoopEvent } from "./loop.ts";
@@ -394,7 +394,7 @@ export class ThreadRuntime implements AgentRuntimePort {
     if (run.stages === 0 && run.historyFrom !== undefined) {
       await this.summarize({ tenantId, agentId, projectId, threadId, taskId: run.taskId, runId: run.runId, runFrom: run.historyFrom, router, budget, strict: privateContent() });
     }
-    const deltas = new DeltaBuffer(this.env, agentId, threadId);
+    const deltas = new DeltaBuffer(this.env, tenantId, agentId, threadId);
     // The step the loop is in and the arguments of the tool call in flight, for the usage ledger.
     let step = run.steps;
     const currentStep = () => step + 1;
@@ -744,15 +744,21 @@ class DeltaBuffer {
 
   constructor(
     private readonly env: Env,
+    private readonly tenantId: string,
     private readonly agentId: string,
     private readonly threadId: string,
   ) {}
+
+  /** The tenant's own hub: a thread's text never goes to another tenant's browsers (ADR 0049). */
+  private get hub(): string {
+    return hubObjectName(this.tenantId);
+  }
 
   /** Whether anyone listens; read once per stage from D1. Nobody connected: the text arrives with the final message. */
   private listening: Promise<boolean> | undefined;
 
   push(step: number, text: string): void {
-    this.listening ??= liveViewers(this.env.DB, "main").then((viewers) => viewers.sockets > 0, () => true);
+    this.listening ??= liveViewers(this.env.DB, this.hub).then((viewers) => viewers.sockets > 0, () => true);
     if (step !== this.step && this.text) void this.flush();
     this.step = step;
     this.text += text;
@@ -766,7 +772,7 @@ class DeltaBuffer {
       const message = JSON.stringify({ type: "delta", agentId: this.agentId, threadId: this.threadId, step: this.step, text: this.text });
       this.text = "";
       this.sending = this.sending
-        .then(async () => ((await this.listening) === false ? 0 : this.env.HUB.get("main").broadcast(message)))
+        .then(async () => ((await this.listening) === false ? 0 : this.env.HUB.get(this.hub).broadcast(message)))
         .catch((error) => console.error("delta broadcast failed", error));
     }
     await this.sending;

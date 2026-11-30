@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ChevronsUpDownIcon, FolderGit2Icon, LayersIcon, LockIcon, PlusIcon } from "lucide-react";
 import {
@@ -19,7 +20,6 @@ import {
 } from "@ugur/ui";
 import type { ThreadProject } from "../../types";
 import { useOfficeScope } from "../office/useOfficeScope";
-import { usePortalUrl } from "../portal";
 
 /** The radio group needs a string; this one stands for the company level. */
 const COMPANY = "__company";
@@ -28,14 +28,13 @@ const COMPANY = "__company";
 export function ScopeMenu({ projects }: { projects: ThreadProject[] }) {
   const pathname = usePathname();
   const router = useRouter();
-  const portalUrl = usePortalUrl();
   const { isMobile } = useSidebar();
   const [scope, setScope] = useOfficeScope(projects);
   const project = projects.find((entry) => entry.id === scope) ?? null;
 
   function change(value: string) {
     const next = value === COMPANY ? null : value;
-    if (pathname.startsWith("/chat")) router.push(next ? `/?project=${encodeURIComponent(next)}` : "/");
+    if (/^\/(chat|settings)/.test(pathname)) router.push(next ? `/?project=${encodeURIComponent(next)}` : "/");
     else setScope(next);
   }
 
@@ -77,10 +76,10 @@ export function ScopeMenu({ projects }: { projects: ThreadProject[] }) {
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
               <DropdownMenuItem asChild>
-                <a href={`${portalUrl}/projects`}>
+                <Link href="/settings/projects">
                   <PlusIcon />
                   Repository hinzufügen
-                </a>
+                </Link>
               </DropdownMenuItem>
             </DropdownMenuGroup>
           </DropdownMenuContent>

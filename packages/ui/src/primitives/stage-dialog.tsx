@@ -31,7 +31,7 @@ function StageDialog({ open, onOpenChange, container, title, description, toolba
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange} modal={false}>
       <DialogPrimitive.Portal container={container}>
-        <button type="button" tabIndex={-1} aria-hidden data-slot="stage-dialog-backdrop" onClick={() => onOpenChange(false)} className="pointer-events-auto absolute inset-0 cursor-default bg-background/55" />
+        <button type="button" tabIndex={-1} aria-hidden data-slot="stage-dialog-backdrop" onClick={() => onOpenChange(false)} className="pointer-events-auto absolute inset-0 animate-in cursor-default bg-background/25 backdrop-blur-xs duration-300 fade-in-0" />
         <DialogPrimitive.Content
           data-slot="stage-dialog-content"
           ref={content}
@@ -48,11 +48,11 @@ function StageDialog({ open, onOpenChange, container, title, description, toolba
             if (document.activeElement === document.body && before.current instanceof HTMLElement) before.current.focus({ preventScroll: true })
           }}
           className={cn(
-            "pointer-events-auto absolute flex flex-col overflow-hidden rounded-xl border bg-background text-foreground shadow-2xl outline-none duration-200 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95",
+            "pointer-events-auto absolute flex flex-col overflow-hidden rounded-xl border border-border/60 bg-background/55 text-foreground shadow-2xl outline-none backdrop-blur-2xl backdrop-saturate-150 duration-200 contrast-more:bg-background data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95",
             className
           )}
         >
-          <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5">
+          <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border/60 px-4 py-2.5">
             <div className="mr-auto flex min-w-0 items-baseline gap-2">
               <DialogPrimitive.Title className="truncate font-serif text-lg leading-none">{title}</DialogPrimitive.Title>
               <DialogPrimitive.Description className="sr-only">{description}</DialogPrimitive.Description>

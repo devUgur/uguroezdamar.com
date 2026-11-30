@@ -1,40 +1,22 @@
 "use client";
 
-import { ChevronDownIcon, HouseIcon, ListTodoIcon, MessageSquareIcon, SlidersHorizontalIcon, UserRoundIcon, UsersIcon, type LucideIcon } from "lucide-react";
-import {
-  AvatarGroup,
-  Button,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuPortal,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-} from "@ugur/ui";
-import type { AgentSummary } from "../../types";
+import { useState } from "react";
+import { ChevronDownIcon, HouseIcon, UsersIcon } from "lucide-react";
+import { AvatarGroup, Button, DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@ugur/ui";
 import type { OfficeSimulation } from "../../world/simulation";
-import type { AgentTab } from "../inspector/selection";
-import { ACTIVITY_LABEL, type AgentActivity, type AgentLiveState } from "../office/agentState";
+import { ACTIVITY_LABEL, type AgentActivity } from "../office/agentState";
 import { CAPTION_LABEL } from "../world/captions";
 import { useCaption } from "../world/useOfficeSimulation";
+import { AgentActions, type AgentAction, type PersonFacts } from "./AgentActions";
 import { AgentAvatar } from "./AgentAvatar";
 
 interface TeamMenuProps {
-  agents: AgentSummary[];
-  states: Record<string, AgentLiveState>;
+  team: PersonFacts[];
   simulation: OfficeSimulation;
-  /** Whose machine is off. */
-  absent: readonly string[];
-  selectedId: string | null;
-  /** What each agent works on, by agent id. */
-  tickets: Readonly<Record<string, string>>;
-  onSelect: (id: string, tab?: AgentTab) => void;
-  onClear: () => void;
+  /** Choosing somebody: the camera goes there. */
+  onPick: (id: string) => void;
+  onAction: (id: string, action: AgentAction) => void;
+  onOverview: () => void;
 }
 
 const GROUPS: { label: string; activities: AgentActivity[] }[] = [
@@ -43,107 +25,74 @@ const GROUPS: { label: string; activities: AgentActivity[] }[] = [
   { label: "Frei", activities: ["idle"] },
 ];
 
-const VIEWS: { tab: AgentTab; label: string; icon: LucideIcon }[] = [
-  { tab: "chat", label: "Gespräch", icon: MessageSquareIcon },
-  { tab: "work", label: "Arbeit", icon: ListTodoIcon },
-  { tab: "settings", label: "Einstellungen", icon: SlidersHorizontalIcon },
-  { tab: "profile", label: "Profil", icon: UserRoundIcon },
-];
-
-function Member({ agent, activity, ticket, simulation, onSelect }: { agent: AgentSummary; activity: AgentActivity; ticket: string | undefined; simulation: OfficeSimulation; onSelect: () => void }) {
-  const caption = useCaption(simulation, agent.id);
+/** One person: a click goes there, the submenu offers everything else. */
+function Member({ facts, simulation, onPick, onAction }: { facts: PersonFacts } & Pick<TeamMenuProps, "simulation" | "onPick" | "onAction">) {
+  const { person, activity, absent, ticket } = facts;
+  const caption = useCaption(simulation, person.id);
+  const doing = absent ? "offline" : activity === "idle" ? (caption ? CAPTION_LABEL[caption] : ACTIVITY_LABEL.idle) : (ticket?.title ?? ACTIVITY_LABEL[activity]);
   return (
-    <DropdownMenuItem onSelect={onSelect} className="gap-3 py-1.5">
-      <AgentAvatar agent={agent} activity={activity} />
-      <span className="grid min-w-0 flex-1 leading-tight">
-        <span className="truncate font-medium">{agent.name}</span>
-        <span className="truncate text-xs text-muted-foreground">{activity === "idle" ? (caption ? CAPTION_LABEL[caption] : ACTIVITY_LABEL.idle) : (ticket ?? ACTIVITY_LABEL[activity])}</span>
-      </span>
-    </DropdownMenuItem>
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger onClick={() => onPick(person.id)} className="gap-3 py-1.5">
+        <AgentAvatar agent={person} activity={absent ? undefined : activity} className={absent ? "opacity-60" : undefined} />
+        <span className="grid min-w-0 flex-1 leading-tight">
+          <span className="truncate font-medium">{person.name}</span>
+          <span className="truncate text-xs text-muted-foreground">{doing}</span>
+        </span>
+      </DropdownMenuSubTrigger>
+      <DropdownMenuPortal>
+        <DropdownMenuSubContent className="w-56">
+          <AgentActions facts={facts} onAction={(action) => onAction(person.id, action)} />
+        </DropdownMenuSubContent>
+      </DropdownMenuPortal>
+    </DropdownMenuSub>
   );
 }
 
-/** The team with faces: choosing somebody moves the camera there and opens them in the inspector. */
-export function TeamMenu({ agents, states, absent, simulation, selectedId, tickets, onSelect, onClear }: TeamMenuProps) {
-  const selected = agents.find((agent) => agent.id === selectedId) ?? null;
-  const activityOf = (id: string) => states[id]?.activity ?? "idle";
+/** The team with faces, by what matters first. */
+export function TeamMenu({ team, simulation, onPick, onAction, onOverview }: TeamMenuProps) {
+  const [open, setOpen] = useState(false);
+  const pick = (id: string) => {
+    onPick(id);
+    // The entry of a submenu does not close the menu on its own.
+    setOpen(false);
+  };
+  const chosen = team.find((facts) => facts.selected) ?? null;
+  const groups = [
+    ...GROUPS.map(({ label, activities }) => ({ label, members: team.filter((facts) => !facts.absent && activities.includes(facts.activity)) })),
+    { label: "Offline", members: team.filter((facts) => facts.absent) },
+  ].filter(({ members }) => members.length);
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="ghost" size="sm" aria-label={selected ? `Team, gewählt: ${selected.name}` : "Team"}>
-          {selected ? (
-            <AgentAvatar agent={selected} activity={activityOf(selected.id)} size="sm" />
+        <Button type="button" variant="ghost" size="sm" aria-label={chosen ? `Team, gewählt: ${chosen.person.name}` : "Team"}>
+          {chosen ? (
+            <AgentAvatar agent={chosen.person} activity={chosen.activity} size="sm" />
           ) : (
             <AvatarGroup className="hidden @lg:flex">
-              {agents.slice(0, 3).map((agent) => (
-                <AgentAvatar key={agent.id} agent={agent} size="sm" className="rounded-full ring-2 ring-background" />
+              {team.slice(0, 3).map(({ person }) => (
+                <AgentAvatar key={person.id} agent={person} size="sm" className="rounded-full ring-2 ring-background" />
               ))}
             </AvatarGroup>
           )}
-          {selected ? null : <UsersIcon className="@lg:hidden" />}
-          <span className="hidden max-w-32 truncate @xl:inline">{selected?.name ?? "Team"}</span>
+          {chosen ? null : <UsersIcon className="@lg:hidden" />}
+          <span className="hidden max-w-32 truncate @xl:inline">{chosen?.person.name ?? "Team"}</span>
           <ChevronDownIcon className="text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" sideOffset={8} className="w-72">
-        {GROUPS.map(({ label, activities }) => {
-          const members = agents.filter((agent) => !absent.includes(agent.id) && activities.includes(activityOf(agent.id)));
-          if (!members.length) return null;
-          return (
-            <DropdownMenuGroup key={label}>
-              <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{label}</DropdownMenuLabel>
-              {members.map((agent) => (
-                <Member key={agent.id} agent={agent} activity={activityOf(agent.id)} ticket={tickets[agent.id]} simulation={simulation} onSelect={() => onSelect(agent.id)} />
-              ))}
-            </DropdownMenuGroup>
-          );
-        })}
-        {absent.length ? (
-          <DropdownMenuGroup>
-            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Offline</DropdownMenuLabel>
-            {agents
-              .filter((agent) => absent.includes(agent.id))
-              .map((agent) => (
-                <DropdownMenuItem key={agent.id} onSelect={() => onSelect(agent.id)} className="gap-3 py-1.5 opacity-70">
-                  <AgentAvatar agent={agent} />
-                  <span className="truncate font-medium">{agent.name}</span>
-                </DropdownMenuItem>
-              ))}
+        {groups.map(({ label, members }) => (
+          <DropdownMenuGroup key={label}>
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{label}</DropdownMenuLabel>
+            {members.map((facts) => (
+              <Member key={facts.person.id} facts={facts} simulation={simulation} onPick={pick} onAction={onAction} />
+            ))}
           </DropdownMenuGroup>
-        ) : null}
+        ))}
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>
-              <SlidersHorizontalIcon />
-              Direkt öffnen
-            </DropdownMenuSubTrigger>
-            <DropdownMenuPortal>
-              <DropdownMenuSubContent className="w-56">
-                {agents.map((agent) => (
-                  <DropdownMenuSub key={agent.id}>
-                    <DropdownMenuSubTrigger>
-                      <AgentAvatar agent={agent} size="sm" />
-                      <span className="truncate">{agent.name}</span>
-                    </DropdownMenuSubTrigger>
-                    <DropdownMenuPortal>
-                      <DropdownMenuSubContent>
-                        {VIEWS.map(({ tab, label, icon: Icon }) => (
-                          <DropdownMenuItem key={tab} onSelect={() => onSelect(agent.id, tab)}>
-                            <Icon />
-                            {label}
-                          </DropdownMenuItem>
-                        ))}
-                      </DropdownMenuSubContent>
-                    </DropdownMenuPortal>
-                  </DropdownMenuSub>
-                ))}
-              </DropdownMenuSubContent>
-            </DropdownMenuPortal>
-          </DropdownMenuSub>
-          <DropdownMenuItem disabled={!selected} onSelect={onClear}>
+          <DropdownMenuItem onSelect={onOverview}>
             <HouseIcon />
-            Auswahl aufheben
+            Ganzes Büro zeigen
           </DropdownMenuItem>
         </DropdownMenuGroup>
       </DropdownMenuContent>

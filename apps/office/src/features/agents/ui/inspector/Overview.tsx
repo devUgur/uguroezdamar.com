@@ -1,14 +1,17 @@
 "use client";
 
+import Link from "next/link";
+import type { ReactNode } from "react";
 import { cn } from "@ugur/core";
+import { ChartColumnIcon, ChevronRightIcon, CircleCheckIcon, LightbulbIcon, ListTodoIcon, MonitorIcon, ShieldCheckIcon, SlidersHorizontalIcon, type LucideIcon } from "lucide-react";
+import { Badge } from "@ugur/ui";
 import type { AgentSummary, OfficeBoard, OfficeScope } from "../../types";
-import { AgentAvatar } from "../hud/AgentAvatar";
 import { COLUMNS, type StatusCounts } from "../board/board";
+import { AgentAvatar } from "../hud/AgentAvatar";
 import { phaseOf } from "../initiatives/phase";
 import { ACTIVITY_LABEL, type AgentLiveState } from "../office/agentState";
 import { LEVEL_LABEL } from "../office/autonomy";
-import { usePortalUrl } from "../portal";
-import { groupTitle, Panel, Tile, textLink } from "./frame";
+import { groupTitle, Panel, rowButton, rowList } from "./frame";
 import type { OwnerItem } from "./needsOwner";
 import { RunningNow } from "./RunningNow";
 import type { Selection } from "./selection";
@@ -31,16 +34,23 @@ interface OverviewProps {
 const SHOWN = 5;
 
 function Waiting({ items, onSelect }: { items: OwnerItem[]; onSelect: (selection: Selection) => void }) {
-  if (!items.length) return <p className="rounded-lg border border-dashed border-border p-3 text-sm text-muted-foreground">Nichts wartet auf dich.</p>;
+  if (!items.length) {
+    return (
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <CircleCheckIcon aria-hidden className="size-4" />
+        Nichts wartet auf dich.
+      </p>
+    );
+  }
   return (
-    <section aria-labelledby="inspector-waiting" className="flex flex-col gap-2 rounded-lg border border-destructive bg-card p-3">
-      <h3 id="inspector-waiting" className="flex items-baseline justify-between font-sans text-sm font-medium">
-        Wartet auf dich <span className="font-mono text-destructive">{items.length}</span>
+    <section aria-labelledby="inspector-waiting" className="flex flex-col gap-2">
+      <h3 id="inspector-waiting" className={cn(groupTitle, "flex items-center gap-2")}>
+        Wartet auf dich <Badge variant="destructive">{items.length}</Badge>
       </h3>
-      <ul className="flex flex-col divide-y divide-border">
+      <ul className={rowList}>
         {items.slice(0, SHOWN).map((item) => (
           <li key={item.key}>
-            <button type="button" onClick={() => onSelect(item.target)} className="flex w-full flex-col gap-0.5 rounded-sm py-2 text-left hover:underline hover:underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <button type="button" onClick={() => onSelect(item.target)} className={rowButton}>
               <span className="line-clamp-2 text-sm">{item.title}</span>
               <span className="text-xs text-destructive">{item.reason}</span>
             </button>
@@ -52,80 +62,86 @@ function Waiting({ items, onSelect }: { items: OwnerItem[]; onSelect: (selection
   );
 }
 
-/** The inspector without a selection: what needs Ugur, then every area of the office as a way in. */
+interface AreaProps {
+  icon: LucideIcon;
+  title: string;
+  text: ReactNode;
+  value?: ReactNode;
+  alert?: boolean;
+  onOpen: () => void;
+}
+
+/** One area of the office as a row: what it is, how it stands, and the way in. */
+function Area({ icon: Icon, title, text, value, alert = false, onOpen }: AreaProps) {
+  return (
+    <li>
+      <button type="button" onClick={onOpen} className={cn(rowButton, "flex-row items-center gap-3 py-2")}>
+        <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        <span className="grid min-w-0 flex-1">
+          <span className="text-sm">{title}</span>
+          <span className="truncate text-xs text-muted-foreground">{text}</span>
+        </span>
+        {value !== undefined ? <span className={cn("shrink-0 font-mono text-xs", alert ? "text-destructive" : "text-muted-foreground")}>{value}</span> : null}
+        <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      </button>
+    </li>
+  );
+}
+
+/** The inspector without a selection: what needs Ugur, what runs, then every area of the office as a way in. */
 export function Overview({ title, scope, board, counts, waiting, agents, people, absent, states, onSelect, onPick }: OverviewProps) {
-  const portalUrl = usePortalUrl();
-  const { usage, policies } = board;
+  const { usage, policies, seats } = board;
   const spend = usage ? (scope ? (usage.byProject[scope] ?? { costUsd: 0, calls: 0 }) : usage) : null;
   const open = COLUMNS.filter((column) => column.status !== "done").reduce((sum, column) => sum + counts[column.status], 0);
   const initiatives = board.initiatives.filter((initiative) => scope === null || initiative.projectId === scope);
   const approvals = waiting.filter((item) => item.target.kind === "approvals").length;
   const level = policies && scope ? (policies.projects.find((project) => project.projectId === scope)?.level ?? policies.defaultLevel) : null;
   const levels = policies && !scope ? policies.levels.map((entry) => ({ level: entry, count: policies.projects.filter((project) => project.level === entry).length })).filter((entry) => entry.count) : [];
+  const online = seats.filter((seat) => seat.status === "online").length;
 
   return (
     <Panel title="Überblick" kicker={title}>
       <Waiting items={waiting} onSelect={onSelect} />
       <RunningNow board={board} scope={scope} agents={agents} onSelect={onSelect} />
 
-      <Tile title="Arbeit" value={`${open} offen`} alert={counts.blocked > 0} onOpen={() => onSelect({ kind: "work" })}>
-        <ul className="grid grid-cols-3 gap-x-3 gap-y-1">
-          {COLUMNS.filter((column) => column.status !== "backlog").map((column) => (
-            <li key={column.status} className={cn("flex items-baseline justify-between gap-1 text-xs text-muted-foreground", column.status === "blocked" && counts.blocked && "text-destructive")}>
-              <span className="truncate">{column.label}</span>
-              <span className="font-mono">{counts[column.status]}</span>
-            </li>
-          ))}
-        </ul>
-      </Tile>
-
-      <Tile title="Vorhaben" value={initiatives.length} onOpen={() => onSelect({ kind: "initiatives" })}>
-        {initiatives[0] ? (
-          <p className="text-xs text-muted-foreground">
-            <span className="text-foreground">{initiatives[0].title}</span> · {phaseOf(initiatives[0]).text}
-          </p>
-        ) : (
-          <p className="text-xs text-muted-foreground">Beschreibe, was entstehen soll. Das Team plant und fragt nach.</p>
-        )}
-        <button type="button" onClick={() => onSelect({ kind: "new-initiative" })} className={cn(textLink, "relative z-10 self-start")}>
-          Neues Vorhaben
-        </button>
-      </Tile>
-
-      <div className="grid grid-cols-2 gap-4">
-        <Tile title="Freigaben" value={approvals} alert={approvals > 0} onOpen={() => onSelect({ kind: "approvals" })}>
-          <p className="text-xs text-muted-foreground">{approvals ? "warten auf dich" : "keine offen"}</p>
-        </Tile>
-        <Tile title="Autonomie" onOpen={() => onSelect({ kind: "autonomy" })}>
-          <p className="text-xs text-muted-foreground">{!policies ? "nicht lesbar" : level ? LEVEL_LABEL[level] : levels.map((entry) => `${LEVEL_LABEL[entry.level]} ${entry.count}`).join(" · ") || "keine Projekte"}</p>
-        </Tile>
-      </div>
-
-      <Tile title="Verbrauch heute" value={spend ? `$${spend.costUsd.toFixed(2)}` : "–"} onOpen={() => onSelect({ kind: "usage" })}>
-        <p className="text-xs text-muted-foreground">{spend && usage ? `${spend.calls} Modellaufrufe · ${usage.running} Läufe aktiv` : "Verbrauch nicht lesbar."}</p>
-      </Tile>
+      <ul aria-label="Bereiche" className={rowList}>
+        <Area
+          icon={ListTodoIcon}
+          title="Arbeit"
+          text={COLUMNS.filter((column) => counts[column.status] && column.status !== "done").map((column) => `${column.label} ${counts[column.status]}`).join(" · ") || "nichts offen"}
+          value={open}
+          alert={counts.blocked > 0}
+          onOpen={() => onSelect({ kind: "work" })}
+        />
+        <Area icon={LightbulbIcon} title="Vorhaben" text={initiatives[0] ? `${initiatives[0].title} · ${phaseOf(initiatives[0]).text}` : "Beschreibe, was entstehen soll"} value={initiatives.length} onOpen={() => onSelect({ kind: "initiatives" })} />
+        <Area icon={ShieldCheckIcon} title="Freigaben" text={approvals ? "warten auf dich" : "keine offen"} value={approvals} alert={approvals > 0} onOpen={() => onSelect({ kind: "approvals" })} />
+        <Area icon={SlidersHorizontalIcon} title="Autonomie" text={!policies ? "nicht lesbar" : level ? LEVEL_LABEL[level] : levels.map((entry) => `${LEVEL_LABEL[entry.level]} ${entry.count}`).join(" · ") || "keine Projekte"} onOpen={() => onSelect({ kind: "autonomy" })} />
+        <Area icon={ChartColumnIcon} title="Verbrauch heute" text={spend && usage ? `${spend.calls} Aufrufe · ${usage.running} Läufe aktiv` : "nicht lesbar"} value={spend ? `$${spend.costUsd.toFixed(2)}` : "–"} onOpen={() => onSelect({ kind: "usage" })} />
+      </ul>
 
       <section aria-labelledby="inspector-team" className="flex flex-col gap-2">
         <h3 id="inspector-team" className={groupTitle}>
           Team
         </h3>
-        <ul className="flex flex-col">
-          {people.map((agent) => {
-            const activity = states[agent.id]?.activity ?? "idle";
+        <ul className={rowList}>
+          {people.map((person) => {
+            const activity = states[person.id]?.activity ?? "idle";
+            const away = absent.includes(person.id);
             return (
-              <li key={agent.id}>
-                <button type="button" onClick={() => onPick(agent.id)} className="flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                  <AgentAvatar agent={agent} activity={activity} />
-                  <span className="min-w-0 flex-1 truncate">{agent.name}</span>
-                  <span className={cn("text-xs text-muted-foreground", activity === "error" && "text-destructive")}>{absent.includes(agent.id) ? "offline" : ACTIVITY_LABEL[activity]}</span>
+              <li key={person.id}>
+                <button type="button" onClick={() => onPick(person.id)} className={cn(rowButton, "flex-row items-center gap-3 py-1.5")}>
+                  <AgentAvatar agent={person} activity={away ? undefined : activity} className={cn(away && "opacity-60")} />
+                  <span className="min-w-0 flex-1 truncate text-sm">{person.name}</span>
+                  <span className={cn("text-xs text-muted-foreground", activity === "error" && "text-destructive")}>{away ? "offline" : ACTIVITY_LABEL[activity]}</span>
                 </button>
               </li>
             );
           })}
         </ul>
-        <a href={`${portalUrl}/settings/machines`} className={cn(textLink, "self-start")}>
-          Rechner verbinden
-        </a>
+        <Link href="/settings/machines" className="flex items-center gap-2 self-start rounded-sm text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <MonitorIcon aria-hidden className="size-3.5" />
+          {seats.length ? `${online} von ${seats.length} Plätzen online` : "Rechner"} · verbinden
+        </Link>
       </section>
     </Panel>
   );

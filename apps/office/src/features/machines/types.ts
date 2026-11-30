@@ -1,0 +1,43 @@
+/** A seat as GET /api/seats returns it (apps/api/src/work/seats.ts): a paired machine or the cloud. */
+export interface Seat {
+  id: string;
+  kind: "node" | "cloud";
+  name: string;
+  status: "online" | "offline";
+  occupant: { id: string; role: string; name: string };
+  device: { platform: string | null; logicalCpus: number | null; memoryBytes: number | null } | null;
+  capabilities: { containers: boolean; coders: string[] } | null;
+  projectId: string | null;
+  lastSeenAt: number | null;
+  jobs: { taskId: string; title: string; projectId: string | null; threadId: string; phase: string | null; startedAt: number }[];
+  recent: { runId: string; title: string | null; projectId: string | null; status: string; startedAt: number }[];
+}
+
+export type Stage = "dev" | "prod";
+
+export interface Machines {
+  seats: Seat[];
+  /** Project names by id. */
+  names: Record<string, string>;
+  /** The environment the agent API runs in; the commands name it. */
+  stage: Stage;
+  /** The address of this office: the connect command opens the browser here. */
+  origin: string;
+  canManage: boolean;
+  error: string | null;
+}
+
+/** A machine that asked to be connected (GET /api/nodes/links/:code). */
+export interface LinkRequest {
+  userCode: string;
+  name: string;
+  platform: string | null;
+  status: "pending" | "approved" | "denied" | "collected" | "expired";
+}
+
+export interface Link {
+  request: LinkRequest | null;
+  projects: { id: string; name: string }[];
+  canManage: boolean;
+  error: string | null;
+}

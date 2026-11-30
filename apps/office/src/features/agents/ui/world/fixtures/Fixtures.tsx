@@ -14,17 +14,19 @@ export interface FixturesProps {
   colors: WorldColors;
   board: OfficeWallBoard;
   signs: OfficeSigns;
+  /** A click on a server rack. */
+  onServers?: () => void;
 }
 
 /** Everything in the rooms that moves or changes. */
-export const Fixtures = memo(function Fixtures({ simulation, colors, board, signs }: FixturesProps) {
+export const Fixtures = memo(function Fixtures({ simulation, colors, board, signs, onServers }: FixturesProps) {
   return simulation.plan.fixtures.map((fixture) => {
     const shared = { fixture, simulation, colors };
     switch (fixture.kind) {
       case "laptop":
         return <Laptop key={fixture.id} {...shared} />;
       case "rack":
-        return <Rack key={fixture.id} {...shared} />;
+        return <Rack key={fixture.id} {...shared} onOpen={onServers} />;
       case "coffee":
         return <CoffeeSteam key={fixture.id} {...shared} />;
       case "cat":

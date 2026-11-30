@@ -1,0 +1,82 @@
+/**
+ * What the owner may look at in the agent database (ADR 0050). Every table of the schema is named here; nothing else
+ * can be read, so no name from a request ever becomes SQL. A new migration with a new table fails the test until the
+ * table has an entry.
+ */
+export interface DataTable {
+  name: string;
+  label: string;
+  group: DataGroup;
+  /** Newest first; a column of the table. */
+  order: string;
+  /** Rows belong to one tenant; tables without are the platform's own. */
+  tenant: boolean;
+}
+
+export const DATA_GROUPS = ["Arbeit", "Gespräche", "Verbrauch", "Team", "Projekte", "Wissen", "Infrastruktur", "Zugänge"] as const;
+export type DataGroup = (typeof DATA_GROUPS)[number];
+
+const table = (group: DataGroup, name: string, label: string, order: string, tenant = true): DataTable => ({ group, name, label, order, tenant });
+
+export const DATA_TABLES: readonly DataTable[] = [
+  table("Arbeit", "tasks", "Aufgaben", "updated_at"),
+  table("Arbeit", "task_reviews", "QA-Prüfungen", "created_at"),
+  table("Arbeit", "task_outcomes", "Ergebnisse je Aufgabe", "recorded_at"),
+  table("Arbeit", "task_dependencies", "Abhängigkeiten", "task_id"),
+  table("Arbeit", "sprints", "Sprints", "created_at"),
+  table("Arbeit", "workflow_runs", "Lieferungen", "updated_at"),
+  table("Arbeit", "workflow_steps", "Schritte der Lieferungen", "started_at"),
+  table("Arbeit", "approvals", "Freigaben", "created_at"),
+  table("Arbeit", "planning_artifacts", "Planungsdokumente", "created_at"),
+  table("Arbeit", "owner_questions", "Fragen an dich", "created_at"),
+  table("Gespräche", "threads", "Gespräche", "updated_at"),
+  table("Gespräche", "thread_messages", "Nachrichten", "ts"),
+  table("Gespräche", "thread_values", "Laufzeitwerte", "thread_key"),
+  table("Gespräche", "events", "Ereignisse", "id"),
+  table("Gespräche", "scheduled_jobs", "Geplante Läufe", "due_at"),
+  table("Verbrauch", "model_calls", "Modellaufrufe", "id"),
+  table("Verbrauch", "runs", "Läufe", "started_at"),
+  table("Verbrauch", "tool_calls", "Werkzeugaufrufe", "id"),
+  table("Verbrauch", "work_limits", "Limits", "updated_at"),
+  table("Team", "agents", "Mitarbeiter", "created_at", false),
+  table("Team", "agent_settings", "Einstellungen der Mitarbeiter", "updated_at"),
+  table("Team", "agent_definitions", "Laufzeit-Definitionen", "created_at", false),
+  table("Team", "departments", "Abteilungen", "sort_order", false),
+  table("Team", "role_profiles", "Rollenprofile", "created_at", false),
+  table("Team", "organization_audit", "Änderungen an der Organisation", "created_at", false),
+  table("Projekte", "projects", "Projekte", "created_at"),
+  table("Projekte", "project_policies", "Autonomie je Projekt", "updated_at"),
+  table("Projekte", "policy_decisions", "Entscheidungen der Regeln", "id"),
+  table("Projekte", "previews", "Previews", "updated_at"),
+  table("Projekte", "portfolio_projects", "Portfolio-Projekte", "updated_at"),
+  table("Projekte", "portfolio_project_repositories", "Portfolio: Repositories", "created_at"),
+  table("Projekte", "portfolio_audit", "Portfolio: Änderungen", "created_at"),
+  table("Wissen", "knowledge_sources", "Wissensquellen", "indexed_at"),
+  table("Wissen", "knowledge_chunks", "Wissensabschnitte", "id"),
+  table("Wissen", "working_memory", "Arbeitsgedächtnis", "updated_at"),
+  table("Wissen", "memories", "Erinnerungen", "created_at"),
+  table("Infrastruktur", "execution_nodes", "Gekoppelte Rechner", "created_at"),
+  table("Infrastruktur", "node_enrollments", "Kopplungscodes", "created_at"),
+  table("Infrastruktur", "node_enrollment_attempts", "Kopplungsversuche", "window_start", false),
+  // Its tenant is empty until the owner decides, so it is read as a table of the platform.
+  table("Infrastruktur", "node_link_requests", "Kopplungsanfragen", "created_at", false),
+  table("Infrastruktur", "live_presence", "Live-Verbindungen", "updated_at", false),
+  table("Infrastruktur", "tenants", "Mandanten", "created_at", false),
+  table("Zugänge", "provider_credentials", "Modellschlüssel", "updated_at"),
+  table("Zugänge", "tenant_model_defaults", "Standardmodelle", "updated_at"),
+  table("Zugänge", "github_app", "GitHub App", "created_at", false),
+  table("Zugänge", "github_user_tokens", "GitHub-Anmeldung", "updated_at"),
+  table("Zugänge", "tenant_installations", "GitHub-Installationen", "created_at"),
+];
+
+/** The words a column name is made of; `tokens_in` counts tokens and is no token. */
+const PROTECTED_WORDS = new Set(["secret", "token", "hash", "cipher", "ciphertext", "iv", "password", "private"]);
+const PROTECTED_COLUMNS = new Set(["code", "user_code", "device_code", "public_key", "active_session_id", "lease_owner"]);
+/** Runtime state of a conversation may hold anything an agent kept. */
+const PROTECTED_IN: Readonly<Record<string, readonly string[]>> = { thread_values: ["value"] };
+
+/** Columns whose value never leaves the API, encrypted or not. */
+export function isProtected(table: string, column: string): boolean {
+  if (PROTECTED_COLUMNS.has(column) || PROTECTED_IN[table]?.includes(column)) return true;
+  return column.split("_").some((word) => PROTECTED_WORDS.has(word));
+}

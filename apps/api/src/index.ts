@@ -22,6 +22,7 @@ import { toolByName } from "./tools/registry.ts";
 import { handleKnowledge } from "./knowledge/routes.ts";
 import { handleUsage } from "./usage/routes.ts";
 import { handleLimits } from "./work/limits.ts";
+import { handleData } from "./data/routes.ts";
 import { handleSeats } from "./work/seats.ts";
 import { infraUsage } from "./usage/infra.ts";
 import { sharedThreadView } from "./runtime/shared-view.ts";
@@ -446,6 +447,9 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   const seats = await handleSeats(request, env, caller, path);
   if (seats) return seats;
 
+  const data = await handleData(request, env, caller, url, path);
+  if (data) return data;
+
   const policies = await handlePolicies(request, env, caller, path);
   if (policies) return policies;
 
@@ -513,6 +517,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       await recentEvents(env, {
         tenantId: caller.tenantId,
         sinceId: Number(url.searchParams.get("since") ?? 0) || undefined,
+        beforeId: Number(url.searchParams.get("before") ?? 0) || undefined,
         threadId: url.searchParams.get("thread") ?? undefined,
         limit: Number(url.searchParams.get("limit") ?? 150),
       }),

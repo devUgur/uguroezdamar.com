@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { platform, tmpdir } from "node:os";
 import { join } from "node:path";
+import { CoderStream, type CoderItem } from "./coder-stream.ts";
 import { dockerArgs, IMAGE, redactOutput, type StepOutcome } from "./node-job.ts";
 
 /**
@@ -108,7 +109,8 @@ export function coderArgs(folder: string, container: string, user: string): stri
     "--env", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
     "--interactive",
     CODER_IMAGE,
-    "claude", "-p", "--output-format", "json", "--dangerously-skip-permissions", "--max-turns", "80", "--no-session-persistence",
+    // stream-json: every step arrives as one line while the CLI works, so the office can show it live (ADR 0049).
+    "claude", "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--dangerously-skip-permissions", "--max-turns", "80", "--no-session-persistence",
   ];
 }
 
@@ -201,8 +203,14 @@ export async function checkCoderToken(token: string, log: (line: string) => void
   }
 }
 
+/** What the coder did, as it happens: transcript items to store and text deltas to show (ADR 0049). */
+export interface CoderTranscript {
+  items(items: CoderItem[]): void;
+  delta(text: string): void;
+}
+
 /** Runs one implementation job end to end and always removes its folder. */
-export async function runImplement(origin: string, job: ImplementJob, token: string, log: (line: string) => void = () => undefined, phase: (name: "source" | "coding" | "verify") => void = () => undefined): Promise<ImplementOutcome> {
+export async function runImplement(origin: string, job: ImplementJob, token: string, log: (line: string) => void = () => undefined, phase: (name: "source" | "coding" | "verify") => void = () => undefined, transcript?: CoderTranscript): Promise<ImplementOutcome> {
   const started = Date.now();
   const folder = await mkdtemp(join(tmpdir(), "ugur-impl-"));
   const user = platform() === "win32" || typeof process.getuid !== "function" ? "1000:1000" : `${process.getuid()}:${process.getgid?.() ?? process.getuid()}`;
@@ -223,24 +231,32 @@ export async function runImplement(origin: string, job: ImplementJob, token: str
 
     const container = `ugur-impl-${job.id.slice(0, 8)}`;
     phase("coding");
+    const stream = new CoderStream();
+    let final: string | null = null;
+    const forward = (lines: ReturnType<CoderStream["push"]>) => {
+      for (const line of lines) {
+        if (line.result) final = line.result.text;
+        if (line.items.length) transcript?.items(line.items);
+        if (line.delta) transcript?.delta(line.delta);
+      }
+    };
     const coding = await new Promise<{ code: number; output: string; timedOut: boolean }>((resolve) => {
       const child = spawn("docker", coderArgs(work, container, user), { env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: token }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+      // stdout is the transcript; only stderr (and a non-JSON stdout) is kept as raw output for a failure message.
       let output = "";
       let timedOut = false;
-      child.stdout.on("data", (chunk: Buffer) => { output = (output + chunk.toString("utf8")).slice(-200_000); });
-      child.stderr.on("data", (chunk: Buffer) => { output = (output + chunk.toString("utf8")).slice(-200_000); });
+      child.stdout.on("data", (chunk: Buffer) => {
+        const text = chunk.toString("utf8");
+        forward(stream.push(text));
+        if (!text.trimStart().startsWith("{")) output = (output + text).slice(-20_000);
+      });
+      child.stderr.on("data", (chunk: Buffer) => { output = (output + chunk.toString("utf8")).slice(-20_000); });
       const timer = setTimeout(() => { timedOut = true; void exec("docker", ["kill", container]); child.kill(); }, job.maxSeconds * 1000);
-      child.on("close", (code) => { clearTimeout(timer); resolve({ code: code ?? 1, output, timedOut }); });
+      child.on("close", (code) => { clearTimeout(timer); forward(stream.end()); resolve({ code: code ?? 1, output, timedOut }); });
       child.stdin.end(job.prompt);
     });
     log(`  Claude Code: ${coding.timedOut ? "Zeit abgelaufen" : `Exit ${coding.code}`}`);
-    let summary = redactOutput(coding.output).slice(-12_000);
-    try {
-      const parsed = JSON.parse(coding.output.slice(coding.output.indexOf("{"))) as { result?: string; is_error?: boolean };
-      if (typeof parsed.result === "string") summary = redactOutput(parsed.result).slice(-12_000);
-    } catch {
-      // Not JSON: keep the tail of the output.
-    }
+    const summary = redactOutput(final ?? coding.output).slice(-12_000);
     if (coding.timedOut) return fail(`Claude Code hat die Zeitgrenze von ${Math.round(job.maxSeconds / 60)} Minuten erreicht.\n${summary}`);
     if (coding.code !== 0) return fail(`Claude Code endete mit Exit ${coding.code}.\n${summary}`);
 

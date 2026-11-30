@@ -4,6 +4,10 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { Button, ThemeToggle, TooltipProvider } from "@ugur/ui";
 import { TASK_STATUSES, type AgentSummary } from "../../types";
 import { countByStatus } from "../board/board";
+import { bubblesByPerson, type BubbleFilter } from "../bubbles/bubbles";
+import { sampleEvents } from "../bubbles/samples";
+import { useSpeechBubbles } from "../bubbles/useSpeechBubbles";
+import { CommandBar } from "../command/CommandBar";
 import { CameraDock } from "../hud/CameraDock";
 import { OfficeWorld, useCanDraw } from "../hud/OfficeWorld";
 import { PlacesMenu } from "../hud/PlacesMenu";
@@ -11,7 +15,7 @@ import { useStagePrefs } from "../hud/useStagePrefs";
 import { ViewMenu } from "../hud/ViewMenu";
 import { ACTIVITY_LABEL, type AgentActivity, type AgentLiveState } from "../office/agentState";
 import type { CameraApi } from "./CameraRig";
-import type { Insets } from "./framing";
+import { NO_INSETS, type Insets } from "./framing";
 import { useOfficeSimulation } from "./useOfficeSimulation";
 
 function sample(id: string, name: string, role: string, x: number, y: number): AgentSummary {
@@ -47,10 +51,16 @@ export function WorldLab() {
   const [prefs, setPrefs] = useStagePrefs();
   const [canDraw, giveUp] = useCanDraw();
   const camera = useRef<CameraApi | null>(null);
-  const insets = useRef<Insets>({ top: 0, right: 0 });
+  const insets = useRef<Insets>({ ...NO_INSETS });
   const { simulation, team } = useOfficeSimulation(agents, states);
   const board = useMemo(() => ({ title: `Labor (${TASK_STATUSES.length} Spalten)`, counts: COUNTS, onOpen: () => undefined }), []);
   const select = useCallback((id: string) => setSelectedId((current) => (current === id ? null : id)), []);
+  const bubbleFilter = useMemo<BubbleFilter | null>(
+    () => (prefs?.bubbles ? { kinds: prefs.bubbleKinds, muted: prefs.bubbleMuted, onlySelected: prefs.bubbleOnlySelected } : null),
+    [prefs?.bubbles, prefs?.bubbleKinds, prefs?.bubbleMuted, prefs?.bubbleOnlySelected],
+  );
+  const speech = useSpeechBubbles(bubbleFilter, selectedId);
+  const bubbles = useMemo(() => (bubbleFilter ? bubblesByPerson(speech.bubbles, bubbleFilter, selectedId, (id) => id) : null), [bubbleFilter, speech.bubbles, selectedId]);
 
   return (
     <TooltipProvider>
@@ -67,15 +77,20 @@ export function WorldLab() {
           <Button variant="secondary" size="sm" onClick={() => setLarge((value) => !value)}>
             {large ? "kleines Team" : "großes Team"}
           </Button>
-          {prefs ? <ViewMenu prefs={prefs} canDraw={canDraw !== false} camera={camera} onChange={setPrefs} /> : null}
+          <Button variant="secondary" size="sm" disabled={!prefs?.bubbles} title={prefs?.bubbles ? undefined : "Erst unter Ansicht einschalten"} onClick={() => sampleEvents().forEach(speech.push)}>
+            Sprechblasen-Szene
+          </Button>
+          {prefs ? <ViewMenu prefs={prefs} canDraw={canDraw !== false} camera={camera} agents={agents} onChange={setPrefs} /> : null}
           <ThemeToggle />
         </div>
         <div className="relative min-h-0 flex-1">
-          <OfficeWorld agents={agents} states={states} simulation={simulation} team={team} selectedId={selectedId} onSelect={select} board={board} signs={NO_SIGNS} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} onFailure={giveUp} />
+          <OfficeWorld agents={agents} states={states} simulation={simulation} team={team} selectedId={selectedId} onSelect={select} onMenu={({ id }) => select(id)} board={board} signs={NO_SIGNS} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} paused={false} onFailure={giveUp} bubbles={bubbles} />
           <div className="absolute bottom-3 left-3 flex gap-2">
             <PlacesMenu simulation={simulation} agents={agents} camera={camera} onSelect={select} onAction={() => undefined} />
             <CameraDock camera={camera} />
           </div>
+          {/* Only to look at: without sign-in, sending fails. */}
+          <CommandBar agents={agents} states={states} scope={null} selectedAgent={selectedId} onOpenChat={() => undefined} className="absolute bottom-3 left-1/2 w-[min(40rem,calc(100%-24rem))] -translate-x-1/2" />
         </div>
       </main>
     </TooltipProvider>

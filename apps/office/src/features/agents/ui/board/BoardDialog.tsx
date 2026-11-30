@@ -5,9 +5,8 @@ import { Columns3Icon, ListIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { Button, Input, StageDialog, ToggleGroup, ToggleGroupItem, useIsMobile } from "@ugur/ui";
 import type { AgentSummary, OfficeDelivery, OfficeTask, ThreadProject } from "../../types";
 import type { Selection } from "../inspector/selection";
-import { projectSummaries } from "./board";
 import { ActiveFilters, BoardFilterMenu } from "./BoardFilterMenu";
-import { filterTasks, NO_FILTER } from "./filter";
+import { activeChoices, filterTasks, NO_FILTER, QUICK, quickCounts, type BoardFilter, type Quick } from "./filter";
 import { TaskBoard } from "./TaskBoard";
 
 interface BoardDialogProps {
@@ -22,20 +21,21 @@ interface BoardDialogProps {
   company: boolean;
   deliveries: OfficeDelivery[];
   selectedId: string | null;
-  /** Narrows the whole office to one project. */
-  onPickProject: (projectId: string) => void;
+  filter: BoardFilter;
+  onFilter: (filter: BoardFilter) => void;
   onSelect: (selection: Selection) => void;
 }
 
 /** The board over the world. It covers only the stage: the inspector beside it shows the ticket one picks. */
-export function BoardDialog({ open, onOpenChange, container, title, tasks, projects, agents, company, deliveries, selectedId, onPickProject, onSelect }: BoardDialogProps) {
+export function BoardDialog({ open, onOpenChange, container, title, tasks, projects, agents, company, deliveries, selectedId, filter, onFilter, onSelect }: BoardDialogProps) {
   const mobile = useIsMobile();
-  const [filter, setFilter] = useState(NO_FILTER);
   const [chosen, setChosen] = useState<"columns" | "list" | null>(null);
   const layout = chosen ?? (mobile ? "list" : "columns");
   const applied = useDeferredValue(filter);
-  const visible = useMemo(() => filterTasks(tasks, applied), [tasks, applied]);
-  const summaries = useMemo(() => (company ? projectSummaries(tasks, projects) : []), [company, tasks, projects]);
+  const visible = useMemo(() => filterTasks(tasks, applied, deliveries), [tasks, applied, deliveries]);
+  const counts = useMemo(() => quickCounts(tasks, applied, deliveries), [tasks, applied, deliveries]);
+  const offered = useMemo(() => (company ? projects.filter((project) => tasks.some((task) => task.projectId === project.id)) : []), [company, projects, tasks]);
+  const filtered = filter.quick !== "all" || filter.text.trim() !== "" || activeChoices(filter) > 0;
 
   return (
     <StageDialog
@@ -44,14 +44,29 @@ export function BoardDialog({ open, onOpenChange, container, title, tasks, proje
       container={container}
       title={`Tafel · ${title}`}
       description="Alle Aufgaben des Bereichs nach Status"
-      className="inset-x-2 top-16 bottom-2 sm:inset-x-3 sm:bottom-3"
+      className="@container inset-x-2 top-16 bottom-2 sm:inset-x-3 sm:bottom-3"
       toolbar={
-        <div className="order-last flex w-full flex-wrap items-center gap-2 sm:order-none sm:w-auto">
-          <div className="relative min-w-32 flex-1 sm:w-52 sm:flex-none">
+        <Button type="button" size="sm" onClick={() => onSelect({ kind: "new-task" })}>
+          <PlusIcon data-icon="inline-start" />
+          Neue Aufgabe
+        </Button>
+      }
+    >
+      <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+        <ToggleGroup type="single" size="sm" value={filter.quick} onValueChange={(value) => value && onFilter({ ...filter, quick: value as Quick })} aria-label="Schnellfilter" className="max-w-full overflow-x-auto">
+          {Object.entries(QUICK).map(([value, label]) => (
+            <ToggleGroupItem key={value} value={value} disabled={value !== "all" && value !== filter.quick && !counts[value as Quick]} className="gap-1.5 rounded-md px-2.5">
+              {label}
+              <span className="font-mono text-xs text-muted-foreground">{counts[value as Quick]}</span>
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2 @3xl:flex-none">
+          <div className="relative min-w-24 flex-1 @3xl:w-48 @3xl:flex-none">
             <SearchIcon aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input type="search" value={filter.text} onChange={(event) => setFilter({ ...filter, text: event.target.value })} placeholder="Suchen …" aria-label="Aufgaben durchsuchen" className="h-8 pl-8" />
+            <Input type="search" value={filter.text} onChange={(event) => onFilter({ ...filter, text: event.target.value })} placeholder="Suchen …" aria-label="Aufgaben durchsuchen" className="h-8 pl-8" />
           </div>
-          <BoardFilterMenu filter={filter} agents={agents} onChange={setFilter} />
+          <BoardFilterMenu filter={filter} agents={agents} projects={offered} onChange={onFilter} />
           <ToggleGroup type="single" variant="outline" size="sm" value={layout} onValueChange={(value) => value && setChosen(value === "list" ? "list" : "columns")} aria-label="Darstellung">
             <ToggleGroupItem value="columns" aria-label="Spalten">
               <Columns3Icon />
@@ -60,31 +75,20 @@ export function BoardDialog({ open, onOpenChange, container, title, tasks, proje
               <ListIcon />
             </ToggleGroupItem>
           </ToggleGroup>
-          <Button type="button" size="sm" onClick={() => onSelect({ kind: "new-task" })}>
-            <PlusIcon />
-            <span className="hidden sm:inline">Neue Aufgabe</span>
-            <span className="sr-only sm:hidden">Neue Aufgabe</span>
-          </Button>
         </div>
-      }
-    >
-      <div className="flex flex-col gap-2 px-4 pt-3 empty:hidden">
-        {summaries.length > 1 ? (
-          <ul aria-label="Projekte" className="flex gap-2 overflow-x-auto pb-1">
-            {summaries.map(({ project, open: count, counts }) => (
-              <li key={project.id}>
-                <Button type="button" variant="outline" size="sm" onClick={() => onPickProject(project.id)} title={`Nur ${project.name} zeigen`}>
-                  {project.name}
-                  <span className="font-mono text-xs text-muted-foreground">{count}</span>
-                  {counts.blocked ? <span className="text-xs text-destructive">{counts.blocked} blockiert</span> : null}
-                </Button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        <ActiveFilters filter={filter} agents={agents} onChange={setFilter} />
+        <ActiveFilters filter={filter} agents={agents} projects={projects} onChange={onFilter} />
       </div>
-      <TaskBoard tasks={visible} projects={projects} agents={agents} company={company} layout={layout} selectedId={selectedId} onSelectTask={(task) => onSelect({ kind: "task", id: task.id })} deliveries={deliveries} />
+      <TaskBoard
+        tasks={visible}
+        projects={projects}
+        agents={agents}
+        company={company}
+        layout={layout}
+        selectedId={selectedId}
+        onSelectTask={(task) => onSelect({ kind: "task", id: task.id })}
+        deliveries={deliveries}
+        onReset={filtered ? () => onFilter({ ...NO_FILTER, sort: filter.sort }) : undefined}
+      />
     </StageDialog>
   );
 }

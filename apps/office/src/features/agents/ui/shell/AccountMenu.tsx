@@ -1,7 +1,9 @@
 "use client";
 
 import { useRef } from "react";
-import { ChevronsUpDownIcon, ExternalLinkIcon, LogOutIcon, MonitorIcon, MoonIcon, Settings2Icon, SunIcon, SunMoonIcon } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { EllipsisVerticalIcon, ExternalLinkIcon, LogOutIcon, MonitorIcon, MoonIcon, Settings2Icon, SunIcon, SunMoonIcon } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,6 +18,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   SidebarMenu,
+  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   useSidebar,
@@ -29,10 +32,11 @@ const THEMES = [
   { value: "system", label: "Wie das System", icon: MonitorIcon },
 ] as const;
 
-/** What belongs to the person and not to the work: appearance, the portal, signing out. */
+/** The way into the settings, and beside it what one needs quickly: colors, the portal, signing out. */
 export function AccountMenu() {
   const { theme, setTheme } = useThemeChoice();
-  const { isMobile } = useSidebar();
+  const { isMobile, setOpenMobile } = useSidebar();
+  const pathname = usePathname();
   const portalUrl = usePortalUrl();
   const logout = useRef<HTMLFormElement>(null);
 
@@ -41,13 +45,17 @@ export function AccountMenu() {
       <SidebarMenuItem>
         {/* Outside of the menu: it is gone before the browser could submit a form inside. */}
         <form ref={logout} action="/auth/logout" method="post" />
+        <SidebarMenuButton asChild tooltip="Einstellungen (Strg ,)" isActive={pathname === "/settings" || pathname === "/settings/appearance"}>
+          <Link href="/settings" prefetch={false} onClick={() => setOpenMobile(false)}>
+            <Settings2Icon />
+            <span>Einstellungen</span>
+          </Link>
+        </SidebarMenuButton>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <SidebarMenuButton tooltip="Einstellungen" className="data-[state=open]:bg-sidebar-accent">
-              <Settings2Icon />
-              <span>Einstellungen</span>
-              <ChevronsUpDownIcon className="ml-auto" />
-            </SidebarMenuButton>
+            <SidebarMenuAction aria-label="Schnellzugriff">
+              <EllipsisVerticalIcon />
+            </SidebarMenuAction>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" side={isMobile ? "top" : "right"} sideOffset={8} className="w-56">
             <DropdownMenuGroup>

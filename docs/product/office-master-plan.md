@@ -83,6 +83,26 @@ Das Zeitlimit von 40 Minuten bleibt als Fangnetz für Schritte in der Cloud, der
 3. **Danach, Agent als eigenes Paket:** ein einzelner Befehl ohne Repository (`npx`-Paket oder eine Datei zum Herunterladen), der Docker prüft, die Freigabe im Browser startet und sich als Dienst einträgt, damit er nach einem Neustart von selbst läuft.
 4. **Offen ist die Passphrase:** Ein Dienst, der von selbst startet, kann keine Passphrase abfragen. Dafür müsste der Schlüssel im Schlüsselspeicher des Betriebssystems liegen statt hinter einer Passphrase. Das ändert eine Sicherheitsregel aus ADR 0042 und ist deshalb eine Entscheidung des Owners.
 
+**Live-Protokoll jedes Laufs (30.11.2026, [ADR 0049](../architecture/decisions/0049-live-transcript-of-agent-runs.md)):**
+
+| Teil | Stand |
+| --- | --- |
+| Cloud-Läufe | gebaut: Text neben Werkzeugaufrufen, `callId` und Cache-Tokens stehen in den Ereignissen; der Live-Text geht an den Hub des Mandanten |
+| Coder auf dem Rechner | gebaut: Claude Code mit `stream-json`; der Node schickt gekürzte, geschwärzte Einträge (`job_transcript`) und Live-Text (`job_delta`), die API speichert sie als `coder_step` |
+| Ansicht im Office | gebaut: Chat und Protokoll je Gespräch, Tokens und Kosten im Kopf, ältere Schritte nachladen; Einstieg über „Läuft gerade“, Arbeitsplatz und Lieferfortschritt |
+| Bestätigung auf dev mit echtem Lauf | offen: braucht einen Cloud-Lauf und einen Lauf auf einem gekoppelten Rechner mit neuem CLI-Stand |
+
+**Einstellungen im Office (01.12.2026, [ADR 0050](../architecture/decisions/0050-office-settings-and-data-view.md)):**
+
+| Teil | Stand |
+| --- | --- |
+| Menü | gebaut: `/settings` als Fenster über dem Büro, erreichbar über die Seitenleiste, Strg + Komma, den Serverraum (Menü „Räume“ und Klick auf ein Rack) |
+| Aus dem Portal übernommen | gebaut: Modelle und Schlüssel, Standardmodell je Rolle, Verbrauch mit Läufen, Limits (neu: auch je Projekt), Projekte mit GitHub, Sprints und Wissen, Mitarbeiter und Rollen, Autonomie, Rechner mit Freigabe im Browser |
+| Datenbank | gebaut: `GET /api/data`, Umgebung, Zeilen je Tabelle, Zeilen ansehen; nur lesend, Geheimnisse verdeckt |
+| Tafel | Glasfläche; die Welt steht darunter still |
+| Bleibt im Portal | Team und Einladungen, Anfragen der Website, Portfolio (Neon) |
+| Offen | Abnahme durch den Owner; danach Entscheidung, ob die Portal-Seiten entfallen. Schreibende Aktionen sind nicht gegen dev ausgelöst, nur getestet |
+
 **Bewusst noch nicht:** eigene Einstellungen je Platz (Modell, Budget) und eine feste Zahl von Cloud-Plätzen. Rolle und Mitarbeiter sind in der Tabelle `agents` weiter eins; ADR 0048 nennt, wann sich das ändert.
 
 ## 1. Die Idee in drei Sätzen
@@ -271,10 +291,10 @@ Wie in einem Spiel: Die Welt ist immer da, wird nie ausgehängt und nie neu aufg
 | Ebene | Inhalt |
 | --- | --- |
 | Seitenleiste links | Bereichswahl (Studio oder Projekt), Büro, Tafel, Chats, Portal, Einstellungen. Einklappbar auf Symbole (Strg B), auf dem Handy ein Blatt. Derselbe Rahmen für Büro und Chats |
-| Kopfleiste, schwebend | Bereich, **Team** als Menü mit Porträts (Auswahl führt die Kamera hin), **Ansicht** (3D oder Karte, Kamera, Beschriftung, Bildschärfe), Verbindung, „wartet auf dich“, Tafel, Inspector |
+| Kopfleiste, schwebend | Bereich, **Team** als Menü mit Porträts (Auswahl sieht der Person ins Gesicht und folgt ihr; Untermenü und Rechtsklick auf die Figur bieten dieselben Aktionen), **Ansicht** (3D oder Karte, Kamera, Beschriftung, Bildschärfe), Verbindung, „wartet auf dich“, Tafel, Inspector |
 | Unten links | **Räume** als Menü mit Untermenüs (hinfliegen, wer dort ist, Funktion des Raums wie Tafel, Verbrauch oder Freigaben) und die Kamera |
 | **Inspector** rechts | Liegt über der Welt, in der Breite ziehbar, ganz einklappbar; eingeklappt bleibt die Auswahl als kleine Karte. Unter 1024 px ein Blatt von unten. Die Kamera mittet auf den freien Teil des Bildes |
-| **Tafel** | Dialog nur über der Welt, mit Suche, Filter, Spalten oder Liste. Der Inspector daneben bleibt bedienbar und zeigt das gewählte Ticket. Keine eigene Ansicht mehr |
+| **Tafel** | Dialog nur über der Welt, mit Schnellfiltern (braucht dich, läuft, blockiert), Suche, Filter, Sortierung, Spalten oder Liste. Der Inspector daneben bleibt bedienbar und zeigt das gewählte Ticket. Keine eigene Ansicht mehr |
 
 Der Inspector hat `AgentChatDialog`, `AgentConfigSheet`, `BoardDialog` und `InitiativeDialog` ersetzt (Stand 30.11.2026, `ui/inspector/`). Die Welt bleibt sichtbar.
 

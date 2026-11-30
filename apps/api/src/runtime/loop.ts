@@ -12,6 +12,8 @@ import { BudgetExhausted, type SubrequestBudget } from "./budget.ts";
  */
 export const TOOL_RESULT_CHARS = 20_000;
 const PREVIEW_CHARS = 600;
+/** Text the model writes beside its tool calls, as stored with the step. */
+const ASIDE_CHARS = 4_000;
 /** External calls a step may need before it starts: the model plus fallbacks, plus a read. */
 const STEP_RESERVE = 6;
 /** External calls a single tool may need (a commit takes up to six GitHub requests). */
@@ -104,9 +106,18 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
       return { kind: "failed", reply: `Das Modell hat nicht geantwortet: ${message}`, steps: step };
     }
 
+    // Text written next to tool calls is the agent thinking aloud. It is kept with the step, so the transcript still
+    // shows it after the run (ADR 0049); a final answer is its own `message` event and is not repeated here.
+    const aside = turn.message.toolCalls?.length && typeof turn.message.content === "string" ? turn.message.content.trim() : "";
     await deps.emit({
       type: "model_result",
-      data: { step, model: turn.model, attempts: turn.attempts },
+      data: {
+        step,
+        model: turn.model,
+        attempts: turn.attempts,
+        ...(turn.usage.cacheReadTokens ? { cacheReadTokens: turn.usage.cacheReadTokens } : {}),
+        ...(aside ? { text: preview(aside, ASIDE_CHARS) } : {}),
+      },
       tokensIn: turn.usage.inputTokens,
       tokensOut: turn.usage.outputTokens,
       costUsd: turn.costUsd,
@@ -158,19 +169,19 @@ async function runTool(call: ToolCall, deps: LoopDeps, step: number): Promise<st
   } catch {
     return JSON.stringify({ error: "Argumente sind kein gültiges JSON." });
   }
-  await deps.emit({ type: "tool_call", data: { tool: call.name, args: preview(args), step } });
+  await deps.emit({ type: "tool_call", data: { tool: call.name, callId: call.id, args: preview(args), step } });
   const started = Date.now();
   if (!tool) return JSON.stringify({ error: `Werkzeug "${call.name}" steht dir nicht zur Verfügung.` });
   // An incomplete call never becomes an approval: the model gets the problem and tries again.
   const problem = tool.check?.(args);
   if (problem) {
-    await deps.emit({ type: "tool_result", data: { tool: call.name, ok: false, preview: problem, step } });
+    await deps.emit({ type: "tool_result", data: { tool: call.name, callId: call.id, ok: false, preview: problem, step } });
     return JSON.stringify({ error: problem, hint: "Rufe das Werkzeug mit vollständigen Argumenten erneut auf." });
   }
   const verdict = await deps.policy(tool, args);
   const policy = { class: verdict.class, level: verdict.level, reason: verdict.reason, version: verdict.policyVersion };
   if (verdict.decision === "deny") {
-    await deps.emit({ type: "tool_result", data: { tool: call.name, ok: false, preview: verdict.reason, step, policy } });
+    await deps.emit({ type: "tool_result", data: { tool: call.name, callId: call.id, ok: false, preview: verdict.reason, step, policy } });
     return JSON.stringify({ error: verdict.reason });
   }
   if (verdict.decision === "approve") {
@@ -190,13 +201,13 @@ async function runTool(call: ToolCall, deps: LoopDeps, step: number): Promise<st
     const resultPreview = call.name === "repo_read_pull_request" || call.name === "repo_check_status"
       ? preview(result, 40_000)
       : preview(result);
-    await deps.emit({ type: "tool_result", data: { tool: call.name, ok: true, preview: resultPreview, step, durationMs: Date.now() - started } });
+    await deps.emit({ type: "tool_result", data: { tool: call.name, callId: call.id, ok: true, preview: resultPreview, step, durationMs: Date.now() - started } });
     return JSON.stringify(result);
   } catch (error) {
     const message = error instanceof BudgetExhausted
       ? "Budget dieser Etappe erschöpft; in der nächsten Etappe erneut versuchen."
       : error instanceof Error ? error.message : String(error);
-    await deps.emit({ type: "tool_result", data: { tool: call.name, ok: false, preview: message, step, durationMs: Date.now() - started } });
+    await deps.emit({ type: "tool_result", data: { tool: call.name, callId: call.id, ok: false, preview: message, step, durationMs: Date.now() - started } });
     return JSON.stringify({ error: message });
   }
 }
