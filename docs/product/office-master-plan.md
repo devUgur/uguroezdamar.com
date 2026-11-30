@@ -5,6 +5,41 @@
 - **Besitzer:** Owner (Ugur). Gepflegt bei jeder abgeschlossenen Phase und bei jeder Entscheidung aus Abschnitt 11
 - **Vorrang:** Dieser Plan ersetzt als Fahrplan den [Agenten-Firmenplan](agent-company-plan.md), die [Office-Brain-Roadmap](../architecture/office-brain/roadmap.md) und die Reihenfolge der [Plattform-Migration](../architecture/platform-migration.md). Diese Dokumente bleiben als Verlauf und Detailquelle erhalten. Gültige ADRs gelten weiter; wo dieser Plan eine ADR ändern will, steht das in Abschnitt 11 als offene Entscheidung.
 
+## 0. Jetzt, danach, später (Stand 30.11.2026, abends)
+
+Dieser Abschnitt sagt, woran gerade gearbeitet wird. Es gibt genau einen Schritt unter „Jetzt“. Alles Weitere in diesem Dokument ist Hintergrund dazu.
+
+### Warum es sich nach Stillstand anfühlte
+
+| Eindruck des Owners | Ursache | Folge für die Arbeitsweise |
+| --- | --- | --- |
+| Projekte, Einträge und Verbrauch sind weg; nur noch `uguroezdamar.com` zu sehen | Es gibt drei getrennte Datenwelten: `api-dev` (D1, alle sechs Projekte), der lokale Docker-Stack (eigenes Postgres, nur das Startprojekt) und der lokale Node-Host (eigene Datei). Portal und Office auf `localhost` sprachen mit dem Docker-Stack | Eine Umgebung zum Ansehen: dev |
+| Agenten stehen nach dem Neuladen woanders | Seit ADR 0047 weiß der Server nur, wer was tut; wo eine Figur im Leerlauf ist, rechnet jeder Browser für sich | Leerlauf aus der Uhrzeit ableiten, damit jedes Neuladen und jeder Browser dasselbe Bild zeigt |
+| 30 Minuten Warten auf einen Cron | Der Beweislauf lief als Ausprobieren am lebenden System; das Zeitlimit von 40 Minuten ist ein Fangnetz und war der einzige Weg, einen hängenden Schritt zu bemerken | Rechner melden Beginn, Fortschritt und Ende; ein Verbindungsabbruch gibt das Ticket sofort zurück. Beweise laufen als Szenario-Test in Sekunden |
+| Unklar, woran gearbeitet wird | Drei Sitzungen bauten gleichzeitig an Abläufen, Welt und Inspector | Ein Schritt zur Zeit, mit einer Abnahme, die der Owner in fünf Minuten auf dev sieht |
+| Das eigentliche Ziel fehlt: mehrere Entwickler, mehrere Projekte, ein Rechner als sichtbarer Arbeitsbereich | Phase 2 wurde nie begonnen; die Zeit ging in Absicherung (Phase 1) und in die Welt | Phase 2 ist der nächste Schritt und wird zuerst gebaut |
+
+### Arbeitsweise ab jetzt
+
+1. **Eine Umgebung zum Ansehen.** Geschaut wird auf dev: `office-dev.uguroezdamar.com`, die Portal-Preview und `api-dev`. Lokale Oberflächen sprechen mit `api-dev`. Docker-Stack und lokaler Node-Host sind nur für Tests und bleiben sonst aus.
+2. **Ein Schritt zur Zeit, senkrecht geschnitten.** Jeder Schritt enthält Daten, API, Oberfläche und Test und endet mit etwas, das im Office auf dev zu sehen ist.
+3. **Beweis vor dem Ausprobieren.** Jeder Schritt bekommt einen Szenario-Test mit simuliertem Rechner und simuliertem GitHub, der in `pnpm check` in Sekunden läuft. Der Lauf auf dev bestätigt danach nur noch.
+4. **Ereignisse vor Uhren.** Was passiert, wird gemeldet, sobald es passiert. Cron und Zeitlimit bleiben als Fangnetz.
+5. **Jede Sitzung in ihrem Worktree, mit benanntem Bereich** (Abschnitt 9a). Diese Sitzung führt den Plan und die Reihenfolge.
+
+### Die Schritte
+
+| Stand | Schritt | Was der Owner danach auf dev sieht | Wer |
+| --- | --- | --- | --- |
+| **Jetzt** | **S1 Ein Ort, ein Bild.** Lokale Oberflächen sprechen standardmäßig mit `api-dev`. Leerlauf der Figuren folgt der Uhrzeit. Verbindungsabbruch eines Rechners gibt das Ticket sofort zurück, der Rechner meldet Beginn und Ende je Phase | Lokal und auf `office-dev` dieselben sechs Projekte und derselbe Verbrauch; Neuladen ändert das Bild nicht; ein gezogener Stecker führt in Sekunden zu einem neuen Versuch | Plan-Sitzung (API, CLI), Office-Sitzung (Leerlauf) |
+| Danach | **S2 Rechner ist ein Arbeitsplatz.** Mitarbeiter und Arbeitsplätze als eigene Daten (Phase 2). Ein gekoppelter Rechner erscheint als Arbeitsbereich mit seinem Entwickler; ein Klick zeigt Gerät, laufenden Auftrag und letzte Läufe | Zweiten Rechner koppeln: ein zweiter Arbeitsbereich mit eigenem Entwickler erscheint | Plan-Sitzung (Daten, API), Inspector-Sitzung (Ansicht), Office-Sitzung (Platz in der Welt) |
+| Danach | **S3 Mehrere Projekte gleichzeitig.** Verteiler mit Schlange und Vorrang je Projekt; im Office steht an jeder Figur das Projekt und das Ticket, mit Projektfarbe und Filter | Zwei Tickets aus zwei Projekten laufen gleichzeitig auf zwei Plätzen, und man sieht, wer woran sitzt | wie S2 |
+| Danach | **S4 Verbrauch vollständig und lesbar.** Jeder Aufruf an jeden Anbieter mit Verlauf, Abo-Läufe als eigene Art, Ansicht im Office | Eine Seite: heute und Verlauf je Anbieter gegen die Grenze | Plan-Sitzung |
+| Später | **S5 Englisch und Routen.** Alle Texte englisch mit Wächter, Routen nach Abschnitt 7 | Kein deutsches Wort in der Oberfläche | offen |
+| Später | Codex als zweites CLI, lokale Modelle, Egress-Proxy (Phase 6) | | |
+
+Phase 1 ist bis auf den Beweislauf fertig (Abschnitt 9). Der Beweislauf wird als Szenario-Test in S1 nachgeholt und danach einmal auf dev bestätigt.
+
 ## 1. Die Idee in drei Sätzen
 
 Ugur ist ein einzelner Entwickler ohne Firma. Das Office ist sein persönlicher Arbeitsraum: Er beschreibt einen Wunsch für eines seiner Repositories, und ein kleines Team aus Agenten plant, baut, prüft und merged ihn, in der Cloud oder auf seinen eigenen Rechnern. Alles, was dabei passiert und verbraucht wird, ist im Office als spielbare 3D-Welt sichtbar und einstellbar.
