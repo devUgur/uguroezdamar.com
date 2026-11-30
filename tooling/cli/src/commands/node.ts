@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createCipheriv, createDecipheriv, createPrivateKey, generateKeyPairSync, randomBytes, randomUUID, scryptSync, sign } from "node:crypto";
+import { existsSync } from "node:fs";
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { cpus, freemem, homedir, platform, totalmem } from "node:os";
 import { join } from "node:path";
@@ -117,6 +118,19 @@ export async function storeCoderToken(nodeId: string): Promise<number> {
     return 1;
   }
   const tokenPath = join(directory, `${nodeId}.claude.json`);
+  // A stored token is read-only for this account (Windows ACL, POSIX 0600 after write); replacing it needs the
+  // right to delete first. Only this one file is touched.
+  if (existsSync(tokenPath)) {
+    if (platform() === "win32") {
+      const owner = restrictWindowsDirectory(directory);
+      if (owner) {
+        try { execFileSync(WINDOWS_ICACLS, [tokenPath, "/grant:r", `*${owner}:F`], { timeout: 2_000, stdio: "ignore" }); } catch { /* rm reports it */ }
+      }
+    } else {
+      await chmod(tokenPath, 0o600);
+    }
+    await rm(tokenPath, { force: true });
+  }
   await writeFile(tokenPath, encryptPrivateKey(token.trim(), passphrase), { mode: 0o600 });
   if (platform() !== "win32") await chmod(tokenPath, 0o600);
   const sid = platform() === "win32" ? restrictWindowsDirectory(directory) : null;
@@ -212,10 +226,10 @@ function decryptPrivateKey(encrypted: EncryptedKey, passphrase: string): string 
 
 function restrictWindowsDirectory(directory: string): string | null {
   try {
-    const identity = execFileSync("whoami", ["/user", "/fo", "csv", "/nh"], { encoding: "utf8", timeout: 2_000, stdio: ["ignore", "pipe", "ignore"] });
+    const identity = execFileSync(WINDOWS_WHOAMI, ["/user", "/fo", "csv", "/nh"], { encoding: "utf8", timeout: 2_000, stdio: ["ignore", "pipe", "ignore"] });
     const sid = identity.match(/S-1-[0-9-]+/)?.[0];
     if (!sid) return null;
-    execFileSync("icacls", [directory, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`], { timeout: 2_000, stdio: "ignore" });
+    execFileSync(WINDOWS_ICACLS, [directory, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`], { timeout: 2_000, stdio: "ignore" });
     return sid;
   } catch {
     return null;
@@ -224,7 +238,7 @@ function restrictWindowsDirectory(directory: string): string | null {
 
 function restrictWindowsKeyFile(keyPath: string, sid: string): boolean {
   try {
-    execFileSync("icacls", [keyPath, "/inheritance:r", "/grant:r", `*${sid}:R`], { timeout: 2_000, stdio: "ignore" });
+    execFileSync(WINDOWS_ICACLS, [keyPath, "/inheritance:r", "/grant:r", `*${sid}:R`], { timeout: 2_000, stdio: "ignore" });
     return true;
   } catch {
     return false;
@@ -263,6 +277,10 @@ async function snapshotNode() {
   };
   return output;
 }
+
+/** Windows' own tools by full path: a whoami from Git or MSYS on the PATH takes no /user. */
+const WINDOWS_WHOAMI = "C:/Windows/System32/whoami.exe";
+const WINDOWS_ICACLS = "C:/Windows/System32/icacls.exe";
 
 let stopping = false;
 let activeSocket: WebSocket | null = null;
