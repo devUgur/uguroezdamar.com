@@ -26,9 +26,11 @@ export default defineConfig({
     globals: true,
     // Agent worktrees under .claude/ are full checkouts with their own tests.
     exclude: [...configDefaults.exclude, '.claude/**'],
-    // The first test of a file pays for importing Next and booting in-memory Postgres.
-    testTimeout: 40_000,
-    hookTimeout: 30_000,
+    // The first test of a file pays for importing Next and booting in-memory Postgres. On a machine that runs several
+    // checks and dev servers at once that start took 40 to 70 seconds and failed runs that had nothing to do with the
+    // change (office master plan, list of small defects, 30.11.2026). A real hang still fails, only later.
+    testTimeout: 120_000,
+    hookTimeout: 120_000,
   },
   resolve: {
     // Workspace packages resolve through their own `exports` to TypeScript source: no build first.

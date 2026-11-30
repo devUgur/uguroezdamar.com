@@ -62,7 +62,7 @@ Das Zeitlimit von 40 Minuten bleibt als Fangnetz für Schritte in der Cloud, der
 | Ein Ticket je Rechner | erledigt: Ein beschäftigter Rechner wird übersprungen; der nächste freie bekommt das Ticket, sonst die Cloud |
 | Beweis als Test | erledigt: `tests/scenario-two-machines.test.ts` lässt zwei Tickets aus zwei Projekten gleichzeitig auf zwei Rechnern laufen, das dritte in der Cloud |
 | Platz in der Welt je Rechner | offen, Office-Sitzung: ein Schreibtisch je Eintrag aus `/api/seats`, mit dem `occupant` als Figur |
-| Rechner als Auswahl im Inspector | offen, Inspector-Sitzung: Gerät, laufender Auftrag mit Phase, letzte Läufe |
+| Rechner als Auswahl im Inspector | offen und nicht zugeteilt: Die Inspector-Sitzung ist beendet, und `apps/office/src/features/agents/ui/**` ist bis zum Push des Oberflächen-Umbaus der Office-Sitzung gesperrt. Danach übernimmt sie oder eine neue Sitzung. Inhalt: Gerät, laufender Auftrag mit Phase, letzte Läufe, Link auf `/settings/machines`; Daten aus `GET /api/seats`, ohne Polling. Ansatzpunkte: `inspector/selection.ts` (neue Art „seat“), `InspectorContent.tsx`, `StepProgress` für die Phase |
 | Bestätigung auf dev mit zweitem Rechner | offen: braucht einen zweiten gekoppelten Rechner |
 
 **Maschine verbinden ohne Nachschlagen (30.11.2026):**
@@ -488,7 +488,7 @@ Am 30.11.2026 arbeiteten drei Sitzungen gleichzeitig im selben Checkout. Ein Com
 | --- | --- |
 | Ohne GitHub-Verbindung antwortet `GET /api/github/repositories` mit 500 statt mit einem klaren „nicht verbunden“; die Seite `/projects` wirft deshalb einen Fehler statt eines Hinweises. Sichtbar im lokalen Portal gegen den lokalen Node-Host | `apps/api/src/projects/repositories.ts`, `apps/portal/src/features/projects/queries.ts` |
 | Während eines Auftrags auf dem Rechner (bis 25 Minuten) zeigt das Office nichts | erledigt: Phasen im Inspector |
-| `pnpm test:pg` scheitert unter Last an 40 Sekunden Zeitlimit (kalter Start von PGlite, wenn mehrere Sitzungen gleichzeitig prüfen) | `tests/api-github-connect.test.ts`, `vitest.config.ts` |
+| Tests scheiterten unter Last am Zeitlimit (kalter Start von PGlite und Next, wenn mehrere Sitzungen gleichzeitig prüfen) | erledigt: Zeitlimits in `vitest.config.ts` auf 120 Sekunden; ein echter Hänger fällt weiter durch, nur später |
 | Das Limits-Formular im Portal ist nicht im Browser geprüft | `apps/portal/src/features/usage/ui/LimitsForm.tsx` |
 
 ## 10. Was bewusst nicht passiert
