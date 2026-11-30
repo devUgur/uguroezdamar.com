@@ -54,7 +54,7 @@ export function InitiativeDetail({ initiative, agents, onChanged }: InitiativeDe
               act(() => answerInitiative(initiative.id, open.map((question) => ({ id: question.id, answer: answers[question.id] ?? "" })).filter((entry) => entry.answer.trim())), "Antworten gesendet, das Team plant weiter.");
             }}
           >
-            <h3 className="text-sm font-medium">Rückfragen an dich</h3>
+            <h3 className="font-sans text-sm font-medium">Rückfragen an dich</h3>
             {open.map((question) => (
               <label key={question.id} className="flex flex-col gap-1 text-sm">
                 <span>{question.question}</span>

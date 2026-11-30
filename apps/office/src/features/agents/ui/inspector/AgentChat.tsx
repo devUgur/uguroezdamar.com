@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { toast } from "@ugur/ui";
+import { Maximize2Icon, MessageSquarePlusIcon } from "lucide-react";
+import { Button, toast } from "@ugur/ui";
 import { findAgentChat, loadChat, openAgentChat, sendMessage } from "../../actions";
 import type { AgentSummary, ChatView } from "../../types";
 import { ChatRoom } from "../chat/ChatRoom";
 import { Composer } from "../chat/Composer";
-import { quietButton } from "./frame";
 
 interface AgentChatProps {
   agent: AgentSummary;
@@ -73,9 +73,9 @@ export function AgentChat({ agent, projectId, scopeName }: AgentChatProps) {
               : `Neues Gespräch auf Firmenebene, ohne Repository. Für Arbeit am Code wähle links ein Projekt.`}
           </p>
           {view ? (
-            <button type="button" className={quietButton} onClick={() => setFresh(false)}>
+            <Button type="button" variant="outline" size="sm" onClick={() => setFresh(false)}>
               Zum letzten Gespräch
-            </button>
+            </Button>
           ) : null}
         </div>
         <Composer running={false} recipient={agent.name} onSend={begin} onStop={() => undefined} />
@@ -94,12 +94,14 @@ export function AgentChat({ agent, projectId, scopeName }: AgentChatProps) {
       recipient={agent.name}
       headerActions={
         <>
-          <button type="button" className={quietButton} onClick={() => setFresh(true)}>
-            Neu
-          </button>
-          <Link href={`/chat/${view.detail.thread.id}`} className={quietButton} title="Gespräch in voller Breite">
-            Groß
-          </Link>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label="Neues Gespräch" title="Neues Gespräch" onClick={() => setFresh(true)}>
+            <MessageSquarePlusIcon />
+          </Button>
+          <Button asChild variant="ghost" size="icon-sm">
+            <Link href={`/chat/${view.detail.thread.id}`} aria-label="Gespräch in voller Breite" title="Gespräch in voller Breite">
+              <Maximize2Icon />
+            </Link>
+          </Button>
         </>
       }
     />

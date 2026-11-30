@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast } from "@ugur/ui";
+import { Button, Field, FieldLabel, Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue, Textarea, toast } from "@ugur/ui";
 import { startDelivery, startTask, startTaskReview, updateTask } from "../../actions";
 import type { AgentSummary, OfficeDelivery, OfficeTask, TaskPatch } from "../../types";
 import { DeliveryProgress } from "./DeliveryProgress";
 import { STATUS_LABEL } from "./board";
+import { PRIORITIES, PRIORITY_LABEL } from "./filter";
 import { COMPLETION_NOTE, MOVES } from "./transitions";
 
 interface TaskDetailProps {
@@ -20,12 +21,6 @@ interface TaskDetailProps {
 }
 
 const UNASSIGNED = "__none";
-const PRIORITIES: { value: OfficeTask["priority"]; label: string }[] = [
-  { value: "urgent", label: "dringend" },
-  { value: "high", label: "hoch" },
-  { value: "normal", label: "normal" },
-  { value: "low", label: "niedrig" },
-];
 const VERDICT: Record<string, string> = { pass: "bestanden", changes_requested: "Nacharbeit nötig", needs_human: "braucht dich" };
 
 /** One task on the board: what it is about and everything Ugur can do with it, each step checked again by the API. */
@@ -54,7 +49,7 @@ export function TaskDetail({ task, agents, delivery, onChanged }: TaskDetailProp
     <>
       {task.description ? <p className="whitespace-pre-line text-sm text-muted-foreground">{task.description}</p> : null}
       <section className="flex flex-col gap-1">
-        <h3 className="text-xs uppercase tracking-wide text-muted-foreground">Abnahmekriterien</h3>
+        <h3 className="font-sans text-sm font-medium">Abnahmekriterien</h3>
         <p className="whitespace-pre-line text-sm">{task.acceptanceCriteria ?? "Keine. Ohne Kriterien kann QA nicht bestehen."}</p>
       </section>
       {task.latestReview ? (
@@ -64,38 +59,42 @@ export function TaskDetail({ task, agents, delivery, onChanged }: TaskDetailProp
         </p>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-2">
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          Zuständig
+      <div className="grid grid-cols-2 gap-3">
+        <Field>
+          <FieldLabel htmlFor="task-agent">Zuständig</FieldLabel>
           <Select value={task.agent?.id ?? UNASSIGNED} onValueChange={(value) => patch({ agentId: value === UNASSIGNED ? null : value }, "Zuständigkeit gespeichert.")} disabled={pending || task.status === "in_progress"}>
-            <SelectTrigger className="h-9" aria-label="Zuständig">
+            <SelectTrigger id="task-agent" className="h-9 w-full rounded-md px-3">
               <SelectValue>{task.agent?.name ?? "niemand"}</SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={UNASSIGNED}>niemand</SelectItem>
-              {agents.map((agent) => (
-                <SelectItem key={agent.id} value={agent.id}>
-                  {agent.name}
-                </SelectItem>
-              ))}
+              <SelectGroup>
+                <SelectItem value={UNASSIGNED}>niemand</SelectItem>
+                {agents.map((agent) => (
+                  <SelectItem key={agent.id} value={agent.id}>
+                    {agent.name}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
             </SelectContent>
           </Select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          Priorität
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="task-priority">Priorität</FieldLabel>
           <Select value={task.priority} onValueChange={(value) => patch({ priority: value as OfficeTask["priority"] }, "Priorität gespeichert.")} disabled={pending}>
-            <SelectTrigger className="h-9" aria-label="Priorität">
-              <SelectValue>{PRIORITIES.find((entry) => entry.value === task.priority)?.label}</SelectValue>
+            <SelectTrigger id="task-priority" className="h-9 w-full rounded-md px-3">
+              <SelectValue>{PRIORITY_LABEL[task.priority]}</SelectValue>
             </SelectTrigger>
             <SelectContent>
-              {PRIORITIES.map((entry) => (
-                <SelectItem key={entry.value} value={entry.value}>
-                  {entry.label}
-                </SelectItem>
-              ))}
+              <SelectGroup>
+                {PRIORITIES.map((entry) => (
+                  <SelectItem key={entry} value={entry}>
+                    {PRIORITY_LABEL[entry]}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
             </SelectContent>
           </Select>
-        </label>
+        </Field>
       </div>
 
       <div className="flex flex-col gap-2">
@@ -122,16 +121,10 @@ export function TaskDetail({ task, agents, delivery, onChanged }: TaskDetailProp
               patch({ status: "done", completionNote: note.trim() }, "Abgenommen.");
             }}
           >
-            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-              Abnahmenotiz (mind. {COMPLETION_NOTE.min} Zeichen)
-              <textarea
-                value={note}
-                onChange={(event) => setNote(event.target.value)}
-                maxLength={COMPLETION_NOTE.max}
-                rows={3}
-                className="rounded-md border border-border bg-background p-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              />
-            </label>
+            <Field>
+              <FieldLabel htmlFor="task-note">Abnahmenotiz (mind. {COMPLETION_NOTE.min} Zeichen)</FieldLabel>
+              <Textarea id="task-note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={COMPLETION_NOTE.max} rows={3} />
+            </Field>
             <Button type="submit" disabled={pending || !noteValid}>
               Abnehmen
             </Button>

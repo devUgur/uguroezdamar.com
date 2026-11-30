@@ -264,15 +264,19 @@ Jeder Auftrag hat eine Lease. Läuft sie ab, kommt das Ticket zurück in die Sch
 
 ## 7. Office: Aufbau der Oberfläche
 
-### Drei Spalten, kein Dialog mehr
+### Die Welt füllt die Fläche, alles andere liegt darüber (Stand 30.11.2026)
 
-| Spalte | Inhalt |
+Wie in einem Spiel: Die Welt ist immer da, wird nie ausgehängt und nie neu aufgebaut. Bedient wird sie über Ebenen darüber. Auf Wunsch des Owners ersetzt das die drei Spalten.
+
+| Ebene | Inhalt |
 | --- | --- |
-| Links, schmal | Bereichswahl (Studio oder Projekt), Ansichten, Verbindung, Theme |
-| Mitte | Die Welt (3D, 2D als Rückfall) oder das Board in voller Breite |
-| Rechts, **Inspector** | Immer sichtbar, einklappbar, in der Breite verstellbar. Zeigt, was ausgewählt ist |
+| Seitenleiste links | Bereichswahl (Studio oder Projekt), Büro, Tafel, Chats, Portal, Einstellungen. Einklappbar auf Symbole (Strg B), auf dem Handy ein Blatt. Derselbe Rahmen für Büro und Chats |
+| Kopfleiste, schwebend | Bereich, **Team** als Menü mit Porträts (Auswahl führt die Kamera hin), **Ansicht** (3D oder Karte, Kamera, Beschriftung, Bildschärfe), Verbindung, „wartet auf dich“, Tafel, Inspector |
+| Unten links | **Räume** als Menü mit Untermenüs (hinfliegen, wer dort ist, Funktion des Raums wie Tafel, Verbrauch oder Freigaben) und die Kamera |
+| **Inspector** rechts | Liegt über der Welt, in der Breite ziehbar, ganz einklappbar; eingeklappt bleibt die Auswahl als kleine Karte. Unter 1024 px ein Blatt von unten. Die Kamera mittet auf den freien Teil des Bildes |
+| **Tafel** | Dialog nur über der Welt, mit Suche, Filter, Spalten oder Liste. Der Inspector daneben bleibt bedienbar und zeigt das gewählte Ticket. Keine eigene Ansicht mehr |
 
-Der Inspector hat `AgentChatDialog`, `AgentConfigSheet`, `BoardDialog` und `InitiativeDialog` ersetzt (Stand 30.11.2026, `ui/inspector/`). Die Welt bleibt sichtbar; nur unter 1024 px Breite, wo keine Spalte Platz hat, steht der Überblick unter der Welt und eine Auswahl öffnet sich als Blatt von unten.
+Der Inspector hat `AgentChatDialog`, `AgentConfigSheet`, `BoardDialog` und `InitiativeDialog` ersetzt (Stand 30.11.2026, `ui/inspector/`). Die Welt bleibt sichtbar.
 
 | Auswahl | Inspector zeigt | Reiter |
 | --- | --- | --- |
@@ -280,10 +284,10 @@ Der Inspector hat `AgentChatDialog`, `AgentConfigSheet`, `BoardDialog` und `Init
 | Mitarbeiter | Gespräch mit ihm, darüber Status und aktuelles Ticket | Chat · Activity · Settings · Memory |
 | Arbeitsplatz oder Rechner | Gerät, Fähigkeiten, aktueller Auftrag mit Live-Ausgabe, letzte Läufe, koppeln und widerrufen | Status · Jobs · Capabilities |
 | Ticket (auf dem Board oder über einer Figur) | Kriterien, Ablauf mit Schritten, PR, QA-Urteil, Freigaben | Details · Timeline · Changes |
-| Board an der Wand | Sprint und Spalten kompakt; „Open board“ wechselt die Mitte | — |
+| Board an der Wand | öffnet die Tafel über der Welt | — |
 | Server-Rack | Verbrauch je Anbieter gegen die Grenze | Today · History |
 
-Die Auswahl steht in der URL (`/?select=agent:developer&tab=chat`, `?view=board` für das Board in der Mitte). Ein Link führt damit genau an eine Stelle, und der Browser-Zurück-Knopf funktioniert.
+Die Auswahl steht in der URL (`/?select=agent:developer&tab=chat`, `?view=board` für die Tafel). Ein Link führt damit genau an eine Stelle, und der Browser-Zurück-Knopf funktioniert.
 
 ### Die Welt
 
@@ -440,10 +444,10 @@ Was schon belegt ist: Das Zeitlimit hat um 18:30 einen hängenden Schritt beende
 
 - Alle Texte englisch, mit Wächter.
 - Routen nach Abschnitt 7 mit Weiterleitungen; doppelte Seiten entfernen.
-- Drei Spalten mit Inspector; Chat, Einstellungen, Ticket und Überblick ziehen aus den Dialogen dorthin. **Gebaut am 30.11.2026:** Überblick (zuerst, was auf den Owner wartet), Mitarbeiter (Gespräch, Arbeit, Einstellungen, Profil), Ticket, Vorhaben, Freigaben, Autonomie, Arbeit und Verbrauch; einklappbar, zwei Breiten, Board in der Mitte. Die Ansicht „Memory“, der Verlauf des Verbrauchs je Anbieter und die wörtliche Ausgabe eines Auftrags fehlen noch (seine Phasen sind zu sehen); die Texte sind noch deutsch. Die Gestaltung hat der Owner am 30.11.2026 freigegeben. Muster ohne Anmeldung, nur lokal: `/lab/office`.
+- Drei Spalten mit Inspector; Chat, Einstellungen, Ticket und Überblick ziehen aus den Dialogen dorthin. **Gebaut am 30.11.2026:** Überblick (zuerst, was auf den Owner wartet), Mitarbeiter (Gespräch, Arbeit, Einstellungen, Profil), Ticket, Vorhaben, Freigaben, Autonomie, Arbeit und Verbrauch; einklappbar, ziehbar, Tafel über der Welt (Aufbau nach Abschnitt 7). Die Ansicht „Memory“, der Verlauf des Verbrauchs je Anbieter und die wörtliche Ausgabe eines Auftrags fehlen noch (seine Phasen sind zu sehen); die Texte sind noch deutsch. Die Gestaltung hat der Owner am 30.11.2026 freigegeben. Muster ohne Anmeldung, nur lokal: `/lab/office`.
 - Rechner und Arbeitsplätze sind auswählbar und haben ihre Inspector-Ansicht.
 
-**Abnahme:** Kein Dialog verdeckt mehr die Welt. Ein Klick auf eine Figur öffnet rechts ihr Gespräch; ein Klick auf einen Schreibtisch zeigt den Rechner mit laufendem Auftrag. Kein deutsches Wort in der Oberfläche.
+**Abnahme:** Nur die Tafel liegt über der Welt, und sie hängt sie nicht aus. Ein Klick auf eine Figur öffnet rechts ihr Gespräch; ein Klick auf einen Schreibtisch zeigt den Rechner mit laufendem Auftrag. Kein deutsches Wort in der Oberfläche.
 
 ### Phase 4: Die Welt
 

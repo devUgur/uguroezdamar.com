@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useImperativeHandle, useMemo, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, type RefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { CameraControls, CameraControlsImpl } from "@react-three/drei";
 import { Box3, type PerspectiveCamera, Vector3 } from "three";
-import type { Floorplan } from "../../world/floorplan";
 import type { Vec2 } from "../../world/geometry";
 import type { OfficeSimulation } from "../../world/simulation";
+import { AZIMUTH, near, overviewDistance, POLAR, type Insets } from "./framing";
 
 /** What the buttons and keys around the scene can do with the camera. */
 export interface CameraApi {
@@ -27,9 +27,7 @@ export function lookedAt(controls: unknown, out: Vector3): Vector3 {
 
 const { ACTION } = CameraControlsImpl;
 
-/** From the office to the camera, as angles. */
-const AZIMUTH = 0.22;
-const POLAR = 0.86;
+/** Distance, angle and height of the target, close to a place and close to somebody. */
 const CLOSE = { distance: 11, polar: 1.02, height: 0.55 };
 const FOLLOW = { distance: 8, polar: 1.06, height: 0.8 };
 const LIMITS = { minDistance: 3.5, minPolar: 0.12, maxPolar: 1.32 };
@@ -40,34 +38,32 @@ interface CameraRigProps {
   followId: string | null;
   reducedMotion: boolean;
   api: RefObject<CameraApi | null>;
-}
-
-/** How far away the camera must be so that the whole honeycomb is in view. */
-function overviewDistance(plan: Floorplan, center: Vector3, fov: number, aspect: number): number {
-  const view = new Vector3().setFromSphericalCoords(1, POLAR, AZIMUTH);
-  const right = new Vector3(0, 1, 0).cross(view).normalize();
-  const up = view.clone().cross(right);
-  const tan = Math.tan((fov * Math.PI) / 360);
-  return (
-    plan.walls
-      .flatMap(({ from }) => [0, 2.4].map((height) => new Vector3(from.x, height, from.z).sub(center)))
-      .reduce((needed, offset) => Math.max(needed, Math.abs(offset.dot(right)) / (tan * aspect) + offset.dot(view), Math.abs(offset.dot(up)) / tan + offset.dot(view)), CLOSE.distance) * 1.02
-  );
+  insets: RefObject<Insets>;
 }
 
 /**
  * A camera like on a map: drag to move, right drag or two fingers to turn, wheel or pinch to zoom to where one points,
  * double click to fly there. It glides to a stop and stays over the office. A selected agent is followed until somebody
- * takes the camera over.
+ * takes the camera over. The picture fills the whole stage; what lies over it only moves the middle.
  */
-export function CameraRig({ simulation, followId, reducedMotion, api }: CameraRigProps) {
+export function CameraRig({ simulation, followId, reducedMotion, api, insets }: CameraRigProps) {
   const camera = useThree((state) => state.camera) as PerspectiveCamera;
   const size = useThree((state) => state.size);
   const controls = useRef<CameraControlsImpl>(null);
   const following = useRef(false);
+  /** The whole office is in view and nobody moved the camera since. */
+  const home = useRef(true);
+  const shown = useRef<Insets>({ top: 0, right: 0 });
+  const fitted = useRef<Insets>({ top: 0, right: 0 });
   const { plan } = simulation;
   const center = useMemo(() => new Vector3((plan.bounds.minX + plan.bounds.maxX) / 2, 0.4, (plan.bounds.minZ + plan.bounds.maxZ) / 2), [plan]);
-  const far = useMemo(() => overviewDistance(plan, center, camera.fov, size.width / Math.max(1, size.height)), [plan, center, camera, size.width, size.height]);
+  /** The distance for the whole office as things are now; the furthest one may go follows from it. */
+  const fit = useCallback(() => {
+    fitted.current = { ...insets.current };
+    const distance = overviewDistance(plan, center, camera.fov, size, insets.current);
+    if (controls.current) controls.current.maxDistance = distance * 1.35;
+    return distance;
+  }, [plan, center, camera, size, insets]);
   const glide = !reducedMotion;
 
   useEffect(() => {
@@ -95,20 +91,23 @@ export function CameraRig({ simulation, followId, reducedMotion, api }: CameraRi
   useEffect(() => {
     const rig = controls.current;
     if (!rig) return;
-    rig.maxDistance = far * 1.35;
     rig.setBoundary(new Box3(new Vector3(plan.bounds.minX, 0, plan.bounds.minZ), new Vector3(plan.bounds.maxX, 1.6, plan.bounds.maxZ)));
-  }, [plan, far]);
+  }, [plan]);
 
   // The whole office at the start, and again when its shape or the window changes while nothing is followed.
   const started = useRef(false);
   useEffect(() => {
     const rig = controls.current;
-    if (!rig || following.current) return;
-    void rig.moveTo(center.x, center.y, center.z, started.current && glide);
-    void rig.rotateTo(AZIMUTH, POLAR, started.current && glide);
-    void rig.dollyTo(far, started.current && glide);
+    if (!rig) return;
+    const far = fit();
+    if (following.current || !home.current) return;
+    const move = started.current && glide;
+    if (!started.current) shown.current = { ...insets.current };
+    void rig.moveTo(center.x, center.y, center.z, move);
+    void rig.rotateTo(AZIMUTH, POLAR, move);
+    void rig.dollyTo(far, move);
     started.current = true;
-  }, [center, far, glide]);
+  }, [center, fit, glide, insets]);
 
   useEffect(() => {
     const rig = controls.current;
@@ -120,6 +119,7 @@ export function CameraRig({ simulation, followId, reducedMotion, api }: CameraRi
       if (wasFollowing) api.current?.overview();
       return;
     }
+    home.current = false;
     void rig.dollyTo(FOLLOW.distance, glide);
     void rig.rotatePolarTo(FOLLOW.polar, glide);
   }, [followId, glide, api]);
@@ -130,18 +130,27 @@ export function CameraRig({ simulation, followId, reducedMotion, api }: CameraRi
       overview: () => {
         const rig = controls.current;
         if (!rig) return;
+        const far = fit();
         following.current = false;
+        home.current = true;
         rig.normalizeRotations();
         void rig.moveTo(center.x, center.y, center.z, glide);
         void rig.rotateTo(AZIMUTH, POLAR, glide);
         void rig.dollyTo(far, glide);
       },
-      zoom: (amount) => void controls.current?.dolly((controls.current.distance * amount) / 3, glide),
-      turn: (angle) => void controls.current?.rotate(angle, 0, glide),
+      zoom: (amount) => {
+        home.current = false;
+        void controls.current?.dolly((controls.current.distance * amount) / 3, glide);
+      },
+      turn: (angle) => {
+        home.current = false;
+        void controls.current?.rotate(angle, 0, glide);
+      },
       move: (right, forward) => {
         const rig = controls.current;
         if (!rig) return;
         following.current = false;
+        home.current = false;
         void rig.truck(right * rig.distance * 0.2, 0, glide);
         void rig.forward(forward * rig.distance * 0.2, glide);
       },
@@ -149,13 +158,31 @@ export function CameraRig({ simulation, followId, reducedMotion, api }: CameraRi
         const rig = controls.current;
         if (!rig) return;
         following.current = false;
+        home.current = false;
         void rig.moveTo(x, CLOSE.height, z, glide);
         void rig.dollyTo(Math.min(CLOSE.distance, rig.distance), glide);
         void rig.rotatePolarTo(CLOSE.polar, glide);
       },
     }),
-    [center, far, glide],
+    [center, fit, glide],
   );
+
+  // The middle of the picture glides to the middle of its free part.
+  useFrame((_, delta) => {
+    const rig = controls.current;
+    if (!rig) return;
+    const { top, right } = insets.current;
+    const share = glide ? 1 - Math.exp(-Math.min(delta, 0.1) * 12) : 1;
+    const next = { top: near(shown.current.top, top, share), right: near(shown.current.right, right, share) };
+    shown.current = next;
+    const view = camera.view;
+    if (!view?.enabled || view.offsetX !== next.right / 2 || view.offsetY !== -next.top / 2 || view.fullWidth !== size.width || view.fullHeight !== size.height) {
+      camera.setViewOffset(size.width, size.height, next.right / 2, -next.top / 2, size.width, size.height);
+      // Zooming to the pointer counts from the same middle.
+      rig.setViewport(-next.right / 2, -next.top / 2, size.width, size.height);
+    }
+    if (home.current && (Math.abs(fitted.current.right - right) > 1 || fitted.current.top !== top)) void rig.dollyTo(fit(), glide);
+  }, -2);
 
   useFrame(() => {
     if (!following.current || !followId) return;
@@ -169,6 +196,7 @@ export function CameraRig({ simulation, followId, reducedMotion, api }: CameraRi
       makeDefault
       onControlStart={() => {
         following.current = false;
+        home.current = false;
       }}
     />
   );

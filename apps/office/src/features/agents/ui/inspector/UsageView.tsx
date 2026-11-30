@@ -1,6 +1,6 @@
 import type { OfficeBoard, OfficeScope, ThreadProject } from "../../types";
 import { usePortalUrl } from "../portal";
-import { Panel, textLink } from "./frame";
+import { groupTitle, Panel, textLink } from "./frame";
 
 interface UsageViewProps {
   scope: OfficeScope;
@@ -37,7 +37,7 @@ export function UsageView({ scope, usage, projects, onBack }: UsageViewProps) {
 
       {rows.length ? (
         <table className="w-full text-sm">
-          <caption className="pb-1 text-left text-xs uppercase tracking-wide text-muted-foreground">Je Projekt</caption>
+          <caption className={`${groupTitle} pb-1 text-left`}>Je Projekt</caption>
           <thead className="sr-only">
             <tr>
               <th scope="col">Projekt</th>

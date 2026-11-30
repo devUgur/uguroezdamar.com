@@ -1,26 +1,31 @@
 import type { ReactNode } from "react";
-import { portalUrl } from "@/src/adapters/session";
-import { listProjects, listThreads, OfficeSidebar, ThreadList, type Thread, type ThreadProject } from "@/src/features/agents";
+import { SidebarTrigger } from "@ugur/ui";
+import { listThreads, ThreadList, ThreadSheet, type Thread } from "@/src/features/agents";
 
-/** All conversations of every scope; the office navigation stays on the left. */
+/** All conversations of every scope; below md the list is a sheet. */
 export default async function ChatLayout({ children }: { children: ReactNode }) {
   let threads: Thread[] = [];
-  let projects: ThreadProject[] = [];
   let unavailable: string | null = null;
   try {
-    [threads, projects] = await Promise.all([listThreads(), listProjects()]);
+    threads = await listThreads();
   } catch (error) {
     unavailable = error instanceof Error ? error.message : "Agenten-API nicht erreichbar.";
   }
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden md:flex-row">
-      <OfficeSidebar projects={projects} portalUrl={portalUrl()} />
-      <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[16rem_1fr]">
-        <aside className="hidden min-h-0 overflow-y-auto border-r border-border md:block">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-2">
+        <SidebarTrigger />
+        <span className="font-serif text-base">Chats</span>
+        <div className="ml-auto md:hidden">
+          <ThreadSheet threads={threads} />
+        </div>
+      </div>
+      <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[15rem_1fr] lg:grid-cols-[17rem_1fr]">
+        <aside className="hidden min-h-0 border-r border-border md:block">
           <ThreadList threads={threads} />
         </aside>
-        <section className="min-h-0">{unavailable ? <p className="p-8 text-sm text-destructive">{unavailable}</p> : children}</section>
+        <section className="min-h-0 min-w-0">{unavailable ? <p className="p-8 text-sm text-destructive">{unavailable}</p> : children}</section>
       </div>
     </div>
   );

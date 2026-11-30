@@ -1,9 +1,11 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast } from "@ugur/ui";
+import { Button, Field, FieldDescription, FieldGroup, FieldLabel, Input, Spinner, Textarea, ToggleGroup, ToggleGroupItem, toast } from "@ugur/ui";
 import { createTask } from "../../actions";
 import type { OfficeScope, OfficeTask, ThreadProject } from "../../types";
+import { PRIORITIES, PRIORITY_LABEL } from "./filter";
+import { ProjectField } from "./ProjectField";
 
 interface NewTaskFormProps {
   projects: ThreadProject[];
@@ -12,8 +14,6 @@ interface NewTaskFormProps {
   onCreated: () => void;
   onCancel: () => void;
 }
-
-const fieldClass = "rounded-md border border-border bg-background p-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /** A new backlog task with acceptance criteria, the same path the Product Owner uses (task_create). */
 export function NewTaskForm({ projects, scope, onCreated, onCancel }: NewTaskFormProps) {
@@ -42,58 +42,42 @@ export function NewTaskForm({ projects, scope, onCreated, onCancel }: NewTaskFor
   }
 
   return (
-    <form action={submit} className="flex flex-col gap-3">
-      {scope ? null : (
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          Projekt
-          <Select value={projectId} onValueChange={setProjectId}>
-            <SelectTrigger className="h-9" aria-label="Projekt">
-              <SelectValue>{projects.find((project) => project.id === projectId)?.name ?? "Projekt wählen"}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {projects.map((project) => (
-                <SelectItem key={project.id} value={project.id}>
-                  {project.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </label>
-      )}
-      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-        Titel
-        <input name="title" required maxLength={200} className={fieldClass} />
-      </label>
-      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-        Ziel und Kontext
-        <textarea name="description" rows={3} maxLength={10_000} className={fieldClass} />
-      </label>
-      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-        Abnahmekriterien (eine je Zeile)
-        <textarea name="acceptanceCriteria" rows={3} maxLength={5_000} className={fieldClass} />
-      </label>
-      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-        Priorität
-        <Select value={priority} onValueChange={(value) => setPriority(value as OfficeTask["priority"])}>
-          <SelectTrigger className="h-9" aria-label="Priorität">
-            <SelectValue>{{ urgent: "dringend", high: "hoch", normal: "normal", low: "niedrig" }[priority]}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="urgent">dringend</SelectItem>
-            <SelectItem value="high">hoch</SelectItem>
-            <SelectItem value="normal">normal</SelectItem>
-            <SelectItem value="low">niedrig</SelectItem>
-          </SelectContent>
-        </Select>
-      </label>
-      <div className="flex gap-2">
-        <Button type="submit" disabled={pending || !projectId}>
-          Anlegen
-        </Button>
-        <Button type="button" variant="secondary" onClick={onCancel}>
-          Abbrechen
-        </Button>
-      </div>
+    <form action={submit}>
+      <FieldGroup className="gap-5">
+        {scope ? null : <ProjectField id="task-project" projects={projects} value={projectId} onChange={setProjectId} />}
+        <Field>
+          <FieldLabel htmlFor="task-title">Titel</FieldLabel>
+          <Input id="task-title" name="title" required maxLength={200} />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="task-description">Ziel und Kontext</FieldLabel>
+          <Textarea id="task-description" name="description" rows={3} maxLength={10_000} />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="task-criteria">Abnahmekriterien</FieldLabel>
+          <Textarea id="task-criteria" name="acceptanceCriteria" rows={3} maxLength={5_000} />
+          <FieldDescription>Eine je Zeile. Ohne Kriterien kann QA nicht bestehen.</FieldDescription>
+        </Field>
+        <Field>
+          <FieldLabel id="task-priority">Priorität</FieldLabel>
+          <ToggleGroup type="single" variant="outline" size="sm" value={priority} onValueChange={(value) => setPriority((current) => PRIORITIES.find((entry) => entry === value) ?? current)} aria-labelledby="task-priority" className="w-full">
+            {PRIORITIES.map((entry) => (
+              <ToggleGroupItem key={entry} value={entry} className="flex-1 px-1.5">
+                {PRIORITY_LABEL[entry]}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </Field>
+        <div className="flex gap-2">
+          <Button type="submit" disabled={pending || !projectId}>
+            {pending ? <Spinner data-icon="inline-start" /> : null}
+            Anlegen
+          </Button>
+          <Button type="button" variant="ghost" onClick={onCancel}>
+            Abbrechen
+          </Button>
+        </div>
+      </FieldGroup>
     </form>
   );
 }

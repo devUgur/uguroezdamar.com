@@ -46,13 +46,16 @@ interface FigureLabelsProps {
   simulation: OfficeSimulation;
   selectedId: string | null;
   elements: RefObject<LabelElements>;
+  /** Everybody, only who works or waits, or nobody. */
+  mode: "all" | "work" | "none";
 }
 
 /** Name, state and speech bubble of every figure as ordinary DOM above the 3D canvas; the scene moves them. */
-export function FigureLabels({ agents, states, simulation, selectedId, elements }: FigureLabelsProps) {
+export function FigureLabels({ agents, states, simulation, selectedId, elements, mode }: FigureLabelsProps) {
+  const shown = mode === "none" ? [] : agents.filter(({ id }) => mode === "all" || id === selectedId || (states[id]?.activity ?? "idle") !== "idle");
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-      {agents.map((agent) => (
+      {shown.map((agent) => (
         <Label key={agent.id} agent={agent} state={states[agent.id]} simulation={simulation} selected={selectedId === agent.id} elements={elements} />
       ))}
     </div>

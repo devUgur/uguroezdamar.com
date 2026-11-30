@@ -13,10 +13,15 @@ Das Office ist die Arbeitsfläche mit den Agenten: 3D-Büro im Vollbild, Bereich
 - `app/` ist nur Routing:
   - `(office)/`: geschützt durch die Office-Session. `/` ist das Büro; der Bereich ist `?project=<id>` und wird im Browser gewechselt, ohne Anfrage und ohne die 3D-Szene neu aufzubauen. `/chat` sind die Chats.
   - `auth/`: Login, Callback und Logout.
-- `src/features/agents/world/` ist die Welt als reines TypeScript ohne React und Three.js ([ADR 0047](../../docs/architecture/decisions/0047-office-world-of-hex-rooms-and-browser-simulation.md)): Wabe und Räume (`hex`, `rooms`, `floorplan`), Möbel als Daten (`furniture/`), Wegfindung (`navigation`), Figur (`actor`), Pausen (`routine`) und `simulation`. `ui/world/` zeichnet sie in 3D (WebGPU, ein Durchgang) und 2D. Menschen: `ui/world/figure/` (`looks` Aussehen, `body` Netz, `skeleton` Gelenke, `poses` Haltung). Wände: `world/furniture/walls.ts`. Kamera: `CameraRig`, `CameraBar`.
+- `src/features/agents/world/` ist die Welt als reines TypeScript ohne React und Three.js ([ADR 0047](../../docs/architecture/decisions/0047-office-world-of-hex-rooms-and-browser-simulation.md)): Wabe und Räume (`hex`, `rooms`, `floorplan`), Möbel als Daten (`furniture/`), Wegfindung (`navigation`), Figur (`actor`), Pausen (`routine`) und `simulation`. `ui/world/` zeichnet sie in 3D (WebGPU, ein Durchgang) und 2D. Menschen: `ui/world/figure/` (`looks` Aussehen, `body` Netz, `skeleton` Gelenke, `poses` Haltung). Wände: `world/furniture/walls.ts`. Kamera: `CameraRig`, `framing` (Bildausschnitt), `cameraKeys`.
   - Regel für die Bildrate: Was sich nie bewegt, kommt nach `Building` oder `Ground`; was sich bewegt, liest die Simulation in `useFrame` und setzt keinen React-Zustand.
   - Neuer Raum: Eintrag in `rooms.ts` (mit seinen drei Wänden) und `--room-<name>` in `globals.css`. Neues Möbelstück: eine Funktion in `furniture/`, im Raum eingetragen. Neue Handlung: `StationKind`, Posture in `simulation.ts`, Pose in `ui/world/figure/poses.ts`.
-  - `/lab` zeigt die Welt lokal ohne API und Anmeldung.
+  - `/lab` zeigt die Welt, `/lab/office` das ganze Office mit Beispielarbeit, lokal und ohne API und Anmeldung.
+- Die Oberfläche liegt als Ebenen über der Welt (Stand 30.11.2026, Masterplan Abschnitt 7). `ui/shell/` ist der Rahmen aller Seiten mit einklappbarer Seitenleiste, `ui/hud/` die Bedienebene: `StageLayout` (Welt, Ebenen, ziehbarer Inspector), `TopBar` mit `TeamMenu` und `ViewMenu`, `PlacesMenu` und `CameraDock`, `OfficeWorld` als die Welt selbst. Die Tafel ist `ui/board/BoardDialog`.
+  - Regel: Keine Ebene hängt die Welt aus oder ändert ihre Größe. Was eine Ebene verdeckt, meldet sie über `insets`; die Kamera mittet darauf, ohne dass React etwas rendert.
+  - Über der Zeichenfläche keine Unschärfe (`backdrop-blur`): Sie kostet in jedem Bild GPU-Zeit.
+  - Ansicht, Beschriftung, Bildschärfe und Breite des Inspectors merkt sich der Browser (`stagePrefs`), die Seitenleiste ein Cookie. Bereich, Auswahl und Tafel stehen in der Adresse.
+  - Die Porträts (`hud/portraits`) sind die Figuren der Welt, einmal je Farbschema klein gezeichnet.
 - `src/features/agents/` enthält Büro, Tafel (`ui/board/`), Chat, Einstellungen, Queries und Server Actions.
 - `src/adapters/agents-api.ts` ruft die API auf (Service-Token, nur serverseitig).
 - `src/adapters/session*.ts` enthält die signierte Office-Session.

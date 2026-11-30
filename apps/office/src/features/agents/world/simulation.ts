@@ -166,6 +166,11 @@ export class OfficeSimulation {
     return { position: actor.drawnAt, yaw: actor.yaw, odometer: actor.odometer, posture, seat: seated ? (actor.station.seat ?? 0) : 0, carriesCup: this.cups.has(agentId) };
   }
 
+  /** The room somebody is in or on the way to. */
+  roomOf(agentId: string): string | null {
+    return this.actors.get(agentId)?.station.roomId ?? null;
+  }
+
   /** Whether the agent has arrived at its desk and works there: then its laptop is open. */
   isAtDesk(agentId: string): boolean {
     const actor = this.actors.get(agentId);

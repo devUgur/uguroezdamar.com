@@ -11,13 +11,14 @@ import { Figure } from "./figure/Figure";
 import type { OfficeWallBoard } from "./fixtures/Board";
 import { Fixtures } from "./fixtures/Fixtures";
 import { FigureShadows, Ground } from "./Ground";
+import type { Insets } from "./framing";
 import { LabelProjector } from "./LabelProjector";
 import type { FigureRegistry, LabelElements } from "./labels";
 import { Lights } from "./Lights";
 import { useWorldColors } from "./palette";
 import { createRenderer } from "./renderer";
 import { RoomMark } from "./RoomMark";
-import { useQuality } from "./useQuality";
+import { useQuality, type Quality } from "./useQuality";
 
 export interface OfficeSceneProps {
   /** Who works here; keeps its identity as long as the team stays the same. */
@@ -28,6 +29,9 @@ export interface OfficeSceneProps {
   /** The labels above the canvas, moved by the scene. */
   labels: RefObject<LabelElements>;
   camera: RefObject<CameraApi | null>;
+  /** What lies over the picture; read in every frame, so dragging a panel renders nothing here. */
+  insets: RefObject<Insets>;
+  quality: Quality;
   /** Called once the first frames have been drawn, so the page can drop its loading hint. */
   onReady: () => void;
   board: OfficeWallBoard;
@@ -53,9 +57,9 @@ function Clock({ simulation, reducedMotion, onReady }: { simulation: OfficeSimul
  * The office in 3D. It renders when the team, the selection or the theme changes; everything that moves reads the
  * simulation in its own frame callback, without React.
  */
-function OfficeScene({ team, simulation, selectedId, onSelect, labels, camera, onReady, board }: OfficeSceneProps) {
+function OfficeScene({ team, simulation, selectedId, onSelect, labels, camera, insets, quality: wanted, onReady, board }: OfficeSceneProps) {
   const colors = useWorldColors();
-  const quality = useQuality();
+  const quality = useQuality(wanted);
   const reducedMotion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches, []);
   const figures = useRef<FigureRegistry>(new Map());
   const ids = useMemo(() => team.map(({ id }) => id), [team]);
@@ -71,9 +75,9 @@ function OfficeScene({ team, simulation, selectedId, onSelect, labels, camera, o
   return (
     <Canvas gl={createRenderer as GLProps} shadows="percentage" dpr={quality.dpr} camera={{ position: [4, 26, 28], fov: 27, near: 0.5, far: 160 }} className="touch-none" aria-label="Agenten-Büro in 3D">
       <color attach="background" args={[colors.world.ground.getStyle()]} />
-      <PerformanceMonitor ms={300} iterations={8} threshold={0.75} bounds={quality.bounds} onDecline={quality.decline} onIncline={quality.incline} />
+      {wanted === "auto" ? <PerformanceMonitor ms={300} iterations={8} threshold={0.75} bounds={quality.bounds} onDecline={quality.decline} onIncline={quality.incline} /> : null}
       <Clock simulation={simulation} reducedMotion={reducedMotion} onReady={onReady} />
-      <CameraRig simulation={simulation} followId={selectedId} reducedMotion={reducedMotion} api={camera} />
+      <CameraRig simulation={simulation} followId={selectedId} reducedMotion={reducedMotion} api={camera} insets={insets} />
       <Lights plan={plan} dark={colors.dark} />
       <Ground plan={plan} colors={colors} onPlace={flyTo} />
       <Building plan={plan} colors={colors} />

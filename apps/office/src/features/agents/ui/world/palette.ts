@@ -37,7 +37,8 @@ function read(styles: CSSStyleDeclaration, name: string): Color {
   return new Color().setHSL(hue / 360, saturation / 100, lightness / 100, SRGBColorSpace);
 }
 
-function readAll(): WorldColors {
+/** The design tokens as they are right now. */
+export function readWorldColors(): WorldColors {
   const styles = getComputedStyle(document.documentElement);
   const pick = <T extends string>(names: readonly T[], prefix = "") => Object.fromEntries(names.map((name) => [name, read(styles, prefix + name)])) as Record<T, Color>;
   const colors = { app: pick(APP_TOKENS), world: pick(WORLD_TOKENS, "world-"), rooms: pick(ROOM_KINDS, "room-"), skins: pick(SKINS, "skin-"), hairs: pick(HAIRS, "hair-"), cloths: pick(CLOTHS, "cloth-") };
@@ -46,9 +47,9 @@ function readAll(): WorldColors {
 
 /** The design tokens as three.js colors; follows the light/dark switch of the app. */
 export function useWorldColors(): WorldColors {
-  const [colors, setColors] = useState<WorldColors>(readAll);
+  const [colors, setColors] = useState<WorldColors>(readWorldColors);
   useEffect(() => {
-    const observer = new MutationObserver(() => setColors(readAll()));
+    const observer = new MutationObserver(() => setColors(readWorldColors()));
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-theme"] });
     return () => observer.disconnect();
   }, []);

@@ -1,18 +1,23 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { Button, toast } from "@ugur/ui";
+import { Button, Field, FieldDescription, FieldGroup, FieldLabel, Input, Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue, Skeleton, Spinner, ToggleGroup, ToggleGroupItem, toast } from "@ugur/ui";
 import { loadAgentSettings, saveAgentSettings } from "../../actions";
 import type { AgentSettingsForm } from "../../types";
-import { Section } from "./ConfigParts";
 
-const FIELD = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
 const SEPARATOR = "::";
-const EFFORT_LABEL = { low: "niedrig (schnell, günstig)", medium: "mittel", high: "hoch (gründlich, teurer)" } as const;
+/** The selects need a value for "nothing of its own". */
+const STANDARD = "standard";
+const EFFORTS = [
+  { value: STANDARD, label: "Standard", hint: "So, wie der Anbieter es vorgibt." },
+  { value: "low", label: "Niedrig", hint: "Schnell und günstig." },
+  { value: "medium", label: "Mittel", hint: "Ausgewogen." },
+  { value: "high", label: "Hoch", hint: "Gründlich, dafür langsamer und teurer." },
+] as const;
 
 interface AgentSettingsPanelProps {
   agentId: string;
-  /** Called after a save, so the configuration below shows the new chain and limits. */
+  /** Called after a save, so the configuration shows the new chain and limits. */
   onSaved: () => void;
 }
 
@@ -23,7 +28,6 @@ interface AgentSettingsPanelProps {
 export function AgentSettingsPanel({ agentId, onSaved }: AgentSettingsPanelProps) {
   const [form, setForm] = useState<AgentSettingsForm | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
 
   useEffect(() => {
     let cancelled = false;
@@ -36,22 +40,53 @@ export function AgentSettingsPanel({ agentId, onSaved }: AgentSettingsPanelProps
     };
   }, [agentId]);
 
-  if (!form) return <p className="text-sm text-muted-foreground">{error ?? "Einstellungen werden geladen …"}</p>;
+  if (error) return <p className="text-sm text-destructive">{error}</p>;
+  if (!form) {
+    return (
+      <div role="status" aria-label="Einstellungen werden geladen" className="flex flex-col gap-5">
+        <Skeleton className="h-14" />
+        <Skeleton className="h-14" />
+        <Skeleton className="h-14" />
+      </div>
+    );
+  }
+  return (
+    <SettingsForm
+      // A saved version starts the fields anew.
+      key={form.settings.version}
+      agentId={agentId}
+      form={form}
+      onSaved={(settings) => {
+        setForm({ ...form, settings });
+        onSaved();
+      }}
+    />
+  );
+}
+
+interface SettingsFormProps {
+  agentId: string;
+  form: AgentSettingsForm;
+  onSaved: (settings: AgentSettingsForm["settings"]) => void;
+}
+
+function SettingsForm({ agentId, form, onSaved }: SettingsFormProps) {
   const { settings, catalog, canManage } = form;
+  const [pending, startTransition] = useTransition();
+  const [model, setModel] = useState(settings.model ? `${settings.model.provider}${SEPARATOR}${settings.model.model}` : STANDARD);
+  const [effort, setEffort] = useState<(typeof EFFORTS)[number]["value"]>(settings.effort ?? STANDARD);
   const providers = catalog.providers.filter((provider) => provider.available && provider.models.length);
 
   function submit(data: FormData) {
-    const choice = String(data.get("model") ?? "");
-    const [provider, ...model] = choice.split(SEPARATOR);
+    const [provider, ...name] = model.split(SEPARATOR);
     const number = (key: string) => {
       const value = String(data.get(key) ?? "").trim().replace(",", ".");
       return value ? Number(value) : null;
     };
-    const effort = String(data.get("effort") ?? "");
     startTransition(async () => {
       const result = await saveAgentSettings(agentId, {
-        model: choice && provider ? { provider, model: model.join(SEPARATOR) } : null,
-        effort: effort === "low" || effort === "medium" || effort === "high" ? effort : null,
+        model: model !== STANDARD && provider ? { provider, model: name.join(SEPARATOR) } : null,
+        effort: effort === STANDARD ? null : effort,
         maxSteps: number("maxSteps"),
         dailyBudgetUsd: number("dailyBudgetUsd"),
         version: settings.version,
@@ -60,63 +95,77 @@ export function AgentSettingsPanel({ agentId, onSaved }: AgentSettingsPanelProps
         toast.error(result.error ?? "Speichern fehlgeschlagen.");
         return;
       }
-      setForm({ ...form!, settings: result.settings });
       toast.success("Einstellungen gespeichert. Sie gelten ab dem nächsten Lauf.");
-      onSaved();
+      onSaved(result.settings);
     });
   }
 
   return (
-    <Section title="Einstellungen">
-      <form action={submit} className="grid gap-3 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground sm:col-span-2">
-          Modell (Denkvermögen)
-          <select name="model" defaultValue={settings.model ? `${settings.model.provider}${SEPARATOR}${settings.model.model}` : ""} disabled={!canManage} className={FIELD}>
-            <option value="">Rolle entscheidet (Standard-Reihenfolge)</option>
-            {providers.map((provider) => (
-              <optgroup key={provider.id} label={`${provider.label}${provider.trainsOnData ? " · wertet Daten aus" : ""}`}>
-                {provider.models.map((model) => (
-                  <option key={model.id} value={`${provider.id}${SEPARATOR}${model.id}`}>
-                    {model.label}
-                  </option>
-                ))}
-              </optgroup>
+    <form action={submit}>
+      <FieldGroup className="gap-6">
+        <Field data-disabled={!canManage}>
+          <FieldLabel htmlFor="agent-model">Modell</FieldLabel>
+          <Select value={model} onValueChange={setModel} disabled={!canManage}>
+            <SelectTrigger id="agent-model" className="h-9 w-full rounded-md px-3">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectItem value={STANDARD}>Rolle entscheidet (Standard)</SelectItem>
+              </SelectGroup>
+              {providers.map((provider) => (
+                <SelectGroup key={provider.id}>
+                  <SelectLabel>
+                    {provider.label}
+                    {provider.trainsOnData ? " · wertet Daten aus" : ""}
+                  </SelectLabel>
+                  {provider.models.map((entry) => (
+                    <SelectItem key={entry.id} value={`${provider.id}${SEPARATOR}${entry.id}`}>
+                      {entry.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              ))}
+            </SelectContent>
+          </Select>
+          <FieldDescription>Womit der Agent es zuerst versucht. In Projekten mit strenger Datenrichtlinie wird ein auswertendes Modell übersprungen.</FieldDescription>
+        </Field>
+
+        <Field data-disabled={!canManage}>
+          <FieldLabel id="agent-effort">Denkaufwand</FieldLabel>
+          <ToggleGroup type="single" variant="outline" size="sm" value={effort} onValueChange={(value) => setEffort((current) => EFFORTS.find((entry) => entry.value === value)?.value ?? current)} disabled={!canManage} aria-labelledby="agent-effort" className="w-full">
+            {EFFORTS.map((entry) => (
+              <ToggleGroupItem key={entry.value} value={entry.value} className="flex-1 px-1.5">
+                {entry.label}
+              </ToggleGroupItem>
             ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          Denkaufwand
-          <select name="effort" defaultValue={settings.effort ?? ""} disabled={!canManage} className={FIELD}>
-            <option value="">Standard des Anbieters</option>
-            {(Object.keys(EFFORT_LABEL) as (keyof typeof EFFORT_LABEL)[]).map((key) => (
-              <option key={key} value={key}>
-                {EFFORT_LABEL[key]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          Schritte je Lauf (4–60)
-          <input name="maxSteps" type="number" min={4} max={60} step={1} defaultValue={settings.maxSteps ?? ""} placeholder="24" disabled={!canManage} className={FIELD} />
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          Tagesbudget in $
-          <input name="dailyBudgetUsd" type="number" min={0} max={100} step={0.5} defaultValue={settings.dailyBudgetUsd ?? ""} placeholder="Standard" disabled={!canManage} className={FIELD} />
-        </label>
-        <div className="flex items-end">
-          {canManage ? (
-            <Button type="submit" disabled={pending}>
-              {pending ? "Speichert …" : "Speichern"}
-            </Button>
-          ) : (
-            <p className="text-xs text-muted-foreground">Ändern darf nur der Owner.</p>
-          )}
+          </ToggleGroup>
+          <FieldDescription>{EFFORTS.find((entry) => entry.value === effort)?.hint} Wirkt bei Claude, OpenAI, Gemini und xAI.</FieldDescription>
+        </Field>
+
+        <div className="grid grid-cols-2 gap-4">
+          <Field data-disabled={!canManage}>
+            <FieldLabel htmlFor="agent-steps">Schritte je Lauf</FieldLabel>
+            <Input id="agent-steps" name="maxSteps" type="number" inputMode="numeric" min={4} max={60} step={1} defaultValue={settings.maxSteps ?? ""} placeholder="24" disabled={!canManage} />
+            <FieldDescription>4 bis 60</FieldDescription>
+          </Field>
+          <Field data-disabled={!canManage}>
+            <FieldLabel htmlFor="agent-budget">Tagesbudget</FieldLabel>
+            <Input id="agent-budget" name="dailyBudgetUsd" type="number" inputMode="decimal" min={0} max={100} step={0.5} defaultValue={settings.dailyBudgetUsd ?? ""} placeholder="Standard" disabled={!canManage} />
+            <FieldDescription>in US-Dollar</FieldDescription>
+          </Field>
         </div>
-      </form>
-      <p className="text-xs text-muted-foreground">
-        Der Denkaufwand wirkt bei Claude, OpenAI, Gemini und xAI; andere Anbieter ignorieren ihn. In Projekten mit strenger Datenrichtlinie wird ein auswertendes Modell übersprungen.
-        {settings.updatedBy ? ` Zuletzt geändert von ${settings.updatedBy}.` : ""}
-      </p>
-    </Section>
+
+        {canManage ? (
+          <Button type="submit" disabled={pending} className="self-start">
+            {pending ? <Spinner data-icon="inline-start" /> : null}
+            Speichern
+          </Button>
+        ) : (
+          <p className="text-xs text-muted-foreground">Ändern darf nur der Owner.</p>
+        )}
+        {settings.updatedBy ? <p className="text-xs text-muted-foreground">Zuletzt geändert von {settings.updatedBy}.</p> : null}
+      </FieldGroup>
+    </form>
   );
 }

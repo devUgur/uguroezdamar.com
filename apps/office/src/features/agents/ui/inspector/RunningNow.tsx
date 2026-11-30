@@ -23,7 +23,7 @@ export function RunningNow({ board, scope, agents, onSelect }: RunningNowProps) 
   if (!running.length) return null;
   return (
     <section aria-labelledby="inspector-running" className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
-      <h3 id="inspector-running" className="flex items-baseline justify-between text-sm font-medium">
+      <h3 id="inspector-running" className="flex items-baseline justify-between font-sans text-sm font-medium">
         Läuft gerade <span className="font-mono">{running.length}</span>
       </h3>
       <ul className="flex flex-col divide-y divide-border">

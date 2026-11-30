@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import type { AgentSummary, ChatMessage, OfficeBoard, OfficeDelivery, OfficeRoom, OfficeTask, TaskStatus } from "../../types";
 import { ChatRoom } from "../chat/ChatRoom";
 import { AgentOffice } from "../office/AgentOffice";
+import { OfficeShell } from "../shell/OfficeShell";
 import { Panel } from "./frame";
 
 const THREAD = "00000000-0000-4000-8000-000000000000";
@@ -122,12 +123,16 @@ export function OfficeLab() {
   const params = useSearchParams();
   if (params.get("chat")) {
     return (
-      <div className="h-dvh w-96 border-r border-border bg-surface">
+      <div className="h-dvh w-96 border-r border-border bg-background">
         <Panel title="Entwickler" kicker="Gespräch im Inspector" flush>
           <ChatRoom detail={DETAIL} catalog={{ providers: [], agentAliases: {} }} liveOrigin={null} onRefresh={() => undefined} scopeLocked compact recipient="Entwickler" />
         </Panel>
       </div>
     );
   }
-  return <AgentOffice room={ROOM} initialBoard={BOARD} liveOrigin={null} portalUrl="" canManage />;
+  return (
+    <OfficeShell projects={PROJECTS} portalUrl="" sidebarOpen={null}>
+      <AgentOffice room={ROOM} initialBoard={BOARD} liveOrigin={null} canManage />
+    </OfficeShell>
+  );
 }

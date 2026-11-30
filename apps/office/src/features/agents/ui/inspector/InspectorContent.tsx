@@ -13,14 +13,13 @@ import { ApprovalsView } from "./ApprovalsView";
 import { AutonomyView } from "./AutonomyView";
 import { Panel } from "./frame";
 import { InitiativesView } from "./InitiativesView";
-import type { AgentTab, MainView, Selection } from "./selection";
+import type { AgentTab, Selection } from "./selection";
 import { UsageView } from "./UsageView";
 import { WorkView } from "./WorkView";
 
 interface InspectorContentProps {
   selection: Selection;
   tab: AgentTab;
-  view: MainView;
   title: string;
   scope: OfficeScope;
   board: OfficeBoard;
@@ -33,13 +32,13 @@ interface InspectorContentProps {
   canManage: boolean;
   onSelect: (selection: Selection | null) => void;
   onTab: (tab: AgentTab) => void;
-  onView: (view: MainView) => void;
+  onBoard: () => void;
   onDecided: (approvalId: string) => void;
   onChanged: () => void;
 }
 
 /** The view of the inspector for what is selected. */
-export function InspectorContent({ selection, tab, view, title, scope, board, tasks, approvals, projects, agents, states, canManage, onSelect, onTab, onView, onDecided, onChanged }: InspectorContentProps) {
+export function InspectorContent({ selection, tab, title, scope, board, tasks, approvals, projects, agents, states, canManage, onSelect, onTab, onBoard, onDecided, onChanged }: InspectorContentProps) {
   const back = () => onSelect(null);
   const projectName = (id: string | null) => projects.find((project) => project.id === id)?.name ?? id ?? "ohne Projekt";
 
@@ -47,7 +46,7 @@ export function InspectorContent({ selection, tab, view, title, scope, board, ta
     case "usage":
       return <UsageView scope={scope} usage={board.usage} projects={projects} onBack={back} />;
     case "work":
-      return <WorkView title={title} tasks={tasks} projects={projects} company={scope === null} view={view} onView={onView} onSelect={onSelect} onBack={back} />;
+      return <WorkView title={title} tasks={tasks} projects={projects} company={scope === null} onBoard={onBoard} onSelect={onSelect} onBack={back} />;
     case "approvals":
       return <ApprovalsView title={title} approvals={approvals} onDecided={onDecided} onBack={back} />;
     case "autonomy":

@@ -54,7 +54,7 @@ export function DeliveryProgress({ delivery, agents, onChanged, steps = DELIVERY
 
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="flex items-baseline justify-between text-xs uppercase tracking-wide text-muted-foreground">
+      <h3 className="flex items-baseline justify-between font-sans text-sm font-medium">
         <span>{title}</span>
         <span className={cn(delivery.status === "waiting_owner" && "text-destructive")}>{STATUS_TEXT[delivery.status]}</span>
       </h3>

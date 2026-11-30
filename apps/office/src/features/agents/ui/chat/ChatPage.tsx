@@ -2,6 +2,8 @@
 
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { ArchiveIcon } from "lucide-react";
+import { Button } from "@ugur/ui";
 import { archiveThread } from "../../actions";
 import type { ModelCatalog, ThreadDetail } from "../../types";
 import { ChatRoom } from "./ChatRoom";
@@ -24,9 +26,9 @@ export function ChatPage({ detail, catalog, liveOrigin }: ChatPageProps) {
       onRefresh={() => startRefresh(() => router.refresh())}
       headerActions={
         <form action={archiveThread.bind(null, detail.thread.id)}>
-          <button type="submit" className="text-xs text-muted-foreground underline-offset-4 hover:text-destructive hover:underline">
-            Archivieren
-          </button>
+          <Button type="submit" variant="ghost" size="icon-sm" aria-label="Archivieren" title="Archivieren">
+            <ArchiveIcon />
+          </Button>
         </form>
       }
     />

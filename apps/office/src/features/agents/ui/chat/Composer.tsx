@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Button } from "@ugur/ui";
+import { SendHorizontalIcon, SquareIcon } from "lucide-react";
+import { Button, Textarea } from "@ugur/ui";
 
 interface ComposerProps {
   running: boolean;
@@ -28,7 +29,7 @@ export function Composer({ running, recipient = "Chef-Agent", onSend, onStop }: 
 
   return (
     <form
-      className="flex shrink-0 flex-wrap items-end justify-end gap-2 border-t border-border bg-background p-3 sm:p-4"
+      className="flex shrink-0 items-end gap-2 border-t border-border bg-background p-3"
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
@@ -37,7 +38,7 @@ export function Composer({ running, recipient = "Chef-Agent", onSend, onStop }: 
       <label htmlFor="chat-input" className="sr-only">
         Nachricht an den Agenten
       </label>
-      <textarea
+      <Textarea
         id="chat-input"
         value={text}
         rows={2}
@@ -49,15 +50,15 @@ export function Composer({ running, recipient = "Chef-Agent", onSend, onStop }: 
           }
         }}
         placeholder={running ? "Hinweis für den laufenden Auftrag …" : `Nachricht an ${recipient} …`}
-        className="min-h-11 min-w-40 flex-1 resize-none rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="max-h-48 min-h-11 flex-1 resize-none"
       />
       {running ? (
-        <Button type="button" variant="secondary" onClick={onStop}>
-          Stopp
+        <Button type="button" variant="outline" size="icon" aria-label="Stopp" title="Stopp" onClick={onStop}>
+          <SquareIcon />
         </Button>
       ) : null}
-      <Button type="submit" disabled={sending || !text.trim()}>
-        Senden
+      <Button type="submit" size="icon" aria-label="Senden" title="Senden" disabled={sending || !text.trim()}>
+        <SendHorizontalIcon />
       </Button>
     </form>
   );

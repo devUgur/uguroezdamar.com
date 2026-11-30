@@ -2,38 +2,31 @@
 
 import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
 import { cn } from "@ugur/core";
+import { ArrowLeftIcon, ChevronRightIcon, PanelRightCloseIcon } from "lucide-react";
+import { Button, Tooltip, TooltipContent, TooltipTrigger } from "@ugur/ui";
 
-const ICON = {
-  back: "M10 3 5 8l5 5",
-  wider: "M6 4 2 8l4 4M2 8h8M14 3v10",
-  narrower: "M6 4l4 4-4 4M2 8h8M14 3v10",
-  close: "M4 4l8 8M12 4l-8 8",
-} as const;
-
-export function Icon({ name }: { name: keyof typeof ICON }) {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden className="size-4 fill-none stroke-current stroke-[1.5]">
-      <path d={ICON[name]} strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
+/** What the frame around a view offers: to put the inspector away. */
+export interface FrameControls {
+  onClose: () => void;
 }
-
-export const iconButton = "inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
-
-/** What the frame around a view offers: the column its width and visibility, the sheet its close button. */
-export type FrameControls = { kind: "column"; wide: boolean; onToggleWide: () => void; onCollapse: () => void } | { kind: "sheet"; onClose: () => void };
 
 const Frame = createContext<FrameControls | null>(null);
 export const FrameProvider = Frame.Provider;
 
-export const quietButton =
-  "rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 export const textLink = "text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+/** A row of a list in the inspector that opens something. */
+export const rowButton = "flex w-full flex-col gap-0.5 px-3 py-2.5 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+export const rowList = "flex flex-col divide-y divide-border overflow-hidden rounded-lg border border-border bg-card";
+/** The small heading over a group. */
+export const groupTitle = "font-sans text-xs font-medium text-muted-foreground";
 
 interface PanelProps {
   title: string;
   /** Small line above the title: what kind of thing this is. */
   kicker?: string;
+  /** In front of the title, e.g. a face. */
+  media?: ReactNode;
   /** Back to the overview; missing on the overview itself. */
   onBack?: () => void;
   /** Below the title, still part of the fixed header: state, tabs. */
@@ -44,8 +37,21 @@ interface PanelProps {
   children: ReactNode;
 }
 
+function HeaderButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button type="button" variant="ghost" size="icon-sm" aria-label={label} onClick={onClick}>
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 /** One view of the inspector: a fixed header with the way back, and the content below it. */
-export function Panel({ title, kicker, onBack, header, actions, flush = false, children }: PanelProps) {
+export function Panel({ title, kicker, media, onBack, header, actions, flush = false, children }: PanelProps) {
   const frame = useContext(Frame);
   const heading = useRef<HTMLHeadingElement>(null);
   const entered = Boolean(onBack);
@@ -57,40 +63,26 @@ export function Panel({ title, kicker, onBack, header, actions, flush = false, c
 
   return (
     <section aria-label={title} className="flex h-full min-h-0 flex-col">
-      <header className="flex shrink-0 flex-col gap-3 border-b border-border px-4 py-3">
-        <div className="flex items-start gap-2">
+      <header className="flex shrink-0 flex-col gap-3 border-b border-border p-3">
+        <div className="flex items-center gap-2">
           {onBack ? (
-            <button type="button" onClick={onBack} aria-label="Zurück zum Überblick" title="Zurück zum Überblick" className={cn(iconButton, "-ml-2")}>
-              <Icon name="back" />
-            </button>
+            <HeaderButton label="Zurück zum Überblick" onClick={onBack}>
+              <ArrowLeftIcon />
+            </HeaderButton>
           ) : null}
-          <div className="min-w-0 flex-1">
+          {media}
+          <div className={cn("min-w-0 flex-1", !onBack && "pl-1")}>
             {kicker ? <p className="truncate text-xs text-muted-foreground">{kicker}</p> : null}
-            <h2 ref={heading} tabIndex={-1} className="break-words font-serif text-xl leading-tight outline-none">
+            <h2 ref={heading} tabIndex={-1} className="line-clamp-3 break-words font-serif text-lg leading-tight outline-none">
               {title}
             </h2>
           </div>
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1 self-start">
             {actions}
-            {frame?.kind === "sheet" ? (
-              <button type="button" onClick={frame.onClose} title="Schließen" className={iconButton}>
-                <Icon name="close" />
-                <span className="sr-only">Schließen</span>
-              </button>
-            ) : null}
-            {frame?.kind === "column" ? (
-              <>
-                <button type="button" onClick={frame.onToggleWide} aria-pressed={frame.wide} title={frame.wide ? "Schmaler" : "Breiter"} className={iconButton}>
-                  <Icon name={frame.wide ? "narrower" : "wider"} />
-                  <span className="sr-only">{frame.wide ? "Schmaler" : "Breiter"}</span>
-                </button>
-                {onBack ? null : (
-                  <button type="button" onClick={frame.onCollapse} title="Ausblenden" className={iconButton}>
-                    <Icon name="close" />
-                    <span className="sr-only">Überblick ausblenden</span>
-                  </button>
-                )}
-              </>
+            {frame ? (
+              <HeaderButton label="Inspector ausblenden" onClick={frame.onClose}>
+                <PanelRightCloseIcon />
+              </HeaderButton>
             ) : null}
           </div>
         </div>
@@ -114,18 +106,16 @@ interface TileProps {
 /** A tile of the overview. The title's button covers it; links inside need `relative z-10`. */
 export function Tile({ title, value, alert = false, onOpen, children }: TileProps) {
   return (
-    <section className={cn("relative flex flex-col gap-2 rounded-lg border bg-card p-3 transition-colors focus-within:ring-2 focus-within:ring-ring hover:border-foreground/30", alert ? "border-destructive" : "border-border")}>
-      <div className="flex items-baseline justify-between gap-2">
-        <h3 className="text-sm font-medium">
+    <section className={"relative flex flex-col gap-2 rounded-lg border border-border bg-card p-3 transition-colors focus-within:ring-2 focus-within:ring-ring hover:bg-accent"}>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-sans text-sm font-medium tracking-normal">
           <button type="button" onClick={onOpen} className="text-left outline-none after:absolute after:inset-0 after:rounded-lg">
             {title}
           </button>
         </h3>
-        <span className="flex items-baseline gap-2 font-mono text-sm">
-          {value}
-          <span aria-hidden className="text-muted-foreground">
-            ›
-          </span>
+        <span className="flex items-center gap-1 font-mono text-sm">
+          <span className={cn(alert && "text-destructive")}>{value}</span>
+          <ChevronRightIcon aria-hidden className="size-4 text-muted-foreground" />
         </span>
       </div>
       {children}

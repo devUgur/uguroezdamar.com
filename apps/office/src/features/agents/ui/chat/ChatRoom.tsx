@@ -80,8 +80,8 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className={cn("flex shrink-0 flex-wrap items-center border-b border-border", compact ? "gap-x-2 gap-y-1 px-4 py-2" : "gap-3 px-6 py-3")}>
-        {compact ? <h3 className="min-w-0 basis-full truncate font-sans text-xs text-muted-foreground">{thread.title ?? "Neues Gespräch"}</h3> : <h1 className="min-w-0 flex-1 truncate font-serif text-xl">{thread.title ?? "Neuer Chat"}</h1>}
+      <header className={cn("flex shrink-0 flex-wrap items-center border-b border-border", compact ? "gap-x-2 gap-y-1 px-4 py-2" : "gap-x-3 gap-y-2 px-4 py-2 sm:px-6")}>
+        {compact ? <h3 className="min-w-0 basis-full truncate font-sans text-xs text-muted-foreground">{thread.title ?? "Neues Gespräch"}</h3> : <h1 className="min-w-0 basis-full truncate font-serif text-lg sm:flex-1 sm:basis-auto">{thread.title ?? "Neuer Chat"}</h1>}
         <span className="text-xs text-muted-foreground" title="Live-Verbindung zur Agenten-API">
           {liveOrigin ? (connected ? "live" : "verbindet …") : "API nicht konfiguriert"}
         </span>
@@ -102,7 +102,7 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
       </header>
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
-        <div className={cn("mx-auto flex max-w-3xl flex-col gap-6", compact ? "px-4 py-4" : "px-6 py-8")}>
+        <div className={cn("mx-auto flex max-w-3xl flex-col gap-6", compact ? "px-4 py-4" : "px-4 py-6 sm:px-6 sm:py-8")}>
           {messages.length === 0 && !pending.length ? (
             <p className="text-sm text-muted-foreground">
               {project

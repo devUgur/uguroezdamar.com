@@ -24,6 +24,7 @@
     "@react-three/fiber": "^9.8.2",
     "@ugur/core": "workspace:*",
     "@ugur/ui": "workspace:*",
+    "lucide-react": "catalog:",
     "next": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",

@@ -2,12 +2,12 @@
 
 import { cn } from "@ugur/core";
 import type { AgentSummary, OfficeBoard, OfficeScope } from "../../types";
+import { AgentAvatar } from "../hud/AgentAvatar";
 import { COLUMNS, type StatusCounts } from "../board/board";
 import { phaseOf } from "../initiatives/phase";
 import { ACTIVITY_LABEL, type AgentLiveState } from "../office/agentState";
 import { LEVEL_LABEL } from "../office/autonomy";
-import { ActivityDot } from "./ActivityDot";
-import { Panel, Tile, textLink } from "./frame";
+import { groupTitle, Panel, Tile, textLink } from "./frame";
 import type { OwnerItem } from "./needsOwner";
 import { RunningNow } from "./RunningNow";
 import type { Selection } from "./selection";
@@ -29,7 +29,7 @@ function Waiting({ items, onSelect }: { items: OwnerItem[]; onSelect: (selection
   if (!items.length) return <p className="rounded-lg border border-dashed border-border p-3 text-sm text-muted-foreground">Nichts wartet auf dich.</p>;
   return (
     <section aria-labelledby="inspector-waiting" className="flex flex-col gap-2 rounded-lg border border-destructive bg-card p-3">
-      <h3 id="inspector-waiting" className="flex items-baseline justify-between text-sm font-medium">
+      <h3 id="inspector-waiting" className="flex items-baseline justify-between font-sans text-sm font-medium">
         Wartet auf dich <span className="font-mono text-destructive">{items.length}</span>
       </h3>
       <ul className="flex flex-col divide-y divide-border">
@@ -100,7 +100,7 @@ export function Overview({ title, scope, board, counts, waiting, agents, states,
       </Tile>
 
       <section aria-labelledby="inspector-team" className="flex flex-col gap-2">
-        <h3 id="inspector-team" className="text-xs uppercase tracking-wide text-muted-foreground">
+        <h3 id="inspector-team" className={groupTitle}>
           Team
         </h3>
         <ul className="flex flex-col">
@@ -108,8 +108,8 @@ export function Overview({ title, scope, board, counts, waiting, agents, states,
             const activity = states[agent.id]?.activity ?? "idle";
             return (
               <li key={agent.id}>
-                <button type="button" onClick={() => onSelect({ kind: "agent", id: agent.id })} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                  <ActivityDot activity={activity} />
+                <button type="button" onClick={() => onSelect({ kind: "agent", id: agent.id })} className="flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <AgentAvatar agent={agent} activity={activity} />
                   <span className="min-w-0 flex-1 truncate">{agent.name}</span>
                   <span className={cn("text-xs text-muted-foreground", activity === "error" && "text-destructive")}>{ACTIVITY_LABEL[activity]}</span>
                 </button>

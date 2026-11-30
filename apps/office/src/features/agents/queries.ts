@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { AgentsApiError, agentsApi, agentsApiOrigin, isAgentsApiId } from "@/src/adapters/agents-api";
 import { requireSession } from "@/src/adapters/session";
 import type { AgentSummary, Approval, ModelCatalog, OfficeBoard, OfficeRoom, OfficeDelivery, OfficeInitiative, OfficeSnapshot, OfficeTask, PolicyCatalog, Thread, ThreadDetail, ThreadProject } from "./types";
@@ -28,9 +29,12 @@ export async function getModelCatalog(): Promise<ModelCatalog> {
   return agentsApi<ModelCatalog>("/api/models", await requireActor());
 }
 
-/** Registered projects: the inner scopes of the office navigation. */
-export async function listProjects(): Promise<ThreadProject[]> {
-  return agentsApi<ThreadProject[]>("/api/projects", await requireActor());
+/** Registered projects: the inner scopes of the office navigation. Frame and page share one request. */
+export const listProjects = cache(async (): Promise<ThreadProject[]> => agentsApi<ThreadProject[]>("/api/projects", await requireActor(), { quiet: true }));
+
+/** The same for the frame of every page: without an answer the office opens on the company level. */
+export async function listProjectsOrNone(): Promise<ThreadProject[]> {
+  return orFallback("projects", listProjects(), []);
 }
 
 export async function listAgents(): Promise<AgentSummary[]> {
@@ -66,8 +70,7 @@ async function orFallback<T>(what: string, load: Promise<T>, fallback: T): Promi
 
 /** The room: agents, what they do and the projects of the scope menu. */
 export async function loadOfficeRoom(): Promise<OfficeRoom> {
-  const actor = await requireActor();
-  const [office, projects] = await Promise.all([loadAgentOffice(), orFallback("projects", agentsApi<ThreadProject[]>("/api/projects", actor, { quiet: true }), [])]);
+  const [office, projects] = await Promise.all([loadAgentOffice(), listProjectsOrNone()]);
   return { ...office, projects };
 }
 

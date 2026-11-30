@@ -1,8 +1,9 @@
 import { cn } from "@ugur/core";
+import { PlusIcon } from "lucide-react";
 import { Button } from "@ugur/ui";
 import type { OfficeInitiative, OfficeScope, ThreadProject } from "../../types";
 import { phaseOf } from "../initiatives/phase";
-import { Panel } from "./frame";
+import { Panel, rowButton, rowList } from "./frame";
 import type { Selection } from "./selection";
 
 interface InitiativesViewProps {
@@ -20,15 +21,16 @@ export function InitiativesView({ scope, initiatives, projects, onSelect, onBack
   return (
     <Panel title="Vorhaben" kicker={scope ? (names.get(scope) ?? scope) : "alle Projekte"} onBack={onBack}>
       <Button type="button" className="self-start" onClick={() => onSelect({ kind: "new-initiative" })}>
+        <PlusIcon data-icon="inline-start" />
         Neues Vorhaben
       </Button>
       {visible.length ? (
-        <ul className="flex flex-col divide-y divide-border rounded-lg border border-border bg-card">
+        <ul className={rowList}>
           {visible.map((initiative) => {
             const phase = phaseOf(initiative);
             return (
               <li key={initiative.id}>
-                <button type="button" onClick={() => onSelect({ kind: "initiative", id: initiative.id })} className="flex w-full flex-col gap-0.5 px-3 py-2.5 text-left transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                <button type="button" onClick={() => onSelect({ kind: "initiative", id: initiative.id })} className={rowButton}>
                   <span className="text-sm">{initiative.title}</span>
                   <span className={cn("text-xs", phase.needsOwner ? "text-destructive" : "text-muted-foreground")}>
                     {phase.text}

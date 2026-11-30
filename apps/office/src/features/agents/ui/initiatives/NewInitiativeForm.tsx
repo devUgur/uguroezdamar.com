@@ -1,17 +1,16 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast } from "@ugur/ui";
+import { Button, Field, FieldDescription, FieldGroup, FieldLabel, Input, Spinner, Textarea, toast } from "@ugur/ui";
 import { createInitiative } from "../../actions";
 import type { OfficeScope, ThreadProject } from "../../types";
+import { ProjectField } from "../board/ProjectField";
 
 interface NewInitiativeFormProps {
   scope: OfficeScope;
   projects: ThreadProject[];
   onCreated: () => void;
 }
-
-const fieldClass = "rounded-md border border-border bg-background p-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /** Ugur describes a wish (ADR 0041); the team plans it and asks where something is missing. */
 export function NewInitiativeForm({ scope, projects, onCreated }: NewInitiativeFormProps) {
@@ -34,36 +33,24 @@ export function NewInitiativeForm({ scope, projects, onCreated }: NewInitiativeF
   }
 
   return (
-    <form action={submit} className="flex flex-col gap-3">
-      <p className="text-sm text-muted-foreground">Beschreib in deinen Worten, was entstehen soll und wofür. Das Team fragt nach, wo etwas fehlt.</p>
-      {scope ? null : (
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          Projekt
-          <Select value={chosen} onValueChange={setChosen}>
-            <SelectTrigger className="h-9" aria-label="Projekt">
-              <SelectValue>{projects.find((project) => project.id === chosen)?.name ?? "Projekt wählen"}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {projects.map((project) => (
-                <SelectItem key={project.id} value={project.id}>
-                  {project.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </label>
-      )}
-      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-        Kurzer Titel
-        <input name="title" required maxLength={200} className={fieldClass} />
-      </label>
-      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-        Was soll entstehen, für wen, wie soll es ablaufen? Was ist dir wichtig, was nicht?
-        <textarea name="brief" required minLength={20} maxLength={10_000} rows={10} className={fieldClass} />
-      </label>
-      <Button type="submit" disabled={pending || !projectId} className="self-start">
-        {pending ? "Wird gestartet …" : "Team planen lassen"}
-      </Button>
+    <form action={submit}>
+      <FieldGroup className="gap-5">
+        <p className="text-sm text-muted-foreground">Beschreib in deinen Worten, was entstehen soll und wofür. Das Team fragt nach, wo etwas fehlt.</p>
+        {scope ? null : <ProjectField id="initiative-project" projects={projects} value={chosen} onChange={setChosen} />}
+        <Field>
+          <FieldLabel htmlFor="initiative-title">Kurzer Titel</FieldLabel>
+          <Input id="initiative-title" name="title" required maxLength={200} />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="initiative-brief">Was soll entstehen?</FieldLabel>
+          <Textarea id="initiative-brief" name="brief" required minLength={20} maxLength={10_000} rows={10} />
+          <FieldDescription>Für wen, wie soll es ablaufen, was ist dir wichtig und was nicht?</FieldDescription>
+        </Field>
+        <Button type="submit" disabled={pending || !projectId} className="self-start">
+          {pending ? <Spinner data-icon="inline-start" /> : null}
+          Team planen lassen
+        </Button>
+      </FieldGroup>
     </form>
   );
 }
