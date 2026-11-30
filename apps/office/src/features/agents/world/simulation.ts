@@ -4,10 +4,16 @@ import type { StationKind } from "./furniture/furniture";
 import { distance, type Vec2 } from "./geometry";
 import { Navigation } from "./navigation";
 import { hash } from "./random";
-import { choosePause, isPausePlace, stayMs } from "./routine";
+import { PAUSE_MS, pauseNumber, PausePlan } from "./routine";
 
 /** What the events say an agent does (agentState.ts). The simulation turns it into places and postures. */
 export type Activity = "idle" | "working" | "waiting" | "error";
+
+/** What an agent does and since when (ms); without a time it has been so for long. */
+export interface AgentState {
+  activity: Activity;
+  since?: number;
+}
 
 /** What a figure does with its body at this moment. */
 export type Posture = "walk" | "stand" | "type" | "raise" | "slump" | "talk" | "listen" | "brew" | "lounge" | "drink" | "play" | "read";
@@ -35,7 +41,7 @@ interface Handoff {
 }
 
 const STEP_MS = 1000 / 60;
-/** After a longer gap (a tab that slept) nobody watched: everybody is where it belongs. */
+/** After a longer gap (a tab that slept) the office is worked out anew instead of catching up step by step. */
 const SLEEP_MS = 20_000;
 const HANDOFF_TALK_MS = 7_000;
 const HANDOFF_PATIENCE_MS = 25_000;
@@ -48,7 +54,11 @@ const SOCIAL: ReadonlySet<StationKind> = new Set(["bar", "kicker", "meeting"]);
 /**
  * The office in motion. Events go in (setActivity, handOff), poses come out (view). Three rules hold at all times:
  * whoever sits at a desk works, waits or failed; whoever is free is in the lounge or at a table of the forum; whoever
- * hands over stands at the forum table. Time is only ever advanced in equal steps, independent of the frame rate.
+ * hands over stands at the forum table.
+ *
+ * Time is advanced in equal steps that lie on the same grid in every browser, and where somebody spends a pause follows
+ * from the clock (PausePlan). Whoever opens the office replays the last pauses unseen, so every reload and every
+ * browser shows the same picture; only a handoff that began before is not repeated.
  */
 export class OfficeSimulation {
   readonly plan: Floorplan;
@@ -56,34 +66,38 @@ export class OfficeSimulation {
   private readonly actors = new Map<string, Actor>();
   private readonly activities = new Map<string, Activity>();
   private readonly cups = new Set<string>();
-  private readonly cameFromWork = new Set<string>();
+  /** Since when an activity holds; when it became "idle", the agent has just finished its work. */
+  private readonly since = new Map<string, number>();
+  private readonly pauses: PausePlan;
   private readonly listeners = new Set<() => void>();
   private handoffs: Handoff[] = [];
   private captions: Readonly<Record<string, Caption>> = {};
-  private now: number;
+  /** Whole steps since the epoch: the same moments in every browser. */
+  private tick: number;
+  private started = false;
 
-  constructor(agents: WorldAgent[], activities: Readonly<Record<string, Activity>>, now: number) {
+  constructor(agents: WorldAgent[], states: Readonly<Record<string, AgentState>>, now: number) {
     this.plan = buildFloorplan(agents);
-    this.now = now;
-    for (const agent of agents) {
-      this.activities.set(agent.id, activities[agent.id] ?? "idle");
-      const start = this.goalOf(agent.id);
-      if (start) this.actors.set(agent.id, new Actor(agent.id, start, now));
+    this.pauses = new PausePlan(agents.map(({ id }) => id), this.plan.stations);
+    this.tick = Math.floor(now / STEP_MS);
+    for (const { id } of agents) {
+      this.activities.set(id, states[id]?.activity ?? "idle");
+      this.since.set(id, states[id]?.since ?? 0);
     }
+    // Everybody at its goal; the ways of the last minutes are only replayed in the browser, by the first advance().
+    this.placeEverybody();
     this.updateCaptions();
   }
 
-  setActivity(agentId: string, activity: Activity): void {
+  private get now(): number {
+    return this.tick * STEP_MS;
+  }
+
+  setActivity(agentId: string, activity: Activity, since = this.now): void {
     const before = this.activities.get(agentId);
     if (before === undefined || before === activity) return;
     this.activities.set(agentId, activity);
-    if (activity === "idle") this.cameFromWork.add(agentId);
-    else this.cameFromWork.delete(agentId);
-  }
-
-  /** Measures the floor ahead of the first way, at a moment when nothing moves. */
-  prepare(): void {
-    this.navigation ??= new Navigation(this.plan);
+    this.since.set(agentId, since);
   }
 
   /** Shown only when the giving agent is free: a working one is not called away from its desk for a picture. */
@@ -94,17 +108,54 @@ export class OfficeSimulation {
 
   /** Brings the office to this time (ms). Every browser steps alike, so a slow frame costs no distance. */
   advance(now: number): void {
-    if (now - this.now > SLEEP_MS) return this.settle(now);
-    while (this.now + STEP_MS <= now) this.step();
+    const replayed = !this.started || now - this.now > SLEEP_MS;
+    if (replayed) this.replay(now);
+    const before = this.tick;
+    this.stepTo(now);
+    if (replayed || this.tick !== before) this.updateCaptions();
   }
 
-  /** Everybody at its goal at once, without a way: reduced motion and tabs that slept. */
+  /** Everybody at its goal at once, without a way: reduced motion. */
   settle(now: number): void {
-    this.now = Math.max(this.now, now);
+    this.tick = Math.max(this.tick, Math.floor(now / STEP_MS));
     this.handoffs = [];
     this.assignGoals(Infinity);
     for (const actor of this.actors.values()) actor.settle(this.now);
     this.updateCaptions();
+  }
+
+  /**
+   * Plays the office from the pause before the current one up to now, unseen. Every goal of that time follows from the
+   * clock and from when the agents' activities began, so whoever starts late arrives at the same picture.
+   */
+  private replay(now: number): void {
+    const target = new Map(this.activities);
+    const begin = (pauseNumber(now) - 1) * PAUSE_MS;
+    const changes = [...target].filter(([id]) => (this.since.get(id) ?? 0) > begin).map(([id, activity]) => ({ id, activity, at: Math.min(now, this.since.get(id) ?? 0) }));
+    // Before its last change an agent did the opposite: what came before that is not known and not needed.
+    for (const { id, activity } of changes) this.activities.set(id, activity === "idle" ? "working" : "idle");
+    this.started = true;
+    this.handoffs = [];
+    this.cups.clear();
+    this.tick = Math.ceil(begin / STEP_MS);
+    this.placeEverybody();
+    for (const { id, activity, at } of changes.sort((a, b) => a.at - b.at)) {
+      this.stepTo(at);
+      this.setActivity(id, activity, this.since.get(id));
+    }
+    this.stepTo(now);
+  }
+
+  private placeEverybody(): void {
+    this.actors.clear();
+    for (const id of this.activities.keys()) {
+      const goal = this.goalOf(id);
+      if (goal) this.actors.set(id, new Actor(id, goal, this.now));
+    }
+  }
+
+  private stepTo(now: number): void {
+    while ((this.tick + 1) * STEP_MS <= now) this.step();
   }
 
   view(agentId: string): FigureView | null {
@@ -157,15 +208,14 @@ export class OfficeSimulation {
   readonly getCaptions = (): Readonly<Record<string, Caption>> => this.captions;
 
   private step(): void {
-    this.now += STEP_MS;
-    this.updateHandoffs();
+    this.tick += 1;
+    if (this.handoffs.length) this.updateHandoffs();
     this.assignGoals(1);
     const walkers = [...this.actors.values()].filter((actor) => actor.walking);
     for (const actor of this.actors.values()) {
-      const meets = walkers.some((other) => other !== actor && distance(other.position, actor.position) < MEETING_DISTANCE);
+      const meets = actor.walking && walkers.some((other) => other !== actor && distance(other.position, actor.position) < MEETING_DISTANCE);
       actor.step(STEP_MS / 1000, this.now, meets);
     }
-    this.updateCaptions();
   }
 
   private updateHandoffs(): void {
@@ -191,8 +241,10 @@ export class OfficeSimulation {
   }
 
   private send(actor: Actor, goal: Station): void {
-    if (goal.kind === "desk" || goal.kind === "coffee" || goal.kind === "kicker") this.cups.delete(actor.id);
-    else if (actor.station.kind === "coffee" && !actor.walking) this.cups.add(actor.id);
+    // A cup is taken along from the counter to a seat or a table, and left there.
+    const takesCup = actor.station.kind === "coffee" && !actor.walking && (goal.kind === "sofa" || goal.kind === "bar");
+    if (takesCup) this.cups.add(actor.id);
+    else this.cups.delete(actor.id);
     // Measured on the first way at the latest: the server renders the page without anybody walking.
     const navigation = (this.navigation ??= new Navigation(this.plan));
     actor.walkTo(goal, (from, to) => navigation.path(from, to));
@@ -203,7 +255,8 @@ export class OfficeSimulation {
     const handoff = this.handoffs.find(({ from, to }) => from === agentId || to === agentId);
     if (handoff) return this.meetingPlace(agentId, handoff, current) ?? current;
     if (this.activities.get(agentId) !== "idle") return this.plan.desks.get(agentId) ?? current;
-    return this.pausePlace(agentId, current);
+    const freeSince = this.since.get(agentId);
+    return this.pauses.placeAt(agentId, this.now, freeSince || undefined, (station) => this.takenBy(station, agentId)) ?? current;
   }
 
   private meetingPlace(agentId: string, handoff: Handoff, current: Station | null): Station | null {
@@ -215,25 +268,6 @@ export class OfficeSimulation {
     // Beside the partner when it has a place already; otherwise the shortest way.
     const score = (station: Station) => (near ? distance(station, near) : distance(station, from));
     return places.sort((a, b) => score(a) - score(b))[0] ?? null;
-  }
-
-  private pausePlace(agentId: string, current: Station | null): Station | null {
-    const actor = this.actors.get(agentId);
-    if (actor && current && isPausePlace(current)) {
-      // Nobody turns around on the way; the pause counts from the moment of arrival.
-      if (actor.arrivedAt === null || this.now - actor.arrivedAt < stayMs(agentId, current, actor.arrivedAt)) return current;
-    }
-    const others = [...this.actors.values()].filter((actor) => actor.id !== agentId);
-    const next = choosePause({
-      agentId,
-      now: this.now,
-      stations: this.plan.stations,
-      current,
-      isFree: (station) => !this.takenBy(station, agentId),
-      hasCompany: (group) => others.some((actor) => actor.station.group === group),
-      afterWork: this.cameFromWork.delete(agentId),
-    });
-    return next ?? (current && isPausePlace(current) ? current : null) ?? this.plan.stations.find((station) => isPausePlace(station)) ?? null;
   }
 
   private takenBy(station: Station, exceptId: string): boolean {

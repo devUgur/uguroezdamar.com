@@ -16,6 +16,7 @@ const STALE_CHECK_MS = 60_000;
 interface Known {
   activity: AgentActivity;
   since: number;
+  seenAt: number;
   eventId: number;
   bubble: string;
 }
@@ -25,14 +26,14 @@ function withSnapshot(known: Record<string, Known>, snapshot: OfficeSnapshot): R
   for (const [id, agent] of Object.entries(snapshot.agents)) {
     // An event this browser has already seen is newer than the snapshot.
     if ((known[id]?.eventId ?? -1) > agent.lastEventId) continue;
-    next[id] = { activity: agent.activity, since: agent.since ?? 0, eventId: agent.lastEventId, bubble: known[id]?.bubble ?? "" };
+    next[id] = { activity: agent.activity, since: agent.since ?? 0, seenAt: agent.seenAt ?? agent.since ?? 0, eventId: agent.lastEventId, bubble: known[id]?.bubble ?? "" };
   }
   return next;
 }
 
 function initialKnown(agents: AgentSummary[], snapshot: OfficeSnapshot | null): Record<string, Known> {
   const fromList = Object.fromEntries(
-    agents.map((agent) => [agent.id, { activity: activityOf(agent.lastEvent) ?? "idle", since: agent.lastEventAt ?? 0, eventId: -1, bubble: "" } satisfies Known]),
+    agents.map((agent) => [agent.id, { activity: activityOf(agent.lastEvent) ?? "idle", since: 0, seenAt: agent.lastEventAt ?? 0, eventId: -1, bubble: "" } satisfies Known]),
   );
   return snapshot ? withSnapshot(fromList, snapshot) : fromList;
 }
@@ -119,7 +120,7 @@ export function useOfficeLive(
         const changed = activity !== null && activity !== before.activity;
         return {
           ...current,
-          [agentId]: { activity: activity ?? before.activity, since: changed ? event.ts : before.since, eventId: activity === null ? before.eventId : event.id, bubble: bubble ?? before.bubble },
+          [agentId]: { activity: activity ?? before.activity, since: changed ? event.ts : before.since, seenAt: activity === null ? before.seenAt : event.ts, eventId: activity === null ? before.eventId : event.id, bubble: bubble ?? before.bubble },
         };
       });
       // Finished agents keep their last words for a moment, then fall quiet.
@@ -134,7 +135,13 @@ export function useOfficeLive(
   });
 
   const states = useMemo(
-    () => Object.fromEntries(Object.entries(known).map(([id, { activity, since, bubble }]) => [id, { activity: clock ? currentActivity(activity, since, clock) : activity, bubble } satisfies AgentLiveState])),
+    () =>
+      Object.fromEntries(
+        Object.entries(known).map(([id, { activity, since, seenAt, bubble }]) => {
+          const current = clock ? currentActivity(activity, seenAt, clock) : activity;
+          return [id, { activity: current, since: current === activity ? since : 0, bubble } satisfies AgentLiveState];
+        }),
+      ),
     [known, clock],
   );
   return { states, connected, loaded, presenceError };

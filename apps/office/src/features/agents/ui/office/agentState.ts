@@ -3,6 +3,8 @@ export type AgentActivity = "idle" | "working" | "waiting" | "error";
 
 export interface AgentLiveState {
   activity: AgentActivity;
+  /** When the activity began (ms); 0: not known, long ago. */
+  since: number;
   /** Short speech bubble; empty when the agent has nothing to say. */
   bubble: string;
 }
@@ -26,7 +28,7 @@ export const ACTIVITY_BY_EVENT: Readonly<Record<string, AgentActivity>> = {
   stopped: "idle",
 };
 
-const LOCAL_PHASES: Readonly<Record<string, AgentActivity>> = { started: "working", committed: "idle", discarded: "idle" };
+const LOCAL_PHASES: Readonly<Record<string, AgentActivity>> = { started: "working", progress: "working", committed: "idle", discarded: "idle", lost: "idle" };
 
 /** The activity after an event, or null when the event does not change it. */
 export function activityOf(eventType: string | null, phase?: unknown): AgentActivity | null {
@@ -38,9 +40,10 @@ export function activityOf(eventType: string | null, phase?: unknown): AgentActi
 /** A state nobody ended (a crashed run, an old error) does not hold a figure at its desk for days. */
 const STALE_AFTER_MS: Partial<Record<AgentActivity, number>> = { working: 60 * 60_000, error: 30 * 60_000, waiting: 24 * 60 * 60_000 };
 
-export function currentActivity(activity: AgentActivity, since: number, now: number): AgentActivity {
+/** `seenAt`: when the agent was last heard of (ms), 0 if not known. */
+export function currentActivity(activity: AgentActivity, seenAt: number, now: number): AgentActivity {
   const limit = STALE_AFTER_MS[activity];
-  return limit !== undefined && since > 0 && now - since > limit ? "idle" : activity;
+  return limit !== undefined && seenAt > 0 && now - seenAt > limit ? "idle" : activity;
 }
 
 function short(text: unknown, length = 42): string {

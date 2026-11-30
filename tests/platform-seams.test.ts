@@ -50,7 +50,7 @@ describe("office presence without Cloudflare", () => {
     (env as { HUB: unknown }).HUB = { get: () => ({ broadcast: async (message: string) => void broadcasts.push(message) }) };
     const { state } = memoryActorState();
     const office = new OfficePresenceCore(state, env);
-    await office.configure([{ agentId: "chef", activity: "idle", since: 0, lastEventId: 0 }]);
+    await office.configure([{ agentId: "chef", activity: "idle", since: 0, seenAt: 0, lastEventId: 0 }]);
     // Nobody has the office open: the change is stored, nothing is published.
     await office.recordEvent({ id: 0, agentId: "chef", type: "error" });
     expect(broadcasts).toEqual([]);
@@ -69,7 +69,7 @@ describe("office presence without Cloudflare", () => {
     const { env } = apiHarness();
     const { state, values } = memoryActorState();
     const office = new OfficePresenceCore(state, env);
-    const agents = [{ agentId: "chef", activity: "idle" as const, since: 0, lastEventId: 0 }];
+    const agents = [{ agentId: "chef", activity: "idle" as const, since: 0, seenAt: 0, lastEventId: 0 }];
     const first = await office.configure(agents);
     const stored = JSON.stringify([...values.entries()]);
     const again = await office.configure(agents);
@@ -82,8 +82,10 @@ describe("office presence without Cloudflare", () => {
     const { env } = apiHarness();
     const { state, clock } = memoryActorState();
     const office = new OfficePresenceCore(state, env);
-    const snapshot = await office.configure([{ agentId: "chef", activity: "working", since: 5, lastEventId: 7 }]);
-    expect(snapshot.agents).toEqual({ chef: { activity: "working", since: 5, lastEventId: 7 } });
+    const snapshot = await office.configure([{ agentId: "chef", activity: "working", since: 5, seenAt: 6, lastEventId: 7 }]);
+    expect(snapshot.agents).toEqual({ chef: { activity: "working", since: 5, seenAt: 6, lastEventId: 7 } });
+    // A later event of the same activity does not begin it anew.
+    expect((await office.configure([{ agentId: "chef", activity: "working", since: 0, seenAt: 9, lastEventId: 8 }])).agents.chef).toEqual({ activity: "working", since: 5, seenAt: 9, lastEventId: 8 });
     // An agent that left the team leaves the office (DO quota, 27.11.2026: no alarm, watched or not).
     expect((await office.configure([])).agents).toEqual({});
     await office.alarm();
@@ -94,7 +96,7 @@ describe("office presence without Cloudflare", () => {
     const { env } = apiHarness();
     const { state } = memoryActorState();
     const office = new OfficePresenceCore(state, env);
-    const agents = [{ agentId: "developer", activity: "idle" as const, since: 0, lastEventId: 0 }];
+    const agents = [{ agentId: "developer", activity: "idle" as const, since: 0, seenAt: 0, lastEventId: 0 }];
     await office.configure(agents);
     await office.recordEvent({ id: 1, agentId: "developer", type: "local_implementation", phase: "started" });
     await office.recordEvent({ id: 2, agentId: "developer", type: "agent_handoff", phase: "workflow" });

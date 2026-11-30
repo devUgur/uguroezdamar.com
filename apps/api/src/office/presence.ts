@@ -5,13 +5,15 @@ import { activityOfEvent, type AgentActivity } from "./activity.ts";
 
 const ROOM_KEY = "office";
 /** State of older versions also held desks and motion plans; it is replaced by the next configure(). */
-const STATE_VERSION = 4;
+const STATE_VERSION = 5;
 
 /** One agent in the office: what it does and since when. Where its figure stands is the browser's business. */
 export interface OfficeAgent {
   activity: AgentActivity;
-  /** When the activity began (ms since the epoch). */
+  /** When the activity began (ms since the epoch); 0: not known. */
   since: number;
+  /** When the agent was last heard of. */
+  seenAt: number;
   lastEventId: number;
 }
 
@@ -81,10 +83,11 @@ export class OfficePresenceCore {
     const state = this.load();
     const present = new Set(agents.map((agent) => agent.agentId));
     let changed = false;
-    for (const { agentId, activity, since, lastEventId } of agents) {
+    for (const { agentId, activity, since, seenAt, lastEventId } of agents) {
       const existing = state.agents[agentId];
       if (existing && lastEventId <= existing.lastEventId) continue;
-      state.agents[agentId] = { activity, since, lastEventId };
+      // A later event of the same activity does not begin it anew.
+      state.agents[agentId] = { activity, since: existing?.activity === activity ? existing.since : since, seenAt, lastEventId };
       changed = true;
     }
     for (const id of Object.keys(state.agents)) {
@@ -102,7 +105,8 @@ export class OfficePresenceCore {
     const state = this.load();
     const agent = state.agents[event.agentId];
     if (!agent || event.id <= agent.lastEventId || agent.activity === activity) return;
-    state.agents[event.agentId] = { activity, since: Date.now(), lastEventId: event.id };
+    const now = Date.now();
+    state.agents[event.agentId] = { activity, since: now, seenAt: now, lastEventId: event.id };
     await this.save(state);
   }
 

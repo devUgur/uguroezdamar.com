@@ -44,10 +44,7 @@ function Clock({ simulation, reducedMotion, onReady }: { simulation: OfficeSimul
     if (reducedMotion) simulation.settle(now);
     else simulation.advance(now);
     frames.current += 1;
-    if (frames.current === READY_FRAMES) {
-      onReady();
-      simulation.prepare();
-    }
+    if (frames.current === READY_FRAMES) onReady();
   }, -3);
   return null;
 }

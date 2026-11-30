@@ -27,8 +27,8 @@ const EXTRA = [1, 2, 3, 4].map((number) => sample(`dev-${number}`, `Entwickler $
 const ACTIVITIES = Object.keys(ACTIVITY_LABEL) as AgentActivity[];
 const COUNTS = countByStatus([]);
 
-function everybody(activity: AgentActivity, agents: AgentSummary[]): Record<string, AgentLiveState> {
-  return Object.fromEntries(agents.map(({ id }) => [id, { activity, bubble: "" }]));
+function everybody(activity: AgentActivity, agents: AgentSummary[], since = 0): Record<string, AgentLiveState> {
+  return Object.fromEntries(agents.map(({ id }) => [id, { activity, since, bubble: "" }]));
 }
 
 /** Plays events by hand: activities per agent, handoffs, a larger team. */
@@ -45,7 +45,7 @@ export function WorldLab() {
     <main className="flex h-dvh flex-col gap-3 p-4">
       <div className="flex flex-wrap items-center gap-2 text-xs">
         {ACTIVITIES.map((activity) => (
-          <Button key={activity} variant="secondary" onClick={() => setStates((current) => (selectedId ? { ...current, [selectedId]: { activity, bubble: "" } } : everybody(activity, [...TEAM, ...EXTRA])))}>
+          <Button key={activity} variant="secondary" onClick={() => setStates((current) => (selectedId ? { ...current, [selectedId]: { activity, since: Date.now(), bubble: "" } } : everybody(activity, [...TEAM, ...EXTRA], Date.now())))}>
             {selectedId ?? "alle"}: {ACTIVITY_LABEL[activity]}
           </Button>
         ))}

@@ -118,7 +118,7 @@ export interface AgentSummary {
 export interface OfficeSnapshot {
   revision: number;
   serverTime: number;
-  agents: Record<string, { activity: "idle" | "working" | "waiting" | "error"; since?: number; lastEventId: number }>;
+  agents: Record<string, { activity: "idle" | "working" | "waiting" | "error"; since?: number; seenAt?: number; lastEventId: number }>;
 }
 
 /** Everything a chat needs, loaded together for a dialog that has no page around it. */

@@ -22,10 +22,18 @@ export const ACTIVITY_BY_EVENT: Readonly<Record<string, AgentActivity>> = {
 };
 
 /** A coding run on the owner's machine has no model events of its own: its phases say when it starts and ends. */
-const LOCAL_PHASES: Readonly<Record<string, AgentActivity>> = { started: "working", committed: "idle", discarded: "idle" };
+const LOCAL_PHASES: Readonly<Record<string, AgentActivity>> = { started: "working", progress: "working", committed: "idle", discarded: "idle", lost: "idle" };
 
 /** The event types a query for an agent's current activity has to read. */
 export const ACTIVITY_EVENT_TYPES: readonly string[] = [...Object.keys(ACTIVITY_BY_EVENT), "local_implementation"];
+
+/** Events in the middle of a run: they show that the agent works, not since when. */
+const CONTINUES: ReadonlySet<string> = new Set(["thinking", "model_result", "tool_call", "tool_result", "stage_paused"]);
+
+/** Whether an activity begins with this event, as far as the event alone can tell. */
+export function beginsActivity(type: string | null | undefined, phase?: unknown): boolean {
+  return Boolean(type) && !CONTINUES.has(type ?? "") && !(type === "local_implementation" && phase === "progress");
+}
 
 /** The activity after an event, or null when the event does not change it. */
 export function activityOfEvent(type: string | null | undefined, phase?: unknown): AgentActivity | null {

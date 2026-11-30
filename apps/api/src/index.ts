@@ -13,7 +13,7 @@ import { githubStatus } from "./github/credentials.ts";
 import { handleGithubWebhook } from "./github/webhook.ts";
 import { listRepositories, ProjectError, registerProject, unregisterProject } from "./projects/repositories.ts";
 import { handlePortfolioProjects } from "./projects/portfolio.ts";
-import { ACTIVITY_EVENT_TYPES, activityOfEvent, storedPhaseOf } from "./office/activity.ts";
+import { ACTIVITY_EVENT_TYPES, activityOfEvent, beginsActivity, storedPhaseOf } from "./office/activity.ts";
 import { organizationCatalog } from "./organization/catalog.ts";
 import { handleOrganizationManagement } from "./organization/manage.ts";
 import { SubrequestBudget } from "./runtime/budget.ts";
@@ -119,7 +119,8 @@ async function officeSnapshot(env: Env, tenantId: string) {
       .map((row) => ({
         agentId: row.id,
         activity: activityOfEvent(row.type, storedPhaseOf(row.data)) ?? "idle",
-        since: Number(row.ts ?? 0),
+        since: beginsActivity(row.type, storedPhaseOf(row.data)) ? Number(row.ts ?? 0) : 0,
+        seenAt: Number(row.ts ?? 0),
         lastEventId: Number(row.event_id ?? 0),
       })),
   );

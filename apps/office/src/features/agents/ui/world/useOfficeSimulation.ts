@@ -2,17 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { AgentSummary } from "../../types";
-import { OfficeSimulation, type Activity, type Caption } from "../../world/simulation";
+import { OfficeSimulation, type Caption } from "../../world/simulation";
 import type { AgentLiveState } from "../office/agentState";
 
 interface Member {
   id: string;
   role: string;
   desk: { x: number; y: number };
-}
-
-function activitiesOf(states: Record<string, AgentLiveState>): Record<string, Activity> {
-  return Object.fromEntries(Object.entries(states).map(([id, state]) => [id, state.activity]));
 }
 
 /**
@@ -23,11 +19,11 @@ export function useOfficeSimulation(agents: AgentSummary[], states: Record<strin
   const key = JSON.stringify(agents.map(({ id, role, desk }) => ({ id, role, desk })));
   const team = useMemo(() => JSON.parse(key) as Member[], [key]);
   const latest = useRef(states);
-  const simulation = useMemo(() => new OfficeSimulation(team, activitiesOf(latest.current), Date.now()), [team]);
+  const simulation = useMemo(() => new OfficeSimulation(team, latest.current, Date.now()), [team]);
 
   useEffect(() => {
     latest.current = states;
-    for (const [id, activity] of Object.entries(activitiesOf(states))) simulation.setActivity(id, activity);
+    for (const [id, { activity, since }] of Object.entries(states)) simulation.setActivity(id, activity, since || undefined);
   }, [simulation, states]);
 
   return { simulation, team };

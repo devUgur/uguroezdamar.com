@@ -8,7 +8,7 @@ import { distance, turnToward, type Vec2 } from "../apps/office/src/features/age
 import { hexKey, insideHex, PITCH } from "../apps/office/src/features/agents/world/hex.ts";
 import { isOpenFloor, Navigation } from "../apps/office/src/features/agents/world/navigation.ts";
 import { isPausePlace } from "../apps/office/src/features/agents/world/routine.ts";
-import { OfficeSimulation, type Activity } from "../apps/office/src/features/agents/world/simulation.ts";
+import { OfficeSimulation, type Activity, type AgentState } from "../apps/office/src/features/agents/world/simulation.ts";
 
 const agent = (id: string, role: string, x = 1, y = 1): WorldAgent => ({ id, role, desk: { x, y } });
 
@@ -24,7 +24,14 @@ const TEAM = [
 ];
 
 const T0 = 1_790_000_000_000;
-const IDLE: Record<string, Activity> = Object.fromEntries(TEAM.map(({ id }) => [id, "idle"]));
+const IDLE: Record<string, AgentState> = Object.fromEntries(TEAM.map(({ id }) => [id, { activity: "idle" }]));
+
+/** An office somebody has just opened. */
+function open(states: Record<string, AgentState>, now: number): OfficeSimulation {
+  const simulation = new OfficeSimulation(TEAM, states, now);
+  simulation.advance(now);
+  return simulation;
+}
 
 /** Runs the office and calls back after every frame of the given length. */
 function run(simulation: OfficeSimulation, from: number, seconds: number, frame: () => void = () => undefined, frameMs = 1000 / 60): number {
@@ -167,8 +174,8 @@ describe("ways", () => {
 describe("office in motion", () => {
   it("walks at one speed, always, at any frame rate and without jumps", () => {
     for (const frameMs of [1000 / 144, 1000 / 60, 1000 / 24]) {
-      const simulation = new OfficeSimulation(TEAM, IDLE, T0);
-      const before = new Map(TEAM.map(({ id }) => [id, { ...position(simulation, id), odometer: 0 }]));
+      const simulation = open(IDLE, T0);
+      const before = new Map(TEAM.map(({ id }) => [id, { ...position(simulation, id), odometer: simulation.view(id)!.odometer }]));
       let now = T0;
       let walked = 0;
       for (const [index, activity] of (["idle", "working", "idle", "waiting", "idle"] as Activity[]).entries()) {
@@ -191,15 +198,17 @@ describe("office in motion", () => {
   });
 
   it("covers exactly speed × time on a way", () => {
-    const simulation = new OfficeSimulation(TEAM, IDLE, T0);
+    const simulation = open(IDLE, T0);
+    const at = run(simulation, T0, 50);
+    const before = new Map(["chef", "developer"].map((id) => [id, simulation.view(id)!.odometer]));
     simulation.setActivity("chef", "working");
     simulation.setActivity("developer", "working");
-    run(simulation, T0, 2);
-    for (const id of ["chef", "developer"]) expect(simulation.view(id)!.odometer).toBeCloseTo(WALK_SPEED * 2, 1);
+    run(simulation, at, 2);
+    for (const [id, odometer] of before) expect(simulation.view(id)!.odometer - odometer).toBeCloseTo(WALK_SPEED * 2, 1);
   });
 
   it("brings a working agent to its own desk and keeps it there", () => {
-    const simulation = new OfficeSimulation(TEAM, IDLE, T0);
+    const simulation = open(IDLE, T0);
     let now = run(simulation, T0, 20);
     for (const { id } of TEAM) simulation.setActivity(id, "working");
     now = run(simulation, now, 40);
@@ -214,7 +223,7 @@ describe("office in motion", () => {
   });
 
   it("never lets an agent without work stand around at a desk or at the forum table", () => {
-    const simulation = new OfficeSimulation(TEAM, IDLE, T0);
+    const simulation = open(IDLE, T0);
     const seen = new Set<string>();
     run(simulation, T0, 600, () => {
       for (const { id } of TEAM) {
@@ -229,23 +238,65 @@ describe("office in motion", () => {
     for (const posture of ["walk", "brew", "lounge", "drink", "talk", "listen", "play", "read"]) expect(seen).toContain(posture);
   });
 
-  it("fetches a coffee after work and carries it to the next place", () => {
-    const simulation = new OfficeSimulation(TEAM, { ...IDLE, developer: "working" }, T0);
-    expect(simulation.isAtDesk("developer")).toBe(true);
-    simulation.setActivity("developer", "idle");
-    const captions: string[] = [];
-    let carried = false;
-    run(simulation, T0, 60, () => {
-      carried ||= simulation.view("developer")!.carriesCup;
-      const caption = simulation.getCaptions().developer!;
-      if (captions.at(-1) !== caption) captions.push(caption);
-    });
-    expect(captions.slice(0, 2)).toEqual(["toPause", "coffee"]);
-    expect(carried).toBe(true);
+  it("fetches a coffee after work and carries it to a seat or a table", () => {
+    let carried = 0;
+    for (let pause = 0; pause < 12; pause += 1) {
+      const start = T0 + pause * 61_000;
+      const simulation = open({ ...IDLE, developer: { activity: "working" } }, start);
+      expect(simulation.isAtDesk("developer")).toBe(true);
+      simulation.setActivity("developer", "idle");
+      const captions: string[] = [];
+      let cup = false;
+      run(simulation, start, 45, () => {
+        cup ||= simulation.view("developer")!.carriesCup;
+        const caption = simulation.getCaptions().developer!;
+        if (captions.at(-1) !== caption) captions.push(caption);
+      });
+      expect(captions.slice(0, 2)).toEqual(["toPause", "coffee"]);
+      carried += cup ? 1 : 0;
+    }
+    expect(carried).toBeGreaterThan(4);
+  });
+
+  it("shows the same picture after every reload and in every browser", () => {
+    const states: Record<string, AgentState> = { ...IDLE, "tech-lead": { activity: "working", since: T0 - 20_000 }, chef: { activity: "idle", since: T0 + 30_000 } };
+    const first = new OfficeSimulation(TEAM, { ...states, chef: { activity: "working" } }, T0);
+    // One browser was open all along and saw the chef finish; frames of any length.
+    let now = T0;
+    first.advance(now);
+    for (let frame = 0; frame < 4_000; frame += 1) {
+      now += 9 + ((frame * 37) % 29);
+      if (now >= T0 + 30_000) first.setActivity("chef", "idle", T0 + 30_000);
+      first.advance(now);
+      if (frame % 250) continue;
+      // Another one opens now.
+      const second = open(now >= T0 + 30_000 ? states : { ...states, chef: { activity: "working" } }, now);
+      for (const { id } of TEAM) {
+        const [a, b] = [first.view(id)!, second.view(id)!];
+        expect(distance(a.position, b.position), `${id} at ${now - T0}`).toBeLessThan(0.12);
+        expect(b.posture, `${id} at ${now - T0}`).toBe(a.posture);
+        expect(b.carriesCup).toBe(a.carriesCup);
+      }
+      expect(second.getCaptions()).toEqual(first.getCaptions());
+    }
+  });
+
+  it("moves nobody else when somebody starts to work", () => {
+    const [quiet, busy] = [open(IDLE, T0), open(IDLE, T0)];
+    busy.setActivity("devops", "working");
+    run(quiet, T0, 130);
+    run(busy, T0, 130);
+    for (const { id } of TEAM) if (id !== "devops") expect(distance(position(quiet, id), position(busy, id)), id).toBeLessThan(0.25);
+  });
+
+  it("opens quickly although it replays what happened before", () => {
+    const started = performance.now();
+    open(IDLE, T0 + 59_000);
+    expect(performance.now() - started).toBeLessThan(1_500);
   });
 
   it("lets two agents meet for a handoff, then sends the receiver to its desk", () => {
-    const simulation = new OfficeSimulation(TEAM, { ...IDLE, developer: "working" }, T0);
+    const simulation = open({ ...IDLE, developer: { activity: "working" } }, T0);
     simulation.setActivity("developer", "idle");
     simulation.setActivity("reviewer", "working");
     simulation.handOff("developer", "reviewer");
@@ -263,20 +314,20 @@ describe("office in motion", () => {
   });
 
   it("does not call a working agent away for a handoff", () => {
-    const simulation = new OfficeSimulation(TEAM, { ...IDLE, developer: "working", reviewer: "working" }, T0);
+    const simulation = open({ ...IDLE, developer: { activity: "working" }, reviewer: { activity: "working" } }, T0);
     simulation.handOff("developer", "reviewer");
     run(simulation, T0, 5, () => expect(simulation.isAtDesk("developer")).toBe(true));
   });
 
   it("shows waiting and failed agents at their desk", () => {
-    const simulation = new OfficeSimulation(TEAM, { ...IDLE, chef: "waiting", devops: "error" }, T0);
+    const simulation = open({ ...IDLE, chef: { activity: "waiting" }, devops: { activity: "error" } }, T0);
     expect(simulation.view("chef")?.posture).toBe("raise");
     expect(simulation.view("devops")?.posture).toBe("slump");
     expect(simulation.getCaptions()).toMatchObject({ chef: "waiting", devops: "error" });
   });
 
-  it("puts everybody in place after a gap nobody watched, and without motion at once", () => {
-    const simulation = new OfficeSimulation(TEAM, IDLE, T0);
+  it("is right after a gap nobody watched, and without motion at once", () => {
+    const simulation = open(IDLE, T0);
     simulation.setActivity("chef", "working");
     simulation.advance(T0 + 3_600_000);
     expect(simulation.isAtDesk("chef")).toBe(true);
