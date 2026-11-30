@@ -140,3 +140,10 @@ Anlass: Im Beweislauf blieb ein Ticket 40 Minuten liegen, weil die Plattform ein
 - **Node bleibt weg:** Schließt die Verbindung, wartet `NodeSession` zwei Minuten (ein Deploy trennt jede Verbindung kurz). Ist der Node dann nicht zurück, gibt der Alarm den Auftrag zurück. Der Alarm schließt eine Verbindung nur noch, wenn ihr letzter Heartbeat wirklich überfällig ist.
 - **Neuer Durchgang:** Für beide Fälle gilt dieselbe Regel wie beim Zeitlimit (`closeAndRetry` in `workflow/engine.ts`): einmal neu, auf einem anderen Node oder beim Cloud-Entwickler; beim zweiten Mal entscheidet der Owner.
 - **Nicht live belegt:** Der Abgleich und der Alarm sind durch Tests des Kerns belegt (`tests/scenario-ticket-on-a-machine.test.ts`). `NodeSession` selbst hat keinen eigenen Test; ihr Verhalten zeigt erst der Lauf auf dev.
+
+## Nachtrag 30.11.2026: ein Befehl zum Koppeln, Anleitung im Portal
+
+- **`node join <code>`:** koppelt und verbindet in einem Prozess. Der Kopplungscode darf dabei auf der Befehlszeile stehen: Er gilt einmal und zehn Minuten, und das Portal zeigt den fertigen Befehl zum Kopieren. Die Passphrase wird weiter verdeckt abgefragt und nie als Argument angenommen. `node pair` mit verdeckter Code-Eingabe bleibt.
+- **`node start`:** verbindet den einen Node dieser Maschine für die Umgebung, ohne dass jemand die Geräte-ID kennen muss.
+- **Portal:** Koppeln, Prüfen und Entfernen liegen unter `/settings/machines` (Feature `machines`). Die Seite liest `GET /api/seats` und zeigt je Maschine, was ihr noch fehlt, mit dem Befehl dazu.
+- **Unverändert:** Einmal-Code, Ed25519-Schlüssel, Passphrase bei jedem Start, Widerruf.

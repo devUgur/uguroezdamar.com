@@ -10,6 +10,7 @@ const LINKS = [
   { href: "/projects", label: "Repositories" },
   { href: "/portfolio", label: "Portfolio" },
   { href: "/models", label: "Modelle" },
+  { href: "/settings/machines", label: "Machines" },
   { href: "/admin/team", label: "Team" },
 ];
 

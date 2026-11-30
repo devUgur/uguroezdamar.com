@@ -65,6 +65,24 @@ Das Zeitlimit von 40 Minuten bleibt als Fangnetz für Schritte in der Cloud, der
 | Rechner als Auswahl im Inspector | offen, Inspector-Sitzung: Gerät, laufender Auftrag mit Phase, letzte Läufe |
 | Bestätigung auf dev mit zweitem Rechner | offen: braucht einen zweiten gekoppelten Rechner |
 
+**Maschine verbinden ohne Nachschlagen (30.11.2026):**
+
+| Teil | Stand |
+| --- | --- |
+| Seite `Settings · Machines` im Portal (`/settings/machines`) | erledigt: jeder Arbeitsplatz als Karte mit Gerät, Entwickler, laufendem Ticket und letzten Läufen; fehlt einer Maschine etwas (Verbindung, Docker, Claude Code), steht dort der Befehl zum Kopieren |
+| Maschine hinzufügen | erledigt: Name eingeben, dann drei Schritte mit kopierbaren Befehlen; der Einmal-Code steht schon im Befehl |
+| Ein Befehl statt drei | erledigt: `pnpm ugur node join <code>` koppelt und bleibt verbunden; `pnpm ugur node start` verbindet später wieder, ohne die Geräte-ID zu kennen |
+| Aufbau | Feature `apps/portal/src/features/machines`: Befehle und Texte in `setup.ts`, Bausteine `CopyBlock`, `SetupSteps`, `AddMachine`, `MachineCard`, `MachinesView`; Texte englisch |
+| Alte Stelle | Die Node-Verwaltung unter `/organization/manage` ist entfernt und verweist auf die neue Seite |
+| Im Browser gesehen | Desktop und Handybreite mit den Daten von dev. Nicht ausgelöst: „Show the steps“, weil es einen echten Kopplungscode erzeugt |
+
+**Was noch Terminal braucht, und der Weg davon weg (Entscheidung E11):**
+
+1. **Heute:** Auf einer neuen Maschine muss das Repository liegen (`git clone`, `pnpm install`), weil der Agent Teil dieses Repositories ist. Die Passphrase wird im Terminal gewählt und bei jedem Start gefragt.
+2. **Nächster Schritt, Freigabe im Browser:** `node join` ohne Code. Der Befehl öffnet das Portal, der angemeldete Owner klickt „Diese Maschine verbinden“, und der Agent holt sich die Kopplung selbst ab (Gerätefreigabe wie bei `gh auth login`). Kein Code mehr zum Kopieren.
+3. **Danach, Agent als eigenes Paket:** ein einzelner Befehl ohne Repository (`npx`-Paket oder eine Datei zum Herunterladen), der Docker prüft, die Freigabe im Browser startet und sich als Dienst einträgt, damit er nach einem Neustart von selbst läuft.
+4. **Offen ist die Passphrase:** Ein Dienst, der von selbst startet, kann keine Passphrase abfragen. Dafür müsste der Schlüssel im Schlüsselspeicher des Betriebssystems liegen statt hinter einer Passphrase. Das ändert eine Sicherheitsregel aus ADR 0042 und ist deshalb eine Entscheidung des Owners.
+
 **Bewusst noch nicht:** eigene Einstellungen je Platz (Modell, Budget) und eine feste Zahl von Cloud-Plätzen. Rolle und Mitarbeiter sind in der Tabelle `agents` weiter eins; ADR 0048 nennt, wann sich das ändert.
 
 ## 1. Die Idee in drei Sätzen
@@ -496,6 +514,7 @@ Am 30.11.2026 arbeiteten drei Sitzungen gleichzeitig im selben Checkout. Ein Com
 | E8 | „Studio“ als Name des Bereichs über allen Projekten? | Ja |
 | E9 | Ein Eingang statt zwei (Chat und Vorhaben)? | Ja: Alles beginnt als Nachricht an den Chef. Eine kleine Änderung setzt er direkt um, aber jeder Pull Request geht durch die QA. Was mehr als ein Ticket braucht, startet er als Vorhaben mit dem Planer. „Vorhaben anlegen“ bleibt als Abkürzung |
 | E10 | Tagesbudget je Agent behalten? | Nein. Die Limits je Tag, Projekt und Ticket ersetzen es; ein Budget je Rolle blockiert nur den Rückfall auf die Cloud |
+| E11 | Maschinen ohne Terminal verbinden: Freigabe im Browser, Agent als eigenes Paket, Schlüssel im Schlüsselspeicher des Betriebssystems statt Passphrase? | Ja zu Freigabe im Browser und eigenem Paket. Zum Schlüsselspeicher erst nach einer kurzen Prüfung je Betriebssystem; bis dahin bleibt die Passphrase |
 
 ## 12. Verwandte Dokumente
 

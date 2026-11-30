@@ -38,6 +38,9 @@ export function Sidebar() {
         <Link href="/models" className="block px-4 py-2 rounded-md hover:bg-accent transition-colors">
           Modelle &amp; Schlüssel
         </Link>
+        <Link href="/settings/machines" className="block px-4 py-2 rounded-md hover:bg-accent transition-colors">
+          Machines
+        </Link>
         <Link href="/admin/team" className="block px-4 py-2 rounded-md hover:bg-accent transition-colors">
           Team
         </Link>
