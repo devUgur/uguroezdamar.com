@@ -6,7 +6,7 @@ import { AGENTS } from "../agents/registry.ts";
 import { sprintBelongsTo } from "./sprints.ts";
 import { syncTaskIssue } from "../github/issues.ts";
 import { GithubAccessError } from "../github/app.ts";
-import { cancelDelivery, deliveryAccepted, listDeliveries, retryDelivery, startDelivery, WorkflowError } from "../workflow/engine.ts";
+import { cancelDelivery, completeDelivery, deliveryAccepted, listDeliveries, retryDelivery, startDelivery, WorkflowError } from "../workflow/engine.ts";
 
 export const TASK_STATUSES = ["backlog", "ready", "in_progress", "review", "qa", "blocked", "done"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
@@ -256,10 +256,15 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
   }
 
   if (path === "/api/deliveries" && request.method === "GET") return json(await listDeliveries(env, caller.tenantId));
-  const delivery = path.match(/^\/api\/tasks\/([0-9a-f-]{36})\/delivery(?:\/(retry|cancel))?$/);
+  const delivery = path.match(/^\/api\/tasks\/([0-9a-f-]{36})\/delivery(?:\/(retry|cancel|complete))?$/);
   if (delivery && request.method === "POST") {
     try {
       const taskId = delivery[1] ?? "";
+      // Merging is outward-facing: only the owner may ask for it (autonomy "max" still decides, complete.ts).
+      if (delivery[2] === "complete") {
+        if (!caller.scopes.includes("github:write")) return json({ error: "Nur der Owner darf ein Ticket abschließen lassen." }, 403);
+        return json(await completeDelivery(env, caller, taskId));
+      }
       if (delivery[2] === "retry") await retryDelivery(env, caller, taskId);
       else if (delivery[2] === "cancel") await cancelDelivery(env, caller, taskId);
       else return json(await startDelivery(env, caller, taskId), 202);

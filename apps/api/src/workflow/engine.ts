@@ -6,6 +6,7 @@ import { threadObjectName } from "../tenancy.ts";
 import { loadTask } from "../work/tasks.ts";
 import { handoffOf, MAX_REWORK, VERIFY_CONVENTION } from "./delivery.ts";
 import { flowOf, nextStep, stepDefinition } from "./flows.ts";
+import { type Completion, completeWithoutOwner } from "./complete.ts";
 import { conceptVerdict, MAX_CONCEPT_REWORK } from "./planning.ts";
 import type { WorkflowPort } from "./port.ts";
 import { startStep, type WorkflowRunRow } from "./steps.ts";
@@ -278,9 +279,11 @@ async function advance(env: Env, run: WorkflowRunRow, finished: string, output: 
       return;
     }
   }
-  // After the last step of its flow a run waits for Ugur: he accepts the work or approves the plan.
+  // After the last step of its flow a run waits for Ugur: he accepts the work or approves the plan. At autonomy
+  // "max" a passed QA with a green run of the head commit finishes the ticket without him (complete.ts).
   if (!next) {
-    await env.DB.prepare("UPDATE workflow_runs SET status = 'awaiting_acceptance', note = NULL, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(run.tenant_id, run.id).run();
+    if (run.kind === "delivery" && (await finishWithoutOwner(env, run))) return;
+    await env.DB.prepare("UPDATE workflow_runs SET status = 'awaiting_acceptance', updated_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(run.tenant_id, run.id).run();
     await changed(env, run, "awaiting_acceptance", finished);
     if (run.kind === "delivery") await continueSprintOf(env, run.tenant_id, run.task_id);
     return;
@@ -324,6 +327,37 @@ export async function cancelWorkflow(env: Env, caller: Caller, taskId: string): 
   ]);
   for (const row of results) await env.AGENTS.get(threadObjectName(caller.tenantId, row.thread_id)).stop().catch(() => undefined);
   await changed(env, run, "cancelled", run.step);
+}
+
+/**
+ * Tries to merge and close a ticket whose QA passed (complete.ts). True when it is done; otherwise the reason stays as
+ * the run's note, so Ugur sees why it waits for him.
+ */
+async function finishWithoutOwner(env: Env, run: WorkflowRunRow): Promise<boolean> {
+  let completion: Completion;
+  try {
+    completion = await completeWithoutOwner(env, run, await pullRequestBranch(env, run));
+  } catch (error) {
+    completion = { merged: false, reason: error instanceof Error ? error.message : String(error) };
+  }
+  if (!completion.merged) {
+    await env.DB.prepare("UPDATE workflow_runs SET note = ? WHERE tenant_id = ? AND id = ?").bind(`Wartet auf deine Abnahme: ${completion.reason}`.slice(0, 2_000), run.tenant_id, run.id).run();
+    return false;
+  }
+  await env.DB.prepare("UPDATE workflow_runs SET status = 'done', note = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?")
+    .bind(`Von der QA abgenommen und als #${completion.number} gemergt.`, run.tenant_id, run.id).run();
+  await changed(env, run, "done", run.step, `PR #${completion.number} gemergt`);
+  await continueSprintOf(env, run.tenant_id, run.task_id);
+  return true;
+}
+
+/** A ticket already waiting for acceptance gets the same chance, e.g. after the autonomy was raised. */
+export async function completeDelivery(env: Env, caller: Caller, taskId: string): Promise<{ merged: boolean; note: string | null }> {
+  const run = await openRun(env, caller.tenantId, taskId);
+  if (!run || run.kind !== "delivery" || run.status !== "awaiting_acceptance") throw new WorkflowError("Dieses Ticket wartet nicht auf eine Abnahme.");
+  const merged = await finishWithoutOwner(env, run);
+  const row = await env.DB.prepare("SELECT note FROM workflow_runs WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, run.id).first<{ note: string | null }>();
+  return { merged, note: row?.note ?? null };
 }
 
 /** Ugur accepted the task on the board: the workflow is done, and its sprint moves on. */

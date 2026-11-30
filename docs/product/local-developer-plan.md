@@ -90,7 +90,7 @@ Heute braucht ein Ticket drei Owner-Klicks: Plan freigeben, PR freigeben, abnehm
 | --- | --- | --- |
 | L0 ✓ | **Node-Arbeit von Codex übernehmen** (erledigt 29.11.2026, `5958f5e`): prüfen, Tests für Kopplung, Challenge, Widerruf und Rate-Limit, Migration neu nummerieren, isoliert prüfen, auf `dev` | Rechner im Portal gekoppelt und „online“ |
 | L1 ✓ | **Auftragsvertrag und Prüf-Executor (A)** (erledigt 30.11.2026, ADR 0042 Nachtrag): `code_verify` Weg `node`, rootloser Container, Allowlist, Klon über Plattform-Gateway, Ergebnis mit Hash; Scheduling: Projekt hat online Node → `node`, sonst Workstation, sonst CI | QA prüft PR #7 mit echtem markdownlint-Lauf |
-| L2 | **Abnahme durch QA bei Stufe „max“, Merge-Werkzeug** | Ticket 1 von „README und CI“ wird ohne Owner gemergt |
+| L2 ✓ | **Abnahme durch QA bei Stufe „max“, Merge durch die Plattform** (erledigt 30.11.2026, `workflow/complete.ts`): kein Werkzeug für Modelle, sondern ein fester Schritt nach bestandener QA. Gemergt wird nur ein offener PR von `agent/…` in den Zielbranch, dessen Head-Commit genau den grünen Lauf hat, per Squash; danach Issue schließen, Ticket erledigt, Sprint weiter. Unter „max“, im Repository der Plattform oder bei abweichendem Commit wartet das Ticket mit Grund auf Ugur. `POST /api/tasks/:id/delivery/complete` holt das für ein wartendes Ticket nach | Ticket 1 von „README und CI“ wird ohne Owner gemergt |
 | L3 | **Coding-Agent (B):** Auftrag „Umsetzung“ an den Node, CLI im Container, Diff zurück, Commit über App; Fallback Cloud-Entwickler, wenn kein Node online ist | Ticket 2 und folgende baut der lokale Entwickler |
 | L4 | **Sprint ohne Eingriff:** Rest der Initiative läuft durch, danach zweites Projekt (D5) | Vorhaben „erledigt“, Kosten unter Verbrauch |
 

@@ -1,0 +1,88 @@
+import type { Env } from "../env.ts";
+import { emit } from "../events.ts";
+import { githubToken } from "../github/credentials.ts";
+import { loadProjectPolicy } from "../policy/engine.ts";
+import type { WorkflowRunRow } from "./steps.ts";
+
+/**
+ * Finishing a ticket without Ugur (local-developer-plan.md, step L2). At autonomy "max" a QA "pass" backed by a
+ * real, green run of exactly the pull request's head commit replaces his acceptance: the platform itself — not a
+ * model — squash-merges the pull request, closes the ticket's issue and marks the ticket done. Everything else keeps
+ * waiting for him: a lower autonomy, the platform's own repository, a release into main, a head that moved after the
+ * run, a pull request GitHub will not merge.
+ */
+const API = "https://api.github.com";
+
+export type Completion = { merged: true; number: number; sha: string } | { merged: false; reason: string };
+
+interface ProjectRow {
+  id: string;
+  repo: string;
+  default_branch: string | null;
+  write_mode: string | null;
+}
+
+async function github<T>(token: string, path: string, init: RequestInit = {}): Promise<{ ok: boolean; status: number; body: T }> {
+  const response = await fetch(`${API}${path}`, {
+    ...init,
+    headers: { accept: "application/vnd.github+json", authorization: `Bearer ${token}`, "user-agent": "uguroezdamar-api", "x-github-api-version": "2022-11-28", ...(init.body ? { "content-type": "application/json" } : {}) },
+  });
+  return { ok: response.ok, status: response.status, body: (await response.json().catch(() => ({}))) as T };
+}
+
+/** Whether this run may finish without Ugur, and the pull request it would merge. */
+export async function completeWithoutOwner(env: Env, run: WorkflowRunRow, branch: string | null): Promise<Completion> {
+  if (run.kind !== "delivery" || !run.project_id) return { merged: false, reason: "kein Ticket eines Projekts" };
+  const policy = await loadProjectPolicy(env.DB, run.tenant_id, run.project_id);
+  if (policy.level !== "max") return { merged: false, reason: `Autonomie „${policy.level}“: die Abnahme bleibt bei Ugur` };
+  const project = await env.DB.prepare("SELECT id, repo, default_branch, write_mode FROM projects WHERE tenant_id = ? AND id = ? AND status = 'active'")
+    .bind(run.tenant_id, run.project_id).first<ProjectRow>();
+  if (!project) return { merged: false, reason: "Projekt nicht aktiv" };
+  // The platform's own repository changes only through Ugur (AGENTS.md).
+  if (env.DEFAULT_REPO && project.repo.toLowerCase() === env.DEFAULT_REPO.toLowerCase()) return { merged: false, reason: "Repository der Plattform: Merge nur durch Ugur" };
+  if (!branch?.startsWith("agent/")) return { merged: false, reason: "kein Branch agent/… gefunden" };
+  const base = project.write_mode === "dev-first" ? "dev" : project.default_branch || "main";
+
+  const owner = project.repo.split("/")[0] ?? "";
+  const token = await githubToken(env, run.tenant_id, owner);
+  const pulls = await github<{ number: number; head: { sha: string; ref: string }; base: { ref: string } }[]>(
+    token,
+    `/repos/${project.repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}&per_page=5`,
+  );
+  const pull = pulls.ok ? pulls.body.find((entry) => entry.base.ref === base) : undefined;
+  if (!pull) return { merged: false, reason: `kein offener Pull Request von ${branch} nach ${base}` };
+
+  // The run must be of exactly the commit that would be merged.
+  const verified = await env.DB.prepare(
+    `SELECT 1 AS found FROM events WHERE tenant_id = ? AND type = 'code_verified'
+       AND thread_id IN (SELECT thread_id FROM workflow_steps WHERE tenant_id = ? AND run_id = ?)
+       AND data LIKE ? AND data LIKE ? LIMIT 1`,
+  ).bind(run.tenant_id, run.tenant_id, run.id, '%"state":"passed"%', `%"commit":"${pull.head.sha}"%`).first();
+  if (!verified) return { merged: false, reason: `kein grüner Lauf auf dem Head-Commit ${pull.head.sha.slice(0, 7)}` };
+
+  const merge = await github<{ sha?: string; message?: string }>(token, `/repos/${project.repo}/pulls/${pull.number}/merge`, {
+    method: "PUT",
+    body: JSON.stringify({ merge_method: "squash", sha: pull.head.sha }),
+  });
+  if (!merge.ok || !merge.body.sha) return { merged: false, reason: `GitHub hat den Merge abgelehnt (${merge.status}): ${merge.body.message ?? ""}`.trim() };
+
+  // The ticket's issue is done with the merge; a failure here does not undo it.
+  const task = await env.DB.prepare("SELECT github_issue_number FROM tasks WHERE tenant_id = ? AND id = ?").bind(run.tenant_id, run.task_id).first<{ github_issue_number: number | null }>();
+  if (task?.github_issue_number) {
+    await github(token, `/repos/${project.repo}/issues/${task.github_issue_number}/comments`, { method: "POST", body: JSON.stringify({ body: `Erledigt mit #${pull.number}: QA bestanden mit grünem Lauf auf ${pull.head.sha.slice(0, 7)}, von der Plattform gemergt.` }) }).catch(() => undefined);
+    await github(token, `/repos/${project.repo}/issues/${task.github_issue_number}`, { method: "PATCH", body: JSON.stringify({ state: "closed", state_reason: "completed" }) }).catch(() => undefined);
+  }
+
+  await env.DB.prepare(
+    `UPDATE tasks SET status = 'done', completion_note = ?, completed_by = 'qa', completed_at = unixepoch(), updated_at = unixepoch()
+      WHERE tenant_id = ? AND id = ? AND status <> 'done'`,
+  ).bind(`Von der QA abgenommen (Autonomie max) und als #${pull.number} gemergt (${merge.body.sha.slice(0, 7)}).`, run.tenant_id, run.task_id).run();
+  await emit(env, {
+    tenantId: run.tenant_id,
+    taskId: run.task_id,
+    projectId: run.project_id,
+    type: "task_updated",
+    data: { status: "done", source: "qa-autonomy", pullRequest: pull.number, merged: merge.body.sha, verifiedCommit: pull.head.sha },
+  });
+  return { merged: true, number: pull.number, sha: merge.body.sha };
+}
