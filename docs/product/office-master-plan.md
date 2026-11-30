@@ -207,11 +207,12 @@ Die Auswahl steht in der URL (`/?select=agent:dev-desktop&tab=chat`). Ein Link f
 
 ### Die Welt
 
-- **Zonen statt eines Raums**, aus Daten gebaut: Command (Chef), Planning (Planer, Board an der Wand), Dev Floor (ein Schreibtisch je Arbeitsplatz), QA Lab (Reviewer), Server Room (Cloud-Plätze und Verbrauchsanzeigen). Kommt ein Rechner dazu, wächst der Dev Floor um einen Tisch.
+- **Zonen statt eines Raums**, aus Daten gebaut (Stand 30.11.2026, ADR 0047): Forum (Mitte, Übergaben am Forumstisch), Command (Chef), Planning (Planer), Dev (Entwickler), QA (Reviewer), Server (Cloud-Plätze und Verbrauchsanzeigen) und Lounge (Pausen). Namen im Code: `forum`, `command`, `planning`, `dev`, `server`, `qa`, `lounge`; die Anzeige ist noch deutsch und wird mit Phase 3 englisch.
+- **Plätze:** Bis Phase 2 hängt ein Schreibtisch an der Rolle, noch nicht am Rechner. Die Entwicklung wächst je vier Plätze um einen Raum. Ziel bleibt ein Schreibtisch je Arbeitsplatz: Kommt ein Rechner dazu, kommt ein Tisch dazu.
 - **Arbeitsplätze zeigen ihr Gerät:** Name des Rechners, Laptop oder Tower, Bildschirm an bei „online“, dunkel und leerer Stuhl bei „offline“.
 - **Projektfarbe:** Wer an einem Ticket arbeitet, trägt die Farbe des Projekts. Bei gewähltem Projekt sind die anderen Figuren gedimmt.
-- **Verhalten nur aus Ereignissen:** tippen bei Umsetzung, zum Board gehen bei Zuteilung, zum QA Lab bei Übergabe, Hand heben bei offener Freigabe, rot bei Fehler. Leerlauf sind Pausen in Lounge und Forum (Kaffee, Sofa, plaudern, Kicker); sie rechnet der Browser allein und sie kosten keinen Request.
-- **Figuren:** Low-Poly-Modelle mit Animationen (GLTF, freie Lizenz) statt Grundkörper. Das ist eine eigene Phase, nachdem der Inspector steht.
+- **Verhalten nur aus Ereignissen:** Gearbeitet wird immer am eigenen Platz (tippen bei Umsetzung), Übergaben finden am Forumstisch statt, Hand heben bei offener Freigabe, rot bei Fehler. Einen Gang zum Board bei Zuteilung gibt es nicht. Leerlauf sind Pausen in Lounge und Forum (Kaffee, Sofa, plaudern, Kicker); sie rechnet der Browser allein und sie kosten keinen Request.
+- **Figuren und Möbel:** derzeit eigene Bauteile aus Code, keine GLTF-Modelle. Ob fertige Low-Poly-Modelle mit Animationen sie ersetzen, ist Entscheidung E7 und offen. Die Gestaltung der neuen Welt hat der Owner noch nicht freigegeben.
 
 ### Routen
 
@@ -421,7 +422,7 @@ Am 30.11.2026 arbeiteten drei Sitzungen gleichzeitig im selben Checkout. Ein Com
 | E4 | Wissensgraph, Episoden und Context Assembler: anschließen oder entfernen? | **Entschieden 30.11.2026:** entfernt, samt Tabellen (die Migration war nie angewendet). Neu bauen erst, wenn eine Messung zeigt, dass Kontext fehlt |
 | E5 | Tech Lead, Scrum Master, DevOps aus dem Büro nehmen? | Ja |
 | E6 | Reihenfolge: zuerst Phase 1 oder zuerst Phase 3? | Beide nebeneinander; bei nur einem Strang zuerst Phase 1 |
-| E7 | Stil der Figuren (Low-Poly-Modelle mit freier Lizenz)? | Ja, Auswahl mit Vorschau zu Beginn von Phase 4 |
+| E7 | Stil der Figuren: eigene Bauteile aus Code (heutiger Stand, ADR 0047) oder fertige Low-Poly-Modelle mit freier Lizenz? | Offen. Erst die neue Welt auf `office-dev` ansehen; gefällt sie, bleiben die eigenen Bauteile, weil sie ohne Ladezeit und ohne fremde Lizenz auskommen |
 | E8 | „Studio“ als Name des Bereichs über allen Projekten? | Ja |
 | E9 | Ein Eingang statt zwei (Chat und Vorhaben)? | Ja: Alles beginnt als Nachricht an den Chef. Eine kleine Änderung setzt er direkt um, aber jeder Pull Request geht durch die QA. Was mehr als ein Ticket braucht, startet er als Vorhaben mit dem Planer. „Vorhaben anlegen“ bleibt als Abkürzung |
 | E10 | Tagesbudget je Agent behalten? | Nein. Die Limits je Tag, Projekt und Ticket ersetzen es; ein Budget je Rolle blockiert nur den Rückfall auf die Cloud |
