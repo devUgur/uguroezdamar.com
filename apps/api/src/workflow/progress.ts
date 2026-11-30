@@ -48,11 +48,14 @@ export function progressFrom(entries: readonly Entry[], machines: ReadonlyMap<st
 
 /** Progress of the machines in the tenant's running steps, by conversation. */
 export async function machineProgress(env: Env, tenantId: string): Promise<Map<string, MachineProgress>> {
+  // IN and `+id`: found by thread and type, then sorted. As a join, or with a plain ORDER BY id, SQLite walks all events
+  // of the tenant.
   const { results } = await env.DB.prepare(
-    `SELECT e.thread_id, e.ts, e.data FROM workflow_steps s
-       JOIN events e ON e.thread_id = s.thread_id AND e.tenant_id = s.tenant_id
-      WHERE s.tenant_id = ? AND s.status = 'running' AND e.type = 'local_implementation' ORDER BY e.id`,
-  ).bind(tenantId).all<Entry>();
+    `SELECT thread_id, ts, data FROM events
+      WHERE tenant_id = ? AND type = 'local_implementation'
+        AND thread_id IN (SELECT thread_id FROM workflow_steps WHERE tenant_id = ? AND status = 'running')
+      ORDER BY +id`,
+  ).bind(tenantId, tenantId).all<Entry>();
   if (!results.length) return new Map();
   const machines = await env.DB.prepare("SELECT id, name FROM execution_nodes WHERE tenant_id = ?").bind(tenantId).all<{ id: string; name: string }>();
   return progressFrom(results, new Map(machines.results.map((machine) => [machine.id, machine.name])));

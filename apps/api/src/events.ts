@@ -161,8 +161,14 @@ export async function recentEvents(
     conditions.push("agent_id = 'developer' AND thread_id NOT IN (SELECT thread_id FROM runs WHERE tenant_id = ? AND seat_id IS NOT NULL AND thread_id IS NOT NULL UNION SELECT id FROM threads WHERE tenant_id = ? AND seat_id IS NOT NULL)");
     params.push(options.tenantId, options.tenantId);
   } else if (options.seatId) {
-    conditions.push("thread_id IN (SELECT thread_id FROM runs WHERE tenant_id = ? AND seat_id = ? UNION SELECT id FROM threads WHERE tenant_id = ? AND seat_id = ?)");
-    params.push(options.tenantId, options.seatId, options.tenantId, options.seatId);
+    const seat = "SELECT thread_id FROM runs WHERE tenant_id = ? AND seat_id = ? UNION SELECT id AS thread_id FROM threads WHERE tenant_id = ? AND seat_id = ?";
+    const of = [options.tenantId, options.seatId, options.tenantId, options.seatId];
+    // Between the first and the last event of these conversations: a machine that has been quiet for long, or never
+    // worked, does not make the query walk all events of the tenant.
+    const edge = (order: "ASC" | "DESC") =>
+      `(SELECT ${order === "ASC" ? "MIN" : "MAX"}((SELECT x.id FROM events x WHERE x.tenant_id = ? AND x.thread_id = s.thread_id ORDER BY x.id ${order} LIMIT 1)) FROM (${seat}) s)`;
+    conditions.push(`thread_id IN (${seat})`, `id >= ${edge("ASC")}`, `id <= ${edge("DESC")}`);
+    params.push(...of, options.tenantId, ...of, options.tenantId, ...of);
   }
   if (options.agentsOnly) conditions.push("agent_id IS NOT NULL");
   const more = conditions.map((condition) => ` AND ${condition}`).join("");
@@ -183,14 +189,4 @@ export async function recentEvents(
     tokensOut: row.tokens_out,
     costUsd: row.cost_usd,
   }));
-}
-
-/** Spend of one agent for one tenant since 00:00 UTC, for the budget guard. */
-export async function spentToday(env: Env, tenantId: string, agentId: string): Promise<number> {
-  const startOfDay = new Date();
-  startOfDay.setUTCHours(0, 0, 0, 0);
-  const row = await env.DB.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS spent FROM events WHERE tenant_id = ? AND agent_id = ? AND ts >= ?")
-    .bind(tenantId, agentId, startOfDay.getTime())
-    .first<{ spent: number }>();
-  return row?.spent ?? 0;
 }

@@ -235,7 +235,7 @@ async function handleThreads(request: Request, env: Env, caller: Caller, path: s
 
   if (path === "/api/threads" && method === "GET") {
     const { results } = await env.DB.prepare(
-      `SELECT t.*, (SELECT type FROM events e WHERE e.thread_id = t.id ORDER BY e.id DESC LIMIT 1) AS last_event
+      `SELECT t.*, (SELECT type FROM events e WHERE e.tenant_id = t.tenant_id AND e.thread_id = t.id ORDER BY e.id DESC LIMIT 1) AS last_event
          FROM threads t WHERE t.tenant_id = ? AND t.archived = 0 ORDER BY t.updated_at DESC LIMIT 100`,
     )
       .bind(caller.tenantId)
@@ -489,10 +489,11 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     // Everything the office view needs per agent: who it is, where it sits, what it did last.
     const { results } = await env.DB.prepare(
       `SELECT a.id, a.name, a.role, a.model_alias, a.daily_budget_usd, a.desk_x, a.desk_y,
-              (SELECT type FROM events e WHERE e.tenant_id = ?1 AND e.agent_id = a.id ORDER BY e.id DESC LIMIT 1) AS last_event,
-              (SELECT ts FROM events e WHERE e.tenant_id = ?1 AND e.agent_id = a.id ORDER BY e.id DESC LIMIT 1) AS last_event_at,
+              e.type AS last_event, e.ts AS last_event_at,
               (SELECT id FROM threads t WHERE t.tenant_id = ?1 AND t.agent_id = a.id AND t.archived = 0 ORDER BY t.updated_at DESC LIMIT 1) AS last_thread_id
-         FROM agents a WHERE a.active = 1 ORDER BY a.created_at`,
+         FROM agents a
+         LEFT JOIN events e ON e.id = (SELECT x.id FROM events x WHERE x.tenant_id = ?1 AND x.agent_id = a.id ORDER BY x.id DESC LIMIT 1)
+        WHERE a.active = 1 ORDER BY a.created_at`,
     )
       .bind(caller.tenantId)
       .all<Record<string, unknown>>();

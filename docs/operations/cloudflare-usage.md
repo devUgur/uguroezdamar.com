@@ -37,6 +37,25 @@ Jeder Aufruf eines Durable Objects zählt als ein Request: RPC, `fetch`, Alarm u
 
 **D1 statt Durable Objects (R6a):** Jede Nachricht eines Gesprächs ist jetzt eine geschriebene Zeile in D1 (Grenze 100.000 am Tag), dazu je Stufe ein paar Zeilen für den Laufzustand. Ein Agenten-Tag mit 20 Stufen schreibt etwa 300 Zeilen; die Grenze trägt damit über 300 solcher Tage.
 
+## Gelesene Zeilen in D1
+
+D1 zählt jede Zeile, die eine Abfrage ansieht, nicht die Zeilen der Antwort. Am 30.11.2026 waren es 5,6 Mio. von 5 Mio. Ursache war der Index `events(tenant_id, id)`: Ohne Statistik wählte SQLite ihn für fast jede Abfrage mit Mandant und `ORDER BY id` und ging dafür alle Ereignisse des Mandanten durch. Migration `0040_event_indexes.sql` und die angepassten Abfragen beheben das.
+
+Gemessen lokal mit Miniflare-D1 (`meta.rows_read`) und einem erfundenen Bestand: 3.000 Ereignisse, 600 Modellaufrufe, 60 Aufgaben, 5 offene Schritte.
+
+| Abfrage | vorher | nachher |
+| --- | --- | --- |
+| Tafel neu laden (sieben Routen nach einem Live-Ereignis) | 13.241 | 1.663 |
+| `/api/agents` | 24.356 | 22 |
+| `/api/office/state` | 12.037 | 21 |
+| Gespräch öffnen (`/api/threads/:id`) | 3.003 | 54 |
+| Cron (`runMaintenance`) | 15.099 | 88 |
+| `team_status` | 13.883 | 340 |
+
+- **Regel:** Was bei jeder Aktualisierung des Büros oder je Agentenschritt läuft, findet seine Zeilen über einen Index. `tests/rows-read.test.ts` prüft das an den Plänen der echten Abfragen.
+- **`ORDER BY +id`:** Das Plus verhindert, dass SQLite den Index nach der Sortierung statt nach dem Filter wählt.
+- **Bewusst offen:** Die Datenbank-Ansicht (`/settings/data`) zählt alle Tabellen und liest dafür jede Zeile einmal. Die Agenten-Details zählen alle Ereignisse des Agenten. Die Tafel liest weiter die Modellaufrufe des Tages.
+
 ## Cron: hängende Schritte beenden
 
 Ein Cron-Trigger ruft den Worker alle 15 Minuten auf (`triggers.crons` in `apps/api/wrangler.jsonc`, Handler `scheduled` in `src/cloudflare/worker.ts`). Er beendet Ablaufschritte, die 40 Minuten lang nichts gemeldet haben ([Masterplan Office](../product/office-master-plan.md), Phase 1).

@@ -185,20 +185,16 @@ async function parseBody(request: Request): Promise<Record<string, unknown> | nu
   }
 }
 
+/** The task's newest review as `r`: one row read instead of one per column. */
+const LATEST_REVIEW = "/* tenant:parent */ LEFT JOIN task_reviews r ON r.id = (SELECT x.id FROM task_reviews x WHERE x.task_id = t.id ORDER BY x.created_at DESC, x.id DESC LIMIT 1)";
+
 export async function loadTask(env: Env, tenantId: string, id: string): Promise<TaskRow | null> {
   return env.DB.prepare(
     `SELECT t.*, a.name AS agent_name, a.role AS agent_role,
        (SELECT id FROM threads WHERE task_id = t.id AND archived = 0 ORDER BY updated_at DESC LIMIT 1) AS thread_id,
-       (SELECT id FROM task_reviews WHERE task_id = t.id ORDER BY created_at DESC, id DESC LIMIT 1) AS review_id,
-       (SELECT status FROM task_reviews WHERE task_id = t.id ORDER BY created_at DESC, id DESC LIMIT 1) AS review_status,
-       (SELECT verdict FROM task_reviews WHERE task_id = t.id ORDER BY created_at DESC, id DESC LIMIT 1) AS review_verdict,
-       (SELECT summary FROM task_reviews WHERE task_id = t.id ORDER BY created_at DESC, id DESC LIMIT 1) AS review_summary,
-       (SELECT findings FROM task_reviews WHERE task_id = t.id ORDER BY created_at DESC, id DESC LIMIT 1) AS review_findings,
-       (SELECT evidence FROM task_reviews WHERE task_id = t.id ORDER BY created_at DESC, id DESC LIMIT 1) AS review_evidence,
-       (SELECT error FROM task_reviews WHERE task_id = t.id ORDER BY created_at DESC, id DESC LIMIT 1) AS review_error,
-       (SELECT thread_id FROM task_reviews WHERE task_id = t.id ORDER BY created_at DESC, id DESC LIMIT 1) AS review_thread_id,
-       (SELECT created_at FROM task_reviews WHERE task_id = t.id ORDER BY created_at DESC, id DESC LIMIT 1) AS review_created_at
-       FROM tasks t LEFT JOIN agents a ON a.id = t.agent_id WHERE t.tenant_id = ? AND t.id = ?`,
+       r.id AS review_id, r.status AS review_status, r.verdict AS review_verdict, r.summary AS review_summary, r.findings AS review_findings,
+       r.evidence AS review_evidence, r.error AS review_error, r.thread_id AS review_thread_id, r.created_at AS review_created_at
+       FROM tasks t LEFT JOIN agents a ON a.id = t.agent_id ${LATEST_REVIEW} WHERE t.tenant_id = ? AND t.id = ?`,
   ).bind(tenantId, id).first<TaskRow>();
 }
 
@@ -296,17 +292,10 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
     const projectId = new URL(request.url).searchParams.get("project");
     const query = `SELECT t.*, a.name AS agent_name, a.role AS agent_role,
       (SELECT id FROM threads WHERE task_id = t.id AND archived = 0 ORDER BY updated_at DESC LIMIT 1) AS thread_id,
-      (SELECT id FROM task_reviews WHERE task_id = t.id ORDER BY created_at DESC, id DESC LIMIT 1) AS review_id,
-      (SELECT status FROM task_reviews WHERE task_id = t.id ORDER BY created_at DESC, id DESC LIMIT 1) AS review_status,
-      (SELECT verdict FROM task_reviews WHERE task_id = t.id ORDER BY created_at DESC, id DESC LIMIT 1) AS review_verdict,
-      (SELECT summary FROM task_reviews WHERE task_id = t.id ORDER BY created_at DESC, id DESC LIMIT 1) AS review_summary,
-      (SELECT findings FROM task_reviews WHERE task_id = t.id ORDER BY created_at DESC, id DESC LIMIT 1) AS review_findings,
-      (SELECT evidence FROM task_reviews WHERE task_id = t.id ORDER BY created_at DESC, id DESC LIMIT 1) AS review_evidence,
-      (SELECT error FROM task_reviews WHERE task_id = t.id ORDER BY created_at DESC, id DESC LIMIT 1) AS review_error,
-      (SELECT thread_id FROM task_reviews WHERE task_id = t.id ORDER BY created_at DESC, id DESC LIMIT 1) AS review_thread_id,
-      (SELECT created_at FROM task_reviews WHERE task_id = t.id ORDER BY created_at DESC, id DESC LIMIT 1) AS review_created_at
+      r.id AS review_id, r.status AS review_status, r.verdict AS review_verdict, r.summary AS review_summary, r.findings AS review_findings,
+      r.evidence AS review_evidence, r.error AS review_error, r.thread_id AS review_thread_id, r.created_at AS review_created_at
       FROM tasks t
-      LEFT JOIN agents a ON a.id = t.agent_id WHERE t.tenant_id = ? ${projectId ? "AND t.project_id = ?" : ""}
+      LEFT JOIN agents a ON a.id = t.agent_id ${LATEST_REVIEW} WHERE t.tenant_id = ? ${projectId ? "AND t.project_id = ?" : ""}
       ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,
       t.updated_at DESC LIMIT 300`;
     const result = projectId

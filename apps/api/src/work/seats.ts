@@ -112,12 +112,12 @@ export async function listSeats(env: Env, tenantId: string): Promise<Seat[]> {
         WHERE r.tenant_id = ? AND r.agent_id = 'developer' AND r.kind = 'task' AND r.status <> 'running'
         ORDER BY r.started_at DESC LIMIT 60`,
     ).bind(tenantId).all<{ id: string; seat_id: string | null; thread_id: string | null; task_id: string | null; title: string | null; project_id: string | null; status: string; started_at: number; ended_at: number | null }>(),
-    // The newest phase a machine reported for each conversation.
+    // The newest phase a machine reported for each open step; never all events of the tenant, this runs on every refresh.
     env.DB.prepare(
-      `SELECT e.thread_id, e.data FROM events e
-        WHERE e.tenant_id = ? AND e.type = 'local_implementation'
-          AND e.id IN (SELECT MAX(id) FROM events WHERE tenant_id = ? AND type = 'local_implementation' AND ts > (unixepoch() - 7200) * 1000 GROUP BY thread_id)`,
-    ).bind(tenantId, tenantId).all<{ thread_id: string | null; data: string | null }>(),
+      `SELECT e.thread_id, e.data FROM workflow_steps s
+         JOIN events e ON e.id = (SELECT x.id FROM events x WHERE x.tenant_id = s.tenant_id AND x.thread_id = s.thread_id AND x.type = 'local_implementation' ORDER BY x.id DESC LIMIT 1)
+        WHERE s.tenant_id = ? AND s.step = 'implement' AND s.status IN ('running', 'waiting_approval') AND e.ts > (unixepoch() - 7200) * 1000`,
+    ).bind(tenantId).all<{ thread_id: string | null; data: string | null }>(),
     env.DB.prepare("SELECT id, seat_id FROM threads WHERE tenant_id = ? AND seat_id IS NOT NULL AND archived = 0 ORDER BY updated_at DESC LIMIT 60").bind(tenantId).all<{ id: string; seat_id: string }>(),
   ]);
 

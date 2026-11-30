@@ -599,8 +599,8 @@ export class ThreadRuntime implements AgentRuntimePort {
       const [review, events] = await Promise.all([
         this.env.DB.prepare("/* tenant:parent */ SELECT t.acceptance_criteria FROM task_reviews r JOIN tasks t ON t.id = r.task_id WHERE r.id = ? AND r.thread_id = ?")
           .bind(reviewId, run.threadId).first<{ acceptance_criteria: string | null }>(),
-        this.env.DB.prepare("/* tenant:parent */ SELECT type, data FROM events WHERE thread_id = ? AND type IN ('tool_result', 'code_verified') ORDER BY id")
-          .bind(run.threadId).all<{ type: string; data: string | null }>(),
+        this.env.DB.prepare("SELECT type, data FROM events WHERE tenant_id = ? AND thread_id = ? AND type IN ('tool_result', 'code_verified') ORDER BY id")
+          .bind(run.tenantId, run.threadId).all<{ type: string; data: string | null }>(),
       ]);
       if (!reviewHasPassingEvidence(review?.acceptance_criteria ?? null, events.results, result.evidence)) {
         result = {

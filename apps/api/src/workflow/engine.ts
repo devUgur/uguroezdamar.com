@@ -164,10 +164,11 @@ const MAX_IMPLEMENT_ATTEMPTS = 4;
 
 /** The latest code_verify of this run's implementation steps: way and state, or null when none ran. */
 async function lastVerification(env: Env, run: WorkflowRunRow): Promise<{ way: string; state: string } | null> {
+  // `+id`: found by thread and type, then sorted; a plain ORDER BY id walks all events of the tenant.
   const row = await env.DB.prepare(
     `SELECT data FROM events WHERE tenant_id = ? AND type = 'code_verified'
        AND thread_id IN (SELECT thread_id FROM workflow_steps WHERE tenant_id = ? AND run_id = ? AND step = 'implement')
-     ORDER BY id DESC LIMIT 1`,
+     ORDER BY +id DESC LIMIT 1`,
   )
     .bind(run.tenant_id, run.tenant_id, run.id)
     .first<{ data: string | null }>();
@@ -293,7 +294,7 @@ export async function reapStaleSteps(env: Env, silenceSeconds = STEP_SILENCE_SEC
     `/* tenant:platform */ SELECT s.id, s.tenant_id, s.run_id, s.step, s.thread_id FROM workflow_steps s
        JOIN workflow_runs r ON r.id = s.run_id AND r.tenant_id = s.tenant_id
       WHERE s.status = 'running' AND r.status = 'running' AND s.started_at < unixepoch() - ?
-        AND NOT EXISTS (SELECT 1 FROM events e WHERE e.thread_id = s.thread_id AND e.tenant_id = s.tenant_id AND e.ts > (unixepoch() - ?) * 1000)
+        AND COALESCE((SELECT e.ts FROM events e WHERE e.tenant_id = s.tenant_id AND e.thread_id = s.thread_id ORDER BY e.id DESC LIMIT 1), 0) <= (unixepoch() - ?) * 1000
       ORDER BY s.started_at LIMIT 20`,
   ).bind(silenceSeconds, silenceSeconds).all<{ id: string; tenant_id: string; run_id: string; step: string; thread_id: string }>();
   let reaped = 0;
@@ -609,7 +610,8 @@ export async function listWorkflows(env: Env, tenantId: string, kind: "delivery"
          JOIN workflow_runs r ON r.id = s.run_id AND r.tenant_id = s.tenant_id
         WHERE s.tenant_id = ? AND r.kind = ? AND (r.status IN ${OPEN} OR r.updated_at > unixepoch() - 14 * 86400) ORDER BY s.started_at, s.rowid`,
     ).bind(tenantId, kind).all<{ run_id: string; step: string; agent_id: string; thread_id: string; attempt: number; status: string; summary: string | null; started_at: number }>(),
-    machineProgress(env, tenantId),
+    // Machines only implement tickets; a planning step has no progress of theirs.
+    kind === "delivery" ? machineProgress(env, tenantId) : new Map<string, MachineProgress>(),
   ]);
   return runs.results.map((run) => ({
     id: run.id,

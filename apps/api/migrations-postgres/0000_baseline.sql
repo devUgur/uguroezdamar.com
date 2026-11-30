@@ -621,11 +621,10 @@ CREATE TABLE working_memory (
 CREATE INDEX idx_agents_definition_active ON agents(definition_id, active);
 CREATE INDEX idx_approvals_status ON approvals(status, created_at);
 CREATE INDEX idx_approvals_tenant ON approvals(tenant_id, status);
-CREATE INDEX idx_events_agent_ts ON events(agent_id, ts);
-CREATE INDEX idx_events_task ON events(task_id);
 CREATE INDEX idx_events_tenant ON events(tenant_id, id);
-CREATE INDEX idx_events_thread ON events(thread_id, id);
-CREATE INDEX idx_events_ts ON events(ts);
+CREATE INDEX idx_events_tenant_agent ON events(tenant_id, agent_id, id);
+CREATE INDEX idx_events_tenant_thread ON events(tenant_id, thread_id, id);
+CREATE INDEX idx_events_tenant_thread_type ON events(tenant_id, thread_id, type, id);
 CREATE INDEX idx_execution_nodes_tenant ON execution_nodes(tenant_id, created_at DESC);
 CREATE INDEX idx_knowledge_chunks_pending ON knowledge_chunks(tenant_id, project_id, embedded);
 CREATE INDEX idx_knowledge_chunks_source ON knowledge_chunks(tenant_id, project_id, source);
@@ -650,7 +649,7 @@ CREATE INDEX idx_portfolio_projects_tenant_status ON portfolio_projects(tenant_i
 CREATE INDEX idx_projects_tenant ON projects(tenant_id, status);
 CREATE INDEX idx_runs_seat ON runs(tenant_id, seat_id, started_at DESC);
 CREATE INDEX idx_runs_tenant_started ON runs(tenant_id, started_at DESC);
-CREATE INDEX idx_runs_tenant_thread ON runs(tenant_id, thread_id);
+CREATE INDEX idx_runs_tenant_thread_started ON runs(tenant_id, thread_id, started_at DESC);
 CREATE INDEX idx_scheduled_jobs_due ON scheduled_jobs(due_at);
 CREATE INDEX idx_sprints_project ON sprints(tenant_id, project_id, status);
 CREATE INDEX idx_task_outcomes_tenant ON task_outcomes(tenant_id, recorded_at DESC);
@@ -666,11 +665,12 @@ CREATE INDEX idx_tenant_installations_tenant ON tenant_installations(tenant_id);
 CREATE INDEX idx_threads_seat ON threads(tenant_id, seat_id, updated_at DESC);
 CREATE INDEX idx_threads_task_updated ON threads(task_id, archived, updated_at DESC);
 CREATE INDEX idx_threads_tenant ON threads(tenant_id, archived, updated_at);
-CREATE INDEX idx_threads_updated ON threads(archived, updated_at);
+CREATE INDEX idx_threads_tenant_agent ON threads(tenant_id, agent_id, archived, updated_at DESC);
 CREATE INDEX idx_tool_calls_run ON tool_calls(tenant_id, run_id);
 CREATE UNIQUE INDEX idx_workflow_runs_open_task ON workflow_runs(tenant_id, task_id) WHERE status IN ('running', 'waiting_owner', 'awaiting_acceptance');
 CREATE INDEX idx_workflow_runs_tenant_updated ON workflow_runs(tenant_id, updated_at DESC);
 CREATE INDEX idx_workflow_steps_run ON workflow_steps(tenant_id, run_id, started_at);
+CREATE INDEX idx_workflow_steps_status ON workflow_steps(status, tenant_id);
 CREATE UNIQUE INDEX idx_workflow_steps_thread ON workflow_steps(thread_id);
 
 INSERT INTO departments (id, name, purpose, sort_order) OVERRIDING SYSTEM VALUE VALUES ('leadership', 'Geschäftsführung', 'Ziele, Prioritäten, Freigaben und Ergebnisverantwortung.', 10);
