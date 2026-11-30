@@ -304,6 +304,11 @@ const commitFiles: Tool = {
         ),
       }),
     });
+    // Repeating a commit is harmless: the same files on the same head give the same tree, and then there is nothing
+    // to commit. This is what makes a stage that runs twice after a crash safe (office master plan, phase 1).
+    if (tree.sha === headCommit.tree.sha) {
+      return { branch, commit: headSha, url: `https://github.com/${context.repo}/commit/${headSha}`, files: files.map((file) => file.path), unchanged: true, note: "Der Branch enthält diese Änderungen schon; es wurde kein neuer Commit angelegt." };
+    }
     const commit = await gh<{ sha: string; html_url: string }>(context, `/repos/${context.repo}/git/commits`, {
       method: "POST",
       body: JSON.stringify({ message, tree: tree.sha, parents: [headSha] }),
@@ -341,11 +346,16 @@ const openPullRequest: Tool = {
     const policy = await policyOf(context);
     const branch = str(args, "branch");
     assertWritableBranch(branch, policy);
+    const base = pullBase(policy, branch);
+    // Repeating the call is harmless: an open pull request of this branch into the same base is returned as it is.
+    const owner = context.repo.split("/")[0] ?? "";
+    const open = await gh<{ number: number; html_url: string }[]>(context, `/repos/${context.repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}&base=${encodeURIComponent(base)}&per_page=1`).catch(() => []);
+    if (open[0]) return { number: open[0].number, url: open[0].html_url, existing: true };
     const pull = await gh<{ number: number; html_url: string }>(context, `/repos/${context.repo}/pulls`, {
       method: "POST",
       body: JSON.stringify({
         head: branch,
-        base: pullBase(policy, branch),
+        base,
         title: str(args, "title"),
         body: `${str(args, "body")}\n\n---\nErstellt vom ${context.agentId}-Agenten der Plattform.`,
       }),

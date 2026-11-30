@@ -77,4 +77,33 @@ describe("finishing a ticket without Ugur", () => {
     expect(own.calls.some((call) => call.url.includes("/merge"))).toBe(false);
     expect((await own.db.prepare("SELECT note FROM workflow_runs WHERE task_id = ?").bind(taskId).first<{ note: string }>())?.note).toContain("Repository der Plattform");
   });
+
+  it("takes a pull request it already merged as done, without merging again", async () => {
+    // The step stopped between the merge and the ticket's update: GitHub has no open pull request any more.
+    const h = setup("max");
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      h.calls.push({ method: init?.method ?? "GET", url });
+      if (url.includes("/pulls?state=open")) return json([]);
+      if (url.includes("/pulls?state=closed")) return json([{ number: 7, head: { sha: HEAD, ref: "agent/markdownlint-config" }, base: { ref: "main" }, merged_at: "2026-11-30T10:00:00Z", merge_commit_sha: "abcdef1234567890" }]);
+      if (url.includes("/issues/")) return json({});
+      return json({ message: "Not Found" }, 404);
+    }));
+    const taskId = await qaPassed(h);
+    expect(h.calls.some((call) => call.url.includes("/merge"))).toBe(false);
+    expect(await h.db.prepare("SELECT status, completion_note FROM tasks WHERE id = ?").bind(taskId).first()).toMatchObject({ status: "done", completion_note: expect.stringContaining("#7") });
+    expect(await h.db.prepare("SELECT status FROM workflow_runs WHERE task_id = ?").bind(taskId).first()).toMatchObject({ status: "done" });
+  });
+
+  it("does not take a merged pull request of another commit as done", async () => {
+    const h = setup("max");
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes("/pulls?state=open")) return json([]);
+      if (url.includes("/pulls?state=closed")) return json([{ number: 7, head: { sha: "f".repeat(40), ref: "agent/markdownlint-config" }, base: { ref: "main" }, merged_at: "2026-11-30T10:00:00Z", merge_commit_sha: "abcdef1234567890" }]);
+      return json({ message: "Not Found" }, 404);
+    }));
+    const taskId = await qaPassed(h);
+    expect(await h.db.prepare("SELECT status FROM workflow_runs WHERE task_id = ?").bind(taskId).first()).toMatchObject({ status: "awaiting_acceptance" });
+  });
 });

@@ -49,30 +49,43 @@ export async function completeWithoutOwner(env: Env, run: WorkflowRunRow, branch
     token,
     `/repos/${project.repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}&per_page=5`,
   );
-  const pull = pulls.ok ? pulls.body.find((entry) => entry.base.ref === base) : undefined;
-  if (!pull) return { merged: false, reason: `kein offener Pull Request von ${branch} nach ${base}` };
-
-  // The run must be of exactly the commit that would be merged. Filtered here, not with LIKE: D1 caps patterns at
+  // The run must be of exactly the commit that is merged. Filtered here, not with LIKE: D1 caps patterns at
   // 50 characters, and a commit alone has 40.
   const { results: runs } = await env.DB.prepare(
     `SELECT data FROM events WHERE tenant_id = ? AND type = 'code_verified'
        AND thread_id IN (SELECT thread_id FROM workflow_steps WHERE tenant_id = ? AND run_id = ?)`,
   ).bind(run.tenant_id, run.tenant_id, run.id).all<{ data: string | null }>();
-  const verified = runs.some((row) => {
+  const verified = (commit: string) => runs.some((row) => {
     try {
       const data = JSON.parse(row.data ?? "null") as { state?: string; commit?: string } | null;
-      return data?.state === "passed" && data.commit === pull.head.sha;
+      return data?.state === "passed" && data.commit === commit;
     } catch {
       return false;
     }
   });
-  if (!verified) return { merged: false, reason: `kein grüner Lauf auf dem Head-Commit ${pull.head.sha.slice(0, 7)}` };
 
-  const merge = await github<{ sha?: string; message?: string }>(token, `/repos/${project.repo}/pulls/${pull.number}/merge`, {
-    method: "PUT",
-    body: JSON.stringify({ merge_method: "squash", sha: pull.head.sha }),
-  });
-  if (!merge.ok || !merge.body.sha) return { merged: false, reason: `GitHub hat den Merge abgelehnt (${merge.status}): ${merge.body.message ?? ""}`.trim() };
+  let pull = pulls.ok ? pulls.body.find((entry) => entry.base.ref === base) : undefined;
+  let mergedSha: string;
+  if (pull) {
+    if (!verified(pull.head.sha)) return { merged: false, reason: `kein grüner Lauf auf dem Head-Commit ${pull.head.sha.slice(0, 7)}` };
+    const merge = await github<{ sha?: string; message?: string }>(token, `/repos/${project.repo}/pulls/${pull.number}/merge`, {
+      method: "PUT",
+      body: JSON.stringify({ merge_method: "squash", sha: pull.head.sha }),
+    });
+    if (!merge.ok || !merge.body.sha) return { merged: false, reason: `GitHub hat den Merge abgelehnt (${merge.status}): ${merge.body.message ?? ""}`.trim() };
+    mergedSha = merge.body.sha;
+  } else {
+    // Repeating this step is harmless: a pull request this platform already merged (the step stopped between the
+    // merge and the ticket's update) is taken as done, when its head is the commit with the green run.
+    const closed = await github<{ number: number; head: { sha: string; ref: string }; base: { ref: string }; merged_at: string | null; merge_commit_sha: string | null }[]>(
+      token,
+      `/repos/${project.repo}/pulls?state=closed&head=${encodeURIComponent(`${owner}:${branch}`)}&per_page=5`,
+    );
+    const done = closed.ok ? closed.body.find((entry) => entry.base.ref === base && entry.merged_at && entry.merge_commit_sha && verified(entry.head.sha)) : undefined;
+    if (!done?.merge_commit_sha) return { merged: false, reason: `kein offener Pull Request von ${branch} nach ${base}` };
+    pull = done;
+    mergedSha = done.merge_commit_sha;
+  }
 
   // The ticket's issue is done with the merge; a failure here does not undo it.
   const task = await env.DB.prepare("SELECT github_issue_number FROM tasks WHERE tenant_id = ? AND id = ?").bind(run.tenant_id, run.task_id).first<{ github_issue_number: number | null }>();
@@ -84,13 +97,13 @@ export async function completeWithoutOwner(env: Env, run: WorkflowRunRow, branch
   await env.DB.prepare(
     `UPDATE tasks SET status = 'done', completion_note = ?, completed_by = 'qa', completed_at = unixepoch(), updated_at = unixepoch()
       WHERE tenant_id = ? AND id = ? AND status <> 'done'`,
-  ).bind(`Von der QA abgenommen (Autonomie max) und als #${pull.number} gemergt (${merge.body.sha.slice(0, 7)}).`, run.tenant_id, run.task_id).run();
+  ).bind(`Von der QA abgenommen (Autonomie max) und als #${pull.number} gemergt (${mergedSha.slice(0, 7)}).`, run.tenant_id, run.task_id).run();
   await emit(env, {
     tenantId: run.tenant_id,
     taskId: run.task_id,
     projectId: run.project_id,
     type: "task_updated",
-    data: { status: "done", source: "qa-autonomy", pullRequest: pull.number, merged: merge.body.sha, verifiedCommit: pull.head.sha },
+    data: { status: "done", source: "qa-autonomy", pullRequest: pull.number, merged: mergedSha, verifiedCommit: pull.head.sha },
   });
-  return { merged: true, number: pull.number, sha: merge.body.sha };
+  return { merged: true, number: pull.number, sha: mergedSha };
 }

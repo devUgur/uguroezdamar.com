@@ -304,7 +304,14 @@ Jede Phase endet auf `dev` mit grünem `pnpm check` und einer Abnahme, die der O
 - **Bewusst anders als geplant:** Das Kostenlimit aus der Ticket-Klassifizierung (ADR 0043) wird nicht als harte Grenze benutzt. Die Werte sind Schätzungen einer Stichwort-Heuristik (0,20 $ für ein Standard-Ticket) und würden echte Tickets abbrechen. Hart ist nur, was der Owner einstellt.
 - **Grenze:** Läufe über das Abo auf dem Rechner kosten hier 0 $ und werden nur durch die Obergrenze für gleichzeitige Tickets gebremst.
 
-**Noch offen:** Aufträge mit Lease auf Cloudflare, Idempotenzschlüssel, Beweislauf.
+**Stand 30.11.2026, dritter Teil erledigt (Wiederholungen):**
+- **Commit:** Ergeben dieselben Dateien auf demselben Head denselben Baum, entsteht kein zweiter Commit; das Werkzeug meldet den vorhandenen Stand (`unchanged`).
+- **Pull Request:** Gibt es schon einen offenen PR des Branches in dasselbe Ziel, kommt dieser zurück (`existing`), statt eines Fehlers von GitHub.
+- **Merge:** Findet der Abschluss keinen offenen PR mehr, aber einen bereits gemergten mit dem grün geprüften Head-Commit, gilt das Ticket als erledigt, ohne zweiten Merge.
+- **Bewusst ohne Schlüsseltabelle:** Die drei Aktionen erkennen die Wiederholung am Zustand in GitHub. Eine eigene Tabelle mit Idempotenzschlüsseln wäre eine zweite Wahrheit neben GitHub.
+- **Grenze:** Zwei Aufrufe, die im selben Augenblick laufen, sind damit nicht ausgeschlossen. Der Fall, um den es geht, ist die Stufe, die nach einem Absturz noch einmal läuft.
+
+**Noch offen:** Aufträge mit Lease auf Cloudflare, Beweislauf.
 
 - Zeitlimit je Ablaufschritt und ein Cron, der abgelaufene Schritte und Aufträge zurückholt.
 - Aufträge mit Lease auch auf Cloudflare (`scheduled_jobs` aus dem Node-Host übernehmen).
