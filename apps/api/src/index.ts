@@ -513,6 +513,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       await recentEvents(env, {
         tenantId: caller.tenantId,
         sinceId: Number(url.searchParams.get("since") ?? 0) || undefined,
+        beforeId: Number(url.searchParams.get("before") ?? 0) || undefined,
         threadId: url.searchParams.get("thread") ?? undefined,
         limit: Number(url.searchParams.get("limit") ?? 150),
       }),

@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { CloudIcon, ExternalLinkIcon, MessageSquareIcon, MonitorIcon } from "lucide-react";
 import { Badge, Button, Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@ugur/ui";
 import type { AgentSummary, OfficeDelivery, Seat, SeatRun } from "../../types";
@@ -91,6 +92,13 @@ export function SeatView({ seat, person, deliveries, projectName, onSelect, onBa
               <span className="text-sm">{job.title}</span>
             </button>
             {step ? <StepProgress step={step} /> : null}
+            {/* The run step by step, as it happens on this machine or in the cloud (ADR 0049). */}
+            <Button asChild variant="outline" size="sm" className="self-start">
+              <Link href={`/chat/${job.threadId}`}>
+                <MessageSquareIcon data-icon="inline-start" />
+                Live-Protokoll
+              </Link>
+            </Button>
           </section>
         );
       })}

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { cn } from "@ugur/core";
 import type { AgentSummary, OfficeBoard, OfficeScope } from "../../types";
 import { progressLine, runningStep } from "../board/progress";
@@ -30,13 +31,17 @@ export function RunningNow({ board, scope, agents, onSelect }: RunningNowProps) 
       </h3>
       <ul className={rowList}>
         {running.map(({ step, task }) => (
-          <li key={step.threadId}>
-            <button type="button" onClick={() => onSelect({ kind: "task", id: task.id })} className={rowButton}>
+          <li key={step.threadId} className="flex items-start gap-2">
+            <button type="button" onClick={() => onSelect({ kind: "task", id: task.id })} className={cn(rowButton, "min-w-0 flex-1")}>
               <span className="line-clamp-2 text-sm">{task.title}</span>
               <span className="text-xs text-muted-foreground">
                 {agents.find((agent) => agent.id === step.agentId)?.name ?? step.agentId} · {progressLine(step, now)}
               </span>
             </button>
+            {/* Every step of the run as it happens: messages, tools, tokens (ADR 0049). */}
+            <Link href={`/chat/${step.threadId}`} className="shrink-0 py-2 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
+              Live
+            </Link>
           </li>
         ))}
       </ul>

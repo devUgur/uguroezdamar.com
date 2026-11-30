@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { emit } from "../events.ts";
 import type { StepResult } from "../workstation/port.ts";
-import { localImplementationFinished, localImplementationLost, localImplementationProgress, reconcileLocalImplementation } from "../nodes/implement.ts";
+import { localImplementationDelta, localImplementationFinished, localImplementationLost, localImplementationProgress, localImplementationTranscript, reconcileLocalImplementation } from "../nodes/implement.ts";
 import type { ChangedFile, ImplementJob, ImplementResult, NodeJob, NodeJobResult, NodeSessionPort } from "../nodes/port.ts";
 import { platformFrom } from "./platform.ts";
 import type { CloudflareBindings } from "./platform.ts";
@@ -145,6 +145,17 @@ export class NodeSession extends DurableObject<CloudflareBindings> implements No
       }
       return;
     }
+    // The coder's transcript and its live text (ADR 0049); the core checks that the job is open for this node.
+    if (message.type === "job_transcript") {
+      if (typeof message.id === "string") await localImplementationTranscript(platformFrom(this.env), attachment.tenantId, attachment.nodeId, { id: message.id, items: message.items });
+      return;
+    }
+    if (message.type === "job_delta") {
+      if (typeof message.id === "string" && typeof message.text === "string") {
+        await localImplementationDelta(platformFrom(this.env), attachment.tenantId, attachment.nodeId, { id: message.id, text: message.text });
+      }
+      return;
+    }
     if (message.type === "job_result") {
       const result = jobResult(message.result);
       // Only a job this object sent and still waits for; anything else is dropped, not trusted.
@@ -233,7 +244,8 @@ export class NodeSession extends DurableObject<CloudflareBindings> implements No
     await this.ctx.storage.delete(AWAY);
     await this.ctx.storage.put(LAST_BEAT, Date.now());
     await this.ctx.storage.setAlarm(Date.now() + HEARTBEAT_TIMEOUT_MS);
-    socket.send(JSON.stringify({ type: "authenticated" }));
+    // features: what this API accepts beyond the base contract; a node sends a transcript only when it is listed.
+    socket.send(JSON.stringify({ type: "authenticated", features: ["transcript"] }));
   }
 
   /**

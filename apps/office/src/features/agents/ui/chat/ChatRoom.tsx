@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "@ugur/core";
-import { toast } from "@ugur/ui";
-import { sendMessage, stopThread } from "../../actions";
+import { toast, ToggleGroup, ToggleGroupItem } from "@ugur/ui";
+import { eventsBefore, sendMessage, stopThread } from "../../actions";
+import { RunTranscript } from "../transcript/RunTranscript";
+import { TokenMeter } from "../transcript/TokenMeter";
+import { buildTranscript } from "../transcript/transcript";
 import type { ModelCatalog, ThreadDetail } from "../../types";
 import { ApprovalCard } from "./ApprovalCard";
 import { Composer } from "./Composer";
@@ -13,7 +16,11 @@ import { ProjectPicker } from "./ProjectPicker";
 import { RunActivity } from "./RunActivity";
 import { RunFailureNotice } from "./RunFailureNotice";
 import { latestRunFailure } from "./runFailure";
-import { useLiveRun } from "./useLiveRun";
+import { localRunActive, useLiveRun } from "./useLiveRun";
+
+/** A page of stored events, as the API returns it; a full page means older ones may exist. */
+const EVENT_PAGE = 200;
+type View = "chat" | "log";
 
 interface ChatRoomProps {
   detail: ThreadDetail;
@@ -38,26 +45,47 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
   const scroller = useRef<HTMLDivElement>(null);
   const failure = latestRunFailure(events);
 
-  const { run, connected, markRunning, reset, dropApproval } = useLiveRun({
+  // Work on a ticket is best followed step by step; a conversation reads best as a chat (ADR 0049).
+  const [view, setView] = useState<View>(thread.taskId ? "log" : "chat");
+  const [older, setOlder] = useState<{ more: boolean; loading: boolean }>({ more: events.length >= EVENT_PAGE, loading: false });
+
+  const live = useLiveRun({
     threadId: thread.id,
     origin: liveOrigin,
-    initialRunning: status.running,
+    initialRunning: status.running || localRunActive(events),
     initialApprovals: approvals,
-    lastEventId: events.at(-1)?.id ?? 0,
+    initialEvents: events,
     onSettled: onRefresh,
   });
+  const { run, connected, markRunning, reset, replaceEvents, prependEvents, dropApproval } = live;
+  const transcript = useMemo(() => buildTranscript(live.events), [live.events]);
 
   // Fresh server data replaces the live layer: the stored history now holds what streamed in.
   useEffect(() => {
-    reset(status.running, approvals);
+    reset(status.running || localRunActive(events), approvals);
+    replaceEvents(events);
     setPending([]);
-  }, [messages, status.running, approvals, reset]);
+  }, [messages, status.running, approvals, events, reset, replaceEvents]);
+
+  async function loadOlder() {
+    const first = live.events[0]?.id;
+    if (!first) return;
+    setOlder({ more: true, loading: true });
+    try {
+      const page = await eventsBefore(thread.id, first);
+      prependEvents(page);
+      setOlder({ more: page.length >= EVENT_PAGE, loading: false });
+    } catch {
+      toast.error("Ältere Schritte konnten nicht geladen werden.");
+      setOlder({ more: true, loading: false });
+    }
+  }
 
   useEffect(() => {
     // Only this list scrolls; scrollIntoView would also move the page or the inspector around it.
     const list = scroller.current;
     if (list) list.scrollTop = list.scrollHeight;
-  }, [messages, pending, run.streaming, run.activity.length, run.approvals.length]);
+  }, [messages, pending, run.streaming, run.activity.length, run.approvals.length, transcript.entries.length, view]);
 
   async function send(text: string): Promise<boolean> {
     setPending((current) => [...current, text]);
@@ -85,12 +113,21 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
         <span className="text-xs text-muted-foreground" title="Live-Verbindung zur Agenten-API">
           {liveOrigin ? (connected ? "live" : "verbindet …") : "API nicht konfiguriert"}
         </span>
+        <ViewToggle view={view} onChange={setView} />
+        <TokenMeter totals={transcript.totals} />
         {scopeLocked ? null : (
           <ProjectPicker threadId={thread.id} value={thread.projectId} projects={projects ?? []} disabled={run.running} onChanged={onRefresh} />
         )}
         {headerActions}
       </header>
       )}
+
+      {compact ? (
+        <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1.5">
+          <ViewToggle view={view} onChange={setView} />
+          <TokenMeter totals={transcript.totals} className="ml-auto" />
+        </div>
+      ) : null}
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
         <div className={cn("mx-auto flex max-w-3xl flex-col gap-6", compact ? "gap-4 px-3 py-3" : "px-4 py-6 sm:px-6 sm:py-8")}>
@@ -101,9 +138,22 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
                 : "Firmenebene: der Agent plant, recherchiert und liest Repositories mit Angabe des Namens. Geschrieben wird erst, wenn du das Gespräch in einem Projekt öffnest."}
             </p>
           ) : null}
-          <MessageList messages={messages} compact={compact} />
-          {failure && !run.running && !pending.length ? <RunFailureNotice failure={failure} /> : null}
-          <RunActivity pending={pending} activity={run.activity} streaming={run.streaming} running={run.running} status={run.status} />
+          {view === "log" ? (
+            <RunTranscript
+              entries={transcript.entries}
+              streaming={run.streaming}
+              running={run.running}
+              status={run.status}
+              onLoadOlder={older.more ? () => void loadOlder() : undefined}
+              loadingOlder={older.loading}
+            />
+          ) : (
+            <>
+              <MessageList messages={messages} compact={compact} />
+              {failure && !run.running && !pending.length ? <RunFailureNotice failure={failure} /> : null}
+              <RunActivity pending={pending} activity={run.activity} streaming={run.streaming} running={run.running} status={run.status} />
+            </>
+          )}
           {run.approvals.map((approval) => (
             <ApprovalCard key={approval.id} approval={approval} onDecided={dropApproval} />
           ))}
@@ -135,5 +185,15 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
         }
         onSend={send} onStop={() => void stop()} />
     </div>
+  );
+}
+
+/** Chat or protocol (ADR 0049): the same thread as a conversation or as every step of its runs. */
+function ViewToggle({ view, onChange }: { view: View; onChange: (view: View) => void }) {
+  return (
+    <ToggleGroup type="single" variant="outline" size="sm" value={view} onValueChange={(value) => value && onChange(value === "log" ? "log" : "chat")} aria-label="Ansicht">
+      <ToggleGroupItem value="chat">Chat</ToggleGroupItem>
+      <ToggleGroupItem value="log">Protokoll</ToggleGroupItem>
+    </ToggleGroup>
   );
 }

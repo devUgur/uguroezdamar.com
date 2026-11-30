@@ -5,6 +5,7 @@ import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises
 import { cpus, freemem, homedir, hostname, platform, totalmem } from "node:os";
 import { join } from "node:path";
 import { askHidden } from "../lib/prompt.ts";
+import { transcriptRelay } from "./coder-relay.ts";
 import { checkCoderToken, runImplement, validImplementJob } from "./node-implement.ts";
 import { runJob, validJob } from "./node-job.ts";
 import type { Stage } from "../lib/stages.ts";
@@ -464,6 +465,8 @@ const outbox = new ResultOutbox();
 let currentJob: string | null = null;
 /** Only an authenticated connection may carry results. */
 let ready = false;
+/** The connected API stores the coder's transcript (ADR 0049); announced with "authenticated". */
+let streamsTranscript = false;
 
 function sendWaitingResults(): void {
   const sent = outbox.flush((message) => {
@@ -559,6 +562,8 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
       }
       if (!authenticated && message.type === "authenticated") {
         authenticated = true;
+        // Older APIs close the socket on messages they do not know; the transcript only goes to one that asks for it.
+        streamsTranscript = Array.isArray((message as { features?: unknown }).features) && ((message as { features: unknown[] }).features).includes("transcript");
         ready = true;
         console.log("Node ist online.");
         sendWaitingResults();
@@ -586,8 +591,11 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
         const phase = (name: string) => {
           if (ready && activeSocket?.readyState === WebSocket.OPEN) activeSocket.send(JSON.stringify({ type: "job_progress", id, phase: name }));
         };
-        void runImplement(API_ORIGINS[stage], job, coderToken, (line) => console.log(line), phase)
-          .then(reply)
+        const relay = streamsTranscript
+          ? transcriptRelay(id, (text) => { if (ready && activeSocket?.readyState === WebSocket.OPEN) activeSocket.send(text); })
+          : undefined;
+        void runImplement(API_ORIGINS[stage], job, coderToken, (line) => console.log(line), phase, relay)
+          .then((result) => { relay?.flush(); reply(result); })
           .finally(() => { busy = false; currentJob = null; });
         return;
       }
