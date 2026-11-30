@@ -24,6 +24,7 @@ import type { Accepted, AgentRuntimePort, AgentStatus, ChatInput, ResumeInput } 
 import { projectMemories } from "../tools/workspace.ts";
 import type { ToolContext } from "../tools/port.ts";
 import { toolsByName } from "../tools/registry.ts";
+import { conversationRule, TEAM_STATUS } from "../tools/team.ts";
 
 export type { ChatInput, ResumeInput } from "./port.ts";
 
@@ -323,7 +324,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       this.env.DB.prepare("SELECT id, name, repo, status, visibility, model_policy, write_mode, default_branch FROM projects WHERE tenant_id = ? AND id = ?").bind(tenantId, projectId).first<ProjectRow>(),
       this.env.DB.prepare("/* tenant:platform */ SELECT daily_budget_usd FROM agents WHERE id = ?").bind(agentId).first<{ daily_budget_usd: number }>(),
       spentTodayFromLedger(this.env, tenantId, agentId),
-      this.env.DB.prepare("SELECT model FROM threads WHERE tenant_id = ? AND id = ?").bind(tenantId, threadId).first<{ model: string | null }>(),
+      this.env.DB.prepare("SELECT model, seat_id FROM threads WHERE tenant_id = ? AND id = ?").bind(tenantId, threadId).first<{ model: string | null; seat_id: string | null }>(),
     ]);
     const settings = await loadAgentSettings(this.env, tenantId, agentId);
     const dailyBudget = settings.dailyBudgetUsd ?? budgetRow?.daily_budget_usd ?? 0.5;
@@ -407,7 +408,7 @@ export class ThreadRuntime implements AgentRuntimePort {
           repo,
           projectName: project?.name ?? projectId,
           memories: definition.useProjectMemory === false ? [] : await projectMemories(this.env.DB, tenantId, projectId),
-        }),
+        }) + (run.taskId ? "" : conversationRule(await this.seat(tenantId, thread?.seat_id))),
       },
       history: { recent: () => this.context(run.historyFrom), append: (message) => this.append(message) },
       model: async (request, onDelta) => {
@@ -477,7 +478,8 @@ export class ThreadRuntime implements AgentRuntimePort {
           attempts: result.attempts,
         };
       },
-      tools: toolsByName(definition.tools),
+      // In a conversation every agent can say what is going on; a run on a ticket does not need to know.
+      tools: toolsByName(run.taskId ? definition.tools : [...definition.tools, TEAM_STATUS]),
       context,
       budget,
       policy: async (tool, args) => {
@@ -548,6 +550,13 @@ export class ThreadRuntime implements AgentRuntimePort {
     run.steps = outcome.steps;
     if (outcome.kind === "paused") return { kind: "paused" };
     return outcome.kind === "done" ? { kind: "done", reply: outcome.reply } : { kind: "failed", reply: outcome.reply };
+  }
+
+  /** The machine whose developer this conversation is with; null for the cloud. */
+  private async seat(tenantId: string, seatId: string | null | undefined): Promise<{ name: string; online: boolean } | null> {
+    if (!seatId) return null;
+    const node = await this.env.DB.prepare("SELECT name, status FROM execution_nodes WHERE tenant_id = ? AND id = ?").bind(tenantId, seatId.replace(/^node:/, "")).first<{ name: string; status: string }>();
+    return node ? { name: node.name, online: node.status === "online" } : null;
   }
 
   /** Gives a run its row in the usage ledger. */

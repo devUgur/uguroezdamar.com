@@ -25,8 +25,11 @@ import { connectNode, inspectNode, joinNode, pairNode, startNode, storeCoderToke
 
 const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
 
-  setup [--relink]           One-time: sign in to Infisical, Neon and read-only Cloudflare in browser
-                             (--relink chooses a different Infisical project)
+  setup [--check]            Set this machine up: checks every tool and login, installs and signs in what is
+                             missing (the browser opens one after the other), compares the accounts, pairs the node
+      [--relink]             Choose a different Infisical project
+      [--skip-node]          Do not pair this machine as a node at the end
+                             (--check only reports and changes nothing)
   doctor                     Check tools, logins and required secrets
   cf login | whoami          Cloudflare: Wrangler profile bound to this checkout, checked against the account
                              in apps/api/wrangler.jsonc (the global Wrangler login stays untouched)
@@ -87,6 +90,8 @@ const { values, positionals } = parseArgs({
     overwrite: { type: "boolean", default: false },
     rotate: { type: "boolean", default: false },
     relink: { type: "boolean", default: false },
+    check: { type: "boolean", default: false },
+    "skip-node": { type: "boolean", default: false },
     all: { type: "boolean", default: false },
     site: { type: "string" },
     portal: { type: "string" },
@@ -114,7 +119,7 @@ async function main(): Promise<number> {
   const stage = parseStage(values.stage);
   switch (`${command} ${sub ?? ""}`.trim()) {
     case "setup":
-      return setup(values.relink);
+      return setup({ relink: values.relink, check: values.check, skipNode: values["skip-node"], stage });
     case "doctor":
       return doctor(stage);
     case "dev":

@@ -56,7 +56,7 @@ function Entry({ entry }: { entry: TranscriptEntry }) {
         </div>
       );
     case "step":
-      return <StepHeader {...entry} />;
+      return <StepHeader step={entry.step} local={entry.local} model={entry.model} tokensIn={entry.tokensIn} tokensOut={entry.tokensOut} cacheReadTokens={entry.cacheReadTokens} costUsd={entry.costUsd} done={entry.done} />;
     case "text":
       return (
         <div className={cn("text-sm", !entry.final && "text-foreground/80")}>

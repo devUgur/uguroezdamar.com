@@ -19,6 +19,7 @@ export type BubbleTone = "speech" | "tool" | "order" | "alert";
 
 export interface Bubble {
   id: number;
+  /** The person it rises over: an agent, or the developer of one seat. */
   agentId: string;
   kind: BubbleKind;
   tone: BubbleTone;
@@ -28,6 +29,8 @@ export interface Bubble {
 export interface ShownBubble extends Bubble {
   /** When it appeared (ms); it is gone BUBBLE_LIFE_MS later. */
   bornAt: number;
+  /** Still being written: it stays and grows until the sentence is stored. */
+  writing?: boolean;
 }
 
 export interface AgentBubbles {
@@ -49,14 +52,31 @@ export const MAX_SHOWN = 3;
 export const MAX_QUEUED = 4;
 /** Long streams are cut: a bubble is a glimpse, the transcript has the rest. */
 export const BUBBLE_CHARS = 140;
+export const BUBBLE_LONG_CHARS = 420;
+/** Text nobody finished (a lost connection) does not hang over a head for ever. */
+export const WRITING_STALE_MS = 20_000;
+
+/** Text without its Markdown marks, in one line: a glimpse is no place for layout. */
+export function plain(value: string): string {
+  return value.replace(/\*\*|`+|^#+\s/gm, "").replace(/\s+/g, " ").trim();
+}
 
 /** One line of at most `length` characters, cut at a word where one is near. */
 export function cut(value: unknown, length = BUBBLE_CHARS): string {
-  const text = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+  const text = typeof value === "string" ? plain(value) : "";
   if (text.length <= length) return text;
   const head = text.slice(0, length - 1);
   const space = head.lastIndexOf(" ");
   return `${space > length * 0.6 ? head.slice(0, space) : head}…`;
+}
+
+/** The end of a text that is still growing: what is being said now, not how it began. */
+export function tail(value: string, length = BUBBLE_CHARS): string {
+  const text = plain(value);
+  if (text.length <= length) return text;
+  const end = text.slice(text.length - length + 1);
+  const space = end.indexOf(" ");
+  return `…${space >= 0 && space < length * 0.4 ? end.slice(space + 1) : end}`;
 }
 
 const HINT_KEYS = ["path", "file", "file_path", "query", "pattern", "url", "command", "title", "name", "branch"];
@@ -93,16 +113,16 @@ const LOCAL_PHASE: Record<string, string> = {
 type Draft = Omit<Bubble, "id" | "agentId">;
 
 /** The bubble an event gives, or null: most events (thinking, results, usage) say nothing worth a bubble. */
-export function bubbleOfEvent(type: string, data: Record<string, unknown>): Draft | null {
+export function bubbleOfEvent(type: string, data: Record<string, unknown>, length = BUBBLE_CHARS): Draft | null {
   const draft = (kind: BubbleKind, tone: BubbleTone, text: string): Draft | null => (text ? { kind, tone, text } : null);
   switch (type) {
     case "message":
     case "model_result":
-      return draft("speech", "speech", cut(data.text));
+      return draft("speech", "speech", cut(data.text, length));
     case "tool_call":
       return draft("action", "tool", toolLine(data.tool, data.args));
     case "coder_step":
-      if (data.kind === "text") return draft("speech", "speech", cut(data.text));
+      if (data.kind === "text") return draft("speech", "speech", cut(data.text, length));
       if (data.kind === "tool_call") return draft("action", "tool", toolLine(data.tool, data.args));
       return null;
     case "local_implementation":
@@ -123,10 +143,10 @@ export function bubbleOfEvent(type: string, data: Record<string, unknown>): Draf
   }
 }
 
-export function bubbleOf(event: AgentEvent, id: number): Bubble | null {
-  if (!event.agentId) return null;
-  const draft = bubbleOfEvent(event.type, event.data ?? {});
-  return draft ? { ...draft, id, agentId: event.agentId } : null;
+export function bubbleOf(event: AgentEvent, id: number, speaker = event.agentId, length = BUBBLE_CHARS): Bubble | null {
+  if (!speaker) return null;
+  const draft = bubbleOfEvent(event.type, event.data ?? {}, length);
+  return draft ? { ...draft, id, agentId: speaker } : null;
 }
 
 /** Adds a bubble to its agent's queue; the same words twice in a row are said once. */
@@ -162,29 +182,47 @@ export function advance(state: BubbleState, now: number): BubbleState {
   return changed ? next : state;
 }
 
+/** Text being written, by person. */
+export type Writing = Readonly<Record<string, { text: string; at: number }>>;
+
+/** The events after which what was being written is stored, or was never to be. */
+export function endsWriting(type: string, data: Record<string, unknown>): boolean {
+  if (type === "coder_step") return data.kind === "text" || data.kind === "tool_call";
+  return type === "message" || type === "model_result" || type === "tool_call" || type === "thinking" || type === "error" || type === "stopped";
+}
+
 export interface BubbleFilter {
   kinds: readonly BubbleKind[];
-  /** Agents whose bubbles are not shown. */
+  /** People whose bubbles are not shown; an agent's id mutes it at every seat. */
   muted: readonly string[];
-  /** Only the agent selected in the office, when one is. */
+  /** Only the person selected in the office, when one is. */
   onlySelected: boolean;
+  /** Without a selection nobody speaks. */
+  silent?: boolean;
+  /** Text while it is written. */
+  writing?: boolean;
+  long?: boolean;
 }
 
-/** Whether a bubble of this agent and kind is shown; `selectedAgent` is the agent behind the selection. */
-export function passes(filter: BubbleFilter, agentId: string, kind: BubbleKind, selectedAgent: string | null): boolean {
-  if (!filter.kinds.includes(kind) || filter.muted.includes(agentId)) return false;
-  return !filter.onlySelected || selectedAgent === null || selectedAgent === agentId;
+/** Whether a bubble of this person and kind is shown. */
+export function passes(filter: BubbleFilter, person: string, kind: BubbleKind, selected: string | null): boolean {
+  if (!filter.kinds.includes(kind) || filter.muted.includes(person) || filter.muted.includes(person.split("@")[0] ?? person)) return false;
+  if (selected === null) return !filter.silent;
+  return !filter.onlySelected || selected === person;
 }
 
-/**
- * What is shown over whom: bubbles by the person in the office (the developer speaks from the seat that works), with
- * the filter applied again. An agent whose bubbles are all filtered out is left out.
- */
-export function bubblesByPerson(state: BubbleState, filter: BubbleFilter, selectedAgent: string | null, personOf: (agentId: string) => string): Record<string, ShownBubble[]> {
+/** What is shown over whom, with the filter applied again; the text being written comes last. */
+export function bubblesByPerson(state: BubbleState, filter: BubbleFilter, selected: string | null, writing: Writing = {}): Record<string, ShownBubble[]> {
   const result: Record<string, ShownBubble[]> = {};
-  for (const [agentId, { shown }] of Object.entries(state)) {
-    const visible = shown.filter((bubble) => passes(filter, agentId, bubble.kind, selectedAgent));
-    if (visible.length) result[personOf(agentId)] = visible;
+  for (const [person, { shown }] of Object.entries(state)) {
+    const visible = shown.filter((bubble) => passes(filter, person, bubble.kind, selected));
+    if (visible.length) result[person] = visible;
+  }
+  if (filter.writing === false) return result;
+  for (const [person, { text, at }] of Object.entries(writing)) {
+    if (!text.trim() || !passes(filter, person, "speech", selected)) continue;
+    const live: ShownBubble = { id: -1, agentId: person, kind: "speech", tone: "speech", text: tail(text, filter.long ? BUBBLE_LONG_CHARS : BUBBLE_CHARS), bornAt: at, writing: true };
+    result[person] = [...(result[person] ?? []).slice(1 - MAX_SHOWN), live];
   }
   return result;
 }

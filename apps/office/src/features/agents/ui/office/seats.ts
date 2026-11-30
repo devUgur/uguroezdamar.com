@@ -1,6 +1,6 @@
-import type { AgentSummary, Seat } from "../../types";
+import type { AgentEvent, AgentSummary, Seat } from "../../types";
 import { DOING } from "../board/progress";
-import type { AgentLiveState } from "./agentState";
+import type { AgentActivity, AgentLiveState } from "./agentState";
 
 /** The agent whose work the seats do: every seat has a developer of its own in the world. */
 export const DEVELOPER = "developer";
@@ -26,38 +26,81 @@ export function agentIdOf(seats: Seat[], personId: string): string {
 /** The developer who takes part when something happens to "the developer": who works, otherwise the cloud's. */
 export function personOf(seats: Seat[], agentId: string): string {
   if (agentId !== DEVELOPER || !seats.length) return agentId;
-  const seat = seats.find((entry) => entry.jobs.length > 0 && entry.status === "online") ?? seats.find((entry) => entry.kind === "cloud") ?? seats[0];
+  const seat = seats.find((entry) => entry.jobs.some((job) => !isWaiting(job)) && entry.status === "online") ?? seats.find((entry) => entry.kind === "cloud") ?? seats[0];
   return seat?.occupant.id ?? agentId;
 }
 
+/**
+ * Who does what a conversation says: every agent itself, the developer at the seat the conversation belongs to. What no
+ * machine is known for happens in the cloud.
+ */
+export function personOfThread(seats: Seat[], agentId: string, threadId: string | undefined): string {
+  if (agentId !== DEVELOPER || !seats.length) return agentId;
+  const at = threadId
+    ? seats.find((seat) => seat.jobs.some((job) => job.threadId === threadId) || seat.conversations?.includes(threadId) || seat.recent.some((run) => run.threadId === threadId))
+    : undefined;
+  return (at ?? seats.find((seat) => seat.kind === "cloud"))?.occupant.id ?? personOf(seats, agentId);
+}
+
+/** Whom an event comes from; a machine names itself in the events of its job. */
+export function speakerOf(seats: Seat[], event: Pick<AgentEvent, "agentId" | "threadId" | "data">): string | null {
+  if (!event.agentId) return null;
+  const node = event.agentId === DEVELOPER && typeof event.data?.nodeId === "string" ? seats.find((seat) => seat.id === `node:${String(event.data?.nodeId)}`) : undefined;
+  return node?.occupant.id ?? personOfThread(seats, event.agentId, event.threadId);
+}
+
+/** A job that waits for an approval keeps its place, but nobody works on it. */
+export const isWaiting = (job: Seat["jobs"][number]) => job.status === "waiting_approval";
+
 /** What a machine does in its job, in a word; null while it has none. */
 export function doingAt(seat: Seat): string | null {
-  const job = seat.jobs[0];
+  const job = seat.jobs.find((entry) => !isWaiting(entry)) ?? seat.jobs[0];
   if (!job) return null;
+  if (isWaiting(job)) return "wartet auf deine Freigabe";
   const phase = PHASES.find((entry) => entry === job.phase);
   return phase ? DOING[phase] : "arbeitet";
 }
 
 const FREE: AgentLiveState = { activity: "idle", since: 0, bubble: "" };
 
+/** What the developer does in one conversation, as its live events say; only what happened while the office is open. */
+export interface ThreadActivity {
+  person: string;
+  activity: AgentActivity;
+  since: number;
+}
+
 /**
- * What everybody does. A seat works while it has a job. What else the developer does (a conversation, a question, an
- * error) happens in the cloud, or at the one seat that has a job.
+ * What everybody does. A seat works while a job runs there and waits while its job waits for an approval. What else
+ * the developer does (a conversation, a question, an error) shows at the seat of that conversation; without live
+ * events it is the cloud's.
  */
-export function statesOf(states: Record<string, AgentLiveState>, seats: Seat[]): Record<string, AgentLiveState> {
+export function statesOf(states: Record<string, AgentLiveState>, seats: Seat[], threads: readonly ThreadActivity[] = []): Record<string, AgentLiveState> {
   const developer = states[DEVELOPER];
   if (!seats.length || !developer) return states;
-  const busy = seats.filter((seat) => seat.jobs.length > 0);
+  const busy = seats.filter((seat) => seat.jobs.some((job) => !isWaiting(job)));
   const next = { ...states };
   delete next[DEVELOPER];
   for (const seat of seats) {
-    const job = seat.jobs[0];
-    if (job) {
+    const running = seat.jobs.find((job) => !isWaiting(job));
+    const talking = threads.find((thread) => thread.person === seat.occupant.id && thread.activity === "working");
+    const other = threads.find((thread) => thread.person === seat.occupant.id && thread.activity !== "idle");
+    if (running) {
       const own = busy.length === 1 && developer.activity !== "idle";
-      next[seat.occupant.id] = own ? developer : { activity: "working", since: job.startedAt * 1000, bubble: "" };
-    } else next[seat.occupant.id] = seat.kind === "cloud" && !busy.length ? developer : FREE;
+      next[seat.occupant.id] = own ? developer : { activity: "working", since: running.startedAt * 1000, bubble: "" };
+    } else if (talking) next[seat.occupant.id] = { activity: "working", since: talking.since, bubble: "" };
+    else if (seat.jobs[0]) next[seat.occupant.id] = { activity: "waiting", since: seat.jobs[0].startedAt * 1000, bubble: "" };
+    else if (other) next[seat.occupant.id] = { activity: other.activity, since: other.since, bubble: "" };
+    else next[seat.occupant.id] = seat.kind === "cloud" && !busy.length && !threads.length ? developer : FREE;
   }
   return next;
+}
+
+/** Whoever asked for an approval waits for it, also after the run that asked has ended. */
+export function withApprovals(states: Record<string, AgentLiveState>, waiting: readonly string[]): Record<string, AgentLiveState> {
+  const asking = waiting.filter((id) => states[id]?.activity === "idle");
+  if (!asking.length) return states;
+  return { ...states, ...Object.fromEntries(asking.map((id) => [id, { ...(states[id] ?? FREE), activity: "waiting" as const }])) };
 }
 
 /** Seats nobody sits at right now. */
@@ -78,9 +121,9 @@ export function signsOf(seats: Seat[], projectName: (id: string) => string): Rec
   return Object.fromEntries(
     seats.map((seat) => {
       const online = seat.status === "online";
-      const project = seat.jobs[0]?.projectId;
-      const text = !online ? "offline" : seat.jobs.length ? (project ? projectName(project) : "im Auftrag") : "frei";
-      return [seat.occupant.id, { seatId: seat.id, title: seat.name, text, online, working: online && seat.jobs.length > 0 }];
+      const job = seat.jobs.find((entry) => !isWaiting(entry)) ?? seat.jobs[0];
+      const text = !online ? "offline" : job ? (isWaiting(job) ? "wartet auf dich" : job.projectId ? projectName(job.projectId) : "im Auftrag") : "frei";
+      return [seat.occupant.id, { seatId: seat.id, title: seat.name, text, online, working: online && job !== undefined && !isWaiting(job) }];
     }),
   );
 }

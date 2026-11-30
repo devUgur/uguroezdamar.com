@@ -485,7 +485,7 @@ CREATE TABLE threads (
   archived BIGINT NOT NULL DEFAULT 0,
   created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
   updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
-, task_id TEXT REFERENCES tasks(id), tenant_id TEXT NOT NULL DEFAULT 'owner');
+, task_id TEXT REFERENCES tasks(id), tenant_id TEXT NOT NULL DEFAULT 'owner', seat_id TEXT);
 
 CREATE TABLE task_reviews (
   id TEXT PRIMARY KEY,
@@ -663,6 +663,7 @@ CREATE INDEX idx_tasks_project_status_updated ON tasks(project_id, status, updat
 CREATE INDEX idx_tasks_sprint ON tasks(tenant_id, sprint_id);
 CREATE INDEX idx_tasks_tenant ON tasks(tenant_id, status);
 CREATE INDEX idx_tenant_installations_tenant ON tenant_installations(tenant_id);
+CREATE INDEX idx_threads_seat ON threads(tenant_id, seat_id, updated_at DESC);
 CREATE INDEX idx_threads_task_updated ON threads(task_id, archived, updated_at DESC);
 CREATE INDEX idx_threads_tenant ON threads(tenant_id, archived, updated_at);
 CREATE INDEX idx_threads_updated ON threads(archived, updated_at);

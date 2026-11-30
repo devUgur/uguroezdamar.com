@@ -4,11 +4,14 @@ import { ChevronUpIcon, UsersIcon } from "lucide-react";
 import { Button, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@ugur/ui";
 import type { AgentSummary } from "../../types";
 import { AgentAvatar } from "../hud/AgentAvatar";
-import type { AgentLiveState } from "../office/agentState";
+import { ACTIVITY_LABEL, type AgentLiveState } from "../office/agentState";
 import { recipientIds, recipientLabel, toggleRecipient, type Recipients } from "./recipients";
 
 interface RecipientPickerProps {
+  /** Everybody one can talk to: the agents, the developer once per seat. */
   agents: AgentSummary[];
+  /** Whose machine is off. They still answer, but nothing runs there. */
+  absent: readonly string[];
   states: Record<string, AgentLiveState>;
   value: Recipients;
   onChange: (value: Recipients) => void;
@@ -18,7 +21,7 @@ interface RecipientPickerProps {
 const stayOpen = (event: Event) => event.preventDefault();
 
 /** To whom the message goes: one agent, several, or all of them. */
-export function RecipientPicker({ agents, states, value, onChange }: RecipientPickerProps) {
+export function RecipientPicker({ agents, absent, states, value, onChange }: RecipientPickerProps) {
   const chosen = recipientIds(value, agents);
   const first = agents.find((agent) => agent.id === chosen[0]);
   return (
@@ -30,7 +33,7 @@ export function RecipientPicker({ agents, states, value, onChange }: RecipientPi
           <ChevronUpIcon className="text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" sideOffset={10} className="max-h-[min(28rem,var(--radix-dropdown-menu-content-available-height))] w-64 overflow-y-auto">
+      <DropdownMenuContent side="top" align="start" sideOffset={10} className="max-h-[min(28rem,var(--radix-dropdown-menu-content-available-height))] w-72 overflow-y-auto">
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Nachricht geht an</DropdownMenuLabel>
         <DropdownMenuCheckboxItem checked={value === "all"} onSelect={stayOpen} onCheckedChange={(all) => onChange(all ? "all" : agents[0] ? [agents[0].id] : [])}>
           <UsersIcon />
@@ -46,7 +49,7 @@ export function RecipientPicker({ agents, states, value, onChange }: RecipientPi
             <AgentAvatar agent={agent} activity={states[agent.id]?.activity} size="sm" />
             <span className="grid min-w-0 leading-tight">
               <span className="truncate">{agent.name}</span>
-              <span className="truncate text-xs text-muted-foreground">{agent.role}</span>
+              <span className="truncate text-xs text-muted-foreground">{absent.includes(agent.id) ? "Rechner offline · antwortet über die Cloud" : ACTIVITY_LABEL[states[agent.id]?.activity ?? "idle"]}</span>
             </span>
           </DropdownMenuCheckboxItem>
         ))}

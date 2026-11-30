@@ -145,6 +145,28 @@ describe("platform agent loop", () => {
     expect(events.filter((event) => event.type === "message")).toHaveLength(1);
   });
 
+  it("asks for no approval when what the call wants is already there", async () => {
+    const pull: Tool = {
+      requiresApproval: true,
+      requiresProject: true,
+      spec: { name: "repo_open_pull_request", description: "", parameters: { type: "object", properties: {} } },
+      already: async () => ({ number: 10, existing: true }),
+      run: async () => {
+        throw new Error("must not run");
+      },
+    };
+    const call = [toolTurn("repo_open_pull_request", { branch: "agent/x" }), answer("PR 10 ist offen.")];
+    const open = harness(call, { tools: [pull] });
+    await runAgentLoop(open.deps);
+    expect(open.events.some((event) => event.type === "approval_requested")).toBe(false);
+    expect(open.events.find((event) => event.type === "tool_result")?.data).toMatchObject({ ok: true });
+
+    // Not there, or not to be found out: the ordinary way, with its approval.
+    const unknown = harness(call, { tools: [{ ...pull, already: async () => Promise.reject(new Error("GitHub weg")) }] });
+    await runAgentLoop(unknown.deps);
+    expect(unknown.events.some((event) => event.type === "approval_requested")).toBe(true);
+  });
+
   it("reminds at most twice, then accepts the answer", async () => {
     const { deps } = harness([answer("Ich werde lesen."), answer("Ich werde lesen."), answer("Ich werde lesen."), answer("zu viel")]);
     expect(await runAgentLoop(deps)).toMatchObject({ kind: "done", reply: "Ich werde lesen.", steps: 3 });

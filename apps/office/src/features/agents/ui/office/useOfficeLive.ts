@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AgentEvent, AgentSummary, OfficeSnapshot } from "../../types";
 import { loadOfficeState } from "../../actions";
-import { useLiveSocket } from "../live/useLiveSocket";
+import { useLiveSocket, type LiveDelta } from "../live/useLiveSocket";
 import { activityOf, bubbleOf, currentActivity, type AgentActivity, type AgentLiveState } from "./agentState";
 
 /** How long a reply stays in the bubble after the agent finished. */
@@ -49,10 +49,16 @@ export function useOfficeLive(
   initialPresenceError: string | null,
   /** Every live event, for views beside the room (the board reloads on work events). */
   onAnyEvent?: (event: AgentEvent) => void,
+  /** Text an agent is writing at this moment. */
+  onAnyDelta?: (delta: LiveDelta) => void,
 ) {
   const onAnyEventRef = useRef(onAnyEvent);
   useEffect(() => {
     onAnyEventRef.current = onAnyEvent;
+  });
+  const onDeltaRef = useRef(onAnyDelta);
+  useEffect(() => {
+    onDeltaRef.current = onAnyDelta;
   });
   const router = useRouter();
   const [known, setKnown] = useState(() => initialKnown(agents, initialPresence));
@@ -102,6 +108,7 @@ export function useOfficeLive(
     // Without a socket the room still follows: every reconnect attempt reloads it (ADR 0045, R5).
     onReconnect: refresh,
     onOffice: applySnapshot,
+    onDelta: (delta) => onDeltaRef.current?.(delta),
     onEvent: (event) => {
       onAnyEventRef.current?.(event);
       if (event.type === "organization_updated" && event.data?.scope === "instance") {

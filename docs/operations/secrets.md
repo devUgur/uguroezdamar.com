@@ -56,6 +56,25 @@ pnpm ugur admin create <email>        # erstes Owner-Konto, Passwort per verdeck
 
 Danach genügt `pnpm dev`. `pnpm ugur doctor` prüft Werkzeuge, Anmeldungen und Pflichtschlüssel.
 
+### Den Rechner als Maschine (Node) koppeln
+
+Ein Befehl richtet den Rechner von jedem Zustand aus ein:
+
+```bash
+pnpm ugur setup           # prüft, installiert, meldet an, gleicht die Konten ab, koppelt die Maschine
+pnpm ugur setup --check   # nur prüfen, nichts ändern
+```
+
+`setup` arbeitet diese Schritte nacheinander ab und überspringt, was schon stimmt:
+
+1. **Werkzeuge:** Node 24, `pnpm install`, Infisical CLI ≥ 0.43.145, Neon CLI, Wrangler, Docker (wird gestartet, falls es nicht läuft) und GitHub CLI. Fehlendes wird unter Windows mit `winget` bzw. `npm install --global` installiert. Nach einer neuen Node-Version bricht `setup` ab und bittet um ein neues Terminal.
+2. **Anmeldungen:** Infisical (Profil `uguroezdamar`, an den Checkout gebunden, Zugriff auf `dev` und `prod` gelesen; eine abgelaufene Sitzung wird erneuert), Neon, Cloudflare (nur Lesezugriff; das Konto wird gegen `CF_ACCOUNT_ID` in `apps/api/wrangler.jsonc` geprüft) und GitHub. Jede Anmeldung öffnet den Browser selbst, eine nach der anderen.
+3. **Konten abgleichen:** Infisical, Neon und Cloudflare müssen dieselbe Mail verwenden. Bei einer Abweichung meldet `setup` den betroffenen Dienst neu an und fragt erst danach, ob es trotzdem weitergehen soll. Ein Dienst, dessen CLI keine Mail zeigt, wird als nicht prüfbar gemeldet, nie als gleich.
+4. **Prüfung:** dieselben Prüfungen wie `pnpm ugur doctor`.
+5. **Maschine koppeln:** Der Browser öffnet das Portal, der Owner bestätigt den Code, danach legt man die Passphrase fest und der Rechner bleibt verbunden. `--skip-node` lässt diesen Schritt aus.
+
+Später genügt `pnpm ugur node start --stage dev`. Der Geräteschlüssel liegt verschlüsselt unter `~/.ugur/nodes`; die Passphrase fragt die CLI verdeckt ab.
+
 Die tägliche Löschung abgelaufener Kontaktanfragen läuft ausschließlich auf Vercel-Production. Dafür ist `CRON_SECRET` nur für Stage `prod` deklariert und wird mit `pnpm ugur secrets generate --stage prod --apply` erzeugt. Anschließend `pnpm ugur hosting env --stage prod --apply` ausführen, damit Vercel Production den Schlüssel erhält, bevor die Site mit dem Cron-Plan ausgerollt wird. Wert nie anzeigen, kopieren oder in Logs übernehmen. `secrets audit --stage prod` prüft nur den Variablennamen; der erste Cron-Lauf und sein Ergebnis müssen in Vercel kontrolliert werden.
 
 Die CLI gibt Secret-Werte nie aus und übergibt sie auch nicht als Prozessargument: `secrets set`, `generate`, `copy`, `import` und `db provision` schreiben den Wert in eine nur für den eigenen Benutzer lesbare Datei in einem privaten Temp-Verzeichnis, reichen sie als `KEY=@datei` an Infisical und löschen sie sofort wieder.

@@ -1,6 +1,6 @@
 /**
  * Who a message from the central input goes to: everybody, or the agents named. Everybody means the chef, who answers
- * or hands on (one run); every agent named gets a run of its own.
+ * or hands on (one run); every person named gets a run of its own. A developer is named by his seat.
  */
 export type Recipients = "all" | readonly string[];
 

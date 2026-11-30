@@ -3,7 +3,7 @@
 import { ExternalLinkIcon, LogOutIcon, MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
 import { Button, ToggleGroup, ToggleGroupItem, useThemeChoice } from "@ugur/ui";
 import { Block, listBox, Page } from "@/src/ui/parts";
-import type { StagePrefs } from "../hud/stagePrefs";
+import { speakersOf, withSpeakers, type Speakers, type StagePrefs } from "../hud/stagePrefs";
 import { useStagePrefs } from "../hud/useStagePrefs";
 
 interface AppearancePageProps {
@@ -88,12 +88,13 @@ export function AppearancePage({ email, owner, portalUrl }: AppearancePageProps)
           <Choice
             label="Sprechblasen"
             hint="Was die Agenten gerade tun, über ihren Köpfen. Welche, stellst du unter Ansicht ein."
-            value={prefs ? (prefs.bubbles ? "on" : "off") : undefined}
+            value={prefs ? speakersOf(prefs) : undefined}
             options={[
-              { value: "on", label: "An" },
-              { value: "off", label: "Aus" },
+              { value: "all", label: "Alle" },
+              { value: "selected", label: "Auswahl" },
+              { value: "none", label: "Keine" },
             ]}
-            onChange={(bubbles) => setPrefs({ bubbles: bubbles === "on" })}
+            onChange={(speakers) => setPrefs(withSpeakers(speakers as Speakers))}
           />
         </ul>
       </Block>

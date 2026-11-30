@@ -103,6 +103,17 @@ Das Zeitlimit von 40 Minuten bleibt als Fangnetz für Schritte in der Cloud, der
 | Bleibt im Portal | Team und Einladungen, Anfragen der Website, Portfolio (Neon) |
 | Offen | Abnahme durch den Owner; danach Entscheidung, ob die Portal-Seiten entfallen. Schreibende Aktionen sind nicht gegen dev ausgelöst, nur getestet |
 
+**Entwickler ansprechen und verfolgen (01.12.2026, [ADR 0051](../architecture/decisions/0051-every-developer-is-a-person-and-agents-know-the-team.md)):**
+
+| Teil | Stand |
+| --- | --- |
+| Alle Entwickler im Eingabefeld, je Platz ein eigenes Gespräch | gebaut; die Antwort kommt aus der Cloud, Arbeit auf dem Rechner bleibt ein Ticket |
+| „Was machst du gerade?“ | gebaut: `team_status` für jeden Agenten in Gesprächen |
+| Wartet statt arbeitet | gebaut: Schritt mit offener Freigabe ist `waiting_approval`; ein schon offener Pull Request braucht keine Freigabe mehr |
+| Live-Text | gebaut: Sprechblase schreibt mit, Stream der Auswahl über dem Eingabefeld, beides unter „Ansicht“ einstellbar |
+| Verlauf | gebaut: alle Läufe mit Schritten und Tokens, für alle, je Agent und je Platz |
+| Gespräch direkt mit Claude Code auf dem Rechner, Ticket fest an einen Rechner | offen |
+
 **Projektübergreifend arbeiten (01.12.2026, Teil von S3 in der Oberfläche):**
 
 | Teil | Stand |

@@ -16,6 +16,7 @@ import { AgentConfigView } from "../office/AgentConfigView";
 import { AgentSettingsPanel } from "../office/AgentSettingsPanel";
 import { WorkSection } from "../office/AgentWorkSections";
 import { ACTIVITY_LABEL, type AgentLiveState } from "../office/agentState";
+import { ActivityStream } from "../stream/ActivityStream";
 import { AgentChat } from "./AgentChat";
 import { Panel } from "./frame";
 import { AGENT_TABS, type AgentTab, type Selection } from "./selection";
@@ -36,7 +37,7 @@ interface AgentViewProps {
   onBack: () => void;
 }
 
-const TAB_LABEL: Record<AgentTab, string> = { chat: "Gespräch", work: "Arbeit", settings: "Einstellungen", profile: "Profil" };
+const TAB_LABEL: Record<AgentTab, string> = { chat: "Gespräch", log: "Verlauf", work: "Arbeit", settings: "Einstellungen", profile: "Profil" };
 const ACTIVE = new Set(["in_progress", "review", "qa"]);
 
 /** One agent. The header is two lines, so that the conversation has the room; everything else has a tab. */
@@ -94,7 +95,12 @@ export function AgentView({ agent, state, facts, scope, scopeName, tasks, delive
         <TabsContent value="chat" className="h-full min-h-0">
           <AgentChat key={`${agent.id}:${scope ?? ""}`} agent={agent} projectId={scope} scopeName={scopeName} />
         </TabsContent>
-        {tab === "chat" ? null : (
+        {tab === "log" ? (
+          <TabsContent value="log" className="h-full min-h-0">
+            <ActivityStream key={agent.id} agentId={agent.id} tasks={tasks} people={[agent]} />
+          </TabsContent>
+        ) : null}
+        {tab === "chat" || tab === "log" ? null : (
           <TabsContent value={tab} className="h-full min-h-0 overflow-y-auto p-4">
             <div className="flex flex-col gap-5">
               {tab === "work" && step ? <StepProgress step={step} /> : null}
@@ -109,7 +115,7 @@ export function AgentView({ agent, state, facts, scope, scopeName, tasks, delive
 }
 
 /** The tabs that read the agent's configuration; it is loaded once and again after a change of the settings. */
-function AgentFacts({ agent, tab }: { agent: AgentSummary; tab: Exclude<AgentTab, "chat"> }) {
+function AgentFacts({ agent, tab }: { agent: AgentSummary; tab: Exclude<AgentTab, "chat" | "log"> }) {
   const [config, setConfig] = useState<AgentConfig | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [reload, setReload] = useState(0);

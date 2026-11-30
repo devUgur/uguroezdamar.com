@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { localImplementationFinished, localImplementationProgress } from "../apps/api/src/nodes/implement.ts";
 import type { ImplementJob } from "../apps/api/src/nodes/port.ts";
 import type { Seat } from "../apps/api/src/work/seats.ts";
+import { toolByName } from "../apps/api/src/tools/registry.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
 /**
@@ -132,5 +133,38 @@ describe("machines as seats", () => {
     await h.request("/api/limits", { method: "PUT", headers: owner, body: { projectId: "alpha", maxParallel: 2, version: 0 } });
     expect((await h.request(`/api/tasks/${waiting.id}/delivery`, { method: "POST" })).status).toBe(202);
     expect(h.dispatched.map((entry) => entry.node)).toEqual(["desktop", "laptop", "desktop"]);
+  });
+
+  it("talks to the developer of each machine in a conversation of its own, and tells what he does", async () => {
+    const h = setup();
+    await machines(h);
+    const seatId = `node:${DESKTOP}`;
+    const talk = await h.request("/api/threads", { method: "POST", body: { agentId: "developer", projectId: null, seatId } });
+    expect(talk.status).toBe(201);
+    const id = (talk.body as { id: string; seatId: string }).id;
+    expect((talk.body as { seatId: string }).seatId).toBe(seatId);
+    expect((await h.request("/api/threads", { method: "POST", body: { agentId: "chef", seatId } })).status).toBe(400);
+    expect((await h.request("/api/threads", { method: "POST", body: { agentId: "developer", seatId: "node:unknown" } })).status).toBe(400);
+    expect((await seats(h)).map((seat) => seat.conversations)).toEqual([[id], [], []]);
+
+    // A ticket on the desktop: its conversation takes no message while the machine works, the developer's own does.
+    await startTicket(h, "alpha", "Alpha: README");
+    const job = (await seats(h))[0]!.jobs[0]!;
+    expect(job.status).toBe("running");
+    expect((await h.request(`/api/threads/${job.threadId}/chat`, { method: "POST", body: { text: "Und?" } })).status).toBe(409);
+    expect((await h.request(`/api/threads/${id}/chat`, { method: "POST", body: { text: "Was machst du?" } })).status).toBe(200);
+
+    const context = { env: h.env, tenantId: "owner", agentId: "developer", threadId: id, projectId: "", repo: "", budget: {} as never };
+    const status = (await toolByName("team_status")!.run({}, context)) as { working: { agent: string; place: string; doing: string; status: string }[] };
+    expect(status.working[0]).toMatchObject({ place: "Desktop", doing: "Alpha: README", status: "arbeitet", you: true });
+    await h.db.prepare("UPDATE workflow_steps SET status = 'waiting_approval' WHERE thread_id = ?").bind(job.threadId).run();
+    const waiting = (await toolByName("team_status")!.run({}, context)) as typeof status;
+    expect(waiting.working[0]?.status).toBe("wartet auf Ugurs Freigabe, arbeitet nicht");
+    expect((await seats(h))[0]!.jobs[0]!.status).toBe("waiting_approval");
+
+    // The history of a seat is its runs and conversations; the cloud's has neither.
+    const threadsOf = async (seat: string) => [...new Set(((await h.request(`/api/events?agents=1&seat=${seat}`)).body as { threadId: string }[]).map((event) => event.threadId))];
+    expect(await threadsOf(seatId)).toContain(job.threadId);
+    expect(await threadsOf("cloud")).not.toContain(job.threadId);
   });
 });

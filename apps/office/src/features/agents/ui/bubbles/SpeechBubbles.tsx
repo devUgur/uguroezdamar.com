@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { MessageSquareQuoteIcon, TriangleAlertIcon, WrenchIcon } from "lucide-react";
 import { cn } from "@ugur/core";
-import type { BubbleTone, ShownBubble } from "./bubbles";
+import { BUBBLE_CHARS, type BubbleTone, type ShownBubble } from "./bubbles";
 
 /** Written out, so Tailwind finds the classes. */
 const TONE: Record<BubbleTone, string> = {
@@ -30,14 +30,20 @@ export const SpeechBubbles = memo(function SpeechBubbles({ bubbles }: { bubbles:
         <div
           key={bubble.id}
           className={cn(
-            "relative flex max-w-60 animate-bubble-rise items-start gap-1.5 rounded-xl border px-2.5 py-1.5 text-left text-xs leading-snug whitespace-normal shadow-md motion-reduce:animate-none",
+            "relative flex max-w-60 items-start gap-1.5 rounded-xl border px-2.5 py-1.5 text-left text-xs leading-snug whitespace-normal shadow-md",
+            bubble.text.length > BUBBLE_CHARS && "max-w-80",
+            // Text being written stays where it is and grows; a finished one rises and fades.
+            !bubble.writing && "animate-bubble-rise motion-reduce:animate-none",
             TONE[bubble.tone],
             index === bubbles.length - 1 &&
               "after:absolute after:-bottom-1 after:left-1/2 after:size-2 after:-translate-x-1/2 after:rotate-45 after:border-r after:border-b",
           )}
         >
           <ToneIcon tone={bubble.tone} />
-          <span className="line-clamp-3 break-words">{bubble.text}</span>
+          <span className={cn("break-words", bubble.writing ? "" : bubble.text.length > BUBBLE_CHARS ? "line-clamp-[10]" : "line-clamp-3")}>
+            {bubble.text}
+            {bubble.writing ? <span className="ml-0.5 inline-block h-3 w-1 translate-y-0.5 bg-current motion-safe:animate-pulse" /> : null}
+          </span>
         </div>
       ))}
     </div>

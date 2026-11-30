@@ -2,42 +2,64 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AgentEvent } from "../../types";
-import { advance, bubbleOf, enqueue, passes, type BubbleFilter, type BubbleState } from "./bubbles";
+import { advance, BUBBLE_CHARS, BUBBLE_LONG_CHARS, bubbleOf, endsWriting, enqueue, passes, WRITING_STALE_MS, type BubbleFilter, type BubbleState, type Writing } from "./bubbles";
 
 /** How often the bubbles move on while any are shown or waiting. */
 const TICK_MS = 250;
+/** Of a text still being written only the end is shown. */
+const KEPT_CHARS = 2_000;
+
+function without(writing: Writing, gone: (person: string, at: number) => boolean): Writing {
+  const kept = Object.entries(writing).filter(([person, { at }]) => !gone(person, at));
+  return kept.length === Object.keys(writing).length ? writing : Object.fromEntries(kept);
+}
 
 /**
- * The speech bubbles of every agent, fed by the office's live events (`push`). Off, nothing is kept; a filter applies
- * to what arrives, and the view filters again, so a changed filter takes effect at once.
+ * The speech bubbles of every person, fed by the office's live events (`push`) and by the text being written (`write`).
+ * Off, nothing is kept; a filter applies to what arrives, and the view filters again, so a changed filter takes effect
+ * at once.
  */
-export function useSpeechBubbles(filter: BubbleFilter | null, selectedAgent: string | null) {
+export function useSpeechBubbles(filter: BubbleFilter | null, selected: string | null) {
   const [state, setState] = useState<BubbleState>({});
-  const latest = useRef({ filter, selectedAgent });
-  latest.current = { filter, selectedAgent };
+  const [writing, setWriting] = useState<Writing>({});
+  const latest = useRef({ filter, selected });
+  latest.current = { filter, selected };
   const ids = useRef(0);
 
-  const push = useCallback((event: AgentEvent) => {
-    const { filter: current, selectedAgent: selected } = latest.current;
-    if (!current) return;
+  const push = useCallback((event: AgentEvent, speaker: string | null | undefined = event.agentId) => {
+    const { filter: current, selected: chosen } = latest.current;
+    if (!current || !speaker) return;
+    if (endsWriting(event.type, event.data ?? {})) setWriting((before) => without(before, (person) => person === speaker));
     ids.current += 1;
-    const bubble = bubbleOf(event, ids.current);
-    if (!bubble || !passes(current, bubble.agentId, bubble.kind, selected)) return;
+    const bubble = bubbleOf(event, ids.current, speaker, current.long ? BUBBLE_LONG_CHARS : BUBBLE_CHARS);
+    if (!bubble || !passes(current, bubble.agentId, bubble.kind, chosen)) return;
     setState((before) => enqueue(before, bubble));
+  }, []);
+
+  const write = useCallback((speaker: string, text: string) => {
+    const { filter: current, selected: chosen } = latest.current;
+    if (!current || current.writing === false || !passes(current, speaker, "speech", chosen)) return;
+    setWriting((before) => ({ ...before, [speaker]: { text: ((before[speaker]?.text ?? "") + text).slice(-KEPT_CHARS), at: Date.now() } }));
   }, []);
 
   const enabled = filter !== null;
   useEffect(() => {
-    if (!enabled) setState({});
+    if (enabled) return;
+    setState({});
+    setWriting({});
   }, [enabled]);
 
-  const busy = Object.keys(state).length > 0;
+  const busy = Object.keys(state).length > 0 || Object.keys(writing).length > 0;
   useEffect(() => {
     if (!busy) return;
     setState((before) => advance(before, Date.now()));
-    const timer = setInterval(() => setState((before) => advance(before, Date.now())), TICK_MS);
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setState((before) => advance(before, now));
+      setWriting((before) => without(before, (_person, at) => now - at > WRITING_STALE_MS));
+    }, TICK_MS);
     return () => clearInterval(timer);
   }, [busy]);
 
-  return { bubbles: state, push };
+  return { bubbles: state, writing, push, write };
 }
