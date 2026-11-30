@@ -56,6 +56,18 @@ pnpm ugur admin create <email>        # erstes Owner-Konto, Passwort per verdeck
 
 Danach genügt `pnpm dev`. `pnpm ugur doctor` prüft Werkzeuge, Anmeldungen und Pflichtschlüssel.
 
+### Den Rechner als Maschine (Node) koppeln
+
+Zusätzlich zu den Voraussetzungen oben: Wrangler (`npm install --global wrangler`, für das schreibgeschützte Cloudflare-Profil in `pnpm ugur setup`) und ein laufendes Docker Desktop, denn Aufträge laufen in Containern. Auf Windows `winget install OpenJS.NodeJS.24`; ältere Node-Versionen lehnt `pnpm ugur doctor` ab.
+
+```bash
+pnpm ugur setup                  # Infisical-, Neon- und Cloudflare-Anmeldung im Browser
+pnpm ugur node join --stage dev  # Browser öffnet das Portal; der Owner bestätigt den Code, der Rechner bleibt verbunden
+pnpm ugur doctor                 # Abschnitt „machine“ zeigt, was noch offen ist
+```
+
+Später genügt `pnpm ugur node start --stage dev`. Der Geräteschlüssel liegt verschlüsselt unter `~/.ugur/nodes`; die Passphrase fragt die CLI verdeckt ab.
+
 Die tägliche Löschung abgelaufener Kontaktanfragen läuft ausschließlich auf Vercel-Production. Dafür ist `CRON_SECRET` nur für Stage `prod` deklariert und wird mit `pnpm ugur secrets generate --stage prod --apply` erzeugt. Anschließend `pnpm ugur hosting env --stage prod --apply` ausführen, damit Vercel Production den Schlüssel erhält, bevor die Site mit dem Cron-Plan ausgerollt wird. Wert nie anzeigen, kopieren oder in Logs übernehmen. `secrets audit --stage prod` prüft nur den Variablennamen; der erste Cron-Lauf und sein Ergebnis müssen in Vercel kontrolliert werden.
 
 Die CLI gibt Secret-Werte nie aus und übergibt sie auch nicht als Prozessargument: `secrets set`, `generate`, `copy`, `import` und `db provision` schreiben den Wert in eine nur für den eigenen Benutzer lesbare Datei in einem privaten Temp-Verzeichnis, reichen sie als `KEY=@datei` an Infisical und löschen sie sofort wieder.
