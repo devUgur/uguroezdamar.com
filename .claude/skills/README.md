@@ -29,6 +29,7 @@ Regeln für Skills:
 | `workers-best-practices`, `durable-objects`, `wrangler`, `agents-sdk` | cloudflare/skills `ff191de` | Apache-2.0 | – |
 | `grill-me`, `grilling` | mattpocock/skills `6f7f783` | MIT | – |
 | `improve-codebase-architecture`, `codebase-design`, `domain-modeling` | mattpocock/skills `6f7f783` | MIT | – |
+| `impeccable` | pbakaus/impeccable `e133001` (`.agents/skills/impeccable`, 4.12.1) | Apache-2.0 (`LICENSE.txt`, `NOTICE.md`) | ohne `scripts/`, `agents/`, Hooks, Live-Modus, `doctor`, `foundations` (laden eine ausführbare Datei nach); Einrichtung zeigt auf `design-system` und Briefing. Geprüft am 30.11.2026, Quelldateien byte-gleich mit dem Commit |
 | `agentic-actions-auditor`, `differential-review` | trailofbits/skills `149d7b2` | CC BY-SA 4.0, © Trail of Bits | `allowed-tools` entfernt |
 
 ## Lokal installiert, nicht im Repository
@@ -36,6 +37,8 @@ Regeln für Skills:
 | Skill | Quelle (Commit) | Wo | Warum nicht versioniert |
 | --- | --- | --- | --- |
 | `northflank` | northflank/skills `5f8fc7f` (24.11.2026) | `~/.claude/skills/northflank` beim Owner (`SOURCE.txt` dort) | Das Repository nennt keine Lizenz, und `references/` sind 19 MB aus der Northflank-Doku generiert. Für ein Repository, das Open Source werden soll, übernehmen wir das nicht. |
+
+Installationen mit `npx skills` legen `.agents/` und `skills-lock.json` im Checkout an. Beides bleibt lokal (`.gitignore`): Verbindlich ist die Tabelle oben. Nicht übernommen sind aus der Installation vom 30.11.2026 `ui-ux-pro-max`, `design`, `design-system`, `ui-styling`, `brand`, `banner-design` und `slides`: kein fester Commit-Stand, teils ohne Lizenzangabe, und `design-system` heißt wie der eigene Skill mit dem Vorrang.
 
 Für `northflank` gelten:
 - **Übernommen:** `SKILL.md` und `references/` unverändert, ohne `scripts/`. Geprüft am 27.11.2026: keine `allowed-tools`, keine Befehle beim Laden, keine Anweisungen an Agenten außerhalb der Doku.

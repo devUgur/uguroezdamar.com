@@ -12,7 +12,7 @@ Dieses Projekt hat ein freigegebenes Design. Allgemeine Design-Skills liefern Ha
 1. `AGENTS.md` (Abschnitt „UI und Styling“)
 2. [`docs/product/r2-design-brief.md`](../../../docs/product/r2-design-brief.md), das freigegebene Briefing (R2-A „Editorial Engineering“)
 3. Tokens in `apps/site/app/globals.css`
-4. erst danach `frontend-design`, `shadcn`, `vercel-composition-patterns`, `web-design-guidelines`
+4. erst danach `frontend-design`, `impeccable`, `shadcn`, `vercel-composition-patterns`, `web-design-guidelines`
 
 Der warme, helle Hintergrund mit Serif-Headlines (Playfair Display, Inter, JetBrains Mono) ist eine bewusste, vom Owner freigegebene Entscheidung. `frontend-design` nennt solche Looks „Standard“; hier gilt das Briefing, so wie `frontend-design` es selbst vorsieht. Nicht ändern, nicht „verbessern“.
 
