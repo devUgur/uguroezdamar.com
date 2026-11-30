@@ -3,7 +3,7 @@ import "server-only";
 import { cache } from "react";
 import { AgentsApiError, agentsApi, agentsApiOrigin, isAgentsApiId } from "@/src/adapters/agents-api";
 import { requireSession } from "@/src/adapters/session";
-import type { AgentSummary, Approval, ModelCatalog, OfficeBoard, OfficeRoom, OfficeDelivery, OfficeInitiative, OfficeSnapshot, OfficeTask, PolicyCatalog, Thread, ThreadDetail, ThreadProject } from "./types";
+import type { AgentSummary, Approval, ModelCatalog, OfficeBoard, OfficeRoom, OfficeDelivery, OfficeInitiative, OfficeSnapshot, OfficeTask, PolicyCatalog, Seat, Thread, ThreadDetail, ThreadProject } from "./types";
 
 /** Every chat read runs as the signed-in admin; without a session the portal login takes over. */
 export async function requireActor(): Promise<string> {
@@ -83,7 +83,7 @@ interface UsageSummary {
 /** All tasks, open approvals and today's usage; shared by the page and the background refresh (actions.ts). */
 export async function fetchOfficeBoard(actor: string): Promise<OfficeBoard> {
   const today = new Date().toISOString().slice(0, 10);
-  const [tasks, approvals, usage, policies, deliveries, initiatives] = await Promise.all([
+  const [tasks, approvals, usage, policies, deliveries, initiatives, seats] = await Promise.all([
     orFallback("tasks", agentsApi<OfficeTask[]>("/api/tasks", actor, { quiet: true }), []),
     orFallback("approvals", agentsApi<Approval[]>("/api/approvals", actor, { quiet: true }), []),
     orFallback(
@@ -99,8 +99,13 @@ export async function fetchOfficeBoard(actor: string): Promise<OfficeBoard> {
     orFallback("policies", agentsApi<PolicyCatalog>("/api/policies", actor, { quiet: true }), null),
     orFallback("deliveries", agentsApi<OfficeDelivery[]>("/api/deliveries", actor, { quiet: true }), []),
     orFallback("initiatives", agentsApi<OfficeInitiative[]>("/api/initiatives", actor, { quiet: true }), []),
+    orFallback(
+      "seats",
+      agentsApi<{ seats: Seat[] }>("/api/seats", actor, { quiet: true }).then((answer) => answer.seats),
+      [],
+    ),
   ]);
-  return { tasks, approvals, usage, policies, deliveries, initiatives };
+  return { tasks, approvals, usage, policies, deliveries, initiatives, seats };
 }
 
 export async function loadOfficeBoard(): Promise<OfficeBoard> {

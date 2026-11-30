@@ -28,6 +28,11 @@ export function LabelProjector({ figures, labels, simulation }: LabelProjectorPr
     for (const [id, group] of figures.current) {
       const element = labels.current.get(id);
       if (!element) continue;
+      if (!group.visible) {
+        if (written.get(element) !== "") element.style.visibility = "hidden";
+        written.set(element, "");
+        continue;
+      }
       point.set(group.position.x, simulation.view(id)?.seat ? SITTING : STANDING, group.position.z).project(camera);
       const x = Math.round((point.x * 0.5 + 0.5) * size.width * 2) / 2;
       const y = Math.round((-point.y * 0.5 + 0.5) * size.height * 2) / 2;

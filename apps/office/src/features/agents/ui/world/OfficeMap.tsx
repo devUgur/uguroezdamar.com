@@ -118,6 +118,7 @@ export function OfficeMap({ agents, states, simulation, selectedId, onSelect }: 
       else simulation.advance(Date.now());
       for (const [id, element] of figures.current) {
         const view = simulation.view(id);
+        element.style.display = view ? "" : "none";
         if (view) element.setAttribute("transform", `translate(${(view.position.x * SCALE).toFixed(1)} ${(view.position.z * SCALE).toFixed(1)})`);
       }
       frame = requestAnimationFrame(draw);

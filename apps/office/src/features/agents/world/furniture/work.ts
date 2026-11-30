@@ -58,7 +58,11 @@ export function desk(width = 1.5): Furniture {
       { at: { x: 0, z: SEAT_Z }, width: 0.5, depth: 0.5 },
     ],
     stations: [{ kind: "desk", at: { x: 0, z: SEAT_Z }, yaw: FACING, approach: { x: 0.64, z: SEAT_Z + 0.2 }, seat: CHAIR_SEAT }],
-    fixtures: [{ kind: "laptop", at: { x: 0, z: 0.14 }, y: top }],
+    fixtures: [
+      { kind: "laptop", at: { x: 0, z: 0.14 }, y: top },
+      // Only drawn where somebody has a sign: a machine names its workplace.
+      { kind: "sign", at: { x: 0, z: -0.33 }, y: top + 0.39 },
+    ],
     glows: [{ at: { x: 0, z: 0.1 }, radius: 1.1 }],
   });
 }

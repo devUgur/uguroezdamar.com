@@ -5,7 +5,7 @@
 export type Selection =
   | { kind: "usage" | "work" | "approvals" | "autonomy" | "initiatives" }
   | { kind: "new-task" | "new-initiative" }
-  | { kind: "agent" | "task" | "initiative"; id: string };
+  | { kind: "agent" | "task" | "initiative" | "seat"; id: string };
 
 export const AGENT_TABS = ["chat", "work", "settings", "profile"] as const;
 export type AgentTab = (typeof AGENT_TABS)[number];
@@ -14,6 +14,8 @@ export type AgentTab = (typeof AGENT_TABS)[number];
 export type MainView = "world" | "board";
 
 const AREAS = ["usage", "work", "approvals", "autonomy", "initiatives"] as const;
+/** "cloud" or "node:<id>" (GET /api/seats). */
+const SEAT = /^(?:cloud|node:[A-Za-z0-9-]{1,60})$/;
 const ID = /^[A-Za-z0-9-]{1,60}$/;
 
 interface Query {
@@ -31,6 +33,7 @@ export function parseSelection(query: Query): Selection | null {
   if (area) return { kind: area };
   if (value === "task:new") return { kind: "new-task" };
   if (value === "initiative:new") return { kind: "new-initiative" };
+  if (value.startsWith("seat:") && SEAT.test(value.slice(5))) return { kind: "seat", id: value.slice(5) };
   const [kind, id = ""] = value.split(":");
   if ((kind === "agent" || kind === "task" || kind === "initiative") && ID.test(id)) return { kind, id };
   return null;

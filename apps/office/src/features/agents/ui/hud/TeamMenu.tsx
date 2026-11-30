@@ -28,6 +28,8 @@ interface TeamMenuProps {
   agents: AgentSummary[];
   states: Record<string, AgentLiveState>;
   simulation: OfficeSimulation;
+  /** Whose machine is off. */
+  absent: readonly string[];
   selectedId: string | null;
   /** What each agent works on, by agent id. */
   tickets: Readonly<Record<string, string>>;
@@ -62,7 +64,7 @@ function Member({ agent, activity, ticket, simulation, onSelect }: { agent: Agen
 }
 
 /** The team with faces: choosing somebody moves the camera there and opens them in the inspector. */
-export function TeamMenu({ agents, states, simulation, selectedId, tickets, onSelect, onClear }: TeamMenuProps) {
+export function TeamMenu({ agents, states, absent, simulation, selectedId, tickets, onSelect, onClear }: TeamMenuProps) {
   const selected = agents.find((agent) => agent.id === selectedId) ?? null;
   const activityOf = (id: string) => states[id]?.activity ?? "idle";
   return (
@@ -85,7 +87,7 @@ export function TeamMenu({ agents, states, simulation, selectedId, tickets, onSe
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" sideOffset={8} className="w-72">
         {GROUPS.map(({ label, activities }) => {
-          const members = agents.filter((agent) => activities.includes(activityOf(agent.id)));
+          const members = agents.filter((agent) => !absent.includes(agent.id) && activities.includes(activityOf(agent.id)));
           if (!members.length) return null;
           return (
             <DropdownMenuGroup key={label}>
@@ -96,6 +98,19 @@ export function TeamMenu({ agents, states, simulation, selectedId, tickets, onSe
             </DropdownMenuGroup>
           );
         })}
+        {absent.length ? (
+          <DropdownMenuGroup>
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Offline</DropdownMenuLabel>
+            {agents
+              .filter((agent) => absent.includes(agent.id))
+              .map((agent) => (
+                <DropdownMenuItem key={agent.id} onSelect={() => onSelect(agent.id)} className="gap-3 py-1.5 opacity-70">
+                  <AgentAvatar agent={agent} />
+                  <span className="truncate font-medium">{agent.name}</span>
+                </DropdownMenuItem>
+              ))}
+          </DropdownMenuGroup>
+        ) : null}
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
           <DropdownMenuSub>

@@ -88,6 +88,22 @@ const BOARD: OfficeBoard = {
     delivery("t2", "awaiting_acceptance", "Wartet auf deine Abnahme: Autonomie „Ausgewogen“.", [step("implement", "done", "developer", "Übergabe:\n- Branch agent/check"), step("qa", "done", "reviewer", "Kriterien erfüllt.")]),
     delivery("t3", "waiting_owner", "Der Commit braucht eine Freigabe.", [step("implement", "failed", "developer")]),
   ],
+  seats: [
+    {
+      id: "node:11111111-1111-4111-8111-111111111111", kind: "node", name: "Desktop", status: "online",
+      occupant: { id: "developer@node:11111111-1111-4111-8111-111111111111", role: "developer", name: "Developer · Desktop" },
+      device: { platform: "win32", logicalCpus: 16, memoryBytes: 32 * 1024 ** 3 }, capabilities: { containers: true, coders: ["claude"] }, projectId: null, lastSeenAt: NOW,
+      jobs: [{ taskId: "t1", title: "Abschnitt „Entwicklung“ in der README ergänzen", projectId: "beispiel-a", threadId: THREAD, phase: "coding", startedAt: Math.floor(Date.now() / 1000) - 660 }],
+      recent: [{ runId: "r1", taskId: "t2", title: "Prüfskript für Markdown anlegen", projectId: "beispiel-a", status: "done", startedAt: (NOW - 5400) * 1000, endedAt: (NOW - 4200) * 1000 }],
+    },
+    {
+      id: "node:22222222-2222-4222-8222-222222222222", kind: "node", name: "Laptop", status: "offline",
+      occupant: { id: "developer@node:22222222-2222-4222-8222-222222222222", role: "developer", name: "Developer · Laptop" },
+      device: { platform: "darwin", logicalCpus: 8, memoryBytes: 16 * 1024 ** 3 }, capabilities: { containers: false, coders: ["claude"] }, projectId: "beispiel-b", lastSeenAt: NOW - 7200,
+      jobs: [], recent: [],
+    },
+    { id: "cloud", kind: "cloud", name: "Cloud", status: "online", occupant: { id: "developer@cloud", role: "developer", name: "Developer · Cloud" }, device: null, capabilities: null, projectId: null, lastSeenAt: null, jobs: [], recent: [] },
+  ],
   initiatives: [
     {
       id: "i1",

@@ -90,7 +90,11 @@ export const Figure = memo(function Figure({ id, role, simulation, colors, selec
 
   useFrame(({ clock }, delta) => {
     const view = simulation.view(id);
-    if (!view || !root.current) return;
+    if (root.current) root.current.visible = view !== null;
+    if (!view || !root.current) {
+      current.current = null;
+      return;
+    }
     poseFor(target, view, clock.elapsedTime + offset);
     if (!current.current) current.current = { ...target };
     blendPose(current.current, target, Math.min(delta, 0.1));

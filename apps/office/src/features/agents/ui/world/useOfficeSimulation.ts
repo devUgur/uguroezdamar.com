@@ -5,6 +5,8 @@ import type { AgentSummary } from "../../types";
 import { OfficeSimulation, type Caption } from "../../world/simulation";
 import type { AgentLiveState } from "../office/agentState";
 
+const NOBODY: readonly string[] = [];
+
 interface Member {
   id: string;
   role: string;
@@ -15,7 +17,7 @@ interface Member {
  * The office in motion for these agents: one simulation that both views draw. It lasts as long as the team stays the
  * same; activities only go in, nothing is ever rebuilt because somebody starts to work.
  */
-export function useOfficeSimulation(agents: AgentSummary[], states: Record<string, AgentLiveState>) {
+export function useOfficeSimulation(agents: AgentSummary[], states: Record<string, AgentLiveState>, absent: readonly string[] = NOBODY) {
   const key = JSON.stringify(agents.map(({ id, role, desk }) => ({ id, role, desk })));
   const team = useMemo(() => JSON.parse(key) as Member[], [key]);
   const latest = useRef(states);
@@ -25,6 +27,10 @@ export function useOfficeSimulation(agents: AgentSummary[], states: Record<strin
     latest.current = states;
     for (const [id, { activity, since }] of Object.entries(states)) simulation.setActivity(id, activity, since || undefined);
   }, [simulation, states]);
+
+  useEffect(() => {
+    for (const { id } of team) simulation.setPresent(id, !absent.includes(id));
+  }, [simulation, team, absent]);
 
   return { simulation, team };
 }

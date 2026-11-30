@@ -10,6 +10,7 @@ import { CameraRig, type CameraApi } from "./CameraRig";
 import { Figure } from "./figure/Figure";
 import type { OfficeWallBoard } from "./fixtures/Board";
 import { Fixtures } from "./fixtures/Fixtures";
+import type { OfficeSigns } from "./fixtures/Sign";
 import { FigureShadows, Ground } from "./Ground";
 import type { Insets } from "./framing";
 import { LabelProjector } from "./LabelProjector";
@@ -35,6 +36,7 @@ export interface OfficeSceneProps {
   /** Called once the first frames have been drawn, so the page can drop its loading hint. */
   onReady: () => void;
   board: OfficeWallBoard;
+  signs: OfficeSigns;
 }
 
 /** Until then every material has been drawn once (fixtures warm up). */
@@ -57,7 +59,7 @@ function Clock({ simulation, reducedMotion, onReady }: { simulation: OfficeSimul
  * The office in 3D. It renders when the team, the selection or the theme changes; everything that moves reads the
  * simulation in its own frame callback, without React.
  */
-function OfficeScene({ team, simulation, selectedId, onSelect, labels, camera, insets, quality: wanted, onReady, board }: OfficeSceneProps) {
+function OfficeScene({ team, simulation, selectedId, onSelect, labels, camera, insets, quality: wanted, onReady, board, signs }: OfficeSceneProps) {
   const colors = useWorldColors();
   const quality = useQuality(wanted);
   const reducedMotion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches, []);
@@ -84,7 +86,7 @@ function OfficeScene({ team, simulation, selectedId, onSelect, labels, camera, i
       {plan.rooms.map((room) => (
         <RoomMark key={room.id} room={room} simulation={simulation} colors={colors} />
       ))}
-      <Fixtures simulation={simulation} colors={colors} board={board} />
+      <Fixtures simulation={simulation} colors={colors} board={board} signs={signs} />
       <FigureShadows ids={ids} simulation={simulation} color={colors.world.ink} />
       {team.map(({ id, role }) => (
         <Figure key={id} id={id} role={role} simulation={simulation} colors={colors} selected={selectedId === id} registry={figures} onSelect={onSelect} />

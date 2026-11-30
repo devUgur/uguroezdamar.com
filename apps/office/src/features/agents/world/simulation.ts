@@ -66,6 +66,8 @@ export class OfficeSimulation {
   private readonly actors = new Map<string, Actor>();
   private readonly activities = new Map<string, Activity>();
   private readonly cups = new Set<string>();
+  /** Whose desk stays empty: their machine is off. */
+  private readonly absent = new Set<string>();
   /** Since when an activity holds; when it became "idle", the agent has just finished its work. */
   private readonly since = new Map<string, number>();
   private readonly pauses: PausePlan;
@@ -98,6 +100,22 @@ export class OfficeSimulation {
     if (before === undefined || before === activity) return;
     this.activities.set(agentId, activity);
     this.since.set(agentId, since);
+  }
+
+  /** Somebody comes in or leaves. Who is away has a desk, but is nowhere in the office. */
+  setPresent(agentId: string, present: boolean): void {
+    if (!this.activities.has(agentId) || present === !this.absent.has(agentId)) return;
+    if (present) {
+      this.absent.delete(agentId);
+      const goal = this.goalOf(agentId);
+      if (goal) this.actors.set(agentId, new Actor(agentId, goal, this.now));
+    } else {
+      this.absent.add(agentId);
+      this.actors.delete(agentId);
+      this.cups.delete(agentId);
+      this.handoffs = this.handoffs.filter((handoff) => handoff.from !== agentId && handoff.to !== agentId);
+    }
+    this.updateCaptions();
   }
 
   /** Shown only when the giving agent is free: a working one is not called away from its desk for a picture. */
@@ -149,6 +167,7 @@ export class OfficeSimulation {
   private placeEverybody(): void {
     this.actors.clear();
     for (const id of this.activities.keys()) {
+      if (this.absent.has(id)) continue;
       const goal = this.goalOf(id);
       if (goal) this.actors.set(id, new Actor(id, goal, this.now));
     }

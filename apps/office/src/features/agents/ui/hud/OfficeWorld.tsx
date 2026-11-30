@@ -10,6 +10,7 @@ import { cameraKeys } from "../world/cameraKeys";
 import type { CameraApi } from "../world/CameraRig";
 import { FigureLabels } from "../world/FigureLabels";
 import type { OfficeWallBoard } from "../world/fixtures/Board";
+import type { OfficeSigns } from "../world/fixtures/Sign";
 import type { Insets } from "../world/framing";
 import type { LabelElements } from "../world/labels";
 import { OfficeMap } from "../world/OfficeMap";
@@ -52,6 +53,7 @@ interface OfficeWorldProps {
   onSelect: (id: string) => void;
   /** The board on the wall of the planning room. */
   board: OfficeWallBoard;
+  signs: OfficeSigns;
   camera: RefObject<CameraApi | null>;
   insets: RefObject<Insets>;
   prefs: StagePrefs | null;
@@ -63,7 +65,7 @@ interface OfficeWorldProps {
  * The office itself, over the whole stage: the 3D scene or the flat map of the same simulation. Nothing that lies over
  * it unmounts or resizes it; the layers only tell it, in `insets`, which part they cover.
  */
-export const OfficeWorld = memo(function OfficeWorld({ agents, states, simulation, team, selectedId, onSelect, board, camera, insets, prefs, canDraw, onFailure }: OfficeWorldProps) {
+export const OfficeWorld = memo(function OfficeWorld({ agents, states, simulation, team, selectedId, onSelect, board, signs, camera, insets, prefs, canDraw, onFailure }: OfficeWorldProps) {
   const [ready, setReady] = useState(false);
   const labels = useRef<LabelElements>(new Map());
   const markReady = useCallback(() => setReady(true), []);
@@ -89,7 +91,7 @@ export const OfficeWorld = memo(function OfficeWorld({ agents, states, simulatio
       className="relative h-full w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
     >
       <SceneBoundary onError={onFailure}>
-        <OfficeScene team={team} simulation={simulation} selectedId={selectedId} onSelect={onSelect} labels={labels} camera={camera} insets={insets} quality={prefs.quality} onReady={markReady} board={board} />
+        <OfficeScene team={team} simulation={simulation} selectedId={selectedId} onSelect={onSelect} labels={labels} camera={camera} insets={insets} quality={prefs.quality} onReady={markReady} board={board} signs={signs} />
       </SceneBoundary>
       <FigureLabels agents={agents} states={states} simulation={simulation} selectedId={selectedId} elements={labels} mode={prefs.labels} />
       {ready ? null : <Loading />}

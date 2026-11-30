@@ -13,6 +13,7 @@ import { ApprovalsView } from "./ApprovalsView";
 import { AutonomyView } from "./AutonomyView";
 import { Panel } from "./frame";
 import { InitiativesView } from "./InitiativesView";
+import { SeatView } from "./SeatView";
 import type { AgentTab, Selection } from "./selection";
 import { UsageView } from "./UsageView";
 import { WorkView } from "./WorkView";
@@ -28,9 +29,11 @@ interface InspectorContentProps {
   approvals: Approval[];
   projects: ThreadProject[];
   agents: AgentSummary[];
+  /** Who is seen in the world: the agents, with one developer per seat. */
+  people: AgentSummary[];
   states: Record<string, AgentLiveState>;
   canManage: boolean;
-  onSelect: (selection: Selection | null) => void;
+  onSelect: (selection: Selection | null, tab?: AgentTab) => void;
   onTab: (tab: AgentTab) => void;
   onBoard: () => void;
   onDecided: (approvalId: string) => void;
@@ -38,7 +41,7 @@ interface InspectorContentProps {
 }
 
 /** The view of the inspector for what is selected. */
-export function InspectorContent({ selection, tab, title, scope, board, tasks, approvals, projects, agents, states, canManage, onSelect, onTab, onBoard, onDecided, onChanged }: InspectorContentProps) {
+export function InspectorContent({ selection, tab, title, scope, board, tasks, approvals, projects, agents, people, states, canManage, onSelect, onTab, onBoard, onDecided, onChanged }: InspectorContentProps) {
   const back = () => onSelect(null);
   const projectName = (id: string | null) => projects.find((project) => project.id === id)?.name ?? id ?? "ohne Projekt";
 
@@ -85,6 +88,11 @@ export function InspectorContent({ selection, tab, title, scope, board, tasks, a
       const agent = agents.find((entry) => entry.id === selection.id);
       if (!agent) return <Missing what="Agent" onBack={back} />;
       return <AgentView agent={agent} state={states[agent.id]} scope={scope} scopeName={scope ? projectName(scope) : null} tasks={board.tasks} deliveries={board.deliveries} tab={tab} onTab={onTab} onSelect={onSelect} onBack={back} />;
+    }
+    case "seat": {
+      const seat = board.seats.find((entry) => entry.id === selection.id);
+      if (!seat) return <Missing what="Arbeitsplatz" onBack={back} />;
+      return <SeatView seat={seat} person={people.find((person) => person.id === seat.occupant.id) ?? null} deliveries={board.deliveries} projectName={projectName} onSelect={onSelect} onBack={back} />;
     }
     case "task": {
       const task = board.tasks.find((entry) => entry.id === selection.id);

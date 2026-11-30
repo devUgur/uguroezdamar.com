@@ -229,6 +229,34 @@ export interface NewTask {
   priority: OfficeTask["priority"];
 }
 
+/** A workplace (GET /api/seats, ADR 0048): a paired machine or the cloud, each with a developer of its own. */
+export interface Seat {
+  id: string;
+  kind: "node" | "cloud";
+  name: string;
+  status: "online" | "offline";
+  occupant: { id: string; role: string; name: string };
+  device: { platform: string | null; logicalCpus: number | null; memoryBytes: number | null } | null;
+  capabilities: { containers: boolean; coders: string[] } | null;
+  /** The project this machine is bound to; null means every project. */
+  projectId: string | null;
+  lastSeenAt: number | null;
+  /** What is being implemented here right now; on a machine one job at most. */
+  jobs: { taskId: string; title: string; projectId: string | null; threadId: string; phase: string | null; startedAt: number }[];
+  recent: SeatRun[];
+}
+
+/** Times in milliseconds, as the usage ledger keeps them; jobs and lastSeenAt count in seconds. */
+export interface SeatRun {
+  runId: string;
+  taskId: string | null;
+  title: string | null;
+  projectId: string | null;
+  status: string;
+  startedAt: number;
+  endedAt: number | null;
+}
+
 /** The room: agents, what they do and the projects of the scope menu. Loaded once per page view. */
 export interface OfficeRoom {
   agents: AgentSummary[];
@@ -300,4 +328,6 @@ export interface OfficeBoard {
   /** Open workflows and those of the last two weeks. */
   deliveries: OfficeDelivery[];
   initiatives: OfficeInitiative[];
+  /** The workplaces; empty when they could not be read, then the office shows the one developer. */
+  seats: Seat[];
 }

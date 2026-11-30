@@ -7,6 +7,7 @@ import { COLUMNS, type StatusCounts } from "../board/board";
 import { phaseOf } from "../initiatives/phase";
 import { ACTIVITY_LABEL, type AgentLiveState } from "../office/agentState";
 import { LEVEL_LABEL } from "../office/autonomy";
+import { usePortalUrl } from "../portal";
 import { groupTitle, Panel, Tile, textLink } from "./frame";
 import type { OwnerItem } from "./needsOwner";
 import { RunningNow } from "./RunningNow";
@@ -19,8 +20,12 @@ interface OverviewProps {
   counts: StatusCounts;
   waiting: OwnerItem[];
   agents: AgentSummary[];
+  /** Who is seen in the world, and who of them is away. */
+  people: AgentSummary[];
+  absent: readonly string[];
   states: Record<string, AgentLiveState>;
   onSelect: (selection: Selection) => void;
+  onPick: (personId: string) => void;
 }
 
 const SHOWN = 5;
@@ -48,7 +53,8 @@ function Waiting({ items, onSelect }: { items: OwnerItem[]; onSelect: (selection
 }
 
 /** The inspector without a selection: what needs Ugur, then every area of the office as a way in. */
-export function Overview({ title, scope, board, counts, waiting, agents, states, onSelect }: OverviewProps) {
+export function Overview({ title, scope, board, counts, waiting, agents, people, absent, states, onSelect, onPick }: OverviewProps) {
+  const portalUrl = usePortalUrl();
   const { usage, policies } = board;
   const spend = usage ? (scope ? (usage.byProject[scope] ?? { costUsd: 0, calls: 0 }) : usage) : null;
   const open = COLUMNS.filter((column) => column.status !== "done").reduce((sum, column) => sum + counts[column.status], 0);
@@ -104,19 +110,22 @@ export function Overview({ title, scope, board, counts, waiting, agents, states,
           Team
         </h3>
         <ul className="flex flex-col">
-          {agents.map((agent) => {
+          {people.map((agent) => {
             const activity = states[agent.id]?.activity ?? "idle";
             return (
               <li key={agent.id}>
-                <button type="button" onClick={() => onSelect({ kind: "agent", id: agent.id })} className="flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <button type="button" onClick={() => onPick(agent.id)} className="flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <AgentAvatar agent={agent} activity={activity} />
                   <span className="min-w-0 flex-1 truncate">{agent.name}</span>
-                  <span className={cn("text-xs text-muted-foreground", activity === "error" && "text-destructive")}>{ACTIVITY_LABEL[activity]}</span>
+                  <span className={cn("text-xs text-muted-foreground", activity === "error" && "text-destructive")}>{absent.includes(agent.id) ? "offline" : ACTIVITY_LABEL[activity]}</span>
                 </button>
               </li>
             );
           })}
         </ul>
+        <a href={`${portalUrl}/settings/machines`} className={cn(textLink, "self-start")}>
+          Rechner verbinden
+        </a>
       </section>
     </Panel>
   );

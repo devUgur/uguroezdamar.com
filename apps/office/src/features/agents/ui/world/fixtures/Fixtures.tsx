@@ -7,15 +7,17 @@ import { Board, type OfficeWallBoard } from "./Board";
 import { Cat, CoffeeSteam, Fire } from "./cosy";
 import { Laptop } from "./Laptop";
 import { Rack } from "./Rack";
+import { Sign, type OfficeSigns } from "./Sign";
 
 export interface FixturesProps {
   simulation: OfficeSimulation;
   colors: WorldColors;
   board: OfficeWallBoard;
+  signs: OfficeSigns;
 }
 
 /** Everything in the rooms that moves or changes. */
-export const Fixtures = memo(function Fixtures({ simulation, colors, board }: FixturesProps) {
+export const Fixtures = memo(function Fixtures({ simulation, colors, board, signs }: FixturesProps) {
   return simulation.plan.fixtures.map((fixture) => {
     const shared = { fixture, simulation, colors };
     switch (fixture.kind) {
@@ -29,6 +31,10 @@ export const Fixtures = memo(function Fixtures({ simulation, colors, board }: Fi
         return <Cat key={fixture.id} {...shared} />;
       case "fire":
         return <Fire key={fixture.id} {...shared} />;
+      case "sign": {
+        const sign = fixture.ownerId ? signs.byOwner[fixture.ownerId] : undefined;
+        return sign ? <Sign key={fixture.id} fixture={fixture} sign={sign} colors={colors} onOpen={signs.onOpen} /> : null;
+      }
       case "board":
         return <Board key={fixture.id} fixture={fixture} colors={colors} board={board} />;
     }

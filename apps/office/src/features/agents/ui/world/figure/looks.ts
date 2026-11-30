@@ -53,7 +53,8 @@ function pick<T>(list: readonly T[], seed: string): T {
 
 /** Anybody who joins later gets a look drawn from the id: always the same for the same agent. */
 export function lookOf(agentId: string): Look {
-  const known = TEAM[agentId];
+  // The developer in the cloud is the developer everybody knows; each machine has one of its own.
+  const known = TEAM[agentId === "developer@cloud" ? "developer" : agentId];
   if (known) return known;
   const outfit = pick(OUTFITS, `${agentId}:outfit`);
   const style = pick(HAIRSTYLES, `${agentId}:style`);

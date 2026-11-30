@@ -61,8 +61,8 @@ Das Zeitlimit von 40 Minuten bleibt als Fangnetz für Schritte in der Cloud, der
 | `GET /api/seats` | erledigt: je Platz Name, Gerät, Fähigkeiten, eigener Entwickler (`occupant`), laufendes Ticket mit Projekt und Phase, die letzten fünf Läufe |
 | Ein Ticket je Rechner | erledigt: Ein beschäftigter Rechner wird übersprungen; der nächste freie bekommt das Ticket, sonst die Cloud |
 | Beweis als Test | erledigt: `tests/scenario-two-machines.test.ts` lässt zwei Tickets aus zwei Projekten gleichzeitig auf zwei Rechnern laufen, das dritte in der Cloud |
-| Platz in der Welt je Rechner | offen, Office-Sitzung: ein Schreibtisch je Eintrag aus `/api/seats`, mit dem `occupant` als Figur |
-| Rechner als Auswahl im Inspector | offen und nicht zugeteilt: Die Inspector-Sitzung ist beendet, und `apps/office/src/features/agents/ui/**` ist bis zum Push des Oberflächen-Umbaus der Office-Sitzung gesperrt. Danach übernimmt sie oder eine neue Sitzung. Inhalt: Gerät, laufender Auftrag mit Phase, letzte Läufe, Link auf `/settings/machines`; Daten aus `GET /api/seats`, ohne Polling. Ansatzpunkte: `inspector/selection.ts` (neue Art „seat“), `InspectorContent.tsx`, `StepProgress` für die Phase |
+| Platz in der Welt je Rechner | gebaut: ein Schreibtisch je Eintrag aus `/api/seats` mit Schild (Name des Rechners, Projekt des laufenden Tickets, „frei“ oder „offline“) und dem `occupant` als eigener Figur; offline ist der Platz leer. Reine Zuordnung in `ui/office/seats.ts`, Test `tests/office-seats.test.ts`. Die Anzeige online/offline folgt dem nächsten Ereignis oder Neuladen, solange die API den Wechsel nicht meldet |
+| Rechner als Auswahl im Inspector | gebaut (`?select=seat:…`): Gerät, Fähigkeiten, Projekt, laufender Auftrag mit Phasen, letzte Läufe, Weg zum Entwickler und zu `/settings/machines`. Ein Klick auf Figur oder Schild führt hin. Wörtliche Ausgabe des Auftrags, Koppeln und Widerrufen bleiben im Portal |
 | Bestätigung auf dev mit zweitem Rechner | offen: braucht einen zweiten gekoppelten Rechner |
 
 **Maschine verbinden ohne Nachschlagen (30.11.2026):**
@@ -292,8 +292,8 @@ Die Auswahl steht in der URL (`/?select=agent:developer&tab=chat`, `?view=board`
 ### Die Welt
 
 - **Zonen statt eines Raums**, aus Daten gebaut (Stand 30.11.2026, ADR 0047): Forum (Mitte, Übergaben am Forumstisch), Command (Chef), Planning (Planer), Dev (Entwickler), QA (Reviewer), Server (Cloud-Plätze und Verbrauchsanzeigen) und Lounge (Pausen). Namen im Code: `forum`, `command`, `planning`, `dev`, `server`, `qa`, `lounge`; die Anzeige ist noch deutsch und wird mit Phase 3 englisch.
-- **Plätze:** Bis Phase 2 hängt ein Schreibtisch an der Rolle, noch nicht am Rechner. Die Entwicklung wächst je vier Plätze um einen Raum. Ziel bleibt ein Schreibtisch je Arbeitsplatz: Kommt ein Rechner dazu, kommt ein Tisch dazu.
-- **Arbeitsplätze zeigen ihr Gerät:** Name des Rechners, Laptop oder Tower, Bildschirm an bei „online“, dunkel und leerer Stuhl bei „offline“.
+- **Plätze:** In der Entwicklung gehört jeder Schreibtisch zu einem Arbeitsplatz (Rechner oder Cloud): Kommt ein Rechner dazu, kommt ein Tisch mit eigenem Entwickler dazu. Alle anderen Tische hängen an der Rolle. Die Entwicklung wächst je vier Plätze um einen Raum.
+- **Arbeitsplätze zeigen ihr Gerät:** Schild mit dem Namen des Rechners, leerer Platz bei „offline“ (gebaut). Offen: Laptop oder Tower je Gerät, Licht aus bei „offline“.
 - **Projektfarbe:** Wer an einem Ticket arbeitet, trägt die Farbe des Projekts. Bei gewähltem Projekt sind die anderen Figuren gedimmt.
 - **Verhalten nur aus Ereignissen:** Gearbeitet wird immer am eigenen Platz (tippen bei Umsetzung), Übergaben finden am Forumstisch statt, Hand heben bei offener Freigabe, rot bei Fehler. Einen Gang zum Board bei Zuteilung gibt es nicht. Leerlauf sind Pausen in Lounge und Forum (Kaffee, Sofa, plaudern, Kicker); sie rechnet der Browser allein und sie kosten keinen Request.
 - **Figuren und Möbel:** derzeit eigene Bauteile aus Code, keine GLTF-Modelle. Die Gestaltung der neuen Welt hat der Owner am 30.11.2026 freigegeben; nach E7 bleiben die eigenen Bauteile.

@@ -7,10 +7,11 @@ import { countByStatus, tasksInScope } from "../board/board";
 import { currentTickets } from "../board/tickets";
 import { needsOwner } from "../inspector/needsOwner";
 import { useOfficeSimulation } from "../world/useOfficeSimulation";
+import { absentFrom, peopleOf, personOf, seatOf, signsOf, statesOf } from "./seats";
 import { useOfficeLive } from "./useOfficeLive";
 
 /** Live events after which the board data is stale. */
-const WORK_EVENT = /^(task_|approval_|policy_|workflow_|agent_handoff$|local_implementation$|project_policy_changed$|message$|stopped$|error$)/;
+const WORK_EVENT = /^(task_|approval_|policy_|workflow_|node_|agent_handoff$|local_implementation$|project_policy_changed$|message$|stopped$|error$)/;
 
 /**
  * Everything the office shows, live: what the agents do, the simulation that moves them, and the work of the scope.
@@ -38,19 +39,31 @@ export function useOfficeData(room: OfficeRoom, initialBoard: OfficeBoard, liveO
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const live = useOfficeLive(agents, liveOrigin, room.presence, room.presenceError, onLiveEvent);
-  const { simulation, team } = useOfficeSimulation(agents, live.states);
+  const { seats } = board;
+  const people = useMemo(() => peopleOf(agents, seats), [agents, seats]);
+  const states = useMemo(() => statesOf(live.states, seats), [live.states, seats]);
+  const absent = useMemo(() => absentFrom(seats), [seats]);
+  const { simulation, team } = useOfficeSimulation(people, states, absent);
   useEffect(() => {
-    handOff.current = (from, to) => simulation.handOff(from, to);
-  }, [simulation]);
+    handOff.current = (from, to) => simulation.handOff(personOf(seats, from), personOf(seats, to));
+  }, [simulation, seats]);
 
   // A decided approval leaves at once, not only with the next refresh.
   const current = useMemo(() => ({ ...board, approvals: board.approvals.filter((approval) => !decided.has(approval.id)) }), [board, decided]);
   const tasks = useMemo(() => tasksInScope(current.tasks, scope), [current.tasks, scope]);
   const counts = useMemo(() => countByStatus(tasks), [tasks]);
   const waiting = useMemo(() => needsOwner(current, scope), [current, scope]);
-  const tickets = useMemo(() => currentTickets(current), [current]);
+  const tickets = useMemo(() => {
+    const known = currentTickets(current);
+    for (const seat of seats) if (seat.jobs[0]) known[seat.occupant.id] = seat.jobs[0].title;
+    return known;
+  }, [current, seats]);
+  // Written anew only when a sign says something else: each one is a picture.
+  const signKey = JSON.stringify(signsOf(seats, (id) => room.projects.find((project) => project.id === id)?.name ?? id));
+  const signs = useMemo(() => JSON.parse(signKey) as ReturnType<typeof signsOf>, [signKey]);
+  const seatAt = useCallback((personId: string | null) => seatOf(seats, personId), [seats]);
   const approvals = useMemo(() => current.approvals.filter((approval) => !scope || !approval.projectId || approval.projectId === scope), [current.approvals, scope]);
   const decide = useCallback((id: string) => setDecided((ids) => new Set(ids).add(id)), []);
 
-  return { board: current, tasks, counts, waiting, tickets, approvals, simulation, team, live, reload, decide };
+  return { board: current, tasks, counts, waiting, tickets, approvals, people, states, absent, signs, seatAt, simulation, team, live, reload, decide };
 }

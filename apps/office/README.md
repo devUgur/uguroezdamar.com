@@ -22,6 +22,7 @@ Das Office ist die Arbeitsfläche mit den Agenten: 3D-Büro im Vollbild, Bereich
   - Über der Zeichenfläche keine Unschärfe (`backdrop-blur`): Sie kostet in jedem Bild GPU-Zeit.
   - Ansicht, Beschriftung, Bildschärfe und Breite des Inspectors merkt sich der Browser (`stagePrefs`), die Seitenleiste ein Cookie. Bereich, Auswahl und Tafel stehen in der Adresse.
   - Die Porträts (`hud/portraits`) sind die Figuren der Welt, einmal je Farbschema klein gezeichnet.
+- Arbeitsplätze (ADR 0048): `ui/office/seats.ts` macht aus `/api/seats` die Figuren der Entwicklung, eine je Rechner und eine für die Cloud; hinter allen steht derselbe Agent `developer`. Schild am Tisch: `ui/world/fixtures/Sign`, Ansicht: `ui/inspector/SeatView`.
 - `src/features/agents/` enthält Büro, Tafel (`ui/board/`), Chat, Einstellungen, Queries und Server Actions.
 - `src/adapters/agents-api.ts` ruft die API auf (Service-Token, nur serverseitig).
 - `src/adapters/session*.ts` enthält die signierte Office-Session.

@@ -22,6 +22,7 @@ import { useDesktop } from "../inspector/useDesktop";
 import { useInspector } from "../inspector/useInspector";
 import type { CameraApi } from "../world/CameraRig";
 import type { Insets } from "../world/framing";
+import { agentIdOf } from "./seats";
 import { useOfficeData } from "./useOfficeData";
 import { useOfficeScope } from "./useOfficeScope";
 
@@ -44,11 +45,13 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
   const { agents, projects } = room;
   const [scope, setScope] = useOfficeScope(projects);
   const { selection, tab, view, select, setTab, setView } = useInspector();
-  const { board, tasks, counts, waiting, tickets, approvals, simulation, team, live, reload, decide } = useOfficeData(room, initialBoard, liveOrigin, scope);
+  const { board, tasks, counts, waiting, tickets, approvals, people, states, absent, signs, seatAt, simulation, team, live, reload, decide } = useOfficeData(room, initialBoard, liveOrigin, scope);
   const [prefs, setPrefs] = useStagePrefs();
   const [canDraw, giveUp] = useCanDraw();
   const desktop = useDesktop();
-  const portraits = usePortraits(agents, canDraw);
+  // The developer behind the seats is no figure, but the author of tickets: his face is needed too.
+  const everybody = useMemo(() => [...people, ...agents.filter((agent) => !people.includes(agent))], [people, agents]);
+  const portraits = usePortraits(everybody, canDraw);
   const camera = useRef<CameraApi | null>(null);
   const insets = useRef<Insets>({ top: BAR, right: 0 });
   const [stage, setStage] = useState<HTMLElement | null>(null);
@@ -58,7 +61,9 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
   const project = projects.find((entry) => entry.id === scope) ?? null;
   const title = project?.name ?? "Firma";
   const open = desktop ? (prefs?.inspectorOpen ?? false) : sheet;
-  const selectedAgent = selection?.kind === "agent" ? (agents.find((agent) => agent.id === selection.id) ?? null) : null;
+  const seat = selection?.kind === "seat" ? (board.seats.find((entry) => entry.id === selection.id) ?? null) : null;
+  const selectedId = seat ? seat.occupant.id : selection?.kind === "agent" ? selection.id : null;
+  const selected = people.find((person) => person.id === selectedId) ?? null;
 
   const setOpen = useCallback((next: boolean) => (desktop ? setPrefs({ inspectorOpen: next }) : setSheet(next)), [desktop, setPrefs]);
   /** Something to read: the inspector shows it. Choosing somebody in the world only moves the camera there. */
@@ -69,7 +74,19 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
     },
     [select, setOpen],
   );
-  const pick = useCallback((id: string) => select({ kind: "agent", id }), [select]);
+  const pick = useCallback(
+    (id: string) => {
+      const place = seatAt(id);
+      select(place ? { kind: "seat", id: place.id } : { kind: "agent", id });
+      // Nobody sits there to follow: the camera goes to the empty desk.
+      const desk = place?.status === "offline" ? simulation.plan.desks.get(id) : null;
+      if (desk) camera.current?.flyTo(desk);
+    },
+    [select, seatAt, simulation],
+  );
+  const openSeat = useCallback((id: string) => show({ kind: "seat", id }), [show]);
+  const deskSigns = useMemo(() => ({ byOwner: signs, onOpen: openSeat }), [signs, openSeat]);
+  const follow = selected && !absent.includes(selected.id) ? selected.id : null;
   const openBoard = useCallback(() => setView("board"), [setView]);
   const wallBoard = useMemo(() => ({ title, counts, onOpen: openBoard }), [title, counts, openBoard]);
   const cover = useCallback((right: number) => {
@@ -100,7 +117,7 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
         onCover={cover}
         world={
           agents.length ? (
-            <OfficeWorld agents={agents} states={live.states} simulation={simulation} team={team} selectedId={selectedAgent?.id ?? null} onSelect={pick} board={wallBoard} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} onFailure={giveUp} />
+            <OfficeWorld agents={people} states={states} simulation={simulation} team={team} selectedId={follow} onSelect={pick} board={wallBoard} signs={deskSigns} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} onFailure={giveUp} />
           ) : (
             <Empty className="h-full">
               <EmptyHeader>
@@ -122,6 +139,7 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
               approvals={approvals}
               projects={projects}
               agents={agents}
+              people={people}
               states={live.states}
               canManage={canManage}
               onSelect={show}
@@ -131,7 +149,7 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
               onChanged={reload}
             />
           ) : (
-            <Overview title={title} scope={scope} board={board} counts={counts} waiting={waiting} agents={agents} states={live.states} onSelect={show} />
+            <Overview title={title} scope={scope} board={board} counts={counts} waiting={waiting} agents={agents} people={people} states={states} absent={absent} onSelect={show} onPick={(id) => (seatAt(id) ? openSeat(seatAt(id)?.id ?? "") : show({ kind: "agent", id }))} />
           )
         }
       >
@@ -148,16 +166,16 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage }: Agent
               onInspector={() => setOpen(!open)}
               onWaiting={() => show(waiting.length === 1 ? (waiting[0]?.target ?? null) : null)}
             >
-              <TeamMenu agents={agents} states={live.states} simulation={simulation} selectedId={selectedAgent?.id ?? null} tickets={tickets} onSelect={(id, nextTab) => (nextTab ? show({ kind: "agent", id }, nextTab) : pick(id))} onClear={() => select(null)} />
+              <TeamMenu agents={people} states={states} absent={absent} simulation={simulation} selectedId={selected?.id ?? null} tickets={tickets} onSelect={(id, nextTab) => (nextTab ? show({ kind: "agent", id: agentIdOf(board.seats, id) }, nextTab) : pick(id))} onClear={() => select(null)} />
               {prefs ? <ViewMenu prefs={prefs} canDraw={canDraw !== false} camera={camera} onChange={setPrefs} /> : null}
             </TopBar>
           </div>
           <div className="absolute inset-x-3 bottom-3 flex flex-wrap items-end justify-between gap-2">
             <div className="pointer-events-auto flex flex-wrap gap-2">
-              <PlacesMenu simulation={simulation} agents={agents} camera={camera} onSelect={pick} onAction={act} />
+              <PlacesMenu simulation={simulation} agents={people} camera={camera} onSelect={pick} onAction={act} />
               {prefs?.mode === "2d" || canDraw === false ? null : <CameraDock camera={camera} />}
             </div>
-            {open ? null : <InspectorPill agent={selectedAgent} state={selectedAgent ? live.states[selectedAgent.id] : undefined} ticket={selectedAgent ? tickets[selectedAgent.id] : undefined} onOpen={() => setOpen(true)} />}
+            {open ? null : <InspectorPill agent={selected} state={selected ? states[selected.id] : undefined} ticket={selected ? tickets[selected.id] : undefined} onOpen={() => setOpen(true)} />}
           </div>
         </div>
         <BoardDialog
