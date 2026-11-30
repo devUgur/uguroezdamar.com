@@ -1,11 +1,13 @@
 import { DurableObject } from "cloudflare:workers";
 import type { StepResult } from "../workstation/port.ts";
-import type { NodeJob, NodeJobResult, NodeSessionPort } from "../nodes/port.ts";
+import { localImplementationFinished } from "../nodes/implement.ts";
+import type { ChangedFile, ImplementJob, ImplementResult, NodeJob, NodeJobResult, NodeSessionPort } from "../nodes/port.ts";
+import { platformFrom } from "./platform.ts";
 import type { CloudflareBindings } from "./platform.ts";
 
 const MAX_MESSAGE_BYTES = 8_192;
-/** A job result carries the output tail of each step; well below the 1 MiB a WebSocket message may have. */
-const MAX_RESULT_BYTES = 256 * 1024;
+/** A result carries output tails and, for an implementation, the changed files; below the 1 MiB a WebSocket message may have. */
+const MAX_RESULT_BYTES = 960 * 1024;
 /** The node sends a heartbeat every 4 minutes (tooling/cli node.ts); three missed ones end the session. */
 const HEARTBEAT_TIMEOUT_MS = 12 * 60_000;
 const encoder = new TextEncoder();
@@ -48,6 +50,17 @@ export class NodeSession extends DurableObject<CloudflareBindings> implements No
         resolve(null);
       }
     });
+  }
+
+  async dispatch(job: ImplementJob): Promise<boolean> {
+    const socket = this.ctx.getWebSockets().find((candidate) => (candidate.deserializeAttachment() as Attachment | null)?.authenticated);
+    if (!socket) return false;
+    try {
+      socket.send(JSON.stringify({ type: "implement", job }));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private settle(id: string, result: NodeJobResult | null): void {
@@ -112,6 +125,12 @@ export class NodeSession extends DurableObject<CloudflareBindings> implements No
 
     if (!attachment.authenticated) {
       await this.authenticate(socket, attachment, message);
+      return;
+    }
+    if (message.type === "implement_result") {
+      const result = implementResult(message.result);
+      // The core checks that this job is pending for exactly this node and tenant (nodes/implement.ts).
+      if (result) await localImplementationFinished(platformFrom(this.env), attachment.tenantId, attachment.nodeId, result);
       return;
     }
     if (message.type === "job_result") {
@@ -201,6 +220,31 @@ export class NodeSession extends DurableObject<CloudflareBindings> implements No
   }
 }
 
+/** An implementation result cut to the contract; null when it does not fit. */
+function implementResult(value: unknown): ImplementResult | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.id !== "string" || typeof raw.ok !== "boolean" || !Array.isArray(raw.files)) return null;
+  const files: ChangedFile[] = raw.files.slice(0, 41).flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const file = item as Record<string, unknown>;
+    if (typeof file.path !== "string") return [];
+    return [file.delete === true ? { path: file.path, delete: true } : { path: file.path, content: typeof file.content === "string" ? file.content : undefined }];
+  });
+  const verify = raw.verify && typeof raw.verify === "object" ? raw.verify as Record<string, unknown> : {};
+  const state = verify.state === "passed" || verify.state === "failed" ? verify.state : "no_check";
+  const checked = jobResult({ id: raw.id, ok: true, steps: Array.isArray(verify.steps) ? verify.steps : [] });
+  return {
+    id: raw.id,
+    ok: raw.ok,
+    summary: typeof raw.summary === "string" ? raw.summary.slice(-12_000) : "",
+    files,
+    // A "passed" needs every reported step green; anything else is not evidence.
+    verify: { state: state === "passed" && checked && checked.steps.length > 0 && checked.ok ? "passed" : state === "passed" ? "failed" : state, steps: checked?.steps ?? [] },
+    durationMs: typeof raw.durationMs === "number" ? raw.durationMs : 0,
+  };
+}
+
 /** A job result as the node sent it, cut to the contract; null when it does not fit. */
 function jobResult(value: unknown): NodeJobResult | null {
   if (!value || typeof value !== "object") return null;
@@ -269,6 +313,8 @@ function safeCapabilities(value: unknown): Record<string, unknown> | null {
     containers: { available: containers.available, rootless: containers.rootless === true },
     gpus,
     localModelServices: providers,
+    // Coding CLIs the node can run as the developer (L3); only known names.
+    coders: Array.isArray(caps.coders) ? caps.coders.filter((name): name is string => name === "claude").slice(0, 2) : [],
   };
 }
 

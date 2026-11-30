@@ -1,0 +1,185 @@
+import type { Env } from "../env.ts";
+import { emit } from "../events.ts";
+import { loadProjectPolicy } from "../policy/engine.ts";
+import { SubrequestBudget } from "../runtime/budget.ts";
+import { gh } from "../tools/github.ts";
+import type { ToolContext } from "../tools/port.ts";
+import { toolByName } from "../tools/registry.ts";
+import { finishRun, recordToolCall, startRun } from "../usage/ledger.ts";
+import { stepFinished } from "../workflow/engine.ts";
+import { digest, type SourceGrant, sourceGrantKey } from "./executor.ts";
+import { type ChangedFile, type ImplementJob, type ImplementResult, type NodeCoder, nodeSessionName } from "./port.ts";
+
+/**
+ * The developer on the owner's machine (local-developer-plan.md, L3). The cloud orchestrates; a coding CLI on the
+ * node does the work through the owner's subscription. The platform sends the step's prompt, the node returns the
+ * changed files with its own check, and the platform commits them through the GitHub App, opens the pull request and
+ * records the run. From there the workflow's guards, QA and the merge work exactly as for the cloud developer.
+ */
+const SEEN_WITHIN_SECONDS = 12 * 60;
+const IMPLEMENT_SECONDS = 25 * 60;
+const MAX_FILES = 40;
+const pendingKey = (jobId: string) => `node-impl:${jobId}`;
+
+interface Pending {
+  tenantId: string;
+  nodeId: string;
+  projectId: string;
+  taskId: string;
+  threadId: string;
+  runId: string;
+  repo: string;
+  branch: string;
+  title: string;
+}
+
+/** A node that can be the developer now: autonomy high or max (commits and PRs need no approval), online, with the CLI. */
+export async function localCoder(env: Env, tenantId: string, projectId: string): Promise<{ nodeId: string; coder: NodeCoder } | null> {
+  if (!env.NODE_SESSIONS) return null;
+  const policy = await loadProjectPolicy(env.DB, tenantId, projectId);
+  if (policy.level !== "high" && policy.level !== "max") return null;
+  const { results } = await env.DB.prepare(
+    `SELECT id, capabilities_json FROM execution_nodes
+      WHERE tenant_id = ? AND status = 'online' AND (project_id IS NULL OR project_id = ?) AND last_seen_at > unixepoch() - ?
+      ORDER BY last_seen_at DESC LIMIT 5`,
+  ).bind(tenantId, projectId, SEEN_WITHIN_SECONDS).all<{ id: string; capabilities_json: string }>();
+  for (const row of results) {
+    try {
+      const caps = JSON.parse(row.capabilities_json) as { containers?: { available?: boolean }; coders?: string[] };
+      if (caps.containers?.available && caps.coders?.includes("claude")) return { nodeId: row.id, coder: "claude" };
+    } catch {
+      // Unreadable capabilities: not a coder.
+    }
+  }
+  return null;
+}
+
+function context(env: Env, pending: Pick<Pending, "tenantId" | "projectId" | "taskId" | "threadId" | "repo">): ToolContext {
+  return { env, tenantId: pending.tenantId, agentId: "developer", threadId: pending.threadId, projectId: pending.projectId, taskId: pending.taskId, repo: pending.repo, budget: new SubrequestBudget() };
+}
+
+function slug(title: string): string {
+  return title.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "ticket";
+}
+
+const LOCAL_RULES = [
+  "Du arbeitest lokal im Arbeitsverzeichnis, einem frischen Checkout des Repositories. Die Werkzeuge repo_commit_files, repo_open_pull_request und code_verify gibt es hier nicht: Ändere die Dateien direkt.",
+  "Committe und pushe nicht. Die Plattform committet deine Änderungen auf den Ticket-Branch, öffnet oder aktualisiert den Pull Request und prüft den Commit erneut.",
+  "Prüfe selbst, bevor du aufhörst: Installiere mit dem Paketmanager des Repositories und führe das Skript „check“ aus package.json aus, bis es grün ist. Fehlt es, lege es an.",
+  "Ändere nichts außerhalb des Arbeitsverzeichnisses, keine Secrets, keine CI- oder Deploy-Konfiguration, wenn das Ticket es nicht verlangt.",
+].join("\n");
+
+/**
+ * Starts the step on a node instead of the cloud developer. False when no node can take it; the caller then starts
+ * the cloud developer as before.
+ */
+export async function startLocalImplementation(env: Env, input: { tenantId: string; projectId: string; taskId: string; threadId: string; title: string; prompt: string; branch: string | null }): Promise<boolean> {
+  const coder = await localCoder(env, input.tenantId, input.projectId);
+  if (!coder) return false;
+  const project = await env.DB.prepare("SELECT repo, default_branch, write_mode FROM projects WHERE tenant_id = ? AND id = ? AND status = 'active'")
+    .bind(input.tenantId, input.projectId).first<{ repo: string; default_branch: string | null; write_mode: string | null }>();
+  if (!project) return false;
+  const branch = input.branch ?? `agent/${slug(input.title)}-${input.taskId.slice(0, 6)}`;
+  const ctx = context(env, { ...input, repo: project.repo });
+  // Continue on the ticket's branch when it exists; otherwise start from the branch the PR will target.
+  const base = project.write_mode === "dev-first" ? "dev" : project.default_branch || "main";
+  const sha = await gh<{ object: { sha: string } }>(ctx, `/repos/${project.repo}/git/ref/heads/${branch}`)
+    .then((ref) => ref.object.sha)
+    .catch(async () => (await gh<{ object: { sha: string } }>(ctx, `/repos/${project.repo}/git/ref/heads/${base}`)).object.sha);
+
+  const id = crypto.randomUUID();
+  const token = [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const grant: SourceGrant = { tenantId: input.tenantId, nodeId: coder.nodeId, repo: project.repo, sha, tokenHash: await digest(token) };
+  const runId = crypto.randomUUID();
+  const pending: Pending = { tenantId: input.tenantId, nodeId: coder.nodeId, projectId: input.projectId, taskId: input.taskId, threadId: input.threadId, runId, repo: project.repo, branch, title: input.title };
+  const ttl = IMPLEMENT_SECONDS + 15 * 60;
+  await Promise.all([
+    env.CONFIG.put(sourceGrantKey(id), JSON.stringify(grant), { expirationTtl: ttl }),
+    env.CONFIG.put(pendingKey(id), JSON.stringify(pending), { expirationTtl: ttl }),
+  ]);
+  const job: ImplementJob = {
+    version: 1,
+    kind: "implement",
+    id,
+    repo: project.repo,
+    sha,
+    coder: coder.coder,
+    prompt: `${input.prompt}\n\n${LOCAL_RULES}`.slice(0, 60_000),
+    maxSeconds: IMPLEMENT_SECONDS,
+    source: { path: `/api/nodes/jobs/${id}/source`, token },
+  };
+  const sent = await env.NODE_SESSIONS?.get(nodeSessionName(coder.nodeId)).dispatch(job).catch(() => false);
+  if (!sent) {
+    await Promise.all([env.CONFIG.delete(sourceGrantKey(id)), env.CONFIG.delete(pendingKey(id))]);
+    return false;
+  }
+  await startRun(env, { id: runId, tenantId: input.tenantId, agentId: "developer", projectId: input.projectId, threadId: input.threadId, taskId: input.taskId, kind: "task", startedAt: Date.now() });
+  await emit(env, {
+    tenantId: input.tenantId,
+    agentId: "developer",
+    threadId: input.threadId,
+    taskId: input.taskId,
+    projectId: input.projectId,
+    type: "local_implementation",
+    data: { phase: "started", jobId: id, nodeId: coder.nodeId, coder: coder.coder, branch, base: sha },
+  });
+  return true;
+}
+
+/** Keeps only what the commit tool accepts: relative paths inside the repository, text content, no .git. */
+export function committable(files: ChangedFile[]): ChangedFile[] | string {
+  if (!files.length) return "keine Änderungen";
+  if (files.length > MAX_FILES) return `zu viele Dateien (${files.length}, höchstens ${MAX_FILES})`;
+  for (const file of files) {
+    if (!/^(?!\/)(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9._@/ -]{1,300}$/.test(file.path) || file.path.startsWith(".git/")) return `ungültiger Pfad: ${file.path.slice(0, 80)}`;
+    if (!file.delete && typeof file.content !== "string") return `kein Inhalt für ${file.path}`;
+  }
+  return files.map((file) => (file.delete ? { path: file.path, delete: true } : { path: file.path, content: file.content }));
+}
+
+/**
+ * The node's answer: commit, pull request, the run's evidence, then the step ends like any other, so the workflow's
+ * guards decide (no PR or no green run → another round; green → QA).
+ */
+export async function localImplementationFinished(env: Env, tenantId: string, nodeId: string, result: ImplementResult): Promise<void> {
+  const raw = await env.CONFIG.get(pendingKey(result.id));
+  if (!raw) return;
+  const pending = JSON.parse(raw) as Pending;
+  if (pending.tenantId !== tenantId || pending.nodeId !== nodeId) return;
+  await Promise.all([env.CONFIG.delete(pendingKey(result.id)), env.CONFIG.delete(sourceGrantKey(result.id))]);
+
+  const finish = async (outcome: "done" | "failed", output: string) => {
+    await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "message", data: { text: output.slice(0, 8_000) } });
+    await finishRun(env, tenantId, pending.runId, outcome === "done" ? "done" : "failed", { outcome: output.slice(0, 500) });
+    await stepFinished(env, { tenantId, threadId: pending.threadId, outcome, output });
+  };
+
+  const files = committable(result.files);
+  if (!result.ok || typeof files === "string") {
+    await finish(result.ok ? "done" : "failed", `Lokale Umsetzung ohne Commit: ${typeof files === "string" ? files : "der Lauf ist gescheitert"}.\n\n${result.summary}`);
+    return;
+  }
+  const ctx = context(env, pending);
+  try {
+    const commitTool = toolByName("repo_commit_files");
+    const pullTool = toolByName("repo_open_pull_request");
+    if (!commitTool || !pullTool) throw new Error("GitHub-Werkzeuge fehlen.");
+    const message = `${pending.title}`.slice(0, 120);
+    const committed = (await commitTool.run({ branch: pending.branch, message, files }, ctx)) as { commit: string };
+    await recordToolCall(env, { tenantId, runId: pending.runId, agentId: "developer", projectId: pending.projectId, tool: "repo_commit_files", argsPreview: JSON.stringify({ branch: pending.branch, message, files: files.length }), ok: true, resultPreview: JSON.stringify({ commit: committed.commit }) });
+
+    const owner = pending.repo.split("/")[0] ?? "";
+    const open = await gh<{ number: number }[]>(ctx, `/repos/${pending.repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${pending.branch}`)}&per_page=1`);
+    if (!open.length) {
+      const pull = (await pullTool.run({ branch: pending.branch, title: pending.title.slice(0, 120), body: `${result.summary.slice(0, 6_000)}\n\nLokal umgesetzt (Claude Code auf dem Node des Owners), Prüfung auf dem Node: ${result.verify.state}.` }, ctx)) as { number: number };
+      await recordToolCall(env, { tenantId, runId: pending.runId, agentId: "developer", projectId: pending.projectId, tool: "repo_open_pull_request", argsPreview: JSON.stringify({ branch: pending.branch }), ok: true, resultPreview: JSON.stringify(pull) });
+    }
+    // The node checked exactly the tree that was committed: that run is the evidence for this commit.
+    await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "code_verified", data: { way: "node", state: result.verify.state, ref: pending.branch, commit: committed.commit } });
+    await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "local_implementation", data: { phase: "committed", jobId: result.id, commit: committed.commit, files: files.length, verify: result.verify.state, durationMs: result.durationMs } });
+    const checks = result.verify.steps.map((step) => `${step.name}: Exit ${step.exitCode}`).join(", ");
+    await finish("done", `${result.summary}\n\nCommit ${committed.commit.slice(0, 7)} auf ${pending.branch}, Prüfung auf dem Node: ${result.verify.state}${checks ? ` (${checks})` : ""}.`);
+  } catch (error) {
+    await finish("failed", `Lokale Umsetzung: Commit oder Pull Request gescheitert: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}

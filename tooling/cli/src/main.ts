@@ -21,7 +21,7 @@ import { run } from "./lib/exec.ts";
 import { accessHint, withSecrets } from "./lib/infisical.ts";
 import { parseStage, STAGES, type Stage } from "./lib/stages.ts";
 import { discoverProjects, draftProject, inspectProject } from "./commands/projects.ts";
-import { connectNode, inspectNode, pairNode } from "./commands/node.ts";
+import { connectNode, inspectNode, pairNode, storeCoderToken } from "./commands/node.ts";
 
 const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
 
@@ -45,7 +45,8 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
   projects draft <owner>/<repo> --slug <slug>  Prepare a local schema-valid draft; --apply writes, never publishes
   node inspect              Read-only snapshot of local CPU, memory, Docker, GPU and loopback model services
   node pair --stage dev     Pair this device with a one-time owner code and a local encryption passphrase
-  node connect <node-id>    Presence and check jobs (install/check/test in a container) until Ctrl+C
+  node connect <node-id>    Presence, check jobs and, with a coder token, implementation jobs until Ctrl+C
+  node coder-token <node-id> Store the Claude subscription token (claude setup-token) encrypted for this node
   secrets audit              Compare Infisical with the secrets manifest (names only)
   secrets set <KEY>          Set a declared key from a hidden prompt (both stages unless --stage)
   secrets generate [--apply] Create missing random keys and tokens; --rotate replaces existing ones
@@ -136,6 +137,8 @@ async function main(): Promise<number> {
       return pairNode(stage);
     case "node connect":
       return connectNode(stage, positionals[2] ?? "");
+    case "node coder-token":
+      return storeCoderToken(positionals[2] ?? "");
     case "cf login":
     case "cf whoami":
       return cloudflare(sub);

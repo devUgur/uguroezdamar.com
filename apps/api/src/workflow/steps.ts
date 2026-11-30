@@ -3,7 +3,9 @@ import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { threadObjectName } from "../tenancy.ts";
+import { startLocalImplementation } from "../nodes/implement.ts";
 import { loadTask, startTaskReview } from "../work/tasks.ts";
+import { pullRequestBranch } from "./branch.ts";
 import { HANDOFF_RULE } from "./delivery.ts";
 import { stepDefinition } from "./flows.ts";
 import { PLANNING_RULE } from "./planning.ts";
@@ -100,7 +102,14 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
             `Deine Aufgabe in diesem Schritt: ${definition.instruction}`,
             HANDOFF_RULE,
           ].filter(Boolean).join("\n\n");
-      const accepted = await env.AGENTS.get(threadObjectName(caller.tenantId, threadId)).chat({
+      // The developer on the owner's machine when one is online (local-developer-plan.md, L3); else the cloud developer.
+      const local = run.kind === "delivery" && step === "implement" && task.project_id
+        ? await startLocalImplementation(env, { tenantId: caller.tenantId, projectId: task.project_id, taskId: task.id, threadId, title: task.title, prompt, branch: await pullRequestBranch(env, run) }).catch((error: unknown) => {
+            console.error("local implementation not started", error instanceof Error ? error.message : error);
+            return false;
+          })
+        : false;
+      const accepted = local ? { accepted: true as const, message: undefined } : await env.AGENTS.get(threadObjectName(caller.tenantId, threadId)).chat({
         tenantId: caller.tenantId,
         threadId,
         agentId: definition.agentId,

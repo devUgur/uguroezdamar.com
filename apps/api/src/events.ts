@@ -35,6 +35,7 @@ export type EventType =
 
   | "sandbox_run"
   | "code_verified"
+  | "local_implementation"
   | "preview_deployed";
 
 export interface AgentEvent {

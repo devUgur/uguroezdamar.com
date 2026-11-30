@@ -1,0 +1,126 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { committable, localImplementationFinished } from "../apps/api/src/nodes/implement.ts";
+import type { ImplementJob } from "../apps/api/src/nodes/port.ts";
+import { coderArgs, validImplementJob } from "../tooling/cli/src/commands/node-implement.ts";
+import { apiHarness } from "./_helpers/api-env.ts";
+
+/**
+ * L3 (local-developer-plan.md): with a coder node online and autonomy high or max, the implementation step goes to
+ * Claude Code on the owner's machine. The platform commits what comes back, opens the PR and records the run, and the
+ * workflow moves on to QA exactly as with the cloud developer.
+ */
+afterEach(() => vi.unstubAllGlobals());
+
+const NODE = "d6fd9abe-5902-40bc-a333-d2176ffbb709";
+const BASE = "b".repeat(40);
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+function setup(level: "max" | "balanced", coders = ["claude"]) {
+  const chats: string[] = [];
+  const dispatched: ImplementJob[] = [];
+  const agents = { get: () => ({ chat: async (input: { text: string }) => { chats.push(input.text); return { accepted: true }; }, stop: async () => undefined }) };
+  const sessions = { get: () => ({ dispatch: async (job: ImplementJob) => { dispatched.push(job); return true; }, run: async () => null, fetch: async () => new Response(null), revoke: async () => undefined }) };
+  const h = apiHarness({ AGENTS: agents, NODE_SESSIONS: sessions, AGENT_GITHUB_TOKEN: "test-token" });
+  const github: { method: string; url: string }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    github.push({ method, url });
+    if (url.includes("/git/ref/heads/main")) return json({ object: { sha: BASE } });
+    if (url.includes("/git/ref/heads/agent/")) return json({ message: "Not Found" }, 404);
+    if (url.endsWith("/git/refs") && method === "POST") return json({});
+    if (url.includes(`/git/commits/${BASE}`)) return json({ tree: { sha: "t1" } });
+    if (url.endsWith("/git/trees")) return json({ sha: "t2" });
+    if (url.endsWith("/git/commits") && method === "POST") return json({ sha: "c".repeat(40), html_url: "https://github.com/x" });
+    if (url.includes("/git/refs/heads/agent/") && method === "PATCH") return json({});
+    if (url.includes("/pulls?state=open")) return json([]);
+    if (url.endsWith("/pulls") && method === "POST") return json({ number: 9, html_url: "https://github.com/pr/9" });
+    return json({ message: "Not Found" }, 404);
+  }));
+  return { ...h, chats, dispatched, github, level, coders };
+}
+
+async function start(h: ReturnType<typeof setup>) {
+  await h.db.prepare("INSERT INTO projects (id, tenant_id, name, repo, status, default_branch, write_mode) VALUES ('mnp', 'owner', 'Mein neues Projekt', 'devUgur/mein-neues-projekt', 'active', 'main', 'pr-only')").run();
+  await h.db.prepare("INSERT INTO project_policies (tenant_id, project_id, level) VALUES ('owner', 'mnp', ?)").bind(h.level).run();
+  await h.db.prepare("INSERT INTO node_enrollments (id, tenant_id, name, code_hash, expires_at, created_by) VALUES ('e1', 'owner', 'Rechner', 'h', unixepoch() + 600, 'test')").run();
+  await h.db.prepare("INSERT INTO execution_nodes (id, tenant_id, enrollment_id, name, public_key, status, capabilities_json, last_seen_at, active_session_id) VALUES (?, 'owner', 'e1', 'Rechner', 'k', 'online', ?, unixepoch(), 's1')")
+    .bind(NODE, JSON.stringify({ containers: { available: true }, coders: h.coders })).run();
+  const created = (await h.request("/api/tasks", { method: "POST", body: { title: "README erweitern", description: "Projektbeschreibung", projectId: "mnp", acceptanceCriteria: "- README beschreibt das Projekt" } })).body as { id: string };
+  await h.request(`/api/tasks/${created.id}`, { method: "PATCH", body: { status: "ready" } });
+  await h.request(`/api/tasks/${created.id}/delivery`, { method: "POST" });
+  return created.id;
+}
+
+const step = (h: ReturnType<typeof setup>) => h.db.prepare("SELECT step, thread_id FROM workflow_steps WHERE status IN ('running', 'waiting_approval') ORDER BY started_at DESC, rowid DESC").first<{ step: string; thread_id: string }>();
+
+describe("the developer on the owner's machine", () => {
+  it("gets the implementation step, and its files become a commit, a PR and the evidence QA starts from", async () => {
+    const h = setup("max");
+    const taskId = await start(h);
+    expect(h.chats).toHaveLength(0);
+    expect(h.dispatched).toHaveLength(1);
+    const job = h.dispatched[0]!;
+    expect(job).toMatchObject({ kind: "implement", coder: "claude", repo: "devUgur/mein-neues-projekt", sha: BASE });
+    expect(job.prompt).toContain("README erweitern");
+    expect(job.prompt).toContain("Committe und pushe nicht");
+
+    await localImplementationFinished(h.env, "owner", NODE, {
+      id: job.id,
+      ok: true,
+      summary: "README erweitert.\nÜbergabe:\n- fertig",
+      files: [{ path: "README.md", content: "# Projekt\n" }],
+      verify: { state: "passed", steps: [{ name: "check", command: "npm run check", exitCode: 0, durationMs: 900, output: "ok", truncated: false }] },
+      durationMs: 60_000,
+    });
+    expect(h.github.some((call) => call.method === "POST" && call.url.endsWith("/git/commits"))).toBe(true);
+    expect(h.github.some((call) => call.method === "POST" && call.url.endsWith("/pulls"))).toBe(true);
+    const verified = await h.db.prepare("SELECT data FROM events WHERE type = 'code_verified'").first<{ data: string }>();
+    expect(JSON.parse(verified!.data)).toMatchObject({ way: "node", state: "passed", commit: "c".repeat(40) });
+    // Green and with a PR: the workflow hands over to QA.
+    expect(await step(h)).toMatchObject({ step: "qa" });
+    // A second answer for the same job changes nothing.
+    await localImplementationFinished(h.env, "owner", NODE, { id: job.id, ok: true, summary: "", files: [{ path: "x.md", content: "x" }], verify: { state: "passed", steps: [] }, durationMs: 0 });
+    expect(h.github.filter((call) => call.method === "POST" && call.url.endsWith("/git/commits"))).toHaveLength(1);
+    expect(taskId).toBeTruthy();
+  });
+
+  it("stays with the cloud developer below autonomy high or without a coder node", async () => {
+    const low = setup("balanced");
+    await start(low);
+    expect(low.dispatched).toHaveLength(0);
+    expect(low.chats).toHaveLength(1);
+
+    const noCoder = setup("max", []);
+    await start(noCoder);
+    expect(noCoder.dispatched).toHaveLength(0);
+    expect(noCoder.chats).toHaveLength(1);
+  });
+
+  it("ignores answers from another node and sends a red run back for another round", async () => {
+    const h = setup("max");
+    await start(h);
+    const job = h.dispatched[0]!;
+    await localImplementationFinished(h.env, "owner", "other-node", { id: job.id, ok: true, summary: "", files: [{ path: "a.md", content: "a" }], verify: { state: "passed", steps: [] }, durationMs: 0 });
+    expect(h.github.some((call) => call.url.endsWith("/git/commits") && call.method === "POST")).toBe(false);
+
+    await localImplementationFinished(h.env, "owner", NODE, { id: job.id, ok: true, summary: "Teilweise.\nÜbergabe:\n- rot", files: [{ path: "README.md", content: "x" }], verify: { state: "failed", steps: [] }, durationMs: 0 });
+    // Red: another implementation round, again on the node, on the same branch.
+    expect(await step(h)).toMatchObject({ step: "implement" });
+    expect(h.dispatched).toHaveLength(2);
+    expect(h.dispatched[1]!.prompt).toContain("code_verify ist rot");
+  });
+});
+
+describe("what the node may run and return", () => {
+  it("keeps the token out of the command line and refuses unsafe paths", () => {
+    const args = coderArgs("/tmp/job/work", "ugur-impl-1", "1000:1000");
+    expect(args).toEqual(expect.arrayContaining(["--env", "CLAUDE_CODE_OAUTH_TOKEN", "--cap-drop", "ALL", "--read-only"]));
+    expect(args.join(" ")).not.toMatch(/sk-ant-/);
+    expect(args.filter((arg) => arg.startsWith("type=bind"))).toEqual(["type=bind,source=/tmp/job/work,target=/work"]);
+    expect(committable([{ path: "../etc/passwd", content: "x" }])).toContain("ungültiger Pfad");
+    expect(committable([{ path: ".git/config", content: "x" }])).toContain("ungültiger Pfad");
+    expect(committable([{ path: "docs/a.md", content: "x" }, { path: "old.md", delete: true }])).toHaveLength(2);
+    expect(validImplementJob({ version: 1, kind: "implement", id: "22222222-2222-4333-8444-555555555555", repo: "a/b", sha: BASE, coder: "claude", prompt: "x", maxSeconds: 60, source: { path: "https://evil.example/x", token: "a".repeat(64) } })).toBe(false);
+  });
+});

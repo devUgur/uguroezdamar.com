@@ -4,6 +4,7 @@ import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { cpus, freemem, homedir, platform, totalmem } from "node:os";
 import { join } from "node:path";
 import { askHidden } from "../lib/prompt.ts";
+import { runImplement, validImplementJob } from "./node-implement.ts";
 import { runJob, validJob } from "./node-job.ts";
 import type { Stage } from "../lib/stages.ts";
 
@@ -77,6 +78,43 @@ export async function pairNode(stage: Stage): Promise<number> {
   console.log(`Node registriert (${stage}), Status: ${result.status ?? "paired"}. Noch nicht verbunden oder ausführbar.`);
   console.log(`Geräte-ID: ${nodeId}`);
   console.log(`Verschlüsselte Geräteidentität gespeichert: ${keyPath}`);
+  return 0;
+}
+
+/**
+ * Stores the long-lived Claude subscription token (from `claude setup-token`) for this node, encrypted with the node's
+ * passphrase like its key (L3). The token is asked for hidden and never printed or sent to the platform.
+ */
+export async function storeCoderToken(nodeId: string): Promise<number> {
+  if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(nodeId)) {
+    console.error("Node-ID ungültig. Verwende die Geräte-ID aus `pnpm ugur node pair`.");
+    return 1;
+  }
+  const directory = join(homedir(), ".ugur", "nodes");
+  const keyPath = join(directory, `${nodeId}.key`);
+  const passphrase = await askHidden("Geräte-Schlüssel-Passphrase: ");
+  if (!passphrase) { console.error("Ein interaktives Terminal ist erforderlich."); return 1; }
+  try {
+    decryptPrivateKey(JSON.parse(await readFile(keyPath, "utf8")) as EncryptedKey, passphrase);
+  } catch {
+    console.error("Passphrase passt nicht zu diesem Node.");
+    return 1;
+  }
+  const token = await askHidden("Claude-Token aus `claude setup-token` einfügen: ");
+  if (!token || !/^sk-ant-[A-Za-z0-9_-]{20,}$/.test(token.trim())) {
+    console.error("Das sieht nicht wie ein Claude-Token aus (sk-ant-…). Abgebrochen.");
+    return 1;
+  }
+  const tokenPath = join(directory, `${nodeId}.claude.json`);
+  await writeFile(tokenPath, encryptPrivateKey(token.trim(), passphrase), { mode: 0o600 });
+  if (platform() !== "win32") await chmod(tokenPath, 0o600);
+  const sid = platform() === "win32" ? restrictWindowsDirectory(directory) : null;
+  if (sid && !restrictWindowsKeyFile(tokenPath, sid)) {
+    await rm(tokenPath, { force: true });
+    console.error("Die Token-Datei ließ sich nicht auf dieses Windows-Konto beschränken. Abgebrochen.");
+    return 1;
+  }
+  console.log("Claude-Token verschlüsselt gespeichert. Beim nächsten `node connect` meldet der Node Claude Code als Entwickler.");
   return 0;
 }
 
@@ -193,12 +231,18 @@ export async function connectNode(stage: Stage, nodeId: string): Promise<number>
     return 1;
   }
   const privateKey = createPrivateKey(privatePem);
+  let coderToken: string | null = null;
+  try {
+    coderToken = decryptPrivateKey(JSON.parse(await readFile(join(directory, `${nodeId}.claude.json`), "utf8")) as EncryptedKey, passphrase);
+  } catch {
+    // No token stored: the node only checks, it does not implement.
+  }
   stopping = false;
   process.once("SIGINT", () => { stopping = true; activeSocket?.close(1000, "node stopping"); });
   console.log(`Node ${nodeId} verbindet sich mit ${stage}. Er meldet Status und Fähigkeiten und führt Prüfaufträge (install, check, test …) nur im Container aus. Mit Ctrl+C beenden.`);
   let attempt = 0;
   while (!stopping) {
-    await connectOnce(stage, nodeId, privateKey).catch(() => undefined);
+    await connectOnce(stage, nodeId, privateKey, coderToken).catch(() => undefined);
     if (stopping) break;
     const backoff = Math.min(30_000, 1_000 * 2 ** Math.min(attempt++, 5)) + Math.floor(Math.random() * 1_000);
     await new Promise((resolve) => setTimeout(resolve, backoff));
@@ -206,7 +250,7 @@ export async function connectNode(stage: Stage, nodeId: string): Promise<number>
   return 0;
 }
 
-function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof createPrivateKey>): Promise<void> {
+function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof createPrivateKey>, coderToken: string | null): Promise<void> {
   return new Promise((resolve) => {
     const origin = API_ORIGINS[stage].replace(/^https:/, "wss:");
     const socket = new WebSocket(`${origin}/api/nodes/connect?nodeId=${encodeURIComponent(nodeId)}`);
@@ -230,11 +274,25 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
         const send = async () => {
           if (socket.readyState !== WebSocket.OPEN) return;
           const snapshot = await snapshotNode();
-          socket.send(JSON.stringify({ type: "heartbeat", capabilities: { host: snapshot.host, containers: snapshot.containers, gpus: snapshot.gpus.slice(0, 16), localModelServices: snapshot.localModelServices.map((service) => ({ name: service.name, models: service.models.slice(0, 25) })) } }));
+          socket.send(JSON.stringify({ type: "heartbeat", capabilities: { host: snapshot.host, containers: snapshot.containers, gpus: snapshot.gpus.slice(0, 16), localModelServices: snapshot.localModelServices.map((service) => ({ name: service.name, models: service.models.slice(0, 25) })), coders: coderToken && snapshot.containers.available ? ["claude"] : [] } }));
         };
         await send();
         // Every 4 minutes: the session ends after 12 minutes without one (NodeSession). Fewer wake-ups, fewer writes.
         heartbeat = setInterval(() => { void send(); }, 4 * 60_000);
+        return;
+      }
+      if (authenticated && message.type === "implement") {
+        const job = (message as { job?: unknown }).job;
+        const id = job && typeof job === "object" && typeof (job as { id?: unknown }).id === "string" ? (job as { id: string }).id : "";
+        const reply = (result: unknown) => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "implement_result", result })); };
+        const refuse = (summary: string) => reply({ id, ok: false, summary, files: [], verify: { state: "no_check", steps: [] }, durationMs: 0 });
+        if (!validImplementJob(job)) return refuse("Auftrag entspricht nicht dem Vertrag (implement, Version 1).");
+        if (!coderToken) return refuse("Auf diesem Node ist kein Claude-Token hinterlegt (pnpm ugur node coder-token).");
+        if (busy) return refuse("Der Node bearbeitet schon einen Auftrag.");
+        busy = true;
+        void runImplement(API_ORIGINS[stage], job, coderToken, (line) => console.log(line))
+          .then(reply)
+          .finally(() => { busy = false; });
         return;
       }
       if (authenticated && message.type === "job") {

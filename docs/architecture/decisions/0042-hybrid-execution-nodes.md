@@ -88,3 +88,24 @@ Gate 4 (Executor) folgt als L1: zuerst `code_verify` auf dem Node, danach das Co
 - **Wiederverwendung:** Das Ergebnis gilt eine Stunde je Commit und Befehl. Die QA nutzt den Lauf des Entwicklers, statt ihn zu wiederholen. Jeder Lauf schreibt `sandbox_run` mit `way: node`.
 - **Windows:** Docker Desktop meldet sich nicht als rootless, weil es in einer eigenen VM läuft. Diese VM gilt hier als Isolationsgrenze. Unter Linux wird rootless Docker empfohlen; der Container läuft mit der Benutzer-ID des Nodes.
 - **Bekannte Grenze:** `install` hat offenes Netz und führt Lifecycle-Skripte aus. Für die eigenen Repositories des Owners ist das vertretbar. Für fremde Repositories braucht es vorher einen Registry-Proxy (Gate 6).
+
+## Nachtrag 30.11.2026: der Entwickler auf dem Node (L3)
+
+- **Wann:** Ein Node, der Claude Code meldet, übernimmt den Schritt „Umsetzung“. Bedingungen: online, Container vorhanden, Token hinterlegt, und das Projekt steht auf Autonomie „hoch“ oder „max“, Commits und PRs brauchen also keine Freigabe. Sonst arbeitet wie bisher der Entwickler in der Cloud.
+- **Auftrag (`kind: implement`):**
+  - Er enthält den Commit, auf dem gearbeitet wird: den Ticket-Branch, falls es ihn schon gibt, sonst den Zielbranch.
+  - Dazu kommen der vollständige Prompt des Schritts (Ticket, Kriterien, Übergaben, Hinweis, Regeln), eine Zeitgrenze von 25 Minuten und die Quelle mit Einmal-Token.
+  - Die Plattform sendet ihn, ohne zu warten. Die Antwort kommt über denselben WebSocket.
+- **Auf dem Node (`tooling/cli/src/commands/node-implement.ts`):**
+  - **Image:** eigenes Image `ugur-coder` mit fester Claude-Code-Version.
+  - **Vorbereitung:** frischer Checkout, Ausgangsstand als lokaler Commit.
+  - **Lauf:** `claude -p` im Container mit denselben Grenzen wie eine Prüfung. Netz ist nötig für die Modell-API und die Paketquellen. Der Token kommt nur als Umgebungsvariable in diesen Container.
+  - **Rückgabe:** Danach sammelt der Node die geänderten Dateien ein: höchstens 40, zusammen 600 KB, kein Binär, kein `node_modules`. Dann prüft er sie selbst mit `install` und `check`. Die CLI committet und pusht nie.
+- **Anmeldung:** Der langlebige Abo-Token aus `claude setup-token` liegt verschlüsselt mit der Passphrase des Nodes in `~/.ugur/nodes/<id>.claude.json`. Er wird mit `pnpm ugur node coder-token <id>` verdeckt eingegeben und nie an die Plattform gesendet. Die Desktop-Anmeldung bleibt unberührt.
+- **Auf der Plattform (`apps/api/src/nodes/implement.ts`):**
+  - Sie committet die Dateien über die GitHub App auf `agent/…` und öffnet den PR, falls es keinen gibt.
+  - Sie schreibt `code_verified` für genau diesen Commit, weil der Node genau diesen Baum geprüft hat.
+  - Dann endet der Schritt wie jeder andere. Wächter, QA und Merge entscheiden unverändert.
+  - Eine Antwort gilt nur für den Auftrag, der für diesen Node und Mandanten offen ist, und nur einmal.
+- **Codex:** folgt als zweiter Adapter. Dessen Abo-Anmeldung erneuert sich selbst. Würde der Container sie erneuern, könnte die Anmeldung des Owners auf seinem Rechner ungültig werden. Das muss vorher gelöst sein.
+- **Bekannte Grenze:** Der Container hat offenes Netz. Für die eigenen Repositories des Owners ist das vertretbar. Vor fremden Repositories braucht es einen Egress-Proxy, der nur Modell-API und Paketquellen durchlässt (Gate 6).
