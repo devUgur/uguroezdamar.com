@@ -3,6 +3,7 @@ import { ACTIVITY_BY_EVENT, activityOfEvent } from "../apps/api/src/office/activ
 import { ACTIVITY_BY_EVENT as OFFICE_ACTIVITY_BY_EVENT, activityOf } from "../apps/office/src/features/agents/ui/office/agentState.ts";
 import { WALK_SPEED } from "../apps/office/src/features/agents/world/actor.ts";
 import { buildFloorplan, type Floorplan, type WorldAgent } from "../apps/office/src/features/agents/world/floorplan.ts";
+import { CHAIR_SEAT } from "../apps/office/src/features/agents/world/furniture/furniture.ts";
 import { distance, turnToward, type Vec2 } from "../apps/office/src/features/agents/world/geometry.ts";
 import { hexKey, insideHex, PITCH } from "../apps/office/src/features/agents/world/hex.ts";
 import { isOpenFloor, Navigation } from "../apps/office/src/features/agents/world/navigation.ts";
@@ -150,6 +151,14 @@ describe("ways", () => {
     }
   });
 
+  it("lays the same floor on its grid as the plan says", () => {
+    const { minX, maxX, minZ, maxZ } = plan.bounds;
+    const grid = navigation as unknown as { open: Uint8Array; point: (cell: number) => Vec2 };
+    expect(maxX - minX).toBeGreaterThan(20);
+    expect(maxZ - minZ).toBeGreaterThan(20);
+    grid.open.forEach((open, cell) => expect(open === 1, `cell ${cell}`).toBe(isOpenFloor(plan, grid.point(cell))));
+  });
+
   it("steps onto every station from open floor", () => {
     for (const station of plan.stations) expect(isOpenFloor(plan, station.approach), station.id).toBe(true);
   });
@@ -196,7 +205,7 @@ describe("office in motion", () => {
     now = run(simulation, now, 40);
     for (const { id } of TEAM) {
       expect(simulation.isAtDesk(id), id).toBe(true);
-      expect(simulation.view(id)).toMatchObject({ posture: "type", seat: expect.closeTo(0.46) as number });
+      expect(simulation.view(id)).toMatchObject({ posture: "type", seat: CHAIR_SEAT });
     }
     run(simulation, now, 60, () => {
       for (const { id } of TEAM) expect(simulation.isAtDesk(id)).toBe(true);
@@ -225,12 +234,14 @@ describe("office in motion", () => {
     expect(simulation.isAtDesk("developer")).toBe(true);
     simulation.setActivity("developer", "idle");
     const captions: string[] = [];
+    let carried = false;
     run(simulation, T0, 60, () => {
+      carried ||= simulation.view("developer")!.carriesCup;
       const caption = simulation.getCaptions().developer!;
       if (captions.at(-1) !== caption) captions.push(caption);
     });
     expect(captions.slice(0, 2)).toEqual(["toPause", "coffee"]);
-    expect(simulation.view("developer")?.carriesCup).toBe(true);
+    expect(carried).toBe(true);
   });
 
   it("lets two agents meet for a handoff, then sends the receiver to its desk", () => {

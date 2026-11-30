@@ -32,7 +32,7 @@ Die Koordinaten lagen doppelt in `apps/api` und `apps/office`. Jede Änderung an
    - Wer am Forumstisch steht, übergibt. Auslöser ist `agent_handoff` mit `from` und `to`. Ein arbeitender Agent wird dafür nicht vom Platz geholt.
 5. **Räume sind eine Wabe.** Forum in der Mitte, darum im Ring Leitung, Planung, Entwicklung, Serverraum, Prüfstand und Lounge; Nachbarn teilen eine Tür. Die Rolle bestimmt den Raum. Wer in seinem Raum keinen Platz findet, sitzt in der Entwicklung; ist auch die voll, wächst sie nach außen um eine Wabe. Jeder Raum hat eine Farbe (`--room-*` in `globals.css`); die Linie am Boden leuchtet, solange dort gearbeitet wird.
 6. **Möbel sind Daten.** Ein Möbelstück beschreibt Aussehen, Standfläche, Plätze und bewegliche Teile an einer Stelle (`world/furniture/`). Wegfindung, Simulation, 3D und 2D lesen dieselbe Beschreibung. Ein neues Möbelstück ist eine Funktion und ein Eintrag im Raum.
-7. **Rendering mit WebGPU** über `WebGPURenderer` von Three.js, der ohne WebGPU selbst auf WebGL 2 zurückfällt. Umgebungsverdeckung und Nachtglühen sind in TSL geschrieben und laufen nur auf WebGPU. Sinkt die Bildrate, werden Auflösung und Effekte stufenweise reduziert; das Tempo der Figuren hängt nicht davon ab. Kein neues Paket: alles Nötige ist in `three` enthalten.
+7. **Rendering mit WebGPU** über `WebGPURenderer` von Three.js, der ohne WebGPU selbst auf WebGL 2 zurückfällt. Kein neues Paket: alles Nötige ist in `three` und `drei` enthalten. Einzelheiten im Nachtrag.
 8. **Die 2D-Karte zeichnet dieselbe Simulation.** Es gibt keine eigene Bewegung für 2D und keine lokale Vorschau mehr.
 9. **Leerlauf darf sichtbar sein** (Entscheidung des Owners vom 30.11.2026). Das ändert „Keine Bewegung ohne Ereignis“ im Masterplan: Pausen sind Stimmung, beanspruchen keine Aussage über Arbeit und kosten keinen Request. Sie dürfen sich zwischen zwei Browsern unterscheiden; Arbeit, Warten, Fehler und Übergabe nicht.
 
@@ -55,3 +55,27 @@ Die Koordinaten lagen doppelt in `apps/api` und `apps/office`. Jede Änderung an
 - `tests/office-world.test.ts`: ein Tempo bei 24, 60 und 144 Bildern, keine Sprünge, jeder Weg frei, jeder arbeitende Agent am eigenen Platz, kein freier Agent am Schreibtisch, Kaffee nach der Arbeit, Übergabe am Forumstisch, Anbau bei mehr Agenten.
 - `tests/platform-seams.test.ts`: Präsenz ohne Koordinaten, ohne Wecker, Auftrag auf dem Rechner.
 - Sichtprüfung auf `/lab` hell, dunkel, 2D und mit WebGL 2; im echten Office mit einem Lauf.
+
+## Nachtrag 30.11.2026: Menschen, Wände, Kamera, ein Renderdurchgang
+
+**Anlass:** Der Owner wünscht menschliche Figuren, warme Büroräume mit richtigen Wänden, eine bessere Kamera und flüssiges Bild. Die Messung auf seinem Laptop (Intel Iris Xe, 1600 × 1000, Entwicklungsmodus) gab ihm recht:
+
+| | vorher | jetzt |
+| --- | --- | --- |
+| Bilder je Sekunde, ganzes Team läuft los | 42 | 60 |
+| 99 % der Bilder in | 83 ms | 17 ms |
+| Hänger über 50 ms in 15 s | 8 | 0 bis 1 |
+| Kamera ziehen, drehen, zoomen | nicht gemessen | 17 ms, kein Ausreißer beim Ziehen und Zoomen |
+| Renderdurchgänge je Bild | 19 | 1 |
+
+**Entscheidung:**
+
+- **Ein Durchgang.** Umgebungsverdeckung und Glühen als Bildeffekte entfallen. Der Schatten am Fuß von Möbeln und Wänden und die Lichtkreise der Lampen sind gemalt (`Ground.tsx`), weil sie sich nie bewegen. Die Schattenkarte der Sonne wird zu Beginn gezeichnet und behalten; Figuren haben einen weichen Fleck, alle in einem Aufruf.
+- **React zeichnet die Szene nur** bei neuem Team, neuer Auswahl oder neuem Theme. Bewegung, Laptops, Beschriftung und Wände lesen die Simulation im eigenen Bildtakt. Jede Beschriftung hört nur auf ihren Agenten (`useCaption`).
+- **Kein Ruck beim Losgehen:** Die Wegsuche nutzt wiederverwendete Felder, je Schritt geht höchstens einer los, und alle Materialien werden hinter dem Ladehinweis einmal gezeichnet.
+- **Menschen statt Roboter.** Jede Figur ist ein Netz über einem Skelett (`ui/world/figure/`): Kopf mit Augen, Brauen, Mund und Wangen, acht Frisuren, sechs Outfits, fünf Hauttöne, Brille, Bart, Schal, Kopfhörer. Sie blinzeln, lächeln, sprechen, lachen, schauen traurig. Das Team hat feste Gesichter (`looks.ts`), neue Agenten bekommen eines aus ihrer ID.
+- **Wände.** Außenwände mit Täfelung, Tapete in Raumfarbe, Fenstern mit Vorhängen, Bildern, Regalen, Pinnwand oder Ziegeln; zwischen Räumen Glas mit Holzportal. Was zwischen Kamera und Raum steht, versinkt, deshalb darf die Kamera ganz herum.
+- **Kamera** (`CameraControls` aus `drei`): ziehen bewegt, rechte Taste oder zwei Finger drehen, Rad oder Finger zoomen zum Zeiger, Doppelklick fliegt in den Raum, dazu Knöpfe, Raumliste und Tasten (Pfeile oder WASD, Q und E, Plus und Minus, Pos1). Einem gewählten Agenten folgt sie, bis jemand sie übernimmt.
+- **Alle Farben sind Tokens** (`--world-*`, `--room-*`, `--skin-*`, `--hair-*`, `--cloth-*` in `globals.css`), hell und dunkel.
+
+**Verifikation:** `tests/office-figures.test.ts` (Aussehen, Skelett, Posen, Wände), `tests/office-world.test.ts`, Sichtprüfung auf `/lab` hell, dunkel, mobil, 2D und mit WebGL 2.

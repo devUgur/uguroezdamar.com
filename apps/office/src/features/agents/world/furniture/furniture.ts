@@ -23,14 +23,20 @@ export interface Footprint {
   yaw?: number;
 }
 
-/** Parts that move or light up; each kind has one component in the scene (ui/world/fixtures). */
-export type FixtureKind = "laptop" | "board" | "rack" | "coffee" | "hologram" | "lamp";
+/** Parts that move or change; each kind has one component in the scene (ui/world/fixtures). */
+export type FixtureKind = "laptop" | "board" | "rack" | "coffee" | "cat" | "fire";
 
 export interface FixtureSpec {
   kind: FixtureKind;
   at: Vec2;
   y: number;
   yaw?: number;
+}
+
+/** A pool of warm light on the floor below a lamp. */
+export interface Glow {
+  at: Vec2;
+  radius: number;
 }
 
 /**
@@ -42,11 +48,18 @@ export interface Furniture {
   footprints: Footprint[];
   stations: StationSpec[];
   fixtures: FixtureSpec[];
+  glows: Glow[];
 }
 
 export function furniture(piece: Partial<Furniture>): Furniture {
-  return { parts: [], footprints: [], stations: [], fixtures: [], ...piece };
+  return { parts: [], footprints: [], stations: [], fixtures: [], glows: [], ...piece };
 }
 
 /** Looking along -z, towards the furniture. */
 export const FACING = Math.PI;
+
+/** Heights that fit the figures (ui/world/figure/body.ts): a seat is as high as their shins. */
+export const CHAIR_SEAT = 0.36;
+export const SOFA_SEAT = 0.32;
+export const DESK_HEIGHT = 0.64;
+export const COUNTER_HEIGHT = 0.82;

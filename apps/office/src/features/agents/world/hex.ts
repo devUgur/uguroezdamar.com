@@ -12,8 +12,8 @@ export interface Hex {
 /** Center to wall, and center to corner, of one room. */
 export const APOTHEM = 3.8;
 export const CIRCUMRADIUS = (APOTHEM * 2) / Math.sqrt(3);
-/** Space between the walls of two rooms, bridged by the doorway. */
-export const GAP = 0.36;
+/** Thickness of the wall two rooms share. */
+export const GAP = 0.16;
 /** Distance between the centers of two rooms that touch. */
 export const PITCH = APOTHEM * 2 + GAP;
 

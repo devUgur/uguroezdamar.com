@@ -29,7 +29,7 @@ export function Rack({ fixture, simulation, colors }: RackProps) {
     const matrix = new Matrix4();
     for (let index = 0; index < COUNT; index += 1) {
       const row = Math.floor(index / COLUMNS);
-      matrix.setPosition(-0.22 + (index % COLUMNS) * 0.073, 0.72 - row * 0.145, 0.004);
+      matrix.setPosition(-0.22 + (index % COLUMNS) * 0.073, 0.62 - row * 0.125, 0.004);
       mesh.current?.setMatrixAt(index, matrix);
     }
     if (mesh.current) mesh.current.instanceMatrix.needsUpdate = true;
@@ -53,7 +53,7 @@ export function Rack({ fixture, simulation, colors }: RackProps) {
     <group position={[fixture.x, fixture.y, fixture.z]} rotation={[0, fixture.yaw, 0]}>
       <instancedMesh ref={mesh} args={[undefined, undefined, COUNT]}>
         <boxGeometry args={[0.045, 0.02, 0.006]} />
-        <meshBasicMaterial toneMapped={false} />
+        <meshBasicMaterial />
       </instancedMesh>
     </group>
   );

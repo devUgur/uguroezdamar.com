@@ -1,20 +1,20 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { cn } from "@ugur/core";
 import type { AgentSummary } from "../../types";
 import type { Floorplan } from "../../world/floorplan";
 import { hexCorners } from "../../world/hex";
 import type { RoomKind } from "../../world/rooms";
-import type { Caption, OfficeSimulation } from "../../world/simulation";
+import type { Activity, OfficeSimulation } from "../../world/simulation";
 import type { AgentLiveState } from "../office/agentState";
 import { CAPTION_LABEL } from "./captions";
+import { useCaption } from "./useOfficeSimulation";
 
 interface OfficeMapProps {
   agents: AgentSummary[];
   states: Record<string, AgentLiveState>;
   simulation: OfficeSimulation;
-  captions: Readonly<Record<string, Caption>>;
   selectedId: string | null;
   onSelect: (id: string) => void;
 }
@@ -65,8 +65,48 @@ function Rooms({ plan }: { plan: Floorplan }) {
   );
 }
 
+interface MapFigureProps {
+  agent: AgentSummary;
+  activity: Activity;
+  simulation: OfficeSimulation;
+  selected: boolean;
+  figures: RefObject<Map<string, SVGGElement>>;
+  onSelect: (id: string) => void;
+}
+
+function MapFigure({ agent, activity, simulation, selected, figures, onSelect }: MapFigureProps) {
+  const caption = useCaption(simulation, agent.id);
+  return (
+    <g
+      ref={(element) => {
+        if (element) figures.current.set(agent.id, element);
+        else figures.current.delete(agent.id);
+      }}
+      role="button"
+      tabIndex={0}
+      aria-pressed={selected}
+      aria-label={`${agent.name}${caption ? `, ${CAPTION_LABEL[caption]}` : ""}`}
+      className="cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+      onClick={() => onSelect(agent.id)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") onSelect(agent.id);
+      }}
+    >
+      <circle r={13} className={cn("stroke-background stroke-2", activity === "error" ? "fill-destructive" : activity === "idle" ? "fill-muted-foreground" : "fill-primary", selected && "stroke-ring stroke-4")} />
+      <text y={-20} textAnchor="middle" className="fill-foreground text-sm">
+        {agent.name}
+      </text>
+      {activity === "waiting" ? (
+        <text y={6} textAnchor="middle" className="fill-primary-foreground text-base font-bold">
+          !
+        </text>
+      ) : null}
+    </g>
+  );
+}
+
 /** The office from above, for browsers without 3D: the same plan and the same simulation, drawn flat. */
-export function OfficeMap({ agents, states, simulation, captions, selectedId, onSelect }: OfficeMapProps) {
+export function OfficeMap({ agents, states, simulation, selectedId, onSelect }: OfficeMapProps) {
   const figures = useRef(new Map<string, SVGGElement>());
   const { plan } = simulation;
 
@@ -91,38 +131,9 @@ export function OfficeMap({ agents, states, simulation, captions, selectedId, on
   return (
     <svg viewBox={box.join(" ")} className="h-full max-h-full w-full select-none" role="group" aria-label="Agenten-Büro">
       <Rooms plan={plan} />
-      {agents.map((agent) => {
-        const activity = states[agent.id]?.activity ?? "idle";
-        const caption = captions[agent.id];
-        return (
-          <g
-            key={agent.id}
-            ref={(element) => {
-              if (element) figures.current.set(agent.id, element);
-              else figures.current.delete(agent.id);
-            }}
-            role="button"
-            tabIndex={0}
-            aria-pressed={selectedId === agent.id}
-            aria-label={`${agent.name}${caption ? `, ${CAPTION_LABEL[caption]}` : ""}`}
-            className="cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
-            onClick={() => onSelect(agent.id)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") onSelect(agent.id);
-            }}
-          >
-            <circle r={13} className={cn("stroke-background stroke-2", activity === "error" ? "fill-destructive" : activity === "idle" ? "fill-muted-foreground" : "fill-primary", selectedId === agent.id && "stroke-ring stroke-4")} />
-            <text y={-20} textAnchor="middle" className="fill-foreground text-sm">
-              {agent.name}
-            </text>
-            {activity === "waiting" ? (
-              <text y={6} textAnchor="middle" className="fill-primary-foreground text-base font-bold">
-                !
-              </text>
-            ) : null}
-          </g>
-        );
-      })}
+      {agents.map((agent) => (
+        <MapFigure key={agent.id} agent={agent} activity={states[agent.id]?.activity ?? "idle"} simulation={simulation} selected={selectedId === agent.id} figures={figures} onSelect={onSelect} />
+      ))}
     </svg>
   );
 }

@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useFrame } from "@react-three/fiber";
 import { useCursor } from "@react-three/drei";
-import { CanvasTexture, SRGBColorSpace } from "three";
+import { CanvasTexture, type Mesh, SRGBColorSpace, Vector3 } from "three";
 import type { Fixture } from "../../../world/floorplan";
 import { COLUMNS, type StatusCounts } from "../../board/board";
+import { hidesRooms } from "../architecture";
+import { lookedAt } from "../CameraRig";
 import type { WorldColors } from "../palette";
 
 /** What the wall board shows: the scope's title and its work per status. */
@@ -20,8 +23,8 @@ interface BoardProps {
   board: OfficeWallBoard;
 }
 
-const WIDTH = 3.24;
-const HEIGHT = 1.6;
+const WIDTH = 3.16;
+const HEIGHT = 1.38;
 /** Texture pixels per meter of board: sharp enough to read from the default camera. */
 const PX = 320;
 
@@ -38,11 +41,11 @@ function drawBoard({ title, counts }: OfficeWallBoard, { app }: WorldColors): Ca
     context.fillStyle = app.foreground.getStyle();
     context.font = `62px "Playfair Display", serif`;
     context.fillText(`Tafel · ${title}`.slice(0, 30), pad, pad + 46);
-    const rowHeight = 66;
+    const rowHeight = 60;
     const columnWidth = (canvas.width - pad * 2) / 2;
     COLUMNS.forEach((column, index) => {
       const x = pad + (index % 2) * columnWidth;
-      const y = pad + 156 + Math.floor(index / 2) * rowHeight;
+      const y = pad + 138 + Math.floor(index / 2) * rowHeight;
       const blocked = column.status === "blocked" && counts.blocked > 0;
       context.font = `42px Inter, sans-serif`;
       context.fillStyle = (blocked ? app.destructive : app["muted-foreground"]).getStyle();
@@ -65,19 +68,28 @@ export function Board({ fixture, colors, board }: BoardProps) {
   useEffect(() => () => texture.dispose(), [texture]);
   const [hovered, setHovered] = useState(false);
   useCursor(hovered);
+  const mesh = useRef<Mesh>(null);
+  const target = useMemo(() => new Vector3(), []);
+  // It hangs on a wall and goes with it.
+  useFrame(({ camera, controls }) => {
+    if (!mesh.current) return;
+    lookedAt(controls, target);
+    mesh.current.visible = !hidesRooms({ x: -Math.sin(fixture.yaw), z: -Math.cos(fixture.yaw) }, { x: camera.position.x - target.x, z: camera.position.z - target.z });
+  });
   return (
     <mesh
+      ref={mesh}
       position={[fixture.x, fixture.y, fixture.z]}
       rotation={[0, fixture.yaw, 0]}
       onClick={(event) => {
         event.stopPropagation();
-        board.onOpen();
+        if (event.delta < 6) board.onOpen();
       }}
       onPointerOver={() => setHovered(true)}
       onPointerOut={() => setHovered(false)}
     >
       <planeGeometry args={[WIDTH, HEIGHT]} />
-      <meshBasicMaterial map={texture} toneMapped={false} />
+      <meshBasicMaterial map={texture} />
     </mesh>
   );
 }

@@ -1,6 +1,6 @@
 import { DOOR_WIDTH, type Floorplan, type Obstacle } from "./floorplan";
-import { distance, rotate, type Vec2 } from "./geometry";
-import { GAP, insideHex } from "./hex";
+import { distance, type Vec2 } from "./geometry";
+import { CIRCUMRADIUS, GAP, insideHex } from "./hex";
 
 /** Room a figure needs around its middle. */
 export const FIGURE_RADIUS = 0.24;
@@ -8,15 +8,23 @@ const CELL = 0.2;
 /** Walls take this much of a room's edge, figure included. */
 const WALL_MARGIN = 0.12 + FIGURE_RADIUS;
 
+/** Floor of a doorway a figure's middle may cross. */
+const DOOR_FLOOR = { width: DOOR_WIDTH - 2 * FIGURE_RADIUS, depth: GAP + 2 * WALL_MARGIN + CELL };
+
 function insideBox(point: Vec2, box: Obstacle, margin: number): boolean {
-  const local = rotate({ x: point.x - box.x, z: point.z - box.z }, -box.yaw);
-  return Math.abs(local.x) < box.width / 2 + margin && Math.abs(local.z) < box.depth / 2 + margin;
+  const dx = point.x - box.x;
+  const dz = point.z - box.z;
+  const reach = (box.width + box.depth) / 2 + margin;
+  if (Math.abs(dx) > reach || Math.abs(dz) > reach) return false;
+  const cos = Math.cos(box.yaw);
+  const sin = Math.sin(box.yaw);
+  return Math.abs(dx * cos - dz * sin) < box.width / 2 + margin && Math.abs(dx * sin + dz * cos) < box.depth / 2 + margin;
 }
 
 /** Open floor for the middle of a figure: in a room or a doorway, clear of all furniture. */
 export function isOpenFloor(plan: Floorplan, point: Vec2): boolean {
   const inRoom = plan.rooms.some((room) => insideHex(point, room.center) > WALL_MARGIN);
-  const inDoor = !inRoom && plan.doorways.some((door) => insideBox(point, { ...door, width: DOOR_WIDTH - 2 * FIGURE_RADIUS, depth: GAP + 2 * WALL_MARGIN + CELL }, 0));
+  const inDoor = !inRoom && plan.doorways.some((door) => insideBox(point, { ...door, ...DOOR_FLOOR }, 0));
   return (inRoom || inDoor) && !plan.obstacles.some((obstacle) => insideBox(point, obstacle, FIGURE_RADIUS));
 }
 
@@ -40,8 +48,8 @@ class OpenList {
     }
   }
 
-  pop(): number {
-    const top = this.cells[0] ?? -1;
+  pop(): { cell: number; cost: number } {
+    const top = { cell: this.cells[0] ?? -1, cost: this.costs[0] ?? 0 };
     this.swap(0, this.cells.length - 1);
     this.cells.pop();
     this.costs.pop();
@@ -70,13 +78,40 @@ export class Navigation {
   private readonly columns: number;
   private readonly rows: number;
   private readonly open: Uint8Array;
+  private readonly costs: Float64Array;
+  private readonly cameFrom: Int32Array;
 
   constructor(private readonly plan: Floorplan) {
     const { minX, maxX, minZ, maxZ } = plan.bounds;
     this.columns = Math.ceil((maxX - minX) / CELL) + 1;
     this.rows = Math.ceil((maxZ - minZ) / CELL) + 1;
     this.open = new Uint8Array(this.columns * this.rows);
-    for (let cell = 0; cell < this.open.length; cell += 1) this.open[cell] = isOpenFloor(plan, this.point(cell)) ? 1 : 0;
+    this.costs = new Float64Array(this.open.length);
+    this.cameFrom = new Int32Array(this.open.length);
+    this.layFloor();
+  }
+
+  /** The same answer as isOpenFloor for every cell, but each room and each obstacle only looks at its own cells. */
+  private layFloor(): void {
+    const { rooms, doorways, obstacles } = this.plan;
+    for (const { center } of rooms) this.mark(center, CIRCUMRADIUS, 1, (point) => insideHex(point, center) > WALL_MARGIN);
+    for (const door of doorways) {
+      const box = { ...door, ...DOOR_FLOOR };
+      this.mark(door, DOOR_WIDTH, 1, (point) => insideBox(point, box, 0));
+    }
+    for (const box of obstacles) this.mark(box, (box.width + box.depth) / 2 + FIGURE_RADIUS, 0, (point) => insideBox(point, box, FIGURE_RADIUS));
+  }
+
+  private mark(middle: Vec2, reach: number, value: 0 | 1, covers: (point: Vec2) => boolean): void {
+    const { minX, minZ } = this.plan.bounds;
+    const first = { column: Math.max(0, Math.floor((middle.x - reach - minX) / CELL)), row: Math.max(0, Math.floor((middle.z - reach - minZ) / CELL)) };
+    const last = { column: Math.min(this.columns - 1, Math.ceil((middle.x + reach - minX) / CELL)), row: Math.min(this.rows - 1, Math.ceil((middle.z + reach - minZ) / CELL)) };
+    for (let row = first.row; row <= last.row; row += 1) {
+      for (let column = first.column; column <= last.column; column += 1) {
+        const cell = row * this.columns + column;
+        if (covers(this.point(cell))) this.open[cell] = value;
+      }
+    }
   }
 
   /** The way from one point to another, both included; a point off the floor is joined by the nearest open cell. */
@@ -91,13 +126,6 @@ export class Navigation {
 
   private point(cell: number): Vec2 {
     return { x: this.plan.bounds.minX + (cell % this.columns) * CELL, z: this.plan.bounds.minZ + Math.floor(cell / this.columns) * CELL };
-  }
-
-  /** Reads the grid instead of the plan: a search checks thousands of points. */
-  private isOpen(point: Vec2): boolean {
-    const column = Math.round((point.x - this.plan.bounds.minX) / CELL);
-    const row = Math.round((point.z - this.plan.bounds.minZ) / CELL);
-    return column >= 0 && row >= 0 && column < this.columns && this.open[row * this.columns + column] === 1;
   }
 
   private nearestOpen(point: Vec2): number {
@@ -119,40 +147,49 @@ export class Navigation {
   }
 
   private search(start: number, goal: number): number[] {
-    const costs = new Map<number, number>([[start, 0]]);
-    const cameFrom = new Map<number, number>();
-    const closed = new Set<number>();
+    // Typed arrays, reused: a search allocates next to nothing, so several agents can set off in the same frame.
+    const { costs, cameFrom, columns, rows, open } = this;
+    costs.fill(Infinity);
+    cameFrom.fill(-1);
+    const goalColumn = goal % columns;
+    const goalRow = Math.floor(goal / columns);
+    const guess = (cell: number) => {
+      const dx = Math.abs((cell % columns) - goalColumn);
+      const dz = Math.abs(Math.floor(cell / columns) - goalRow);
+      return Math.max(dx, dz) + (Math.SQRT2 - 1) * Math.min(dx, dz);
+    };
     const list = new OpenList();
-    const guess = (cell: number) => distance(this.point(cell), this.point(goal)) / CELL;
+    costs[start] = 0;
     list.push(start, guess(start));
     while (list.size) {
-      const cell = list.pop();
+      const { cell, cost: queued } = list.pop();
       if (cell === goal) break;
-      if (closed.has(cell)) continue;
-      closed.add(cell);
-      const column = cell % this.columns;
-      const row = Math.floor(cell / this.columns);
+      const here = costs[cell] ?? Infinity;
+      // A better way to this cell has been found since it was queued.
+      if (queued > here + guess(cell) + 1e-6) continue;
+      const column = cell % columns;
+      const row = Math.floor(cell / columns);
       for (const { dx, dz, cost } of STEPS) {
         const c = column + dx;
         const r = row + dz;
-        if (c < 0 || r < 0 || c >= this.columns || r >= this.rows) continue;
-        const next = r * this.columns + c;
+        if (c < 0 || r < 0 || c >= columns || r >= rows) continue;
+        const next = r * columns + c;
         // No cutting of corners: a diagonal step needs both cells beside it.
-        if (!this.open[next] || !this.open[row * this.columns + c] || !this.open[r * this.columns + column]) continue;
-        const total = (costs.get(cell) ?? 0) + cost;
-        if (total >= (costs.get(next) ?? Infinity)) continue;
-        costs.set(next, total);
-        cameFrom.set(next, cell);
+        if (!open[next] || !open[row * columns + c] || !open[r * columns + column]) continue;
+        const total = here + cost;
+        if (total >= (costs[next] ?? Infinity) - 1e-6) continue;
+        costs[next] = total;
+        cameFrom[next] = cell;
         list.push(next, total + guess(next));
       }
     }
-    if (start !== goal && !cameFrom.has(goal)) return [];
+    if (start !== goal && cameFrom[goal] === -1) return [];
     const cells = [goal];
     for (let cell = goal; cell !== start; ) {
-      cell = cameFrom.get(cell) ?? start;
-      cells.unshift(cell);
+      cell = cameFrom[cell] ?? start;
+      cells.push(cell);
     }
-    return cells;
+    return cells.reverse();
   }
 
   /** A straight line of sight replaces the steps of the grid. */
@@ -164,8 +201,9 @@ export class Navigation {
       if (!here) break;
       kept.push(here);
       if (index === points.length - 1) break;
-      let next = points.length - 1;
-      while (next > index + 1 && !this.clear(here, points[next] ?? here)) next -= 1;
+      // As far as one can see, step by step: linear, where looking from the far end would be quadratic.
+      let next = index + 1;
+      while (next + 1 < points.length && this.clear(here, points[next + 1] ?? here)) next += 1;
       index = next;
     }
     return kept;
@@ -188,11 +226,15 @@ export class Navigation {
     return rounded;
   }
 
+  /** Reads the grid instead of the plan: a search checks thousands of points. */
   private clear(from: Vec2, to: Vec2): boolean {
-    const samples = Math.ceil(distance(from, to) / (CELL / 2));
+    const samples = Math.max(1, Math.ceil(distance(from, to) / (CELL / 2)));
+    const { minX, minZ } = this.plan.bounds;
     for (let step = 0; step <= samples; step += 1) {
-      const t = samples ? step / samples : 0;
-      if (!this.isOpen({ x: from.x + (to.x - from.x) * t, z: from.z + (to.z - from.z) * t })) return false;
+      const t = step / samples;
+      const column = Math.round((from.x + (to.x - from.x) * t - minX) / CELL);
+      const row = Math.round((from.z + (to.z - from.z) * t - minZ) / CELL);
+      if (column < 0 || row < 0 || column >= this.columns || this.open[row * this.columns + column] !== 1) return false;
     }
     return true;
   }

@@ -1,91 +1,10 @@
 import { DOOR_WIDTH, type Floorplan, type Wall } from "../../world/floorplan";
+import { outerWall, partition, post, WALL_HEIGHT } from "../../world/furniture/walls";
 import { distance, lerp, type Pose2, type Vec2 } from "../../world/geometry";
-import { CIRCUMRADIUS, GAP } from "../../world/hex";
-import { box, sphere, type Part } from "../../world/parts";
+import { CIRCUMRADIUS, GAP, insideHex } from "../../world/hex";
+import { box, cylinder, sphere, type Part } from "../../world/parts";
+import { hash } from "../../world/random";
 import type { RoomKind } from "../../world/rooms";
-
-const WALL_THICKNESS = 0.12;
-const LOW = 0.36;
-const SILL = 0.8;
-const TALL = 2.4;
-
-/** A hexagon with corners at ±z, as the rooms lie in the world. */
-function platform(slot: Part["slot"], radius: number, height: number, top: number): Part {
-  return { shape: "hexagon", slot, size: [radius, height, radius], at: [0, top - height / 2, 0], turn: [0, Math.PI / 6, 0] };
-}
-
-/** A room as a tile of its own: floor, a band in its color, a plinth. */
-export function floorParts(): Part[] {
-  return [platform("floor", CIRCUMRADIUS, 0.14, 0), platform("accent", CIRCUMRADIUS + 0.02, 0.09, -0.14), platform("trim", CIRCUMRADIUS - 0.12, 0.4, -0.23)];
-}
-
-export function doorwayParts(): Part[] {
-  return [
-    box("floor", [DOOR_WIDTH, 0.13, GAP + 0.3], [0, -0.068, 0], { bevel: 0.01 }),
-    ...[-1, 1].map((side) => box("trim", [0.1, 0.5, GAP + 2 * WALL_THICKNESS], [side * (DOOR_WIDTH / 2 + 0.04), 0.25, 0], { bevel: 0.02 })),
-  ];
-}
-
-/** Pieces of a wall of this length, along its own x axis; `reach` is how far it goes out of the room. */
-function lowWall(length: number, center: number, reach = 0): Part[] {
-  const depth = WALL_THICKNESS + reach;
-  return [
-    box("wall", [length, LOW, depth], [center, LOW / 2, -reach / 2], { bevel: 0.015 }),
-    box("wood", [length, 0.035, depth + (reach ? 0.02 : 0.04)], [center, LOW + 0.015, -reach / 2], { bevel: 0.01 }),
-  ];
-}
-
-/** A planter where the corners of rooms meet. */
-function planterParts(): Part[] {
-  return [
-    { shape: "hexagon", slot: "trim", size: [0.36, 0.5, 0.36], at: [0, 0.25, 0] },
-    { shape: "hexagon", slot: "wood", size: [0.38, 0.04, 0.38], at: [0, 0.5, 0] },
-    ...Array.from({ length: 6 }, (_, index) => sphere("leaf", [0.13, 0.17, 0.13], [Math.sin(index * 1.05) * 0.17, 0.6, Math.cos(index * 1.05) * 0.17])),
-    sphere("leaf", [0.17, 0.24, 0.17], [0, 0.68, 0]),
-  ];
-}
-
-/** Where corners of two or more rooms come together. */
-function junctions(plan: Floorplan): Vec2[] {
-  const groups: { corners: Vec2[]; rooms: Set<string> }[] = [];
-  for (const wall of plan.walls) {
-    for (const corner of [wall.from, wall.to]) {
-      const group = groups.find(({ corners }) => distance(corners[0] ?? corner, corner) < GAP * 1.5);
-      if (!group) {
-        groups.push({ corners: [corner], rooms: new Set([wall.roomId]) });
-        continue;
-      }
-      group.rooms.add(wall.roomId);
-      group.corners.push(corner);
-    }
-  }
-  return groups
-    .filter(({ rooms }) => rooms.size > 1)
-    .map(({ corners }) => ({ x: corners.reduce((sum, { x }) => sum + x, 0) / corners.length, z: corners.reduce((sum, { z }) => sum + z, 0) / corners.length }));
-}
-
-function windowWall(length: number): Part[] {
-  const panes = 3;
-  const pane = (length - 0.24) / panes;
-  return [
-    box("wall", [length, SILL, WALL_THICKNESS], [0, SILL / 2, 0], { bevel: 0.015 }),
-    box("wood", [length, 0.04, WALL_THICKNESS + 0.1], [0, SILL + 0.02, 0.03], { bevel: 0.012 }),
-    box("wall", [length, 0.2, WALL_THICKNESS], [0, TALL - 0.1, 0], { bevel: 0.015 }),
-    box("accent", [length, 0.03, WALL_THICKNESS + 0.02], [0, TALL - 0.23, 0]),
-    ...Array.from({ length: panes + 1 }, (_, index) => box("wall", [0.1, TALL - SILL - 0.2, WALL_THICKNESS], [(index - panes / 2) * pane, (TALL + SILL - 0.2) / 2, 0], { bevel: 0.01 })),
-    box("glass", [length - 0.2, TALL - SILL - 0.2, 0.02], [0, (TALL + SILL - 0.2) / 2, 0]),
-  ];
-}
-
-/** A plain tall wall, where something hangs. */
-function solidWall(length: number): Part[] {
-  return [box("wall", [length, TALL, WALL_THICKNESS], [0, TALL / 2, 0], { bevel: 0.015 }), box("accent", [length, 0.03, WALL_THICKNESS + 0.02], [0, TALL - 0.23, 0])];
-}
-
-/** Seen from here a wall stands behind its room and may be tall; everything else stays low, so the room is open to view. */
-function behind(wall: Wall, view: { x: number; z: number }): boolean {
-  return wall.normal.x * view.x + wall.normal.z * view.z < 0.05;
-}
 
 export interface PlacedParts {
   kind: RoomKind;
@@ -93,28 +12,118 @@ export interface PlacedParts {
   parts: Part[];
 }
 
-/** Everything built, as opposed to furnished. `view` is the horizontal direction from the office to the camera. */
-export function architecture(plan: Floorplan, view: { x: number; z: number }): PlacedParts[] {
-  const boards = new Set(plan.fixtures.filter((fixture) => fixture.kind === "board").map((fixture) => fixture.roomId));
-  const walls = plan.walls.map((wall): PlacedParts => {
-    const length = distance(wall.from, wall.to) - 0.06;
-    const middle = lerp(wall.from, wall.to, 0.5);
-    const pose = { x: middle.x - wall.normal.x * 0.06, z: middle.z - wall.normal.z * 0.06, yaw: Math.atan2(-wall.normal.x, -wall.normal.z) };
-    const side = (length - DOOR_WIDTH) / 2;
-    const room = plan.rooms.find((candidate) => candidate.id === wall.roomId);
-    // The board hangs on the back wall, the one the room's frame looks away from.
-    const holdsBoard = room !== undefined && boards.has(room.id) && Math.cos(pose.yaw - room.pose.yaw) > 0.99;
-    const parts = wall.door
-      ? [-1, 1].flatMap((end) => lowWall(side, (end * (length - side)) / 2, GAP / 2))
-      : behind(wall, view)
-        ? holdsBoard ? solidWall(length) : windowWall(length)
-        : lowWall(length, 0);
-    return { kind: wall.kind, pose, parts };
-  });
-  return [
-    ...plan.rooms.map((room) => ({ kind: room.kind, pose: { ...room.center, yaw: 0 }, parts: floorParts() })),
-    ...plan.doorways.map((door) => ({ kind: "forum" as const, pose: door, parts: doorwayParts() })),
-    ...junctions(plan).map((spot) => ({ kind: "forum" as const, pose: { ...spot, yaw: 0 }, parts: planterParts() })),
-    ...walls,
-  ];
+/** Outer walls that face the same way: they come and go together when the camera turns. */
+export interface WallGroup {
+  key: string;
+  normal: Vec2;
+  walls: PlacedParts[];
 }
+
+export interface Architecture {
+  /** Always there. */
+  fixed: PlacedParts[];
+  /** The upper walls by direction. */
+  groups: WallGroup[];
+  /** The glass above the low walls between rooms, one by one. */
+  partitions: PlacedParts[];
+}
+
+/** A hexagon with corners at ±z, as the rooms lie in the world. */
+function platform(slot: Part["slot"], radius: number, height: number, top: number): Part {
+  return { shape: "hexagon", slot, size: [radius, height, radius], at: [0, top - height / 2, 0], turn: [0, Math.PI / 6, 0] };
+}
+
+/** What a room stands on: a wooden rim and a stone base. The floor itself has a texture and is drawn by Floors. */
+function baseParts(): Part[] {
+  return [platform("woodDark", CIRCUMRADIUS + 0.2, 0.12, -0.012), platform("accent", CIRCUMRADIUS + 0.14, 0.06, -0.132), platform("brick", CIRCUMRADIUS + 0.06, 0.3, -0.192)];
+}
+
+function wallPose(wall: Wall): Pose2 {
+  const middle = lerp(wall.from, wall.to, 0.5);
+  return { x: middle.x, z: middle.z, yaw: Math.atan2(-wall.normal.x, -wall.normal.z) };
+}
+
+/** Corners of rooms, and whether an outer wall ends there. */
+function corners(plan: Floorplan): { at: Vec2; outer: boolean }[] {
+  const found: { points: Vec2[]; outer: boolean }[] = [];
+  const add = (point: Vec2, outer: boolean) => {
+    const known = found.find(({ points }) => distance(points[0] ?? point, point) < GAP * 2.5);
+    if (!known) return void found.push({ points: [point], outer });
+    known.points.push(point);
+    known.outer ||= outer;
+  };
+  for (const wall of plan.walls) for (const end of [wall.from, wall.to]) add(end, true);
+  for (const door of plan.doorways) {
+    const along = { x: Math.cos(door.yaw), z: -Math.sin(door.yaw) };
+    for (const side of [-1, 1]) add({ x: door.x + (along.x * side * CIRCUMRADIUS) / 2, z: door.z + (along.z * side * CIRCUMRADIUS) / 2 }, false);
+  }
+  return found.map(({ points, outer }) => ({ at: { x: points.reduce((sum, { x }) => sum + x, 0) / points.length, z: points.reduce((sum, { z }) => sum + z, 0) / points.length }, outer }));
+}
+
+/** A garden around the house: bushes and flowers where no room is. */
+function garden(plan: Floorplan): PlacedParts[] {
+  const { minX, maxX, minZ, maxZ } = plan.bounds;
+  return Array.from({ length: 260 }, (_, index): PlacedParts | null => {
+    const x = minX - 2.4 + hash(`gx${index}`) * (maxX - minX + 4.8);
+    const z = minZ - 2.4 + hash(`gz${index}`) * (maxZ - minZ + 4.8);
+    const gap = Math.max(...plan.rooms.map((room) => insideHex({ x, z }, room.center)));
+    if (gap > -0.65 || gap < -2.6) return null;
+    const kind = hash(`gk${index}`);
+    const size = 0.7 + hash(`gs${index}`) * 0.7;
+    const parts: Part[] =
+      kind < 0.4
+        ? [sphere("leaf", [0.34 * size, 0.26 * size, 0.32 * size], [0, -0.36, 0]), sphere("leafLight", [0.24 * size, 0.2 * size, 0.24 * size], [0.22 * size, -0.4, 0.1]), sphere("leaf", [0.2 * size, 0.17 * size, 0.2 * size], [-0.22 * size, -0.42, 0.08])]
+        : kind < 0.8
+          ? [0, 1, 2, 3].flatMap((stem) => {
+              const at = { x: Math.sin(stem * 1.7 + index) * 0.2, z: Math.cos(stem * 1.7 + index) * 0.2 };
+              return [cylinder("leaf", 0.012, 0.24, [at.x, -0.4, at.z]), sphere(stem % 2 ? "blossom" : "sunny", [0.06, 0.05, 0.06], [at.x, -0.27, at.z])];
+            })
+          : [sphere("plaster", [0.2 * size, 0.12 * size, 0.18 * size], [0, -0.48, 0]), sphere("trim", [0.12 * size, 0.08 * size, 0.12 * size], [0.2, -0.49, 0.08])];
+    return { kind: "forum", pose: { x, z, yaw: hash(`gy${index}`) * 6 }, parts };
+  }).filter((piece) => piece !== null);
+}
+
+/** Everything built, as opposed to furnished. */
+export function architecture(plan: Floorplan): Architecture {
+  const groups = new Map<string, WallGroup>();
+  const partitions: PlacedParts[] = [];
+  const fixed: PlacedParts[] = plan.rooms.map((room) => ({ kind: room.kind, pose: { ...room.center, yaw: 0 }, parts: baseParts() }));
+  for (const wall of plan.walls) {
+    const pose = wallPose(wall);
+    const { low, high } = outerWall(wall.style, distance(wall.from, wall.to) + 0.06);
+    fixed.push({ kind: wall.kind, pose, parts: low });
+    const key = Math.round((Math.atan2(wall.normal.z, wall.normal.x) * 180) / Math.PI).toString();
+    const group = groups.get(key) ?? { key, normal: wall.normal, walls: [] };
+    group.walls.push({ kind: wall.kind, pose, parts: high });
+    groups.set(key, group);
+  }
+  for (const door of plan.doorways) {
+    const { low, high } = partition(CIRCUMRADIUS, DOOR_WIDTH);
+    fixed.push({ kind: door.kinds[1], pose: door, parts: [...low, box("woodDark", [DOOR_WIDTH, 0.016, GAP + 0.06], [0, 0.008, 0])] });
+    partitions.push({ kind: door.kinds[1], pose: door, parts: high });
+  }
+  for (const corner of corners(plan)) fixed.push({ kind: "forum", pose: { ...corner.at, yaw: 0 }, parts: post(0.68) });
+  fixed.push(...garden(plan));
+  return { fixed, groups: [...groups.values()], partitions };
+}
+
+/** Whether walls that face this way stand between the camera and their rooms. `view`: from the office to the camera. */
+export function hidesRooms(normal: Vec2, view: Vec2): boolean {
+  const length = Math.hypot(view.x, view.z) || 1;
+  return (normal.x * view.x + normal.z * view.z) / length > 0.12;
+}
+
+/** From this close, glass between the camera and the place it looks at stands aside too. */
+const CLOSE = 17;
+const NEAR = 8;
+
+/** Whether a partition at `at` is in the way of a close look at `target`. */
+export function hidesPlace(at: Vec2, target: Vec2, camera: Vec2 & { y: number }): boolean {
+  const view = { x: camera.x - target.x, z: camera.z - target.z };
+  const flat = Math.hypot(view.x, view.z);
+  if (flat < 0.01 || Math.hypot(flat, camera.y) > CLOSE) return false;
+  const toward = ((at.x - target.x) * view.x + (at.z - target.z) * view.z) / flat;
+  return toward > 0.6 && distance(at, target) < NEAR;
+}
+
+export { WALL_HEIGHT };

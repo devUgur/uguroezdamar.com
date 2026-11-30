@@ -1,43 +1,40 @@
 "use client";
 
-import { useMemo, useRef, type RefObject } from "react";
+import { memo, useCallback, useMemo, useRef, type RefObject } from "react";
 import { Canvas, useFrame, type GLProps } from "@react-three/fiber";
 import { PerformanceMonitor } from "@react-three/drei";
-import type { AgentSummary } from "../../types";
-import type { Fixture } from "../../world/floorplan";
-import type { MaterialSlot } from "../../world/parts";
+import { distance } from "../../world/geometry";
 import type { OfficeSimulation } from "../../world/simulation";
-import type { AgentLiveState } from "../office/agentState";
-import { architecture } from "./architecture";
-import { Baked } from "./Baked";
-import type { BakeItem } from "./bake";
-import { CameraRig, VIEW } from "./CameraRig";
-import { Effects } from "./Effects";
+import { Building } from "./Building";
+import { CameraRig, type CameraApi } from "./CameraRig";
 import { Figure } from "./figure/Figure";
-import { Board, type OfficeWallBoard } from "./fixtures/Board";
-import { Laptop } from "./fixtures/Laptop";
-import { Rack } from "./fixtures/Rack";
-import { CoffeeMachine, Hologram, Lamp } from "./fixtures/small";
+import type { OfficeWallBoard } from "./fixtures/Board";
+import { Fixtures } from "./fixtures/Fixtures";
+import { FigureShadows, Ground } from "./Ground";
 import { LabelProjector } from "./LabelProjector";
-import type { FigureRegistry, LabelAnchors } from "./labels";
+import type { FigureRegistry, LabelElements } from "./labels";
 import { Lights } from "./Lights";
-import { slotColor, useWorldColors, type WorldColors } from "./palette";
+import { useWorldColors } from "./palette";
 import { createRenderer } from "./renderer";
 import { RoomMark } from "./RoomMark";
 import { useQuality } from "./useQuality";
 
 export interface OfficeSceneProps {
-  agents: AgentSummary[];
-  states: Record<string, AgentLiveState>;
+  /** Who works here; keeps its identity as long as the team stays the same. */
+  team: readonly { id: string; role: string }[];
   simulation: OfficeSimulation;
   selectedId: string | null;
   onSelect: (id: string) => void;
-  /** Screen positions of the figures, read by the label layer above the canvas. */
-  anchors: RefObject<LabelAnchors>;
-  /** Called once the first frame has been drawn, so the page can drop its loading hint. */
+  /** The labels above the canvas, moved by the scene. */
+  labels: RefObject<LabelElements>;
+  camera: RefObject<CameraApi | null>;
+  /** Called once the first frames have been drawn, so the page can drop its loading hint. */
   onReady: () => void;
   board: OfficeWallBoard;
 }
+
+/** Until then every material has been drawn once (fixtures warm up). */
+const READY_FRAMES = 6;
 
 /** Drives the simulation once per frame, before anything reads it. */
 function Clock({ simulation, reducedMotion, onReady }: { simulation: OfficeSimulation; reducedMotion: boolean; onReady: () => void }) {
@@ -47,72 +44,53 @@ function Clock({ simulation, reducedMotion, onReady }: { simulation: OfficeSimul
     if (reducedMotion) simulation.settle(now);
     else simulation.advance(now);
     frames.current += 1;
-
-    if (frames.current === 2) onReady();
-  }, -1);
+    if (frames.current === READY_FRAMES) {
+      onReady();
+      simulation.prepare();
+    }
+  }, -3);
   return null;
 }
 
-/** Walls, floors and furniture: everything that never moves, baked once per floor plan and theme. */
-function Building({ simulation, colors }: { simulation: OfficeSimulation; colors: WorldColors }) {
-  const items = useMemo((): BakeItem[] => {
-    const { plan } = simulation;
-    const built = architecture(plan, VIEW).map(({ kind, pose, parts }) => ({ parts, pose, color: (slot: MaterialSlot) => slotColor(colors, slot, kind) }));
-    const furnished = plan.furniture.map(({ kind, pose, piece }) => ({ parts: piece.parts, pose, color: (slot: MaterialSlot) => slotColor(colors, slot, kind) }));
-    return [...built, ...furnished];
-  }, [simulation, colors]);
-  return <Baked items={items} />;
-}
-
-export default function OfficeScene({ agents, states, simulation, selectedId, onSelect, anchors, onReady, board }: OfficeSceneProps) {
+/**
+ * The office in 3D. It renders when the team, the selection or the theme changes; everything that moves reads the
+ * simulation in its own frame callback, without React.
+ */
+function OfficeScene({ team, simulation, selectedId, onSelect, labels, camera, onReady, board }: OfficeSceneProps) {
   const colors = useWorldColors();
-  const reducedMotion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches, []);
   const quality = useQuality();
+  const reducedMotion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches, []);
   const figures = useRef<FigureRegistry>(new Map());
+  const ids = useMemo(() => team.map(({ id }) => id), [team]);
   const { plan } = simulation;
-
-  function renderFixture(fixture: Fixture) {
-    const shared = { fixture, simulation, colors };
-    switch (fixture.kind) {
-      case "laptop":
-        return <Laptop key={fixture.id} {...shared} activity={states[fixture.ownerId ?? ""]?.activity ?? "idle"} />;
-      case "lamp":
-        return <Lamp key={fixture.id} {...shared} />;
-      case "rack":
-        return <Rack key={fixture.id} {...shared} />;
-      case "coffee":
-        return <CoffeeMachine key={fixture.id} {...shared} />;
-      case "hologram":
-        return <Hologram key={fixture.id} {...shared} />;
-      case "board":
-        return <Board key={fixture.id} fixture={fixture} colors={colors} board={board} />;
-    }
-  }
+  const flyTo = useCallback(
+    (x: number, z: number) => {
+      const room = plan.rooms.reduce((nearest, candidate) => (distance(candidate.center, { x, z }) < distance(nearest.center, { x, z }) ? candidate : nearest));
+      camera.current?.flyTo(room.center);
+    },
+    [plan, camera],
+  );
 
   return (
-    <Canvas
-      gl={createRenderer as GLProps}
-      shadows="percentage"
-      dpr={[1, quality.dpr]}
-      camera={{ position: [VIEW.x * 40, VIEW.y * 40, VIEW.z * 40], fov: 26, near: 1, far: 200 }}
-      className="touch-none"
-      aria-label="Agenten-Büro in 3D"
-    >
+    <Canvas gl={createRenderer as GLProps} shadows="percentage" dpr={quality.dpr} camera={{ position: [4, 26, 28], fov: 27, near: 0.5, far: 160 }} className="touch-none" aria-label="Agenten-Büro in 3D">
       <color attach="background" args={[colors.world.ground.getStyle()]} />
-      <Lights plan={plan} dark={colors.dark} />
+      <PerformanceMonitor ms={300} iterations={8} threshold={0.75} bounds={quality.bounds} onDecline={quality.decline} onIncline={quality.incline} />
       <Clock simulation={simulation} reducedMotion={reducedMotion} onReady={onReady} />
-      <CameraRig simulation={simulation} followId={selectedId} reducedMotion={reducedMotion} />
-      <LabelProjector figures={figures} anchors={anchors} simulation={simulation} />
-      <Building simulation={simulation} colors={colors} />
+      <CameraRig simulation={simulation} followId={selectedId} reducedMotion={reducedMotion} api={camera} />
+      <Lights plan={plan} dark={colors.dark} />
+      <Ground plan={plan} colors={colors} onPlace={flyTo} />
+      <Building plan={plan} colors={colors} />
       {plan.rooms.map((room) => (
         <RoomMark key={room.id} room={room} simulation={simulation} colors={colors} />
       ))}
-      {plan.fixtures.map(renderFixture)}
-      {agents.map((agent) => (
-        <Figure key={agent.id} agent={agent} simulation={simulation} activity={states[agent.id]?.activity ?? "idle"} colors={colors} selected={selectedId === agent.id} registry={figures} onSelect={onSelect} />
+      <Fixtures simulation={simulation} colors={colors} board={board} />
+      <FigureShadows ids={ids} simulation={simulation} color={colors.world.ink} />
+      {team.map(({ id, role }) => (
+        <Figure key={id} id={id} role={role} simulation={simulation} colors={colors} selected={selectedId === id} registry={figures} onSelect={onSelect} />
       ))}
-      <PerformanceMonitor bounds={() => [40, 1000]} onDecline={quality.decline} />
-      {quality.effects ? <Effects dark={colors.dark} /> : null}
+      <LabelProjector figures={figures} labels={labels} simulation={simulation} />
     </Canvas>
   );
 }
+
+export default memo(OfficeScene);

@@ -37,7 +37,7 @@ export function WorldLab() {
   const agents = useMemo(() => (large ? [...TEAM, ...EXTRA] : TEAM), [large]);
   const [states, setStates] = useState(() => everybody("idle", [...TEAM, ...EXTRA]));
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const { simulation, captions } = useOfficeSimulation(agents, states);
+  const { simulation, team } = useOfficeSimulation(agents, states);
   const board = useMemo(() => ({ title: `Labor (${TASK_STATUSES.length} Spalten)`, counts: COUNTS, onOpen: () => undefined }), []);
   const select = useCallback((id: string) => setSelectedId((current) => (current === id ? null : id)), []);
 
@@ -58,7 +58,7 @@ export function WorldLab() {
         <ThemeToggle />
       </div>
       <div className="min-h-0 flex-1">
-        <OfficeStage agents={agents} states={states} simulation={simulation} captions={captions} selectedId={selectedId} onSelect={select} fill board={board} />
+        <OfficeStage agents={agents} states={states} simulation={simulation} team={team} selectedId={selectedId} onSelect={select} fill board={board} />
       </div>
     </main>
   );

@@ -1,112 +1,122 @@
-import { box, cylinder, hexagon, type Part } from "../parts";
-import { FACING, furniture, type Furniture } from "./furniture";
+import { box, cylinder, hexagon, ring, sphere, type Part } from "../parts";
+import { CHAIR_SEAT, DESK_HEIGHT, FACING, furniture, type Furniture } from "./furniture";
 
-const DESK_HEIGHT = 0.72;
-const SEAT_Z = 0.74;
-const SEAT_HEIGHT = 0.46;
+const SEAT_Z = 0.62;
 
 function chair(z: number): Part[] {
   return [
-    box("fabric", [0.5, 0.09, 0.48], [0, SEAT_HEIGHT - 0.045, z], { bevel: 0.04 }),
-    box("fabric", [0.46, 0.5, 0.08], [0, 0.82, z + 0.27], { bevel: 0.04, turn: [-0.1, 0, 0] }),
-    box("dark", [0.06, 0.3, 0.04], [0, 0.6, z + 0.28]),
-    cylinder("metal", 0.035, 0.34, [0, 0.25, z]),
+    box("fabric", [0.46, 0.1, 0.44], [0, CHAIR_SEAT - 0.05, z], { bevel: 0.045 }),
+    box("fabric", [0.42, 0.42, 0.09], [0, 0.64, z + 0.24], { bevel: 0.045, turn: [-0.12, 0, 0] }),
+    box("woodDark", [0.07, 0.22, 0.04], [0, 0.42, z + 0.25]),
+    cylinder("metal", 0.03, 0.26, [0, 0.18, z]),
     ...[0, 1, 2, 3, 4].map((spoke) => {
       const angle = (spoke / 5) * Math.PI * 2;
-      return box("dark", [0.05, 0.04, 0.27], [Math.sin(angle) * 0.13, 0.06, z + Math.cos(angle) * 0.13], { turn: [0, angle, 0], bevel: 0.015 });
+      return box("dark", [0.05, 0.04, 0.24], [Math.sin(angle) * 0.12, 0.05, z + Math.cos(angle) * 0.12], { turn: [0, angle, 0], bevel: 0.015 });
     }),
   ];
 }
 
-/** A workplace: desk, chair, drawers, lamp. The laptop is a fixture: it opens when its owner works. */
+/** Lamp with a shade, for desks and side tables. */
+export function tableLamp(x: number, y: number, z: number): Part[] {
+  return [cylinder("brass", 0.06, 0.02, [x, y + 0.01, z]), cylinder("brass", 0.012, 0.2, [x, y + 0.11, z]), cylinder("warm", 0.1, 0.12, [x, y + 0.26, z], 0.065)];
+}
+
+function mug(x: number, y: number, z: number, slot: Part["slot"] = "accent"): Part[] {
+  return [cylinder(slot, 0.032, 0.07, [x, y + 0.035, z]), ring(slot, 0.022, 0.007, [x + 0.04, y + 0.036, z])];
+}
+
+function photoFrame(x: number, y: number, z: number, yaw: number): Part[] {
+  return [box("brass", [0.13, 0.11, 0.015], [x, y + 0.06, z], { turn: [-0.2, yaw, 0], bevel: 0.006 }), box("paper", [0.1, 0.08, 0.004], [x + Math.sin(yaw) * 0.009, y + 0.061, z + 0.009], { turn: [-0.2, yaw, 0] })];
+}
+
+/** A workplace with things people put on a desk. The laptop is a fixture: it opens when its owner works. */
 export function desk(width = 1.5): Furniture {
   const half = width / 2;
-  const legHeight = DESK_HEIGHT - 0.06;
+  const top = DESK_HEIGHT;
+  const legHeight = top - 0.06;
   return furniture({
     parts: [
-      box("wood", [width, 0.05, 0.72], [0, DESK_HEIGHT - 0.025, 0], { bevel: 0.02 }),
-      box("accent", [width - 0.08, 0.02, 0.03], [0, DESK_HEIGHT - 0.06, 0.34]),
-      ...[-half + 0.12, half - 0.12].flatMap((x) => [
-        box("dark", [0.05, legHeight, 0.05], [x, legHeight / 2, -0.28]),
-        box("dark", [0.05, legHeight, 0.05], [x, legHeight / 2, 0.28]),
-        box("dark", [0.05, 0.04, 0.6], [x, 0.02, 0], { bevel: 0.01 }),
-      ]),
-      box("woodDark", [0.36, 0.5, 0.5], [half - 0.32, 0.36, -0.05], { bevel: 0.02 }),
-      ...[0.25, 0.42].map((y) => box("metal", [0.14, 0.015, 0.02], [half - 0.32, y, 0.21])),
-      cylinder("pot", 0.045, 0.1, [half - 0.14, DESK_HEIGHT + 0.05, -0.2], 0.05),
-      box("accent", [0.012, 0.12, 0.012], [half - 0.15, DESK_HEIGHT + 0.12, -0.2], { turn: [0.15, 0, 0.2] }),
-      box("dark", [0.012, 0.12, 0.012], [half - 0.12, DESK_HEIGHT + 0.12, -0.21], { turn: [-0.1, 0, -0.2] }),
-      box("paper", [0.22, 0.012, 0.3], [-half + 0.22, DESK_HEIGHT + 0.006, 0.02], { turn: [0, 0.2, 0] }),
+      box("wood", [width, 0.055, 0.7], [0, top - 0.0275, 0], { bevel: 0.022 }),
+      ...[-half + 0.1, half - 0.1].flatMap((x) => [-0.27, 0.27].map((z) => cylinder("woodDark", 0.026, legHeight, [x, legHeight / 2, z], 0.036))),
+      box("woodLight", [0.38, 0.4, 0.5], [half - 0.32, 0.38, -0.05], { bevel: 0.02 }),
+      ...[0.28, 0.46].map((y) => sphere("brass", [0.018, 0.018, 0.018], [half - 0.32, y, 0.21])),
+      // A pinboard-like back panel keeps the desk cosy from the front.
+      box("accent", [width - 0.2, 0.22, 0.025], [0, top + 0.1, -0.335], { bevel: 0.01 }),
+      ...tableLamp(-half + 0.17, top, -0.2),
+      ...mug(half - 0.36, top, 0.2),
+      ...photoFrame(half - 0.18, top, -0.18, -0.3),
+      box("paper", [0.2, 0.012, 0.27], [-half + 0.24, top + 0.006, 0.12], { turn: [0, 0.22, 0] }),
+      box("accent", [0.17, 0.03, 0.22], [-half + 0.23, top + 0.026, 0.13], { turn: [0, -0.12, 0], bevel: 0.006 }),
+      cylinder("pot", 0.045, 0.08, [half - 0.16, top + 0.04, 0.16], 0.055),
+      ...[0, 1, 2, 3, 4].map((leaf) => sphere("leafLight", [0.028, 0.06, 0.028], [half - 0.16 + Math.sin(leaf * 1.26) * 0.035, top + 0.13, 0.16 + Math.cos(leaf * 1.26) * 0.035], [Math.cos(leaf * 1.26) * 0.4, 0, -Math.sin(leaf * 1.26) * 0.4])),
+      box("metal", [0.36, 0.018, 0.25], [0, top + 0.009, 0.14]),
+      box("dark", [0.31, 0.004, 0.12], [0, top + 0.019, 0.11]),
       ...chair(SEAT_Z),
     ],
     footprints: [
       { at: { x: 0, z: 0 }, width, depth: 0.76 },
       { at: { x: 0, z: SEAT_Z }, width: 0.5, depth: 0.5 },
     ],
-    stations: [{ kind: "desk", at: { x: 0, z: SEAT_Z }, yaw: FACING, approach: { x: 0.62, z: SEAT_Z + 0.2 }, seat: SEAT_HEIGHT }],
-    fixtures: [
-      { kind: "laptop", at: { x: 0, z: 0.06 }, y: DESK_HEIGHT },
-      { kind: "lamp", at: { x: -half + 0.18, z: -0.22 }, y: DESK_HEIGHT },
-    ],
-  });
-}
-
-/** The wall board of the planning room; its face is drawn from the board data. */
-export function wallBoard(): Furniture {
-  return furniture({
-    parts: [box("woodDark", [3.36, 1.72, 0.06], [0, 1.55, -0.03], { bevel: 0.02 }), box("metal", [3, 0.04, 0.12], [0, 0.68, 0.05], { bevel: 0.015 })],
-    footprints: [{ at: { x: 0, z: 0 }, width: 3.4, depth: 0.3 }],
-    fixtures: [{ kind: "board", at: { x: 0, z: 0.012 }, y: 1.55 }],
+    stations: [{ kind: "desk", at: { x: 0, z: SEAT_Z }, yaw: FACING, approach: { x: 0.64, z: SEAT_Z + 0.2 }, seat: CHAIR_SEAT }],
+    fixtures: [{ kind: "laptop", at: { x: 0, z: 0.14 }, y: top }],
+    glows: [{ at: { x: 0, z: 0.1 }, radius: 1.1 }],
   });
 }
 
 export function serverRack(): Furniture {
   return furniture({
     parts: [
-      box("dark", [0.72, 1.9, 0.7], [0, 0.99, 0], { bevel: 0.03 }),
-      box("metal", [0.62, 1.74, 0.02], [0, 1, 0.355]),
-      box("dark", [0.6, 0.06, 0.6], [0, 0.03, 0]),
+      box("dark", [0.72, 1.72, 0.66], [0, 0.9, 0], { bevel: 0.05 }),
+      box("woodLight", [0.76, 0.08, 0.7], [0, 1.8, 0], { bevel: 0.03 }),
+      box("woodLight", [0.76, 0.08, 0.7], [0, 0.05, 0], { bevel: 0.03 }),
+      box("metal", [0.6, 1.5, 0.02], [0, 0.92, 0.33]),
     ],
-    footprints: [{ at: { x: 0, z: 0 }, width: 0.76, depth: 0.76 }],
-    fixtures: [{ kind: "rack", at: { x: 0, z: 0.372 }, y: 1 }],
+    footprints: [{ at: { x: 0, z: 0 }, width: 0.78, depth: 0.74 }],
+    fixtures: [{ kind: "rack", at: { x: 0, z: 0.346 }, y: 0.92 }],
   });
 }
 
-/** Where QA tries things out: a bench with devices. */
+/** Where QA tries things out: a workbench with devices and tools. */
 export function testBench(): Furniture {
+  const top = COUNTER;
   return furniture({
     parts: [
-      box("wood", [2, 0.06, 0.6], [0, 0.88, 0], { bevel: 0.02 }),
-      box("woodDark", [1.9, 0.1, 0.5], [0, 0.2, 0], { bevel: 0.02 }),
-      ...[-0.92, 0.92].map((x) => box("dark", [0.06, 0.86, 0.5], [x, 0.43, 0])),
-      box("dark", [0.34, 0.24, 0.02], [-0.6, 1.03, 0.05], { turn: [-0.35, 0.2, 0], bevel: 0.01 }),
-      box("glow", [0.3, 0.2, 0.004], [-0.6, 1.033, 0.063], { turn: [-0.35, 0.2, 0] }),
-      box("dark", [0.11, 0.22, 0.02], [-0.18, 1.02, 0.06], { turn: [-0.35, 0, 0], bevel: 0.01 }),
-      box("glow", [0.09, 0.19, 0.004], [-0.18, 1.023, 0.073], { turn: [-0.35, 0, 0] }),
-      box("dark", [0.7, 0.44, 0.04], [0.52, 1.3, -0.1], { bevel: 0.015 }),
-      box("glow", [0.64, 0.38, 0.004], [0.52, 1.3, -0.077]),
-      box("metal", [0.06, 0.2, 0.06], [0.52, 1, -0.1]),
-      box("metal", [0.24, 0.02, 0.18], [0.52, 0.92, -0.1]),
-      box("accent", [0.3, 0.22, 0.3], [-0.5, 0.36, 0], { bevel: 0.02 }),
-      box("pot", [0.36, 0.18, 0.3], [0.1, 0.34, 0], { bevel: 0.02 }),
+      box("wood", [2, 0.06, 0.6], [0, top - 0.03, 0], { bevel: 0.022 }),
+      box("woodLight", [1.84, 0.05, 0.46], [0, 0.2, 0], { bevel: 0.015 }),
+      ...[-0.9, 0.9].flatMap((x) => [-0.22, 0.22].map((z) => box("woodDark", [0.08, top - 0.06, 0.08], [x, (top - 0.06) / 2, z], { bevel: 0.015 }))),
+      box("dark", [0.32, 0.23, 0.02], [-0.62, top + 0.12, 0.05], { turn: [-0.35, 0.2, 0], bevel: 0.01 }),
+      box("screen", [0.28, 0.19, 0.004], [-0.62, top + 0.123, 0.063], { turn: [-0.35, 0.2, 0] }),
+      box("dark", [0.1, 0.2, 0.02], [-0.2, top + 0.1, 0.06], { turn: [-0.35, 0, 0], bevel: 0.01 }),
+      box("screen", [0.08, 0.17, 0.004], [-0.2, top + 0.103, 0.073], { turn: [-0.35, 0, 0] }),
+      box("woodDark", [0.62, 0.42, 0.04], [0.5, top + 0.36, -0.1], { bevel: 0.02 }),
+      box("screen", [0.54, 0.34, 0.004], [0.5, top + 0.36, -0.077]),
+      box("metal", [0.05, 0.18, 0.05], [0.5, top + 0.08, -0.1]),
+      box("metal", [0.22, 0.02, 0.16], [0.5, top + 0.01, -0.1], { bevel: 0.008 }),
+      ...mug(0.86, top, 0.1, "blossom"),
+      box("accent", [0.36, 0.24, 0.32], [-0.5, 0.35, 0], { bevel: 0.04 }),
+      box("cushion", [0.36, 0.2, 0.32], [0.05, 0.33, 0], { bevel: 0.04 }),
+      box("woodLight", [0.34, 0.28, 0.3], [0.58, 0.37, 0], { bevel: 0.02 }),
     ],
     footprints: [{ at: { x: 0, z: 0 }, width: 2.05, depth: 0.66 }],
   });
 }
 
-/** Spare parts and devices on a low cabinet. */
+const COUNTER = 0.78;
+
+/** Parts and devices on a low cabinet, with a microscope. */
 export function deviceCabinet(): Furniture {
   return furniture({
     parts: [
-      box("woodDark", [1.7, 0.7, 0.46], [0, 0.39, 0], { bevel: 0.02 }),
-      box("wood", [1.76, 0.04, 0.5], [0, 0.76, 0], { bevel: 0.012 }),
-      ...[-0.56, 0, 0.56].flatMap((x) => [box("accent", [0.5, 0.28, 0.02], [x, 0.56, 0.235], { bevel: 0.01 }), box("wood", [0.5, 0.28, 0.02], [x, 0.24, 0.235], { bevel: 0.01 }), box("metal", [0.12, 0.015, 0.02], [x, 0.66, 0.25])]),
-      box("dark", [0.3, 0.2, 0.22], [-0.5, 0.88, 0], { bevel: 0.02 }),
-      box("glow", [0.22, 0.1, 0.005], [-0.5, 0.9, 0.112]),
-      box("paper", [0.26, 0.14, 0.3], [0.05, 0.85, 0], { bevel: 0.015 }),
-      box("accent", [0.22, 0.1, 0.24], [0.06, 0.97, 0.01], { turn: [0, 0.3, 0], bevel: 0.015 }),
-      cylinder("metal", 0.09, 0.26, [0.55, 0.91, 0]),
-      box("dark", [0.03, 0.26, 0.03], [0.55, 1.1, 0.03], { turn: [0.5, 0, 0] }),
+      box("woodLight", [1.66, 0.64, 0.44], [0, 0.36, 0], { bevel: 0.03 }),
+      box("wood", [1.74, 0.045, 0.5], [0, 0.7, 0], { bevel: 0.018 }),
+      ...[-0.54, 0, 0.54].flatMap((x) => [0.52, 0.22].flatMap((y) => [box("accent", [0.48, 0.25, 0.02], [x, y, 0.225], { bevel: 0.012 }), sphere("brass", [0.02, 0.02, 0.02], [x, y + 0.04, 0.245])])),
+      cylinder("metal", 0.1, 0.03, [0.5, 0.735, 0]),
+      box("metal", [0.04, 0.26, 0.05], [0.5, 0.86, -0.06], { turn: [0.15, 0, 0], bevel: 0.012 }),
+      cylinder("dark", 0.032, 0.17, [0.5, 0.94, 0.02], 0.032, [0.5, 0, 0]),
+      box("paper", [0.26, 0.12, 0.3], [0, 0.78, 0], { bevel: 0.015 }),
+      box("blossom", [0.22, 0.07, 0.25], [0.02, 0.875, 0.01], { turn: [0, 0.3, 0], bevel: 0.012 }),
+      cylinder("pot", 0.09, 0.14, [-0.55, 0.79, 0], 0.11),
+      ...[0, 1, 2, 3, 4, 5].map((leaf) => sphere("leaf", [0.05, 0.13, 0.03], [-0.55 + Math.sin(leaf) * 0.07, 0.97, Math.cos(leaf) * 0.07], [Math.cos(leaf) * 0.5, leaf, -Math.sin(leaf) * 0.5])),
     ],
     footprints: [{ at: { x: 0, z: 0 }, width: 1.78, depth: 0.54 }],
   });
@@ -116,15 +126,14 @@ export function deviceCabinet(): Furniture {
 export function controlConsole(): Furniture {
   return furniture({
     parts: [
-      hexagon("dark", 0.5, 0.06, [0, 0.03, 0], 0.46),
-      cylinder("metal", 0.1, 0.86, [0, 0.47, 0], 0.07),
-      hexagon("woodDark", 0.5, 0.06, [0, 0.93, 0]),
+      cylinder("woodDark", 0.4, 0.06, [0, 0.03, 0], 0.36),
+      cylinder("wood", 0.1, 0.72, [0, 0.4, 0], 0.07),
+      hexagon("wood", 0.5, 0.06, [0, 0.79, 0]),
       ...[0, 1, 2].flatMap((side) => {
         const angle = (side / 3) * Math.PI * 2 + Math.PI / 6;
-        const at = (reach: number): [number, number] => [Math.sin(angle) * reach, Math.cos(angle) * reach];
-        const [x, z] = at(0.2);
-        const [gx, gz] = at(0.224);
-        return [box("dark", [0.42, 0.28, 0.03], [x, 1.12, z], { turn: [0, angle, 0], bevel: 0.012 }), box("glow", [0.37, 0.23, 0.004], [gx, 1.12, gz], { turn: [0, angle, 0] })];
+        const [x, z] = [Math.sin(angle) * 0.2, Math.cos(angle) * 0.2];
+        const [gx, gz] = [Math.sin(angle) * 0.224, Math.cos(angle) * 0.224];
+        return [box("woodDark", [0.4, 0.27, 0.035], [x, 0.97, z], { turn: [0, angle, 0], bevel: 0.014 }), box("screen", [0.34, 0.21, 0.004], [gx, 0.97, gz], { turn: [0, angle, 0] })];
       }),
     ],
     footprints: [{ at: { x: 0, z: 0 }, width: 0.86, depth: 0.86 }],
@@ -133,25 +142,37 @@ export function controlConsole(): Furniture {
 
 /** The table in the middle of the forum: six places, each facing one corner of the room. */
 export function forumTable(): Furniture {
+  const top = COUNTER;
   const places = Array.from({ length: 6 }, (_, index) => {
     const angle = (index * Math.PI) / 3 + Math.PI / 6;
     const direction = { x: Math.sin(angle), z: Math.cos(angle) };
     return {
       kind: "meeting" as const,
-      at: { x: direction.x * 1.2, z: direction.z * 1.2 },
+      at: { x: direction.x * 1.14, z: direction.z * 1.14 },
       yaw: angle + Math.PI,
       approach: { x: direction.x * 1.36, z: direction.z * 1.36 },
     };
   });
   return furniture({
     parts: [
-      hexagon("wood", 0.86, 0.07, [0, 0.94, 0]),
-      hexagon("accent", 0.8, 0.03, [0, 0.885, 0]),
-      cylinder("dark", 0.2, 0.84, [0, 0.45, 0], 0.11),
-      hexagon("dark", 0.44, 0.05, [0, 0.025, 0], 0.4),
+      hexagon("wood", 0.86, 0.07, [0, top, 0]),
+      hexagon("woodDark", 0.8, 0.03, [0, top - 0.05, 0]),
+      cylinder("woodDark", 0.2, top - 0.06, [0, (top - 0.06) / 2, 0], 0.12),
+      hexagon("woodDark", 0.44, 0.05, [0, 0.025, 0], 0.4),
+      // Flowers, plans and mugs.
+      cylinder("glass", 0.07, 0.16, [0, top + 0.11, 0], 0.085),
+      cylinder("accent", 0.066, 0.1, [0, top + 0.085, 0], 0.075),
+      ...[0, 1, 2, 3, 4, 5, 6].flatMap((stem) => {
+        const x = Math.sin(stem * 0.9) * (stem ? 0.07 : 0);
+        const z = Math.cos(stem * 0.9) * (stem ? 0.07 : 0);
+        return [cylinder("leaf", 0.007, 0.18, [x * 0.7, top + 0.25, z * 0.7]), sphere(stem % 2 ? "blossom" : "sunny", [0.045, 0.04, 0.045], [x, top + 0.35, z])];
+      }),
+      box("paper", [0.34, 0.008, 0.24], [0.34, top + 0.04, 0.3], { turn: [0, 0.5, 0] }),
+      box("paper", [0.28, 0.008, 0.2], [-0.4, top + 0.04, -0.22], { turn: [0, -0.4, 0] }),
+      ...mug(-0.3, top + 0.035, 0.38),
+      ...mug(0.46, top + 0.035, -0.22, "blossom"),
     ],
     footprints: [{ at: { x: 0, z: 0 }, width: 1.3, depth: 1.3 }],
     stations: places,
-    fixtures: [{ kind: "hologram", at: { x: 0, z: 0 }, y: 0.98 }],
   });
 }

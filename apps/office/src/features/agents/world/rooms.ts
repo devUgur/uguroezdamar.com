@@ -1,6 +1,7 @@
-import { armchair, barTable, bookshelf, coffeeBar, coffeeTable, kicker, plant, rug, sofa } from "./furniture/rest";
-import { controlConsole, desk, deviceCabinet, forumTable, serverRack, testBench, wallBoard } from "./furniture/work";
+import { armchair, barTable, beanbag, bookshelf, catBasket, coffeeBar, coffeeTable, fireplace, floorLamp, fridge, guestChair, kicker, plant, rug, sofa } from "./furniture/rest";
 import type { Furniture } from "./furniture/furniture";
+import { controlConsole, desk, deviceCabinet, forumTable, serverRack, testBench } from "./furniture/work";
+import type { WallStyle } from "./furniture/walls";
 import { rotate, type Vec2 } from "./geometry";
 import { APOTHEM, type Direction } from "./hex";
 
@@ -12,6 +13,8 @@ export interface PlacedPiece {
   yaw?: number;
 }
 
+export type Wall = "back" | "left" | "right";
+
 /**
  * A room is described once, in its own frame: the back wall at -z, doors towards the forum (+z) and the two
  * neighbours in the ring. The floor plan turns it to its place in the honeycomb.
@@ -22,13 +25,13 @@ export interface RoomBlueprint {
   direction?: Direction;
   /** Desks in this room; agents beyond that sit on the dev floor, which grows by rooms. */
   capacity: number;
+  floor: "planks" | "tiles";
+  walls: Record<Wall, WallStyle>;
   furnish: (desks: number) => PlacedPiece[];
 }
 
-type Wall = "back" | "left" | "right";
-
-const WALL_YAW: Record<Wall, number> = { back: 0, left: Math.PI / 3, right: -Math.PI / 3 };
-const DESK_DEPTH = 0.58;
+export const WALL_YAW: Record<Wall, number> = { back: 0, left: Math.PI / 3, right: -Math.PI / 3 };
+const DESK_DEPTH = 0.56;
 
 /** Puts a piece with its back to one of the three outer walls. `depth`: from the wall to the middle of the piece. */
 function against(wall: Wall, piece: Furniture, depth: number, along = 0): PlacedPiece {
@@ -37,10 +40,10 @@ function against(wall: Wall, piece: Furniture, depth: number, along = 0): Placed
 }
 
 /** The two corners beside the doors, where nobody walks. */
-function cornerPlants(left = 1, right = 0.8): PlacedPiece[] {
+function corners(left: Furniture, right: Furniture): PlacedPiece[] {
   return [
-    { piece: plant(left), at: { x: 0.45 - APOTHEM, z: -0.05 } },
-    { piece: plant(right), at: { x: APOTHEM - 0.45, z: -0.05 } },
+    { piece: left, at: { x: 0.5 - APOTHEM, z: -0.05 } },
+    { piece: right, at: { x: APOTHEM - 0.5, z: -0.05 } },
   ];
 }
 
@@ -53,42 +56,58 @@ export const ROOMS: Record<RoomKind, RoomBlueprint> = {
   forum: {
     label: "Forum",
     capacity: 0,
+    floor: "planks",
+    walls: { back: "gallery", left: "gallery", right: "gallery" },
     furnish: () => [
-      { piece: rug(1.9), at: { x: 0, z: 0 } },
+      { piece: rug(1.85), at: { x: 0, z: 0 } },
       { piece: forumTable(), at: { x: 0, z: 0 } },
       { piece: barTable(3, -Math.PI / 2), at: { x: 3, z: 0 } },
       { piece: barTable(3, Math.PI / 2), at: { x: -3, z: 0 } },
-      ...[1, 2, 4, 5].map((corner) => ({ piece: plant(corner % 2 ? 1 : 0.8), at: { x: Math.cos((corner * Math.PI) / 3) * 3.7, z: Math.sin((corner * Math.PI) / 3) * 3.7 } })),
+      ...[1, 2, 4, 5].map((corner) => ({ piece: corner % 2 ? plant(1.1) : plant(0.85), at: { x: Math.cos((corner * Math.PI) / 3) * 3.72, z: Math.sin((corner * Math.PI) / 3) * 3.72 } })),
     ],
   },
   command: {
     label: "Leitung",
     direction: "west",
     capacity: 1,
+    floor: "planks",
+    walls: { back: "window", left: "gallery", right: "shelves" },
     // The only desk that faces the room: whoever leads sees everybody come in.
     furnish: (desks) => [
-      { piece: rug(1.8), at: { x: 0, z: -1.7 } },
-      ...(desks ? [{ piece: desk(1.9), at: { x: 0, z: -2.05 }, yaw: Math.PI }] : []),
-      against("left", bookshelf(), 0.32),
-      against("right", bookshelf(), 0.32),
-      ...cornerPlants(1.15, 1),
+      { piece: rug(1.7), at: { x: 0, z: -1.5 } },
+      ...(desks ? [{ piece: desk(1.8), at: { x: 0, z: -2.05 }, yaw: Math.PI }] : []),
+      against("right", bookshelf({ rows: 2 }), 0.32),
+      { piece: guestChair(), at: { x: -0.85, z: -0.35 }, yaw: Math.PI - 0.45 },
+      against("left", floorLamp(), 0.5, -1.1),
+      against("left", plant(1), 0.55, 0.9),
+      ...corners(plant(0.8), plant(1.1)),
     ],
   },
   planning: {
     label: "Planung",
     direction: "northWest",
     capacity: 2,
-    furnish: (desks) => [{ piece: rug(1.6), at: { x: 0, z: -1 } }, against("back", wallBoard(), 0.2), ...desksAt([["right", 0], ["left", 0]], desks), ...cornerPlants()],
+    floor: "planks",
+    walls: { back: "board", left: "window", right: "notes" },
+    furnish: (desks) => [
+      { piece: rug(1.6), at: { x: 0, z: -0.9 } },
+      { piece: beanbag(), at: { x: -0.5, z: -1.5 }, yaw: 0.5 },
+      { piece: beanbag(), at: { x: 0.55, z: -1.35 }, yaw: -0.6 },
+      ...desksAt([["right", 0], ["left", 0]], desks),
+      ...corners(floorLamp(), plant(1)),
+    ],
   },
   dev: {
     label: "Entwicklung",
     direction: "northEast",
     capacity: 4,
+    floor: "planks",
+    walls: { back: "window", left: "brick", right: "shelves" },
     // A full room leaves its back wall free: there the next one begins.
     furnish: (desks) => [
-      { piece: rug(1.5), at: { x: 0, z: -0.6 } },
+      { piece: rug(1.5), at: { x: 0, z: -0.5 } },
       ...(desks < 3
-        ? [...desksAt([["back", -0.9], ["back", 0.9]], desks), against("left", bookshelf(), 0.32), ...cornerPlants(0.8, 1)]
+        ? [...desksAt([["back", -0.9], ["back", 0.9]], desks), against("left", bookshelf({ rows: 3 }), 0.32), { piece: beanbag(), at: { x: 0.2, z: -0.5 }, yaw: 0.3 }, ...corners(plant(0.9), floorLamp())]
         : desksAt([["left", -0.85], ["left", 0.85], ["right", -0.85], ["right", 0.85]], desks)),
     ],
   },
@@ -96,40 +115,57 @@ export const ROOMS: Record<RoomKind, RoomBlueprint> = {
     label: "Serverraum",
     direction: "east",
     capacity: 2,
+    floor: "tiles",
+    walls: { back: "brick", left: "window", right: "gallery" },
     furnish: (desks) => [
       { piece: rug(1.3), at: { x: 0, z: -0.5 } },
       { piece: controlConsole(), at: { x: 0, z: -0.5 } },
       ...[-0.92, 0, 0.92].map((along) => against("back", serverRack(), 0.6, along)),
       ...desksAt([["right", 0], ["left", 0]], desks),
-      ...(desks < 2 ? [-0.5, 0.5].map((along) => against("left", serverRack(), 0.6, along)) : []),
-      ...cornerPlants(0.6, 0.6),
+      ...(desks < 2 ? [against("left", plant(1), 0.55, -0.8), against("left", floorLamp(), 0.5, 0.8)] : []),
+      ...corners(plant(0.7), plant(0.8)),
     ],
   },
   qa: {
     label: "Prüfstand",
     direction: "southEast",
     capacity: 2,
-    furnish: (desks) => [{ piece: rug(1.5), at: { x: 0, z: -0.8 } }, against("back", testBench(), 0.48), ...desksAt([["left", 0], ["right", 0]], desks), ...(desks < 2 ? [against("right", deviceCabinet(), 0.44)] : []), ...cornerPlants(0.8, 0.8)],
+    floor: "tiles",
+    walls: { back: "notes", left: "window", right: "shelves" },
+    furnish: (desks) => [
+      { piece: rug(1.5), at: { x: 0, z: -0.8 } },
+      against("back", testBench(), 0.48),
+      ...desksAt([["left", 0], ["right", 0]], desks),
+      ...(desks < 2 ? [against("right", deviceCabinet(), 0.44)] : []),
+      { piece: guestChair(), at: { x: 0.3, z: -0.5 }, yaw: 0.6 },
+      ...corners(floorLamp(), plant(0.85)),
+    ],
   },
   lounge: {
     label: "Lounge",
     direction: "southWest",
     capacity: 0,
+    floor: "planks",
+    walls: { back: "gallery", left: "window", right: "brick" },
     furnish: () => [
-      { piece: rug(1.55), at: { x: 1.3, z: -0.7 } },
-      against("right", sofa(3), 0.62, -0.2),
-      against("right", coffeeTable(), 2.24, -0.2),
-      { piece: armchair(), at: { x: 0.2, z: 0.75 }, yaw: 2.35 },
+      { piece: rug(1.55), at: { x: 1.15, z: -0.75 } },
+      against("right", sofa(3), 0.62, -0.72),
+      against("right", coffeeTable(), 2.24, -0.6),
+      against("right", fireplace(), 0.34, 1.32),
+      { piece: armchair(), at: { x: 0.35, z: 0.5 }, yaw: 2.2 },
       // Towards the camera everything stays low: nothing hides who is here.
-      against("back", coffeeBar(), 0.46),
-      against("left", bookshelf({ rows: 2, readable: true }), 0.32),
-      { piece: kicker(), at: { x: -1.75, z: 0.45 } },
-      ...cornerPlants(0.9, 0.9),
+      against("back", coffeeBar(), 0.46, 0.15),
+      against("back", fridge(), 0.46, -1.45),
+      against("left", bookshelf({ rows: 2, readable: true }), 0.32, 0.5),
+      against("left", plant(0.7), 0.5, -0.85),
+      { piece: kicker(), at: { x: -1.6, z: 0.5 } },
+      { piece: catBasket(), at: { x: -1, z: -1.35 } },
+      { piece: floorLamp(), at: { x: 0.5 - APOTHEM, z: -0.05 } },
     ],
   },
 };
 
-/** The ring in the order work flows through it: idea, plan, code, operation, check, rest. */
+/** The forum and the ring in the order work flows through it: idea, plan, code, operation, check, rest. */
 export const ROOM_KINDS = Object.keys(ROOMS) as RoomKind[];
 
 const ROOM_OF_ROLE: Record<string, RoomKind> = {

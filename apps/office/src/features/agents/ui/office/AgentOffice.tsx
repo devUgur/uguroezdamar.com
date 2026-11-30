@@ -61,7 +61,7 @@ export function AgentOffice({ room, initialBoard, liveOrigin, portalUrl, canMana
   useEffect(() => () => clearTimeout(refreshTimer.current), []);
 
   const { states, connected, loaded, presenceError } = useOfficeLive(agents, liveOrigin, room.presence, room.presenceError, onLiveEvent);
-  const { simulation, captions } = useOfficeSimulation(agents, states);
+  const { simulation, team } = useOfficeSimulation(agents, states);
   useEffect(() => {
     handOff.current = (from, to) => simulation.handOff(from, to);
   }, [simulation]);
@@ -107,7 +107,7 @@ export function AgentOffice({ room, initialBoard, liveOrigin, portalUrl, canMana
 
           {agents.length ? (
             <div className="min-h-0 flex-1">
-              <OfficeStage agents={agents} states={states} simulation={simulation} captions={captions} selectedId={selectedId} onSelect={setSelectedId} fill board={wallBoard} />
+              <OfficeStage agents={agents} states={states} simulation={simulation} team={team} selectedId={selectedId} onSelect={setSelectedId} fill board={wallBoard} />
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">Noch keine Agenten konfiguriert.</p>

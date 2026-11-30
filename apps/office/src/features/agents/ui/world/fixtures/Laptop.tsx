@@ -13,11 +13,10 @@ import type { WorldColors } from "../palette";
 interface LaptopProps {
   fixture: Fixture;
   simulation: OfficeSimulation;
-  activity: Activity;
   colors: WorldColors;
 }
 
-const BASE = [box("metal", [0.36, 0.018, 0.25], [0, 0.009, 0], { bevel: 0.008 }), box("dark", [0.31, 0.004, 0.12], [0, 0.019, -0.03]), box("dark", [0.1, 0.004, 0.06], [0, 0.019, 0.08])];
+/** The base stands still and belongs to the desk (world/furniture/work.ts); only the lid moves. */
 const LID = [box("metal", [0.36, 0.235, 0.012], [0, 0.1175, 0], { bevel: 0.006 })];
 const CLOSED = Math.PI / 2 - 0.02;
 const OPEN = -0.32;
@@ -41,35 +40,46 @@ function codeTexture(screen: Color, ink: Color): CanvasTexture {
 }
 
 /** Opens when its owner has sat down, closes when it leaves; the screen shows work, a question or an error. */
-export function Laptop({ fixture, simulation, activity, colors }: LaptopProps) {
+export function Laptop({ fixture, simulation, colors }: LaptopProps) {
   const lid = useRef<Group>(null);
-  const texture = useMemo(() => codeTexture(colors.world.visor, colors.world.screen), [colors]);
-  const items = useMemo(() => ({ base: [{ parts: BASE, color: (slot: string) => (slot === "dark" ? colors.world.dark : colors.world.metal) }], lid: [{ parts: LID, color: () => colors.world.metal }] }), [colors]);
-  const screen = useMemo(() => new MeshBasicMaterial({ toneMapped: false }), []);
-  useEffect(() => () => texture.dispose(), [texture]);
-  useEffect(() => () => screen.dispose(), [screen]);
-  useEffect(() => {
-    screen.map = activity === "working" ? texture : null;
-    screen.color.set(0xffffff);
-    if (activity === "waiting") screen.color.copy(colors.world.attention);
-    if (activity === "error") screen.color.copy(colors.app.destructive);
-    screen.needsUpdate = true;
-  }, [screen, texture, activity, colors]);
+  const items = useMemo(() => [{ parts: LID, color: () => colors.world.metal }], [colors]);
+  const screens = useMemo((): Record<Activity, MeshBasicMaterial> => {
+    const texture = codeTexture(colors.world.ink, colors.world.screen);
+    return {
+      idle: new MeshBasicMaterial({ color: colors.world.ink }),
+      working: new MeshBasicMaterial({ map: texture }),
+      waiting: new MeshBasicMaterial({ color: colors.world.warm }),
+      error: new MeshBasicMaterial({ color: colors.app.destructive }),
+    };
+  }, [colors]);
+  useEffect(
+    () => () => {
+      screens.working.map?.dispose();
+      for (const material of Object.values(screens)) material.dispose();
+    },
+    [screens],
+  );
+  const screen = useRef<{ material: MeshBasicMaterial }>(null);
+  const warmUp = useRef(Object.values(screens).length);
 
   useFrame((_, delta) => {
     if (!lid.current || !fixture.ownerId) return;
-    const open = activity !== "idle" && simulation.isAtDesk(fixture.ownerId);
-    const share = 1 - Math.exp(-6 * Math.min(delta, 0.1));
-    lid.current.rotation.x += ((open ? OPEN : CLOSED) - lid.current.rotation.x) * share;
-    if (activity === "working") texture.offset.y = (texture.offset.y - delta * 0.12) % 1;
+    const activity = simulation.activityOf(fixture.ownerId);
+    const goal = activity !== "idle" && simulation.isAtDesk(fixture.ownerId) ? OPEN : CLOSED;
+    const rest = goal - lid.current.rotation.x;
+    if (Math.abs(rest) > 0.001) lid.current.rotation.x += rest * (1 - Math.exp(-6 * Math.min(delta, 0.1)));
+    // Every material is drawn once behind the loading hint, so none has to be compiled when work begins.
+    const wanted = warmUp.current > 0 ? (Object.values(screens)[--warmUp.current] ?? screens.idle) : screens[activity];
+    if (screen.current && screen.current.material !== wanted) screen.current.material = wanted;
+    const { map } = screens.working;
+    if (activity === "working" && map) map.offset.y = (map.offset.y - delta * 0.12) % 1;
   });
 
   return (
     <group position={[fixture.x, fixture.y, fixture.z]} rotation={[0, fixture.yaw, 0]}>
-      <Baked items={items.base} />
       <group ref={lid} position={[0, 0.02, -0.12]} rotation={[CLOSED, 0, 0]}>
-        <Baked items={items.lid} />
-        <mesh position={[0, 0.118, 0.0075]} material={screen}>
+        <Baked items={items} />
+        <mesh ref={screen as never} position={[0, 0.118, 0.0075]} material={screens.idle}>
           <planeGeometry args={[0.33, 0.205]} />
         </mesh>
       </group>

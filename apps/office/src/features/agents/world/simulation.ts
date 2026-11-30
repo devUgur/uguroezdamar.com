@@ -81,6 +81,11 @@ export class OfficeSimulation {
     else this.cameFromWork.delete(agentId);
   }
 
+  /** Measures the floor ahead of the first way, at a moment when nothing moves. */
+  prepare(): void {
+    this.navigation ??= new Navigation(this.plan);
+  }
+
   /** Shown only when the giving agent is free: a working one is not called away from its desk for a picture. */
   handOff(from: string, to: string): void {
     if (from === to || !this.actors.has(from) || !this.actors.has(to) || this.activities.get(from) !== "idle") return;
@@ -97,7 +102,7 @@ export class OfficeSimulation {
   settle(now: number): void {
     this.now = Math.max(this.now, now);
     this.handoffs = [];
-    this.assignGoals();
+    this.assignGoals(Infinity);
     for (const actor of this.actors.values()) actor.settle(this.now);
     this.updateCaptions();
   }
@@ -114,6 +119,10 @@ export class OfficeSimulation {
   isAtDesk(agentId: string): boolean {
     const actor = this.actors.get(agentId);
     return Boolean(actor && !actor.walking && actor.station.kind === "desk" && actor.station.ownerId === agentId);
+  }
+
+  activityOf(agentId: string): Activity {
+    return this.activities.get(agentId) ?? "idle";
   }
 
   /** Agents working at their desks right now; the server room shows it. */
@@ -150,7 +159,7 @@ export class OfficeSimulation {
   private step(): void {
     this.now += STEP_MS;
     this.updateHandoffs();
-    this.assignGoals();
+    this.assignGoals(1);
     const walkers = [...this.actors.values()].filter((actor) => actor.walking);
     for (const actor of this.actors.values()) {
       const meets = walkers.some((other) => other !== actor && distance(other.position, actor.position) < MEETING_DISTANCE);
@@ -169,17 +178,22 @@ export class OfficeSimulation {
     });
   }
 
-  private assignGoals(): void {
+  /** Whoever has a new goal sets off, at most so many per step: a whole team leaving at once costs no frame. */
+  private assignGoals(most: number): void {
+    let sent = 0;
     for (const actor of this.actors.values()) {
       const goal = this.goalOf(actor.id);
-      if (goal && goal.id !== actor.station.id) this.send(actor, goal);
+      if (!goal || goal.id === actor.station.id) continue;
+      this.send(actor, goal);
+      sent += 1;
+      if (sent >= most) return;
     }
   }
 
   private send(actor: Actor, goal: Station): void {
     if (goal.kind === "desk" || goal.kind === "coffee" || goal.kind === "kicker") this.cups.delete(actor.id);
     else if (actor.station.kind === "coffee" && !actor.walking) this.cups.add(actor.id);
-    // Measured on the first way: the server renders the page without anybody walking.
+    // Measured on the first way at the latest: the server renders the page without anybody walking.
     const navigation = (this.navigation ??= new Navigation(this.plan));
     actor.walkTo(goal, (from, to) => navigation.path(from, to));
   }

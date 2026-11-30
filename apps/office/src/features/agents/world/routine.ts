@@ -44,7 +44,12 @@ export interface PauseChoice {
 
 /** Where an agent without work goes next, or null when every place is taken. */
 export function choosePause(choice: PauseChoice): Station | null {
-  const free = choice.stations.filter((station) => isPausePlace(station) && choice.isFree(station) && station.id !== choice.current?.id);
+  const open = choice.stations.filter((station) => isPausePlace(station) && choice.isFree(station) && station.id !== choice.current?.id)
+    // Nobody is already waiting for a coffee when the office opens.
+    .filter((station) => choice.current !== null || station.kind !== "coffee");
+  // Nobody plays or reads with a full cup in the hand.
+  const handsFull = choice.current?.kind === "coffee";
+  const free = handsFull ? open.filter(({ kind }) => kind === "sofa" || kind === "bar") : open;
   const coffee = choice.afterWork ? free.filter((station) => station.kind === "coffee") : [];
   const elsewhere = free.filter((station) => station.group !== choice.current?.group);
   const candidates = coffee.length ? coffee : elsewhere.length ? elsewhere : free;

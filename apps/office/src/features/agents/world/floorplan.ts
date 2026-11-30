@@ -1,7 +1,8 @@
 import type { FixtureKind, StationKind } from "./furniture/furniture";
+import type { WallStyle } from "./furniture/walls";
 import { place, type Pose2, type Vec2 } from "./geometry";
 import { APOTHEM, CIRCUMRADIUS, DIRECTIONS, GAP, hexCenter, hexCorners, hexKey, neighbours, outwardYaw, type Hex } from "./hex";
-import { ROOM_KINDS, ROOMS, roomOfRole, type PlacedPiece, type RoomKind } from "./rooms";
+import { ROOM_KINDS, ROOMS, roomOfRole, WALL_YAW, type PlacedPiece, type RoomKind, type Wall as WallSide } from "./rooms";
 
 export interface WorldAgent {
   id: string;
@@ -53,6 +54,7 @@ export interface Obstacle extends Pose2 {
   depth: number;
 }
 
+/** A wall to the outside. */
 export interface Wall {
   roomId: string;
   kind: RoomKind;
@@ -60,12 +62,17 @@ export interface Wall {
   to: Vec2;
   /** Direction out of the room. */
   normal: Vec2;
-  door: boolean;
+  style: WallStyle;
 }
 
-/** Floor between two rooms; `yaw` points from one into the other. */
+/** The wall two rooms share, with its door in the middle; `yaw` points from one into the other. */
 export interface Doorway extends Pose2 {
   kinds: [RoomKind, RoomKind];
+}
+
+/** A pool of warm light on the floor. */
+export interface GlowSpot extends Vec2 {
+  radius: number;
 }
 
 export interface Floorplan {
@@ -74,6 +81,7 @@ export interface Floorplan {
   doorways: Doorway[];
   furniture: FurniturePlacement[];
   fixtures: Fixture[];
+  glows: GlowSpot[];
   obstacles: Obstacle[];
   stations: Station[];
   /** The desk of every agent. */
@@ -82,6 +90,12 @@ export interface Floorplan {
 }
 
 export const DOOR_WIDTH = 1.5;
+
+/** Which of its three outer walls a room has in this direction. */
+function wallSide(room: Room, normal: Vec2): WallSide {
+  const facing = (yaw: number) => -Math.sin(room.pose.yaw + yaw) * normal.x - Math.cos(room.pose.yaw + yaw) * normal.z;
+  return (["back", "left", "right"] as const).reduce((best, side) => (facing(WALL_YAW[side]) > facing(WALL_YAW[best]) ? side : best));
+}
 
 /** Which agents sit in which room, in the order of their desks. Whoever finds no desk there sits on the dev floor. */
 function assignRooms(agents: WorldAgent[]): Map<RoomKind, WorldAgent[]> {
@@ -131,7 +145,7 @@ function layWalls(rooms: Room[]): { walls: Wall[]; doorways: Doorway[] } {
       const [from, to] = corners.filter((corner) => (corner.x - room.center.x) * normal.x + (corner.z - room.center.z) * normal.z > APOTHEM - 0.01);
       if (!from || !to) continue;
       const neighbour = byCell.get(hexKey(cell));
-      walls.push({ roomId: room.id, kind: room.kind, from, to, normal, door: Boolean(neighbour) });
+      if (!neighbour) walls.push({ roomId: room.id, kind: room.kind, from, to, normal, style: ROOMS[room.kind].walls[wallSide(room, normal)] });
       // Every doorway once, from the room that comes first.
       if (neighbour && rooms.indexOf(neighbour) > rooms.indexOf(room)) {
         const reach = APOTHEM + GAP / 2;
@@ -150,7 +164,7 @@ export function buildFloorplan(agents: WorldAgent[]): Floorplan {
   const occupants = assignRooms(agents);
   const rooms = layRooms(occupants);
   const { walls, doorways } = layWalls(rooms);
-  const plan: Floorplan = { rooms, walls, doorways, furniture: [], fixtures: [], obstacles: [], stations: [], desks: new Map(), bounds: { minX: 0, maxX: 0, minZ: 0, maxZ: 0 } };
+  const plan: Floorplan = { rooms, walls, doorways, furniture: [], fixtures: [], glows: [], obstacles: [], stations: [], desks: new Map(), bounds: { minX: 0, maxX: 0, minZ: 0, maxZ: 0 } };
 
   for (const room of rooms) {
     const { capacity, furnish } = ROOMS[room.kind];
@@ -163,12 +177,27 @@ export function buildFloorplan(agents: WorldAgent[]): Floorplan {
       plan.furniture.push({ roomId: room.id, kind: room.kind, pose, piece: placed.piece });
       plan.obstacles.push(...placed.piece.footprints.map((print) => ({ ...place(pose, { ...print.at, yaw: print.yaw ?? 0 }), width: print.width, depth: print.depth })));
       plan.fixtures.push(...placed.piece.fixtures.map((fixture, part) => ({ id: `${group}/f${part}`, kind: fixture.kind, roomId: room.id, y: fixture.y, ownerId, ...place(pose, { ...fixture.at, yaw: fixture.yaw ?? 0 }) })));
+      plan.glows.push(...placed.piece.glows.map((glow) => ({ ...place(pose, glow.at), radius: glow.radius })));
       placed.piece.stations.forEach((spec, part) => {
         const approach = place(pose, spec.approach);
         const station: Station = { id: `${group}/${part}`, kind: spec.kind, roomId: room.id, group, seat: spec.seat, ownerId, approach: { x: approach.x, z: approach.z }, ...place(pose, { ...spec.at, yaw: spec.yaw }) };
         plan.stations.push(station);
         if (ownerId && spec.kind === "desk") plan.desks.set(ownerId, station);
       });
+    });
+  }
+
+  for (const wall of walls) {
+    if (wall.style !== "board") continue;
+    const inside = 0.056;
+    plan.fixtures.push({
+      id: `${wall.roomId}/board`,
+      kind: "board",
+      roomId: wall.roomId,
+      y: 1.62,
+      x: (wall.from.x + wall.to.x) / 2 - wall.normal.x * inside,
+      z: (wall.from.z + wall.to.z) / 2 - wall.normal.z * inside,
+      yaw: Math.atan2(-wall.normal.x, -wall.normal.z),
     });
   }
 

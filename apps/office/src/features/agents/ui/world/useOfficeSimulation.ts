@@ -1,11 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { AgentSummary } from "../../types";
 import { OfficeSimulation, type Activity, type Caption } from "../../world/simulation";
 import type { AgentLiveState } from "../office/agentState";
 
-const NO_CAPTIONS: Readonly<Record<string, Caption>> = {};
+interface Member {
+  id: string;
+  role: string;
+  desk: { x: number; y: number };
+}
 
 function activitiesOf(states: Record<string, AgentLiveState>): Record<string, Activity> {
   return Object.fromEntries(Object.entries(states).map(([id, state]) => [id, state.activity]));
@@ -16,18 +20,21 @@ function activitiesOf(states: Record<string, AgentLiveState>): Record<string, Ac
  * same; activities only go in, nothing is ever rebuilt because somebody starts to work.
  */
 export function useOfficeSimulation(agents: AgentSummary[], states: Record<string, AgentLiveState>) {
-  const team = JSON.stringify(agents.map(({ id, role, desk }) => ({ id, role, desk })));
+  const key = JSON.stringify(agents.map(({ id, role, desk }) => ({ id, role, desk })));
+  const team = useMemo(() => JSON.parse(key) as Member[], [key]);
   const latest = useRef(states);
-  const simulation = useMemo(
-    () => new OfficeSimulation(JSON.parse(team) as { id: string; role: string; desk: { x: number; y: number } }[], activitiesOf(latest.current), Date.now()),
-    [team],
-  );
+  const simulation = useMemo(() => new OfficeSimulation(team, activitiesOf(latest.current), Date.now()), [team]);
 
   useEffect(() => {
     latest.current = states;
     for (const [id, activity] of Object.entries(activitiesOf(states))) simulation.setActivity(id, activity);
   }, [simulation, states]);
 
-  const captions = useSyncExternalStore(simulation.subscribe, simulation.getCaptions, () => NO_CAPTIONS);
-  return { simulation, captions };
+  return { simulation, team };
+}
+
+/** What one agent is doing, for whoever shows it. Only that component renders when it changes. */
+export function useCaption(simulation: OfficeSimulation, agentId: string): Caption | undefined {
+  const read = useCallback(() => simulation.getCaptions()[agentId], [simulation, agentId]);
+  return useSyncExternalStore(simulation.subscribe, read, () => undefined);
 }
