@@ -3,7 +3,8 @@ import "server-only";
 import { redirect } from "next/navigation";
 import { agentsApi, agentsApiResponse, isAgentsApiId } from "@/src/adapters/agents-api";
 import { getCurrentSession } from "@/src/adapters/auth";
-import type { FilterOption, InfraUsage, ModelCallRow, RunRow, RunTrace, UsageQuery, UsageSummary } from "./types";
+import { currentOrganizationAccess } from "@/src/server/organization-access";
+import type { FilterOption, InfraUsage, ModelCallRow, RunRow, RunTrace, UsageQuery, UsageSummary, WorkLimits } from "./types";
 
 async function actor(): Promise<string> {
   const session = await getCurrentSession();
@@ -31,6 +32,10 @@ export interface UsagePage {
   agents: FilterOption[];
   /** Cloudflare usage today; null when the API could not answer. */
   infra: InfraUsage | null;
+  /** The owner's limits; null when the API could not answer. */
+  limits: WorkLimits | null;
+  /** Only the owner changes limits. */
+  canManage: boolean;
   error: string | null;
 }
 
@@ -38,13 +43,15 @@ export async function getUsagePage(query: UsageQuery): Promise<UsagePage> {
   const who = await actor();
   const search = usageSearch(query);
   try {
-    const [summary, calls, runs, projects, agents, infra] = await Promise.all([
+    const [summary, calls, runs, projects, agents, infra, limits, access] = await Promise.all([
       agentsApi<UsageSummary>(`/api/usage/summary?${search}`, who),
       agentsApi<ModelCallRow[]>(`/api/usage/calls?${search}&limit=100`, who),
       agentsApi<RunRow[]>(`/api/usage/runs?${search}&limit=50`, who),
       agentsApi<{ id: string; name: string }[]>("/api/projects", who).catch(() => []),
       agentsApi<{ id: string; name: string }[]>("/api/agents", who).catch(() => []),
       agentsApi<InfraUsage>("/api/usage/infra", who).catch(() => null),
+      agentsApi<WorkLimits>("/api/limits", who).catch(() => null),
+      currentOrganizationAccess(),
     ]);
     return {
       summary,
@@ -53,10 +60,12 @@ export async function getUsagePage(query: UsageQuery): Promise<UsagePage> {
       projects: projects.map((project) => ({ id: project.id, label: project.name })),
       agents: agents.map((agent) => ({ id: agent.id, label: agent.name })),
       infra,
+      limits,
+      canManage: access.canManage,
       error: null,
     };
   } catch (error) {
-    return { summary: null, calls: [], runs: [], projects: [], agents: [], infra: null, error: error instanceof Error ? error.message : "Unbekannter Fehler" };
+    return { summary: null, calls: [], runs: [], projects: [], agents: [], infra: null, limits: null, canManage: false, error: error instanceof Error ? error.message : "Unbekannter Fehler" };
   }
 }
 

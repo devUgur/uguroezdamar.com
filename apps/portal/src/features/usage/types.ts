@@ -27,6 +27,14 @@ export interface AgentBudget {
   warning: boolean;
 }
 
+/** GET /api/limits: the owner's limits, the defaults of the code and today's state. Null means "default". */
+export interface WorkLimits {
+  defaults: { tenant: { dailyUsd: number; ticketUsd: number; maxParallel: number }; project: { dailyUsd: number | null; ticketUsd: number | null; maxParallel: number } };
+  tenant: { dailyUsd: number | null; ticketUsd: number | null; maxParallel: number | null; version: number };
+  projects: { projectId: string; dailyUsd: number | null; ticketUsd: number | null; maxParallel: number | null; version: number }[];
+  today: { spentUsd: number; runningTickets: number };
+}
+
 export interface UsageSummary {
   filter: { from: number; to: number };
   totals: UsageTotals | null;

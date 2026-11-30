@@ -18,5 +18,5 @@ export default async function UsagePage({ searchParams }: { searchParams: Promis
   };
   const page = await getUsagePage(query);
   const search = usageSearch(query);
-  return <UsageView page={page} query={query} exportHref={`/api/usage/export${search ? `?${search}` : ""}`} />;
+  return <UsageView page={page} query={query} exportHref={`/api/usage/export${search ? `?${search}` : ""}`} notice={first(params.notice)} actionError={first(params.error)} />;
 }

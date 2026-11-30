@@ -5,6 +5,7 @@ import { BudgetList } from "./BudgetList";
 import { CallsTable } from "./CallsTable";
 import { DailyBars } from "./DailyBars";
 import { InfraUsageList } from "./InfraUsageList";
+import { LimitsForm } from "./LimitsForm";
 import { RunsTable } from "./RunsTable";
 import { UsageBreakdown } from "./UsageBreakdown";
 import { UsageFilters } from "./UsageFilters";
@@ -13,6 +14,9 @@ interface UsageViewProps {
   page: UsagePage;
   query: UsageQuery;
   exportHref: string;
+  /** Result of the last saved form, from the URL. */
+  notice?: string;
+  actionError?: string;
 }
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
@@ -26,7 +30,7 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 }
 
 /** /usage: every model call of the agents, by agent, model, project and day, with runs and budgets. */
-export function UsageView({ page, query, exportHref }: UsageViewProps) {
+export function UsageView({ page, query, exportHref, notice, actionError }: UsageViewProps) {
   const { summary } = page;
   const totals = summary?.totals;
   const total = Number(totals?.costUsd ?? 0);
@@ -63,6 +67,15 @@ export function UsageView({ page, query, exportHref }: UsageViewProps) {
               Tagesbudgets heute
             </h2>
             <BudgetList budgets={summary.budgets} />
+          </section>
+
+          <section className="flex flex-col gap-3" aria-labelledby="limits-title">
+            <h2 id="limits-title" className="font-serif text-xl">
+              Limits
+            </h2>
+            {notice ? <p role="status" className="rounded-md border border-border bg-muted p-3 text-sm">{notice}</p> : null}
+            {actionError ? <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">{actionError}</p> : null}
+            <LimitsForm limits={page.limits} canManage={page.canManage} />
           </section>
 
           <section className="flex flex-col gap-3" aria-labelledby="infra-title">
