@@ -21,7 +21,7 @@ import { run } from "./lib/exec.ts";
 import { accessHint, withSecrets } from "./lib/infisical.ts";
 import { parseStage, STAGES, type Stage } from "./lib/stages.ts";
 import { discoverProjects, draftProject, inspectProject } from "./commands/projects.ts";
-import { connectNode, inspectNode, pairNode, storeCoderToken, testCoderToken } from "./commands/node.ts";
+import { connectNode, inspectNode, joinNode, pairNode, startNode, storeCoderToken, testCoderToken } from "./commands/node.ts";
 
 const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
 
@@ -44,6 +44,8 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
   projects inspect <owner>/<repo>  Read selected public metadata and a bounded README excerpt; no persistence
   projects draft <owner>/<repo> --slug <slug>  Prepare a local schema-valid draft; --apply writes, never publishes
   node inspect              Read-only snapshot of local CPU, memory, Docker, GPU and loopback model services
+  node join <code>          New machine in one step: pair with the code from the portal (Machines), then stay connected
+  node start                Connect this machine's node again (asks the passphrase), until Ctrl+C
   node pair --stage dev     Pair this device with a one-time owner code and a local encryption passphrase
   node connect <node-id>    Presence, check jobs and, with a coder token, implementation jobs until Ctrl+C
   node coder-token <node-id> Store the Claude subscription token (claude setup-token) encrypted for this node
@@ -134,6 +136,10 @@ async function main(): Promise<number> {
       return draftProject(positionals[2] ?? "", values.slug ?? "", values.apply);
     case "node inspect":
       return inspectNode();
+    case "node join":
+      return joinNode(stage, positionals[2]);
+    case "node start":
+      return startNode(stage);
     case "node pair":
       return pairNode(stage);
     case "node connect":

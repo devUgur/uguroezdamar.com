@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createCipheriv, createDecipheriv, createPrivateKey, generateKeyPairSync, randomBytes, randomUUID, scryptSync, sign } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
-import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { cpus, freemem, homedir, platform, totalmem } from "node:os";
 import { join } from "node:path";
 import { askHidden } from "../lib/prompt.ts";
@@ -13,9 +13,52 @@ type LocalModelService = { name: string; models: string[] };
 const API_ORIGINS: Record<Stage, string> = { dev: "https://api-dev.uguroezdamar.com", prod: "https://api.uguroezdamar.com" };
 
 /** Registers only a public key with a single-use code. The private key stays in the local user's config. */
-export async function pairNode(stage: Stage): Promise<number> {
-  const code = await askHidden("Einmaligen Pairing-Code aus dem Owner-Portal eingeben: ");
-  if (!code || !/^[A-Za-z0-9_-]{40,48}$/.test(code)) {
+/** What `node join` hands from pairing to connecting within one process: the new id and the passphrase just set. */
+let joined: { nodeId: string; passphrase: string } | null = null;
+
+/** The pairing code as the portal shows it: one use, ten minutes. */
+export function validPairingCode(code: string | undefined | null): code is string {
+  return typeof code === "string" && /^[A-Za-z0-9_-]{40,48}$/.test(code);
+}
+
+/**
+ * One command for a new machine (the portal shows it with the code filled in): pair, then stay connected. The code
+ * may stand on the command line because it works once and for ten minutes only; the passphrase is always asked hidden.
+ */
+export async function joinNode(stage: Stage, code: string | undefined): Promise<number> {
+  const paired = await pairNode(stage, code);
+  if (paired !== 0 || !joined) return paired || 1;
+  console.log("");
+  return connectNode(stage, joined.nodeId);
+}
+
+/** Connects the machine's one node of this stage, so nobody has to look up its id. */
+export async function startNode(stage: Stage): Promise<number> {
+  const directory = join(homedir(), ".ugur", "nodes");
+  const ids: string[] = [];
+  for (const file of await readdir(directory).catch(() => [] as string[])) {
+    if (!/^[0-9a-f-]{36}\.json$/i.test(file)) continue;
+    try {
+      const profile = JSON.parse(await readFile(join(directory, file), "utf8")) as { nodeId?: string; stage?: Stage };
+      if (profile.stage === stage && profile.nodeId) ids.push(profile.nodeId);
+    } catch {
+      // Not a profile.
+    }
+  }
+  if (ids.length === 0) {
+    console.error(`Auf diesem Rechner ist kein Node für ${stage} gekoppelt. Im Portal unter Machines eine Maschine hinzufügen und den dort gezeigten Befehl ausführen.`);
+    return 1;
+  }
+  if (ids.length > 1) {
+    console.error(`Mehrere Nodes für ${stage} gefunden. Einen wählen: ${ids.map((id) => `pnpm ugur node connect ${id} --stage ${stage}`).join(" | ")}`);
+    return 1;
+  }
+  return connectNode(stage, ids[0]!);
+}
+
+export async function pairNode(stage: Stage, given?: string): Promise<number> {
+  const code = given ?? (await askHidden("Einmaligen Pairing-Code aus dem Owner-Portal eingeben: "));
+  if (!validPairingCode(code)) {
     console.error("Pairing abgebrochen: Code ungültig oder es wird ein interaktives Terminal benötigt.");
     return 1;
   }
@@ -76,7 +119,8 @@ export async function pairNode(stage: Stage): Promise<number> {
     console.error(result.error ?? `Pairing fehlgeschlagen (${response.status}).`);
     return 1;
   }
-  console.log(`Node registriert (${stage}), Status: ${result.status ?? "paired"}. Noch nicht verbunden oder ausführbar.`);
+  joined = { nodeId, passphrase };
+  console.log(`Node registriert (${stage}), Status: ${result.status ?? "paired"}.`);
   console.log(`Geräte-ID: ${nodeId}`);
   console.log(`Verschlüsselte Geräteidentität gespeichert: ${keyPath}`);
   return 0;
@@ -367,7 +411,9 @@ export async function connectNode(stage: Stage, nodeId: string): Promise<number>
     console.error(`Dieser Node ist auf diesem Rechner schon verbunden (Prozess ${holder}). Beende ihn dort mit Ctrl+C, bevor du ihn erneut startest.`);
     return 1;
   }
-  const passphrase = await askHidden("Geräte-Schlüssel-Passphrase: ");
+  // Right after `node join` the passphrase was just set in this process; otherwise it is asked hidden.
+  const passphrase = joined?.nodeId === nodeId ? joined.passphrase : await askHidden("Geräte-Schlüssel-Passphrase: ");
+  joined = null;
   if (!passphrase) { console.error("Ein interaktives Terminal ist erforderlich."); return 1; }
   let privatePem: string;
   try {
