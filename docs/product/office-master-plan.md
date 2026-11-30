@@ -247,7 +247,7 @@ Die Auswahl steht in der URL (`/?select=agent:dev-desktop&tab=chat`). Ein Link f
 - **Arbeitsplätze zeigen ihr Gerät:** Name des Rechners, Laptop oder Tower, Bildschirm an bei „online“, dunkel und leerer Stuhl bei „offline“.
 - **Projektfarbe:** Wer an einem Ticket arbeitet, trägt die Farbe des Projekts. Bei gewähltem Projekt sind die anderen Figuren gedimmt.
 - **Verhalten nur aus Ereignissen:** Gearbeitet wird immer am eigenen Platz (tippen bei Umsetzung), Übergaben finden am Forumstisch statt, Hand heben bei offener Freigabe, rot bei Fehler. Einen Gang zum Board bei Zuteilung gibt es nicht. Leerlauf sind Pausen in Lounge und Forum (Kaffee, Sofa, plaudern, Kicker); sie rechnet der Browser allein und sie kosten keinen Request.
-- **Figuren und Möbel:** derzeit eigene Bauteile aus Code, keine GLTF-Modelle. Ob fertige Low-Poly-Modelle mit Animationen sie ersetzen, ist Entscheidung E7 und offen. Die Gestaltung der neuen Welt hat der Owner noch nicht freigegeben.
+- **Figuren und Möbel:** derzeit eigene Bauteile aus Code, keine GLTF-Modelle. Die Gestaltung der neuen Welt hat der Owner am 30.11.2026 freigegeben; nach E7 bleiben die eigenen Bauteile.
 
 ### Routen
 
@@ -405,7 +405,7 @@ Was schon belegt ist: Das Zeitlimit hat um 18:30 einen hängenden Schritt beende
 **Vorgezogen am 30.11.2026 ([ADR 0047](../architecture/decisions/0047-office-world-of-hex-rooms-and-browser-simulation.md)):**
 
 - Erledigt: Zonen aus Daten als Wabe (Forum, Leitung, Planung, Entwicklung, Serverraum, Prüfstand, Lounge), Anbau bei mehr Agenten, Wegfindung, ein Tempo für alle, Verhalten aus Ereignissen, Übergaben am Forumstisch, Pausen in Lounge und Forum, menschliche Figuren mit Gesicht und Kleidung, eingerichtete Räume mit echten Wänden, freie Kamera, alles aus eigenen Bauteilen, 60 Bilder je Sekunde auf dem Laptop des Owners, WebGPU mit WebGL-2-Rückfall, 2D-Karte aus derselben Simulation.
-- Offen: Gerätetyp je Platz (braucht Phase 2), Projektfarbe und Dimmen, Verbrauchsanzeigen im Serverraum, Freigabe der Gestaltung durch den Owner, E7.
+- Offen: Gerätetyp je Platz (braucht Phase 2), Projektfarbe und Dimmen, Verbrauchsanzeigen im Serverraum. Die Gestaltung hat der Owner am 30.11.2026 freigegeben.
 
 **Abnahme:** Jede Aussage über Arbeit (am Platz, wartet, Fehler, Übergabe) lässt sich auf ein Ereignis im Verlauf zurückführen; Pausen sind Stimmung und als solche erkennbar. Ein offenes Office ohne Arbeit verbraucht weiter keinen Request.
 
@@ -464,7 +464,7 @@ Am 30.11.2026 arbeiteten drei Sitzungen gleichzeitig im selben Checkout. Ein Com
 | E4 | Wissensgraph, Episoden und Context Assembler: anschließen oder entfernen? | **Entschieden 30.11.2026:** entfernt, samt Tabellen (die Migration war nie angewendet). Neu bauen erst, wenn eine Messung zeigt, dass Kontext fehlt |
 | E5 | Tech Lead, Scrum Master, DevOps aus dem Büro nehmen? | Ja |
 | E6 | Reihenfolge: zuerst Phase 1 oder zuerst Phase 3? | Beide nebeneinander; bei nur einem Strang zuerst Phase 1 |
-| E7 | Stil der Figuren: eigene Bauteile aus Code (heutiger Stand, ADR 0047) oder fertige Low-Poly-Modelle mit freier Lizenz? | Offen. Erst die neue Welt auf `office-dev` ansehen; gefällt sie, bleiben die eigenen Bauteile, weil sie ohne Ladezeit und ohne fremde Lizenz auskommen |
+| E7 | Stil der Figuren: eigene Bauteile aus Code (heutiger Stand, ADR 0047) oder fertige Low-Poly-Modelle mit freier Lizenz? | **Entschieden 30.11.2026:** Die Gestaltung ist freigegeben, damit bleiben die eigenen Bauteile. Sie kommen ohne Ladezeit und ohne fremde Lizenz aus |
 | E8 | „Studio“ als Name des Bereichs über allen Projekten? | Ja |
 | E9 | Ein Eingang statt zwei (Chat und Vorhaben)? | Ja: Alles beginnt als Nachricht an den Chef. Eine kleine Änderung setzt er direkt um, aber jeder Pull Request geht durch die QA. Was mehr als ein Ticket braucht, startet er als Vorhaben mit dem Planer. „Vorhaben anlegen“ bleibt als Abkürzung |
 | E10 | Tagesbudget je Agent behalten? | Nein. Die Limits je Tag, Projekt und Ticket ersetzen es; ein Budget je Rolle blockiert nur den Rückfall auf die Cloud |

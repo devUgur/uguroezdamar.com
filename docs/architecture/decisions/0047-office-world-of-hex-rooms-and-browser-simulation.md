@@ -41,7 +41,7 @@ Die Koordinaten lagen doppelt in `apps/api` und `apps/office`. Jede Änderung an
 - **Bewegung weiter auf dem Server:** braucht Wecker und Broadcasts (Durable-Objects-Kontingent) und doppelte Koordinaten.
 - **Formel aus Uhrzeit und Agenten-ID in jedem Browser:** überall gleich, aber ohne Gedächtnis; jeder Wechsel der Tätigkeit wird ein Sprung.
 - **Physik- oder Navigationsbibliothek:** für sieben Räume und wenige Figuren genügt ein Raster mit A*; jedes Paket wäre neuer Ballast.
-- **GLTF-Modelle mit freier Lizenz (E7, weiter offen):** dieser Stand kommt ohne sie aus. Eigene Möbel folgen dem Theme, haben Plätze und Standflächen und kosten keinen Download. Einzelne Modelle lassen sich später als weitere Teileform ergänzen.
+- **GLTF-Modelle mit freier Lizenz:** verworfen mit der Freigabe der Gestaltung (E7, 30.11.2026). Eigene Möbel folgen dem Theme, haben Plätze und Standflächen und kosten keinen Download. Einzelne Modelle lassen sich später als weitere Teileform ergänzen.
 
 ## Konsequenzen
 
@@ -78,4 +78,4 @@ Die Koordinaten lagen doppelt in `apps/api` und `apps/office`. Jede Änderung an
 - **Kamera** (`CameraControls` aus `drei`): ziehen bewegt, rechte Taste oder zwei Finger drehen, Rad oder Finger zoomen zum Zeiger, Doppelklick fliegt in den Raum, dazu Knöpfe, Raumliste und Tasten (Pfeile oder WASD, Q und E, Plus und Minus, Pos1). Einem gewählten Agenten folgt sie, bis jemand sie übernimmt.
 - **Alle Farben sind Tokens** (`--world-*`, `--room-*`, `--skin-*`, `--hair-*`, `--cloth-*` in `globals.css`), hell und dunkel.
 
-**Verifikation:** `tests/office-figures.test.ts` (Aussehen, Skelett, Posen, Wände), `tests/office-world.test.ts`, Sichtprüfung auf `/lab` hell, dunkel, mobil, 2D und mit WebGL 2.
+**Verifikation:** `tests/office-figures.test.ts` (Aussehen, Skelett, Posen, Wände), `tests/office-world.test.ts`, Sichtprüfung auf `/lab` hell, dunkel, mobil, 2D und mit WebGL 2. Gestaltung vom Owner am 30.11.2026 freigegeben. Offen: das angemeldete Office mit einem echten Lauf und die Touch-Bedienung.
