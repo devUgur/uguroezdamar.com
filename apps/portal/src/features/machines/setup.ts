@@ -11,8 +11,9 @@ export const nodeIdOf = (seat: Seat): string => seat.id.replace(/^node:/, "");
 export const commands = {
   clone: `git clone ${REPOSITORY_URL}`,
   install: "cd uguroezdamar.com; pnpm install",
-  join: (stage: Stage, portal: string) => `pnpm ugur node join --stage ${stage} --portal ${portal}`,
-  start: (stage: Stage) => `pnpm ugur node start --stage ${stage}`,
+  // One command on the machine for the first time and every time after (tooling/cli, node-up.ts).
+  join: (stage: Stage, portal: string) => `pnpm ugur node up --stage ${stage} --portal ${portal}`,
+  start: (stage: Stage) => `pnpm ugur node up --stage ${stage}`,
   login: (coder: string, nodeId: string, stage: Stage) => `pnpm ugur node coder login ${coder} ${nodeId} --stage ${stage}`,
 } as const;
 

@@ -3,13 +3,16 @@ import type { Seat, Stage } from "./types";
 
 /**
  * The words and commands of connecting a machine, in one place. Commands are shown to be copied; nothing here runs
- * anything. The portal has the same in English (apps/portal/src/features/machines/setup.ts).
+ * anything. One command does everything on the machine (`node up`: Docker, pairing, a plan, the connection), so every
+ * hint names that one. The portal has the same in English (apps/portal/src/features/machines/setup.ts).
  */
 export const commands = {
   clone: "git clone https://github.com/devUgur/uguroezdamar.com.git",
   install: "cd uguroezdamar.com; pnpm install",
-  join: (stage: Stage, origin: string) => `pnpm ugur node join --stage ${stage} --portal ${origin}`,
-  start: (stage: Stage) => `pnpm ugur node start --stage ${stage}`,
+  /** The first time: the approval opens in this office. */
+  up: (stage: Stage, origin: string) => `pnpm ugur node up --stage ${stage} --portal ${origin}`,
+  /** Every time after: the same command, it only asks the passphrase. */
+  again: (stage: Stage) => `pnpm ugur node up --stage ${stage}`,
   /** Without a name: the command asks which plan and leads through the sign-in. */
   login: (stage: Stage) => `pnpm ugur node coder login --stage ${stage}`,
 } as const;
@@ -24,15 +27,18 @@ export interface Step {
 
 export function connectSteps(stage: Stage, origin: string): Step[] {
   return [
-    { title: "Agent holen", text: "Nur beim ersten Mal auf diesem Rechner. Er braucht Git, Node 24, pnpm und ein laufendes Docker.", commands: [commands.clone, commands.install] },
-    { title: "Verbindung starten", text: "Im Ordner aus Schritt 1. Du wählst eine Passphrase für den Schlüssel des Rechners, dann öffnet sich dieses Office im Browser.", commands: [commands.join(stage, origin)] },
-    { title: "Im Browser freigeben", text: "Stimmt der Code mit dem im Terminal überein, gib frei.", commands: [] },
+    { title: "Agent holen", text: "Nur beim ersten Mal auf diesem Rechner. Er braucht Git, Node 24, pnpm und ein installiertes Docker Desktop.", commands: [commands.clone, commands.install] },
     {
-      title: "Abo anmelden",
-      text: "Zurück im Terminal fragt derselbe Befehl, mit welchem Abo der Rechner programmiert: Claude Code, Codex oder GitHub Copilot. Die Anmeldung läuft im Browser und wird im Container geprüft (beim ersten Mal einige Minuten). Danach verbindet sich der Rechner und bekommt einen Schreibtisch im Büro. Ein weiteres Abo oder ein übersprungenes meldest du später so an:",
-      commands: [commands.login(stage)],
+      title: "Ein Befehl für alles",
+      text: "Im Ordner aus Schritt 1. Er startet Docker, koppelt den Rechner (du legst eine Passphrase fest, dann öffnet sich dieses Office: Code vergleichen und freigeben), fragt, mit welchem Abo der Rechner programmiert (Claude Code, Codex oder GitHub Copilot), und verbindet. Danach hat der Rechner einen Schreibtisch im Büro und arbeitet, solange das Terminal offen ist.",
+      commands: [commands.up(stage, origin)],
     },
-    { title: "Wieder verbinden", text: "Der Rechner arbeitet, solange das Terminal offen ist. Nach einem Neustart: Docker starten, dann diesen Befehl. Er fragt nur die Passphrase.", commands: [commands.start(stage)] },
+    {
+      title: "Wiederkommen",
+      text: "Derselbe Befehl nach jedem Neustart: Er fragt nur noch die Passphrase. Hast du den Arbeitsplatz hier entfernt, koppelt er den Rechner neu und behält die Anmeldung, wenn du dieselbe Passphrase nimmst.",
+      commands: [commands.again(stage)],
+    },
+    { title: "Weiteres Abo", text: "Ein zweites Abo für denselben Rechner, in einem zweiten Terminal neben dem laufenden Agenten:", commands: [commands.login(stage)] },
   ];
 }
 
@@ -46,11 +52,11 @@ export interface Missing {
 /** What a machine lacks before it takes tickets, each with the command that fixes it. */
 export function missing(seat: Seat, stage: Stage): Missing[] {
   if (seat.kind === "cloud") return [];
-  // The command that helps; Docker and a paused CLI need none.
+  // The command that helps; a paused CLI needs none. Docker is started by the same command that connects.
   const command: Record<SeatBlocker, string | null> = {
-    offline: commands.start(stage),
-    silent: commands.start(stage),
-    no_containers: null,
+    offline: commands.again(stage),
+    silent: commands.again(stage),
+    no_containers: commands.again(stage),
     no_coder: commands.login(stage),
     coder_paused: null,
   };

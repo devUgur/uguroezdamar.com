@@ -41,9 +41,9 @@ export const READY_LABEL: Record<ReadyState, string> = {
 
 /** What is missing, and what to do about it. */
 export const BLOCKER: Record<SeatBlocker, { label: string; hint: string }> = {
-  offline: { label: "Nicht verbunden", hint: "Den Agenten auf diesem Rechner starten." },
+  offline: { label: "Nicht verbunden", hint: "Auf diesem Rechner im Projektordner ausführen. Der Befehl startet Docker, fragt die Passphrase und verbindet." },
   silent: { label: "Kein Lebenszeichen", hint: "Die Verbindung steht noch, aber der Rechner meldet sich nicht mehr. Schläft er, oder ist das Netz weg? Sonst den Agenten neu starten." },
-  no_containers: { label: "Docker läuft nicht", hint: "Docker Desktop auf diesem Rechner starten. Er meldet es von selbst, meist innerhalb einer Minute. Seine Coding-CLIs nennt er erst, wenn Docker läuft." },
+  no_containers: { label: "Docker läuft nicht", hint: "Docker Desktop auf diesem Rechner starten, oder dort den Befehl ausführen: Er startet Docker selbst. Der Rechner meldet es von selbst, meist innerhalb einer Minute. Seine Coding-CLIs nennt er erst, wenn Docker läuft." },
   no_coder: {
     label: "Kein Coding-CLI angemeldet",
     hint: "Der Rechner ist verbunden, hat aber noch kein Abo, mit dem er programmiert. Führe den Befehl auf diesem Rechner aus, im Projektordner, in einem zweiten Terminal neben dem laufenden Agenten. Er fragt, welches Abo (Claude Code, Codex oder GitHub Copilot), öffnet die Anmeldung im Browser und prüft sie. Danach ist der Platz innerhalb einer Minute arbeitsbereit.",

@@ -28,7 +28,7 @@ describe("the steps for a new machine", () => {
   it("are three, and the one command that connects names the stage and this portal", () => {
     const steps = setupSteps("dev", "http://localhost:3101");
     expect(steps.map((step) => step.title)).toEqual(["Get the agent", "Start the connection", "Approve in the browser"]);
-    expect(steps[1]!.commands).toEqual(["pnpm ugur node join --stage dev --portal http://localhost:3101"]);
+    expect(steps[1]!.commands).toEqual(["pnpm ugur node up --stage dev --portal http://localhost:3101"]);
     expect(setupSteps("prod", "https://portal.uguroezdamar.com")[1]!.commands[0]).toContain("--stage prod --portal https://portal.uguroezdamar.com");
     // Nothing secret stands in a command any more: the approval happens in the browser.
     expect(JSON.stringify(steps)).not.toMatch(/[A-Za-z0-9_-]{40,}/);

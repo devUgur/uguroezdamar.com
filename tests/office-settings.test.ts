@@ -120,9 +120,10 @@ describe("what only the owner may do", () => {
 describe("connecting a machine from the office", () => {
   it("names the stage and this office, in a form the CLI accepts", () => {
     const origin = "https://office-dev.uguroezdamar.com";
-    expect(connectSteps("dev", origin)[1]?.commands).toEqual([`pnpm ugur node join --stage dev --portal ${origin}`]);
-    // Connecting alone is not enough: the plan the machine programs with and how to come back after a restart are steps too.
-    expect(connectSteps("dev", origin).map((step) => step.title)).toEqual(["Agent holen", "Verbindung starten", "Im Browser freigeben", "Abo anmelden", "Wieder verbinden"]);
+    expect(connectSteps("dev", origin)[1]?.commands).toEqual([`pnpm ugur node up --stage dev --portal ${origin}`]);
+    // One command for the first day and for every day after; a further plan is the only other one.
+    expect(connectSteps("dev", origin).map((step) => step.title)).toEqual(["Agent holen", "Ein Befehl für alles", "Wiederkommen", "Weiteres Abo"]);
+    expect(connectSteps("dev", origin)[2]?.commands).toEqual(["pnpm ugur node up --stage dev"]);
     expect(connectSteps("dev", origin)[3]?.commands).toEqual(["pnpm ugur node coder login --stage dev"]);
     expect(portalOrigin("dev", origin)).toBe(origin);
     expect(USER_CODE.test("BCDF-GHJ2")).toBe(true);
@@ -134,11 +135,11 @@ describe("connecting a machine from the office", () => {
     expect(missing(seat({ kind: "cloud", id: "cloud", capabilities: null }), "dev")).toEqual([]);
     // Offline says only that: what the machine told about Docker and its CLIs before is old.
     const away = missing(seat({ status: "offline", capabilities: { containers: false, coders: [] } }), "dev");
-    expect(away.map((entry) => [entry.label, entry.command])).toEqual([["Nicht verbunden", commands.start("dev")]]);
+    expect(away.map((entry) => [entry.label, entry.command])).toEqual([["Nicht verbunden", commands.again("dev")]]);
     // Connected is not ready: each thing that is missing, with the command where one helps.
     const lacks = missing(seat({ capabilities: { containers: false, coders: [] } }), "dev");
     // Without Docker a machine reports no CLIs, so only Docker is known to be missing.
-    expect(lacks.map((entry) => [entry.label, entry.command])).toEqual([["Docker läuft nicht", null]]);
+    expect(lacks.map((entry) => [entry.label, entry.command])).toEqual([["Docker läuft nicht", "pnpm ugur node up --stage dev"]]);
     const noCli = missing(seat({ capabilities: { containers: true, coders: [] } }), "dev");
     expect(noCli.map((entry) => [entry.label, entry.command])).toEqual([["Kein Coding-CLI angemeldet", "pnpm ugur node coder login --stage dev"]]);
     // The plans by name, and nothing while there is none.
