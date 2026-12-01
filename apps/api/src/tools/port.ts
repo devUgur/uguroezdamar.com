@@ -1,3 +1,4 @@
+import type { ZodObject } from "zod";
 import type { Env } from "../env.ts";
 import type { ToolSpec } from "../models/port.ts";
 import type { SubrequestBudget } from "../runtime/budget.ts";
@@ -31,6 +32,10 @@ export interface ToolContext {
  */
 export interface Tool {
   spec: ToolSpec;
+  /** The arguments as a schema; every registered tool has one (core/tool.ts, defineTool), test doubles may not. */
+  input?: ZodObject;
+  /** How much of the result the live transcript shows; the model always gets the whole result. */
+  previewChars?: number;
   requiresApproval?: boolean;
   /** Only within a project (its repository): on the company level the policy engine refuses the call. */
   requiresProject?: boolean;
@@ -48,10 +53,3 @@ export interface Tool {
 }
 
 export class ToolInputError extends Error {}
-
-export function str(args: Record<string, unknown>, key: string, fallback?: string): string {
-  const value = args[key];
-  if (typeof value === "string" && value.length > 0) return value;
-  if (fallback !== undefined) return fallback;
-  throw new ToolInputError(`Argument "${key}" fehlt oder ist kein Text.`);
-}

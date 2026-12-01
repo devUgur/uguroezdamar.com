@@ -92,6 +92,17 @@ describe("delivery workflow", () => {
     const deliveries = (await request("/api/deliveries")).body as { taskId: string; status: string; rework: number; steps: { step: string }[] }[];
     expect(deliveries[0]).toMatchObject({ taskId, status: "awaiting_acceptance", rework: 1 });
     expect(deliveries[0]?.steps.map((step) => step.step)).toEqual(["implement", "qa", "implement", "qa"]);
+    // Every finished step is rated from what the platform recorded (ADR 0056, E1).
+    const scores = (deliveries[0] as unknown as { steps: { scores: { scorer: string; score: number; reason: string | null }[] }[] }).steps.map((step) =>
+      Object.fromEntries(step.scores.map((entry) => [entry.scorer, entry.score])));
+    expect(scores).toEqual([
+      { delivery_evidence: 0, first_try: 1, handoff: 1 },
+      { qa_decided: 0.5 },
+      { delivery_evidence: 0, first_try: 0.5, handoff: 1 },
+      { qa_decided: 0.5 },
+    ]);
+    const summary = (await request("/api/workflow-scores")).body as { scores: { agentId: string; scorer: string; mean: number; steps: number }[] };
+    expect(summary.scores).toContainEqual({ agentId: "developer", scorer: "first_try", mean: 0.75, steps: 2 });
 
     const accepted = await request(`/api/tasks/${taskId}`, { method: "PATCH", body: { status: "done", completionNote: "Footer-Link geprüft und abgenommen." } });
     expect(accepted.status).toBe(200);

@@ -198,6 +198,20 @@ CREATE TABLE github_user_tokens (
   updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
 );
 
+CREATE TABLE graph_edges (
+  tenant_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  from_id TEXT NOT NULL,
+  type TEXT NOT NULL,
+  to_id TEXT NOT NULL,
+  
+  to_label TEXT,
+  origin TEXT NOT NULL,
+  evidence TEXT,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  PRIMARY KEY (tenant_id, project_id, from_id, type, to_id)
+);
+
 CREATE TABLE knowledge_chunks (
   id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL REFERENCES tenants(id),
@@ -463,6 +477,19 @@ CREATE TABLE scheduled_jobs (
   updated_at BIGINT NOT NULL
 );
 
+CREATE TABLE step_scores (
+  tenant_id TEXT NOT NULL,
+  step_id TEXT NOT NULL,
+  run_id TEXT NOT NULL,
+  step TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  scorer TEXT NOT NULL,
+  score DOUBLE PRECISION NOT NULL,
+  reason TEXT,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  PRIMARY KEY (tenant_id, step_id, scorer)
+);
+
 CREATE TABLE task_dependencies (
   tenant_id TEXT NOT NULL,
   task_id TEXT NOT NULL REFERENCES tasks(id),
@@ -670,6 +697,8 @@ CREATE INDEX idx_events_tenant_agent ON events(tenant_id, agent_id, id);
 CREATE INDEX idx_events_tenant_thread ON events(tenant_id, thread_id, id);
 CREATE INDEX idx_events_tenant_thread_type ON events(tenant_id, thread_id, type, id);
 CREATE INDEX idx_execution_nodes_tenant ON execution_nodes(tenant_id, created_at DESC);
+CREATE INDEX idx_graph_edges_origin ON graph_edges (tenant_id, project_id, origin);
+CREATE INDEX idx_graph_edges_to ON graph_edges (tenant_id, project_id, to_id);
 CREATE INDEX idx_knowledge_chunks_pending ON knowledge_chunks(tenant_id, project_id, embedded);
 CREATE INDEX idx_knowledge_chunks_source ON knowledge_chunks(tenant_id, project_id, source);
 CREATE INDEX idx_memories_tenant ON memories(tenant_id, project_id);
@@ -695,6 +724,8 @@ CREATE INDEX idx_runs_tenant_started ON runs(tenant_id, started_at DESC);
 CREATE INDEX idx_runs_tenant_thread_started ON runs(tenant_id, thread_id, started_at DESC);
 CREATE INDEX idx_scheduled_jobs_due ON scheduled_jobs(due_at);
 CREATE INDEX idx_sprints_project ON sprints(tenant_id, project_id, status);
+CREATE INDEX idx_step_scores_agent ON step_scores (tenant_id, agent_id, scorer, created_at);
+CREATE INDEX idx_step_scores_run ON step_scores (tenant_id, run_id);
 CREATE INDEX idx_task_outcomes_tenant ON task_outcomes(tenant_id, recorded_at DESC);
 CREATE INDEX idx_task_reviews_task_created ON task_reviews(task_id, created_at DESC);
 CREATE INDEX idx_task_reviews_tenant ON task_reviews(tenant_id);

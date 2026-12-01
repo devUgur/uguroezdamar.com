@@ -1,6 +1,7 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { knowledgeStatus, search } from "./store.ts";
+import { EDGE_TYPES, type EdgeType, loadProjectGraph, NODE_TYPES, type NodeType } from "./graph.ts";
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
@@ -24,7 +25,7 @@ export function indexRef(project: ProjectRow): string {
 
 /** Knowledge index and working memory of a project: status, re-index, search, memories. */
 export async function handleKnowledge(request: Request, env: Env, caller: Caller, path: string): Promise<Response | null> {
-  const match = path.match(/^\/api\/projects\/([a-z0-9-]{1,40})\/(knowledge|knowledge\/reindex|knowledge\/search|memory)$/);
+  const match = path.match(/^\/api\/projects\/([a-z0-9-]{1,40})\/(knowledge|knowledge\/reindex|knowledge\/search|memory|graph|graph\/nodes|graph\/node)$/);
   if (!match) return null;
   const [, projectId = "", action] = match;
   const project = await env.DB.prepare("SELECT id, repo, default_branch, write_mode FROM projects WHERE tenant_id = ? AND id = ? AND status = 'active'")
@@ -55,5 +56,26 @@ export async function handleKnowledge(request: Request, env: Env, caller: Caller
       .all();
     return json(results);
   }
+  if (action?.startsWith("graph") && request.method === "GET") return graphResponse(env, caller.tenantId, projectId, action, new URL(request.url).searchParams);
   return json({ error: "Methode nicht erlaubt" }, 405);
+}
+
+/**
+ * The knowledge graph of a project (ADR 0056, G1): overview, a list of nodes, one node with its neighbours.
+ * Read only; built from the tables on every request.
+ */
+async function graphResponse(env: Env, tenantId: string, projectId: string, action: string, params: URLSearchParams): Promise<Response> {
+  const graph = await loadProjectGraph(env.DB, tenantId, projectId);
+  if (action === "graph") return json({ nodeTypes: NODE_TYPES, edgeTypes: EDGE_TYPES, ...graph.summary() });
+  if (action === "graph/nodes") {
+    const type = params.get("type") ?? "";
+    if (type && !(NODE_TYPES as readonly string[]).includes(type)) return json({ error: "Unbekannter Knotentyp." }, 400);
+    const limit = Math.min(Math.max(Number(params.get("limit")) || 200, 1), 500);
+    return json({ nodes: graph.list({ type: (type || undefined) as NodeType | undefined, query: params.get("q")?.slice(0, 200), limit }) });
+  }
+  const node = graph.resolve(params.get("id") ?? "");
+  if (!node) return json({ error: "Knoten nicht gefunden." }, 404);
+  const edges = (params.get("edges") ?? "").split(",").filter((edge): edge is EdgeType => (EDGE_TYPES as readonly string[]).includes(edge));
+  const depth = params.get("depth") === "2" ? 2 : 1;
+  return json({ node, neighbors: graph.neighbors(node.id, { depth, edges, limit: 300 }) });
 }

@@ -204,9 +204,7 @@ async function runTool(call: ToolCall, deps: LoopDeps, step: number): Promise<st
 
   try {
     const result = await tool.run(args, deps.context);
-    const resultPreview = call.name === "repo_read_pull_request" || call.name === "repo_check_status"
-      ? preview(result, 40_000)
-      : preview(result);
+    const resultPreview = preview(result, tool.previewChars);
     await deps.emit({ type: "tool_result", data: { tool: call.name, callId: call.id, ok: true, preview: resultPreview, step, durationMs: Date.now() - started } });
     return JSON.stringify(result);
   } catch (error) {
