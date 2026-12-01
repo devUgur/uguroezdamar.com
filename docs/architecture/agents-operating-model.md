@@ -1,6 +1,6 @@
 # So arbeiten die Agenten
 
-> Stand: 01.12.2026, dev. Beschreibt den Ist-Zustand aus dem Code. Der Vorschlag für das weitere Betriebsmodell (Projektprofile, Planung im Gespräch, Planung über das Abo, Verteiler, Skills) wird je Baustein als ADR festgehalten, sobald er gebaut ist.
+> Stand: 01.12.2026, dev. Beschreibt den Ist-Zustand aus dem Code. Das Zielbild und jeder gebaute Baustein stehen in [ADR 0058](decisions/0058-agent-operating-model.md).
 
 Kurz: Ein Wunsch geht an den Chef. Größeres plant der Planer in einem Lauf zu Epics, Tickets und Sprints. Nach deiner Freigabe setzt je Arbeitsplatz ein Entwickler ein Ticket um, der QA-Reviewer prüft, und du (oder ab „Maximal“ die Plattform) mergst.
 
@@ -51,6 +51,10 @@ Die Autonomiestufe des Projekts entscheidet je Aktionsklasse (`policy/catalog.ts
 - Der Chef ändert kleine Dinge nach Freigabe direkt auf `dev`, größere auf `agent/…`.
 - Die Plattform mergt nie im Repository der Plattform, nie bei geschützten Dateien und nur den geprüften Head-Commit (`workflow/complete.ts`).
 - Menschen und Owner-Sitzungen arbeiten nach `AGENTS.md` direkt auf `dev`; die Branch-Regel oben gilt für die Agenten der Plattform.
+
+## Projektprofil
+
+Jedes Projekt hat ein Profil (ADR 0058, B1): Typ (Web-App, Mobile-App, Spiel, Bibliothek, Service/API, Website), Phase (Idee, MVP, Version 1, Pflege) und Versionierung (SemVer oder fortlaufend). Der Owner setzt es über die API, sonst leitet der Planer es ab und setzt es mit `project_profile`. Der Planer plant mit Phasenregel, erstem Epic und Definition of Ready; Entwickler und QA arbeiten gegen die Definition of Done des Profils.
 
 ## Was entsteht
 

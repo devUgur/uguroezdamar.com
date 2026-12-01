@@ -28,6 +28,7 @@ export type EventType =
   | "github_issue_sync_failed"
   | "agent_handoff"
   | "project_policy_changed"
+  | "project_profile_changed"
   | "policy_allowed"
   | "workflow_updated"
   | "workflow_step_timeout"

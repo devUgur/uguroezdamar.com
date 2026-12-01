@@ -9,7 +9,8 @@ import { ToolInputError, type ToolContext } from "../apps/api/src/tools/port.ts"
  * before policy and approval, and typed arguments. Tool specs go into every model step, so their size is guarded.
  */
 // 10,386 before A1; +graph_neighbors (G1, 01.12.2026): 10,726.
-const SPEC_BUDGET_CHARS = 10_750;
+// +project_profile (ADR 0058, B1, 01.12.2026), only the planner carries it: 11,130.
+const SPEC_BUDGET_CHARS = 11_150;
 
 describe("tool contract", () => {
   it("every registered tool is defined with a schema and a unique name", () => {

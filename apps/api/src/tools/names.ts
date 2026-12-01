@@ -28,6 +28,7 @@ export const TOOL_NAMES = [
   "task_refine",
   "ask_owner",
   "sprint_propose",
+  "project_profile",
   "initiative_start",
   "plan_revise",
   "team_status",

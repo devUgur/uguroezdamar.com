@@ -7,7 +7,8 @@ import { emit, recentEvents } from "./events.ts";
 import { ModelRouter } from "./models/router.ts";
 import { handleModels, PROVIDERS_WRITE } from "./models/routes.ts";
 import { isNodeCoder, NODE_CODERS } from "./nodes/port.ts";
-import { effectivePlacement, effectivePolicy, MODEL_POLICIES, PLACEMENTS, setProjectCoder, setProjectPlacement, setProjectPolicy, type ModelPolicy, type Placement } from "./projects/policy.ts";
+import { effectivePlacement, effectivePolicy, MODEL_POLICIES, PLACEMENTS, setProjectCoder, setProjectPlacement, setProjectPolicy, setProjectProfile, type ModelPolicy, type Placement } from "./projects/policy.ts";
+import { checkProfileChange } from "./profiles/change.ts";
 import { resumeWaitingSteps } from "./workflow/engine.ts";
 import { GithubAccessError } from "./github/app.ts";
 import { completeConnect, startConnect } from "./github/connect.ts";
@@ -556,7 +557,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
 
   if (path === "/api/projects" && method === "GET") {
     const { results } = await env.DB.prepare(
-      `SELECT id, name, repo, domain, status, visibility, model_policy, coder, placement, default_branch AS defaultBranch, write_mode AS writeMode
+      `SELECT id, name, repo, domain, status, visibility, model_policy, coder, placement, profile, stage, versioning, default_branch AS defaultBranch, write_mode AS writeMode
          FROM projects WHERE tenant_id = ? AND status = 'active' ORDER BY name`,
     )
       .bind(caller.tenantId)
@@ -616,7 +617,15 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   // The owner decides which providers may see a project's content (ADR 0033); null returns to the repository's default.
   if (projectMatch && method === "PATCH") {
     if (!caller.scopes.includes(PROVIDERS_WRITE)) return json({ error: "Nur der Owner darf die Datenrichtlinie eines Projekts ändern." }, 403);
-    const { modelPolicy, coder, placement } = await body<{ modelPolicy: ModelPolicy | null; coder?: unknown; placement?: unknown }>(request);
+    const { modelPolicy, coder, placement, profile, stage, versioning } = await body<{ modelPolicy: ModelPolicy | null; coder?: unknown; placement?: unknown; profile?: unknown; stage?: unknown; versioning?: unknown }>(request);
+    // What kind of project it is and how far along (ADR 0058, B1); null clears a field, the planner then derives it.
+    if (profile !== undefined || stage !== undefined || versioning !== undefined) {
+      const change = checkProfileChange({ profile, stage, versioning });
+      if ("error" in change) return json({ error: change.error }, 400);
+      if (!(await setProjectProfile(env, caller.tenantId, projectMatch[1] ?? "", change))) return json({ error: "Projekt nicht gefunden" }, 404);
+      await emit(env, { tenantId: caller.tenantId, projectId: projectMatch[1], type: "project_profile_changed", data: { ...change, by: caller.actor } });
+      return json({ ok: true });
+    }
     // Where the project's tickets are implemented (ADR 0055); null returns to local-first.
     if (placement !== undefined) {
       if (placement !== null && !PLACEMENTS.includes(placement as Placement)) return json({ error: `placement: ${PLACEMENTS.join(" | ")} | null` }, 400);

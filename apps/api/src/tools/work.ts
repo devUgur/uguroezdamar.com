@@ -4,6 +4,10 @@ import { revisePlanning, WorkflowError } from "../workflow/engine.ts";
 import { z } from "zod";
 import { defineTool, text } from "../core/tool.ts";
 import type { Tool } from "./port.ts";
+import { PROJECT_STAGES, VERSIONINGS } from "../core/profile.ts";
+import { PROFILE_IDS } from "../profiles/catalog.ts";
+import { setProjectProfile } from "../projects/policy.ts";
+import { emit } from "../events.ts";
 import { ToolInputError } from "./port.ts";
 
 /**
@@ -252,4 +256,23 @@ const planRevise = defineTool({
   },
 });
 
-export const workTools: Tool[] = [tasksList, taskCreate, taskRefine, askOwner, sprintPropose, initiativeStart, planRevise];
+/** The planner records what kind of project this is (ADR 0058, B1), so every later plan and ticket reads the same profile. */
+const projectProfileTool = defineTool({
+  name: "project_profile",
+  description: "Legt Typ, Phase und Versionierung des Projekts fest; leere Felder bleiben, wie sie sind.",
+  input: z.object({
+    profile: z.enum(PROFILE_IDS as [string, ...string[]]).optional(),
+    stage: z.enum(PROJECT_STAGES).optional(),
+    versioning: z.enum(VERSIONINGS).optional(),
+  }),
+  requiresProject: true,
+  check: (args) => (args.profile || args.stage || args.versioning ? null : "Mindestens ein Feld angeben: profile, stage oder versioning."),
+  async run(args, context) {
+    const change = { profile: args.profile, stage: args.stage, versioning: args.versioning };
+    if (!(await setProjectProfile(context.env, context.tenantId, context.projectId, change))) throw new ToolInputError("Projekt nicht gefunden.");
+    await emit(context.env, { tenantId: context.tenantId, projectId: context.projectId, agentId: context.agentId, type: "project_profile_changed", data: { ...change, by: context.agentId } });
+    return { ok: true, ...change };
+  },
+});
+
+export const workTools: Tool[] = [tasksList, taskCreate, taskRefine, askOwner, sprintPropose, initiativeStart, planRevise, projectProfileTool];

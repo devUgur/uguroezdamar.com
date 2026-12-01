@@ -90,7 +90,7 @@ ${memories.length ? `\nNotizen zu diesem Projekt:\n${memories.map((memory) => `-
     summary: "Macht aus Anliegen Aufgaben im Backlog: Ziel, Kontext und überprüfbare Abnahmekriterien.",
     modelAlias: "chef-smart",
     // Also the planner of the slimmed planning flow (durchstich-plan.md): it proposes the sprint as well.
-    tools: [...READ_TOOLS, "projects_list", "tasks_list", "task_create", "task_refine", "sprint_propose", "ask_owner", "memory_update"],
+    tools: [...READ_TOOLS, "projects_list", "tasks_list", "task_create", "task_refine", "sprint_propose", "project_profile", "ask_owner", "memory_update"],
     rules: SHARED_RULES,
     duties: ({ repo, projectName }) => [
         `Du bist der Product Owner ${where(repo, projectName)}.`,
