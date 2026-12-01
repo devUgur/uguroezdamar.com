@@ -1,6 +1,6 @@
 # Coding-CLIs und Abos auf einem Rechner
 
-Ein gekoppelter Rechner setzt Tickets mit Claude Code, Codex oder GitHub Copilot um, jeweils über dein Abo. Warum das so gebaut ist: [ADR 0052](../architecture/decisions/0052-coding-clis-behind-one-contract.md).
+Ein gekoppelter Rechner setzt Tickets mit Claude Code, Codex oder GitHub Copilot um, jeweils über dein Abo. Claude Code arbeitet außerdem mit Z.ais GLM Coding Plan und mit einem Modell auf dem Rechner selbst (Ollama, LM Studio). Warum das so gebaut ist: [ADR 0052](../architecture/decisions/0052-coding-clis-behind-one-contract.md), für die weiteren Pläne der Nachtrag 2.
 
 ## Ein Rechner wird Arbeitsplatz
 
@@ -32,38 +32,78 @@ Ein `git pull` ändert den laufenden Agenten nicht. Er und `node coder login` sa
 ## Anmelden
 
 ```bash
-pnpm ugur node coder login --stage dev          # geführt: fragt, welches Abo
+pnpm ugur node coder login --stage dev          # geführt: fragt, welches Abo oder lokale Modell
 pnpm ugur node coder list --stage dev           # was dieser Rechner hat und was für den Node angemeldet ist
-pnpm ugur node coder login claude --stage dev   # direkt ein bestimmtes
+pnpm ugur node coder login claude --stage dev   # direkt ein bestimmtes: claude, codex, copilot, zai, ollama, lmstudio
 pnpm ugur node coder test codex --stage dev     # eine Frage im Container mit der gespeicherten Anmeldung
 pnpm ugur node coder logout codex --stage dev   # löscht sie hier; beim Anbieter zusätzlich widerrufen
 ```
 
-| CLI | Abo | So läuft die Anmeldung |
+| Plan | Abo | So läuft die Anmeldung |
 | --- | --- | --- |
 | Claude Code | Claude Pro, Max, Team oder Enterprise | Der Befehl startet `claude setup-token` (ist Claude Code nicht installiert, dieselbe Version über `npx`). Im Browser bestätigen, den angezeigten Token kopieren, Enter. Der Token gilt ein Jahr und ist von deiner Desktop-Anmeldung getrennt. Der laufende Agent kann dabei weiterlaufen |
 | Codex | ChatGPT Plus oder Pro | Codex zeigt im Terminal eine Adresse und einen Code. Den Agenten vorher beenden: Codex erneuert seine Anmeldung selbst, und das darf nur einer zur Zeit |
 | GitHub Copilot | Copilot | Feingranularer Token ohne Repositories, einzige Berechtigung „Copilot Requests“; kopieren, Enter |
+| Z.ai GLM (`zai`) | GLM Coding Plan | Der Befehl nennt zuerst, was Z.ais Bedingungen offenlassen, und fragt, ob du fortfährst. Dann im Z.ai-Konto einen API-Schlüssel anlegen, kopieren, Enter. Läuft mit Claude Code |
+| Ollama (`ollama`), LM Studio (`lmstudio`) | keines | Der Server muss auf dem Rechner laufen. Der Befehl listet seine Modelle, du wählst eines, es wird im Container geprüft. Läuft mit Claude Code |
 
 - Das CLI selbst muss auf dem Rechner nicht installiert sein; der Node bringt es in einem eigenen Container mit.
 - Jede Anmeldung liegt verschlüsselt unter `~/.ugur/nodes/<id>.<cli>.json`. Deine Desktop-Anmeldungen bleiben unberührt.
 - Nie eine Anmeldedatei von einem Rechner auf einen anderen kopieren: Beide würden sich gegenseitig abmelden. Auf jedem Rechner einmal `login`.
 - Ein Abo arbeitet nur für seinen Inhaber, auf dessen eigenen Rechnern (ADR 0052, „Was die Anbieter erlauben“). Im Container liegt nie ein `ANTHROPIC_API_KEY`: Er hätte Vorrang vor dem Abo.
+- Ein Container bekommt genau eine Anmeldung. Der Schlüssel von Z.ai geht nur an Z.ai, der Token deines Claude-Abos nur an Anthropic.
+- Lehnt ein Anbieter die Anmeldung ab (HTTP 401), endet der Lauf nach Sekunden; Claude Code würde es sonst minutenlang wiederholen.
+
+## Z.ai GLM
+
+- Der Plan läuft über Claude Code gegen `https://api.z.ai/api/anthropic`. Die Adresse steht fest im Adapter.
+- Z.ai erlaubt den Plan nur in unterstützten Werkzeugen; Claude Code gehört dazu. Zu unbeaufsichtigten Läufen sagen die Bedingungen nichts. Im schlimmsten Fall kürzt Z.ai das Kontingent oder sperrt das Konto. Das ist deine Entscheidung; die Anmeldung fragt danach.
+- Bei privaten Konten darf Z.ai Inhalte zur Verbesserung seiner Dienste verarbeiten. Ein Projekt mit strenger Datenrichtlinie geht deshalb nie an Z.ai, auch nicht, wenn es Z.ai gewählt hat.
+- Bisher nur mit erfundenem Schlüssel geprüft. Nach der ersten Anmeldung: `pnpm ugur node coder test zai`, dann ein kleines Ticket in einem offenen Projekt, das Z.ai gewählt hat.
+
+## Ein Modell auf dem Rechner
+
+Kostet nichts und schickt den Code an niemanden. Bisher mit keinem echten Modell geprüft (ADR 0052, Nachtrag 2, „Nicht belegt“).
+
+| | Ollama | LM Studio |
+| --- | --- | --- |
+| Version | ab 0.14 | ab 0.4.1 |
+| Server | läuft mit der App; Port 11434 | `lms server start --port 1234` |
+| Kontextfenster | `OLLAMA_CONTEXT_LENGTH=64000` setzen; der Standard von 4096 reicht nicht | am Modell mindestens 64k einstellen |
+| Unter Linux zusätzlich | `OLLAMA_HOST=0.0.0.0:11434` | `lms server start --bind 0.0.0.0` |
+
+- Das Modell muss Werkzeuge aufrufen können. Du wählst genau eines; es gilt für kleine wie für kritische Tickets.
+- Der Rechner bietet den Plan nur an, solange der Server antwortet. Stoppst du ihn, sagt der Agent das innerhalb einer halben Minute, und das Office zeigt den Plan nicht mehr.
+- Ein Projekt bekommt ein lokales Modell nur, wenn du es am Projekt wählst (Office → Projekt → „Umsetzung“). Das geht auch bei strenger Datenrichtlinie. Von selbst nimmt die Plattform es nie: Ob ein lokales Modell ein Ticket schafft, ist nicht gemessen.
+- Fehlt beim Start eines Tickets der Server oder das Modell, ruht der Plan 30 Minuten, und das Ticket wartet oder geht in die Cloud, je nach Ort der Umsetzung. An einen anderen Anbieter geht es nicht.
+- Unter Windows und macOS (Docker Desktop) reicht ein Server, der nur auf diesem Rechner hört. Unter Linux muss er für Docker erreichbar sein und ist es dann auch für dein lokales Netz.
+- Ein lokales Modell ist langsam: Die Zeitgrenze eines Tickets bleibt 25 Minuten.
+
+## Was es nicht gibt
+
+| CLI | Warum |
+| --- | --- |
+| Kimi Code | Moonshot erlaubt das Abo nur interaktiv. Kimi läuft über einen API-Schlüssel als Modell |
+| Gemini CLI | Google untersagt fremder Software die Dienste hinter der Anmeldung |
+| OpenCode | Das Format seiner Ausgabe ist nicht dokumentiert |
 
 ## Welches Modell ein Ticket bekommt
 
 Die Plattform nennt nur eine Klasse, das CLI übersetzt sie in seine Modelle (`tooling/cli/src/coders/`).
 
-| Klasse | Wann | Claude Code | Codex |
-| --- | --- | --- | --- |
-| klein | Ticket als mechanisch oder einfach eingestuft (Tippfehler, Umbenennen, Doku) | Haiku | wenig Nachdenken |
-| Standard | alles andere, auch gewöhnliche Umsetzung und Fehlersuche | Sonnet | mittleres Nachdenken |
-| groß | als kritisch eingestuft (Sicherheit, Architektur, Produktion, Datenschutz) | Opus | viel Nachdenken |
+| Klasse | Wann | Claude Code | Codex | Z.ai GLM | Ollama, LM Studio |
+| --- | --- | --- | --- | --- | --- |
+| klein | Ticket als mechanisch oder einfach eingestuft (Tippfehler, Umbenennen, Doku) | Haiku | wenig Nachdenken | GLM-5.3-Flash | das gewählte Modell |
+| Standard | alles andere, auch gewöhnliche Umsetzung und Fehlersuche | Sonnet | mittleres Nachdenken | GLM-5.4 | das gewählte Modell |
+| groß | als kritisch eingestuft (Sicherheit, Architektur, Produktion, Datenschutz) | Opus | viel Nachdenken | GLM-5.4 | das gewählte Modell |
+
+GitHub Copilot nimmt immer das Standardmodell des Abos.
 
 - Schickt die QA ein Ticket zurück, läuft die nächste Runde eine Klasse höher.
 - Claude Code bekommt Aliasse (`haiku`, `sonnet`, `opus`), keine Versionen: Es nimmt das neueste Modell der Familie, das dein Abo anbietet (im Dezember 2026 Sonnet 5.5). Welches Modell tatsächlich lief, steht im Verlauf des Tickets an jedem Schritt.
 - Die Einstufung eines Tickets lässt sich am Ticket überschreiben (`modelTier` T0 bis T4, ADR 0043).
 - Ist das Kontingent eines CLI aufgebraucht oder seine Anmeldung abgelaufen, setzt es auf diesem Rechner 30 Minuten aus; das Ticket läuft mit einem anderen CLI, auf einem anderen Rechner oder in der Cloud weiter.
+- Ohne Wahl am Projekt gilt: strenge Datenrichtlinie → Claude Code; offene → das erste angemeldete Abo mit Kontingent (Claude Code, Codex, GitHub Copilot, Z.ai GLM).
 
 ## Mehrere Rechner
 
@@ -74,4 +114,4 @@ Die Plattform nennt nur eine Klasse, das CLI übersetzt sie in seine Modelle (`t
 
 ## Eine Version anheben
 
-`version` im Adapter (`tooling/cli/src/coders/`) ändern, dann `pnpm ugur node coder test <cli>`.
+`version` im Adapter (`tooling/cli/src/coders/`) ändern, dann `pnpm ugur node coder test <cli>`. Die Pläne von Claude Code (`claude`, `zai`, `ollama`, `lmstudio`) teilen sich Version und Image.
