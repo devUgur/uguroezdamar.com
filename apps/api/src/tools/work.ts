@@ -8,6 +8,8 @@ import { PROJECT_STAGES, VERSIONINGS } from "../core/profile.ts";
 import { PROFILE_IDS } from "../profiles/catalog.ts";
 import { setProjectProfile } from "../projects/policy.ts";
 import { emit } from "../events.ts";
+import { PLAN_DRAFT, planProblems } from "../workflow/plan-draft.ts";
+import { filePlan } from "../work/file-plan.ts";
 import { ToolInputError } from "./port.ts";
 
 /**
@@ -275,4 +277,31 @@ const projectProfileTool = defineTool({
   },
 });
 
-export const workTools: Tool[] = [tasksList, taskCreate, taskRefine, askOwner, sprintPropose, initiativeStart, planRevise, projectProfileTool];
+/**
+ * The planner files the whole plan in one call (ADR 0058, B3): epics, tickets with criteria, points, dependencies and
+ * areas, and the sprints in order. Checked first (planProblems), then filed whole or not at all.
+ */
+const planSubmit = defineTool({
+  name: "plan_submit",
+  description: "Legt den ganzen Plan des Vorhabens in einem Aufruf an: Epics mit Tickets (Schlüssel, Kriterien, Punkte, Abhängigkeiten, Bereiche) und Sprints in Reihenfolge. Ersetzt task_create und sprint_propose in der Planung.",
+  input: PLAN_DRAFT,
+  requiresProject: true,
+  check: (args) => {
+    const problems = planProblems(args);
+    return problems.length ? `Plan nicht angelegt:\n- ${problems.slice(0, 8).join("\n- ")}` : null;
+  },
+  async run(args, context) {
+    const initiative = context.taskId
+      ? await context.env.DB.prepare("SELECT id FROM tasks WHERE tenant_id = ? AND id = ? AND kind = 'initiative'").bind(context.tenantId, context.taskId).first<{ id: string }>()
+      : null;
+    if (!initiative) throw new ToolInputError("plan_submit gibt es nur in der Planung eines Vorhabens.");
+    try {
+      const filed = await filePlan(context.env, { actor: `agent:${context.agentId}`, tenantId: context.tenantId, scopes: [] }, { projectId: context.projectId, initiativeId: initiative.id, plan: args });
+      return { ok: true, ...filed, note: "Angelegt. Aktiv wird der erste Sprint, wenn Ugur die Planung freigibt." };
+    } catch (error) {
+      throw new ToolInputError(`Plan nicht angelegt, nichts davon bleibt: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  },
+});
+
+export const workTools: Tool[] = [tasksList, taskCreate, taskRefine, askOwner, sprintPropose, initiativeStart, planRevise, projectProfileTool, planSubmit];

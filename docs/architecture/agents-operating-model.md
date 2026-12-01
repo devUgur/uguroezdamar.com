@@ -11,19 +11,19 @@ Definiert in `apps/api/src/agents/registry.ts` (Vertrag `core/agent.ts`, ADR 005
 | Rolle | Rollenprofil | Arbeitet in | Modell-Alias | Schreibt |
 | --- | --- | --- | --- | --- |
 | Chef | `chief` | Gespräch mit dem Owner; Planung, Schritt „Eingang“ | `chef-smart` | Commits und PRs nach Freigabe, `initiative_start`, `repo_create` |
-| Product Owner (Planer) | `product-analyst` | Planung, Schritt „Planung“ | `chef-smart` | Tickets und Sprints |
+| Product Owner (Planer) | `product-analyst` | Planung, Schritt „Planung“ | `planner-strong` | den ganzen Plan mit `plan_submit` |
 | Entwickler | `coding-agent` | Ticket, Schritt „Umsetzung“ | `coder`, oder lokal das Coding-CLI des Abos | Branch `agent/…`, Commit, PR |
 | QA-Reviewer | `qa-reviewer` | Ticket, Schritt „QA“ | `chef-smart` | nichts, liest und prüft mit `code_verify` |
 | Tech Lead, Scrum Master, DevOps | eigene | in keinem Ablauf (seit 29.11.2026) | | |
 | Plattform (kein Agent) | | Issues, Verteilung, Merge, Sprintwechsel | kein Modell | |
 
-Modell-Aliase stehen in `models/config.ts`: `chef-smart` und `coder` sind Claude Sonnet über die API mit Rückfall auf Gemini und Workers AI, `worker-cheap` ist Claude Haiku.
+Modell-Aliase stehen in `models/config.ts`: `planner-strong` ist Claude Opus mit Rückfall auf Sonnet, `chef-smart` und `coder` sind Claude Sonnet über die API mit Rückfall auf Gemini und Workers AI, `worker-cheap` ist Claude Haiku.
 
 ## Abläufe
 
 Als Daten in `workflow/planning.ts` und `workflow/delivery.ts`, ausgeführt von `workflow/engine.ts` (ADR 0041).
 
-1. **Planung:** Eingang (Chef, höchstens fünf Rückfragen mit `ask_owner`) → Planung (Planer: Anforderungen, Architektur-Skizze, Tickets mit `task_create`, Sprints mit `sprint_propose`). Jeder Schritt wird als Artefakt in `planning_artifacts` gespeichert, nicht im Repository.
+1. **Planung:** Eingang (Chef, höchstens fünf Rückfragen mit `ask_owner`) → Planung (Planer: Anforderungen, Architektur-Skizze, dann der ganze Plan mit Epics, Tickets, Bereichen und Sprints in einem Aufruf von `plan_submit`, ADR 0058). Jeder Schritt wird als Artefakt in `planning_artifacts` gespeichert, nicht im Repository.
 2. **Freigabe:** Der Owner gibt den Plan frei oder schickt Änderungswünsche; dann plant der Planer neu. Nach der Freigabe legt die Plattform bis zu 20 GitHub-Issues an und startet den ersten Sprint.
 3. **Ticket:** Umsetzung (Entwickler) → QA (Reviewer, bis zu zwei Nacharbeitsrunden) → Abnahme.
 

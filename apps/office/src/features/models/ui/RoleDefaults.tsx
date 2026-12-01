@@ -3,7 +3,7 @@ import { listBox, selectField } from "@/src/ui/parts";
 import { setRoleModel } from "../actions";
 import type { Catalog } from "../types";
 
-const ROLES: Record<string, string> = { "chef-smart": "Chef-Agent und QA-Reviewer", coder: "Entwickler", "worker-cheap": "Hilfsaufgaben (günstig)" };
+const ROLES: Record<string, string> = { "planner-strong": "Planer (stärkstes Modell)", "chef-smart": "Chef-Agent und QA-Reviewer", coder: "Entwickler", "worker-cheap": "Hilfsaufgaben (günstig)" };
 
 /** The model each role tries first; chosen is saved. Without a choice the built-in order applies. */
 export function RoleDefaults({ catalog, canManage }: { catalog: Catalog; canManage: boolean }) {

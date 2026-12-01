@@ -29,6 +29,7 @@ export const TOOL_NAMES = [
   "ask_owner",
   "sprint_propose",
   "project_profile",
+  "plan_submit",
   "initiative_start",
   "plan_revise",
   "team_status",

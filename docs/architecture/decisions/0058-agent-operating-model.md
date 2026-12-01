@@ -1,6 +1,6 @@
 # ADR 0058: Betriebsmodell der Agenten
 
-- Status: accepted (B1 umgesetzt; B2 bis B6 folgen, je mit eigenem Abschnitt)
+- Status: accepted (B1 und B3 in der Cloud umgesetzt; B3 auf dem Rechner, B2, B4 bis B6 folgen, je mit eigenem Abschnitt)
 - Datum: 2026-12-01
 - Beteiligte: Projektverantwortlicher
 - Ergänzt: [ADR 0041](0041-initiatives-and-planning-lifecycle.md), [ADR 0043](0043-task-intelligence-and-deterministic-model-routing.md), [ADR 0055](0055-conversations-on-machines-and-placement.md), [ADR 0056](0056-agent-building-blocks-like-mastra.md)
@@ -47,6 +47,20 @@ Kein neues Framework. Fünf Bausteine auf den Verträgen aus ADR 0056 (`defineTo
   - Entwickler und QA lesen nur die Definition of Done.
   - Ohne Profil soll der Planer es ableiten und setzen oder nachfragen.
 - **Bewusst nicht umgesetzt:** Auswahl im Office. Sie kommt mit dem Brief (B2), damit der Owner das Profil im Gespräch und nicht in einem Formular festlegt.
+
+## B3: Planung als ein strukturierter Plan (umgesetzt in der Cloud)
+
+- **`workflow/plan-draft.ts`**: Das Schema `PLAN_DRAFT` beschreibt den ganzen Plan.
+  - Epics enthalten Tickets mit Schlüssel, Beschreibung, Kriterien als Liste, Punkten (höchstens 5), Abhängigkeiten als Schlüssel und Bereichen (Pfaden).
+  - Dazu kommen die Sprints in Reihenfolge.
+  - `planProblems` findet, was das Schema nicht sieht: doppelte oder unbekannte Schlüssel, Kreise, ein Ticket in keinem oder zwei Sprints, eine Abhängigkeit in einem späteren Sprint.
+- **Werkzeug `plan_submit`**: Der Planer sendet den Plan einmal. Die Prüfung läuft vor der Policy; Fehler gehen als Liste an den Planer zurück, damit er sie selbst behebt (so verlangt es MCP SEP-1303 für Eingabefehler).
+- **`work/file-plan.ts`**: Die Plattform legt den Plan über `createTask` an, also mit Klassifizierung und Ereignissen wie bisher. Scheitert etwas, verwirft sie den Teil, der schon angelegt ist (`discardDraft`): Ein Plan ist ganz da oder gar nicht.
+- **Bereiche:** `tasks.areas` (Migration 0048) hält die Pfade je Ticket für den Verteiler (B5).
+- **Stärkeres Modell:** Das neue Alias `planner-strong` versucht zuerst Claude Opus 5.5, dann Sonnet und die freien Anbieter. Der Planer behält es auch dann, wenn das Vorhaben anders klassifiziert ist (`runtime/thread-runtime.ts`), denn die Klassifizierung bewertet den Wunsch und nicht den Plan.
+- **Ersparnis:** Bisher kostete ein Plan mit 30 Tickets rund 35 Modellschritte (je Ticket und Sprint einer, jeder liest den ganzen Kontext). Jetzt ist es ein Schritt. Das Schema kostet einmal rund 1.650 Zeichen.
+- **Bleibt:** `task_create` und `sprint_propose` für einzelne Tickets außerhalb der Planung.
+- **Noch offen:** Planung über das Abo auf einem Rechner, als eigene Auftragsart `plan` neben `implement` und `ask`.
 
 ## Folgen
 
