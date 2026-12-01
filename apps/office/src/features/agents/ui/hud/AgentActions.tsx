@@ -1,6 +1,6 @@
 "use client";
 
-import { ActivityIcon, CirclePlusIcon, EyeIcon, ListTodoIcon, MessageSquareIcon, MonitorIcon, PanelRightIcon, SlidersHorizontalIcon, SquareKanbanIcon, TicketIcon, UserRoundIcon, XIcon, type LucideIcon } from "lucide-react";
+import { ActivityIcon, CirclePlusIcon, EyeIcon, ListTodoIcon, MessageSquareIcon, MonitorIcon, PanelRightIcon, ShieldCheckIcon, SlidersHorizontalIcon, SquareKanbanIcon, TicketIcon, UserRoundIcon, XIcon, type LucideIcon } from "lucide-react";
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "@ugur/ui";
 import type { AgentSummary, Seat } from "../../types";
 import type { Ticket } from "../board/tickets";
@@ -57,6 +57,10 @@ export function AgentActions({ facts, onAction, titled = false }: AgentActionsPr
         <DropdownMenuItem onSelect={() => onAction({ kind: "open", tab: "chat" })}>
           <MessageSquareIcon />
           Gespräch öffnen
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => onAction({ kind: "open", tab: "permissions" })}>
+          <ShieldCheckIcon />
+          Berechtigungen
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => onAction({ kind: "face" })}>
           <EyeIcon />

@@ -1,7 +1,7 @@
 "use client";
 
 import { memo } from "react";
-import type { AgentSummary, Approval, OfficeBoard, OfficeScope, OfficeTask, ThreadProject } from "../../types";
+import type { AgentSummary, Approval, OfficeBoard, OfficeScope, OfficeTask, Seat, ThreadProject } from "../../types";
 import { STATUS_LABEL } from "../board/board";
 import { NewTaskForm } from "../board/NewTaskForm";
 import { TaskDetail } from "../board/TaskDetail";
@@ -50,6 +50,30 @@ interface InspectorContentProps {
 export const InspectorContent = memo(function InspectorContent({ selection, tab, title, scope, board, tasks, approvals, projects, agents, people, team, states, canManage, onSelect, onTab, onBoard, onAction, onDecided, onChanged }: InspectorContentProps) {
   const back = () => onSelect(null);
   const projectName = (id: string | null) => projects.find((project) => project.id === id)?.name ?? id ?? "ohne Projekt";
+  const seatView = (seat: Seat) => {
+    const facts = team.find(({ person }) => person.id === seat.occupant.id);
+    return (
+      <SeatView
+        seat={seat}
+        person={people.find((person) => person.id === seat.occupant.id) ?? null}
+        developer={agents.find((entry) => entry.id === DEVELOPER) ?? null}
+        state={facts ? { activity: facts.activity, since: 0, bubble: "" } : undefined}
+        scope={scope}
+        scopeName={scope ? projectName(scope) : null}
+        tasks={board.tasks}
+        tab={tab}
+        onTab={onTab}
+        deliveries={board.deliveries}
+        projects={projects}
+        policies={board.policies}
+        canManage={canManage}
+        onChanged={onChanged}
+        projectName={projectName}
+        onSelect={onSelect}
+        onBack={back}
+      />
+    );
+  };
 
   switch (selection.kind) {
     case "usage":
@@ -99,12 +123,16 @@ export const InspectorContent = memo(function InspectorContent({ selection, tab,
     case "agent": {
       const agent = agents.find((entry) => entry.id === selection.id);
       if (!agent) return <Missing what="Agent" onBack={back} />;
-      return <AgentView agent={agent} state={states[agent.id]} facts={team.find(({ person }) => person.id === personOf(board.seats, agent.id)) ?? null} onAction={onAction} scope={scope} scopeName={scope ? projectName(scope) : null} tasks={board.tasks} deliveries={board.deliveries} tab={tab} onTab={onTab} onSelect={onSelect} onBack={back} />;
+      // "The developer" is one person per seat: all but the profile of the role is shown at the seat of who stands for
+      // him, so a conversation from here never lands with another developer than the one in view.
+      const at = agent.id === DEVELOPER && tab !== "profile" ? board.seats.find((seat) => seat.occupant.id === personOf(board.seats, DEVELOPER)) : undefined;
+      if (at) return seatView(at);
+      return <AgentView projects={projects} policies={board.policies} canManage={canManage} onChanged={onChanged} agent={agent} state={states[agent.id]} facts={team.find(({ person }) => person.id === personOf(board.seats, agent.id)) ?? null} onAction={onAction} scope={scope} scopeName={scope ? projectName(scope) : null} tasks={board.tasks} deliveries={board.deliveries} tab={tab} onTab={onTab} onSelect={onSelect} onBack={back} />;
     }
     case "seat": {
       const seat = board.seats.find((entry) => entry.id === selection.id);
       if (!seat) return <Missing what="Arbeitsplatz" onBack={back} />;
-      return <SeatView seat={seat} person={people.find((person) => person.id === seat.occupant.id) ?? null} developer={agents.find((entry) => entry.id === DEVELOPER) ?? null} state={team.find(({ person }) => person.id === seat.occupant.id) ? { activity: team.find(({ person }) => person.id === seat.occupant.id)?.activity ?? "idle", since: 0, bubble: "" } : undefined} scope={scope} scopeName={scope ? projectName(scope) : null} tasks={board.tasks} tab={tab} onTab={onTab} deliveries={board.deliveries} projectName={projectName} onSelect={onSelect} onBack={back} />;
+      return seatView(seat);
     }
     case "task": {
       const task = board.tasks.find((entry) => entry.id === selection.id);

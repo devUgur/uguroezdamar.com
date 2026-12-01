@@ -388,6 +388,22 @@ export async function setProjectAutonomy(projectId: string, level: AutonomyLevel
   }
 }
 
+/**
+ * Holds one employee below the level of a project, in every project (projectId null) or in one; level null removes the
+ * limit (ADR 0054). Only the owner; the API checks the version.
+ */
+export async function setAgentLimit(agentId: string, projectId: string | null, level: AutonomyLevel | null, version: number): Promise<ActionResult> {
+  try {
+    const access = await organizationAccess();
+    if (!access.canManage) return { ok: false, error: "Nur der Owner legt Grenzen fest." };
+    if (!/^[a-z0-9-]{1,60}$/.test(agentId) || (projectId !== null && !isProjectId(projectId)) || (level !== null && !LEVELS.includes(level))) return { ok: false, error: "Ungültige Angabe." };
+    await agentsApi(`/api/agents/${agentId}/policy`, access.actor, { method: "PUT", body: { projectId, level, version }, scopes: ["organization:write"] });
+    return { ok: true };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
 /** The team takes a ready task: Chef, Product Owner, Tech Lead, developer, QA, report (ADR 0040, P3). */
 export async function startDelivery(taskId: string): Promise<ActionResult> {
   return deliveryCall(taskId, "");

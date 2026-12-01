@@ -76,8 +76,20 @@ const BOARD: OfficeBoard = {
     classes: [
       { id: "branch", label: "Commit auf einen Arbeitszweig (agent/…)", levels: { manual: "approve", balanced: "allow", high: "allow", max: "allow" }, hard: false },
       { id: "pr", label: "Pull Request öffnen", levels: { manual: "approve", balanced: "approve", high: "allow", max: "allow" }, hard: false },
+      { id: "deps", label: "Abhängigkeiten ändern", levels: { manual: "approve", balanced: "approve", high: "approve", max: "allow" }, hard: false },
       { id: "pipeline", label: "CI/CD, Deploy-Konfiguration", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
     ],
+    automations: [
+      { id: "local", label: "Tickets auf deinen Rechnern umsetzen, mit dem Coding-CLI deines Abos", from: "high", below: "Darunter setzt der Entwickler in der Cloud um, mit einem API-Modell.", never: null },
+      { id: "merge", label: "Pull Request nach bestandener Prüfung mergen", from: "max", below: "Darunter mergst du selbst.", never: "Nie bei geschützten Dateien und nie im Repository der Plattform." },
+    ],
+    agents: [
+      { id: "chef", classes: ["read", "work", "branch", "pr", "deps", "pipeline"] },
+      { id: "product-owner", classes: ["read", "work"] },
+      { id: "developer", classes: ["read", "branch", "pr", "deps", "pipeline"] },
+      { id: "reviewer", classes: ["read"] },
+    ],
+    limits: [{ agentId: "chef", projectId: null, level: "manual", version: 1 }],
     projects: [
       { projectId: "beispiel-a", level: "balanced", version: 1, updatedBy: null },
       { projectId: "beispiel-b", level: "high", version: 1, updatedBy: null },
@@ -90,16 +102,24 @@ const BOARD: OfficeBoard = {
   ],
   seats: [
     {
-      id: "node:11111111-1111-4111-8111-111111111111", kind: "node", name: "Desktop", status: "online",
+      id: "node:11111111-1111-4111-8111-111111111111", kind: "node", name: "Desktop", status: "online", readiness: { state: "working", blockers: [] },
       occupant: { id: "developer@node:11111111-1111-4111-8111-111111111111", role: "developer", name: "Developer · Desktop" },
-      device: { platform: "win32", logicalCpus: 16, memoryBytes: 32 * 1024 ** 3 }, capabilities: { containers: true, coders: ["claude"] }, projectId: null, lastSeenAt: NOW,
+      device: { hostname: "UGUR", platform: "win32", architecture: "x64", logicalCpus: 20, memoryBytes: 34_016_759_808 }, capabilities: { containers: true, coders: ["claude"] }, projectId: null, lastSeenAt: NOW - 120,
       jobs: [{ taskId: "t1", title: "Abschnitt „Entwicklung“ in der README ergänzen", projectId: "beispiel-a", threadId: THREAD, phase: "coding", startedAt: Math.floor(Date.now() / 1000) - 660 }],
       recent: [{ runId: "r1", taskId: "t2", title: "Prüfskript für Markdown anlegen", projectId: "beispiel-a", status: "done", startedAt: (NOW - 5400) * 1000, endedAt: (NOW - 4200) * 1000 }],
     },
     {
-      id: "node:22222222-2222-4222-8222-222222222222", kind: "node", name: "Laptop", status: "offline",
+      id: "node:22222222-2222-4222-8222-222222222222", kind: "node", name: "Laptop", status: "offline", readiness: { state: "offline", blockers: ["offline"] },
       occupant: { id: "developer@node:22222222-2222-4222-8222-222222222222", role: "developer", name: "Developer · Laptop" },
-      device: { platform: "darwin", logicalCpus: 8, memoryBytes: 16 * 1024 ** 3 }, capabilities: { containers: false, coders: ["claude"] }, projectId: "beispiel-b", lastSeenAt: NOW - 7200,
+      device: { hostname: "UGUR-LAPTOP", platform: "darwin", architecture: "arm64", logicalCpus: 8, memoryBytes: 16 * 1024 ** 3 }, capabilities: { containers: false, coders: ["claude"] }, projectId: "beispiel-b", lastSeenAt: NOW - 7200,
+      jobs: [], recent: [],
+    },
+    {
+      // The desktop, paired a second time: connected, but Docker is off there and no CLI is signed in.
+      id: "node:33333333-3333-4333-8333-333333333333", kind: "node", name: "Ugur", status: "online", readiness: { state: "blocked", blockers: ["no_containers", "no_coder"] },
+      sameMachineAs: { seatId: "node:11111111-1111-4111-8111-111111111111", name: "Desktop", certain: true },
+      occupant: { id: "developer@node:33333333-3333-4333-8333-333333333333", role: "developer", name: "Developer · Ugur" },
+      device: { hostname: "UGUR", platform: "win32", architecture: "x64", logicalCpus: 20, memoryBytes: 34_016_759_808 }, capabilities: { containers: false, coders: [] }, projectId: null, lastSeenAt: NOW - 200,
       jobs: [], recent: [],
     },
     { id: "cloud", kind: "cloud", name: "Cloud", status: "online", occupant: { id: "developer@cloud", role: "developer", name: "Developer · Cloud" }, device: null, capabilities: null, projectId: null, lastSeenAt: null, jobs: [], recent: [] },

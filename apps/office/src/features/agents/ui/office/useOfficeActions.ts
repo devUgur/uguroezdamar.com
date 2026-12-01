@@ -62,8 +62,8 @@ export function useOfficeActions({ people, states, seats, absent, tickets, selec
         case "face":
           return pick(id);
         case "open": {
-          // Role and settings belong to the agent; conversation and history to the one developer at his seat.
-          const seat = action.tab === "settings" || action.tab === "profile" ? null : seatOf(seats, id);
+          // A developer stays at his seat for everything but the profile of the role behind all developers.
+          const seat = action.tab === "profile" ? null : seatOf(seats, id);
           return show(seat ? { kind: "seat", id: seat.id } : { kind: "agent", id: agentId }, action.tab);
         }
         case "seat": {

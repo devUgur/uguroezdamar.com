@@ -1,3 +1,4 @@
+import type { AgentLimit, Automation } from "../../lib/permissions";
 import type { Readiness, SeatDevice } from "../../lib/seat";
 
 /** Shapes of the agent API (apps/api) as the portal chat uses them. */
@@ -339,6 +340,12 @@ export interface PolicyCatalog {
   defaultLevel: AutonomyLevel;
   classes: { id: string; label: string; levels: Record<AutonomyLevel, "allow" | "approve">; hard: boolean }[];
   projects: { projectId: string; level: AutonomyLevel; version: number; updatedBy: string | null }[];
+  /** What the platform does by itself from a level on; missing from an API before ADR 0054, like the two below. */
+  automations?: Automation[];
+  /** What each agent can do at all, from its tools. */
+  agents?: { id: string; classes: string[] }[];
+  /** Where the owner holds one agent below the level of a project. */
+  limits?: AgentLimit[];
 }
 
 /**

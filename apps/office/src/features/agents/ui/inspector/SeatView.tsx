@@ -7,11 +7,13 @@ import { CloudIcon, MessageSquareIcon, MonitorIcon, SlidersHorizontalIcon, UserR
 import { Badge, Button, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Tabs, TabsContent, TabsList, TabsTrigger } from "@ugur/ui";
 import { BLOCKER, memoryText, platformText, READY_LABEL, readinessOf, seenText, twinText } from "@/src/lib/seat";
 import { ThreadLink } from "../chat/ThreadLink";
-import type { AgentSummary, OfficeDelivery, OfficeScope, OfficeTask, Seat, SeatRun } from "../../types";
+import type { AgentSummary, OfficeDelivery, OfficeScope, OfficeTask, PolicyCatalog, Seat, SeatRun, ThreadProject } from "../../types";
 import { runningStep } from "../board/progress";
 import { StepProgress } from "../board/StepProgress";
 import { AgentAvatar } from "../hud/AgentAvatar";
+import { AgentSettingsPanel } from "../office/AgentSettingsPanel";
 import { Facts } from "../office/ConfigParts";
+import { PermissionsPanel } from "../office/PermissionsPanel";
 import { doingAt, isWaiting } from "../office/seats";
 import type { AgentLiveState } from "../office/agentState";
 import { ActivityStream } from "../stream/ActivityStream";
@@ -32,6 +34,10 @@ interface SeatViewProps {
   tab: AgentTab;
   onTab: (tab: AgentTab) => void;
   deliveries: OfficeDelivery[];
+  projects: ThreadProject[];
+  policies: PolicyCatalog | null;
+  canManage: boolean;
+  onChanged: () => void;
   projectName: (id: string | null) => string;
   onSelect: (selection: Selection, tab?: AgentTab) => void;
   onBack: () => void;
@@ -80,10 +86,15 @@ const TABS = [
   { value: "chat", label: "Gespräch" },
   { value: "log", label: "Verlauf" },
   { value: "work", label: "Arbeitsplatz" },
+  { value: "permissions", label: "Berechtigungen" },
+  { value: "settings", label: "Einstellungen" },
 ] as const;
 
+/** Model, limits and permissions belong to the role: one setting for the developer at every seat. */
+const SHARED = "Das gilt für alle Entwickler, an jedem Arbeitsplatz.";
+
 /** A workplace: the developer who sits there, what he did, and the machine or the cloud with what runs there. */
-export function SeatView({ seat, person, developer, state, scope, scopeName, tasks, tab, onTab, deliveries, projectName, onSelect, onBack }: SeatViewProps) {
+export function SeatView({ seat, person, developer, state, scope, scopeName, tasks, tab, onTab, deliveries, projects, policies, canManage, onChanged, projectName, onSelect, onBack }: SeatViewProps) {
   const online = seat.status === "online";
   const { state: ready, blockers } = readinessOf(seat);
   const doing = doingAt(seat);
@@ -191,9 +202,9 @@ export function SeatView({ seat, person, developer, state, scope, scopeName, tas
       </section>
 
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={() => onSelect({ kind: "agent", id: "developer" }, "settings")}>
+        <Button type="button" variant="outline" size="sm" onClick={() => onSelect({ kind: "agent", id: "developer" }, "profile")}>
           <UserRoundIcon data-icon="inline-start" />
-          Rolle einstellen
+          Profil der Rolle
         </Button>
         <Button asChild variant="ghost" size="sm">
           <Link href="/settings/machines">
@@ -203,6 +214,18 @@ export function SeatView({ seat, person, developer, state, scope, scopeName, tas
         </Button>
       </div>
       </TabsContent>
+      {shown === "permissions" || shown === "settings" ? (
+        <TabsContent value={shown} className="flex h-full min-h-0 flex-col gap-5 overflow-y-auto p-4">
+          {shown === "permissions" ? (
+            <PermissionsPanel agentId="developer" name={person?.name ?? "Developer"} shared={SHARED} scope={scope} projects={projects} policies={policies} canManage={canManage} onChanged={onChanged} />
+          ) : (
+            <>
+              <p className="text-sm text-muted-foreground">{SHARED} Auf einem Rechner arbeitet das dort angemeldete Coding-CLI; das Modell hier gilt für Gespräche und für die Umsetzung in der Cloud.</p>
+              <AgentSettingsPanel agentId="developer" onSaved={onChanged} />
+            </>
+          )}
+        </TabsContent>
+      ) : null}
     </Panel>
     </Tabs>
   );

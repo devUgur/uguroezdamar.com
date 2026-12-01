@@ -7,7 +7,7 @@ export type Selection =
   | { kind: "new-task" | "new-initiative" }
   | { kind: "agent" | "task" | "initiative" | "seat"; id: string };
 
-export const AGENT_TABS = ["chat", "log", "work", "settings", "profile"] as const;
+export const AGENT_TABS = ["chat", "log", "work", "permissions", "settings", "profile"] as const;
 export type AgentTab = (typeof AGENT_TABS)[number];
 
 /** The middle of the office: the world, or what lies over it in full width. */

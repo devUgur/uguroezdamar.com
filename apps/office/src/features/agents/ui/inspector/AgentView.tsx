@@ -5,7 +5,7 @@ import { cn } from "@ugur/core";
 import { EllipsisIcon } from "lucide-react";
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger } from "@ugur/ui";
 import { loadAgentConfig } from "../../actions";
-import type { AgentConfig, AgentSummary, OfficeDelivery, OfficeScope, OfficeTask } from "../../types";
+import type { AgentConfig, AgentSummary, OfficeDelivery, OfficeScope, OfficeTask, PolicyCatalog, ThreadProject } from "../../types";
 import { STATUS_LABEL } from "../board/board";
 import { progressLine, runningStep } from "../board/progress";
 import { StepBar, StepProgress } from "../board/StepProgress";
@@ -14,6 +14,7 @@ import { AgentActions, type AgentAction, type PersonFacts } from "../hud/AgentAc
 import { AgentAvatar } from "../hud/AgentAvatar";
 import { AgentConfigView } from "../office/AgentConfigView";
 import { AgentSettingsPanel } from "../office/AgentSettingsPanel";
+import { PermissionsPanel } from "../office/PermissionsPanel";
 import { WorkSection } from "../office/AgentWorkSections";
 import { ACTIVITY_LABEL, type AgentLiveState } from "../office/agentState";
 import { ActivityStream } from "../stream/ActivityStream";
@@ -30,6 +31,10 @@ interface AgentViewProps {
   scopeName: string | null;
   tasks: OfficeTask[];
   deliveries: OfficeDelivery[];
+  projects: ThreadProject[];
+  policies: PolicyCatalog | null;
+  canManage: boolean;
+  onChanged: () => void;
   tab: AgentTab;
   onTab: (tab: AgentTab) => void;
   onSelect: (selection: Selection) => void;
@@ -37,11 +42,11 @@ interface AgentViewProps {
   onBack: () => void;
 }
 
-const TAB_LABEL: Record<AgentTab, string> = { chat: "Gespräch", log: "Verlauf", work: "Arbeit", settings: "Einstellungen", profile: "Profil" };
+const TAB_LABEL: Record<AgentTab, string> = { chat: "Gespräch", log: "Verlauf", work: "Arbeit", permissions: "Berechtigungen", settings: "Einstellungen", profile: "Profil" };
 const ACTIVE = new Set(["in_progress", "review", "qa"]);
 
 /** One agent. The header is two lines, so that the conversation has the room; everything else has a tab. */
-export function AgentView({ agent, state, facts, scope, scopeName, tasks, deliveries, tab, onTab, onSelect, onAction, onBack }: AgentViewProps) {
+export function AgentView({ agent, state, facts, scope, scopeName, tasks, deliveries, projects, policies, canManage, onChanged, tab, onTab, onSelect, onAction, onBack }: AgentViewProps) {
   const activity = state?.activity ?? "idle";
   // What the agent works on right now comes first; otherwise the open ticket that is assigned to it.
   const work = deliveries.map((delivery) => ({ delivery, step: runningStep(delivery) })).find(({ step }) => step?.agentId === agent.id);
@@ -105,7 +110,11 @@ export function AgentView({ agent, state, facts, scope, scopeName, tasks, delive
             <div className="flex flex-col gap-5">
               {tab === "work" && step ? <StepProgress step={step} /> : null}
               {tab === "profile" ? <p className="text-sm text-muted-foreground">{agent.summary}</p> : null}
-              <AgentFacts key={agent.id} agent={agent} tab={tab} />
+              {tab === "permissions" ? (
+                <PermissionsPanel agentId={agent.id} name={agent.name} scope={scope} projects={projects} policies={policies} canManage={canManage} onChanged={onChanged} />
+              ) : (
+                <AgentFacts key={agent.id} agent={agent} tab={tab} />
+              )}
             </div>
           </TabsContent>
         )}
@@ -115,7 +124,7 @@ export function AgentView({ agent, state, facts, scope, scopeName, tasks, delive
 }
 
 /** The tabs that read the agent's configuration; it is loaded once and again after a change of the settings. */
-function AgentFacts({ agent, tab }: { agent: AgentSummary; tab: Exclude<AgentTab, "chat" | "log"> }) {
+function AgentFacts({ agent, tab }: { agent: AgentSummary; tab: Exclude<AgentTab, "chat" | "log" | "permissions"> }) {
   const [config, setConfig] = useState<AgentConfig | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
