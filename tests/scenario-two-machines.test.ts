@@ -152,7 +152,10 @@ describe("machines as seats", () => {
     // Connected is not ready: Docker is off on the laptop, and its only CLI ran out of quota on the desktop.
     await h.db.prepare("UPDATE execution_nodes SET capabilities_json = ? WHERE id = ?").bind(JSON.stringify({ ...LAPTOP_CAPS, containers: { available: false }, coders: [] }), LAPTOP).run();
     await h.env.CONFIG.put(coderOutKey(DESKTOP, "claude"), "limit");
-    expect((await seats(h)).slice(0, 2).map((seat) => seat.readiness)).toEqual([{ state: "blocked", blockers: ["coder_paused"] }, { state: "blocked", blockers: ["no_containers", "no_coder"] }]);
+    expect((await seats(h)).slice(0, 2).map((seat) => seat.readiness)).toEqual([{ state: "blocked", blockers: ["coder_paused"] }, { state: "blocked", blockers: ["no_containers"] }]);
+    // Docker runs again, but no CLI is signed in there.
+    await h.db.prepare("UPDATE execution_nodes SET capabilities_json = ? WHERE id = ?").bind(JSON.stringify({ ...LAPTOP_CAPS, coders: [] }), LAPTOP).run();
+    expect((await seats(h))[1]!.readiness).toEqual({ state: "blocked", blockers: ["no_coder"] });
     await h.env.CONFIG.delete(coderOutKey(DESKTOP, "claude"));
     // A machine whose heartbeats stopped is still "online" until the timeout, but no ticket goes there.
     await h.db.prepare("UPDATE execution_nodes SET last_seen_at = unixepoch() - 800 WHERE id = ?").bind(DESKTOP).run();

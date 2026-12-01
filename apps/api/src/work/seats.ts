@@ -123,8 +123,10 @@ export function blockersOf(node: { online: boolean; lastSeenAt: number | null; c
   if (!node.online) return ["offline"];
   const blockers: SeatBlocker[] = [];
   if (!node.lastSeenAt || node.lastSeenAt <= now - SEEN_WITHIN_SECONDS) blockers.push("silent");
-  if (!node.capabilities?.containers) blockers.push("no_containers");
-  const coders = node.capabilities?.coders ?? [];
+  // A machine names its signed-in CLIs only while Docker runs (they work in the container): without Docker nothing is
+  // known about them, and saying "no CLI" would send the owner to sign in one that is signed in.
+  if (!node.capabilities?.containers) return [...blockers, "no_containers"];
+  const coders = node.capabilities.coders;
   if (!coders.length) blockers.push("no_coder");
   else if (coders.every((coder) => paused.includes(coder))) blockers.push("coder_paused");
   return blockers;

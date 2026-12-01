@@ -73,5 +73,59 @@ Verworfen: schnellere Lebenszeichen. Sie kosten je Rechner Aufrufe des Durable O
 | --- | --- |
 | Umsetzung auf den Rechnern schon ab „Ausgewogen“? | Commit und Pull Request vom Rechner laufen seit Phase 1 durch `decide()`; die Schwelle „Hoch“ stammt aus der Zeit davor. Ab „Ausgewogen“ würde der Commit allein laufen und der Pull Request auf den Owner warten. Entscheidung des Owners (Masterplan, E12) |
 | Wann gilt eine Abhängigkeit als erfüllt? | Heute bei `done` oder `qa`; ein abhängiges Ticket startet dann vom Ziel-Branch ohne den noch nicht gemergten Code. Für Arbeit nebeneinander wäre `done` richtig, hält aber unter „Maximal“ jeden Sprint bis zur Abnahme an (E13) |
-| Planung als Gespräch mit Überarbeitung | Der Plan lässt sich nur freigeben oder abbrechen; die Tickets entstehen vor der Freigabe. Nächster Schritt im Masterplan |
+| Planung als Gespräch mit Überarbeitung | Entschieden und gebaut: Nachtrag 1 |
 | Gespräch mit dem Coding-CLI auf dem Rechner | offen seit ADR 0051 |
+
+## Nachtrag 1, 01.12.2026: Plan überarbeiten, Sprints mit prüfbarem Ziel
+
+### Anlass
+
+Der Owner will einen Plan ansehen, ändern lassen und erst dann freigeben. Der Code vor diesem Nachtrag:
+
+| Befund | Ursache |
+| --- | --- |
+| Der Plan ließ sich nur freigeben oder abbrechen | `workflow/engine.ts` kannte für `awaiting_acceptance` nur `approvePlanning` und `cancelWorkflow` |
+| Tickets und Sprints entstehen vor der Freigabe | Der Planer ruft `task_create` je Ticket und `sprint_propose` je Sprint auf; beide schreiben sofort Zeilen in `tasks` (Status `backlog`) und `sprints` (Status `planned`). Die Freigabe legt nichts an: Sie macht den ersten Sprint aktiv und überträgt die Tickets als Issues |
+| Ein zweiter Lauf der Planung verdoppelte Tickets | Nach beantworteten Rückfragen und nach einem Zeitlimit lief der Schritt „Planung“ erneut und legte alles noch einmal an. Dagegen stand nur die Bitte im Prompt, mit `tasks_list` zu prüfen |
+| Ein Sprint konnte alles enthalten | `sprint_propose` prüfte Projekt, Backlog und Abnahmekriterien; kein Ziel, keine Zugehörigkeit zum Vorhaben, keine Abhängigkeiten, und ein Ticket ließ sich still in einen zweiten Sprint verschieben |
+| Sprints derselben Sekunde hatten keine Reihenfolge | `created_at` zählt Sekunden, und nach ihm werden der erste und der nächste Sprint gewählt |
+| Der Prompt verlangte, was nicht gespeichert wird | Der Planer sollte jedes Ticket nach neun Merkmalen klassifizieren; `task_create` nimmt davon nur eine Abweichung in vier Feldern an, den Rest leitet `classifyTask` ab |
+| Vom Plan waren nur Zähler und Rohtext zu sehen | `GET /api/initiatives` lieferte Anzahlen je Art und die Antworten der Schritte |
+
+### Entscheidung
+
+**1. Der Entwurf sind die Zeilen selbst, und jeder neue Durchgang der Planung beginnt leer.** Zur Wahl standen (a) ein Plan als eigener Entwurf, aus dem erst die Freigabe Tickets und Sprints macht, und (b) das Aufräumen dessen, was der Planer angelegt und niemand angefasst hat, vor jedem neuen Lauf. Gewählt ist (b).
+
+- (a) braucht eine zweite Darstellung derselben Sache: eine Entwurfsablage mit eigenen Kennungen für `parentId` und `dependsOn`, eine zweite Prüfung neben `createTask`, eine Übersetzung bei der Freigabe, die nach der Hälfte scheitern kann, und eine Migration in D1 samt Postgres-Stand. `tasks_list`, die Planansicht und der Planer müssten beide Welten lesen.
+- (b) nutzt, was schon gilt: Ein Ticket im Backlog in einem geplanten Sprint startet nicht. Es bleibt ein Ort für die Prüfung, und die Planansicht liest vor und nach der Freigabe dieselben Zeilen.
+- Der Preis von (b): Tickets eines nicht freigegebenen Plans stehen wie bisher im Backlog der Tafel, und ihre Kennungen wechseln mit jedem Durchgang. Darauf verweist nichts, weil Issues erst mit der Freigabe entstehen.
+- (a) wird richtig, sobald die Tafel Entwürfe nicht zeigen soll oder zwei Fassungen eines Plans nebeneinander verglichen werden.
+
+**2. Was verworfen wird, steht in `work/plan.ts` (`discardDraft`).** Tickets des Vorhabens, die ein Agent angelegt hat, die im Backlog stehen und weder Issue noch Gespräch, Lauf, Prüfung oder Freigabe haben; Epics, unter denen danach nichts mehr hängt; geplante Sprints eines Agenten, die danach leer sind. Was der Owner selbst angelegt, verschoben oder gestartet hat, bleibt mit seinem Epic und seinem Sprint. Alles in einer Transaktion.
+
+**3. Verworfen wird beim Start des Schritts, nicht in einer Route.** Ein Schritt mit `redrafts` (heute „Planung“) räumt in `startStep` auf. Damit gilt die Zusage für jeden Weg zum zweiten Durchgang: Änderungswunsch, beantwortete Rückfragen, Neustart nach einem Zeitlimit. Der Planer erfährt im Prompt, wie viel verworfen wurde und dass bleibt, was `tasks_list` noch zeigt.
+
+**4. Überarbeiten.** `POST /api/initiatives/:id/revise` nimmt im Zustand `awaiting_acceptance` einen Text von 10 bis 4.000 Zeichen und startet „Planung“ erneut. Die Änderungswünsche liegen neben den Artefakten (`planning_artifacts`, Art `change_request`, eine Fassung je Runde), ohne Migration; der Planer liest alle Runden und seinen vorigen Plan. Der Owner kann das beliebig oft tun. Freigegeben wird weiter nur mit `approve`.
+
+**5. Ein Sprint hat ein Ziel und eine Stelle in der Reihenfolge.** `sprint_propose` verlangt ein Ziel in einem Satz (10 bis 200 Zeichen, eine Zeile), höchstens 20 Tickets, nur Stories und Tasks des eigenen Vorhabens, die in keinem Sprint liegen, und lehnt ab, wenn ein Ticket etwas braucht, das weder fertig ist noch in diesem oder einem schon vorgeschlagenen Sprint liegt. Sprints laufen in der Reihenfolge, in der sie vorgeschlagen werden; `created_at` steigt dafür je Projekt streng. Der Prompt des Planers nennt die Schnittregel: Jeder Sprint liefert etwas Prüfbares, Abhängigkeiten liegen früher, was nebeneinander laufen kann, steht im selben Sprint.
+
+**6. Der Prompt verlangt keine Klassifizierung mehr.** Modellklasse, Reasoning und Prüftiefe leitet die Plattform ab; der Planer schreibt in die Beschreibung, was ein Ticket schwierig macht, und setzt `intelligence` nur für eine begründete Abweichung.
+
+**7. Die Planansicht hat eine eigene Route.** `GET /api/initiatives/:id/plan` liefert Epics, Sprints in Reihenfolge mit Ziel und Tickets (Abnahmekriterien, Abhängigkeiten mit Titel), Tickets ohne Sprint und die Änderungswünsche. Nicht in `GET /api/initiatives`: Diese Liste liest das Office bei jedem Neuladen für alle Vorhaben.
+
+**8. Das Gespräch zum Vorhaben ist ein Gespräch des Planers, das am Vorhaben hängt und kein Schritt ist.** `POST /api/initiatives/:id/conversation` findet oder öffnet es. Der Planer bekommt dort Wunsch, Stand und Plan in den Prompt (`planConversation`) und statt der schreibenden Werkzeuge `plan_revise`, das denselben Weg geht wie die Route. Er legt im Gespräch keine Tickets an: Den Entwurf schreibt nur der Planungsschritt, sonst gäbe es zwei Quellen für einen Plan.
+
+### Verworfen
+
+- **Der Planer ändert seinen Entwurf mit Werkzeugen** (`task_update`, `task_delete`, Sprint umbauen). Jeder Durchgang ist ein neues Gespräch ohne Erinnerung; ob das Ergebnis doppelt oder lückenhaft ist, hinge am Modell. Neu schreiben mit dem vorigen Plan vor Augen ist dieselbe Arbeit und per Bauart frei von Doppeln.
+- **Eine Spalte für die Reihenfolge der Sprints.** Eine Migration für eine Eigenschaft, die `created_at` trägt, sobald es je Projekt nicht gleich sein kann.
+- **Den Plan in `GET /api/initiatives` mitliefern.** Siehe 7.
+
+### Offen
+
+| Frage | Stand |
+| --- | --- |
+| Abbrechen einer Planung | Lässt den Entwurf im Backlog stehen, wie bisher. Ob „abbrechen“ ihn verwirft, ist eine Entscheidung des Owners |
+| Passt ein Sprint in die Plätze? | `sprint_propose` prüft es nicht; die Ansicht zeigt, wie viele Tickets nebeneinander starten können |
+| Entwürfe auf der Tafel | Tickets eines nicht freigegebenen Plans stehen im Backlog. Ein Kennzeichen oder Ausblenden wäre der kleine Schritt, (a) der große |
+| Lauf mit echtem Modell | Die Abläufe sind mit gestellten Agentenläufen getestet (SQLite und Postgres). Wie gut der Planer nach den neuen Regeln schneidet und ob er im Gespräch `plan_revise` zur rechten Zeit ruft, zeigt erst ein Lauf auf dev |

@@ -28,6 +28,8 @@ import { projectMemories } from "../tools/workspace.ts";
 import type { ToolContext } from "../tools/port.ts";
 import { toolsByName } from "../tools/registry.ts";
 import { conversationRule, TEAM_STATUS } from "../tools/team.ts";
+import { PLAN_REVISE, planConversationTools } from "../tools/work.ts";
+import { planConversation } from "../work/plan.ts";
 
 export type { ChatInput, ResumeInput } from "./port.ts";
 
@@ -501,6 +503,8 @@ export class ThreadRuntime implements AgentRuntimePort {
     if (run.stages === 0 && run.historyFrom !== undefined) {
       await this.summarize({ tenantId, agentId, projectId, threadId, taskId: run.taskId, runId: run.runId, runFrom: run.historyFrom, router, budget, strict: privateContent() });
     }
+    // A conversation bound to an initiative that is no step of its planning: Ugur talks with the planner about the plan.
+    const planTalk = run.taskId ? await planConversation(this.env, tenantId, run.taskId, threadId, PLAN_REVISE) : null;
     const deltas = new DeltaBuffer(this.env, tenantId, agentId, threadId, thread?.seat_id ?? null);
     // The step the loop is in and the arguments of the tool call in flight, for the usage ledger.
     let step = run.steps;
@@ -519,7 +523,7 @@ export class ThreadRuntime implements AgentRuntimePort {
           repo,
           projectName: project?.name ?? projectId,
           memories: definition.useProjectMemory === false ? [] : await projectMemories(this.env.DB, tenantId, projectId),
-        }) + (run.taskId ? "" : conversationRule(seat ? { ...seat, cloudReason: run.cloudReason } : null)),
+        }) + (run.taskId ? (planTalk ?? "") : conversationRule(seat ? { ...seat, cloudReason: run.cloudReason } : null)),
       },
       history: {
         recent: () => this.context(run.historyFrom),
@@ -592,9 +596,10 @@ export class ThreadRuntime implements AgentRuntimePort {
           attempts: result.attempts,
         };
       },
-      // In a conversation every agent can say what is going on; a run on a ticket does not need to know. The developer
-      // of a machine can also file what the owner wants built: the ticket then belongs to that machine (tools/work.ts).
-      tools: toolsByName(run.taskId ? definition.tools : [...new Set([...definition.tools, TEAM_STATUS, ...(seat ? ["task_create"] : [])])]),
+      // In a conversation every agent can say what is going on; a run on a ticket does not need to know. In the
+      // conversation about a plan the planner reads and sends the plan back; it does not write the draft itself. The
+      // developer of a machine can also file what the owner wants built: the ticket then belongs to that machine (tools/work.ts).
+      tools: toolsByName(planTalk ? planConversationTools(definition.tools) : run.taskId ? definition.tools : [...new Set([...definition.tools, TEAM_STATUS, ...(seat ? ["task_create"] : [])])]),
       context,
       budget,
       policy: async (tool, args) => {

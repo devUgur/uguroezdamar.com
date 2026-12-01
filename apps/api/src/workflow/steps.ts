@@ -6,6 +6,7 @@ import { threadObjectName } from "../tenancy.ts";
 import { startLocalImplementation } from "../nodes/implement.ts";
 import { placeImplementation } from "../nodes/placement.ts";
 import { SeatWait } from "./waits.ts";
+import { CHANGE_REQUEST, discardDraft } from "../work/plan.ts";
 import { loadTask, startTaskReview } from "../work/tasks.ts";
 import { pullRequestBranch } from "./branch.ts";
 import { HANDOFF_RULE } from "./delivery.ts";
@@ -36,21 +37,31 @@ async function handoffs(env: Env, tenantId: string, run: WorkflowRunRow): Promis
     .join("\n\n");
 }
 
-/** Planning reads the latest artifact of every earlier step and all of Ugur's answers, not just the handoffs. */
+/**
+ * Planning reads the latest artifact of every earlier step, all of Ugur's answers and everything he asked to change
+ * in the plan, not just the handoffs.
+ */
 async function planningContext(env: Env, tenantId: string, initiativeId: string): Promise<string> {
-  const [artifacts, answers] = await Promise.all([
+  const [artifacts, answers, requests] = await Promise.all([
     env.DB.prepare(
       `SELECT a.kind, a.content FROM planning_artifacts a
-        WHERE a.tenant_id = ? AND a.initiative_id = ? AND a.version = (SELECT MAX(b.version) FROM planning_artifacts b WHERE b.tenant_id = a.tenant_id AND b.initiative_id = a.initiative_id AND b.kind = a.kind)
+        WHERE a.tenant_id = ? AND a.initiative_id = ? AND a.kind <> ?
+          AND a.version = (SELECT MAX(b.version) FROM planning_artifacts b WHERE b.tenant_id = a.tenant_id AND b.initiative_id = a.initiative_id AND b.kind = a.kind)
         ORDER BY a.id`,
-    ).bind(tenantId, initiativeId).all<{ kind: string; content: string }>(),
+    ).bind(tenantId, initiativeId, CHANGE_REQUEST).all<{ kind: string; content: string }>(),
     env.DB.prepare("SELECT question, answer FROM owner_questions WHERE tenant_id = ? AND initiative_id = ? AND answer IS NOT NULL ORDER BY created_at")
       .bind(tenantId, initiativeId).all<{ question: string; answer: string }>(),
+    env.DB.prepare("SELECT version, content FROM planning_artifacts WHERE tenant_id = ? AND initiative_id = ? AND kind = ? ORDER BY version")
+      .bind(tenantId, initiativeId, CHANGE_REQUEST).all<{ version: number; content: string }>(),
   ]);
   const parts: string[] = [];
   if (answers.results.length) parts.push(`Ugurs Antworten:\n${answers.results.map((row) => `- ${row.question}\n  → ${row.answer}`).join("\n")}`);
   // Each artifact keeps its end in view; the whole context stays within the prompt limit.
   for (const row of artifacts.results) parts.push(`## Artefakt ${stepLabel("planning", row.kind)}\n${row.content.slice(0, 6_000)}`);
+  // After the plan they refer to; all rounds, so a later one does not undo what an earlier one asked for.
+  if (requests.results.length) {
+    parts.push(`Ugurs Änderungswünsche zum Plan (alle Runden; bei Widerspruch gilt die letzte):\n${requests.results.map((row) => `${row.version}. ${row.content}`).join("\n")}`);
+  }
   return parts.join("\n\n");
 }
 
@@ -93,12 +104,20 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
           .bind(threadId, caller.tenantId, definition.agentId, projectId, task.id, `${definition.label}: ${task.title}`.slice(0, 120), caller.actor),
         env.DB.prepare("/* tenant:parent */ UPDATE tasks SET agent_id = ?, updated_at = unixepoch() WHERE id = ? AND kind <> 'initiative'").bind(definition.agentId, task.id),
       ]);
+      // A new pass of the planning step starts from an empty draft, so no ticket or sprint exists twice.
+      const discarded = run.kind === "planning" && definition.redrafts ? await discardDraft(env, caller.tenantId, task.id) : null;
+      const hints = [
+        note,
+        discarded?.tickets || discarded?.sprints
+          ? `Der Entwurf des vorigen Durchgangs (${discarded.tickets} Tickets, ${discarded.sprints} Sprints) wurde verworfen, damit nichts doppelt entsteht. Lege Backlog und Sprints vollständig neu an. Was tasks_list zu diesem Vorhaben noch zeigt, ist begonnen oder von Ugur angelegt: Das bleibt, lege es nicht erneut an.`
+          : "",
+      ].filter(Boolean);
       const prompt = run.kind === "planning"
         ? [
             `Planung des Vorhabens ${task.id}: ${task.title}`,
             `Ugurs Wunsch (in seinen Worten):\n${task.description ?? task.title}`,
             await planningContext(env, caller.tenantId, task.id),
-            note ? `Hinweis für diesen Durchgang:\n${note}` : "",
+            hints.length ? `Hinweis für diesen Durchgang:\n${hints.join("\n")}` : "",
             `Deine Aufgabe im Schritt „${definition.label}“: ${definition.instruction}`,
             PLANNING_RULE,
           ].filter(Boolean).join("\n\n")

@@ -134,8 +134,10 @@ describe("connecting a machine from the office", () => {
     expect(away.map((entry) => [entry.label, entry.command])).toEqual([["Nicht verbunden", commands.start("dev")]]);
     // Connected is not ready: each thing that is missing, with the command where one helps.
     const lacks = missing(seat({ capabilities: { containers: false, coders: [] } }), "dev");
-    expect(lacks.map((entry) => entry.label)).toEqual(["Docker läuft nicht", "Kein Coding-CLI angemeldet"]);
-    expect(lacks.map((entry) => entry.command)).toEqual([null, commands.login("claude", seat().id.replace("node:", ""), "dev")]);
+    // Without Docker a machine reports no CLIs, so only Docker is known to be missing.
+    expect(lacks.map((entry) => [entry.label, entry.command])).toEqual([["Docker läuft nicht", null]]);
+    const noCli = missing(seat({ capabilities: { containers: true, coders: [] } }), "dev");
+    expect(noCli.map((entry) => [entry.label, entry.command])).toEqual([["Kein Coding-CLI angemeldet", commands.login("claude", seat().id.replace("node:", ""), "dev")]]);
     // What the API says about readiness counts before the seat's own facts.
     expect(missing(seat({ readiness: { state: "blocked", blockers: ["coder_paused"] } }), "dev").map((entry) => entry.command)).toEqual([null]);
   });

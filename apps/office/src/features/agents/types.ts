@@ -310,6 +310,41 @@ export interface OfficeInitiative {
   backlog: Partial<Record<"epic" | "story" | "task", number>>;
 }
 
+/** A story or task of a plan, as Ugur reads it before he approves (agent API: GET /api/initiatives/:id/plan). */
+export interface PlanTicket {
+  id: string;
+  kind: string;
+  title: string;
+  status: TaskStatus;
+  epicId: string | null;
+  role: string | null;
+  storyPoints: number | null;
+  /** One checkable condition per entry. */
+  acceptanceCriteria: string[];
+  /** What has to be finished first; may lie outside the initiative. */
+  dependsOn: { id: string; title: string }[];
+  issueNumber: number | null;
+}
+
+export interface PlanSprint {
+  id: string;
+  name: string;
+  /** One sentence: what can be checked after the sprint. */
+  goal: string | null;
+  status: "planned" | "active" | "done";
+  tickets: PlanTicket[];
+}
+
+/** The plan of an initiative: its sprints in the order they run (ADR 0054, Nachtrag 1). */
+export interface OfficePlan {
+  epics: { id: string; title: string }[];
+  sprints: PlanSprint[];
+  /** Stories and tasks that lie in no sprint. */
+  unplanned: PlanTicket[];
+  /** What Ugur asked to change, oldest first. */
+  changeRequests: { version: number; text: string; createdAt: number }[];
+}
+
 /** A task's way through the team (agent API: GET /api/deliveries, ADR 0040 P3). */
 export interface OfficeDelivery {
   id: string;

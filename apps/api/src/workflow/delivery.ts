@@ -11,6 +11,8 @@ export interface StepDefinition {
   label: string;
   /** What the role does in this step; the engine adds the task, earlier handoffs and the handoff rule. */
   instruction: string;
+  /** Every pass of this step writes the plan anew: what an earlier pass drafted is thrown away first (work/plan.ts). */
+  redrafts?: boolean;
 }
 
 export const DELIVERY: StepDefinition[] = [
