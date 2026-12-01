@@ -16,16 +16,20 @@ const VERSION = "2.1.332";
  * (a terminal's wrap), joined. Null without a complete token.
  */
 export function extractClaudeToken(text: string): string | null {
-  const lines = text.replace(/\r/g, "").split("\n");
+  // A terminal selection may carry a frame or invisible marks; any other punctuation is prose and ends the token.
+  const lines = text.replace(/[\r​-‏⁠﻿─-╿|]/g, "").split("\n").map((line) => line.trim());
   const start = lines.findIndex((line) => /sk-ant-oat\d{2}-/.test(line));
   if (start < 0) return null;
-  let token = (lines[start] ?? "").slice((lines[start] ?? "").search(/sk-ant-oat\d{2}-/)).trim();
-  if (!/^[A-Za-z0-9_-]+$/.test(token)) token = token.match(/^[A-Za-z0-9_-]+/)?.[0] ?? "";
-  for (const line of lines.slice(start + 1)) {
-    const part = line.trim();
-    if (!part || !/^[A-Za-z0-9_-]+$/.test(part)) break;
+  const first = lines[start]!;
+  let token = first.slice(first.search(/sk-ant-oat\d{2}-/)).match(/^[A-Za-z0-9_-]+/)?.[0] ?? "";
+  for (const part of lines.slice(start + 1)) {
+    if (!/^[A-Za-z0-9_-]+$/.test(part)) break;
     token += part;
   }
+  // A paste may have turned the wraps into spaces. Only when nothing but the token was copied: words after a cut token
+  // would otherwise complete it.
+  const pieces = lines.join(" ").trim().split(/\s+/);
+  if (pieces.length <= 3 && pieces[0]!.startsWith("sk-ant-oat") && pieces.every((piece) => /^[A-Za-z0-9_-]+$/.test(piece))) token = pieces.join("");
   return /^sk-ant-oat\d{2}-[A-Za-z0-9_-]{80,}$/.test(token) ? token : null;
 }
 

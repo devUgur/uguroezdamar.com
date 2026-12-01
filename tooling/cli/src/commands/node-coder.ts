@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { readFile, rm } from "node:fs/promises";
+import { readFile, rm, stat } from "node:fs/promises";
 import { homedir, platform } from "node:os";
 import { join } from "node:path";
 import { type CliEntry, scanClis } from "../coders/inventory.ts";
 import { CODER_IDS, type CoderAdapter, type CoderId } from "../coders/port.ts";
 import { CODERS, coderById } from "../coders/registry.ts";
 import { CoderVault, decryptSecret, type EncryptedKey, envSession, NODES_DIRECTORY, processAlive } from "../coders/vault.ts";
+import { agentOutdated, restartHint } from "../lib/agent-code.ts";
 import { run } from "../lib/exec.ts";
 import { dockerRunning, startDocker } from "../lib/machine-setup.ts";
 import { askHidden, choose, confirm } from "../lib/prompt.ts";
@@ -58,7 +59,7 @@ export async function nodeCoder(stage: Stage, action: string, coder?: string, gi
     return 0;
   }
   if (action === "test") return (await renewsWhileRunning(adapter, nodeId)) ? 1 : test(adapter, vault);
-  return signIn(adapter, nodeId, vault);
+  return signIn(adapter, nodeId, vault, stage);
 }
 
 /**
@@ -72,7 +73,7 @@ export async function offerSignIn(stage: Stage, nodeId: string, passphrase: stri
   for (;;) {
     const adapter = await pick(nodeId);
     if (!adapter) break;
-    await signIn(adapter, nodeId, vault).catch((error: unknown) => console.error(error instanceof Error ? error.message : String(error)));
+    await signIn(adapter, nodeId, vault, stage).catch((error: unknown) => console.error(error instanceof Error ? error.message : String(error)));
     if (!(await confirm("Noch ein Abo für diesen Rechner anmelden?"))) break;
   }
   if (!vault.available().length) console.log(`Ohne Anmeldung verbindet sich der Rechner, nimmt aber kein Ticket. Später in einem zweiten Terminal: pnpm ugur node coder login --stage ${stage}`);
@@ -101,8 +102,29 @@ async function renewsWhileRunning(adapter: CoderAdapter, nodeId: string): Promis
   return true;
 }
 
+/** The sign-in, and then what the Office will see of it: that depends on the agent that runs right now. */
+async function signIn(adapter: CoderAdapter, nodeId: string, vault: CoderVault, stage: Stage): Promise<number> {
+  const result = await obtain(adapter, nodeId, vault);
+  if (result === 0) await sayWhatHappensNext(nodeId, stage);
+  return result;
+}
+
+async function sayWhatHappensNext(nodeId: string, stage: Stage): Promise<void> {
+  const lock = join(NODES_DIRECTORY, `${nodeId}.lock`);
+  const holder = Number(await readFile(lock, "utf8").catch(() => ""));
+  if (!processAlive(holder)) {
+    console.log(`Der Agent verbindet sich nach dem Koppeln von selbst, sonst mit: pnpm ugur node start --stage ${stage}`);
+    return;
+  }
+  // The agent writes its lock when it starts.
+  const startedAt = (await stat(lock).catch(() => null))?.mtimeMs ?? 0;
+  console.log(agentOutdated(startedAt)
+    ? `Der laufende Agent ist älter als der Code dieses Checkouts und übernimmt die Anmeldung womöglich nicht. ${restartHint(stage)}`
+    : "Der laufende Agent meldet es innerhalb einer halben Minute im Office.");
+}
+
 /** Signs one CLI in for this node; the sign-in is tested in the container before it is stored. */
-async function signIn(adapter: CoderAdapter, nodeId: string, vault: CoderVault): Promise<number> {
+async function obtain(adapter: CoderAdapter, nodeId: string, vault: CoderVault): Promise<number> {
   if (await renewsWhileRunning(adapter, nodeId)) return 1;
   // The test and Codex' own login run in a container; better said now than after the browser round trip.
   if (!dockerRunning()) {
@@ -143,13 +165,26 @@ function makeToken(adapter: CoderAdapter): boolean {
 }
 
 async function loginWithToken(adapter: CoderAdapter, vault: CoderVault): Promise<number> {
-  const made = adapter.token && !(await confirm(`Hast du schon einen Token für ${adapter.label} kopiert?`)) ? makeToken(adapter) : false;
-  console.log(made ? "\nMarkiere den ganzen Token (bei Umbruch alle Zeilen, Text drumherum stört nicht) und kopiere ihn." : adapter.instructions);
-  // Long tokens wrap in a terminal. Reading the clipboard keeps all parts; a typed line would end at the first break.
-  await askHidden("Danach hier Enter drücken: ");
-  const token = adapter.extract(readClipboard() ?? "");
+  // Default: the CLI makes the token now. Only an explicit "j" skips that, and a failed attempt offers it again.
+  let made = adapter.token && !(await confirm(`Hast du den Token für ${adapter.label} schon kopiert (steht in der Zwischenablage)?`)) ? makeToken(adapter) : false;
+  let token: string | null = null;
+  for (let attempt = 1; attempt <= 3 && !token; attempt += 1) {
+    console.log(made ? "\nMarkiere den ganzen Token (bei Umbruch alle Zeilen, Text drumherum stört nicht) und kopiere ihn." : adapter.instructions);
+    // Long tokens wrap in a terminal. Reading the clipboard keeps all parts; a typed line would end at the first break.
+    const typed = await askHidden("Danach hier Enter drücken (oder den Token einzeilig einfügen): ");
+    token = adapter.extract(readClipboard() ?? "") ?? adapter.extract(typed ?? "");
+    if (token) break;
+    console.error(`In der Zwischenablage steht kein vollständiger Token für ${adapter.label}.`);
+    // Only shape, never content: whether the clipboard is readable, how much text it holds and whether a token starts in it.
+    const seen = readClipboard();
+    console.error(seen === null
+      ? "Die Zwischenablage ließ sich nicht lesen."
+      : `Gelesen: ${seen.length} Zeichen, ${seen.split(/\r?\n/).length} Zeilen, Token-Anfang ${/sk-ant-oat\d{2}-/.test(seen) ? "gefunden" : "nicht gefunden"}.`);
+    if (attempt === 3 || !adapter.token || !(await confirm(`Soll ${adapter.label} den Token jetzt neu erstellen?`))) break;
+    made = makeToken(adapter);
+  }
   if (!token) {
-    console.error(`In der Zwischenablage steht kein vollständiger Token für ${adapter.label}. Bitte erneut kopieren. Abgebrochen.`);
+    console.error("Abgebrochen. Noch einmal: pnpm ugur node coder login");
     return 1;
   }
   console.log("Token gefunden. Prüfe ihn im Container (beim ersten Mal wird das Image gebaut, einige Minuten) …");
@@ -204,7 +239,7 @@ async function test(adapter: CoderAdapter, vault: CoderVault): Promise<number> {
 }
 
 function stored(adapter: CoderAdapter, more = ""): number {
-  console.log(`${adapter.label} ist angemeldet und verschlüsselt gespeichert. ${more} Ein laufender Node meldet es innerhalb einer halben Minute im Office.`.replace("  ", " "));
+  console.log(`${adapter.label} ist angemeldet und verschlüsselt gespeichert.${more ? ` ${more}` : ""}`);
   return 0;
 }
 

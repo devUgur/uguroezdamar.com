@@ -12,7 +12,9 @@ Drei Dinge, in dieser Reihenfolge. `pnpm ugur setup` und `pnpm ugur node join` f
 | 2. Koppeln | `pnpm ugur node join --stage dev` | Der Browser öffnet sich, du bestätigst den Code und legst eine Passphrase für den Schlüssel des Rechners fest |
 | 3. Abo anmelden | fragt derselbe Befehl direkt danach; später `pnpm ugur node coder login --stage dev` | Du wählst das Abo, meldest dich im Browser an, die Anmeldung wird im Container geprüft und verschlüsselt gespeichert |
 
-Danach bleibt der Rechner verbunden, bis du mit Ctrl+C beendest. Nach einem Neustart: Docker starten, dann `pnpm ugur node start --stage dev` (fragt die Passphrase). Der Agent sagt beim Start, ob der Rechner arbeitsbereit ist und was fehlt. Eine neue Anmeldung oder ein gestartetes Docker meldet er von selbst innerhalb einer Minute; das Office zeigt den Platz dann als arbeitsbereit.
+Danach bleibt der Rechner verbunden, bis du mit Ctrl+C beendest. Nach einem Neustart: Docker starten, dann `pnpm ugur node start --stage dev` (fragt die Passphrase). Der Agent sagt beim Start, ob der Rechner arbeitsbereit ist und was fehlt. Eine neue Anmeldung oder ein gestartetes Docker meldet er von selbst innerhalb einer Minute; das Office zeigt den Platz dann als arbeitsbereit. Antwortet Docker auf einem ausgelasteten Rechner zu langsam, gilt der letzte bekannte Stand; erst nach drei Fragen ohne Antwort (je 15 Sekunden) meldet der Agent, dass Docker nicht läuft.
+
+Ein `git pull` ändert den laufenden Agenten nicht. Er und `node coder login` sagen, wenn der Checkout neuer ist als der Agent: im Terminal des Agenten Ctrl+C, dann `pnpm ugur node start --stage dev`.
 
 ## Anmelden
 

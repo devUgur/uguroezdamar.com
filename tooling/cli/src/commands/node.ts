@@ -4,6 +4,8 @@ import { rmSync } from "node:fs";
 import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { cpus, freemem, homedir, hostname, platform, totalmem } from "node:os";
 import { join } from "node:path";
+import { agentOutdated, restartHint } from "../lib/agent-code.ts";
+import { DockerWatch } from "../lib/docker.ts";
 import { pairedNodeIds } from "../lib/machine-setup.ts";
 import { askHidden } from "../lib/prompt.ts";
 import { scanClis } from "../coders/inventory.ts";
@@ -281,8 +283,12 @@ export async function inspectNode(): Promise<number> {
   return 0;
 }
 
+/** One for the process, so a reconnect keeps what is known. */
+const docker = new DockerWatch();
+
 async function snapshotNode() {
-  const dockerSecurity = readDockerSecurity();
+  // During a job the machine is busy with it: what was known before counts.
+  const containers = busy ? docker.current : await docker.look();
   const [ollama, lmStudio] = await Promise.all([
     readModels("Ollama", "http://127.0.0.1:11434/api/tags", (body) =>
       Array.isArray(body.models) ? body.models.map((item) => stringField(item, "name")) : []),
@@ -295,10 +301,7 @@ async function snapshotNode() {
     status: "local-only inventory",
     // The name tells two computers apart in the Office, and shows there when one computer was paired twice.
     host: { name: hostname(), platform: platform(), architecture: process.arch, logicalCpus: cpus().length, memoryBytes: totalmem(), freeMemoryBytes: freemem() },
-    containers: dockerSecurity === null ? { available: false } : {
-      available: true,
-      rootless: dockerSecurity.some((value) => value.toLowerCase().includes("rootless")),
-    },
+    containers: containers.available ? { available: true, rootless: containers.rootless } : { available: false },
     gpus,
     localModelServices: services,
     clis: scanClis(),
@@ -446,6 +449,9 @@ export async function connectNode(stage: Stage, nodeId: string): Promise<number>
 
 /** Said once per start, not after every reconnect. */
 let reported = false;
+let outdatedSaid = false;
+/** When this process loaded its code. */
+const STARTED_AT = Date.now();
 
 function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof createPrivateKey>, vault: CoderVault, clis: ReturnType<typeof scanClis>): Promise<void> {
   return new Promise((resolve) => {
@@ -476,30 +482,36 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
         const send = async () => {
           if (socket.readyState !== WebSocket.OPEN) return;
           const snapshot = await snapshotNode();
+          // Asking the machine takes a moment; the connection may be gone by now.
+          if (socket.readyState !== WebSocket.OPEN) return;
           socket.send(JSON.stringify({ type: "heartbeat", job: currentJob, capabilities: { host: snapshot.host, containers: snapshot.containers, gpus: snapshot.gpus.slice(0, 16), localModelServices: snapshot.localModelServices.map((service) => ({ name: service.name, models: service.models.slice(0, 25) })), coders: snapshot.containers.available ? vault.available() : [], jobs: NODE_JOBS, clis: clis.filter((cli) => cli.installed).map(({ id, desktopLogin }) => ({ id, desktopLogin })) } }));
         };
         await send();
         // Every 4 minutes: the session ends after 12 minutes without one (NodeSession). Fewer wake-ups, fewer writes.
         heartbeat = setInterval(() => { void send(); }, 4 * 60_000);
-        // In between only when something the Office shows changed: a new sign-in (a file appears) or Docker (asked
-        // every third look, it costs a process). Never during a job: the container run must not stall for it.
-        let docker = readDockerSecurity() !== null;
-        let known = `${vault.available().join(",")}|${docker}`;
+        // In between only when something the Office shows changed: a new sign-in (a file appears) or Docker. A running
+        // Docker is asked every third look (it costs a process), a missing one every time. Never during a job.
+        let known = `${vault.available().join(",")}|${docker.current.available}`;
         if (!reported) {
           reported = true;
-          for (const line of workplaceReport(stage, docker, vault.available())) console.log(line);
+          for (const line of workplaceReport(stage, docker.current.available, vault.available())) console.log(line);
         }
         let looks = 0;
-        watch = setInterval(() => {
+        const look = async () => {
           if (busy) return;
           looks += 1;
-          if (looks % 3 === 0) docker = readDockerSecurity() !== null;
-          const now = `${vault.available().join(",")}|${docker}`;
+          if (looks % 3 === 0 || !docker.current.available) await docker.look();
+          if (!outdatedSaid && agentOutdated(STARTED_AT)) {
+            outdatedSaid = true;
+            console.log(`Der Code dieses Checkouts ist neuer als dieser Agent. ${restartHint(stage)}`);
+          }
+          const now = `${vault.available().join(",")}|${docker.current.available}`;
           if (now === known) return;
           known = now;
-          for (const line of workplaceReport(stage, docker, vault.available())) console.log(line);
-          void send();
-        }, WATCH_MS);
+          for (const line of workplaceReport(stage, docker.current.available, vault.available())) console.log(line);
+          await send();
+        };
+        watch = setInterval(() => { void look(); }, WATCH_MS);
         return;
       }
       if (authenticated && message.type === "implement") {
@@ -582,16 +594,6 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
     }, { once: true });
     socket.addEventListener("error", () => socket.close(), { once: true });
   });
-}
-
-function readDockerSecurity(): string[] | null {
-  try {
-    const output = execFileSync("docker", ["info", "--format", "{{json .SecurityOptions}}"], { encoding: "utf8", timeout: 2_000, stdio: ["ignore", "pipe", "ignore"] });
-    const parsed: unknown = JSON.parse(output.trim());
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : null;
-  } catch {
-    return null;
-  }
 }
 
 function readGpuNames(): string[] {
