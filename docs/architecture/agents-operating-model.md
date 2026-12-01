@@ -64,9 +64,9 @@ Jedes Projekt hat ein Profil (ADR 0058, B1): Typ (Web-App, Mobile-App, Spiel, Bi
 
 ## Parallelität
 
-- Standard: ein Ticket gleichzeitig je Projekt, drei insgesamt, einstellbar bis 20 (`work/limits.ts`).
+- Standard: drei Tickets insgesamt, einstellbar bis 20 (`work/limits.ts`). Je Projekt eins, oder bis zu drei, wenn die Tickets ihre Bereiche nennen und diese sich nicht überschneiden (ADR 0058, B5).
 - Je Projekt ist ein Sprint aktiv. Ein Durchgang startet bis zu sechs bereite Tickets, deren Abhängigkeiten gemergt sind; wartet ein Ticket des Sprints auf den Owner, startet nichts Neues.
-- Über Projekte hinweg zählt die Startzeit des Sprints; eine Priorität zwischen Projekten gibt es noch nicht.
+- Über Projekte hinweg geht das Projekt mit den wenigsten laufenden Tickets vor, danach der ältere Sprint.
 
 ## Räume im Office
 

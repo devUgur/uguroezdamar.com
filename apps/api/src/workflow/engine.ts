@@ -3,7 +3,7 @@ import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { syncTaskIssue } from "../github/issues.ts";
 import { threadObjectName } from "../tenancy.ts";
-import { budgetBlock, capacityBlock } from "../work/limits.ts";
+import { areaConflict, budgetBlock, capacityBlock, parseAreas } from "../work/limits.ts";
 import { CHANGE_REQUEST } from "../work/plan.ts";
 import { loadTask } from "../work/tasks.ts";
 import { handoffOf, MAX_REWORK, VERIFY_CONVENTION } from "./delivery.ts";
@@ -127,8 +127,12 @@ export async function startDelivery(env: Env, caller: Caller, taskId: string): P
   if (task.status !== "ready") throw new WorkflowError("Nur Aufgaben auf „Ready“ kann das Team übernehmen.");
   if (await openRun(env, caller.tenantId, taskId)) throw new WorkflowError("Für diese Aufgabe läuft schon ein Ablauf.");
   // The owner's limits (work/limits.ts): a full team or a used-up budget starts nothing new; the ticket stays ready.
-  const full = (await capacityBlock(env, caller.tenantId, task.project_id)) ?? (await budgetBlock(env, caller.tenantId, task.project_id, taskId))?.message;
+  const areas = parseAreas((await env.DB.prepare("SELECT areas FROM tasks WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, taskId).first<{ areas: string | null }>())?.areas);
+  const full = (await capacityBlock(env, caller.tenantId, task.project_id, areas)) ?? (await budgetBlock(env, caller.tenantId, task.project_id, taskId))?.message;
   if (full) throw new WorkflowError(full, 429);
+  // Room in the project, but maybe not for this ticket: it waits while it would change what another one changes.
+  const overlap = await areaConflict(env, caller.tenantId, task.project_id, areas);
+  if (overlap) throw new WorkflowError(overlap, 409);
   const claim = await env.DB.prepare("/* tenant:parent */ UPDATE tasks SET status = 'in_progress', updated_at = unixepoch() WHERE id = ? AND status = 'ready'").bind(taskId).run();
   if (!claim.meta.changes) throw new WorkflowError("Aufgabe wurde gerade geändert. Bitte neu laden.");
   return begin(env, caller, "delivery", task);
@@ -667,7 +671,10 @@ export async function continueSprints(env: Env, tenantId?: string): Promise<numb
         AND EXISTS (SELECT 1 FROM tasks t WHERE t.tenant_id = s.tenant_id AND t.sprint_id = s.id AND t.status = 'ready' AND t.kind IN ('story', 'task'))
         AND NOT EXISTS (SELECT 1 FROM workflow_runs r JOIN tasks t ON t.id = r.task_id AND t.tenant_id = r.tenant_id
                          WHERE r.tenant_id = s.tenant_id AND r.kind = 'delivery' AND r.status = 'waiting_owner' AND t.sprint_id = s.id)
-      ORDER BY s.starts_at, s.created_at LIMIT 10`,
+      -- Fair share across projects (ADR 0058, B5): the project with the fewest tickets at work goes first, so with three
+      -- projects none waits behind another's whole sprint; then the older sprint.
+      ORDER BY (SELECT COUNT(*) FROM workflow_runs w WHERE w.tenant_id = s.tenant_id AND w.project_id = s.project_id AND w.kind = 'delivery' AND w.status = 'running'),
+               s.starts_at, s.created_at LIMIT 10`,
   ).bind(tenantId ?? "", tenantId ?? "").all<{ id: string; tenant_id: string }>();
   let started = 0;
   for (const sprint of results) if (await continueSprint(env, sprint.tenant_id, sprint.id)) started += 1;
@@ -710,6 +717,8 @@ export async function continueSprint(env: Env, tenantId: string, sprintId: strin
     } catch (error) {
       // A full team or a used-up budget is the normal reason to wait, and it holds for the tickets after this one too.
       if (error instanceof WorkflowError && error.status === 429) break;
+      // This ticket overlaps one that runs; the next one of the sprint may not (ADR 0058, B5).
+      if (error instanceof WorkflowError && error.status === 409 && /Bereiche/.test(error.message)) continue;
       console.error("sprint could not start a ticket", error instanceof Error ? error.message : error);
     }
   }

@@ -1,6 +1,6 @@
 # ADR 0058: Betriebsmodell der Agenten
 
-- Status: accepted (B1 und B3 in der Cloud umgesetzt; B3 auf dem Rechner, B2, B4 bis B6 folgen, je mit eigenem Abschnitt)
+- Status: accepted (B1, B3 in der Cloud und B5 umgesetzt; B3 auf dem Rechner, B2, B4 und B6 folgen, je mit eigenem Abschnitt)
 - Datum: 2026-12-01
 - Beteiligte: Projektverantwortlicher
 - Ergänzt: [ADR 0041](0041-initiatives-and-planning-lifecycle.md), [ADR 0043](0043-task-intelligence-and-deterministic-model-routing.md), [ADR 0055](0055-conversations-on-machines-and-placement.md), [ADR 0056](0056-agent-building-blocks-like-mastra.md)
@@ -61,6 +61,14 @@ Kein neues Framework. Fünf Bausteine auf den Verträgen aus ADR 0056 (`defineTo
 - **Ersparnis:** Bisher kostete ein Plan mit 30 Tickets rund 35 Modellschritte (je Ticket und Sprint einer, jeder liest den ganzen Kontext). Jetzt ist es ein Schritt. Das Schema kostet einmal rund 1.650 Zeichen.
 - **Bleibt:** `task_create` und `sprint_propose` für einzelne Tickets außerhalb der Planung.
 - **Noch offen:** Planung über das Abo auf einem Rechner, als eigene Auftragsart `plan` neben `implement` und `ask`.
+
+## B5: Parallel nach Bereichen, fair über Projekte (umgesetzt)
+
+- **Je Projekt:** Ein Ticket mit Bereichen (`tasks.areas`) darf neben anderen laufen, solange sich die Pfade nicht überschneiden (`areaConflict` in `work/limits.ts`). Ohne eigenes Limit des Projekts sind es dann bis zu drei Tickets (`PARALLEL_WITH_AREAS`).
+- **Ohne Bereiche** bleibt alles wie vorher: ein Ticket je Projekt. Ein Limit, das der Owner für das Projekt gesetzt hat, gilt immer.
+- **Im Sprint:** Überschneidet sich ein Ticket mit einem laufenden, wartet es auf „bereit“ (409), und der Sprint versucht das nächste. Ein volles Team oder Budget (429) beendet den Durchgang wie bisher.
+- **Über Projekte:** `continueSprints` beginnt mit dem Projekt, in dem gerade die wenigsten Tickets laufen, danach mit dem älteren Sprint. So wartet bei drei Projekten keins hinter dem ganzen Sprint eines anderen.
+- **Bewusst nicht umgesetzt:** Gewichte je Projekt. Sie kommen, wenn die faire Reihenfolge nicht reicht.
 
 ## Folgen
 
