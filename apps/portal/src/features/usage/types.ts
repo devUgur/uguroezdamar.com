@@ -128,10 +128,10 @@ export interface UsageQuery {
   model?: string;
 }
 
-/** Today's infrastructure usage against the plan's daily limits (API: /api/usage/infra). */
+/** Infrastructure usage against the amounts of the plan (API: /api/usage/infra, ADR 0053). */
 export interface InfraUsage {
   available: boolean;
   reason?: string;
-  day?: string;
-  measures: { key: string; label: string; used: number; limit: number; share: number; warn: boolean }[];
+  /** Missing in answers of an API before ADR 0053. */
+  quotas?: { key: string; service: string; label: string; used: number; limit: number; share: number; warn: boolean; window: "day" | "month" | "total" }[];
 }

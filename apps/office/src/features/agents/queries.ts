@@ -74,26 +74,14 @@ export async function loadOfficeRoom(): Promise<OfficeRoom> {
   return { ...office, projects };
 }
 
-interface UsageSummary {
-  totals: { costUsd: number; calls: number } | null;
-  runs: { running: number | null } | null;
-  byProject: { key: string | null; costUsd: number; calls: number }[];
-}
-
 /** All tasks, open approvals and today's usage; shared by the page and the background refresh (actions.ts). */
 export async function fetchOfficeBoard(actor: string): Promise<OfficeBoard> {
-  const today = new Date().toISOString().slice(0, 10);
   const [tasks, approvals, usage, policies, deliveries, initiatives, seats] = await Promise.all([
     orFallback("tasks", agentsApi<OfficeTask[]>("/api/tasks", actor, { quiet: true }), []),
     orFallback("approvals", agentsApi<Approval[]>("/api/approvals", actor, { quiet: true }), []),
     orFallback(
       "usage",
-      agentsApi<UsageSummary>(`/api/usage/summary?from=${today}`, actor, { quiet: true }).then((summary) => ({
-        costUsd: summary.totals?.costUsd ?? 0,
-        calls: summary.totals?.calls ?? 0,
-        running: summary.runs?.running ?? 0,
-        byProject: Object.fromEntries(summary.byProject.filter((row) => row.key).map((row) => [row.key as string, { costUsd: row.costUsd, calls: row.calls }])),
-      })),
+      agentsApi<OfficeBoard["usage"]>("/api/usage/today", actor, { quiet: true }),
       null,
     ),
     orFallback("policies", agentsApi<PolicyCatalog>("/api/policies", actor, { quiet: true }), null),

@@ -1,7 +1,9 @@
 import Link from "next/link";
-import { Block, Box, listBox, Meter, Notice, Page, Stat } from "@/src/ui/parts";
+import { Block, Box, listBox, Notice, Page, Stat, textLink } from "@/src/ui/parts";
+import { QuotaList } from "@/src/ui/quota/QuotaList";
+import type { InfraUsage } from "@/src/ui/quota/types";
 import { count, moment } from "../format";
-import type { DataOverview, InfraUsage } from "../types";
+import type { DataOverview } from "../types";
 import { ReloadButton } from "./ReloadButton";
 
 interface DataPageProps {
@@ -39,20 +41,16 @@ export function DataPage({ data, infra, api, error }: DataPageProps) {
             </Box>
           </Block>
           {infra?.available ? (
-            <Block title="Auslastung heute" hint="Gegen die Tagesgrenzen des Cloudflare-Plans.">
-              <ul className="grid gap-3 @2xl:grid-cols-2">
-                {infra.measures.map((measure) => (
-                  <li key={measure.key} className="flex flex-col gap-2 rounded-lg border border-border/60 bg-card/60 p-3">
-                    <span className="flex items-baseline justify-between gap-2 text-sm">
-                      {measure.label}
-                      <span className="font-mono text-xs text-muted-foreground">
-                        {count(measure.used)} / {count(measure.limit)}
-                      </span>
-                    </span>
-                    <Meter label={`${measure.label} heute`} share={measure.share} warn={measure.warn} />
-                  </li>
-                ))}
-              </ul>
+            <Block
+              title="Auslastung"
+              hint={`Gegen die Mengen des Plans (${infra.plan?.label ?? "unbekannt"}). Aufklappen zeigt Tage, Datenbanken und Preise.`}
+              aside={
+                <Link href="/settings/usage/infrastructure" className={`text-xs ${textLink}`}>
+                  Alle Dienste
+                </Link>
+              }
+            >
+              <QuotaList quotas={infra.quotas} days={infra.days} services={["D1", "KV"]} />
             </Block>
           ) : null}
           <div className="grid items-start gap-6 @3xl:grid-cols-2">

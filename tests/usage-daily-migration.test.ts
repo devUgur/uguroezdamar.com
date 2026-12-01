@@ -26,6 +26,9 @@ describe("0041_usage_daily", () => {
     call.run("workers-ai", "llama", 5_000, 100, 0, 0, 0, "free", 0, OFF_PEAK);
     db.exec("INSERT INTO runs (id, tenant_id, agent_id, kind, started_at, cost_usd) VALUES ('r1', 'owner', 'developer', 'task', 1, 2.7192), ('r2', 'owner', 'developer', 'chat', 1, 0.5)");
     db.prepare("INSERT INTO events (tenant_id, agent_id, type, data, tokens_in, tokens_out, cost_usd, ts) VALUES ('owner', 'developer', 'model_result', ?, 1000000, 10000, 1.3596, ?)").run(JSON.stringify({ model: "deepseek/deepseek-v4-pro", cacheReadTokens: 900_000 }), OFF_PEAK);
+    // An older event without the cache tokens, for a call the ledger knows.
+    db.exec("UPDATE model_calls SET thread_id = 't1' WHERE provider = 'deepseek'");
+    db.prepare("INSERT INTO events (tenant_id, agent_id, thread_id, type, data, tokens_in, tokens_out, cost_usd, ts) VALUES ('owner', 'developer', 't1', 'model_result', ?, 1000000, 10000, 1.3596, ?)").run(JSON.stringify({ model: "deepseek/deepseek-v4-pro" }), PEAK);
     db.exec(readFileSync(join(DIR, FILE), "utf8"));
 
     const peak = 0.1 * 1.32 + 0.9 * 0.044 + 0.01 * 3.96;
@@ -41,7 +44,9 @@ describe("0041_usage_daily", () => {
     expect(run("r1")).toBeCloseTo(peak * 1.5, 9);
     // A run without calls in the ledger keeps what it had.
     expect(run("r2")).toBe(0.5);
-    expect((db.prepare("SELECT cost_usd FROM events").get() as { cost_usd: number }).cost_usd).toBeCloseTo(peak / 2, 9);
+    const events = db.prepare("SELECT cost_usd FROM events ORDER BY id").all() as { cost_usd: number }[];
+    expect(events[0]?.cost_usd).toBeCloseTo(peak / 2, 9);
+    expect([peak, peak / 2].some((cost) => Math.abs((events[1]?.cost_usd ?? 0) - cost) < 1e-9)).toBe(true);
 
     const daily = db.prepare("SELECT day, agent_id, project_id, model, calls, cost_usd, timed_calls FROM usage_daily ORDER BY provider").all();
     expect(daily).toHaveLength(2);

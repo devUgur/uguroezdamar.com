@@ -180,3 +180,21 @@ export {
   buttonGroupVariants,
 } from "./primitives/button-group";
 export { useIsMobile } from "./hooks/use-mobile";
+export {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "./primitives/collapsible";
+export {
+  Progress,
+} from "./primitives/progress";
+export {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "./primitives/table";

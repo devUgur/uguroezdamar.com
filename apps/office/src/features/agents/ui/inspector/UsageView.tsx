@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { OfficeBoard, OfficeScope, ThreadProject } from "../../types";
+import { usd } from "@/src/lib/format";
 import { groupTitle, Panel, textLink } from "./frame";
 
 interface UsageViewProps {
@@ -20,7 +21,7 @@ export function UsageView({ scope, usage, projects, onBack }: UsageViewProps) {
       {total && usage ? (
         <dl className="grid grid-cols-3 gap-3 rounded-lg border border-border bg-card p-3">
           {[
-            ["Kosten", `$${total.costUsd.toFixed(2)}`],
+            ["Kosten", usd(total.costUsd)],
             ["Modellaufrufe", String(total.calls)],
             ["Läufe aktiv", String(usage.running)],
           ].map(([label, value]) => (
@@ -51,16 +52,16 @@ export function UsageView({ scope, usage, projects, onBack }: UsageViewProps) {
                   {names.get(id) ?? id}
                 </th>
                 <td className="py-2 text-right font-mono text-xs text-muted-foreground">{row.calls}</td>
-                <td className="py-2 text-right font-mono">${row.costUsd.toFixed(2)}</td>
+                <td className="py-2 text-right font-mono">{usd(row.costUsd)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       ) : null}
 
-      <p className="text-xs text-muted-foreground">Läufe von Claude Code auf deinem Rechner gehen über dein Abo und stehen hier mit $0.</p>
+      <p className="text-xs text-muted-foreground">Läufe von Claude Code auf deinem Rechner gehen über dein Abo und stehen hier mit 0 $.</p>
       <Link href={`/settings/usage${scope ? `?project=${encodeURIComponent(scope)}` : ""}`} className={textLink}>
-        Verlauf, Modelle und Limits
+        Verlauf, Aufschlüsselung und Limits
       </Link>
     </Panel>
   );

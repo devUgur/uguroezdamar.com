@@ -16,7 +16,7 @@ function lines({ models, projects, team, seats, usage, data }: Overview): Record
     "/settings/organization": team === null ? UNKNOWN : `${team} aktive Mitarbeiter`,
     "/settings/autonomy": "Was ohne dich laufen darf",
     "/settings/models": models ? `${models.active} von ${models.total} Anbietern aktiv` : UNKNOWN,
-    "/settings/usage": usage ? `Heute ${usd(usage.spentUsd)} von ${usd(usage.dailyUsd)}, ${usage.running} von ${usage.parallel} Tickets laufen` : UNKNOWN,
+    "/settings/usage": usage ? `Heute ${usd(usage.spentUsd)} von ${usd(usage.dailyUsd)}, ${usage.running} von ${usage.parallel} Tickets laufen; Budgets, Cloudflare-Grenzen, Läufe` : UNKNOWN,
     "/settings/machines": seats ? `${seats.online} von ${seats.total} Arbeitsplätzen online` : UNKNOWN,
     "/settings/data": data ? `${data.database} · ${number.format(data.rows)} Zeilen` : UNKNOWN,
   };

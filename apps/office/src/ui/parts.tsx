@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@ugur/core";
+import { Progress } from "@ugur/ui";
 
 /** Native selects beside the inputs of @ugur/ui: plain form fields. */
 export const selectField =
@@ -91,17 +92,7 @@ export function Stat({ label, value, hint, alert = false }: { label: string; val
 
 /** How much of a limit is used. */
 export function Meter({ label, share, warn = false }: { label: string; share: number; warn?: boolean }) {
-  return (
-    <progress
-      value={Math.min(100, Math.round(share * 100))}
-      max={100}
-      aria-label={label}
-      className={cn(
-        "h-1.5 w-full overflow-hidden rounded-full [&::-moz-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:rounded-full",
-        warn ? "[&::-moz-progress-bar]:bg-destructive [&::-webkit-progress-value]:bg-destructive" : "[&::-moz-progress-bar]:bg-primary [&::-webkit-progress-value]:bg-primary",
-      )}
-    />
-  );
+  return <Progress value={Math.min(100, Math.round(share * 100))} aria-label={label} className={cn("h-1.5 bg-foreground/10", warn && "[&>[data-slot=progress-indicator]]:bg-destructive")} />;
 }
 
 export function Dot({ tone }: { tone: "good" | "quiet" | "bad" }) {

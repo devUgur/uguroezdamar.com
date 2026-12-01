@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { agentsApi } from "@/src/adapters/agents-api";
 import { ownerAction } from "@/src/adapters/viewer";
 import { field, PROJECT_ID, type ActionState } from "@/src/lib/action";
+import { getRun } from "./queries";
+import type { RunTrace } from "./types";
 
 /** An empty field means "use the default": the API stores null. */
 function numberOrNull(form: FormData, name: string): number | null {
@@ -24,4 +26,9 @@ export async function saveLimits(_: ActionState | null, form: FormData): Promise
     revalidatePath("/settings", "layout");
     return "Limits gespeichert.";
   });
+}
+
+/** The steps of one run, loaded when a row is opened. The query checks the session. */
+export async function loadRun(id: string): Promise<{ trace: RunTrace | null; error: string | null }> {
+  return getRun(id);
 }

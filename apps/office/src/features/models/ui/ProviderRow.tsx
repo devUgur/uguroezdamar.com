@@ -1,13 +1,16 @@
 import { ChevronRightIcon } from "lucide-react";
 import { Badge, Input } from "@ugur/ui";
+import { usd } from "@/src/lib/format";
 import { ActionForm, Submit } from "@/src/ui/ActionForm";
 import { Dot, textLink } from "@/src/ui/parts";
 import { deleteProviderKey, saveProviderKey, verifyProviderKey } from "../actions";
-import type { Credential, Provider, ProviderModel } from "../types";
+import type { Credential, Provider, ProviderUse } from "../types";
+import { ModelList } from "./ModelList";
 
 interface ProviderRowProps {
   provider: Provider;
   credential: Credential | undefined;
+  use: ProviderUse | undefined;
   /** The owner, with a key store that is set up. */
   editable: boolean;
 }
@@ -19,9 +22,6 @@ const KEY: Record<Provider["keySource"], string> = {
   none: "Kein Schlüssel",
 };
 
-const price = ({ inputUsdPerM, outputUsdPerM }: ProviderModel) =>
-  inputUsdPerM === null || outputUsdPerM === null ? "Preis unbekannt" : inputUsdPerM + outputUsdPerM === 0 ? "kostenlos" : `${inputUsdPerM} / ${outputUsdPerM} $ je Mio. Tokens`;
-
 function Test({ credential }: { credential: Credential }) {
   if (credential.lastError) return <p className="text-xs text-destructive">Letzter Test fehlgeschlagen: {credential.lastError}</p>;
   return (
@@ -32,10 +32,10 @@ function Test({ credential }: { credential: Credential }) {
 }
 
 /** One provider: folded a line, unfolded its key and its models. */
-export function ProviderRow({ provider, credential, editable }: ProviderRowProps) {
+export function ProviderRow({ provider, credential, use, editable }: ProviderRowProps) {
   const { id, label, models } = provider;
   const keyed = provider.keySource !== "builtin";
-  const problem = Boolean(credential?.lastError);
+  const problem = Boolean(credential?.lastError) || use?.blocked === true;
   return (
     <li>
       <details className="group">
@@ -48,7 +48,10 @@ export function ProviderRow({ provider, credential, editable }: ProviderRowProps
             </span>
           </span>
           {provider.trainsOnData ? <Badge variant="outline">wertet Daten aus</Badge> : null}
-          <span className="hidden text-xs text-muted-foreground @xl:inline">{provider.paid ? "kostenpflichtig" : "kostenlos"}</span>
+          <span className="hidden shrink-0 text-right text-xs text-muted-foreground @xl:block">
+            {use?.calls ? <span className="block font-mono tabular-nums text-foreground">{usd(use.costUsd)} · {use.calls} ×</span> : <span className="block">{provider.paid ? "kostenpflichtig" : "kostenlos"}</span>}
+            {use?.balance ? <span className="block font-mono tabular-nums">{use.balance.amount.toLocaleString("de-DE", { style: "currency", currency: use.balance.currency })} übrig</span> : null}
+          </span>
           <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
         </summary>
         <div className="flex flex-col gap-4 border-t border-border/60 bg-background/30 p-4">
@@ -83,16 +86,7 @@ export function ProviderRow({ provider, credential, editable }: ProviderRowProps
             </a>
           ) : null}
           {models.length ? (
-            <ul className="grid max-h-72 gap-x-6 overflow-y-auto text-sm [scrollbar-width:thin] @2xl:grid-cols-2">
-              {models.map((model) => (
-                <li key={model.id} className="flex items-baseline justify-between gap-3 border-b border-border/40 py-1.5">
-                  <span className="min-w-0 truncate" title={model.note ?? model.id}>
-                    {model.label}
-                  </span>
-                  <span className="shrink-0 text-xs text-muted-foreground">{price(model)}</span>
-                </li>
-              ))}
-            </ul>
+            <ModelList models={models} use={use} />
           ) : null}
         </div>
       </details>

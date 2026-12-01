@@ -3,7 +3,8 @@ import "server-only";
 import { agentsApi, agentsApiResponse, isAgentsApiId } from "@/src/adapters/agents-api";
 import { getCurrentSession, requireSession } from "@/src/adapters/session";
 import { reason } from "@/src/adapters/viewer";
-import type { FilterOption, ModelCallRow, RunRow, RunTrace, UsageQuery, UsageSummary, WorkLimits } from "./types";
+import { readable, type InfraUsage } from "@/src/ui/quota/types";
+import type { FilterOption, ModelCallRow, ProviderAccount, RunRow, RunTrace, UsageQuery, UsageSummary, WorkLimits } from "./types";
 
 const KEYS: (keyof UsageQuery)[] = ["from", "to", "project", "agent", "provider", "model"];
 
@@ -17,36 +18,59 @@ export function usageSearch(query: UsageQuery): string {
   return params.toString();
 }
 
-export interface Usage {
-  summary: UsageSummary | null;
-  calls: ModelCallRow[];
-  runs: RunRow[];
-  projects: FilterOption[];
-  agents: FilterOption[];
-  limits: WorkLimits | null;
-  exportHref: string;
-  canManage: boolean;
+/** Either what was asked for or why there is none: one part that fails leaves the others standing. */
+export interface Loaded<T> {
+  data: T | null;
   error: string | null;
 }
 
-export async function getUsage(query: UsageQuery): Promise<Usage> {
-  const { email, canManage } = await requireSession("/settings/usage");
-  const search = usageSearch(query);
-  const exportHref = `/usage/export.csv?${search}`;
+async function load<T>(request: Promise<T>): Promise<Loaded<T>> {
   try {
-    const [summary, calls, runs, projects, agents, limits] = await Promise.all([
-      agentsApi<UsageSummary>(`/api/usage/summary?${search}`, email),
-      agentsApi<ModelCallRow[]>(`/api/usage/calls?${search}&limit=100`, email),
-      agentsApi<RunRow[]>(`/api/usage/runs?${search}&limit=50`, email),
-      agentsApi<{ id: string; name: string }[]>("/api/projects", email).catch(() => []),
-      agentsApi<{ id: string; name: string }[]>("/api/agents", email).catch(() => []),
-      agentsApi<WorkLimits>("/api/limits", email).catch(() => null),
-    ]);
-    const options = (list: { id: string; name: string }[]) => list.map(({ id, name }) => ({ id, label: name }));
-    return { summary, calls, runs, projects: options(projects), agents: options(agents), limits, exportHref, canManage, error: null };
+    return { data: await request, error: null };
   } catch (error) {
-    return { summary: null, calls: [], runs: [], projects: [], agents: [], limits: null, exportHref, canManage, error: reason(error) };
+    return { data: null, error: reason(error) };
   }
+}
+
+export async function getSummary(query: UsageQuery): Promise<Loaded<UsageSummary>> {
+  const { email } = await requireSession("/settings/usage");
+  return load(agentsApi<UsageSummary>(`/api/usage/summary?${usageSearch(query)}`, email));
+}
+
+export async function getLimits(): Promise<Loaded<WorkLimits> & { canManage: boolean }> {
+  const { email, canManage } = await requireSession("/settings/usage/limits");
+  return { ...(await load(agentsApi<WorkLimits>("/api/limits", email))), canManage };
+}
+
+export async function getAccounts(): Promise<ProviderAccount[]> {
+  const { email } = await requireSession("/settings/usage");
+  return (await load(agentsApi<ProviderAccount[]>("/api/providers/accounts", email, { quiet: true }))).data ?? [];
+}
+
+export async function getInfra(): Promise<InfraUsage | null> {
+  const { email } = await requireSession("/settings/usage/infrastructure");
+  return readable((await load(agentsApi<InfraUsage>("/api/usage/infra", email, { quiet: true }))).data);
+}
+
+export async function getRuns(query: UsageQuery): Promise<Loaded<RunRow[]>> {
+  const { email } = await requireSession("/settings/usage/runs");
+  return load(agentsApi<RunRow[]>(`/api/usage/runs?${usageSearch(query)}&limit=100`, email));
+}
+
+export async function getCalls(query: UsageQuery): Promise<Loaded<ModelCallRow[]>> {
+  const { email } = await requireSession("/settings/usage/calls");
+  return load(agentsApi<ModelCallRow[]>(`/api/usage/calls?${usageSearch(query)}&limit=200`, email));
+}
+
+/** What one can filter by. */
+export async function getOptions(): Promise<{ projects: FilterOption[]; agents: FilterOption[] }> {
+  const { email } = await requireSession("/settings/usage");
+  const [projects, agents] = await Promise.all([
+    load(agentsApi<{ id: string; name: string }[]>("/api/projects", email)),
+    load(agentsApi<{ id: string; name: string }[]>("/api/agents", email)),
+  ]);
+  const options = (list: { id: string; name: string }[] | null) => (list ?? []).map(({ id, name }) => ({ id, label: name }));
+  return { projects: options(projects.data), agents: options(agents.data) };
 }
 
 export async function getRun(id: string): Promise<{ trace: RunTrace | null; error: string | null }> {

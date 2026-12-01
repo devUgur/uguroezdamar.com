@@ -15,7 +15,7 @@ Cloudflare ist hier ein Anbieter, nicht die Architektur. Der Kern spricht nur mi
 | `VectorIndexPort` | Vectorize | Wissenssuche | 30 Mio. abgefragte Dimensionen im Monat | pgvector, Qdrant |
 | `InferencePort` | Workers AI (Embeddings) | Vektoren fürs Wissen | 10.000 Neurons am Tag | jeder Embedding-Anbieter |
 
-Sprachmodelle (Gemini, DeepSeek, Modal) laufen über die Anbieter-Gateways und zählen nicht zum Cloudflare-Kontingent. Ihre Kosten stehen in `events.cost_usd`.
+Sprachmodelle (Gemini, DeepSeek, Modal) laufen über die Anbieter-Gateways und zählen nicht zum Cloudflare-Kontingent. Ihre Kosten stehen in `model_calls` und als Tagessummen in `usage_daily`.
 
 ## Verbrauchsmodell: Durable-Objects-Requests
 
@@ -54,7 +54,7 @@ Gemessen lokal mit Miniflare-D1 (`meta.rows_read`) und einem erfundenen Bestand:
 
 - **Regel:** Was bei jeder Aktualisierung des Büros oder je Agentenschritt läuft, findet seine Zeilen über einen Index. `tests/rows-read.test.ts` prüft das an den Plänen der echten Abfragen.
 - **`ORDER BY +id`:** Das Plus verhindert, dass SQLite den Index nach der Sortierung statt nach dem Filter wählt.
-- **Bewusst offen:** Die Datenbank-Ansicht (`/settings/data`) zählt alle Tabellen und liest dafür jede Zeile einmal. Die Agenten-Details zählen alle Ereignisse des Agenten. Die Tafel liest weiter die Modellaufrufe des Tages.
+- **Bewusst offen:** Die Datenbank-Ansicht (`/settings/data`) zählt alle Tabellen und liest dafür jede Zeile einmal. Die Agenten-Details zählen alle Ereignisse des Agenten. Die Tafel liest seit ADR 0053 nur noch die Tagessummen.
 
 ## Cron: hängende Schritte beenden
 
@@ -76,17 +76,40 @@ Der `LiveHub` schreibt beim Verbinden und beim Schließen jedes Sockets, wie vie
 - Bricht ein Deploy Verbindungen ab, ohne dass `webSocketClose` läuft, bleibt ein zu hoher Wert stehen. Dann wird wie früher gesendet, bis der nächste Socket schließt. Das ist harmlos.
 - Der Wert fehlt nur vor der ersten Verbindung nach der Migration. Ein Browser lädt beim Verbinden ohnehin den aktuellen Stand (Snapshot und Ereignisse seit seiner letzten ID).
 
+## Plan und Grenzen
+
+Das Konto hat seit 30.11.2026 **Workers Paid** (5 $ im Monat, Abrechnungszeitraum ab dem 3.). Die Kontingente oben in der Tabelle sind die des kostenlosen Plans; was wirklich gilt, steht je Plan im Katalog `apps/api/src/usage/quotas.ts` und in den Einstellungen ([ADR 0053](../architecture/decisions/0053-usage-costs-quotas-and-limits.md)).
+
+| Was | Kostenlos | Workers Paid | darüber |
+| --- | --- | --- | --- |
+| D1 gelesene Zeilen | 5 Mio. am Tag | 25 Mrd. im Monat | 0,001 $ je Mio. |
+| D1 geschriebene Zeilen | 100.000 am Tag | 50 Mio. im Monat | 1 $ je Mio. |
+| Durable-Objects-Anfragen | 100.000 am Tag | 1 Mio. im Monat | 0,15 $ je Mio. |
+| Worker-Anfragen | 100.000 am Tag | 10 Mio. im Monat | 0,30 $ je Mio. |
+| KV-Schreibungen | 1.000 am Tag | 1 Mio. im Monat | 5 $ je Mio. |
+| Neurons (Workers AI) | 10.000 am Tag | 10.000 am Tag | 0,011 $ je 1.000 |
+
+Der Plan wird abgeglichen, nicht geraten:
+
+```bash
+pnpm ugur cf usage          # Plan, Auslastung des Zeitraums, teuerste Abfragen
+pnpm ugur cf sync           # Was die API von dev und prod als Plan kennt
+pnpm ugur cf sync --apply   # Plan vom Konto lesen und im KV der API ablegen (--stage dev|prod)
+```
+
+`pnpm dev:office` gleicht dev bei jedem Start ab. Nach einem Planwechsel einmal `pnpm ugur cf sync --apply` für prod.
+
 ## Beobachten
 
-- **Heute:** Im Cloudflare-Dashboard unter *Workers & Pages → Durable Objects → Metrics*, aufgeteilt nach Klasse. Dort zeigt sich, welcher Actor verbraucht. Die Modellkosten stehen in `events` (`tokens_in`, `tokens_out`, `cost_usd`) und erscheinen im Portal.
-- **Im Portal:** Unter *Verbrauch → Infrastruktur heute* stehen Worker-, Durable-Objects-, D1- und KV-Nutzung des laufenden UTC-Tags. Jeder Wert erscheint gegen die Tagesgrenze oben, ab 70 % rot.
-  - Quelle: `GET /api/usage/infra`, nur für den Owner. Der Kern (`usage/infra.ts`) kennt nur den Port `InfraUsagePort` und ergänzt Grenzen und Warnschwelle.
-  - Auf Cloudflare beantwortet `cloudflare/usage.ts` den Port mit einer GraphQL-Abfrage. Datensätze: `workersInvocationsAdaptive`, `durableObjectsInvocationsAdaptiveGroups`, `d1AnalyticsAdaptiveGroups`, `kvOperationsAdaptiveGroups`.
+- **In den Einstellungen des Office:** *Verbrauch & Limits → Infrastruktur* zeigt alle Dienste des Abrechnungszeitraums gegen die Mengen des Plans. Aufgeklappt stehen dort Tage, Verursacher, Hochrechnung und Preis. Ab 70 % warnt ein Wert. Darunter stehen die Abfragen mit den meisten gelesenen Zeilen; viele Zeilen je Aufruf heißen: Es fehlt ein Index.
+  - Quelle: `GET /api/usage/infra`, nur für den Owner. Der Kern kennt nur den Port `InfraUsagePort`, den Katalog und den abgelegten Plan.
+  - Auf Cloudflare beantwortet `cloudflare/usage.ts` den Port mit zwei GraphQL-Abfragen (Summen je Tag; Speicher und teuerste Abfragen). Dieselbe Datei nutzt die CLI.
   - Die Antwort bleibt fünf Minuten je Isolate gespeichert. Das kostet keinen Durable-Objects-Request und keinen KV-Schreibvorgang.
-  - Voraussetzung ist `CF_ANALYTICS_TOKEN`, ein eigener, nur lesender API-Token. Den Token legt der Owner an: im Cloudflare-Dashboard *Custom token*, *Account · Account Analytics · Read*, nur dieses Konto. Er kommt in Infisical (prod), dann `pnpm ugur api secrets --apply`; der nächste API-Deploy setzt ihn als Worker-Secret. Ohne Token zeigt das Portal einen Hinweis statt Zahlen.
+  - Voraussetzung ist `CF_ANALYTICS_TOKEN`, ein eigener, nur lesender API-Token. Den Token legt der Owner an: im Cloudflare-Dashboard *Custom token*, *Account · Account Analytics · Read*, nur dieses Konto. Er kommt in Infisical (prod), dann `pnpm ugur api secrets --apply`; der nächste API-Deploy setzt ihn als Worker-Secret. Ohne Token zeigt das Office einen Hinweis statt Zahlen.
+- **Modellkosten:** *Verbrauch & Limits → Überblick*, aus den Tagessummen `usage_daily`; je Aufruf aus `model_calls`.
 
 ## Was bewusst nicht passiert
 
 - **Kein Redis:** Die Last kommt aus unnötigen Aufrufen, nicht aus fehlender Geschwindigkeit. Ein weiterer Dienst wäre eine weitere Abhängigkeit ohne belegten Nutzen.
 - **Keine Migration weg von D1:** Die Ports halten den Weg offen. Ein Wechsel lohnt erst, wenn D1-Grenzen gemessen erreicht werden.
-- **Workers Paid:** Mit dem bezahlten Plan (5 USD im Monat) fällt die Tagesgrenze von 100.000 Requests weg. Die Optimierungen bleiben trotzdem richtig, weil jeder Request dann Geld kostet.
+- **Kein Verlass auf Workers Paid:** Die Tagesgrenzen sind weg, aber jede unnötige Zeile und jeder unnötige Request kostet dann Geld. Die Optimierungen bleiben richtig.

@@ -3,7 +3,8 @@ import "server-only";
 import { AgentsApiError, agentsApi, agentsApiOrigin } from "@/src/adapters/agents-api";
 import { requireSession } from "@/src/adapters/session";
 import { reason } from "@/src/adapters/viewer";
-import type { DataOverview, DataTable, InfraUsage } from "./types";
+import { readable, type InfraUsage } from "@/src/ui/quota/types";
+import type { DataOverview, DataTable } from "./types";
 
 const FORBIDDEN = "Nur der Owner darf die Datenbank einsehen.";
 const OUTDATED = "Die verbundene Agenten-API kennt diese Ansicht noch nicht. Sie kommt mit dem nächsten Deploy der API.";
@@ -17,7 +18,7 @@ export async function getData(): Promise<{ data: DataOverview | null; infra: Inf
   try {
     const [data, infra] = await Promise.all([
       agentsApi<DataOverview>("/api/data", email, { scopes: ["data:read"] }),
-      agentsApi<InfraUsage>("/api/usage/infra", email).catch(() => null),
+      agentsApi<InfraUsage>("/api/usage/infra", email).then(readable, () => null),
     ]);
     return { data, infra, api, error: null };
   } catch (error) {

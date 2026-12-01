@@ -34,6 +34,14 @@
 	--color-project-7: hsl(var(--project-7));
 	--color-project-8: hsl(var(--project-8));
 
+	/* Series of charts in a fixed order, checked for color blindness on both surfaces (ui/charts/DayChart.tsx). */
+	--color-chart-1: hsl(var(--chart-1));
+	--color-chart-2: hsl(var(--chart-2));
+	--color-chart-3: hsl(var(--chart-3));
+	--color-chart-4: hsl(var(--chart-4));
+	--color-chart-5: hsl(var(--chart-5));
+	--color-chart-rest: hsl(var(--chart-rest));
+
 	--color-room-forum: hsl(var(--room-forum));
 	--color-room-command: hsl(var(--room-command));
 	--color-room-planning: hsl(var(--room-planning));
@@ -174,6 +182,13 @@
 	--room-dev: 208 46% 50%;
 	--room-server: 256 32% 56%;
 	--room-qa: 146 32% 44%;
+	--chart-1: 208 56% 42%;
+	--chart-2: 16 63% 47%;
+	--chart-3: 153 51% 37%;
+	--chart-4: 42 100% 35%;
+	--chart-5: 254 39% 52%;
+	--chart-rest: 36 4% 62%;
+
 	--project-1: 208 46% 50%;
 	--project-2: 14 58% 52%;
 	--project-3: 146 34% 42%;
@@ -280,6 +295,13 @@
 	--room-dev: 208 48% 52%;
 	--room-server: 256 38% 60%;
 	--room-qa: 146 32% 44%;
+	--chart-1: 209 66% 55%;
+	--chart-2: 15 63% 53%;
+	--chart-3: 159 63% 38%;
+	--chart-4: 42 75% 41%;
+	--chart-5: 253 63% 67%;
+	--chart-rest: 0 0% 45%;
+
 	--project-1: 208 52% 58%;
 	--project-2: 14 58% 58%;
 	--project-3: 146 34% 50%;

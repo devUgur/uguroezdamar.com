@@ -5,8 +5,12 @@ export interface ProviderModel {
   id: string;
   label: string;
   note?: string;
+  /** List prices; null when unknown. */
   inputUsdPerM: number | null;
   outputUsdPerM: number | null;
+  cacheReadUsdPerM?: number | null;
+  /** Share of the list price outside of peak hours. */
+  offPeakFactor?: number | null;
   /** Listed by the provider for this key, not part of the curated list. */
   discovered?: boolean;
 }
@@ -55,7 +59,17 @@ export interface Credential {
   updatedAt: number;
 }
 
+/** What a provider and its models were used for in the last 30 days, and what the provider says is left. */
+export interface ProviderUse {
+  costUsd: number;
+  calls: number;
+  models: Record<string, { costUsd: number; calls: number }>;
+  balance: { amount: number; currency: string } | null;
+  blocked: boolean;
+}
+
 export interface ModelSettings {
+  use: Record<string, ProviderUse>;
   catalog: Catalog | null;
   credentials: Credential[];
   canManage: boolean;

@@ -18,9 +18,3 @@ export interface DataTable {
   more: boolean;
 }
 
-/** GET /api/usage/infra: today's usage of the host against the limits of its plan. */
-export interface InfraUsage {
-  available: boolean;
-  reason?: string;
-  measures: { key: string; label: string; used: number; limit: number; share: number; warn: boolean }[];
-}

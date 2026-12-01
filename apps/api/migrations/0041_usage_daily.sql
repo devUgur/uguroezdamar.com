@@ -64,6 +64,14 @@ UPDATE events SET cost_usd = (
     ELSE 0.5 END
   WHERE type = 'model_result' AND cost_usd > 0 AND json_extract(data, '$.model') IN ('deepseek/deepseek-flash', 'deepseek/deepseek-chat', 'deepseek/deepseek-v4-pro', 'deepseek/deepseek-reasoner');
 
+-- Older events do not say what came from the cache; the ledger does, for the same call of the same conversation.
+UPDATE events SET cost_usd = (
+    SELECT c.cost_usd FROM model_calls c
+     WHERE c.tenant_id = events.tenant_id AND c.thread_id = events.thread_id AND c.tokens_in = events.tokens_in AND c.tokens_out = events.tokens_out LIMIT 1)
+  WHERE type = 'model_result' AND cost_usd > 0 AND EXISTS (
+    SELECT 1 FROM model_calls c
+     WHERE c.tenant_id = events.tenant_id AND c.thread_id = events.thread_id AND c.tokens_in = events.tokens_in AND c.tokens_out = events.tokens_out);
+
 -- 4. The sums of everything so far.
 INSERT INTO usage_daily (tenant_id, day, agent_id, project_id, provider, model, calls, errors, tokens_in, tokens_out, cache_read_tokens, cache_write_tokens, cost_usd, uncached_usd, latency_ms, timed_calls)
   SELECT tenant_id, strftime('%Y-%m-%d', ts / 1000, 'unixepoch'), COALESCE(agent_id, ''), COALESCE(project_id, ''), provider, model,
