@@ -33,5 +33,5 @@ Die Datenbank selbst ist klein: 7 MB, rund 3.100 Ereignisse und 360 Modellaufruf
 
 - Je Modellaufruf kommt eine geschriebene Zeile dazu, dafür entfällt der Index `model_calls(tenant_id, agent_id, ts)`.
 - Preise sind Handarbeit: Ändert ein Anbieter seine Liste, wird der Katalog angepasst. DeepSeeks chinesische Feiertage sind nicht bekannt und zählen als Spitzenzeit.
-- Läufe über eigene Abos (Claude Code, Codex, Copilot) kosten weiter 0 $ und erscheinen nicht in den Tagessummen (Masterplan S4).
+- Läufe über eigene Abos (Claude Code, Codex, Copilot) kosten weiter 0 $. Seit [ADR 0056](0056-accounts-models-and-activity.md) stehen sie mit ihren Tokens in Läufen, Aufrufen und Tagessummen.
 - Modal rechnet nach GPU-Sekunden ab; diese Kosten fehlen im Verbrauch weiterhin.

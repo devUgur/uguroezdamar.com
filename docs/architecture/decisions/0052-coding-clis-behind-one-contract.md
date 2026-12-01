@@ -58,6 +58,10 @@ Verworfen: feste Modellversionen im Adapter (ein neues Modell bräuchte ein Rele
 
 Belegt durch `tests/node-coders.test.ts`, `tests/node-implement.test.ts`, `tests/node-cli-connection.test.ts`, `tests/office-settings.test.ts`. **Nicht belegt:** die geführte Anmeldung in einem echten Terminal (sie braucht den Browser und das Abo des Owners) und ein Ticket mit dem Standardmodell auf einem Rechner.
 
+## Nachtrag 2 (01.12.2026): Konto, Modellwahl, API-Schlüssel
+
+[ADR 0056](0056-accounts-models-and-activity.md) ändert drei Punkte dieser ADR: Das Modell je Klasse ist die Wahl des Owners (Punkt 6 nennt nur noch die eingebaute Zuordnung), ein CLI kann statt mit dem Abo mit einem API-Schlüssel angemeldet sein (ein Container bekommt weiter nie beides), und jede Anmeldung trägt den Namen ihres Kontos.
+
 ## Verworfen
 
 - **Desktop-Anmeldung in den Container einhängen** (`~/.claude`, `~/.codex`): gibt dem Container Verlauf, Einstellungen und Plugins, und zwei Nutzer einer Codex-Anmeldung melden sich gegenseitig ab.
