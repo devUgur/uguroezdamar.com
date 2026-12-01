@@ -477,6 +477,19 @@ CREATE TABLE scheduled_jobs (
   updated_at BIGINT NOT NULL
 );
 
+CREATE TABLE step_scores (
+  tenant_id TEXT NOT NULL,
+  step_id TEXT NOT NULL,
+  run_id TEXT NOT NULL,
+  step TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  scorer TEXT NOT NULL,
+  score DOUBLE PRECISION NOT NULL,
+  reason TEXT,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  PRIMARY KEY (tenant_id, step_id, scorer)
+);
+
 CREATE TABLE task_dependencies (
   tenant_id TEXT NOT NULL,
   task_id TEXT NOT NULL REFERENCES tasks(id),
@@ -711,6 +724,8 @@ CREATE INDEX idx_runs_tenant_started ON runs(tenant_id, started_at DESC);
 CREATE INDEX idx_runs_tenant_thread_started ON runs(tenant_id, thread_id, started_at DESC);
 CREATE INDEX idx_scheduled_jobs_due ON scheduled_jobs(due_at);
 CREATE INDEX idx_sprints_project ON sprints(tenant_id, project_id, status);
+CREATE INDEX idx_step_scores_agent ON step_scores (tenant_id, agent_id, scorer, created_at);
+CREATE INDEX idx_step_scores_run ON step_scores (tenant_id, run_id);
 CREATE INDEX idx_task_outcomes_tenant ON task_outcomes(tenant_id, recorded_at DESC);
 CREATE INDEX idx_task_reviews_task_created ON task_reviews(task_id, created_at DESC);
 CREATE INDEX idx_task_reviews_tenant ON task_reviews(tenant_id);

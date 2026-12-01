@@ -1,3 +1,4 @@
+import { scoreSummary } from "../workflow/scorers.ts";
 import { deliveryFacts, factsText } from "../workflow/facts.ts";
 import { threadObjectName } from "../tenancy.ts";
 import type { Caller } from "../auth.ts";
@@ -331,6 +332,8 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
   }
 
   if (path === "/api/deliveries" && request.method === "GET") return json(await listDeliveries(env, caller.tenantId));
+  // How well each role does its workflow steps (ADR 0056, E1): mean score per agent and scorer over the last 30 days.
+  if (path === "/api/workflow-scores" && request.method === "GET") return json({ scores: await scoreSummary(env.DB, caller.tenantId) });
   const delivery = path.match(/^\/api\/tasks\/([0-9a-f-]{36})\/delivery(?:\/(retry|cancel|complete))?$/);
   if (delivery && request.method === "POST") {
     try {

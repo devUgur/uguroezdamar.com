@@ -118,8 +118,50 @@ Bisher las die nächste Rolle die Übergabe der vorigen als Freitext. Der Engine
 - **QA-Prüfung:** Ihr Auftrag nennt die Nachweise. Der Reviewer muss den Pull Request nicht mehr suchen, das spart Werkzeugaufrufe.
 - **Bewusst nicht umgesetzt:** ein `defineWorkflow` mit Verzweigung und parallelen Schritten. Die beiden Abläufe sind linear und als Daten beschrieben (`workflow/flows.ts`). Ein Zeitlimit je Schritt gibt es schon (40 Minuten als Fangnetz). Parallel laufen Tickets, nicht Schritte eines Tickets (ADR 0054).
 
+## A4: Laufzeit zerlegt (umgesetzt)
+
+`runtime/thread-runtime.ts` hatte über 900 Zeilen. Drei Aufgaben stehen jetzt in eigenen Modulen, ohne Verhaltensänderung:
+
+- **`runtime/task-outcome.ts`:** wie der Lauf eines Tickets endet. Dazu gehören das Prüfergebnis des Reviewers, die Prüfung, ob ein Bestehen belegt ist, und der nächste Status des Tickets.
+- **`runtime/thread-memory.ts`:** was der Thread für das Modell behält, als Klasse `ThreadMemory`. Das sind die Zusammenfassung, das Arbeitsgedächtnis und das Fenster, das ein Lauf sieht.
+- **`runtime/delta-buffer.ts`:** gestreamter Text an den Live-Hub.
+
+In der Laufzeit bleiben die Stufen, die Warteschlange und die Übergabe an Rechner. `reviewHasPassingEvidence` wird aus der Laufzeit weiter exportiert, damit bestehende Aufrufer nicht brechen.
+
+## A3: Speicher-Bereich Workflow-Läufe (umgesetzt, erster Bereich)
+
+- **`workflow/run-store.ts`** enthält die Klasse `WorkflowRuns`. Sie fasst jede Anweisung auf `workflow_runs` zusammen, die der Engine braucht:
+  - öffnen, lesen und anlegen;
+  - Notiz und Status setzen;
+  - Status nur übernehmen, wenn er noch gilt (`claim`);
+  - Nacharbeit zählen;
+  - Versuche je Schritt zählen.
+- **Methoden auf `…Statement`** geben die gebundene Anweisung für eine Transaktion zurück.
+- **Der Engine schreibt kein SQL mehr auf `workflow_runs`.** Die Notiz wird an einer Stelle gekürzt.
+- **Bewusst nicht verschoben:** Abfragen über mehrere Bereiche, etwa Board oder Sprints. Sie bleiben dort, wo sie gelesen werden.
+- **Nächste Bereiche nach demselben Muster:** Tickets (`work/tasks.ts`) und Wissen (`knowledge/store.ts`). Jeder kommt erst, wenn an ihm ohnehin gearbeitet wird.
+
+## E1: Bewertung der Ablaufschritte (umgesetzt)
+
+- **`core/scorer.ts`** ist der Vertrag nach Mastras `createScorer`:
+  - `defineScorer` erzeugt einen Scorer. Ein Wert wird auf 0 bis 1 begrenzt.
+  - Bei vollem Wert entfällt die Begründung.
+  - `runScorers` lässt einen fehlerhaften Scorer aus und bricht nicht ab.
+- **`workflow/scorers.ts`** bewertet jeden fertigen Schritt mit Regeln, ohne Modellaufruf:
+  - `handoff`: Die Übergabe für die nächste Rolle ist vorhanden.
+  - `first_try`: wie viele Durchgänge der Schritt brauchte. Gilt nicht für die QA, weil sie nach jeder Nacharbeit erneut läuft.
+  - `delivery_evidence`: nach der Umsetzung sind Pull Request, Commit und eine grüne Prüfung aufgezeichnet.
+  - `qa_decided`: Die QA hat entschieden und Belege genannt.
+- **Speicher:** Die Werte stehen in `step_scores` (Migration 0045), eine Zeile je Schritt und Scorer.
+- **Abruf:**
+  - `/api/deliveries` zeigt sie je Schritt.
+  - `GET /api/workflow-scores` mittelt sie je Rolle und Scorer über 30 Tage.
+- **Bewusst nicht umgesetzt:** ein Scorer, der ein Modell fragt. Er kostet bei jedem Schritt Tokens. Er kommt erst, wenn eine Regel nicht sieht, worauf es ankommt.
+- **Noch offen:** eine Anzeige im Office. Sie folgt mit der nächsten Arbeit am Board, nach Freigabe der Gestaltung.
+
 ## Folgen
 
 - `apps/api` hängt von `zod` ab (Version aus dem Katalog in `pnpm-workspace.yaml`, wie `packages/server`).
 - **Strengere Prüfung:** Einige Meldungen an das Modell sind neu formuliert, und ein Werkzeug lehnt jetzt ab, was es früher still verworfen hat, etwa eine Rückfrage ohne Text. Bisher verlangte die Beschreibung für das Modell diese Argumente schon, nur der Code prüfte sie nicht.
+- `step_scores` ist eine neue Tabelle (Migration 0045, Postgres-Schema nachgezogen, im Datenkatalog).
 - Diese ADR wird mit jeder Phase um einen Abschnitt ergänzt.
