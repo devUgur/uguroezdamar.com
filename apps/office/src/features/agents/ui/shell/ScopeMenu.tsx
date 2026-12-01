@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import { ChevronsUpDownIcon, LayersIcon } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@ugur/ui";
 import type { ThreadProject } from "../../types";
@@ -8,7 +9,7 @@ import { ScopeChoices } from "../projects/ScopeChoices";
 import { useScopeSwitch } from "../projects/useScopeSwitch";
 
 /** The scope of the office: the whole company or one project as inner layer. Switching it reloads nothing. */
-export function ScopeMenu({ projects }: { projects: ThreadProject[] }) {
+export const ScopeMenu = memo(function ScopeMenu({ projects }: { projects: ThreadProject[] }) {
   const { isMobile } = useSidebar();
   const { scope, project, change, manage } = useScopeSwitch(projects);
 
@@ -33,4 +34,4 @@ export function ScopeMenu({ projects }: { projects: ThreadProject[] }) {
       </SidebarMenuItem>
     </SidebarMenu>
   );
-}
+});

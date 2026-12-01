@@ -1,9 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { Button, Field, FieldLabel, Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue, Textarea, toast } from "@ugur/ui";
+import { openThread, ThreadLink } from "../chat/ThreadLink";
 import { startDelivery, startTask, startTaskReview, updateTask } from "../../actions";
 import type { AgentSummary, OfficeDelivery, OfficeTask, TaskPatch } from "../../types";
 import { DeliveryProgress } from "./DeliveryProgress";
@@ -25,7 +24,6 @@ const VERDICT: Record<string, string> = { pass: "bestanden", changes_requested: 
 
 /** One task on the board: what it is about and everything Ugur can do with it, each step checked again by the API. */
 export function TaskDetail({ task, agents, delivery, onChanged }: TaskDetailProps) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [note, setNote] = useState("");
 
@@ -38,7 +36,7 @@ export function TaskDetail({ task, agents, delivery, onChanged }: TaskDetailProp
       }
       toast.success(success);
       onChanged();
-      if (result.threadId) router.push(`/chat/${result.threadId}`);
+      if (result.threadId) openThread(result.threadId);
     });
   }
   const patch = (change: TaskPatch, success: string) => run(() => updateTask(task.id, change), success);
@@ -142,9 +140,9 @@ export function TaskDetail({ task, agents, delivery, onChanged }: TaskDetailProp
       {delivery ? <DeliveryProgress delivery={delivery} agents={agents} onChanged={onChanged} /> : null}
 
       {task.threadId ? (
-        <Link href={`/chat/${task.threadId}`} className="text-sm underline underline-offset-4">
+        <ThreadLink threadId={task.threadId} className="text-sm underline underline-offset-4">
           Gespräch zur Aufgabe öffnen
-        </Link>
+        </ThreadLink>
       ) : null}
       {task.completionNote ? <p className="text-xs text-muted-foreground">Abnahme: {task.completionNote}</p> : null}
     </>

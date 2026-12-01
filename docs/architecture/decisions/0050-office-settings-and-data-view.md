@@ -30,3 +30,7 @@ Konten und Einladungen (Team), Anfragen der Website und das öffentliche Portfol
 
 - Das Portal behält seine Seiten. Was dort und im Office steht, ruft dieselben Routen; doppelt ist nur die Darstellung. Ob die Portal-Seiten entfallen, entscheidet der Owner, wenn er das Office abgenommen hat.
 - Eine Zählung liest jede Zeile der Tabellen einmal. Sie läuft nur beim Öffnen der Seite, nicht im Hintergrund.
+
+## Nachtrag (01.12.2026): Menüs auf einer Bühne
+
+Die Welt steht hinter Tafel und Einstellungen nicht mehr still; der Owner will, dass alles weiterläuft. Die Unschärfe liegt dafür nur noch auf der Menüfläche und ist schwächer. Die Einstellungen behalten ihre Adressen, liegen aber wie Tafel, Projekte und Chats auf der Bühne links vom Inspector; Bereich und Auswahl des Büros bleiben dabei erhalten. Die Chats sind ein Menü (`?view=chats&thread=…`), die Seiten unter `/chat` leiten nur noch dorthin.

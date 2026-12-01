@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import { cn } from "@ugur/core";
 import { ActivityIcon, ChartColumnIcon, ChevronRightIcon, CircleCheckIcon, LightbulbIcon, ListTodoIcon, MonitorIcon, ShieldCheckIcon, SlidersHorizontalIcon, type LucideIcon } from "lucide-react";
 import { Badge } from "@ugur/ui";
@@ -89,7 +89,7 @@ function Area({ icon: Icon, title, text, value, alert = false, onOpen }: AreaPro
 }
 
 /** The inspector without a selection: what needs Ugur, what runs, then every area of the office as a way in. */
-export function Overview({ title, scope, board, counts, waiting, agents, people, absent, states, onSelect, onPick }: OverviewProps) {
+export const Overview = memo(function Overview({ title, scope, board, counts, waiting, agents, people, absent, states, onSelect, onPick }: OverviewProps) {
   const { usage, policies, seats } = board;
   const spend = usage ? (scope ? (usage.byProject[scope] ?? { costUsd: 0, calls: 0 }) : usage) : null;
   const open = COLUMNS.filter((column) => column.status !== "done").reduce((sum, column) => sum + counts[column.status], 0);
@@ -146,4 +146,4 @@ export function Overview({ title, scope, board, counts, waiting, agents, people,
       </section>
     </Panel>
   );
-}
+});

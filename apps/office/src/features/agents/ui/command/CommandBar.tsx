@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { SendHorizontalIcon } from "lucide-react";
 import { cn } from "@ugur/core";
 import { Button, Kbd, Textarea, toast } from "@ugur/ui";
@@ -37,7 +37,7 @@ function typingSomewhere(target: EventTarget | null): boolean {
  * The office's own input, bottom centre: speak or write to one agent, several or all. Each one answers in its
  * conversation in this scope, the one the inspector shows.
  */
-export function CommandBar({ agents, absent, states, scope, scopeSwitch, selectedAgent, onOpenChat, onSent, className }: CommandBarProps) {
+export const CommandBar = memo(function CommandBar({ agents, absent, states, scope, scopeSwitch, selectedAgent, onOpenChat, onSent, className }: CommandBarProps) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [recipients, setRecipients] = useState<Recipients>(() => defaultRecipients(agents, selectedAgent));
@@ -136,4 +136,4 @@ export function CommandBar({ agents, absent, states, scope, scopeSwitch, selecte
       </Button>
     </form>
   );
-}
+});

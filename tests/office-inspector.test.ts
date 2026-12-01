@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { duration, progressLine, runningStep } from "../apps/office/src/features/agents/ui/board/progress.ts";
 import { needsOwner } from "../apps/office/src/features/agents/ui/inspector/needsOwner.ts";
-import { parseMainView, parseSelection, parseTab, selectionValue, type Selection } from "../apps/office/src/features/agents/ui/inspector/selection.ts";
+import { parseMainView, parseSelection, parseTab, parseThread, selectionValue, type Selection } from "../apps/office/src/features/agents/ui/inspector/selection.ts";
+import { chatHref, closeSettings, onCloseSettings } from "../apps/office/src/lib/place.ts";
 
 /** The inspector's selection lives in the address: what is written must be read back, and nothing else counts. */
 const parse = (query: string) => parseSelection(new URLSearchParams(query));
@@ -34,6 +35,23 @@ describe("selection in the address", () => {
     expect(parseTab(new URLSearchParams("tab=nope"))).toBe("chat");
     expect(parseMainView(new URLSearchParams("view=board"))).toBe("board");
     expect(parseMainView(new URLSearchParams("view=3d"))).toBe("world");
+  });
+
+  it("opens a conversation as a menu of the office, in its project", () => {
+    const query = new URLSearchParams(chatHref("8eeed49a-b551-46af-8bed-89cd01907560", "web").slice(2));
+    expect(parseMainView(query)).toBe("chats");
+    expect(parseThread(query)).toBe("8eeed49a-b551-46af-8bed-89cd01907560");
+    expect(query.get("project")).toBe("web");
+    expect(parseThread(new URLSearchParams("thread=../x"))).toBeNull();
+  });
+
+  it("closes the settings for whoever asks, and only while they are open", () => {
+    let closed = 0;
+    const stop = onCloseSettings(() => (closed += 1));
+    closeSettings();
+    stop();
+    closeSettings();
+    expect(closed).toBe(1);
   });
 });
 

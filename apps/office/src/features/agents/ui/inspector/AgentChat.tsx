@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Maximize2Icon, MessageSquarePlusIcon } from "lucide-react";
 import { Button, toast } from "@ugur/ui";
+import { ThreadLink } from "../chat/ThreadLink";
 import { findAgentChat, loadChat, openAgentChat, sendMessage } from "../../actions";
 import type { AgentSummary, ChatView } from "../../types";
 import { ChatRoom } from "../chat/ChatRoom";
@@ -101,9 +101,9 @@ export function AgentChat({ agent, projectId, scopeName, seatId = null }: AgentC
             <MessageSquarePlusIcon />
           </Button>
           <Button asChild variant="ghost" size="icon-sm">
-            <Link href={`/chat/${view.detail.thread.id}`} aria-label="Gespräch in voller Breite" title="Gespräch in voller Breite">
+            <ThreadLink threadId={view.detail.thread.id} aria-label="Gespräch in voller Breite" title="Gespräch in voller Breite">
               <Maximize2Icon />
-            </Link>
+            </ThreadLink>
           </Button>
         </>
       }

@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import { cn } from "@ugur/core";
 import { ChevronDownIcon, LayersIcon } from "lucide-react";
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@ugur/ui";
@@ -15,7 +16,7 @@ interface ScopeSwitchProps {
 }
 
 /** The project one works in, and the menu to change it. */
-export function ScopeSwitch({ projects, look }: ScopeSwitchProps) {
+export const ScopeSwitch = memo(function ScopeSwitch({ projects, look }: ScopeSwitchProps) {
   const { scope, project, change, manage } = useScopeSwitch(projects);
   const name = project?.name ?? "Firma";
   const chip = look === "chip";
@@ -32,7 +33,7 @@ export function ScopeSwitch({ projects, look }: ScopeSwitchProps) {
         >
           {project ? <ProjectDot id={project.id} /> : <LayersIcon />}
           <span className={cn("truncate", chip ? "hidden max-w-28 text-xs sm:inline" : "hidden font-serif text-base @md:inline")}>{name}</span>
-          <ChevronDownIcon className="text-muted-foreground" />
+          <ChevronDownIcon className={cn("text-muted-foreground", !chip && "hidden @md:block")} />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" side={chip ? "top" : "bottom"} sideOffset={8} className="max-h-96 w-72 overflow-y-auto">
@@ -40,4 +41,4 @@ export function ScopeSwitch({ projects, look }: ScopeSwitchProps) {
       </DropdownMenuContent>
     </DropdownMenu>
   );
-}
+});

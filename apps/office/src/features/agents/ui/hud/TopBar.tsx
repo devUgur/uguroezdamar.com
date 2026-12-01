@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { cn } from "@ugur/core";
-import { BellIcon, PanelRightCloseIcon, PanelRightOpenIcon, FolderGit2Icon, SquareKanbanIcon, type LucideIcon } from "lucide-react";
+import { BellIcon, PanelRightCloseIcon, PanelRightOpenIcon, FolderGit2Icon, MessagesSquareIcon, SquareKanbanIcon, type LucideIcon } from "lucide-react";
 import { Button, Separator, SidebarTrigger, Tooltip, TooltipContent, TooltipTrigger } from "@ugur/ui";
 import type { MainView } from "../inspector/selection";
 
@@ -31,6 +31,7 @@ interface TopBarProps {
 const VIEWS: { value: MainView; label: string; icon: LucideIcon }[] = [
   { value: "projects", label: "Projekte", icon: FolderGit2Icon },
   { value: "board", label: "Tafel", icon: SquareKanbanIcon },
+  { value: "chats", label: "Chats", icon: MessagesSquareIcon },
 ];
 
 const TONE: Record<LiveStatus["tone"], string> = { live: "bg-room-qa", quiet: "bg-muted-foreground", error: "bg-destructive" };

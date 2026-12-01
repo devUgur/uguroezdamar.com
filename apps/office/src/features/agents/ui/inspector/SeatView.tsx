@@ -5,6 +5,7 @@ import Link from "next/link";
 import { cn } from "@ugur/core";
 import { CloudIcon, MessageSquareIcon, MonitorIcon, SlidersHorizontalIcon, UserRoundIcon } from "lucide-react";
 import { Badge, Button, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Tabs, TabsContent, TabsList, TabsTrigger } from "@ugur/ui";
+import { ThreadLink } from "../chat/ThreadLink";
 import type { AgentSummary, OfficeDelivery, OfficeScope, OfficeTask, Seat, SeatRun } from "../../types";
 import { runningStep } from "../board/progress";
 import { StepProgress } from "../board/StepProgress";
@@ -136,10 +137,10 @@ export function SeatView({ seat, person, developer, state, scope, scopeName, tas
                 </Button>
               ) : null}
               <Button asChild variant="outline" size="sm">
-                <Link href={`/chat/${job.threadId}`}>
+                <ThreadLink threadId={job.threadId}>
                   <MessageSquareIcon data-icon="inline-start" />
                   Live-Protokoll
-                </Link>
+                </ThreadLink>
               </Button>
             </div>
           </section>

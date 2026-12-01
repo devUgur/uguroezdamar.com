@@ -39,8 +39,6 @@ export interface OfficeSceneProps {
   quality: Quality;
   /** Called once the first frames have been drawn, so the page can drop its loading hint. */
   onReady: () => void;
-  /** Nobody looks: the scene stays as it is and draws nothing. */
-  paused: boolean;
   board: OfficeWallBoard;
   projects: OfficeProjectWall;
   signs: OfficeSigns;
@@ -89,7 +87,7 @@ function Clock({ simulation, reducedMotion, onReady }: { simulation: OfficeSimul
  * The office in 3D. It renders when the team, the selection or the theme changes; everything that moves reads the
  * simulation in its own frame callback, without React.
  */
-function OfficeScene({ team, simulation, selectedId, onSelect, onMenu, labels, camera, insets, quality: wanted, onReady, paused, board, projects, signs, onServers }: OfficeSceneProps) {
+function OfficeScene({ team, simulation, selectedId, onSelect, onMenu, labels, camera, insets, quality: wanted, onReady, board, projects, signs, onServers }: OfficeSceneProps) {
   const colors = useWorldColors();
   const quality = useQuality(wanted);
   const reducedMotion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches, []);
@@ -107,7 +105,7 @@ function OfficeScene({ team, simulation, selectedId, onSelect, onMenu, labels, c
   );
 
   return (
-    <Canvas gl={createRenderer as GLProps} frameloop={compiled && !paused ? "always" : "never"} shadows="percentage" dpr={quality.dpr} camera={{ position: [4, 26, 28], fov: 27, near: 0.5, far: 160 }} className="touch-none" aria-label="Agenten-Büro in 3D">
+    <Canvas gl={createRenderer as GLProps} frameloop={compiled ? "always" : "never"} shadows="percentage" dpr={quality.dpr} camera={{ position: [4, 26, 28], fov: 27, near: 0.5, far: 160 }} className="touch-none" aria-label="Agenten-Büro in 3D">
       <Compile onDone={markCompiled} />
       <color attach="background" args={[colors.world.ground.getStyle()]} />
       {wanted === "auto" ? <PerformanceMonitor ms={300} iterations={8} threshold={0.75} bounds={quality.bounds} onDecline={quality.decline} onIncline={quality.incline} /> : null}

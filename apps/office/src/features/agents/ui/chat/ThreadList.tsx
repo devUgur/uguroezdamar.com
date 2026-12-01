@@ -1,13 +1,9 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { cn } from "@ugur/core";
 import { PlusIcon } from "lucide-react";
-import { Button } from "@ugur/ui";
-import { createThread } from "../../actions";
-import type { Thread, ThreadProject } from "../../types";
-import { useOfficeScope } from "../office/useOfficeScope";
+import { Button, Skeleton } from "@ugur/ui";
+import type { OfficeScope, Thread } from "../../types";
 import { ProjectDot } from "../projects/marks";
 
 const WORKING = new Set(["user_message", "thinking", "model_result", "tool_call", "tool_result", "stage_paused", "approval_decided"]);
@@ -20,31 +16,39 @@ function state(lastEvent: string | null): { label: string; className: string } |
   return null;
 }
 
-/** The open threads of the scope, newest first; the company level shows all of them with their project. */
-export function ThreadList({ threads, projects }: { threads: Thread[]; projects: ThreadProject[] }) {
-  const pathname = usePathname();
-  const [scope] = useOfficeScope(projects);
-  const shown = scope ? threads.filter((thread) => thread.projectId === scope) : threads;
+interface ThreadListProps {
+  /** Those of the scope, newest first; null while they load. */
+  threads: Thread[] | null;
+  scope: OfficeScope;
+  selectedId: string | null;
+  starting: boolean;
+  onSelect: (threadId: string) => void;
+  onStart: () => void;
+}
+
+/** The open conversations; the company level shows the project of each. */
+export function ThreadList({ threads, scope, selectedId, starting, onSelect, onStart }: ThreadListProps) {
   return (
     <nav aria-label="Chats" className="flex h-full min-h-0 flex-col">
-      <form action={createThread} className="p-2">
-        {scope ? <input type="hidden" name="projectId" value={scope} /> : null}
-        <Button type="submit" variant="outline" size="sm" className="w-full">
+      <div className="p-2">
+        <Button type="button" variant="outline" size="sm" className="w-full" onClick={onStart} disabled={starting}>
           <PlusIcon data-icon="inline-start" />
           Neuer Chat
         </Button>
-      </form>
-      <ol className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-2">
-        {shown.length === 0 ? <li className="p-2 text-sm text-muted-foreground">{scope ? "In diesem Projekt noch keine Chats." : "Noch keine Chats."}</li> : null}
-        {shown.map((thread) => {
-          const href = `/chat/${thread.id}`;
+      </div>
+      <ol className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-2 [scrollbar-width:thin]">
+        {threads === null ? [1, 2, 3, 4, 5].map((row) => <Skeleton key={row} className="h-8 shrink-0" />) : null}
+        {threads?.length === 0 ? <li className="p-2 text-sm text-muted-foreground">{scope ? "In diesem Projekt noch keine Chats." : "Noch keine Chats."}</li> : null}
+        {threads?.map((thread) => {
           const marker = state(thread.lastEvent);
+          const selected = thread.id === selectedId;
           return (
             <li key={thread.id}>
-              <Link
-                href={scope ? `${href}?project=${encodeURIComponent(scope)}` : href}
-                aria-current={pathname === href ? "page" : undefined}
-                className={cn("flex items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", pathname === href && "bg-accent font-medium")}
+              <button
+                type="button"
+                onClick={() => onSelect(thread.id)}
+                aria-current={selected ? "true" : undefined}
+                className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", selected && "bg-accent font-medium")}
               >
                 {scope ? null : <ProjectDot id={thread.projectId} className="size-2" />}
                 <span className="min-w-0 flex-1 truncate">{thread.title ?? "Neuer Chat"}</span>
@@ -55,7 +59,7 @@ export function ThreadList({ threads, projects }: { threads: Thread[]; projects:
                   </span>
                 ) : null}
                 <span className="shrink-0 text-xs text-muted-foreground">{new Date(thread.updatedAt * 1000).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })}</span>
-              </Link>
+              </button>
             </li>
           );
         })}

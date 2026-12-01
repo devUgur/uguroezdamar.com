@@ -1,8 +1,9 @@
 "use client";
 
-import { useDeferredValue, useState, type ReactNode } from "react";
+import { memo, useDeferredValue, useState, type ReactNode } from "react";
 import { LayersIcon, SearchIcon } from "lucide-react";
 import { Button, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle, Input, StageDialog, ToggleGroup, ToggleGroupItem } from "@ugur/ui";
+import { menuFrame } from "@/src/ui/menuFrame";
 import type { AgentSummary, OfficeScope } from "../../types";
 import { ProjectCard, type ProjectAction } from "./ProjectCard";
 import type { ProjectState } from "./summary";
@@ -30,7 +31,7 @@ interface ProjectsDialogProps {
 }
 
 /** All repositories over the world, as the board lies over it: what each one does, and the way to connect more. */
-export function ProjectsDialog({ open, onOpenChange, container, states, scope, people, connect, onScope, onAction }: ProjectsDialogProps) {
+export const ProjectsDialog = memo(function ProjectsDialog({ open, onOpenChange, container, states, scope, people, connect, onScope, onAction }: ProjectsDialogProps) {
   const [chosen, setChosen] = useState<"overview" | "connect" | null>(null);
   const [quick, setQuick] = useState<Quick>("all");
   const [text, setText] = useState("");
@@ -45,7 +46,7 @@ export function ProjectsDialog({ open, onOpenChange, container, states, scope, p
       container={container}
       title="Projekte"
       description="Alle Repositories, an denen das Team arbeitet"
-      className="@container inset-x-2 top-16 bottom-2 sm:inset-x-3 sm:bottom-3"
+      className={menuFrame}
       toolbar={
         connect ? (
           <ToggleGroup type="single" variant="outline" size="sm" value={tab} onValueChange={(value) => value && setChosen(value === "connect" ? "connect" : "overview")} aria-label="Ansicht">
@@ -127,4 +128,4 @@ export function ProjectsDialog({ open, onOpenChange, container, states, scope, p
       )}
     </StageDialog>
   );
-}
+});

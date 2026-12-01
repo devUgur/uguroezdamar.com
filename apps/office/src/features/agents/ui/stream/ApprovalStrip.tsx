@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import { ShieldAlertIcon } from "lucide-react";
 import { Button } from "@ugur/ui";
 import type { AgentSummary, Approval } from "../../types";
@@ -15,7 +16,7 @@ interface ApprovalStripProps {
 }
 
 /** Somebody cannot go on without Ugur: who, with what, and the way to decide. Nothing while nobody waits. */
-export function ApprovalStrip({ asks, people, selectedId, onOpen }: ApprovalStripProps) {
+export const ApprovalStrip = memo(function ApprovalStrip({ asks, people, selectedId, onOpen }: ApprovalStripProps) {
   const person = people.find(({ id }) => id === selectedId && asks[id]?.length) ?? people.find(({ id }) => asks[id]?.length);
   const first = person ? asks[person.id]?.[0] : undefined;
   if (!person || !first) return null;
@@ -35,4 +36,4 @@ export function ApprovalStrip({ asks, people, selectedId, onOpen }: ApprovalStri
       </Button>
     </section>
   );
-}
+});

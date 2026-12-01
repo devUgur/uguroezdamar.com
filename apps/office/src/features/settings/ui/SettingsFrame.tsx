@@ -1,18 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@ugur/core";
-import { StageDialog } from "@ugur/ui";
-import { lastPlace } from "@/src/lib/place";
+import { StageBackdrop, StageDialog } from "@ugur/ui";
+import { lastPlace, onCloseSettings } from "@/src/lib/place";
+import { menuFrame } from "@/src/ui/menuFrame";
+import { useStage } from "@/src/ui/stage";
 import { isCurrent, SETTINGS } from "../sections";
 
 function Menu({ pathname }: { pathname: string }) {
   return (
     <nav
       aria-label="Einstellungen"
-      className="flex shrink-0 gap-1 overflow-x-auto border-b border-border/60 p-2 [scrollbar-width:none] @4xl:w-56 @4xl:flex-col @4xl:gap-4 @4xl:overflow-y-auto @4xl:border-r @4xl:border-b-0 @4xl:p-3"
+      className="flex shrink-0 gap-1 overflow-x-auto border-b border-border/60 p-2 [scrollbar-width:none] @4xl:w-52 @4xl:flex-col @4xl:gap-4 @4xl:overflow-y-auto @4xl:border-r @4xl:border-b-0 @4xl:p-3"
     >
       {SETTINGS.map((group) => (
         <div key={group.label} className="flex gap-1 @4xl:flex-col">
@@ -41,36 +44,66 @@ function Menu({ pathname }: { pathname: string }) {
   );
 }
 
-/** The settings as a window over the office, which stands still beneath it. Closing leads back to where one was. */
+/** As long as a dialog takes to go (StageDialog). */
+const CLOSING_MS = 180;
+
+/** How long to wait for the office before the settings open without it (it could not be loaded). */
+const PATIENCE_MS = 1_500;
+
+/** The stage of the office, or a place of its own when there is no office to lie on. */
+function usePlace(): { place: HTMLElement | null; setOwn: (element: HTMLElement | null) => void } {
+  const { element } = useStage();
+  const [own, setOwn] = useState<HTMLElement | null>(null);
+  const [alone, setAlone] = useState(false);
+  useEffect(() => {
+    if (element) return setAlone(false);
+    const timer = setTimeout(() => setAlone(true), PATIENCE_MS);
+    return () => clearTimeout(timer);
+  }, [element]);
+  return { place: element ?? (alone ? own : null), setOwn };
+}
+
+/** The settings as a menu of the office: on the same stage as the board, beside the inspector, over a world that goes on. */
 export function SettingsFrame({ stage, children }: { stage: string; children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const [container, setContainer] = useState<HTMLElement | null>(null);
+  const { place, setOwn } = usePlace();
   const scroller = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(true);
+  const close = useCallback(() => setOpen(false), []);
+  useEffect(() => onCloseSettings(close), [close]);
+  // One leaves the page once the window has gone.
+  useEffect(() => {
+    if (open) return;
+    const timer = setTimeout(() => router.push(lastPlace()), CLOSING_MS);
+    return () => clearTimeout(timer);
+  }, [open, router]);
   useEffect(() => {
     scroller.current?.scrollTo({ top: 0 });
   }, [pathname]);
 
   return (
-    <div ref={setContainer} className="pointer-events-none absolute inset-0 z-30">
+    <>
+      <div ref={setOwn} className="pointer-events-none absolute inset-0" />
+      {place ? createPortal(<StageBackdrop open={open} onClose={close} className="starting:opacity-0" />, place) : null}
       <StageDialog
-        open
-        onOpenChange={(open) => {
-          if (!open) router.push(lastPlace());
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) close();
         }}
-        container={container}
+        container={place}
         title="Einstellungen"
         description="Alles, was die Arbeit mit den Agenten bestimmt"
-        className="@container inset-2 data-[state=open]:animate-none sm:inset-3 lg:inset-5"
+        className={menuFrame}
         toolbar={<span className="max-w-full truncate rounded-full border border-border/60 px-2 py-0.5 font-mono text-xs text-muted-foreground">{stage}</span>}
       >
         <div className="flex min-h-0 flex-1 flex-col @4xl:flex-row">
           <Menu pathname={pathname} />
-          <div ref={scroller} className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 [scrollbar-width:thin] @4xl:p-8">
+          <div ref={scroller} className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 [scrollbar-width:thin] @4xl:p-6">
             {children}
           </div>
         </div>
       </StageDialog>
-    </div>
+    </>
   );
 }

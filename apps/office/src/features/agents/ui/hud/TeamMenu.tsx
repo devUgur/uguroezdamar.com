@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import { ChevronDownIcon, HouseIcon, UsersIcon } from "lucide-react";
 import { AvatarGroup, Button, DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@ugur/ui";
 import type { OfficeScope } from "../../types";
@@ -57,7 +57,7 @@ function Member({ facts, simulation, onPick, onAction }: { facts: PersonFacts } 
 }
 
 /** The team with faces, by what matters first. */
-export function TeamMenu({ team, scope, simulation, onPick, onAction, onOverview }: TeamMenuProps) {
+export const TeamMenu = memo(function TeamMenu({ team, scope, simulation, onPick, onAction, onOverview }: TeamMenuProps) {
   const [open, setOpen] = useState(false);
   const pick = (id: string) => {
     onPick(id);
@@ -86,7 +86,7 @@ export function TeamMenu({ team, scope, simulation, onPick, onAction, onOverview
           )}
           {chosen ? null : <UsersIcon className="@lg:hidden" />}
           <span className="hidden max-w-32 truncate @xl:inline">{chosen?.person.name ?? "Team"}</span>
-          <ChevronDownIcon className="text-muted-foreground" />
+          <ChevronDownIcon className="hidden text-muted-foreground @md:block" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" sideOffset={8} className="w-72">
@@ -108,4 +108,4 @@ export function TeamMenu({ team, scope, simulation, onPick, onAction, onOverview
       </DropdownMenuContent>
     </DropdownMenu>
   );
-}
+});

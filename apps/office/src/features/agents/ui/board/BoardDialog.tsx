@@ -1,14 +1,17 @@
 "use client";
 
-import { useDeferredValue, useMemo, useState } from "react";
+import { memo, useDeferredValue, useMemo, useState } from "react";
 import { Columns3Icon, ListIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { Button, Input, StageDialog, ToggleGroup, ToggleGroupItem, useIsMobile } from "@ugur/ui";
+import { menuFrame } from "@/src/ui/menuFrame";
 import type { AgentSummary, OfficeDelivery, OfficeTask, ThreadProject } from "../../types";
 import type { Selection } from "../inspector/selection";
 import { ActiveFilters, BoardFilterMenu } from "./BoardFilterMenu";
 import { activeChoices, filterTasks, NO_FILTER, QUICK, quickCounts, type BoardFilter, type Quick } from "./filter";
 import { ProjectDot } from "../projects/marks";
 import { TaskBoard } from "./TaskBoard";
+
+type Layout = "columns" | "list";
 
 interface BoardDialogProps {
   open: boolean;
@@ -28,15 +31,8 @@ interface BoardDialogProps {
 }
 
 /** The board over the world. It covers only the stage: the inspector beside it shows the ticket one picks. */
-export function BoardDialog({ open, onOpenChange, container, title, tasks, projects, agents, company, deliveries, selectedId, filter, onFilter, onSelect }: BoardDialogProps) {
-  const mobile = useIsMobile();
-  const [chosen, setChosen] = useState<"columns" | "list" | null>(null);
-  const layout = chosen ?? (mobile ? "list" : "columns");
-  const applied = useDeferredValue(filter);
-  const visible = useMemo(() => filterTasks(tasks, applied, deliveries), [tasks, applied, deliveries]);
-  const counts = useMemo(() => quickCounts(tasks, applied, deliveries), [tasks, applied, deliveries]);
-  const offered = useMemo(() => (company ? projects.filter((project) => tasks.some((task) => task.projectId === project.id)) : []), [company, projects, tasks]);
-  const filtered = filter.quick !== "all" || filter.text.trim() !== "" || activeChoices(filter) > 0;
+export const BoardDialog = memo(function BoardDialog({ open, onOpenChange, container, title, tasks, projects, agents, company, deliveries, selectedId, filter, onFilter, onSelect }: BoardDialogProps) {
+  const [chosen, setChosen] = useState<Layout | null>(null);
 
   return (
     <StageDialog
@@ -45,7 +41,7 @@ export function BoardDialog({ open, onOpenChange, container, title, tasks, proje
       container={container}
       title={`Tafel · ${title}`}
       description="Alle Aufgaben des Bereichs nach Status"
-      className="@container inset-x-2 top-16 bottom-2 sm:inset-x-3 sm:bottom-3"
+      className={menuFrame}
       toolbar={
         <Button type="button" size="sm" onClick={() => onSelect({ kind: "new-task" })}>
           <PlusIcon data-icon="inline-start" />
@@ -53,6 +49,25 @@ export function BoardDialog({ open, onOpenChange, container, title, tasks, proje
         </Button>
       }
     >
+      <BoardContent tasks={tasks} projects={projects} agents={agents} company={company} deliveries={deliveries} selectedId={selectedId} filter={filter} onFilter={onFilter} onSelect={onSelect} chosen={chosen} onChoose={setChosen} />
+    </StageDialog>
+  );
+});
+
+type BoardContentProps = Pick<BoardDialogProps, "tasks" | "projects" | "agents" | "company" | "deliveries" | "selectedId" | "filter" | "onFilter" | "onSelect"> & { chosen: Layout | null; onChoose: (layout: Layout) => void };
+
+/** Filters and tickets; a part of its own, so a closed board costs nothing. */
+function BoardContent({ tasks, projects, agents, company, deliveries, selectedId, filter, onFilter, onSelect, chosen, onChoose }: BoardContentProps) {
+  const mobile = useIsMobile();
+  const layout = chosen ?? (mobile ? "list" : "columns");
+  const applied = useDeferredValue(filter);
+  const visible = useMemo(() => filterTasks(tasks, applied, deliveries), [tasks, applied, deliveries]);
+  const counts = useMemo(() => quickCounts(tasks, applied, deliveries), [tasks, applied, deliveries]);
+  const offered = useMemo(() => (company ? projects.filter((project) => tasks.some((task) => task.projectId === project.id)) : []), [company, projects, tasks]);
+  const filtered = filter.quick !== "all" || filter.text.trim() !== "" || activeChoices(filter) > 0;
+
+  return (
+    <>
       <div className="flex flex-wrap items-center gap-2 px-4 py-3">
         <ToggleGroup type="single" size="sm" value={filter.quick} onValueChange={(value) => value && onFilter({ ...filter, quick: value as Quick })} aria-label="Schnellfilter" className="max-w-full overflow-x-auto">
           {Object.entries(QUICK).map(([value, label]) => (
@@ -68,7 +83,7 @@ export function BoardDialog({ open, onOpenChange, container, title, tasks, proje
             <Input type="search" value={filter.text} onChange={(event) => onFilter({ ...filter, text: event.target.value })} placeholder="Suchen …" aria-label="Aufgaben durchsuchen" className="h-8 pl-8" />
           </div>
           <BoardFilterMenu filter={filter} agents={agents} onChange={onFilter} />
-          <ToggleGroup type="single" variant="outline" size="sm" value={layout} onValueChange={(value) => value && setChosen(value === "list" ? "list" : "columns")} aria-label="Darstellung">
+          <ToggleGroup type="single" variant="outline" size="sm" value={layout} onValueChange={(value) => value && onChoose(value === "list" ? "list" : "columns")} aria-label="Darstellung">
             <ToggleGroupItem value="columns" aria-label="Spalten">
               <Columns3Icon />
             </ToggleGroupItem>
@@ -99,6 +114,6 @@ export function BoardDialog({ open, onOpenChange, container, title, tasks, proje
         deliveries={deliveries}
         onReset={filtered ? () => onFilter({ ...NO_FILTER, sort: filter.sort }) : undefined}
       />
-    </StageDialog>
+    </>
   );
 }

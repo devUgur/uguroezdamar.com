@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { cn } from "@ugur/core";
+import { ThreadLink } from "../chat/ThreadLink";
 import type { Approval } from "../../types";
 import { ApprovalCard } from "../chat/ApprovalCard";
 import { Panel, textLink } from "./frame";
@@ -23,9 +23,9 @@ export function ApprovalsView({ title, approvals, onDecided, onBack }: Approvals
             <li key={approval.id} className="flex flex-col gap-1">
               <ApprovalCard approval={approval} onDecided={onDecided} />
               {approval.threadId ? (
-                <Link href={`/chat/${approval.threadId}`} className={cn(textLink, "self-end")}>
+                <ThreadLink threadId={approval.threadId} className={cn(textLink, "self-end")}>
                   Im Gespräch ansehen
-                </Link>
+                </ThreadLink>
               ) : null}
             </li>
           ))}

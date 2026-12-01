@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
+import { memo, useCallback } from "react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@ugur/ui";
 import { AgentActions, type AgentAction, type PersonFacts } from "./AgentActions";
 
@@ -19,7 +19,7 @@ interface FigureMenuProps {
 }
 
 /** The context menu of a figure. It hangs on a point of the picture: the figure itself is no element of the page. */
-export function FigureMenu({ click, facts, onAction, onClose }: FigureMenuProps) {
+export const FigureMenu = memo(function FigureMenu({ click, facts, onAction, onClose }: FigureMenuProps) {
   const x = click?.x ?? 0;
   const y = click?.y ?? 0;
   const anchor = useCallback(
@@ -38,4 +38,4 @@ export function FigureMenu({ click, facts, onAction, onClose }: FigureMenuProps)
       </DropdownMenuContent>
     </DropdownMenu>
   );
-}
+});

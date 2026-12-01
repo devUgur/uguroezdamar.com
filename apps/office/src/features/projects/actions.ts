@@ -6,6 +6,7 @@ import { agentsApi, isAgentsApiId } from "@/src/adapters/agents-api";
 import { getCurrentSession } from "@/src/adapters/session";
 import { officeOrigin, ownerAction, reason } from "@/src/adapters/viewer";
 import { field, PROJECT_ID, type ActionState } from "@/src/lib/action";
+import { chatHref } from "@/src/lib/place";
 import { fetchConnections } from "./queries";
 import type { Connections } from "./types";
 
@@ -44,7 +45,7 @@ export async function startProjectChat(_: ActionState | null, form: FormData): P
   return ownerAction(null, async ({ actor }) => {
     const thread = await agentsApi<{ id: string }>("/api/threads", actor, { method: "POST", body: { projectId: projectId(form) } });
     if (!isAgentsApiId(thread.id)) throw new Error("Unerwartete Antwort der API.");
-    redirect(`/chat/${thread.id}`);
+    redirect(chatHref(thread.id, projectId(form)));
   });
 }
 

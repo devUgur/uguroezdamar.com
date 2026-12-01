@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import { PanelRightOpenIcon } from "lucide-react";
 import { Button } from "@ugur/ui";
 import type { AgentSummary } from "../../types";
@@ -15,7 +16,7 @@ interface InspectorPillProps {
 }
 
 /** What is left of the inspector while it is closed: who is selected, in one line, and the way to the rest. */
-export function InspectorPill({ agent, state, ticket, onOpen }: InspectorPillProps) {
+export const InspectorPill = memo(function InspectorPill({ agent, state, ticket, onOpen }: InspectorPillProps) {
   if (!agent) return null;
   const activity = state?.activity ?? "idle";
   return (
@@ -28,4 +29,4 @@ export function InspectorPill({ agent, state, ticket, onOpen }: InspectorPillPro
       <PanelRightOpenIcon className="ml-1 text-muted-foreground" />
     </Button>
   );
-}
+});

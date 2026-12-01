@@ -2,7 +2,7 @@
 
 import { useCallback } from "react";
 import type { OfficeScope, ThreadProject } from "../../types";
-import { changeAddress, useAddress } from "./address";
+import { changeAddress, useAddressValue } from "./address";
 
 /**
  * The office scope lives in the query (?project=<id>, none = the company). Switching uses the History API
@@ -10,8 +10,7 @@ import { changeAddress, useAddress } from "./address";
  * so the room and its 3D scene simply stay. An unknown id reads as the company level, without a redirect.
  */
 export function useOfficeScope(projects: ThreadProject[]): [OfficeScope, (next: OfficeScope) => void] {
-  const searchParams = useAddress();
-  const requested = searchParams.get("project");
+  const requested = useAddressValue("project");
   const scope = requested && projects.some((project) => project.id === requested) ? requested : null;
 
   const setScope = useCallback((next: OfficeScope) => {
@@ -21,6 +20,8 @@ export function useOfficeScope(projects: ThreadProject[]): [OfficeScope, (next: 
       // Agents belong to every scope; anything else selected may not exist in the next one.
       if (!query.get("select")?.startsWith("agent:")) query.delete("select");
       query.delete("agent");
+      // The open conversation may belong to another project; the list offers those of this one.
+      query.delete("thread");
     });
   }, []);
 

@@ -97,10 +97,10 @@ Das Zeitlimit von 40 Minuten bleibt als Fangnetz für Schritte in der Cloud, der
 
 | Teil | Stand |
 | --- | --- |
-| Menü | gebaut: `/settings` als Fenster über dem Büro, erreichbar über die Seitenleiste, Strg + Komma, den Serverraum (Menü „Räume“ und Klick auf ein Rack) |
+| Menü | gebaut: `/settings` als Menü auf der Bühne des Büros, erreichbar über die Seitenleiste, Strg + Komma, den Serverraum (Menü „Räume“ und Klick auf ein Rack) |
 | Aus dem Portal übernommen | gebaut: Modelle und Schlüssel, Standardmodell je Rolle, Verbrauch mit Läufen, Limits (neu: auch je Projekt), Projekte mit GitHub, Sprints und Wissen, Mitarbeiter und Rollen, Autonomie, Rechner mit Freigabe im Browser |
 | Datenbank | gebaut: `GET /api/data`, Umgebung, Zeilen je Tabelle, Zeilen ansehen; nur lesend, Geheimnisse verdeckt |
-| Tafel | Glasfläche; die Welt steht darunter still |
+| Tafel | Glasfläche; die Welt läuft darunter weiter |
 | Bleibt im Portal | Team und Einladungen, Anfragen der Website, Portfolio (Neon) |
 | Offen | Abnahme durch den Owner; danach Entscheidung, ob die Portal-Seiten entfallen. Schreibende Aktionen sind nicht gegen dev ausgelöst, nur getestet |
 
@@ -123,6 +123,7 @@ Das Zeitlimit von 40 Minuten bleibt als Fangnetz für Schritte in der Cloud, der
 | Repositories verwalten | gebaut: Stand je Projekt, Wechsel in das Projekt, Tafel, Aufgabe, Gespräch, Autonomie; unter „Verbinden“ GitHub-Konto, Repository verbinden und entfernen |
 | Filter | gebaut: Bereich gilt für Büro, Tafel und Chats, wählbar auch am Eingabefeld; Projektreihe auf der Tafel |
 | Projektfarbe | gebaut: an der Figur (Projekt des Tickets), auf Karten und in Menüs; wer in einem anderen Projekt arbeitet, ist im gewählten Bereich blasser beschriftet und im Team-Menü getrennt |
+| Menüs als eine Einheit | gebaut: Tafel, Projekte, Chats und Einstellungen liegen im selben Rahmen mittig links vom Inspector, mit Bewegung beim Öffnen, Schließen und Wechseln; die Welt läuft weiter; Chats ohne Seitenwechsel |
 | Offen | Abnahme durch den Owner; Projekt eines freien Gesprächs an der Figur (die API meldet es nicht); Schlange und Vorrang je Projekt; weitere Anbieter neben GitHub |
 
 **Bewusst noch nicht:** eigene Einstellungen je Platz (Modell, Budget) und eine feste Zahl von Cloud-Plätzen. Rolle und Mitarbeiter sind in der Tabelle `agents` weiter eins; ADR 0048 nennt, wann sich das ändert.
@@ -350,7 +351,7 @@ Die Auswahl steht in der URL (`/?select=agent:developer&tab=chat`, `?view=board`
 | `/board` | Board in voller Breite, Vorhaben und Sprints | Dialog |
 | `/activity` | Läufe und Trace | Portal `/usage/runs/[id]` |
 | `/usage` | Verbrauch: Modelle, Infrastruktur, Budgets | Portal `/usage` |
-| `/threads/[id]` | Ein Gespräch in voller Breite, vor allem mobil | `/chat/[threadId]` |
+| `?view=chats&thread=` | Alle Gespräche als Menü über dem Büro | `/chat/[threadId]` (leitet weiter) |
 
 **Portal (konfigurieren):**
 

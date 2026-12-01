@@ -80,8 +80,6 @@ interface OfficeWorldProps {
   insets: RefObject<Insets>;
   prefs: StagePrefs | null;
   canDraw: boolean | null;
-  /** Another page is shown: the world waits as it is. */
-  paused: boolean;
   /** The scene is drawn. */
   onReady?: () => void;
   onFailure: () => void;
@@ -96,7 +94,7 @@ interface OfficeWorldProps {
  * The office itself, over the whole stage: the 3D scene or the flat map of the same simulation. Nothing that lies over
  * it unmounts or resizes it; the layers only tell it, in `insets`, which part they cover.
  */
-export const OfficeWorld = memo(function OfficeWorld({ agents, states, simulation, team, selectedId, onSelect, onMenu, board, projects, signs, onServers, camera, insets, prefs, canDraw, paused, onReady, onFailure, bubbles, work, scope }: OfficeWorldProps) {
+export const OfficeWorld = memo(function OfficeWorld({ agents, states, simulation, team, selectedId, onSelect, onMenu, board, projects, signs, onServers, camera, insets, prefs, canDraw, onReady, onFailure, bubbles, work, scope }: OfficeWorldProps) {
   const [ready, setReady] = useState(false);
   const labels = useRef<LabelElements>(new Map());
   const keys = useMemo(() => cameraKeys(camera), [camera]);
@@ -123,7 +121,7 @@ export const OfficeWorld = memo(function OfficeWorld({ agents, states, simulatio
       className="relative h-full w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
     >
       <SceneBoundary onError={onFailure}>
-        <OfficeScene team={team} simulation={simulation} selectedId={selectedId} onSelect={onSelect} onMenu={onMenu} labels={labels} camera={camera} insets={insets} quality={prefs.quality} onReady={markReady} paused={paused} board={board} projects={projects} signs={signs} onServers={onServers} />
+        <OfficeScene team={team} simulation={simulation} selectedId={selectedId} onSelect={onSelect} onMenu={onMenu} labels={labels} camera={camera} insets={insets} quality={prefs.quality} onReady={markReady} board={board} projects={projects} signs={signs} onServers={onServers} />
       </SceneBoundary>
       <FigureLabels agents={agents} states={states} simulation={simulation} selectedId={selectedId} elements={labels} mode={prefs.labels} bubbles={bubbles} work={work} scope={scope} />
       {/* The same office, drawn at once: it is there before the scene is, and gives way to it. */}

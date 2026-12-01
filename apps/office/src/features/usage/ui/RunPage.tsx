@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowLeftIcon, MessageSquareIcon } from "lucide-react";
 import { cn } from "@ugur/core";
 import { Button } from "@ugur/ui";
+import { chatHref } from "@/src/lib/place";
 import { Notice, Page } from "@/src/ui/parts";
 import { ms, RUN_STATUS, time, tokens, usd } from "../format";
 import type { ModelCallRow, RunTrace, ToolCallRow } from "../types";
@@ -60,7 +61,7 @@ export function RunPage({ trace, error }: { trace: RunTrace | null; error: strin
           </Button>
           {run?.threadId ? (
             <Button asChild variant="outline" size="sm">
-              <Link href={`/chat/${run.threadId}`}>
+              <Link href={chatHref(run.threadId)}>
                 <MessageSquareIcon />
                 Gespräch
               </Link>

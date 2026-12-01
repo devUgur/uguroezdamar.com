@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { memo, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { EllipsisVerticalIcon, ExternalLinkIcon, LogOutIcon, MonitorIcon, MoonIcon, Settings2Icon, SunIcon, SunMoonIcon } from "lucide-react";
@@ -33,7 +33,7 @@ const THEMES = [
 ] as const;
 
 /** The way into the settings, and beside it what one needs quickly: colors, the portal, signing out. */
-export function AccountMenu() {
+export const AccountMenu = memo(function AccountMenu() {
   const { theme, setTheme } = useThemeChoice();
   const { isMobile, setOpenMobile } = useSidebar();
   const pathname = usePathname();
@@ -96,4 +96,4 @@ export function AccountMenu() {
       </SidebarMenuItem>
     </SidebarMenu>
   );
-}
+});

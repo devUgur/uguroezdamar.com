@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { AgentsApiError, agentsApi, agentsApiOrigin, isAgentsApiId } from "@/src/adapters/agents-api";
 import { getCurrentSession } from "@/src/adapters/session";
 import { fetchOfficeBoard } from "./queries";
@@ -40,13 +39,20 @@ function assertThread(threadId: string): void {
   if (!isAgentsApiId(threadId)) throw new Error("Ungültiger Thread.");
 }
 
-export async function createThread(form: FormData): Promise<void> {
-  const projectId = form.get("projectId");
-  const within = typeof projectId === "string" && projectId !== "";
-  if (within && !isProjectId(projectId)) throw new Error("Ungültiges Projekt.");
-  const thread = await agentsApi<Thread>("/api/threads", await actor(), { method: "POST", body: within ? { projectId } : {} });
-  revalidatePath("/chat", "layout");
-  redirect(within ? `/chat/${thread.id}?project=${projectId}` : `/chat/${thread.id}`);
+/** All open conversations, newest first. */
+export async function loadThreads(): Promise<Thread[]> {
+  return agentsApi<Thread[]>("/api/threads", await actor());
+}
+
+/** A new conversation with the chief, in a project or on the company level. */
+export async function startThread(projectId: string | null): Promise<ActionResult & { threadId?: string }> {
+  try {
+    if (projectId !== null && !isProjectId(projectId)) throw new Error("Ungültiges Projekt.");
+    const thread = await agentsApi<Thread>("/api/threads", await actor(), { method: "POST", body: projectId ? { projectId } : {} });
+    return { ok: true, threadId: thread.id };
+  } catch (error) {
+    return failure(error);
+  }
 }
 
 export async function sendMessage(threadId: string, text: string): Promise<ActionResult> {
@@ -59,7 +65,6 @@ export async function sendMessage(threadId: string, text: string): Promise<Actio
       await actor(),
       { method: "POST", body: { text: trimmed.slice(0, 20_000) } },
     );
-    revalidatePath("/chat", "layout");
     return { ok: result.accepted, message: result.message };
   } catch (error) {
     return failure(error);
@@ -80,7 +85,6 @@ export async function chooseModel(threadId: string, model: ModelChoice | null): 
   try {
     assertThread(threadId);
     await agentsApi(`/api/threads/${threadId}`, await actor(), { method: "PATCH", body: { model } });
-    revalidatePath(`/chat/${threadId}`);
     return { ok: true };
   } catch (error) {
     return failure(error);
@@ -93,18 +97,20 @@ export async function chooseProject(threadId: string, projectId: string | null):
     assertThread(threadId);
     if (projectId !== null && !isProjectId(projectId)) return { ok: false, error: "Ungültiges Projekt." };
     const thread = await agentsApi<{ notice?: string }>(`/api/threads/${threadId}`, await actor(), { method: "PATCH", body: { projectId } });
-    revalidatePath(`/chat/${threadId}`);
     return { ok: true, message: thread.notice };
   } catch (error) {
     return failure(error);
   }
 }
 
-export async function archiveThread(threadId: string): Promise<void> {
-  assertThread(threadId);
-  await agentsApi(`/api/threads/${threadId}`, await actor(), { method: "DELETE" });
-  revalidatePath("/chat", "layout");
-  redirect("/chat");
+export async function archiveThread(threadId: string): Promise<ActionResult> {
+  try {
+    assertThread(threadId);
+    await agentsApi(`/api/threads/${threadId}`, await actor(), { method: "DELETE" });
+    return { ok: true };
+  } catch (error) {
+    return failure(error);
+  }
 }
 
 export async function decideApproval(approvalId: string, decision: "approve" | "reject"): Promise<ActionResult> {
@@ -230,7 +236,6 @@ export async function sendToAgents(target: "all" | string[], projectId: string |
       }
     }),
   );
-  revalidatePath("/chat", "layout");
   return results;
 }
 

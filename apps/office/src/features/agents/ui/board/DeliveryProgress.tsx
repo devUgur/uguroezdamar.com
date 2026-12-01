@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useTransition } from "react";
 import { cn } from "@ugur/core";
 import { Button, toast } from "@ugur/ui";
+import { ThreadLink } from "../chat/ThreadLink";
 import { cancelDelivery, retryDelivery } from "../../actions";
 import type { AgentSummary, OfficeDelivery } from "../../types";
 import { runningStep } from "./progress";
@@ -83,9 +83,9 @@ export function DeliveryProgress({ delivery, agents, onChanged, steps = DELIVERY
                 </details>
               ) : null}
               {last ? (
-                <Link href={`/chat/${last.threadId}`} className="mt-1 inline-block text-muted-foreground underline underline-offset-2">
+                <ThreadLink threadId={last.threadId} className="mt-1 inline-block text-muted-foreground underline underline-offset-2">
                   {last === running ? "Live ansehen" : "Protokoll"}
-                </Link>
+                </ThreadLink>
               ) : null}
             </li>
           );

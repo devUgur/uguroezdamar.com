@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ThreadLink } from "../chat/ThreadLink";
 import type { AgentConfig } from "../../types";
 import { Facts, mono, Section } from "./ConfigParts";
 
@@ -60,9 +61,9 @@ export function WorkSection({ work }: { work: AgentConfig["work"] }) {
                 <span>{STATUS_LABEL[task.status] ?? task.status}</span>
                 <span>Priorität {PRIORITY_LABEL[task.priority] ?? task.priority}</span>
                 {task.threadId ? (
-                  <Link href={`/chat/${task.threadId}`} className="underline underline-offset-4">
+                  <ThreadLink threadId={task.threadId} className="underline underline-offset-4">
                     Lauf öffnen
-                  </Link>
+                  </ThreadLink>
                 ) : null}
               </span>
             </li>

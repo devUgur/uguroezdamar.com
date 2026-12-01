@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { cn } from "@ugur/core";
+import { ThreadLink } from "../chat/ThreadLink";
 import type { AgentSummary, OfficeBoard, OfficeScope } from "../../types";
 import { progressLine, runningStep } from "../board/progress";
 import { useNow } from "../board/useNow";
@@ -39,9 +39,9 @@ export function RunningNow({ board, scope, agents, onSelect }: RunningNowProps) 
               </span>
             </button>
             {/* Every step of the run as it happens: messages, tools, tokens (ADR 0049). */}
-            <Link href={`/chat/${step.threadId}`} className="shrink-0 py-2 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
+            <ThreadLink threadId={step.threadId} className="shrink-0 py-2 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
               Live
-            </Link>
+            </ThreadLink>
           </li>
         ))}
       </ul>

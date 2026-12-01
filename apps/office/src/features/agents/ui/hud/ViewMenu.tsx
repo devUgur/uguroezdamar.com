@@ -1,6 +1,6 @@
 "use client";
 
-import type { RefObject } from "react";
+import { memo, type RefObject } from "react";
 import { BoxIcon, ChevronDownIcon, EyeIcon, GaugeIcon, MapIcon, TagIcon, VideoIcon } from "lucide-react";
 import {
   Button,
@@ -53,7 +53,7 @@ const CAMERA: { label: string; keys: string; act: (camera: CameraApi) => void }[
 ];
 
 /** How the office is shown: 3D or map, names, speech bubbles, sharpness, and the camera with its keys. */
-export function ViewMenu({ prefs, canDraw, camera, agents, onChange }: ViewMenuProps) {
+export const ViewMenu = memo(function ViewMenu({ prefs, canDraw, camera, agents, onChange }: ViewMenuProps) {
   const flat = prefs.mode === "2d" || !canDraw;
   return (
     <DropdownMenu>
@@ -61,7 +61,7 @@ export function ViewMenu({ prefs, canDraw, camera, agents, onChange }: ViewMenuP
         <Button type="button" variant="ghost" size="sm" aria-label="Ansicht">
           <EyeIcon />
           <span className="hidden @2xl:inline">Ansicht</span>
-          <ChevronDownIcon className="text-muted-foreground" />
+          <ChevronDownIcon className="hidden text-muted-foreground @md:block" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" sideOffset={8} className="w-56">
@@ -140,4 +140,4 @@ export function ViewMenu({ prefs, canDraw, camera, agents, onChange }: ViewMenuP
       </DropdownMenuContent>
     </DropdownMenu>
   );
-}
+});

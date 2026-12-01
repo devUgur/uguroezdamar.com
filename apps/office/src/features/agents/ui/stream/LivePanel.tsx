@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 import { cn } from "@ugur/core";
 import { Maximize2Icon, XIcon } from "lucide-react";
 import { Button } from "@ugur/ui";
@@ -27,7 +27,7 @@ interface LivePanelProps {
 const LINES = 12;
 
 /** The run of whoever is selected, over the input: what is said, which tool runs, the tokens; the newest at the bottom. */
-export function LivePanel({ person, seat, state, tasks, onOpen, onHide }: LivePanelProps) {
+export const LivePanel = memo(function LivePanel({ person, seat, state, tasks, onOpen, onHide }: LivePanelProps) {
   const { events, writing, status } = useActivity(seat ? { seatId: seat.id, personId: person.id } : { agentId: person.id });
   const now = useNow(true, 60_000);
   const run = useMemo(() => runsOf(events, tasks, now ?? 0)[0], [events, tasks, now]);
@@ -70,7 +70,7 @@ export function LivePanel({ person, seat, state, tasks, onOpen, onHide }: LivePa
       </div>
     </section>
   );
-}
+});
 
 function Line({ entry }: { entry: TranscriptEntry }) {
   switch (entry.kind) {

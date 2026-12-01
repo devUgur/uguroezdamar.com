@@ -107,7 +107,7 @@ export {
   ResizablePanelGroup,
 } from "./primitives/resizable";
 export type { PanelImperativeHandle as PanelHandle } from "react-resizable-panels";
-export { StageDialog } from "./primitives/stage-dialog";
+export { StageBackdrop, StageDialog } from "./primitives/stage-dialog";
 export {
   Toggle,
   toggleVariants,

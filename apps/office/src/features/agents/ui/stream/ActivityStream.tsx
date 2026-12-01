@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useMemo, useState } from "react";
 import { cn } from "@ugur/core";
 import { Button, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast } from "@ugur/ui";
+import { ThreadLink } from "../chat/ThreadLink";
 import type { AgentSummary, OfficeTask, Seat } from "../../types";
 import { addressOf } from "../../person";
 import { AgentAvatar } from "../hud/AgentAvatar";
@@ -130,9 +130,9 @@ function Run({ run, person, streaming, open }: { run: StreamRun; person: AgentSu
         <div className="flex flex-col gap-3 px-3 pb-4">
           {run.entries.length > SHOWN_ENTRIES ? <p className="text-xs text-muted-foreground">Die letzten {SHOWN_ENTRIES} Einträge.</p> : null}
           <RunTranscript entries={run.entries.slice(-SHOWN_ENTRIES)} streaming={streaming} running={working} status="" />
-          <Link href={`/chat/${run.threadId}`} className="self-start text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground">
+          <ThreadLink threadId={run.threadId} className="self-start text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground">
             Ganzes Protokoll und Gespräch
-          </Link>
+          </ThreadLink>
         </div>
       ) : null}
     </details>

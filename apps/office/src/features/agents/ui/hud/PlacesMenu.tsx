@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type RefObject } from "react";
+import { memo, useState, type RefObject } from "react";
 import { cn } from "@ugur/core";
 import { ChartColumnIcon, ChevronUpIcon, DatabaseIcon, FolderGit2Icon, HouseIcon, MapPinIcon, NavigationIcon, ServerIcon, ShieldCheckIcon, SquareKanbanIcon, type LucideIcon } from "lucide-react";
 import {
@@ -61,7 +61,7 @@ const ACTIONS: Partial<Record<RoomKind, { action: PlaceAction; label: string; ic
 };
 
 /** The rooms: each opens what is there, who is there, and flies to it. */
-export function PlacesMenu({ simulation, agents, camera, onSelect, onAction }: PlacesMenuProps) {
+export const PlacesMenu = memo(function PlacesMenu({ simulation, agents, camera, onSelect, onAction }: PlacesMenuProps) {
   // Who is where changes all the time; the menu shows the moment it was opened.
   const [present, setPresent] = useState<Readonly<Record<string, string>>>({});
   const { rooms } = simulation.plan;
@@ -132,4 +132,4 @@ export function PlacesMenu({ simulation, agents, camera, onSelect, onAction }: P
       </DropdownMenuContent>
     </DropdownMenu>
   );
-}
+});

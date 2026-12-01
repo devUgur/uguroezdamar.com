@@ -1,6 +1,6 @@
 "use client";
 
-import type { RefObject } from "react";
+import { memo, type RefObject } from "react";
 import { HouseIcon, MinusIcon, PlusIcon, RotateCcwIcon, RotateCwIcon, type LucideIcon } from "lucide-react";
 import { Button, ButtonGroup, Tooltip, TooltipContent, TooltipTrigger } from "@ugur/ui";
 import type { CameraApi } from "../world/CameraRig";
@@ -14,7 +14,7 @@ const BUTTONS: { label: string; icon: LucideIcon; act: (camera: CameraApi) => vo
 ];
 
 /** The camera in five buttons, for whoever has no wheel or no second mouse button. */
-export function CameraDock({ camera }: { camera: RefObject<CameraApi | null> }) {
+export const CameraDock = memo(function CameraDock({ camera }: { camera: RefObject<CameraApi | null> }) {
   return (
     <ButtonGroup aria-label="Kamera" className="h-9 divide-x divide-border overflow-hidden rounded-md border border-border bg-background shadow-sm">
       {BUTTONS.map(({ label, icon: Icon, act }) => (
@@ -29,4 +29,4 @@ export function CameraDock({ camera }: { camera: RefObject<CameraApi | null> }) 
       ))}
     </ButtonGroup>
   );
-}
+});

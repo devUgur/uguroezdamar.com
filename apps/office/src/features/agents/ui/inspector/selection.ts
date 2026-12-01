@@ -11,7 +11,7 @@ export const AGENT_TABS = ["chat", "log", "work", "settings", "profile"] as cons
 export type AgentTab = (typeof AGENT_TABS)[number];
 
 /** The middle of the office: the world, or what lies over it in full width. */
-export type MainView = "world" | "board" | "projects";
+export type MainView = "world" | "board" | "projects" | "chats";
 
 const AREAS = ["usage", "activity", "work", "approvals", "autonomy", "initiatives"] as const;
 /** "cloud" or "node:<id>" (GET /api/seats). */
@@ -51,5 +51,11 @@ export function parseTab(query: Query): AgentTab {
 
 export function parseMainView(query: Query): MainView {
   const view = query.get("view");
-  return view === "board" || view === "projects" ? view : "world";
+  return view === "board" || view === "projects" || view === "chats" ? view : "world";
+}
+
+/** The open conversation of the chats. */
+export function parseThread(query: Query): string | null {
+  const thread = query.get("thread");
+  return thread && ID.test(thread) ? thread : null;
 }

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { CloudIcon, MonitorIcon } from "lucide-react";
 import { Badge, Button } from "@ugur/ui";
+import { chatHref } from "@/src/lib/place";
 import { ActionForm, Submit } from "@/src/ui/ActionForm";
 import { CopyBlock } from "@/src/ui/CopyBlock";
 import { Box, Dot } from "@/src/ui/parts";
@@ -42,7 +43,7 @@ export function SeatCard({ seat, stage, names, canManage }: SeatCardProps) {
         <ul className="flex flex-col gap-1 text-sm">
           {seat.jobs.map((job) => (
             <li key={job.threadId}>
-              <Link href={`/chat/${job.threadId}`} className="underline-offset-4 hover:underline">
+              <Link href={chatHref(job.threadId)} className="underline-offset-4 hover:underline">
                 {job.title}
               </Link>
               <span className="text-muted-foreground"> · {project(job.projectId)}</span>

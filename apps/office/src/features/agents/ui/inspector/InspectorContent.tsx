@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import type { AgentSummary, Approval, OfficeBoard, OfficeScope, OfficeTask, ThreadProject } from "../../types";
 import { STATUS_LABEL } from "../board/board";
 import { NewTaskForm } from "../board/NewTaskForm";
@@ -46,7 +47,7 @@ interface InspectorContentProps {
 }
 
 /** The view of the inspector for what is selected. */
-export function InspectorContent({ selection, tab, title, scope, board, tasks, approvals, projects, agents, people, team, states, canManage, onSelect, onTab, onBoard, onAction, onDecided, onChanged }: InspectorContentProps) {
+export const InspectorContent = memo(function InspectorContent({ selection, tab, title, scope, board, tasks, approvals, projects, agents, people, team, states, canManage, onSelect, onTab, onBoard, onAction, onDecided, onChanged }: InspectorContentProps) {
   const back = () => onSelect(null);
   const projectName = (id: string | null) => projects.find((project) => project.id === id)?.name ?? id ?? "ohne Projekt";
 
@@ -124,7 +125,7 @@ export function InspectorContent({ selection, tab, title, scope, board, tasks, a
       );
     }
   }
-}
+});
 
 function Missing({ what, onBack }: { what: string; onBack: () => void }) {
   return (
