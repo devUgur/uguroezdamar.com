@@ -108,12 +108,12 @@ Das Zeitlimit von 40 Minuten bleibt als Fangnetz für Schritte in der Cloud, der
 
 | Teil | Stand |
 | --- | --- |
-| Alle Entwickler im Eingabefeld, je Platz ein eigenes Gespräch | gebaut; die Antwort kommt aus der Cloud, Arbeit auf dem Rechner bleibt ein Ticket |
+| Alle Entwickler im Eingabefeld, je Platz ein eigenes Gespräch | gebaut; seit ADR 0055 antwortet der Rechner selbst, die Cloud nur mit Begründung |
 | „Was machst du gerade?“ | gebaut: `team_status` für jeden Agenten in Gesprächen |
 | Wartet statt arbeitet | gebaut: Schritt mit offener Freigabe ist `waiting_approval`; ein schon offener Pull Request braucht keine Freigabe mehr |
 | Live-Text | gebaut: Sprechblase schreibt mit, Stream der Auswahl über dem Eingabefeld, beides unter „Ansicht“ einstellbar |
 | Verlauf | gebaut: alle Läufe mit Schritten und Tokens, für alle, je Agent und je Platz |
-| Gespräch direkt mit Claude Code auf dem Rechner, Ticket fest an einen Rechner | offen |
+| Gespräch direkt mit Claude Code auf dem Rechner, Ticket fest an einen Rechner | gebaut ([ADR 0055](../architecture/decisions/0055-conversations-on-machines-and-placement.md)), Abnahme auf dev offen |
 
 **Projektübergreifend arbeiten (01.12.2026, Teil von S3 in der Oberfläche):**
 
@@ -124,7 +124,7 @@ Das Zeitlimit von 40 Minuten bleibt als Fangnetz für Schritte in der Cloud, der
 | Filter | gebaut: Bereich gilt für Büro, Tafel und Chats, wählbar auch am Eingabefeld; Projektreihe auf der Tafel |
 | Projektfarbe | gebaut: an der Figur (Projekt des Tickets), auf Karten und in Menüs; wer in einem anderen Projekt arbeitet, ist im gewählten Bereich blasser beschriftet und im Team-Menü getrennt |
 | Menüs als eine Einheit | gebaut: Tafel, Projekte, Chats und Einstellungen liegen im selben Rahmen mittig links vom Inspector, mit Bewegung beim Öffnen, Schließen und Wechseln; die Welt läuft weiter; Chats ohne Seitenwechsel |
-| Offen | Abnahme durch den Owner; Projekt eines freien Gesprächs an der Figur (die API meldet es nicht); Schlange und Vorrang je Projekt; weitere Anbieter neben GitHub |
+| Offen | Abnahme durch den Owner; Projekt eines freien Gesprächs an der Figur (die API meldet es nicht); weitere Anbieter neben GitHub. Vorrang je Projekt ist gebaut (ADR 0055) |
 
 **Berechtigungen, arbeitsbereite Plätze, Sprints nebeneinander (01.12.2026, [ADR 0054](../architecture/decisions/0054-permissions-per-employee-and-ready-seats.md)):**
 
@@ -140,13 +140,27 @@ Anlass war die Rückmeldung des Owners vom 01.12.2026: Berechtigungen je Mitarbe
 | Einstellungen | gebaut: Arbeit (Projekte, Team, Berechtigungen), Ressourcen (Modelle, Rechner, Verbrauch), Office (Daten, Darstellung); ein Menü für Fenster, Übersicht und Seitenleiste |
 | Sprints | gebaut: mehrere Tickets eines Sprints nebeneinander, soweit die Limits es erlauben (Vorgabe weiter eines je Projekt); ein fertiger Sprint schließt und startet den nächsten des freigegebenen Plans; „Starten“ beginnt die Arbeit |
 | Vom Owner zu tun | Den zweiten Agenten auf dem PC beenden und den doppelten Arbeitsplatz im Office entfernen; auf dem anderen Computer `pnpm ugur node join` ausführen; laufende Agenten einmal neu starten, damit sie ihren Namen melden |
-| Offen | Abnahme auf dev; Planung als Gespräch mit Überarbeitung des Plans; Gespräch direkt mit dem Coding-CLI auf dem Rechner; Entscheidungen E12 und E13 |
+| Offen | Abnahme auf dev; Planung als Gespräch mit Überarbeitung des Plans; Entscheidungen E12 und E13 |
+
+**Lokal arbeiten wie am eigenen Rechner (01.12.2026, [ADR 0055](../architecture/decisions/0055-conversations-on-machines-and-placement.md)):**
+
+| Teil | Stand |
+| --- | --- |
+| Auftrag `ask` neben `implement` | gebaut: Das Coding-CLI liest im Container den Stand des Projekts, bekommt Verlauf und neue Nachricht und antwortet mit Text. Geänderte Dateien werden auf dem Rechner verworfen, die Antwort nennt nur ihre Zahl. Protokoll und Live-Text über `job_transcript` und `job_delta` |
+| Weg in der Laufzeit | gebaut: Gespräch mit Platz und Projekt geht an den Rechner, wenn er arbeitsbereit und frei ist. Sonst antwortet die Cloud und beginnt mit „Aus der Cloud beantwortet: …“ und dem Grund (offline, kein Docker, beschäftigt, kein Projekt, nur Cloud, älterer Agent). Der Satz kommt von der Plattform, nicht vom Modell |
+| Verbrauch | gebaut: Der Lauf steht mit `seat_id` und Tokens, ohne Dollarbetrag. Übernimmt die Cloud die Runde, ist es ein Lauf der Cloud |
+| Ein Auftrag je Rechner | bleibt: Wer umsetzt, beantwortet nichts; wer antwortet, bekommt kein Ticket. `GET /api/seats` zeigt den Rechner so lange als arbeitend (`answering`), das Schild am Platz sagt „im Gespräch“ |
+| Ältere Agenten | Ein Rechner meldet, welche Aufträge er kennt (`capabilities.jobs`). Ohne diese Angabe setzt er weiter Tickets um; für Gespräche muss sein Agent einmal neu gestartet werden, und die Antwort aus der Cloud sagt das |
+| Aus dem Gespräch wird Arbeit an diesem Platz | gebaut: „Bau das“ wird ein Ticket im Backlog mit `tasks.seat_id`; nur dieser Rechner setzt es um, und ist er nicht frei, wartet das Ticket auf ihn. Starten bleibt beim Owner. `PATCH /api/tasks/:id` mit `seatId: null` löst es |
+| Vorrang je Projekt | gebaut: `local-first` (Vorgabe), `local-only`, `cloud-only`, auf der Projektseite unter „Umsetzung“ zusammen mit dem Coding-CLI des Projekts. Bei `local-first` nennt der Schritt den Grund, wenn die Cloud umsetzt. Bei `local-only` wartet das Ticket und sagt, worauf; es startet, sobald ein Rechner frei wird oder sich arbeitsbereit meldet |
+| Beweis als Test | erledigt: `tests/scenario-conversation-on-a-machine.test.ts` mit simuliertem Rechner, simuliertem GitHub und der echten Laufzeit |
+| Offen | Abnahme auf dev mit einem neu gestarteten Agenten; Platz eines Tickets an der Karte im Office; Wartezeit vor dem Rückfall bei `local-first`; Gespräch stoppen bricht den Lauf auf dem Rechner nicht ab; jede Frage lädt den Quellstand neu |
 
 **Nächste Schritte daraus, in dieser Reihenfolge:**
 
 1. **Planen im Gespräch.** Der Owner plant mit dem Planer in einem Gespräch, das zum Vorhaben gehört. Der Plan ist ein Entwurf (Ziel je Sprint, Tickets mit Kriterien und Abhängigkeiten), den der Owner ansieht, ändern lässt und freigibt; erst die Freigabe legt Tickets und Sprints an. Heute entstehen sie vor der Freigabe, und es gibt nur „freigeben“ oder „abbrechen“.
 2. **Sprints mit Sinn.** `sprint_propose` prüft, dass ein Sprint ein Ziel hat, nur Tickets seines Vorhabens enthält, keine Abhängigkeit in einen späteren Sprint zeigt und in die Plätze passt. Die Planansicht zeigt je Sprint Ziel, Tickets und was nebeneinander laufen kann.
-3. **Lokal arbeiten wie am eigenen Rechner.** Das Gespräch mit dem Entwickler eines Rechners führt das dort angemeldete Coding-CLI, im Checkout des Projekts; ein Wunsch aus diesem Gespräch wird ein Ticket für genau diesen Platz. Dazu Vorrang je Projekt (`local-first`, `local-only`) statt des stillen Rückfalls auf die Cloud.
+3. **Lokal arbeiten wie am eigenen Rechner.** Gebaut am 01.12.2026 (ADR 0055, Tabelle oben): Das Gespräch mit dem Entwickler eines Rechners führt das dort angemeldete Coding-CLI, im Checkout des Projekts; ein Wunsch aus diesem Gespräch wird ein Ticket für genau diesen Platz; der Vorrang je Projekt ersetzt den stillen Rückfall auf die Cloud. Offen ist die Abnahme auf dev.
 
 **Bewusst noch nicht:** eigene Einstellungen je Platz (Modell, Budget) und eine feste Zahl von Cloud-Plätzen. Rolle und Mitarbeiter sind in der Tabelle `agents` weiter eins; ADR 0048 nennt, wann sich das ändert.
 
@@ -320,8 +334,8 @@ Für den Code heißt das: `apps/api/src` bekommt dieselben fünf Einstiege wie e
 
 1. Passt die Datenrichtlinie des Projekts zum Platz?
 2. Erfüllt der Platz die Anforderungen des Tickets (Container, Coding-CLI, Betriebssystem)?
-3. Vorrang nach Priorität des Tickets, dann nach Einstellung des Projekts: `local-first` (Standard), `cloud-first`, `local-only`, `cloud-only`.
-4. Ist kein lokaler Platz frei, wartet das Ticket eine einstellbare Zeit und geht danach in die Cloud, sofern das Projekt es erlaubt.
+3. Vorrang nach Priorität des Tickets, dann nach Einstellung des Projekts: `local-first` (Standard), `local-only`, `cloud-only`. Gebaut mit ADR 0055; `cloud-first` entfällt. Ein Ticket kann zusätzlich einem Rechner gehören (`tasks.seat_id`).
+4. Ist kein lokaler Platz frei, wartet das Ticket eine einstellbare Zeit und geht danach in die Cloud, sofern das Projekt es erlaubt. Stand: Bei `local-first` geht es sofort in die Cloud und nennt den Grund, bei `local-only` wartet es ohne Frist (`workflow_waits`).
 
 Jeder Auftrag hat eine Lease. Läuft sie ab, kommt das Ticket zurück in die Schlange und der Wechsel steht im Verlauf.
 
@@ -593,4 +607,4 @@ Am 30.11.2026 arbeiteten drei Sitzungen gleichzeitig im selben Checkout. Ein Com
 - [Durchstich-Plan](durchstich-plan.md) und [Plan für den lokalen Entwickler](local-developer-plan.md): Verlauf und Details zu D0–D5 und L0–L4
 - [Agenten-Firmenplan](agent-company-plan.md), [Office-Brain-Roadmap](../architecture/office-brain/roadmap.md), [Plattform-Migration](../architecture/platform-migration.md): frühere Fahrpläne, als Verlauf
 - [Cloudflare-Verbrauch](../operations/cloudflare-usage.md): Kontingente und Verbrauchsmodell
-- [ADR 0042](../architecture/decisions/0042-hybrid-execution-nodes.md) (Rechner), [ADR 0043](../architecture/decisions/0043-task-intelligence-and-deterministic-model-routing.md) (Klassifizierung), [ADR 0046](../architecture/decisions/0046-one-github-app-from-a-manifest.md) (GitHub App)
+- [ADR 0042](../architecture/decisions/0042-hybrid-execution-nodes.md) (Rechner), [ADR 0043](../architecture/decisions/0043-task-intelligence-and-deterministic-model-routing.md) (Klassifizierung), [ADR 0046](../architecture/decisions/0046-one-github-app-from-a-manifest.md) (GitHub App), [ADR 0055](../architecture/decisions/0055-conversations-on-machines-and-placement.md) (Gespräch auf dem Rechner, Vorrang je Projekt)

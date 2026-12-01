@@ -177,3 +177,7 @@ Der Owner soll beim Verbinden einer Maschine nichts abtippen oder kopieren müss
 ## Nachtrag 01.12.2026: mehrere CLIs
 
 Codex und GitHub Copilot sind neben Claude Code angebunden, die Anmeldung von Codex ist gelöst: [ADR 0052](0052-coding-clis-behind-one-contract.md). `node coder-token` heißt jetzt `node coder login claude`; der alte Name gilt weiter.
+
+## Nachtrag 01.12.2026: zweiter Auftrag `ask`, Rechner nennen ihre Aufträge
+
+Neben `implement` gibt es den nur lesenden Auftrag `ask` für Gespräche: derselbe Checkout im selben Container, als Ergebnis Text statt Dateien. Ein Rechner meldet mit jedem Lebenszeichen, welche Aufträge sein Agent kennt (`capabilities.jobs`); die Plattform schickt eine Art nur dorthin, wo sie genannt ist. Entscheidung, Vertrag und Vorrang je Projekt: [ADR 0055](0055-conversations-on-machines-and-placement.md).
