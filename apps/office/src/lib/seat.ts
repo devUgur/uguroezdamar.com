@@ -43,7 +43,7 @@ export const READY_LABEL: Record<ReadyState, string> = {
 export const BLOCKER: Record<SeatBlocker, { label: string; hint: string }> = {
   offline: { label: "Nicht verbunden", hint: "Den Agenten auf diesem Rechner starten." },
   silent: { label: "Kein Lebenszeichen", hint: "Die Verbindung steht noch, aber der Rechner meldet sich nicht mehr. Schläft er, oder ist das Netz weg? Sonst den Agenten neu starten." },
-  no_containers: { label: "Docker läuft nicht", hint: "Docker Desktop starten. Der Rechner meldet es beim nächsten Lebenszeichen, spätestens nach vier Minuten." },
+  no_containers: { label: "Docker läuft nicht", hint: "Docker Desktop starten. Der Rechner meldet es beim nächsten Lebenszeichen, spätestens nach vier Minuten. Seine Coding-CLIs nennt er erst, wenn Docker läuft." },
   no_coder: { label: "Kein Coding-CLI angemeldet", hint: "Eines deiner Abos für diesen Rechner anmelden: claude, codex oder copilot." },
   coder_paused: { label: "Kontingent aufgebraucht oder Anmeldung abgelaufen", hint: "Das Coding-CLI dieses Rechners ist für 30 Minuten ausgesetzt; solange übernimmt ein anderer Platz." },
 };
@@ -53,8 +53,9 @@ export function readinessOf(seat: SeatFacts): Readiness {
   if (seat.readiness) return seat.readiness;
   if (seat.status !== "online") return { state: "offline", blockers: ["offline"] };
   const blockers: SeatBlocker[] = [];
+  // Without Docker a machine reports no CLIs at all, so only Docker is known to be missing.
   if (seat.kind === "node" && !seat.capabilities?.containers) blockers.push("no_containers");
-  if (seat.kind === "node" && !seat.capabilities?.coders.length) blockers.push("no_coder");
+  else if (seat.kind === "node" && !seat.capabilities?.coders.length) blockers.push("no_coder");
   if (seat.jobs.length) return { state: seat.jobs.some((job) => job.status !== "waiting_approval") ? "working" : "waiting", blockers };
   return { state: blockers.length ? "blocked" : "ready", blockers };
 }

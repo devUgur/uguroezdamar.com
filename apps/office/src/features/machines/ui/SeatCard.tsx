@@ -56,7 +56,7 @@ export function SeatCard({ seat, stage, names, canManage }: SeatCardProps) {
       ) : (
         <p className="text-sm text-muted-foreground">
           {state === "ready" ? "Nimmt das nächste Ticket." : state === "blocked" ? "Verbunden, nimmt aber kein Ticket. Was fehlt, steht unten." : seat.lastSeenAt ? `Zuletzt da: ${when(seat.lastSeenAt * 1000)}` : "Noch nie verbunden."}
-          {online && isNode && seat.lastSeenAt ? ` Letztes Lebenszeichen ${seenText(seat.lastSeenAt, Date.now())}.` : null}
+          {online && isNode && seat.lastSeenAt ? ` Letztes Lebenszeichen: ${seenText(seat.lastSeenAt, Date.now())}` : null}
         </p>
       )}
 
