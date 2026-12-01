@@ -141,6 +141,10 @@ function reduce(current: LiveRun, type: string, data: Record<string, unknown>): 
     case "local_implementation":
       if (LOCAL_ENDED.has(text(data.phase))) return { ...current, running: false, status: "", streaming: "" };
       return { ...current, running: true, status: data.phase === "progress" ? `lokal · ${text(data.step)}` : "arbeitet lokal …" };
+    case "local_ask":
+      // The turn ends with the developer's message, wherever it was written (ADR 0055).
+      if (data.phase === "cloud" || data.phase === "failed" || data.phase === "lost") return { ...current, running: true, status: "antwortet aus der Cloud …", streaming: "" };
+      return data.phase === "answered" ? current : { ...current, running: true, status: data.phase === "progress" && data.step === "source" ? "Rechner lädt den Quellstand …" : "antwortet auf dem Rechner …" };
     case "stage_paused":
       return { ...current, status: `Etappe ${text(data.stage)} fertig, geht weiter …` };
     case "tool_call": {

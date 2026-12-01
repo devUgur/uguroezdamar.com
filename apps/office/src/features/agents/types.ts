@@ -271,6 +271,8 @@ export interface Seat {
   recent: SeatRun[];
   /** Newest conversations with the developer of this machine; missing from an API before ADR 0051. */
   conversations?: string[];
+  /** The conversation this machine's coding CLI answers right now (ADR 0055); missing from an API before it. */
+  answering?: string | null;
 }
 
 /** Times in milliseconds, as the usage ledger keeps them; jobs and lastSeenAt count in seconds. */

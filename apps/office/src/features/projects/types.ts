@@ -12,6 +12,10 @@ export interface Project {
   modelPolicy: "strict" | "open";
   /** False while the policy just follows the repository's visibility. */
   modelPolicyExplicit: boolean;
+  /** Where tickets are implemented (ADR 0055): the owner's machines first, only there, or only in the cloud. */
+  placement: "local-first" | "local-only" | "cloud-only";
+  /** The coding CLI for this project on the owner's machines (ADR 0052); null: the platform chooses. */
+  coder: "claude" | "codex" | "copilot" | null;
 }
 
 /** A repository the agent token can see; `projectId` is set once it is registered as a project. */

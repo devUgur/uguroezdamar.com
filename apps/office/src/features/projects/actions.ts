@@ -86,6 +86,32 @@ export async function setModelPolicy(_: ActionState | null, form: FormData): Pro
   });
 }
 
+/** Where the project's tickets are implemented (ADR 0055); empty returns to the default, machines first. */
+export async function setPlacement(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction("providers:write", async ({ actor, scopes }) => {
+    const value = field(form, "placement");
+    const placement = value === "local-only" || value === "cloud-only" ? value : null;
+    await agentsApi(`/api/projects/${projectId(form)}`, actor, { method: "PATCH", body: { placement }, scopes });
+    revalidatePath("/settings/projects", "layout");
+    return placement === "local-only"
+      ? "Nur auf deinen Rechnern: Ein Ticket wartet, bis einer frei ist."
+      : placement === "cloud-only"
+        ? "Nur in der Cloud: Tickets und Gespräche dieses Projekts laufen nicht auf deinen Rechnern."
+        : "Zuerst deine Rechner, sonst die Cloud.";
+  });
+}
+
+/** The coding CLI that works on this project on the owner's machines (ADR 0052); empty lets the platform choose. */
+export async function setCoder(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction("providers:write", async ({ actor, scopes }) => {
+    const value = field(form, "coder");
+    const coder = value === "claude" || value === "codex" || value === "copilot" ? value : null;
+    await agentsApi(`/api/projects/${projectId(form)}`, actor, { method: "PATCH", body: { coder }, scopes });
+    revalidatePath("/settings/projects", "layout");
+    return coder ? "Dieses Projekt geht auf deinen Rechnern nur an dieses Coding-CLI." : "Die Plattform wählt das Coding-CLI.";
+  });
+}
+
 /** Starts or refreshes the knowledge index; it runs in the background in stages. */
 export async function reindexKnowledge(_: ActionState | null, form: FormData): Promise<ActionState> {
   return ownerAction(null, async ({ actor }) => {

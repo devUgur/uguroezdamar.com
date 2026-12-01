@@ -127,7 +127,7 @@ export function signsOf(seats: Seat[], projectName: (id: string) => string): Rec
       const online = seat.status === "online";
       const job = seat.jobs.find((entry) => !isWaiting(entry)) ?? seat.jobs[0];
       // Connected is not ready: a desk whose machine lacks Docker or a signed-in CLI does not say "frei".
-      const text = !online ? "offline" : job ? (isWaiting(job) ? "wartet auf dich" : job.projectId ? projectName(job.projectId) : "im Auftrag") : readinessOf(seat).state === "blocked" ? "nicht bereit" : "frei";
+      const text = !online ? "offline" : job ? (isWaiting(job) ? "wartet auf dich" : job.projectId ? projectName(job.projectId) : "im Auftrag") : seat.answering ? "im Gespräch" : readinessOf(seat).state === "blocked" ? "nicht bereit" : "frei";
       return [seat.occupant.id, { seatId: seat.id, title: seat.name, text, online, working: online && job !== undefined && !isWaiting(job) }];
     }),
   );

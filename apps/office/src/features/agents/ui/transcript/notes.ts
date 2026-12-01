@@ -34,6 +34,23 @@ function local(data: Record<string, unknown>): Note | null {
   }
 }
 
+/** A conversation answered on a machine (ADR 0055). The answer itself is the message; these lines say where it came from. */
+function ask(data: Record<string, unknown>): Note | null {
+  switch (data.phase) {
+    case "started":
+      return { tone: "info", text: "Der Rechner hat die Nachricht übernommen" };
+    case "progress":
+      return { tone: "info", text: `Rechner: ${data.step === "source" ? "lädt den Quellstand" : "das Coding-CLI liest und antwortet"}` };
+    case "cloud":
+      return { tone: "info", text: `Die Cloud antwortet: ${str(data.reason)}` };
+    case "failed":
+    case "lost":
+      return { tone: "error", text: `Der Rechner hat nicht geantwortet: ${str(data.reason)}` };
+    default:
+      return null;
+  }
+}
+
 export function noteOf(type: string, data: Record<string, unknown>): Note | null {
   switch (type) {
     case "approval_requested":
@@ -56,6 +73,10 @@ export function noteOf(type: string, data: Record<string, unknown>): Note | null
       return { tone: data.state === "failed" ? "error" : "info", text: `Prüfung ${VERIFY[str(data.state)] ?? str(data.state)}` };
     case "local_implementation":
       return local(data);
+    case "local_ask":
+      return ask(data);
+    case "implementation_placed":
+      return { tone: "info", text: `${data.where === "waiting" ? "Wartet auf einen Rechner" : "Umsetzung in der Cloud"}: ${str(data.reason)}` };
     default:
       return null;
   }
