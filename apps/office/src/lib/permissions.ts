@@ -41,8 +41,8 @@ export interface Policies {
 
 export const LEVEL: Record<Level, { label: string; hint: string }> = {
   manual: { label: "Manuell", hint: "Jede schreibende Aktion wartet auf dich." },
-  balanced: { label: "Ausgewogen", hint: "Commits auf Arbeitszweige laufen allein, Pull Requests mit Freigabe." },
-  high: { label: "Hoch", hint: "Auch Pull Requests laufen allein, und deine Rechner setzen Tickets um." },
+  balanced: { label: "Ausgewogen", hint: "Deine Rechner setzen Tickets um und committen auf Arbeitszweige; Pull Requests warten auf dich." },
+  high: { label: "Hoch", hint: "Auch Pull Requests laufen allein; mergen tust du." },
   max: { label: "Maximal", hint: "Alles innerhalb der festen Grenzen läuft allein, bis zum Merge." },
 };
 

@@ -28,7 +28,7 @@ export function Placement({ project, canManage }: { project: Project; canManage:
   return (
     <Box className="grid items-center gap-x-4 gap-y-3 @2xl:grid-cols-[1fr_16rem]">
       <p className="text-sm text-muted-foreground">
-        <span className="font-medium text-foreground">{where.name}</span> {where.hint} Auf einem Rechner arbeitet ein Projekt ab Autonomie „Hoch“.
+        <span className="font-medium text-foreground">{where.name}</span> {where.hint} Tickets setzt ein Rechner ab Autonomie „Ausgewogen“ um; ein Gespräch beantwortet er auf jeder Stufe.
       </p>
       <ActionForm action={setPlacement} values={{ projectId: project.id }}>
         <InstantSelect key={placement} name="placement" defaultValue={placement === "local-first" ? "" : placement} disabled={!canManage} aria-label="Ort der Umsetzung" className={selectField}>

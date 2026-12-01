@@ -80,7 +80,7 @@ const BOARD: OfficeBoard = {
       { id: "pipeline", label: "CI/CD, Deploy-Konfiguration", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
     ],
     automations: [
-      { id: "local", label: "Tickets auf deinen Rechnern umsetzen, mit dem Coding-CLI deines Abos", from: "high", below: "Darunter setzt der Entwickler in der Cloud um, mit einem API-Modell.", never: null },
+      { id: "local", label: "Tickets auf deinen Rechnern umsetzen, mit dem Coding-CLI deines Abos", from: "balanced", below: "Darunter setzt der Entwickler in der Cloud um, mit einem API-Modell, und fragt vor jedem Commit.", never: null },
       { id: "merge", label: "Pull Request nach bestandener Prüfung mergen", from: "max", below: "Darunter mergst du selbst.", never: "Nie bei geschützten Dateien und nie im Repository der Plattform." },
     ],
     agents: [

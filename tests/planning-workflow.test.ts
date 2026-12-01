@@ -103,10 +103,14 @@ describe("planning an initiative", () => {
     expect(await db.prepare("SELECT status FROM tasks WHERE id = ?").bind(reset.id).first()).toEqual({ status: "ready" });
     expect(await open(db)).toMatchObject({ step: "implement", agent_id: "developer" });
 
-    // one ticket at a time: while login is in the team's hands nothing else starts; once it awaits acceptance, reset follows
+    // reset builds on login: it waits while login is in the team's hands, and also while login awaits Ugur's
+    // acceptance, because its code is not on the target branch before the merge (E13). Once login is done, it follows.
     expect(await continueSprint(env, "owner", approved.sprintId)).toBeNull();
     await db.prepare("UPDATE workflow_runs SET status = 'awaiting_acceptance' WHERE task_id = ?").bind(login.id).run();
     await db.prepare("UPDATE tasks SET status = 'qa' WHERE id = ?").bind(login.id).run();
+    expect(await continueSprint(env, "owner", approved.sprintId)).toBeNull();
+    await db.prepare("UPDATE workflow_runs SET status = 'done' WHERE task_id = ?").bind(login.id).run();
+    await db.prepare("UPDATE tasks SET status = 'done' WHERE id = ?").bind(login.id).run();
     expect(await continueSprint(env, "owner", approved.sprintId)).toBe(reset.id);
   });
 

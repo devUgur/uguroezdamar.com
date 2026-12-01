@@ -27,7 +27,7 @@ const unchanged = (id: string) => ({
   durationMs: 1_000,
 });
 
-function setup(level: "max" | "balanced", coders = ["claude"], git: { branchHead?: string; ahead?: number; movedTo?: string } = {}) {
+function setup(level: "max" | "balanced" | "manual", coders = ["claude"], git: { branchHead?: string; ahead?: number; movedTo?: string } = {}) {
   let refReads = 0;
   const chats: string[] = [];
   const resumed: { approved: boolean }[] = [];
@@ -101,8 +101,8 @@ describe("the developer on the owner's machine", () => {
     expect(taskId).toBeTruthy();
   });
 
-  it("stays with the cloud developer below autonomy high or without a coder node", async () => {
-    const low = setup("balanced");
+  it("stays with the cloud developer where every commit waits for Ugur, or without a coder node", async () => {
+    const low = setup("manual");
     await start(low);
     expect(low.dispatched).toHaveLength(0);
     expect(low.chats).toHaveLength(1);
@@ -111,6 +111,25 @@ describe("the developer on the owner's machine", () => {
     await start(noCoder);
     expect(noCoder.dispatched).toHaveLength(0);
     expect(noCoder.chats).toHaveLength(1);
+  });
+
+  it("works on the machine from 'balanced' on: the commit runs alone, the pull request waits for Ugur (E12)", async () => {
+    const h = setup("balanced");
+    await start(h);
+    expect(h.chats).toHaveLength(0);
+    expect(h.dispatched).toHaveLength(1);
+    await localImplementationFinished(h.env, "owner", NODE, { ...unchanged(h.dispatched[0]!.id), files: [{ path: "README.md", content: "# Projekt" }] });
+    // Committed to the ticket's branch with the machine's run as its evidence; nothing leaves the branch without Ugur.
+    expect(h.github.filter((call) => call.method === "POST" && call.url.endsWith("/git/commits"))).toHaveLength(1);
+    expect(await h.db.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'code_verified'").first()).toMatchObject({ n: 1 });
+    expect(h.github.some((call) => call.method === "POST" && call.url.endsWith("/pulls"))).toBe(false);
+    expect(await h.db.prepare("SELECT action, status FROM approvals").first()).toMatchObject({ action: "repo_open_pull_request", status: "pending" });
+    expect(await h.db.prepare("SELECT status FROM workflow_steps WHERE step = 'implement'").first()).toMatchObject({ status: "waiting_approval" });
+    // He approves: exactly that pull request is opened, and the step goes on.
+    const { id } = (await h.db.prepare("SELECT id FROM approvals").first<{ id: string }>())!;
+    expect((await h.request(`/api/approvals/${id}`, { method: "POST", body: { decision: "approve" } })).status).toBe(200);
+    expect(h.github.filter((call) => call.method === "POST" && call.url.endsWith("/pulls"))).toHaveLength(1);
+    expect(h.resumed).toMatchObject([{ approved: true }]);
   });
 
   it("ignores answers from another node and sends a red run back for another round", async () => {

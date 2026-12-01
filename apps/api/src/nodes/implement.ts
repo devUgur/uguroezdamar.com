@@ -5,7 +5,7 @@ import { liveViewers } from "../live/presence.ts";
 import { batchedLive } from "../runtime/live-batch.ts";
 import { hubObjectName } from "../tenancy.ts";
 import { effectivePolicy } from "../projects/policy.ts";
-import { AUTOMATIONS, reaches } from "../policy/catalog.ts";
+import { AUTOMATIONS, type AutonomyLevel, reaches } from "../policy/catalog.ts";
 import { agentLevel, decide, recordDecision } from "../policy/engine.ts";
 import { SubrequestBudget } from "../runtime/budget.ts";
 import { gh } from "../tools/github.ts";
@@ -96,6 +96,9 @@ interface SeatQuery {
   strict?: boolean;
 }
 
+/** The levels as the Office names them, for the sentence that says why a machine does not implement. */
+const LEVEL_WORDS: Record<AutonomyLevel, string> = { manual: "Manuell", balanced: "Ausgewogen", high: "Hoch", max: "Maximal" };
+
 const BLOCKER_WORDS: Record<SeatBlocker, string> = {
   offline: "ist offline",
   silent: "hat sich seit einigen Minuten nicht gemeldet",
@@ -109,7 +112,8 @@ const BLOCKER_WORDS: Record<SeatBlocker, string> = {
  * readiness (work/seats.ts, blockersOf): connected, a sign of life, containers, a CLI that is signed in and has quota.
  * On top of them: the machine serves this project, has the CLI the project chose, takes this kind of job, and is free.
  * One job per machine (office master plan, S2): a machine that works is skipped, so a second machine takes the second
- * ticket. An implementation also needs the level local work starts from (commits and PRs then need no approval).
+ * ticket. An implementation also needs the level local work starts from (the commit to the ticket's branch then needs
+ * no approval; the pull request follows the level).
  */
 export async function findLocalSeat(env: Env, tenantId: string, projectId: string, query: SeatQuery = {}): Promise<LocalSeat | NoLocalSeat> {
   const kind = query.kind ?? "implement";
@@ -131,7 +135,7 @@ export async function findLocalSeat(env: Env, tenantId: string, projectId: strin
 
   if (kind === "implement") {
     const { level } = await agentLevel(env.DB, tenantId, projectId, "developer");
-    if (!reaches(level, AUTOMATIONS.local.from)) return { reason: "Die Umsetzung auf Rechnern beginnt ab Autonomie „Hoch“; der Entwickler steht in diesem Projekt darunter." };
+    if (!reaches(level, AUTOMATIONS.local.from)) return { reason: `Die Umsetzung auf Rechnern beginnt ab Autonomie „${LEVEL_WORDS[AUTOMATIONS.local.from]}“; der Entwickler steht in diesem Projekt darunter.` };
   }
 
   const choice = await coderChoice(env, tenantId, projectId);

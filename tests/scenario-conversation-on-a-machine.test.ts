@@ -487,15 +487,15 @@ describe("where a project is implemented", () => {
 
   it("local-only below the level machines work from: the ticket waits and names the level", async () => {
     const h = setup();
-    await office(h, { level: "balanced" });
+    await office(h, { level: "manual" });
     await h.request("/api/projects/mnp", { method: "PATCH", headers: OWNER, body: { placement: "local-only" } });
     const taskId = await ticket(h);
     await deliver(h, taskId);
-    expect((await runOf(h, taskId))?.note).toContain("Die Umsetzung auf Rechnern beginnt ab Autonomie „Hoch“");
+    expect((await runOf(h, taskId))?.note).toContain("Die Umsetzung auf Rechnern beginnt ab Autonomie „Ausgewogen“");
     expect(h.cloud).toEqual([]);
     // A question changes nothing and needs no level: the machine still answers the conversation.
     const threadId = await conversation(h);
-    await say(h, threadId, "Was fehlt für Hoch?");
+    await say(h, threadId, "Was fehlt für Ausgewogen?");
     expect(h.dispatched.map((entry) => entry.job.kind)).toEqual(["ask"]);
     // The owner lets the project fall back to the cloud: the waiting ticket starts there.
     await h.request("/api/projects/mnp", { method: "PATCH", headers: OWNER, body: { placement: null } });

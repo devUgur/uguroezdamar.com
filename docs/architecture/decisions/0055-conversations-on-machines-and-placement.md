@@ -11,7 +11,7 @@ Der Owner will im Office ein Projekt wählen und dort arbeiten wie am eigenen Re
 
 1. Das Gespräch mit dem Entwickler eines Rechners führte die Cloud mit einem API-Modell. Es kostete Dollar, las das Repository nur über GitHub und sagte selbst, dass es den Rechner nicht erreicht.
 2. Aus so einem Gespräch ließ sich nichts für diesen Rechner in Auftrag geben. Ein Ticket ging an den Rechner, der sich zuletzt gemeldet hatte, oder in die Cloud.
-3. War kein Rechner frei oder stand das Projekt unter „Hoch“, übernahm still die Cloud. Wo ein Projekt umgesetzt wird, war nirgends einstellbar, das Coding-CLI des Projekts nur über die API.
+3. War kein Rechner frei oder stand das Projekt unter der Stufe, ab der Rechner umsetzen, übernahm still die Cloud. Wo ein Projekt umgesetzt wird, war nirgends einstellbar, das Coding-CLI des Projekts nur über die API.
 
 ## Entscheidung
 
@@ -39,7 +39,7 @@ Hat ein Gespräch einen Platz (`threads.seat_id`) und ein Projekt, fragt die Lau
 - **Kann er:** Die Runde wartet auf seine Antwort. Kein API-Modell wird gefragt. Der Lauf steht mit `seat_id` im Verbrauch, mit den Tokens aus dem Protokoll und ohne Dollarbetrag.
 - **Kann er nicht:** Die Cloud antwortet wie bisher, und ihre Antwort beginnt mit einem Satz: „Aus der Cloud beantwortet: Der Rechner „Desktop“ ist offline.“ Den Satz setzt die Plattform, nicht das Modell; er steht in der gespeicherten Nachricht und im Ereignis. Gründe sind unter anderem: offline, kein Docker, kein angemeldetes CLI, beschäftigt, kein Projekt gewählt, Projekt auf „nur Cloud“, älterer Agent.
 - **Scheitert er mittendrin** (Kontingent leer, Anmeldung ungültig, Rechner weg, keine Antwort in der Zeit), übernimmt die Cloud dieselbe Runde mit diesem Grund. Ein leeres Kontingent setzt das CLI wie bei einem Ticket 30 Minuten aus.
-- **Autonomie spielt für eine Frage keine Rolle.** Sie ändert nichts; die Schwelle „ab Hoch“ gilt weiter nur für die Umsetzung. Die Datenrichtlinie gilt: Ein strenges Projekt und ein Gespräch, das schon private Inhalte gesehen hat, gehen nur an Claude Code.
+- **Autonomie spielt für eine Frage keine Rolle.** Sie ändert nichts; die Schwelle der Umsetzung auf Rechnern (seit E12 ab „Ausgewogen“, ADR 0054, Nachtrag 2) gilt weiter nur für Tickets. Die Datenrichtlinie gilt: Ein strenges Projekt und ein Gespräch, das schon private Inhalte gesehen hat, gehen nur an Claude Code.
 
 ### 3. Aus dem Gespräch wird Arbeit an diesem Platz
 

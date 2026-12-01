@@ -686,11 +686,15 @@ export async function continueSprints(env: Env, tenantId?: string): Promise<numb
 const SPRINT_STARTS = 6;
 
 /**
- * The sprint cycle. Every ready ticket whose dependencies are done or ready for acceptance may start, as far as the
+ * The sprint cycle. Every ready ticket whose dependencies are done may start, as far as the
  * limits of the owner let it: how many tickets run at once in the project and in total (work/limits.ts). With one per
  * project, the default, a sprint runs one ticket after the other; with two, two seats work on the same sprint side by
  * side. While a ticket of the sprint waits for Ugur nothing new starts: what stopped it may stop the next one as well.
  * Returns the first ticket that started; when nothing is left to do, the sprint is finished and the next one begins.
+ *
+ * A dependency is met once its ticket is done, which means merged (owner, 01.12.2026, E13): a ticket that builds on
+ * another starts from the target branch and needs that code there. Below "max" it therefore waits until Ugur has
+ * accepted what it builds on; tickets without that dependency go on meanwhile.
  */
 export async function continueSprint(env: Env, tenantId: string, sprintId: string): Promise<string | null> {
   const sprint = await env.DB.prepare("SELECT status FROM sprints WHERE tenant_id = ? AND id = ?").bind(tenantId, sprintId).first<{ status: string }>();
@@ -703,7 +707,7 @@ export async function continueSprint(env: Env, tenantId: string, sprintId: strin
     `SELECT t.id FROM tasks t
       WHERE t.tenant_id = ? AND t.sprint_id = ? AND t.status = 'ready' AND t.kind IN ('story', 'task')
         AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks b ON b.id = d.depends_on AND b.tenant_id = d.tenant_id
-                         WHERE d.tenant_id = t.tenant_id AND d.task_id = t.id AND b.status NOT IN ('done', 'qa'))
+                         WHERE d.tenant_id = t.tenant_id AND d.task_id = t.id AND b.status != 'done')
       ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, t.created_at, t.rowid LIMIT ?`,
   ).bind(tenantId, sprintId, SPRINT_STARTS).all<{ id: string }>();
   let first: string | null = null;
