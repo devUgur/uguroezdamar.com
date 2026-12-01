@@ -140,13 +140,26 @@ Anlass war die Rückmeldung des Owners vom 01.12.2026: Berechtigungen je Mitarbe
 | Einstellungen | gebaut: Arbeit (Projekte, Team, Berechtigungen), Ressourcen (Modelle, Rechner, Verbrauch), Office (Daten, Darstellung); ein Menü für Fenster, Übersicht und Seitenleiste |
 | Sprints | gebaut: mehrere Tickets eines Sprints nebeneinander, soweit die Limits es erlauben (Vorgabe weiter eines je Projekt); ein fertiger Sprint schließt und startet den nächsten des freigegebenen Plans; „Starten“ beginnt die Arbeit |
 | Vom Owner zu tun | Den zweiten Agenten auf dem PC beenden und den doppelten Arbeitsplatz im Office entfernen; auf dem anderen Computer `pnpm ugur node join` ausführen; laufende Agenten einmal neu starten, damit sie ihren Namen melden |
-| Offen | Abnahme auf dev; Planung als Gespräch mit Überarbeitung des Plans; Gespräch direkt mit dem Coding-CLI auf dem Rechner; Entscheidungen E12 und E13 |
+| Offen | Abnahme auf dev; Gespräch direkt mit dem Coding-CLI auf dem Rechner; Entscheidungen E12 und E13 |
+
+**Plan ansehen, überarbeiten lassen, freigeben; Sprints mit Ziel (01.12.2026, [ADR 0054, Nachtrag 1](../architecture/decisions/0054-permissions-per-employee-and-ready-seats.md#nachtrag-1-01122026-plan-überarbeiten-sprints-mit-prüfbarem-ziel)):**
+
+| Teil | Stand |
+| --- | --- |
+| Änderungen verlangen | gebaut: Wartet der Plan auf die Freigabe, schickt der Owner ihn mit seinen Wünschen zurück (`POST /api/initiatives/:id/revise`), so oft er will. „Planung“ läuft erneut mit seinen Worten und dem vorigen Plan |
+| Keine doppelten Tickets | gebaut: Jeder neue Durchgang von „Planung“ verwirft zuerst, was der Planer angelegt und niemand angefasst hat (Tickets, leere Epics, leere geplante Sprints). Das gilt auch nach Rückfragen und nach einem Zeitlimit. Was der Owner selbst angelegt oder gestartet hat, bleibt. Die Tickets entstehen weiter vor der Freigabe, als Entwurf im Backlog; warum nicht als eigener Entwurf, steht in der ADR |
+| Sprints mit Sinn | gebaut: `sprint_propose` verlangt ein Ziel in einem Satz, nimmt nur Tickets des eigenen Vorhabens, die in keinem Sprint liegen, und lehnt eine Abhängigkeit in einen späteren Sprint ab. Sprints laufen in der Reihenfolge der Vorschläge. Der Planer schneidet nach: prüfbares Ergebnis je Sprint, Abhängigkeiten früher, Paralleles in denselben Sprint |
+| Prompt und Werkzeug passen zusammen | gebaut: Der Planer klassifiziert Tickets nicht mehr; das leitet die Plattform ab |
+| Planansicht | gebaut: beim Vorhaben je Sprint Ziel, Tickets, Abnahmekriterien, Abhängigkeiten mit Sprint, wie viele Tickets nebeneinander starten können, Tickets ohne Sprint, bisherige Änderungswünsche; „Änderungen verlangen“ neben „Planung freigeben“ (`GET /api/initiatives/:id/plan`) |
+| Gespräch zum Vorhaben | gebaut: „Mit dem Planer sprechen“ öffnet ein Gespräch, das am Vorhaben hängt. Der Planer kennt dort Wunsch, Stand und Plan, legt selbst keine Tickets an und schickt Änderungswünsche mit `plan_revise` in die Planung |
+| Beweis als Test | `tests/planning-workflow.test.ts` (Überarbeitung ohne Doppel, Prüfungen von `sprint_propose`, Gespräch), `tests/office-plan.test.tsx` (Ansicht); grün auf SQLite und Postgres |
+| Offen | Abnahme durch den Owner auf dev mit einem echten Lauf des Planers; im Browser ist die Ansicht noch nicht gesehen. „Abbrechen“ lässt den Entwurf im Backlog stehen. `sprint_propose` prüft nicht, ob ein Sprint in die Plätze passt. Das Gespräch öffnet sich im Menü „Chats“, nicht neben dem Plan |
 
 **Nächste Schritte daraus, in dieser Reihenfolge:**
 
-1. **Planen im Gespräch.** Der Owner plant mit dem Planer in einem Gespräch, das zum Vorhaben gehört. Der Plan ist ein Entwurf (Ziel je Sprint, Tickets mit Kriterien und Abhängigkeiten), den der Owner ansieht, ändern lässt und freigibt; erst die Freigabe legt Tickets und Sprints an. Heute entstehen sie vor der Freigabe, und es gibt nur „freigeben“ oder „abbrechen“.
-2. **Sprints mit Sinn.** `sprint_propose` prüft, dass ein Sprint ein Ziel hat, nur Tickets seines Vorhabens enthält, keine Abhängigkeit in einen späteren Sprint zeigt und in die Plätze passt. Die Planansicht zeigt je Sprint Ziel, Tickets und was nebeneinander laufen kann.
-3. **Lokal arbeiten wie am eigenen Rechner.** Das Gespräch mit dem Entwickler eines Rechners führt das dort angemeldete Coding-CLI, im Checkout des Projekts; ein Wunsch aus diesem Gespräch wird ein Ticket für genau diesen Platz. Dazu Vorrang je Projekt (`local-first`, `local-only`) statt des stillen Rückfalls auf die Cloud.
+1. **Planung auf dev abnehmen.** Ein Vorhaben planen lassen, den Plan lesen, einmal zurückschicken, einmal im Gespräch ändern lassen, freigeben. Danach entscheiden: verwirft „abbrechen“ den Entwurf, und sollen Entwürfe auf der Tafel gekennzeichnet sein?
+2. **Lokal arbeiten wie am eigenen Rechner.** Das Gespräch mit dem Entwickler eines Rechners führt das dort angemeldete Coding-CLI, im Checkout des Projekts; ein Wunsch aus diesem Gespräch wird ein Ticket für genau diesen Platz. Dazu Vorrang je Projekt (`local-first`, `local-only`) statt des stillen Rückfalls auf die Cloud.
+3. **Sprint passt in die Plätze.** Die Planung kennt die Limits und die arbeitsbereiten Plätze und schneidet danach, wie viel nebeneinander läuft.
 
 **Bewusst noch nicht:** eigene Einstellungen je Platz (Modell, Budget) und eine feste Zahl von Cloud-Plätzen. Rolle und Mitarbeiter sind in der Tabelle `agents` weiter eins; ADR 0048 nennt, wann sich das ändert.
 
@@ -288,7 +301,7 @@ Für den Code heißt das: `apps/api/src` bekommt dieselben fünf Einstiege wie e
 | --- | --- | --- | --- | --- |
 | 1 | Wunsch im Office beschreiben | Owner | 0 | — |
 | 2 | Rückfragen | Chef | wenige | nur wenn Fragen offen sind |
-| 3 | Plan, Tickets, Sprint | Planer | ein Lauf | Freigabe des Plans, außer bei „max“ |
+| 3 | Plan, Tickets, Sprints | Planer | ein Lauf, je Änderungswunsch ein weiterer | Freigabe des Plans oder Änderungswünsche, außer bei „max“ |
 | 4 | Issues in GitHub anlegen | Plattform | 0 | — |
 | 5 | Ticket einem freien Arbeitsplatz zuteilen | Plattform (Verteiler) | 0 | — |
 | 6 | Umsetzung mit Tests | Entwickler | lokal über das Abo, sonst Cloud | nur bei harten Regeln |
