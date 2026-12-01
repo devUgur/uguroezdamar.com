@@ -1,3 +1,4 @@
+import { BLOCKER, readinessOf, type SeatBlocker } from "../../lib/seat";
 import type { Seat, Stage } from "./types";
 
 /**
@@ -31,23 +32,22 @@ export function connectSteps(stage: Stage, origin: string): Step[] {
 export interface Missing {
   label: string;
   hint: string;
-  command: string;
+  /** null: nothing to run, the hint says what to do. */
+  command: string | null;
 }
 
 /** What a machine lacks before it takes tickets, each with the command that fixes it. */
 export function missing(seat: Seat, stage: Stage): Missing[] {
   if (seat.kind === "cloud") return [];
-  const list: Missing[] = [];
-  if (seat.status !== "online") list.push({ label: "Nicht verbunden", hint: "Den Agenten auf diesem Rechner starten.", command: commands.start(stage) });
-  if (!seat.capabilities?.containers) list.push({ label: "Docker läuft nicht", hint: "Docker Desktop starten, dann den Agenten neu starten.", command: commands.start(stage) });
-  if (!seat.capabilities?.coders.length) list.push({ label: "Kein Coding-CLI angemeldet", hint: "Eines deiner Abos für diesen Rechner anmelden: claude, codex oder copilot.", command: commands.login("claude", nodeId(seat), stage) });
-  return list;
-}
-
-const PLATFORM: Record<string, string> = { win32: "Windows", darwin: "macOS", linux: "Linux" };
-
-export function deviceText({ device }: Pick<Seat, "device">): string {
-  return [device?.platform ? (PLATFORM[device.platform] ?? device.platform) : null, device?.logicalCpus ? `${device.logicalCpus} Kerne` : null, device?.memoryBytes ? `${Math.round(device.memoryBytes / 1024 ** 3)} GB` : null].filter(Boolean).join(" · ");
+  // The command that helps; Docker and a paused CLI need none.
+  const command: Record<SeatBlocker, string | null> = {
+    offline: commands.start(stage),
+    silent: commands.start(stage),
+    no_containers: null,
+    no_coder: commands.login("claude", nodeId(seat), stage),
+    coder_paused: null,
+  };
+  return readinessOf(seat).blockers.map((blocker) => ({ ...BLOCKER[blocker], command: command[blocker] }));
 }
 
 /** The code a machine shows, as the API accepts it. */

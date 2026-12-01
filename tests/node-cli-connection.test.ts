@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { processAlive } from "../tooling/cli/src/coders/vault.ts";
-import { REPLACED_CLOSE_CODE, ResultOutbox } from "../tooling/cli/src/commands/node.ts";
+import { pairingRefusal, REPLACED_CLOSE_CODE, ResultOutbox } from "../tooling/cli/src/commands/node.ts";
 
 /**
  * Found in the proof run of 30.11.2026: two `node connect` processes of the same node took the connection from each
@@ -38,5 +38,24 @@ describe("one process per node", () => {
     expect(processAlive(Number("kein-pid"))).toBe(false);
     expect(processAlive(2 ** 30)).toBe(false);
     expect(REPLACED_CLOSE_CODE).toBe(4001);
+  });
+});
+
+describe("one workplace per computer", () => {
+  const never = () => false;
+  it("pairs a computer that has no identity yet", () => {
+    expect(pairingRefusal("dev", [], false, never)).toBeNull();
+  });
+
+  it("refuses a second identity and says how to connect, and how to pair the other computer", () => {
+    const refusal = pairingRefusal("dev", ["d6fd9abe"], false, never);
+    expect(refusal).toContain("schon gekoppelt (d6fd9abe)");
+    expect(refusal).toContain("pnpm ugur node start --stage dev");
+    expect(refusal).toContain("--replace");
+  });
+
+  it("replaces the identity of a removed workplace only while its agent is stopped", () => {
+    expect(pairingRefusal("dev", ["a", "b"], true, never)).toBeNull();
+    expect(pairingRefusal("dev", ["a", "b"], true, (id) => id === "b")).toContain("läuft noch (b)");
   });
 });

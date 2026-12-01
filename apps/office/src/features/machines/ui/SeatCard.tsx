@@ -6,7 +6,8 @@ import { ActionForm, Submit } from "@/src/ui/ActionForm";
 import { CopyBlock } from "@/src/ui/CopyBlock";
 import { Box, Dot } from "@/src/ui/parts";
 import { removeMachine } from "../actions";
-import { deviceText, missing, nodeId, when } from "../setup";
+import { deviceText, READY_LABEL, readinessOf, seenText, twinText, type ReadyState } from "@/src/lib/seat";
+import { missing, nodeId, when } from "../setup";
 import type { Seat, Stage } from "../types";
 
 interface SeatCardProps {
@@ -16,11 +17,13 @@ interface SeatCardProps {
   canManage: boolean;
 }
 
+const TONE: Record<ReadyState, "good" | "quiet" | "bad"> = { ready: "good", working: "good", waiting: "bad", blocked: "bad", offline: "quiet" };
 const RUN: Record<string, string> = { done: "fertig", failed: "fehlgeschlagen", stopped: "gestoppt", running: "läuft", step_limit: "Schrittgrenze" };
 
 /** One workplace: the machine, what it works on, what it still lacks and what it did last. */
 export function SeatCard({ seat, stage, names, canManage }: SeatCardProps) {
   const online = seat.status === "online";
+  const { state } = readinessOf(seat);
   const isNode = seat.kind === "node";
   const lacks = missing(seat, stage);
   const project = (id: string | null) => (id ? (names[id] ?? id) : "alle Projekte");
@@ -31,11 +34,11 @@ export function SeatCard({ seat, stage, names, canManage }: SeatCardProps) {
         <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
         <div className="min-w-0 flex-1">
           <h3 className="truncate font-sans text-sm font-medium tracking-normal">{seat.name}</h3>
-          <p className="text-xs text-muted-foreground">{[seat.occupant.name, deviceText(seat), isNode ? project(seat.projectId) : "immer da"].filter(Boolean).join(" · ")}</p>
+          <p className="text-xs text-muted-foreground">{[seat.occupant.name, deviceText(seat.device), isNode ? project(seat.projectId) : "immer da"].filter(Boolean).join(" · ")}</p>
         </div>
         <Badge variant="outline">
-          <Dot tone={online ? "good" : "quiet"} />
-          {online ? "online" : "offline"}
+          <Dot tone={TONE[state]} />
+          {READY_LABEL[state]}
         </Badge>
       </header>
 
@@ -51,15 +54,24 @@ export function SeatCard({ seat, stage, names, canManage }: SeatCardProps) {
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-muted-foreground">{online ? "Frei für das nächste Ticket." : seat.lastSeenAt ? `Zuletzt da: ${when(seat.lastSeenAt * 1000)}` : "Noch nie verbunden."}</p>
+        <p className="text-sm text-muted-foreground">
+          {state === "ready" ? "Nimmt das nächste Ticket." : state === "blocked" ? "Verbunden, nimmt aber kein Ticket. Was fehlt, steht unten." : seat.lastSeenAt ? `Zuletzt da: ${when(seat.lastSeenAt * 1000)}` : "Noch nie verbunden."}
+          {online && isNode && seat.lastSeenAt ? ` Letztes Lebenszeichen ${seenText(seat.lastSeenAt, Date.now())}.` : null}
+        </p>
       )}
+
+      {seat.sameMachineAs ? (
+        <p role="status" className="border-t border-border/60 pt-3 text-sm">
+          <span className="font-medium">Doppelt gekoppelt.</span> <span className="text-muted-foreground">{twinText(seat.sameMachineAs)}</span>
+        </p>
+      ) : null}
 
       {lacks.map((entry) => (
         <div key={entry.label} className="flex min-w-0 flex-col gap-1.5 border-t border-border/60 pt-3">
           <p className="text-sm">
             <span className="font-medium">{entry.label}.</span> <span className="text-muted-foreground">{entry.hint}</span>
           </p>
-          <CopyBlock command={entry.command} label={entry.label} />
+          {entry.command ? <CopyBlock command={entry.command} label={entry.label} /> : null}
         </div>
       ))}
 

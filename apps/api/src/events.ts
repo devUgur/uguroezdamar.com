@@ -38,6 +38,8 @@ export type EventType =
   | "node_revoked"
   | "node_online"
   | "node_offline"
+  /** What a machine says about itself changed: Docker started, a CLI signed in. */
+  | "node_updated"
 
   | "sandbox_run"
   | "code_verified"

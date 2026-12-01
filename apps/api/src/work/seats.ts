@@ -1,6 +1,6 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
-import { safeClis } from "../nodes/port.ts";
+import { coderOutKey, type NodeCoder, safeClis, safeCoders, SEEN_WITHIN_SECONDS } from "../nodes/port.ts";
 
 /**
  * Seats (office master plan, S2): the places where tickets are implemented. Every paired machine is one seat with its
@@ -40,15 +40,28 @@ export interface SeatRun {
   endedAt: number | null;
 }
 
+/** Why a machine takes no ticket right now; the same conditions the dispatcher checks (nodes/implement.ts, localCoder). */
+export type SeatBlocker = "offline" | "silent" | "no_containers" | "no_coder" | "coder_paused";
+
+export interface Readiness {
+  /** ready: takes the next ticket. working and waiting: holds one. blocked: connected, but something is missing. */
+  state: "ready" | "working" | "waiting" | "blocked" | "offline";
+  blockers: SeatBlocker[];
+}
+
 export interface Seat {
   id: string;
   kind: "node" | "cloud";
   name: string;
+  /** Whether the connection stands. Whether the seat can take work is `readiness`. */
   status: "online" | "offline";
+  readiness: Readiness;
+  /** An older seat that is the same computer: it was paired twice. `certain` when both name themselves. */
+  sameMachineAs: { seatId: string; name: string; certain: boolean } | null;
   /** The developer who sits here. One per seat: the figure the Office shows at this workplace. */
   occupant: { id: string; role: "developer"; name: string };
-  device: { platform: string | null; logicalCpus: number | null; memoryBytes: number | null } | null;
-  capabilities: { containers: boolean; coders: string[]; clis: { id: string; desktopLogin: boolean }[] } | null;
+  device: { hostname: string | null; platform: string | null; architecture: string | null; logicalCpus: number | null; memoryBytes: number | null } | null;
+  capabilities: { containers: boolean; coders: NodeCoder[]; clis: { id: string; desktopLogin: boolean }[] } | null;
   /** The project this machine is bound to; null means every project. */
   projectId: string | null;
   /** Seconds since the epoch. */
@@ -80,15 +93,45 @@ interface OpenRunRow {
 
 function capabilitiesOf(raw: string | null): { device: Seat["device"]; capabilities: Seat["capabilities"] } {
   try {
-    const caps = JSON.parse(raw ?? "null") as { host?: { platform?: string; logicalCpus?: number; memoryBytes?: number }; containers?: { available?: boolean }; coders?: string[]; clis?: unknown } | null;
-    if (!caps) return { device: null, capabilities: null };
+    const caps = JSON.parse(raw ?? "null") as { host?: { name?: string | null; platform?: string; architecture?: string; logicalCpus?: number; memoryBytes?: number }; containers?: { available?: boolean }; coders?: string[]; clis?: unknown } | null;
+    // A machine that never sent a heartbeat has said nothing about itself yet.
+    if (!caps || Array.isArray(caps)) return { device: null, capabilities: null };
     return {
-      device: { platform: caps.host?.platform ?? null, logicalCpus: caps.host?.logicalCpus ?? null, memoryBytes: caps.host?.memoryBytes ?? null },
-      capabilities: { containers: caps.containers?.available === true, coders: Array.isArray(caps.coders) ? caps.coders.filter((name) => typeof name === "string") : [], clis: safeClis(caps.clis) },
+      device: { hostname: caps.host?.name ?? null, platform: caps.host?.platform ?? null, architecture: caps.host?.architecture ?? null, logicalCpus: caps.host?.logicalCpus ?? null, memoryBytes: caps.host?.memoryBytes ?? null },
+      capabilities: { containers: caps.containers?.available === true, coders: safeCoders(caps.coders), clis: safeClis(caps.clis) },
     };
   } catch {
     return { device: null, capabilities: null };
   }
+}
+
+/**
+ * Whether two seats are one computer. Machines that name themselves are the same when name and hardware match; an agent
+ * from before the name was sent only has its hardware, down to the byte of memory, which is likely but not certain.
+ */
+function sameMachine(a: Seat["device"], b: Seat["device"]): { certain: boolean } | null {
+  if (!a || !b || !a.platform || !a.logicalCpus || !a.memoryBytes) return null;
+  if (a.platform !== b.platform || a.logicalCpus !== b.logicalCpus || a.memoryBytes !== b.memoryBytes) return null;
+  if (a.hostname && b.hostname) return a.hostname.toLowerCase() === b.hostname.toLowerCase() ? { certain: true } : null;
+  return { certain: false };
+}
+
+/** What keeps a machine from taking a ticket now. `paused` are its CLIs without quota or with a failed sign-in. */
+export function blockersOf(node: { online: boolean; lastSeenAt: number | null; capabilities: Seat["capabilities"] }, paused: readonly string[], now: number): SeatBlocker[] {
+  if (!node.online) return ["offline"];
+  const blockers: SeatBlocker[] = [];
+  if (!node.lastSeenAt || node.lastSeenAt <= now - SEEN_WITHIN_SECONDS) blockers.push("silent");
+  if (!node.capabilities?.containers) blockers.push("no_containers");
+  const coders = node.capabilities?.coders ?? [];
+  if (!coders.length) blockers.push("no_coder");
+  else if (coders.every((coder) => paused.includes(coder))) blockers.push("coder_paused");
+  return blockers;
+}
+
+function readinessOf(blockers: SeatBlocker[], jobs: SeatJob[]): Readiness {
+  if (blockers.includes("offline")) return { state: "offline", blockers };
+  if (jobs.length) return { state: jobs.some((job) => job.status === "running") ? "working" : "waiting", blockers };
+  return { state: blockers.length ? "blocked" : "ready", blockers };
 }
 
 /** Every seat of a tenant with what it works on now and what it did last. */
@@ -142,33 +185,47 @@ export async function listSeats(env: Env, tenantId: string): Promise<Seat[]> {
 
   const conversationsOf = (seatId: string) => talks.results.filter((row) => row.seat_id === seatId).slice(0, CONVERSATIONS).map((row) => row.id);
 
-  const seats: Seat[] = nodes.results.map((node) => {
+  const now = Math.floor(Date.now() / 1000);
+  const seats: Seat[] = [];
+  for (const node of nodes.results) {
     const id = nodeSeat(node.id);
-    return {
+    const online = node.status === "online";
+    const said = capabilitiesOf(node.capabilities_json);
+    const coders = online ? (said.capabilities?.coders ?? []) : [];
+    // Only a connected machine with a CLI is asked for: this runs with every refresh of the Office.
+    const out = await Promise.all(coders.map((coder) => env.CONFIG.get(coderOutKey(node.id, coder))));
+    const jobs = jobsOf(id);
+    const twin = seats.map((seat) => ({ seat, same: sameMachine(said.device, seat.device) })).find(({ same }) => same);
+    seats.push({
       id,
       kind: "node",
       name: node.name,
-      status: node.status === "online" ? "online" : "offline",
+      status: online ? "online" : "offline",
+      readiness: readinessOf(blockersOf({ online, lastSeenAt: node.last_seen_at, capabilities: said.capabilities }, coders.filter((_coder, index) => out[index]), now), jobs),
+      sameMachineAs: twin?.same ? { seatId: twin.seat.id, name: twin.seat.name, certain: twin.same.certain } : null,
       occupant: { id: `developer@${id}`, role: "developer", name: `Developer · ${node.name}` },
-      ...capabilitiesOf(node.capabilities_json),
+      ...said,
       projectId: node.project_id,
       lastSeenAt: node.last_seen_at,
-      jobs: jobsOf(id),
+      jobs,
       recent: recentOf(id),
       conversations: conversationsOf(id),
-    };
-  });
+    });
+  }
+  const cloudJobs = jobsOf(null);
   seats.push({
     id: CLOUD_SEAT,
     kind: "cloud",
     name: "Cloud",
     status: "online",
+    readiness: readinessOf([], cloudJobs),
+    sameMachineAs: null,
     occupant: { id: `developer@${CLOUD_SEAT}`, role: "developer", name: "Developer · Cloud" },
     device: null,
     capabilities: null,
     projectId: null,
     lastSeenAt: null,
-    jobs: jobsOf(null),
+    jobs: cloudJobs,
     recent: recentOf(null),
     conversations: [],
   });

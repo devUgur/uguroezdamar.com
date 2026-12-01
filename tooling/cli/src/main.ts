@@ -54,6 +54,7 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
   node inspect              Read-only snapshot of local CPU, memory, Docker, GPU and loopback model services
   node join [--portal <url>] New machine in one step: the browser opens, you approve there, it stays connected
   node join <code>          The same with a one-time code instead of the browser
+  node join --replace       This computer again, after its workplace was removed in the Office
   node start                Connect this machine's node again (asks the passphrase), until Ctrl+C
   node pair --stage dev     Pair this device with a one-time owner code and a local encryption passphrase
   node connect <node-id>    Presence, check jobs and, with a coder token, implementation jobs until Ctrl+C
@@ -99,6 +100,7 @@ const { values, positionals } = parseArgs({
     relink: { type: "boolean", default: false },
     check: { type: "boolean", default: false },
     "skip-node": { type: "boolean", default: false },
+    replace: { type: "boolean", default: false },
     all: { type: "boolean", default: false },
     site: { type: "string" },
     portal: { type: "string" },
@@ -150,11 +152,11 @@ async function main(): Promise<number> {
     case "node inspect":
       return inspectNode();
     case "node join":
-      return joinNode(stage, positionals[2], values.portal);
+      return joinNode(stage, positionals[2], values.portal, values.replace);
     case "node start":
       return startNode(stage);
     case "node pair":
-      return pairNode(stage);
+      return pairNode(stage, undefined, undefined, values.replace);
     case "node connect":
       return connectNode(stage, positionals[2] ?? "");
     case "node coder":

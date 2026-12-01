@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { commands, connectSteps, deviceText, missing, USER_CODE } from "../apps/office/src/features/machines/setup.ts";
+import { commands, connectSteps, missing, USER_CODE } from "../apps/office/src/features/machines/setup.ts";
+import { deviceText, memoryText, readinessOf, READY_LABEL, seenText, twinText } from "../apps/office/src/lib/seat.ts";
 import type { Seat } from "../apps/office/src/features/machines/types.ts";
 import { cellText } from "../apps/office/src/features/data/format.ts";
 import { isCurrent, SETTINGS } from "../apps/office/src/features/settings/sections.ts";
@@ -71,10 +72,29 @@ describe("connecting a machine from the office", () => {
   it("says exactly what a machine lacks", () => {
     expect(missing(seat(), "dev")).toEqual([]);
     expect(missing(seat({ kind: "cloud", id: "cloud", capabilities: null }), "dev")).toEqual([]);
-    const lacks = missing(seat({ status: "offline", capabilities: { containers: false, coders: [] } }), "dev");
-    expect(lacks).toHaveLength(3);
-    expect(lacks[0]?.command).toBe(commands.start("dev"));
-    expect(deviceText(seat())).toBe("Windows · 20 Kerne · 32 GB");
+    // Offline says only that: what the machine told about Docker and its CLIs before is old.
+    const away = missing(seat({ status: "offline", capabilities: { containers: false, coders: [] } }), "dev");
+    expect(away.map((entry) => [entry.label, entry.command])).toEqual([["Nicht verbunden", commands.start("dev")]]);
+    // Connected is not ready: each thing that is missing, with the command where one helps.
+    const lacks = missing(seat({ capabilities: { containers: false, coders: [] } }), "dev");
+    expect(lacks.map((entry) => entry.label)).toEqual(["Docker läuft nicht", "Kein Coding-CLI angemeldet"]);
+    expect(lacks.map((entry) => entry.command)).toEqual([null, commands.login("claude", seat().id.replace("node:", ""), "dev")]);
+    // What the API says about readiness counts before the seat's own facts.
+    expect(missing(seat({ readiness: { state: "blocked", blockers: ["coder_paused"] } }), "dev").map((entry) => entry.command)).toEqual([null]);
+  });
+
+  it("tells connected from ready, and one computer from another", () => {
+    expect(READY_LABEL[readinessOf(seat()).state]).toBe("arbeitsbereit");
+    expect(readinessOf(seat({ capabilities: { containers: false, coders: ["claude"] } }))).toEqual({ state: "blocked", blockers: ["no_containers"] });
+    expect(readinessOf(seat({ jobs: [{ status: "waiting_approval" }] })).state).toBe("waiting");
+    expect(readinessOf(seat({ status: "offline" })).state).toBe("offline");
+    // Memory as the system shows it: a "32 GB" machine reports 31,7.
+    expect(memoryText(34_016_759_808)).toBe("31,7 GB");
+    expect(deviceText({ hostname: "UGUR", platform: "win32", logicalCpus: 20, memoryBytes: 34_016_759_808 })).toBe("UGUR · Windows · 20 Kerne · 31,7 GB");
+    expect(deviceText(null)).toBe("");
+    expect(seenText(1_000, 1_000_000 + 130_000)).toBe("vor 2 Min.");
+    expect(twinText({ seatId: "node:a", name: "Desktop", certain: true })).toContain("derselbe Computer wie „Desktop“");
+    expect(twinText({ seatId: "node:a", name: "Desktop", certain: false })).toContain("vermutlich");
   });
 });
 

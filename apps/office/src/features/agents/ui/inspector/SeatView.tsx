@@ -5,6 +5,7 @@ import Link from "next/link";
 import { cn } from "@ugur/core";
 import { CloudIcon, MessageSquareIcon, MonitorIcon, SlidersHorizontalIcon, UserRoundIcon } from "lucide-react";
 import { Badge, Button, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Tabs, TabsContent, TabsList, TabsTrigger } from "@ugur/ui";
+import { BLOCKER, memoryText, platformText, READY_LABEL, readinessOf, seenText, twinText } from "@/src/lib/seat";
 import { ThreadLink } from "../chat/ThreadLink";
 import type { AgentSummary, OfficeDelivery, OfficeScope, OfficeTask, Seat, SeatRun } from "../../types";
 import { runningStep } from "../board/progress";
@@ -36,22 +37,23 @@ interface SeatViewProps {
   onBack: () => void;
 }
 
-const PLATFORM: Record<string, string> = { win32: "Windows", darwin: "macOS", linux: "Linux" };
 const RUN_STATUS: Record<string, string> = { done: "fertig", failed: "fehlgeschlagen", stopped: "gestoppt", step_limit: "Schrittgrenze erreicht" };
 
 const time = (ms: number) => new Date(ms).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" });
 
-function deviceRows({ device, capabilities, projectId, lastSeenAt, status }: Seat, projectName: SeatViewProps["projectName"]): [string, ReactNode][] {
+/** What the machine itself reported with its last sign of life; nothing here is typed in by hand. */
+function deviceRows({ kind, device, capabilities, projectId, lastSeenAt, status }: Seat, projectName: SeatViewProps["projectName"]): [string, ReactNode][] {
   const rows: [string, ReactNode][] = [];
-  if (device?.platform) rows.push(["System", PLATFORM[device.platform] ?? device.platform]);
+  if (device?.hostname) rows.push(["Computer", device.hostname]);
+  if (device?.platform) rows.push(["System", [platformText(device.platform), device.architecture].filter(Boolean).join(" · ")]);
   if (device?.logicalCpus) rows.push(["Prozessor", `${device.logicalCpus} Kerne`]);
-  if (device?.memoryBytes) rows.push(["Speicher", `${Math.round(device.memoryBytes / 1024 ** 3)} GB`]);
+  if (device?.memoryBytes) rows.push(["Speicher", memoryText(device.memoryBytes)]);
   if (capabilities) {
-    rows.push(["Programmiert mit", capabilities.coders.join(", ") || "kein CLI gefunden"]);
-    rows.push(["Container", capabilities.containers ? "bereit" : "nicht bereit"]);
+    rows.push(["Programmiert mit", capabilities.coders.join(", ") || "kein CLI angemeldet"]);
+    rows.push(["Docker", capabilities.containers ? "läuft" : "läuft nicht"]);
   }
   rows.push(["Arbeitet für", projectId ? projectName(projectId) : "alle Projekte"]);
-  if (status === "offline" && lastSeenAt) rows.push(["Zuletzt da", time(lastSeenAt * 1000)]);
+  if (kind === "node" && lastSeenAt) rows.push([status === "offline" ? "Zuletzt da" : "Lebenszeichen", status === "offline" ? time(lastSeenAt * 1000) : seenText(lastSeenAt, Date.now())]);
   return rows;
 }
 
@@ -83,6 +85,7 @@ const TABS = [
 /** A workplace: the developer who sits there, what he did, and the machine or the cloud with what runs there. */
 export function SeatView({ seat, person, developer, state, scope, scopeName, tasks, tab, onTab, deliveries, projectName, onSelect, onBack }: SeatViewProps) {
   const online = seat.status === "online";
+  const { state: ready, blockers } = readinessOf(seat);
   const doing = doingAt(seat);
   const shown = TABS.find((entry) => entry.value === tab)?.value ?? "work";
   const agent = developer && person ? { ...developer, name: person.name } : developer;
@@ -95,11 +98,13 @@ export function SeatView({ seat, person, developer, state, scope, scopeName, tas
       onBack={onBack}
       header={
         <div className="flex flex-wrap items-center gap-2 px-1">
-          <Badge variant={online ? "default" : "outline"}>
+          <Badge variant={ready === "ready" || ready === "working" ? "default" : ready === "offline" ? "outline" : "destructive"}>
             {seat.kind === "cloud" ? <CloudIcon /> : <MonitorIcon />}
-            {online ? "online" : "offline"}
+            {READY_LABEL[ready]}
           </Badge>
-          <span className={cn("text-xs text-muted-foreground", seat.jobs.some(isWaiting) && "text-destructive")}>{doing ?? (online ? "frei für den nächsten Auftrag" : "leerer Platz")}</span>
+          <span className={cn("text-xs text-muted-foreground", seat.jobs.some(isWaiting) && "text-destructive")}>
+            {doing ?? (ready === "ready" ? "nimmt den nächsten Auftrag" : ready === "blocked" ? blockers.map((blocker) => BLOCKER[blocker].label).join(", ") : online ? "verbunden" : "leerer Platz")}
+          </span>
         </div>
       }
       tabs={
@@ -146,6 +151,19 @@ export function SeatView({ seat, person, developer, state, scope, scopeName, tas
           </section>
         );
       })}
+
+      {seat.sameMachineAs || (ready !== "offline" && blockers.length) ? (
+        <section aria-label="Was diesem Platz fehlt" className="flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">
+          {seat.sameMachineAs ? <p>{twinText(seat.sameMachineAs)}</p> : null}
+          {ready === "offline"
+            ? null
+            : blockers.map((blocker) => (
+                <p key={blocker}>
+                  <span className="font-medium">{BLOCKER[blocker].label}.</span> {BLOCKER[blocker].hint}
+                </p>
+              ))}
+        </section>
+      ) : null}
 
       <section className="flex flex-col gap-2">
         <h3 className={groupTitle}>{seat.kind === "cloud" ? "Umgebung" : "Gerät"}</h3>

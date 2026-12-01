@@ -75,6 +75,7 @@ describe("a machine is a workplace (S2)", () => {
     expect(signs["developer@node:1"]).toMatchObject({ seatId: "node:1", text: "Projekt a", working: true });
     expect(signs["developer@node:2"]).toMatchObject({ text: "offline", online: false, working: false });
     expect(signs["developer@cloud"]).toMatchObject({ text: "frei" });
+    expect(signsOf([seat("node:3", { readiness: { state: "blocked", blockers: ["no_containers"] } })], (id) => id)["developer@node:3"]).toMatchObject({ text: "nicht bereit", online: true, working: false });
   });
 
   it("gives every seat a desk, and an empty one to whoever is away", () => {

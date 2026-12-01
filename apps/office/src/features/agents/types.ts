@@ -1,3 +1,5 @@
+import type { Readiness, SeatDevice } from "../../lib/seat";
+
 /** Shapes of the agent API (apps/api) as the portal chat uses them. */
 
 export interface ModelChoice {
@@ -252,9 +254,13 @@ export interface Seat {
   id: string;
   kind: "node" | "cloud";
   name: string;
+  /** Whether the connection stands; whether the seat can take work is `readiness`. */
   status: "online" | "offline";
+  readiness?: Readiness;
+  /** An older seat that is the same computer, paired twice. */
+  sameMachineAs?: { seatId: string; name: string; certain: boolean } | null;
   occupant: { id: string; role: string; name: string };
-  device: { platform: string | null; logicalCpus: number | null; memoryBytes: number | null } | null;
+  device: SeatDevice | null;
   capabilities: { containers: boolean; coders: string[] } | null;
   /** The project this machine is bound to; null means every project. */
   projectId: string | null;

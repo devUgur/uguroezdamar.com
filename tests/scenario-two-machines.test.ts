@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { emit } from "../apps/api/src/events.ts";
 import { localImplementationFinished, localImplementationProgress } from "../apps/api/src/nodes/implement.ts";
 import { conversationRule } from "../apps/api/src/tools/team.ts";
-import type { ImplementJob } from "../apps/api/src/nodes/port.ts";
+import { coderOutKey, type ImplementJob } from "../apps/api/src/nodes/port.ts";
 import type { Seat } from "../apps/api/src/work/seats.ts";
 import { toolByName } from "../apps/api/src/tools/registry.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
@@ -18,6 +18,8 @@ const DESKTOP = "d6fd9abe-5902-40bc-a333-d2176ffbb709";
 const LAPTOP = "a1b2c3d4-5902-40bc-a333-d2176ffbb709";
 const BASE = "b".repeat(40);
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+const DESKTOP_CAPS = { host: { name: "UGUR", platform: "win32", architecture: "x64", logicalCpus: 20, memoryBytes: 34_016_759_808 }, containers: { available: true }, coders: ["claude"] };
+const LAPTOP_CAPS = { host: { name: "UGUR-LAPTOP", platform: "win32", architecture: "x64", logicalCpus: 8, memoryBytes: 16_900_000_000 }, containers: { available: true }, coders: ["claude"] };
 
 function setup() {
   const chats: { agentId: string }[] = [];
@@ -58,9 +60,10 @@ async function machines(h: Harness) {
     await h.db.prepare("INSERT INTO project_policies (tenant_id, project_id, level) VALUES ('owner', ?, 'max')").bind(id).run();
   }
   await h.db.prepare("INSERT INTO node_enrollments (id, tenant_id, name, code_hash, expires_at, created_by) VALUES ('e1', 'owner', 'Desktop', 'h1', unixepoch() + 600, 'test'), ('e2', 'owner', 'Laptop', 'h2', unixepoch() + 600, 'test')").run();
-  const caps = JSON.stringify({ host: { platform: "win32", logicalCpus: 20, memoryBytes: 34_000_000_000 }, containers: { available: true }, coders: ["claude"] });
+  const caps = JSON.stringify(DESKTOP_CAPS);
+  const laptop = JSON.stringify(LAPTOP_CAPS);
   await h.db.prepare("INSERT INTO execution_nodes (id, tenant_id, enrollment_id, name, public_key, status, capabilities_json, last_seen_at, active_session_id, created_at) VALUES (?, 'owner', 'e1', 'Desktop', 'k1', 'online', ?, unixepoch(), 's1', unixepoch() - 20)").bind(DESKTOP, caps).run();
-  await h.db.prepare("INSERT INTO execution_nodes (id, tenant_id, enrollment_id, name, public_key, status, capabilities_json, last_seen_at, active_session_id, created_at) VALUES (?, 'owner', 'e2', 'Laptop', 'k2', 'online', ?, unixepoch() - 5, 's2', unixepoch() - 10)").bind(LAPTOP, caps).run();
+  await h.db.prepare("INSERT INTO execution_nodes (id, tenant_id, enrollment_id, name, public_key, status, capabilities_json, last_seen_at, active_session_id, created_at) VALUES (?, 'owner', 'e2', 'Laptop', 'k2', 'online', ?, unixepoch() - 5, 's2', unixepoch() - 10)").bind(LAPTOP, laptop).run();
 }
 
 async function startTicket(h: Harness, projectId: string, title: string) {
@@ -135,6 +138,35 @@ describe("machines as seats", () => {
     await h.request("/api/limits", { method: "PUT", headers: owner, body: { projectId: "alpha", maxParallel: 2, version: 0 } });
     expect((await h.request(`/api/tasks/${waiting.id}/delivery`, { method: "POST" })).status).toBe(202);
     expect(h.dispatched.map((entry) => entry.node)).toEqual(["desktop", "laptop", "desktop"]);
+  });
+
+  it("says whether a seat can take work now, with what is missing, and when one computer was paired twice", async () => {
+    const h = setup();
+    await machines(h);
+    const [desktop, laptop, cloud] = await seats(h);
+    // Each machine with what it said about itself: nothing is shared between seats.
+    expect([desktop!.device, laptop!.device]).toMatchObject([{ hostname: "UGUR", logicalCpus: 20, memoryBytes: 34_016_759_808 }, { hostname: "UGUR-LAPTOP", logicalCpus: 8, memoryBytes: 16_900_000_000 }]);
+    expect([desktop, laptop, cloud].map((seat) => seat!.readiness)).toEqual([{ state: "ready", blockers: [] }, { state: "ready", blockers: [] }, { state: "ready", blockers: [] }]);
+    expect([desktop, laptop].map((seat) => seat!.sameMachineAs)).toEqual([null, null]);
+
+    // Connected is not ready: Docker is off on the laptop, and its only CLI ran out of quota on the desktop.
+    await h.db.prepare("UPDATE execution_nodes SET capabilities_json = ? WHERE id = ?").bind(JSON.stringify({ ...LAPTOP_CAPS, containers: { available: false }, coders: [] }), LAPTOP).run();
+    await h.env.CONFIG.put(coderOutKey(DESKTOP, "claude"), "limit");
+    expect((await seats(h)).slice(0, 2).map((seat) => seat.readiness)).toEqual([{ state: "blocked", blockers: ["coder_paused"] }, { state: "blocked", blockers: ["no_containers", "no_coder"] }]);
+    await h.env.CONFIG.delete(coderOutKey(DESKTOP, "claude"));
+    // A machine whose heartbeats stopped is still "online" until the timeout, but no ticket goes there.
+    await h.db.prepare("UPDATE execution_nodes SET last_seen_at = unixepoch() - 800 WHERE id = ?").bind(DESKTOP).run();
+    expect((await seats(h))[0]!.readiness).toEqual({ state: "blocked", blockers: ["silent"] });
+    await h.db.prepare("UPDATE execution_nodes SET status = 'offline', last_seen_at = unixepoch() WHERE id = ?").bind(DESKTOP).run();
+    expect((await seats(h))[0]!.readiness).toEqual({ state: "offline", blockers: ["offline"] });
+
+    // The same computer paired a second time: the later seat says whose twin it is. Without a name it is only likely.
+    await h.db.prepare("UPDATE execution_nodes SET status = 'online', capabilities_json = ? WHERE id = ?").bind(JSON.stringify(DESKTOP_CAPS), LAPTOP).run();
+    expect((await seats(h))[1]!.sameMachineAs).toEqual({ seatId: `node:${DESKTOP}`, name: "Desktop", certain: true });
+    await h.db.prepare("UPDATE execution_nodes SET capabilities_json = ? WHERE id = ?").bind(JSON.stringify({ ...DESKTOP_CAPS, host: { ...DESKTOP_CAPS.host, name: undefined } }), LAPTOP).run();
+    expect((await seats(h))[1]!.sameMachineAs).toMatchObject({ certain: false });
+    await h.db.prepare("UPDATE execution_nodes SET capabilities_json = ? WHERE id = ?").bind(JSON.stringify({ ...DESKTOP_CAPS, host: { ...DESKTOP_CAPS.host, name: "ANDERER-PC" } }), LAPTOP).run();
+    expect((await seats(h))[1]!.sameMachineAs).toBeNull();
   });
 
   it("talks to the developer of each machine in a conversation of its own, and tells what he does", async () => {

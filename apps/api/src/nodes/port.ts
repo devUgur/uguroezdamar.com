@@ -84,6 +84,11 @@ export function isNodeCoder(value: unknown): value is NodeCoder {
   return NODE_CODERS.includes(value as NodeCoder);
 }
 
+/** A node counts as reachable while its last heartbeat is this recent; it sends one every 4 minutes. */
+export const SEEN_WITHIN_SECONDS = 12 * 60;
+/** Set while a CLI on a node is left out: its quota is used up or its sign-in failed (nodes/implement.ts). */
+export const coderOutKey = (nodeId: string, coder: NodeCoder) => `node-coder-out:${nodeId}:${coder}`;
+
 /** How demanding a ticket is; the node's adapter maps it to its own models. */
 export const CODER_TIERS = ["small", "standard", "large"] as const;
 export type CoderTier = (typeof CODER_TIERS)[number];

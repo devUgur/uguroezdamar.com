@@ -1,15 +1,19 @@
+import type { Readiness, SeatDevice } from "../../lib/seat";
+
 /** A seat as GET /api/seats returns it (apps/api/src/work/seats.ts): a paired machine or the cloud. */
 export interface Seat {
   id: string;
   kind: "node" | "cloud";
   name: string;
   status: "online" | "offline";
+  readiness?: Readiness;
+  sameMachineAs?: { seatId: string; name: string; certain: boolean } | null;
   occupant: { id: string; role: string; name: string };
-  device: { platform: string | null; logicalCpus: number | null; memoryBytes: number | null } | null;
+  device: SeatDevice | null;
   capabilities: { containers: boolean; coders: string[] } | null;
   projectId: string | null;
   lastSeenAt: number | null;
-  jobs: { taskId: string; title: string; projectId: string | null; threadId: string; phase: string | null; startedAt: number }[];
+  jobs: { taskId: string; title: string; projectId: string | null; threadId: string; phase: string | null; status?: "running" | "waiting_approval"; startedAt: number }[];
   recent: { runId: string; title: string | null; projectId: string | null; status: string; startedAt: number }[];
 }
 

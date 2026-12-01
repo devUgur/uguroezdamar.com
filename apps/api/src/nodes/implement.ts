@@ -14,7 +14,7 @@ import { finishRun, recordToolCall, startRun } from "../usage/ledger.ts";
 import { nodeSeat } from "../work/seats.ts";
 import { stepFinished, stepLost } from "../workflow/engine.ts";
 import { digest, type SourceGrant, sourceGrantKey } from "./executor.ts";
-import { type ChangedFile, CODER_LABELS, coderItems, coderTier, type ImplementJob, type ImplementResult, isNodeCoder, type NodeCoder, nodeSessionName, pickCoder, safeCoders } from "./port.ts";
+import { type ChangedFile, CODER_LABELS, coderItems, coderTier, type ImplementJob, type ImplementResult, isNodeCoder, type NodeCoder, coderOutKey, nodeSessionName, pickCoder, safeCoders, SEEN_WITHIN_SECONDS } from "./port.ts";
 
 /**
  * The developer on the owner's machine (local-developer-plan.md, L3). The cloud orchestrates; a coding CLI on the
@@ -22,12 +22,10 @@ import { type ChangedFile, CODER_LABELS, coderItems, coderTier, type ImplementJo
  * changed files with its own check, and the platform commits them through the GitHub App, opens the pull request and
  * records the run. From there the workflow's guards, QA and the merge work exactly as for the cloud developer.
  */
-const SEEN_WITHIN_SECONDS = 12 * 60;
 const IMPLEMENT_SECONDS = 25 * 60;
 const MAX_FILES = 40;
 /** How long a CLI without quota or sign-in is left out on its node. */
 const CODER_OUT_SECONDS = 30 * 60;
-const coderOutKey = (nodeId: string, coder: NodeCoder) => `node-coder-out:${nodeId}:${coder}`;
 const pendingKey = (jobId: string) => `node-impl:${jobId}`;
 /** The one implementation a node works on, so the platform can tell at once when the node no longer has it. */
 const openJobKey = (nodeId: string) => `node-impl-open:${nodeId}`;

@@ -1,3 +1,4 @@
+import { readinessOf } from "../../../../lib/seat";
 import type { AgentEvent, AgentSummary, Seat } from "../../types";
 import { DOING } from "../board/progress";
 import type { AgentActivity, AgentLiveState } from "./agentState";
@@ -125,7 +126,8 @@ export function signsOf(seats: Seat[], projectName: (id: string) => string): Rec
     seats.map((seat) => {
       const online = seat.status === "online";
       const job = seat.jobs.find((entry) => !isWaiting(entry)) ?? seat.jobs[0];
-      const text = !online ? "offline" : job ? (isWaiting(job) ? "wartet auf dich" : job.projectId ? projectName(job.projectId) : "im Auftrag") : "frei";
+      // Connected is not ready: a desk whose machine lacks Docker or a signed-in CLI does not say "frei".
+      const text = !online ? "offline" : job ? (isWaiting(job) ? "wartet auf dich" : job.projectId ? projectName(job.projectId) : "im Auftrag") : readinessOf(seat).state === "blocked" ? "nicht bereit" : "frei";
       return [seat.occupant.id, { seatId: seat.id, title: seat.name, text, online, working: online && job !== undefined && !isWaiting(job) }];
     }),
   );

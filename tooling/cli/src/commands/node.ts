@@ -4,6 +4,7 @@ import { rmSync } from "node:fs";
 import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { cpus, freemem, homedir, hostname, platform, totalmem } from "node:os";
 import { join } from "node:path";
+import { pairedNodeIds } from "../lib/machine-setup.ts";
 import { askHidden } from "../lib/prompt.ts";
 import { scanClis } from "../coders/inventory.ts";
 import { CoderVault, decryptSecret, type EncryptedKey, encryptSecret, processAlive, restrictWindowsDirectory, restrictWindowsKeyFile } from "../coders/vault.ts";
@@ -101,7 +102,7 @@ async function linkInBrowser(stage: Stage, nodeId: string, publicKey: string, po
  * owner approves there; nothing is copied. With a one-time code from the portal it pairs directly, for machines whose
  * request cannot reach a browser. The passphrase is always asked hidden.
  */
-export async function joinNode(stage: Stage, code: string | undefined, portalOverride?: string): Promise<number> {
+export async function joinNode(stage: Stage, code: string | undefined, portalOverride?: string, replace = false): Promise<number> {
   let browser: { portal: string } | undefined;
   if (!code) {
     const portal = portalOrigin(stage, portalOverride);
@@ -111,7 +112,7 @@ export async function joinNode(stage: Stage, code: string | undefined, portalOve
     }
     browser = { portal };
   }
-  const paired = await pairNode(stage, code, browser);
+  const paired = await pairNode(stage, code, browser, replace);
   if (paired !== 0 || !joined) return paired || 1;
   console.log("");
   return connectNode(stage, joined.nodeId);
@@ -147,7 +148,45 @@ export async function startNode(stage: Stage): Promise<number> {
   return nodeId ? connectNode(stage, nodeId) : 1;
 }
 
-export async function pairNode(stage: Stage, given?: string, browser?: { portal: string }): Promise<number> {
+/**
+ * Why this computer may not be paired now, or null. One computer is one workplace: a second identity would show the
+ * same machine twice in the Office and let it take two tickets at once. `--replace` is for a workplace that was removed
+ * in the Office; it needs the old agent stopped.
+ */
+export function pairingRefusal(stage: Stage, existing: readonly string[], replace: boolean, running: (nodeId: string) => boolean): string | null {
+  if (!existing.length) return null;
+  if (!replace) {
+    return [
+      `Dieser Rechner ist für ${stage} schon gekoppelt (${existing.join(", ")}). Ein Rechner ist ein Arbeitsplatz.`,
+      `Wieder verbinden: pnpm ugur node start --stage ${stage}`,
+      "Einen anderen Computer koppelst du mit demselben Befehl auf jenem Computer.",
+      `Wurde der Arbeitsplatz im Office entfernt: pnpm ugur node join --stage ${stage} --replace`,
+    ].join("\n");
+  }
+  const live = existing.filter(running);
+  return live.length ? `Der Agent dieses Rechners läuft noch (${live.join(", ")}). Beende ihn dort mit Ctrl+C, dann noch einmal.` : null;
+}
+
+/** Whether the agent of one of this machine's identities runs right now (its lock names a living process). */
+async function agentRuns(directory: string, nodeId: string): Promise<boolean> {
+  const holder = Number(await readFile(join(directory, `${nodeId}.lock`), "utf8").catch(() => ""));
+  return holder !== process.pid && processAlive(holder);
+}
+
+export async function pairNode(stage: Stage, given?: string, browser?: { portal: string }, replace = false): Promise<number> {
+  const nodes = join(homedir(), ".ugur", "nodes");
+  const existing = pairedNodeIds(stage);
+  const alive = new Set<string>();
+  for (const id of existing) if (await agentRuns(nodes, id)) alive.add(id);
+  const refusal = pairingRefusal(stage, existing, replace, (id) => alive.has(id));
+  if (refusal) {
+    console.error(refusal);
+    return 1;
+  }
+  /** The identities this pairing replaces: gone from this machine once the new one stands. */
+  const forget = async () => {
+    for (const id of existing) for (const ending of ["json", "key", "lock", "claude.json", "codex.json", "copilot.json"]) await rm(join(nodes, `${id}.${ending}`), { force: true });
+  };
   const code = browser ? "" : given ?? (await askHidden("Einmaligen Pairing-Code aus dem Owner-Portal eingeben: "));
   if (!browser && !validPairingCode(code)) {
     console.error("Pairing abgebrochen: Code ungültig oder es wird ein interaktives Terminal benötigt.");
@@ -200,6 +239,7 @@ export async function pairNode(stage: Stage, given?: string, browser?: { portal:
       return 1;
     }
     joined = { nodeId, passphrase };
+    await forget();
     console.log(`Maschine verbunden (${stage}). Geräte-ID: ${nodeId}`);
     return 0;
   }
@@ -223,6 +263,7 @@ export async function pairNode(stage: Stage, given?: string, browser?: { portal:
     return 1;
   }
   joined = { nodeId, passphrase };
+  await forget();
   console.log(`Node registriert (${stage}), Status: ${result.status ?? "paired"}.`);
   console.log(`Geräte-ID: ${nodeId}`);
   console.log(`Verschlüsselte Geräteidentität gespeichert: ${keyPath}`);
@@ -247,7 +288,8 @@ async function snapshotNode() {
   const services = [ollama, lmStudio].filter((value): value is LocalModelService => value !== null);
   const output = {
     status: "local-only inventory",
-    host: { platform: platform(), architecture: process.arch, logicalCpus: cpus().length, memoryBytes: totalmem(), freeMemoryBytes: freemem() },
+    // The name tells two computers apart in the Office, and shows there when one computer was paired twice.
+    host: { name: hostname(), platform: platform(), architecture: process.arch, logicalCpus: cpus().length, memoryBytes: totalmem(), freeMemoryBytes: freemem() },
     containers: dockerSecurity === null ? { available: false } : {
       available: true,
       rootless: dockerSecurity.some((value) => value.toLowerCase().includes("rootless")),

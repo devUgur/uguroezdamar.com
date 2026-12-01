@@ -3,7 +3,7 @@ import { gh } from "../tools/github.ts";
 import type { ToolContext } from "../tools/port.ts";
 import { MAX_OUTPUT_CHARS, redact, WORKSTATION_COMMANDS, type WorkstationCommand } from "../workstation/commands.ts";
 import type { WorkstationResult } from "../workstation/port.ts";
-import { nodeSessionName, type NodeJob, type NodeProgram, type NodeStep, validSteps } from "./port.ts";
+import { nodeSessionName, type NodeJob, type NodeProgram, type NodeStep, SEEN_WITHIN_SECONDS, validSteps } from "./port.ts";
 
 /**
  * Checking code on the owner's own machine (local-developer-plan.md, step L1; ADR 0042 gate 4). The platform picks
@@ -11,7 +11,6 @@ import { nodeSessionName, type NodeJob, type NodeProgram, type NodeStep, validSt
  * node a job with a one-time token for the source archive. Results are kept for an hour per commit and command, so
  * QA reuses the developer's run instead of repeating it.
  */
-const SEEN_WITHIN_SECONDS = 12 * 60;
 const JOB_TTL_SECONDS = 15 * 60;
 const CACHE_TTL_SECONDS = 60 * 60;
 /** Install plus one command stays below the wall time a Durable Object call may wait. */

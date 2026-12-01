@@ -15,6 +15,8 @@ const HEARTBEAT_TIMEOUT_MS = 12 * 60_000;
 const AWAY_GRACE_MS = 2 * 60_000;
 const LAST_BEAT = "last_beat";
 const AWAY = "away_node";
+/** What the machine last said about itself, without what changes with every beat. */
+const SHOWN = "shown_capabilities";
 const encoder = new TextEncoder();
 
 interface Attachment {
@@ -185,6 +187,13 @@ export class NodeSession extends DurableObject<CloudflareBindings> implements No
     await this.ctx.storage.put(LAST_BEAT, Date.now());
     await this.ctx.storage.setAlarm(Date.now() + HEARTBEAT_TIMEOUT_MS);
     socket.send(JSON.stringify({ type: "heartbeat_ack" }));
+    // What the Office shows of this machine changed (Docker started, a CLI signed in): tell it, so nobody reloads to
+    // find out. Free memory changes with every beat and says nothing about readiness.
+    const shown = JSON.stringify({ ...capabilities, host: { ...(capabilities.host as Record<string, unknown>), freeMemoryBytes: null } });
+    if ((await this.ctx.storage.get<string>(SHOWN)) !== shown) {
+      await this.ctx.storage.put(SHOWN, shown);
+      await this.announce(attachment, "node_updated");
+    }
     // A node that reports its job (newer CLI) is compared with what it was given: a restarted process has lost it.
     if (Object.hasOwn(message, "job")) {
       await reconcileLocalImplementation(platformFrom(this.env), attachment.tenantId, attachment.nodeId, typeof message.job === "string" ? message.job : null);
@@ -252,7 +261,7 @@ export class NodeSession extends DurableObject<CloudflareBindings> implements No
    * Tells the Office that a machine came or went, so it loads the seats again instead of asking in intervals
    * (work/seats.ts). A failure here must never disturb the connection itself.
    */
-  private async announce(attachment: Attachment, type: "node_online" | "node_offline"): Promise<void> {
+  private async announce(attachment: Attachment, type: "node_online" | "node_offline" | "node_updated"): Promise<void> {
     try {
       await emit(platformFrom(this.env), { tenantId: attachment.tenantId, type, data: { nodeId: attachment.nodeId, seatId: `node:${attachment.nodeId}` } });
     } catch (error) {
@@ -366,6 +375,8 @@ function safeCapabilities(value: unknown): Record<string, unknown> | null {
   }) : [];
   return {
     host: {
+      // The computer's own name: it tells two machines apart, and shows when one computer was paired twice.
+      name: typeof host.name === "string" && host.name.trim() ? host.name.trim().slice(0, 80) : null,
       platform: typeof host.platform === "string" ? host.platform.slice(0, 40) : "unknown",
       architecture: typeof host.architecture === "string" ? host.architecture.slice(0, 40) : "unknown",
       logicalCpus: finite(host.logicalCpus, 1024),
