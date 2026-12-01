@@ -136,11 +136,12 @@ Anlass war die Rückmeldung des Owners vom 01.12.2026: Berechtigungen je Mitarbe
 | „Zwei Rechner, dieselben Werte“ | geklärt: Auf dem PC des Owners liefen zwei Agenten mit zwei Identitäten (`node connect d6fd9abe…` und ein zweites `node join`). Die Werte waren zweimal richtig; der zweite Computer hat keinen eigenen Platz. Das Koppeln lehnt das jetzt ab, und ein doppelt gekoppelter Computer wird als solcher gezeigt |
 | Arbeitsbereit statt online | gebaut: je Platz Zustand und Gründe (Docker, Coding-CLI, Kontingent, Lebenszeichen) nach den Bedingungen des Verteilers; Gerätename, Speicher wie das System ihn nennt, Alter des letzten Lebenszeichens |
 | Berechtigungen je Mitarbeiter | gebaut: Grenze je Mitarbeiter unter der Stufe des Projekts, für alle Projekte oder eines; Reiter „Berechtigungen“ beim Mitarbeiter und am Arbeitsplatz, im Rechtsklick-Menü, und unter *Einstellungen → Berechtigungen* |
-| Versteckte Regeln sichtbar | gebaut: „Umsetzung auf deinen Rechnern ab Hoch“ und „Merge ab Maximal“ stehen im Katalog und in der Oberfläche. Projekte auf „Manuell“ oder „Ausgewogen“ zeigen, dass ihre Tickets in der Cloud laufen |
+| Versteckte Regeln sichtbar | gebaut: „Umsetzung auf deinen Rechnern“ und „Merge ab Maximal“ stehen im Katalog und in der Oberfläche. Die Rechner arbeiten seit E12 ab „Ausgewogen“; ein Projekt auf „Manuell“ zeigt, dass seine Tickets in der Cloud laufen |
 | Einstellungen | gebaut: Arbeit (Projekte, Team, Berechtigungen), Ressourcen (Modelle, Rechner, Verbrauch), Office (Daten, Darstellung); ein Menü für Fenster, Übersicht und Seitenleiste |
 | Sprints | gebaut: mehrere Tickets eines Sprints nebeneinander, soweit die Limits es erlauben (Vorgabe weiter eines je Projekt); ein fertiger Sprint schließt und startet den nächsten des freigegebenen Plans; „Starten“ beginnt die Arbeit |
 | Vom Owner zu tun | Den zweiten Agenten auf dem PC beenden und den doppelten Arbeitsplatz im Office entfernen; auf dem anderen Computer `pnpm ugur node join` ausführen; laufende Agenten einmal neu starten, damit sie ihren Namen melden |
-| Offen | Abnahme auf dev; Gespräch direkt mit dem Coding-CLI auf dem Rechner; Entscheidungen E12 und E13 |
+| E12 und E13 | entschieden und gebaut am 01.12.2026 (ADR 0054, Nachtrag 2): Rechner ab „Ausgewogen“, Abhängigkeit erst nach dem Merge erfüllt |
+| Offen | Abnahme auf dev, auch ein echtes Ticket auf einem Rechner bei „Ausgewogen“; Gespräch direkt mit dem Coding-CLI auf dem Rechner (in eigener Sitzung begonnen) |
 
 **Plan ansehen, überarbeiten lassen, freigeben; Sprints mit Ziel (01.12.2026, [ADR 0054, Nachtrag 1](../architecture/decisions/0054-permissions-per-employee-and-ready-seats.md#nachtrag-1-01122026-plan-überarbeiten-sprints-mit-prüfbarem-ziel)):**
 
@@ -598,8 +599,8 @@ Am 30.11.2026 arbeiteten drei Sitzungen gleichzeitig im selben Checkout. Ein Com
 | E9 | Ein Eingang statt zwei (Chat und Vorhaben)? | Ja: Alles beginnt als Nachricht an den Chef. Eine kleine Änderung setzt er direkt um, aber jeder Pull Request geht durch die QA. Was mehr als ein Ticket braucht, startet er als Vorhaben mit dem Planer. „Vorhaben anlegen“ bleibt als Abkürzung |
 | E10 | Tagesbudget je Agent behalten? | Nein. Die Limits je Tag, Projekt und Ticket ersetzen es; ein Budget je Rolle blockiert nur den Rückfall auf die Cloud |
 | E11 | Maschinen ohne Terminal verbinden: Freigabe im Browser, Agent als eigenes Paket, Schlüssel im Schlüsselspeicher des Betriebssystems statt Passphrase? | Ja zu Freigabe im Browser und eigenem Paket. Zum Schlüsselspeicher erst nach einer kurzen Prüfung je Betriebssystem; bis dahin bleibt die Passphrase |
-| E12 | Umsetzung auf den eigenen Rechnern schon ab „Ausgewogen“ statt ab „Hoch“? | Ja. Der Commit vom Rechner läuft seit Phase 1 durch dieselbe Policy wie in der Cloud; ab „Ausgewogen“ liefe er allein auf den Arbeitszweig, der Pull Request wartete auf den Owner. Heute arbeiten die Rechner in vier von sechs Projekten nicht, weil diese auf „Manuell“ oder „Ausgewogen“ stehen. Vorher einmal auf dev mit einem Ticket belegen |
-| E13 | Abhängigkeit erst erfüllt, wenn das Ticket gemergt ist (`done`), statt schon in der Prüfung (`qa`)? | Ja, sobald mehr als ein Ticket je Projekt nebeneinander läuft: Ein abhängiges Ticket startet sonst ohne den Code, auf dem es aufbaut. Unter „Maximal“ wartet der Sprint dann auf die Abnahme des Owners |
+| E12 | Umsetzung auf den eigenen Rechnern schon ab „Ausgewogen“ statt ab „Hoch“? | **Entschieden 01.12.2026:** ja, gebaut. Der Commit läuft allein auf den Arbeitszweig, der Pull Request wartet auf den Owner. Projekte auf „Manuell“ bleiben in der Cloud. Ein echtes Ticket auf dev steht als Beleg noch aus |
+| E13 | Abhängigkeit erst erfüllt, wenn das Ticket gemergt ist (`done`), statt schon in der Prüfung (`qa`)? | **Entschieden 01.12.2026:** ja, gebaut, und zwar immer, nicht erst bei mehreren Tickets je Projekt: Auch nacheinander startete ein abhängiges Ticket ohne den Code, auf dem es aufbaut. Unter „Maximal“ wartet es auf die Abnahme des Owners |
 
 ## 12. Verwandte Dokumente
 

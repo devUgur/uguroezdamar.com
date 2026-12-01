@@ -1,10 +1,7 @@
+import { LEVEL } from "../../../../lib/permissions";
 import type { AutonomyLevel } from "../../types";
 
-export const LEVEL_LABEL: Record<AutonomyLevel, string> = { manual: "Manuell", balanced: "Ausgewogen", high: "Hoch", max: "Maximal" };
+/** The words for the levels, from the one place that has them (lib/permissions). */
+export const LEVEL_LABEL: Record<AutonomyLevel, string> = { manual: LEVEL.manual.label, balanced: LEVEL.balanced.label, high: LEVEL.high.label, max: LEVEL.max.label };
 
-export const LEVEL_HINT: Record<AutonomyLevel, string> = {
-  manual: "Jede schreibende Aktion wartet auf dich.",
-  balanced: "Routine läuft allein, Pull Requests und dev mit Freigabe.",
-  high: "Auch Pull Requests nach dev laufen allein.",
-  max: "Alles innerhalb der globalen Grenzen läuft allein.",
-};
+export const LEVEL_HINT: Record<AutonomyLevel, string> = { manual: LEVEL.manual.hint, balanced: LEVEL.balanced.hint, high: LEVEL.high.hint, max: LEVEL.max.hint };

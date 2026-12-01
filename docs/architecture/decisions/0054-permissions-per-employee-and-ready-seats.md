@@ -32,7 +32,7 @@ Verworfen: Rechte je Werkzeug oder je Aktionsklasse je Mitarbeiter. Das wäre ei
 
 ### 2. Keine Regel der Autonomie steht nur im Code
 
-`AUTOMATIONS` im Katalog nennt, was die Plattform ab welcher Stufe selbst tut: Umsetzung auf den eigenen Rechnern ab „Hoch“, Merge nach bestandener Prüfung ab „Maximal“. `nodes/implement.ts` und `workflow/complete.ts` lesen die Schwelle von dort, `GET /api/policies` liefert sie, und die Oberfläche zeigt sie neben den Aktionsklassen. Die Schwellen selbst sind unverändert.
+`AUTOMATIONS` im Katalog nennt, was die Plattform ab welcher Stufe selbst tut: Umsetzung auf den eigenen Rechnern, Merge nach bestandener Prüfung ab „Maximal“. `nodes/implement.ts` und `workflow/complete.ts` lesen die Schwelle von dort, `GET /api/policies` liefert sie, und die Oberfläche zeigt sie neben den Aktionsklassen. Die Schwelle für die Rechner lag bei „Hoch“ und liegt seit dem Nachtrag unten bei „Ausgewogen“.
 
 ### 3. Ein Ereignis nennt seinen Arbeitsplatz
 
@@ -71,8 +71,7 @@ Verworfen: schnellere Lebenszeichen. Sie kosten je Rechner Aufrufe des Durable O
 
 | Frage | Stand |
 | --- | --- |
-| Umsetzung auf den Rechnern schon ab „Ausgewogen“? | Commit und Pull Request vom Rechner laufen seit Phase 1 durch `decide()`; die Schwelle „Hoch“ stammt aus der Zeit davor. Ab „Ausgewogen“ würde der Commit allein laufen und der Pull Request auf den Owner warten. Entscheidung des Owners (Masterplan, E12) |
-| Wann gilt eine Abhängigkeit als erfüllt? | Heute bei `done` oder `qa`; ein abhängiges Ticket startet dann vom Ziel-Branch ohne den noch nicht gemergten Code. Für Arbeit nebeneinander wäre `done` richtig, hält aber unter „Maximal“ jeden Sprint bis zur Abnahme an (E13) |
+| Rechner ab „Ausgewogen“, Abhängigkeit erst nach dem Merge | Entschieden und gebaut: Nachtrag 2 |
 | Planung als Gespräch mit Überarbeitung | Entschieden und gebaut: Nachtrag 1 |
 | Gespräch mit dem Coding-CLI auf dem Rechner | offen seit ADR 0051 |
 
@@ -129,3 +128,12 @@ Der Owner will einen Plan ansehen, ändern lassen und erst dann freigeben. Der C
 | Passt ein Sprint in die Plätze? | `sprint_propose` prüft es nicht; die Ansicht zeigt, wie viele Tickets nebeneinander starten können |
 | Entwürfe auf der Tafel | Tickets eines nicht freigegebenen Plans stehen im Backlog. Ein Kennzeichen oder Ausblenden wäre der kleine Schritt, (a) der große |
 | Lauf mit echtem Modell | Die Abläufe sind mit gestellten Agentenläufen getestet (SQLite und Postgres). Wie gut der Planer nach den neuen Regeln schneidet und ob er im Gespräch `plan_revise` zur rechten Zeit ruft, zeigt erst ein Lauf auf dev |
+
+## Nachtrag 2, 01.12.2026: Rechner ab „Ausgewogen“, Abhängigkeit erst nach dem Merge
+
+Der Owner hat am 01.12.2026 beide offenen Fragen entschieden (Masterplan, E12 und E13).
+
+1. **Die eigenen Rechner setzen ab „Ausgewogen“ um** (`AUTOMATIONS.local.from`). Das ist die Stufe, ab der ein Commit auf den Arbeitszweig des Tickets allein läuft: Was der Rechner gebaut und geprüft hat, wird committet, sein Prüflauf ist der Nachweis für diesen Commit. Der Pull Request folgt der Stufe wie jeder andere, wartet bei „Ausgewogen“ also auf den Owner. Bei „Manuell“ bleibt die Umsetzung in der Cloud, weil dort jeder Commit eine Freigabe braucht und der Nachweis des Rechners an einem nicht geschriebenen Commit hinge.
+   - Grenze, unverändert aus Phase 1: Nach der Freigabe des Pull Requests führt der Entwickler in der Cloud das Gespräch des Schritts mit einem API-Modell zu Ende. Das sind wenige Aufrufe, aber nicht null.
+   - Belegt durch `tests/node-implement.test.ts` („works on the machine from 'balanced' on“); auf dev noch nicht mit einem echten Ticket.
+2. **Eine Abhängigkeit ist erfüllt, wenn ihr Ticket `done` ist**, also gemergt. Bisher genügte `qa`; das abhängige Ticket startete dann vom Ziel-Branch ohne den Code, auf dem es aufbaut. Unter „Maximal“ wartet ein abhängiges Ticket deshalb auf die Abnahme des Owners; Tickets ohne diese Abhängigkeit laufen weiter. Verworfen: das abhängige Ticket auf dem Branch des Vorgängers aufbauen. Gestapelte Branches verlangen bei jeder Nacharbeit am Vorgänger einen Rebase und machen den Merge von der Reihenfolge abhängig.

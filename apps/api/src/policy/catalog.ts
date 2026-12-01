@@ -67,8 +67,10 @@ export function reaches(level: AutonomyLevel, from: AutonomyLevel): boolean {
 export const AUTOMATIONS = {
   local: {
     label: "Tickets auf deinen Rechnern umsetzen, mit dem Coding-CLI deines Abos",
-    from: "high",
-    below: "Darunter setzt der Entwickler in der Cloud um, mit einem API-Modell.",
+    // From the level at which a commit to the ticket's branch runs alone (owner, 01.12.2026, E12): what the machine
+    // built is committed and checked; the pull request then follows the level like every other one.
+    from: "balanced",
+    below: "Darunter setzt der Entwickler in der Cloud um, mit einem API-Modell, und fragt vor jedem Commit.",
     never: null,
   },
   merge: {

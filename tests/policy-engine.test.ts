@@ -96,7 +96,7 @@ describe("policy over the API", () => {
     expect(classes("developer")).toEqual(["read", "branch", "pr", "dev", "deps", "pipeline", "release"]);
     expect(classes("chef")).toContain("project");
     // What the platform does by itself from a level on is part of the answer, not hidden in the code.
-    expect(before.automations).toMatchObject([{ id: "local", from: "high" }, { id: "merge", from: "max" }]);
+    expect(before.automations).toMatchObject([{ id: "local", from: "balanced" }, { id: "merge", from: "max" }]);
     expect(before.limits).toEqual([]);
 
     // Only the owner, only known agents, projects and levels.

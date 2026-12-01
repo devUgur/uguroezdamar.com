@@ -66,7 +66,8 @@ async function withQuota(env: Env, nodeId: string, coders: NodeCoder[]): Promise
 
 /**
  * A node that can be the developer now: the level of the developer in this project reaches the one local work needs
- * (commits and PRs then need no approval), and a machine is online with the CLI.
+ * (the commit to the ticket's branch then needs no approval; the pull request follows the level), and a machine is
+ * online with the CLI.
  */
 export async function localCoder(env: Env, tenantId: string, projectId: string): Promise<{ nodeId: string; coder: NodeCoder } | null> {
   if (!env.NODE_SESSIONS) return null;
