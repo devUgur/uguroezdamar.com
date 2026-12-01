@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { PROJECT_STAGES } from "../apps/api/src/core/profile.ts";
 import { PROFILE_IDS, PROFILES, profileBrief } from "../apps/api/src/profiles/catalog.ts";
 import { checkProfileChange } from "../apps/api/src/profiles/change.ts";
+import { PROFILE_LABELS, STAGE_LABELS as OFFICE_STAGES } from "../apps/office/src/features/projects/types.ts";
+import { STAGE_LABELS } from "../apps/api/src/core/profile.ts";
 
 describe("project profiles (ADR 0058, B1)", () => {
   it("gives every profile an epic for every stage, questions and a Definition of Done", () => {
@@ -35,6 +37,21 @@ describe("project profiles (ADR 0058, B1)", () => {
     expect(brief).not.toContain("Definition of Ready");
     expect(brief.length).toBeLessThan(400);
     expect(profileBrief({ profile: null, stage: null, versioning: null }, "implement")).toContain("code_verify");
+  });
+
+  it("gives intake the questions of the profile as the fields of the brief, and asks only for what is missing (B2)", () => {
+    const brief = profileBrief({ profile: "game", stage: "mvp", versioning: null }, "intake");
+    expect(brief).toContain("Pflichtfelder des Briefs");
+    expect(brief).toContain("Kernschleife");
+    expect(brief).toContain("nur nach Feldern, die keine Quelle beantwortet");
+    expect(brief).not.toContain("Definition of Done");
+    expect(brief.length).toBeLessThan(600);
+    expect(profileBrief({ profile: null, stage: null, versioning: null }, "intake")).toContain("Typ (web-app");
+  });
+
+  it("offers the Office the same profiles and stages as the API", () => {
+    expect(PROFILE_LABELS).toEqual(Object.fromEntries(PROFILE_IDS.map((id) => [id, PROFILES[id].label])));
+    expect(OFFICE_STAGES).toEqual(STAGE_LABELS);
   });
 
   it("checks a change: known values, null clears, unknown is refused", () => {

@@ -250,6 +250,17 @@ CREATE TABLE live_presence (
   updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
 );
 
+CREATE TABLE mcp_tokens (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  created_by TEXT NOT NULL,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  last_used_at BIGINT,
+  revoked_at BIGINT
+);
+
 CREATE TABLE memories (
   id TEXT PRIMARY KEY,
   agent_id TEXT,
@@ -747,6 +758,7 @@ CREATE INDEX idx_workflow_runs_tenant_updated ON workflow_runs(tenant_id, update
 CREATE INDEX idx_workflow_steps_run ON workflow_steps(tenant_id, run_id, started_at);
 CREATE INDEX idx_workflow_steps_status ON workflow_steps(status, tenant_id);
 CREATE UNIQUE INDEX idx_workflow_steps_thread ON workflow_steps(thread_id);
+CREATE INDEX mcp_tokens_tenant ON mcp_tokens (tenant_id, created_at);
 
 INSERT INTO departments (id, name, purpose, sort_order) OVERRIDING SYSTEM VALUE VALUES ('leadership', 'Geschäftsführung', 'Ziele, Prioritäten, Freigaben und Ergebnisverantwortung.', 10);
 INSERT INTO departments (id, name, purpose, sort_order) OVERRIDING SYSTEM VALUE VALUES ('product', 'Product & Planning', 'Anforderungen klären und Arbeitsfluss koordinieren.', 20);

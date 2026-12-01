@@ -15,6 +15,7 @@ import { digest, type SourceGrant, sourceGrantKey } from "./executor.ts";
 import { findLocalSeat, IMPLEMENT_PHASES, type ImplementPhase, machineFree, type NoLocalSeat, openJobKey } from "./implement.ts";
 import { coderModel } from "./coder-models.ts";
 import { coderAccount, type CoderWorker, recordCoderUsage } from "./coder-usage.ts";
+import { machinePlanRules, PLAN_SECONDS, PLAN_TIER } from "./plan.ts";
 import { type AskJob, type AskResult, CODER_LABELS, coderItems, coderOutKey, type NodeCoder, nodeSessionName } from "./port.ts";
 
 /**
@@ -45,6 +46,16 @@ interface PendingAsk {
   threadId: string;
   runId: string;
   repo: string;
+  /** "plan": the planning step of an initiative, answered with a plan block (nodes/plan.ts); no ticket is filed from it. */
+  purpose?: "plan";
+  /** The agent whose turn the machine takes; the developer unless it plans. */
+  agentId?: string;
+}
+
+/** A planning step offered to a machine: its full prompt and the agent whose step it is. */
+export interface PlanAsk {
+  prompt: string;
+  agentId: string;
 }
 
 export interface AskTurn {
@@ -109,8 +120,10 @@ function context(env: Env, pending: Pick<PendingAsk, "tenantId" | "projectId" | 
  */
 export async function startLocalAsk(
   env: Env,
-  input: { tenantId: string; threadId: string; projectId: string; seatId: string; runId: string; strict: boolean; summary?: string | null; history: AskTurn[]; messages: string[] },
+  input: { tenantId: string; threadId: string; projectId: string; seatId?: string; runId: string; strict: boolean; summary?: string | null; history: AskTurn[]; messages: string[]; plan?: PlanAsk },
 ): Promise<AskStarted | NoLocalSeat> {
+  const plan = input.plan;
+  const agentId = plan?.agentId ?? "developer";
   if (!input.projectId) return { reason: "In diesem Gespräch ist kein Projekt gewählt; ohne Repository hat der Rechner nichts zu lesen." };
   const project = await env.DB.prepare("SELECT name, repo, default_branch, write_mode, placement FROM projects WHERE tenant_id = ? AND id = ? AND status = 'active'")
     .bind(input.tenantId, input.projectId).first<{ name: string; repo: string | null; default_branch: string | null; write_mode: string | null; placement: string | null }>();
@@ -119,8 +132,13 @@ export async function startLocalAsk(
   const seat = await findLocalSeat(env, input.tenantId, input.projectId, { seatId: input.seatId, kind: "ask", strict: input.strict });
   if ("reason" in seat) return seat;
 
-  const [model, account] = await Promise.all([coderModel(env, input.tenantId, seat.coder, ASK_TIER), coderAccount(env, input.tenantId, seat.nodeId, seat.coder)]);
-  const pending: PendingAsk = { tenantId: input.tenantId, nodeId: seat.nodeId, coder: seat.coder, model, account, projectId: input.projectId, threadId: input.threadId, runId: input.runId, repo: project.repo };
+  const tier = plan ? PLAN_TIER : ASK_TIER;
+  const seconds = plan ? PLAN_SECONDS : ASK_SECONDS;
+  const [model, account] = await Promise.all([coderModel(env, input.tenantId, seat.coder, tier), coderAccount(env, input.tenantId, seat.nodeId, seat.coder)]);
+  const pending: PendingAsk = {
+    tenantId: input.tenantId, nodeId: seat.nodeId, coder: seat.coder, model, account, projectId: input.projectId, threadId: input.threadId, runId: input.runId, repo: project.repo,
+    ...(plan ? { purpose: "plan" as const, agentId } : {}),
+  };
   const branch = project.write_mode === "dev-first" ? "dev" : project.default_branch || "main";
   let sha: string;
   try {
@@ -132,7 +150,7 @@ export async function startLocalAsk(
   const id = crypto.randomUUID();
   const token = [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   const grant: SourceGrant = { tenantId: input.tenantId, nodeId: seat.nodeId, repo: project.repo, sha, tokenHash: await digest(token) };
-  const ttl = ASK_SECONDS + 5 * 60;
+  const ttl = seconds + 5 * 60;
   await Promise.all([
     env.CONFIG.put(sourceGrantKey(id), JSON.stringify(grant), { expirationTtl: ttl }),
     env.CONFIG.put(pendingKey(id), JSON.stringify(pending), { expirationTtl: ttl }),
@@ -145,10 +163,12 @@ export async function startLocalAsk(
     repo: project.repo,
     sha,
     coder: seat.coder,
-    tier: ASK_TIER,
+    tier,
     ...(model ? { model } : {}),
-    prompt: askPrompt({ machine: seat.name, project: project.name, repo: project.repo, branch, summary: input.summary, history: input.history, messages: input.messages }),
-    maxSeconds: ASK_SECONDS,
+    prompt: plan
+      ? `${machinePlanRules(seat.name)}\n\n${plan.prompt}`.slice(0, 60_000)
+      : askPrompt({ machine: seat.name, project: project.name, repo: project.repo, branch, summary: input.summary, history: input.history, messages: input.messages }),
+    maxSeconds: seconds,
     source: { path: `/api/nodes/jobs/${id}/source`, token },
   };
   const sent = await env.NODE_SESSIONS?.get(nodeSessionName(seat.nodeId)).dispatch(job).catch(() => false);
@@ -156,8 +176,8 @@ export async function startLocalAsk(
     await forget(env, id, seat.nodeId);
     return { reason: `Der Rechner „${seat.name}“ hat die Nachricht nicht angenommen.` };
   }
-  await emit(env, { tenantId: input.tenantId, agentId: "developer", threadId: input.threadId, projectId: input.projectId, type: "local_ask", data: { phase: "started", jobId: id, nodeId: seat.nodeId, coder: seat.coder, model: model ?? null, account: account.label, accountMode: account.mode, base: sha } });
-  return { jobId: id, nodeId: seat.nodeId, machine: seat.name, coder: seat.coder, account, deadline: Date.now() + (ASK_SECONDS + ASK_GRACE_SECONDS) * 1000 };
+  await emit(env, { tenantId: input.tenantId, agentId, threadId: input.threadId, projectId: input.projectId, type: "local_ask", data: { phase: "started", jobId: id, nodeId: seat.nodeId, coder: seat.coder, model: model ?? null, account: account.label, accountMode: account.mode, base: sha, ...(plan ? { purpose: "plan" } : {}) } });
+  return { jobId: id, nodeId: seat.nodeId, machine: seat.name, coder: seat.coder, account, deadline: Date.now() + (seconds + ASK_GRACE_SECONDS) * 1000 };
 }
 
 function forget(env: Env, jobId: string, nodeId: string): Promise<unknown> {
@@ -230,7 +250,7 @@ export async function localAskFinished(env: Env, tenantId: string, nodeId: strin
   const pending = JSON.parse(raw) as PendingAsk;
   if (pending.tenantId !== tenantId || pending.nodeId !== nodeId) return false;
   await forget(env, result.id, nodeId);
-  const base = { tenantId, agentId: "developer", threadId: pending.threadId, projectId: pending.projectId };
+  const base = { tenantId, agentId: pending.agentId ?? "developer", threadId: pending.threadId, projectId: pending.projectId };
   const thread = env.AGENTS.get(threadObjectName(tenantId, pending.threadId));
   const label = CODER_LABELS[pending.coder];
 
@@ -244,6 +264,13 @@ export async function localAskFinished(env: Env, tenantId: string, nodeId: strin
     return true;
   }
 
+  // A plan goes to the conversation unchanged: the runtime reads and files its block (runtime/thread-runtime.ts).
+  if (pending.purpose === "plan") {
+    await emit(env, { ...base, type: "local_ask", data: { phase: "answered", jobId: result.id, nodeId, coder: pending.coder, durationMs: result.durationMs, discarded: result.discarded, purpose: "plan" } });
+    await thread.machineAnswer({ jobId: result.id, ok: true, text: result.text });
+    await machineFree(env, tenantId);
+    return true;
+  }
   const said = ticketIn(result.text);
   const notes: string[] = [];
   if (said.ticket) notes.push(await fileTicket(env, pending, said.ticket));
@@ -259,7 +286,7 @@ export async function localAskFinished(env: Env, tenantId: string, nodeId: strin
 export async function localAskProgress(env: Env, tenantId: string, nodeId: string, progress: { id: string; phase: string }): Promise<boolean> {
   const open = await openAsk(env, tenantId, nodeId);
   if (!open || open.id !== progress.id || !IMPLEMENT_PHASES.includes(progress.phase as ImplementPhase) || progress.phase === "verify") return false;
-  await emit(env, { tenantId, agentId: "developer", threadId: open.pending.threadId, projectId: open.pending.projectId, type: "local_ask", data: { phase: "progress", step: progress.phase, jobId: open.id, nodeId } });
+  await emit(env, { tenantId, agentId: open.pending.agentId ?? "developer", threadId: open.pending.threadId, projectId: open.pending.projectId, type: "local_ask", data: { phase: "progress", step: progress.phase, jobId: open.id, nodeId } });
   return true;
 }
 
@@ -274,7 +301,7 @@ export async function localAskTranscript(env: Env, tenantId: string, nodeId: str
   for (const item of items) {
     await emit(live.env, {
       tenantId,
-      agentId: "developer",
+      agentId: pending.agentId ?? "developer",
       threadId: pending.threadId,
       projectId: pending.projectId,
       type: "coder_step",
@@ -294,7 +321,7 @@ export async function localAskDelta(env: Env, tenantId: string, nodeId: string, 
   if (!open || open.id !== message.id) return false;
   const hub = hubObjectName(tenantId);
   if (!(await liveViewers(env.DB, hub).then((count) => count.sockets > 0, () => true))) return false;
-  const payload = JSON.stringify({ type: "delta", agentId: "developer", threadId: open.pending.threadId, seatId: nodeSeat(nodeId), text: message.text.slice(0, 8_000) });
+  const payload = JSON.stringify({ type: "delta", agentId: open.pending.agentId ?? "developer", threadId: open.pending.threadId, seatId: nodeSeat(nodeId), text: message.text.slice(0, 8_000) });
   await env.HUB.get(hub).broadcast(payload).catch((error: unknown) => console.error("ask delta broadcast failed", error));
   return true;
 }
@@ -322,7 +349,7 @@ export async function localAskLost(env: Env, tenantId: string, nodeId: string, c
   if (!open) return false;
   const { pending } = open;
   await forget(env, open.id, nodeId);
-  await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, projectId: pending.projectId, type: "local_ask", data: { phase: "lost", jobId: open.id, nodeId, reason: cause } });
+  await emit(env, { tenantId, agentId: pending.agentId ?? "developer", threadId: pending.threadId, projectId: pending.projectId, type: "local_ask", data: { phase: "lost", jobId: open.id, nodeId, reason: cause } });
   await env.AGENTS.get(threadObjectName(tenantId, pending.threadId)).machineAnswer({ jobId: open.id, ok: false, text: cause });
   await machineFree(env, tenantId);
   return true;

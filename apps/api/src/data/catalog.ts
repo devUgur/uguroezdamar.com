@@ -66,6 +66,7 @@ export const DATA_TABLES: readonly DataTable[] = [
   // Its tenant is empty until the owner decides, so it is read as a table of the platform.
   table("Infrastruktur", "node_link_requests", "Kopplungsanfragen", "created_at", false),
   table("Infrastruktur", "live_presence", "Live-Verbindungen", "updated_at", false),
+  table("Zugänge", "mcp_tokens", "MCP-Geräte", "created_at"),
   table("Infrastruktur", "tenants", "Mandanten", "created_at", false),
   table("Zugänge", "provider_credentials", "Modellschlüssel", "updated_at"),
   table("Zugänge", "tenant_model_defaults", "Standardmodelle", "updated_at"),

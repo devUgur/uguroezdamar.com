@@ -104,6 +104,7 @@ export interface ProjectProfile {
 export function profileBrief(project: ProjectProfile, audience: ProfileAudience): string {
   const profile = isProfileId(project.profile) ? PROFILES[project.profile] : null;
   const stage = isStage(project.stage) ? project.stage : null;
+  if (audience === "intake") return intakeBrief(profile, stage);
   if (!profile && audience !== "plan") {
     return `Definition of Done: ${SHARED_DONE.join("; ")}.`;
   }
@@ -124,4 +125,20 @@ export function profileBrief(project: ProjectProfile, audience: ProfileAudience)
     `Definition of Ready je Ticket: ${[...SHARED_READY, ...profile.ready].join("; ")}.`,
     `Definition of Done je Ticket: ${done.join("; ")}.`,
   ].filter(Boolean).join("\n");
+}
+
+/**
+ * The brief of an initiative (ADR 0058, B2): the questions of the project's kind are the fields intake has to clear.
+ * Asked is only what neither the wish, the repository nor an earlier answer settles; every answer is stored at once
+ * (owner_questions) and the step runs again with it, so a conversation can pause for days and go on where it stopped.
+ */
+function intakeBrief(profile: ProfileDefinition | null, stage: ProjectStage | null): string {
+  if (!profile) {
+    return `Projektprofil: noch nicht festgelegt. Nenne in deiner Zusammenfassung Typ (${PROFILE_IDS.join(", ")}), Phase (${PROJECT_STAGES.join(", ")}) und Versionierung, wie du sie aus Repository und Wunsch ableitest; der Planer setzt sie. Ist der Typ nicht ableitbar, frage danach.`;
+  }
+  return [
+    `Projektprofil: ${profile.label}${stage ? `, Phase ${STAGE_LABELS[stage]}` : ""}.`,
+    `Pflichtfelder des Briefs: ${profile.questions.join(" ")}`,
+    "Beantworte jedes Feld in deiner Zusammenfassung mit Quelle (Wunsch, Repository, Ugurs Antwort). Frage mit ask_owner nur nach Feldern, die keine Quelle beantwortet, je mit deinem Vorschlag.",
+  ].join("\n");
 }

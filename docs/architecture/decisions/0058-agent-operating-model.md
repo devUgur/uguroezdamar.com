@@ -1,6 +1,6 @@
 # ADR 0058: Betriebsmodell der Agenten
 
-- Status: accepted (B1, B3 in der Cloud, B4, B5 und die Skills aus B6 umgesetzt; B3 auf dem Rechner, B2 und der MCP-Server folgen, je mit eigenem Abschnitt)
+- Status: accepted (B1 bis B6 umgesetzt; OAuth für Claude Desktop folgt)
 - Datum: 2026-12-01
 - Beteiligte: Projektverantwortlicher
 - Ergänzt: [ADR 0041](0041-initiatives-and-planning-lifecycle.md), [ADR 0043](0043-task-intelligence-and-deterministic-model-routing.md), [ADR 0055](0055-conversations-on-machines-and-placement.md), [ADR 0056](0056-agent-building-blocks-like-mastra.md)
@@ -46,9 +46,20 @@ Kein neues Framework. Fünf Bausteine auf den Verträgen aus ADR 0056 (`defineTo
   - Der Planer liest Profil, Phasenregel, erstes Epic, Versionierung, Fragen, Ready und Done.
   - Entwickler und QA lesen nur die Definition of Done.
   - Ohne Profil soll der Planer es ableiten und setzen oder nachfragen.
-- **Bewusst nicht umgesetzt:** Auswahl im Office. Sie kommt mit dem Brief (B2), damit der Owner das Profil im Gespräch und nicht in einem Formular festlegt.
+- **Auswahl im Office:** Projektseite, Block „Projektprofil“ (seit B2). Jedes Feld wird sofort gespeichert; „ableiten“ überlässt es dem Planer.
 
-## B3: Planung als ein strukturierter Plan (umgesetzt in der Cloud)
+## B2: Brief im Gespräch (umgesetzt)
+
+- **Pflichtfelder je Profil:** Die Fragen des Profils sind die Felder des Briefs. Der Eingang (Chef) bekommt sie mit `profileBrief(…, "intake")`, unter 600 Zeichen.
+- **Nur fehlende Felder:** Der Chef beantwortet jedes Feld in seiner Zusammenfassung mit Quelle (Wunsch, Repository, Ugurs Antwort). Mit `ask_owner` fragt er nur, was keine Quelle beantwortet, je mit Vorschlag.
+- **Pause und Fortsetzung:** Das gibt es schon, ohne neues Framework:
+  - Jede Frage ist eine Zeile in `owner_questions` mit dem Schema Frage, Grund, Vorschlag und Antwort (Mastra: `suspendSchema` und `resumeSchema`).
+  - Der Ablauf wartet (`waitForOwner`). Jede Antwort wird sofort gespeichert.
+  - Mit den Antworten läuft der Schritt erneut und liest sie im Kontext. Ein Brief kann also Tage ruhen.
+- **Im Office:** Die Rückfragen beantwortet der Owner im Vorhaben, mit einem Klick auf den Vorschlag. Das Profil legt er auf der Projektseite fest.
+- **Ohne Profil** nennt der Eingang Typ, Phase und Versionierung, wie er sie ableitet. Der Planer setzt sie dann mit `project_profile`.
+
+## B3: Planung als ein strukturierter Plan (umgesetzt)
 
 - **`workflow/plan-draft.ts`**: Das Schema `PLAN_DRAFT` beschreibt den ganzen Plan.
   - Epics enthalten Tickets mit Schlüssel, Beschreibung, Kriterien als Liste, Punkten (höchstens 5), Abhängigkeiten als Schlüssel und Bereichen (Pfaden).
@@ -60,7 +71,12 @@ Kein neues Framework. Fünf Bausteine auf den Verträgen aus ADR 0056 (`defineTo
 - **Stärkeres Modell:** Das neue Alias `planner-strong` versucht zuerst Claude Opus 5.5, dann Sonnet und die freien Anbieter. Der Planer behält es auch dann, wenn das Vorhaben anders klassifiziert ist (`runtime/thread-runtime.ts`), denn die Klassifizierung bewertet den Wunsch und nicht den Plan.
 - **Ersparnis:** Bisher kostete ein Plan mit 30 Tickets rund 35 Modellschritte (je Ticket und Sprint einer, jeder liest den ganzen Kontext). Jetzt ist es ein Schritt. Das Schema kostet einmal rund 1.650 Zeichen.
 - **Bleibt:** `task_create` und `sprint_propose` für einzelne Tickets außerhalb der Planung.
-- **Noch offen:** Planung über das Abo auf einem Rechner, als eigene Auftragsart `plan` neben `implement` und `ask`.
+- **Auf dem Rechner (`nodes/plan.ts`):** Ist ein Rechner des Projekts frei, geht der Planungsschritt an sein Coding-CLI, über das Abo und mit der stärksten Stufe (`large`, bei Claude Code Opus), bis zu 20 Minuten.
+  - Es ist ein Auftrag der Art `ask` mit eigenem Prompt. Ein neuer Auftragstyp wäre nötig gewesen, damit Rechner mit älterem Agenten ihn annehmen; so plant jeder gekoppelte Rechner sofort.
+  - Statt `plan_submit` endet die Antwort mit einem Block ` ```plan ` (kompaktes JSON nach `PLAN_DRAFT`, dazu optional das Profil). Die Plattform prüft ihn mit `planProblems` und legt ihn mit `filePlan` an; danach endet der Schritt wie in der Cloud.
+  - Die Antwort eines Rechners ist auf 24.000 Zeichen begrenzt; der Prompt verlangt höchstens 20.000. Das reicht für die 60 Tickets eines Vorhabens bei knappen Beschreibungen.
+  - **Rückfall auf die Cloud:** kein Block (der Rechner hat Rückfragen), ungültiges JSON, ein Fehler aus `planProblems`, ein Rechner ohne Kontingent, ohne Antwort oder belegt. Ebenso bei einer Überarbeitung, unter deren Vorhaben schon Tickets liegen, denn nur der Cloud-Planer kann sie mit `tasks_list` lesen.
+  - Der Ort folgt der Projekteinstellung: `cloud-only` plant nie auf einem Rechner.
 
 ## B4: Sprintbericht und Kapazität (umgesetzt)
 
@@ -77,7 +93,7 @@ Kein neues Framework. Fünf Bausteine auf den Verträgen aus ADR 0056 (`defineTo
 - **Über Projekte:** `continueSprints` beginnt mit dem Projekt, in dem gerade die wenigsten Tickets laufen, danach mit dem älteren Sprint. So wartet bei drei Projekten keins hinter dem ganzen Sprint eines anderen.
 - **Bewusst nicht umgesetzt:** Gewichte je Projekt. Sie kommen, wenn die faire Reihenfolge nicht reicht.
 
-## B6: Skills (umgesetzt; MCP-Server folgt)
+## B6: Skills und MCP-Server (umgesetzt)
 
 - **`core/skill.ts`**: `defineSkill` nach dem Muster der Agent Skills. Name höchstens 64 Zeichen, Beschreibung höchstens 1.024, Regeln als Liste. Ein Skill nennt die Rollen, Schritte und Profile, für die er gilt.
 - **Auswahl ohne Modell:** Bei Agent Skills wählt das Modell anhand der Beschreibung. Hier wählt die Plattform, weil Rolle, Schritt und Profil feststehen. Das kostet keine Tokens für die Auswahl, und kein Skill liegt umsonst im Prompt.
@@ -86,7 +102,15 @@ Kein neues Framework. Fünf Bausteine auf den Verträgen aus ADR 0056 (`defineTo
   - `game-planning` für Spiele, `release-tickets` für Projekte mit SemVer.
   - `git-workflow` für den Entwickler, `review-checklist` für die QA.
 - **Export:** `skillMarkdown` erzeugt eine SKILL.md, damit Claude Code auf den Rechnern dieselben Regeln liest. Das Schreiben in Repositories kommt mit der Planung auf dem Rechner.
-- **MCP-Server:** Er folgt in einem eigenen Pull Request, weil er eine eigene Anmeldung je Gerät braucht (OAuth nach MCP 2025-11-25). Das ist eine Auth-Änderung mit eigener Prüfung.
+- **MCP-Server (`mcp/server.ts`, Betrieb in [MCP-Server der Plattform](../../operations/mcp.md)):**
+  - Endpunkt `POST /api/mcp`, MCP 2025-11-25 über Streamable HTTP. Er ist zustandslos, ohne Stream, jede Antwort ein JSON.
+  - Sieben Werkzeuge: Projekte lesen, Vorhaben starten, Stand und Rückfragen lesen, Rückfragen beantworten, Plan lesen, Plan ändern lassen, Skills als SKILL.md.
+  - Jedes Werkzeug ruft denselben Handler wie das Office. Freigeben, Abbrechen und Veröffentlichen fehlen bewusst, denn das entscheidet der Owner im Office.
+- **Anmeldung je Gerät (Entscheidung):**
+  - Ein Token je Gerät (`mcp_tokens`, Migration 0050), nur als SHA-256 gespeichert, im Office angelegt und widerrufen.
+  - Ohne Scopes: Ein Gerät handelt wie die Arbeitswerkzeuge des Owners, nie als Admin. Der Service-Token des Portals gilt dort nicht.
+  - Dazu: Schutz vor fremdem `Origin` und ein Rate-Limit für falsche Tokens.
+  - Ein Token statt OAuth, weil Claude Code damit sofort verbindet und die Auth-Änderung klein bleibt. OAuth 2.1 nach MCP 2025-11-25 kommt für Claude Desktop dazu, das entfernte Server nur so anbindet. Das Gerätemodell bleibt dann bestehen.
 
 ## Folgen
 

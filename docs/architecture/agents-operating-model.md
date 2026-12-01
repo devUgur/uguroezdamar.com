@@ -11,7 +11,7 @@ Definiert in `apps/api/src/agents/registry.ts` (Vertrag `core/agent.ts`, ADR 005
 | Rolle | Rollenprofil | Arbeitet in | Modell-Alias | Schreibt |
 | --- | --- | --- | --- | --- |
 | Chef | `chief` | Gespräch mit dem Owner; Planung, Schritt „Eingang“ | `chef-smart` | Commits und PRs nach Freigabe, `initiative_start`, `repo_create` |
-| Product Owner (Planer) | `product-analyst` | Planung, Schritt „Planung“ | `planner-strong` | den ganzen Plan mit `plan_submit` |
+| Product Owner (Planer) | `product-analyst` | Planung, Schritt „Planung“ | lokal Opus über das Abo, sonst `planner-strong` | den ganzen Plan mit `plan_submit` oder als Block vom Rechner |
 | Entwickler | `coding-agent` | Ticket, Schritt „Umsetzung“ | `coder`, oder lokal das Coding-CLI des Abos | Branch `agent/…`, Commit, PR |
 | QA-Reviewer | `qa-reviewer` | Ticket, Schritt „QA“ | `chef-smart` | nichts, liest und prüft mit `code_verify` |
 | Tech Lead, Scrum Master, DevOps | eigene | in keinem Ablauf (seit 29.11.2026) | | |
@@ -29,7 +29,8 @@ Als Daten in `workflow/planning.ts` und `workflow/delivery.ts`, ausgeführt von 
 
 ## Lokale Rechner
 
-- Ein gekoppelter Rechner ist ein Arbeitsplatz (ADR 0048) und nimmt zwei Auftragsarten an: `implement` und `ask` (`nodes/port.ts`). Planung und QA laufen immer in der Cloud.
+- Ein gekoppelter Rechner ist ein Arbeitsplatz (ADR 0048) und nimmt zwei Auftragsarten an: `implement` und `ask` (`nodes/port.ts`).
+- Den Planungsschritt eines Vorhabens bekommt zuerst ein freier Rechner des Projekts, als `ask` mit der Stufe `large` (Opus über das Abo). Er liefert den Plan als JSON-Block, die Plattform prüft und legt ihn an. Geht das nicht, plant die Cloud (ADR 0058, B3). QA läuft immer in der Cloud.
 - Coding-CLIs: Claude Code, Codex, GitHub Copilot (ADR 0052). Die Klassifizierung des Tickets (ADR 0043) wählt die Stufe: T0/T1 klein (Haiku), T2/T3 Standard (Sonnet), T4 groß (Opus); nach einer QA-Rückweisung eine Stufe höher.
 - Der Ort folgt der Einstellung des Projekts (`nodes/placement.ts`, ADR 0055): `local-first` (Standard), `local-only`, `cloud-only`. Lokal umgesetzt wird erst ab Autonomie „Ausgewogen“.
 - Ein Rechner arbeitet an einem Auftrag zur Zeit.
@@ -54,7 +55,12 @@ Die Autonomiestufe des Projekts entscheidet je Aktionsklasse (`policy/catalog.ts
 
 ## Projektprofil
 
-Jedes Projekt hat ein Profil (ADR 0058, B1): Typ (Web-App, Mobile-App, Spiel, Bibliothek, Service/API, Website), Phase (Idee, MVP, Version 1, Pflege) und Versionierung (SemVer oder fortlaufend). Der Owner setzt es über die API, sonst leitet der Planer es ab und setzt es mit `project_profile`. Der Planer plant mit Phasenregel, erstem Epic und Definition of Ready; Entwickler und QA arbeiten gegen die Definition of Done des Profils.
+Jedes Projekt hat ein Profil (ADR 0058, B1): Typ (Web-App, Mobile-App, Spiel, Bibliothek, Service/API, Website), Phase (Idee, MVP, Version 1, Pflege) und Versionierung (SemVer oder fortlaufend).
+
+- **Festlegen:** Der Owner setzt es auf der Projektseite im Office. Sonst leitet der Planer es ab und setzt es mit `project_profile`.
+- **Eingang:** Die Fragen des Profils sind die Pflichtfelder des Briefs. Der Chef fragt nur, was Wunsch, Repository und frühere Antworten offenlassen (B2).
+- **Planung:** Der Planer plant mit Phasenregel, erstem Epic und Definition of Ready.
+- **Umsetzung und QA:** Entwickler und QA arbeiten gegen die Definition of Done des Profils.
 
 ## Was entsteht
 
@@ -86,4 +92,8 @@ Die Rolle bestimmt den Raum (`apps/office/src/features/agents/world/rooms.ts`); 
 - Gemeinsame Regeln (`SHARED_RULES`) und Aufgaben je Rolle in `agents/registry.ts`, Schrittanweisungen in `workflow/`, Werkzeugbeschreibungen in `defineTool` (`core/tool.ts`).
 - Skills je Rolle, Schritt und Profil in `skills/catalog.ts` (ADR 0058, B6): Ein Schritt bekommt nur die Skills, die zu ihm passen.
 - Zur Laufzeit liest jeder Agent die `AGENTS.md` des Ziel-Repositorys; deren Regeln haben Vorrang.
-- Die Skills in `.claude/skills/` gelten für Menschen und lokale CLIs; die Skills der Plattform lassen sich als SKILL.md exportieren (`skillMarkdown`).
+- Die Skills in `.claude/skills/` gelten für Menschen und lokale CLIs; die Skills der Plattform lassen sich als SKILL.md exportieren (`skillMarkdown`) oder über den MCP-Server lesen (`skill_get`).
+
+## MCP-Server
+
+Claude Code auf deinen Geräten erreicht die Plattform als MCP-Server (`/api/mcp`, ADR 0058, B6). Jedes Gerät hat ein eigenes Token, angelegt und widerrufen im Office unter „Rechner“. Es kann Vorhaben starten, Rückfragen beantworten und Pläne lesen oder ändern lassen; freigeben kann es nicht. Einrichten: [MCP-Server der Plattform](../operations/mcp.md).

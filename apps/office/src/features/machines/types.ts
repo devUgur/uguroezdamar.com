@@ -29,6 +29,15 @@ export interface Machines {
   origin: string;
   canManage: boolean;
   error: string | null;
+  /** Devices that use the platform as an MCP server (ADR 0058, B6), and the address they connect to. */
+  mcp: { devices: McpDevice[]; endpoint: string | null };
+}
+
+export interface McpDevice {
+  id: string;
+  name: string;
+  createdAt: number;
+  lastUsedAt: number | null;
 }
 
 /** A machine that asked to be connected (GET /api/nodes/links/:code). */

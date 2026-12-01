@@ -9,6 +9,7 @@ import { Knowledge } from "./Knowledge";
 import { ModelPolicy } from "./ModelPolicy";
 import { NewSprint } from "./NewSprint";
 import { Placement } from "./Placement";
+import { ProjectProfile } from "./ProjectProfile";
 import { SprintBox } from "./SprintBox";
 import { TaskLine } from "./TaskLine";
 
@@ -54,6 +55,9 @@ export function ProjectPage({ data }: { data: ProjectDetail }) {
         <>
           <Block title="Datenrichtlinie für Modelle" hint="Welche Anbieter Code und Gespräche dieses Projekts sehen dürfen.">
             <ModelPolicy project={project} canManage={canManage} />
+          </Block>
+          <Block title="Projektprofil" hint="Typ, Phase und Versionierung: danach fragt der Eingang, plant der Planer und prüft die QA.">
+            <ProjectProfile project={project} canManage={canManage} />
           </Block>
           <Block title="Umsetzung" hint="Wo die Tickets dieses Projekts gebaut werden und mit welchem Coding-CLI auf deinen Rechnern.">
             <Placement project={project} canManage={canManage} />
