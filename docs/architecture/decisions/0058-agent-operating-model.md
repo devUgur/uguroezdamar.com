@@ -1,6 +1,6 @@
 # ADR 0058: Betriebsmodell der Agenten
 
-- Status: accepted (B1, B3 in der Cloud, B4 und B5 umgesetzt; B3 auf dem Rechner, B2 und B6 folgen, je mit eigenem Abschnitt)
+- Status: accepted (B1, B3 in der Cloud, B4, B5 und die Skills aus B6 umgesetzt; B3 auf dem Rechner, B2 und der MCP-Server folgen, je mit eigenem Abschnitt)
 - Datum: 2026-12-01
 - Beteiligte: Projektverantwortlicher
 - Ergänzt: [ADR 0041](0041-initiatives-and-planning-lifecycle.md), [ADR 0043](0043-task-intelligence-and-deterministic-model-routing.md), [ADR 0055](0055-conversations-on-machines-and-placement.md), [ADR 0056](0056-agent-building-blocks-like-mastra.md)
@@ -76,6 +76,17 @@ Kein neues Framework. Fünf Bausteine auf den Verträgen aus ADR 0056 (`defineTo
 - **Im Sprint:** Überschneidet sich ein Ticket mit einem laufenden, wartet es auf „bereit“ (409), und der Sprint versucht das nächste. Ein volles Team oder Budget (429) beendet den Durchgang wie bisher.
 - **Über Projekte:** `continueSprints` beginnt mit dem Projekt, in dem gerade die wenigsten Tickets laufen, danach mit dem älteren Sprint. So wartet bei drei Projekten keins hinter dem ganzen Sprint eines anderen.
 - **Bewusst nicht umgesetzt:** Gewichte je Projekt. Sie kommen, wenn die faire Reihenfolge nicht reicht.
+
+## B6: Skills (umgesetzt; MCP-Server folgt)
+
+- **`core/skill.ts`**: `defineSkill` nach dem Muster der Agent Skills. Name höchstens 64 Zeichen, Beschreibung höchstens 1.024, Regeln als Liste. Ein Skill nennt die Rollen, Schritte und Profile, für die er gilt.
+- **Auswahl ohne Modell:** Bei Agent Skills wählt das Modell anhand der Beschreibung. Hier wählt die Plattform, weil Rolle, Schritt und Profil feststehen. Das kostet keine Tokens für die Auswahl, und kein Skill liegt umsonst im Prompt.
+- **`skills/catalog.ts`**, erste sechs Skills:
+  - `architecture-sketch` und `backlog-slicing` für den Planer: Damit sind Tech Lead und Scrum Master als Regeln beim Planer (Entscheidung D4). Ihre Rollen bleiben im Katalog, ohne Schritt.
+  - `game-planning` für Spiele, `release-tickets` für Projekte mit SemVer.
+  - `git-workflow` für den Entwickler, `review-checklist` für die QA.
+- **Export:** `skillMarkdown` erzeugt eine SKILL.md, damit Claude Code auf den Rechnern dieselben Regeln liest. Das Schreiben in Repositories kommt mit der Planung auf dem Rechner.
+- **MCP-Server:** Er folgt in einem eigenen Pull Request, weil er eine eigene Anmeldung je Gerät braucht (OAuth nach MCP 2025-11-25). Das ist eine Auth-Änderung mit eigener Prüfung.
 
 ## Folgen
 

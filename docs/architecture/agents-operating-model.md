@@ -84,5 +84,6 @@ Die Rolle bestimmt den Raum (`apps/office/src/features/agents/world/rooms.ts`); 
 ## Wo die Regeln stehen
 
 - Gemeinsame Regeln (`SHARED_RULES`) und Aufgaben je Rolle in `agents/registry.ts`, Schrittanweisungen in `workflow/`, Werkzeugbeschreibungen in `defineTool` (`core/tool.ts`).
+- Skills je Rolle, Schritt und Profil in `skills/catalog.ts` (ADR 0058, B6): Ein Schritt bekommt nur die Skills, die zu ihm passen.
 - Zur Laufzeit liest jeder Agent die `AGENTS.md` des Ziel-Repositorys; deren Regeln haben Vorrang.
-- Die Skills in `.claude/skills/` gelten für Menschen und lokale CLIs; die API lädt sie nicht.
+- Die Skills in `.claude/skills/` gelten für Menschen und lokale CLIs; die Skills der Plattform lassen sich als SKILL.md exportieren (`skillMarkdown`).
