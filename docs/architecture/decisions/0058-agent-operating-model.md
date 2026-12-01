@@ -1,6 +1,6 @@
 # ADR 0058: Betriebsmodell der Agenten
 
-- Status: accepted (B1, B3 in der Cloud und B5 umgesetzt; B3 auf dem Rechner, B2, B4 und B6 folgen, je mit eigenem Abschnitt)
+- Status: accepted (B1, B3 in der Cloud, B4 und B5 umgesetzt; B3 auf dem Rechner, B2 und B6 folgen, je mit eigenem Abschnitt)
 - Datum: 2026-12-01
 - Beteiligte: Projektverantwortlicher
 - Ergänzt: [ADR 0041](0041-initiatives-and-planning-lifecycle.md), [ADR 0043](0043-task-intelligence-and-deterministic-model-routing.md), [ADR 0055](0055-conversations-on-machines-and-placement.md), [ADR 0056](0056-agent-building-blocks-like-mastra.md)
@@ -61,6 +61,13 @@ Kein neues Framework. Fünf Bausteine auf den Verträgen aus ADR 0056 (`defineTo
 - **Ersparnis:** Bisher kostete ein Plan mit 30 Tickets rund 35 Modellschritte (je Ticket und Sprint einer, jeder liest den ganzen Kontext). Jetzt ist es ein Schritt. Das Schema kostet einmal rund 1.650 Zeichen.
 - **Bleibt:** `task_create` und `sprint_propose` für einzelne Tickets außerhalb der Planung.
 - **Noch offen:** Planung über das Abo auf einem Rechner, als eigene Auftragsart `plan` neben `implement` und `ask`.
+
+## B4: Sprintbericht und Kapazität (umgesetzt)
+
+- **Sprintbericht:** Ist ein Sprint fertig, schreibt die Plattform aus ihren eigenen Daten einen Bericht in `sprints.report` (Migration 0049): Tickets und Punkte geplant und erledigt, Nacharbeitsrunden, Tage. Das geschieht ohne Modellaufruf, und das Ereignis `sprint_updated` trägt den Bericht.
+- **Kapazität:** `work/capacity.ts` mittelt die letzten drei Berichte eines Projekts („Yesterday's Weather“). Der Planer bekommt daraus eine Zeile: so viele Tickets und Punkte je Sprint, nicht mehr.
+- **Ohne Verlauf** gibt es keine Zahl. Dann gelten die Definition of Ready und höchstens 20 Tickets je Sprint.
+- **Bewusst nicht umgesetzt:** ein automatischer Vorschlag für den nächsten Sprint mit einem Modell. Bei einem freigegebenen Plan startet der nächste Sprint schon von selbst (ADR 0041).
 
 ## B5: Parallel nach Bereichen, fair über Projekte (umgesetzt)
 

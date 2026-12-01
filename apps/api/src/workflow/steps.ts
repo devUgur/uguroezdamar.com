@@ -6,6 +6,7 @@ import { threadObjectName } from "../tenancy.ts";
 import { startLocalImplementation } from "../nodes/implement.ts";
 import { placeImplementation } from "../nodes/placement.ts";
 import { profileBrief } from "../profiles/catalog.ts";
+import { capacityLine, sprintCapacity } from "../work/capacity.ts";
 import { projectProfile } from "../projects/policy.ts";
 import { SeatWait } from "./waits.ts";
 import { CHANGE_REQUEST, discardDraft } from "../work/plan.ts";
@@ -115,12 +116,15 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
       ].filter(Boolean);
       // What kind of project this is (ADR 0058, B1): the planner plans with it, the developer builds to its Definition of Done.
       const profile = task.project_id && (step === "plan" || step === "implement") ? profileBrief(await projectProfile(env, caller.tenantId, task.project_id), step === "plan" ? "plan" : "implement") : "";
+      // What the team delivered in its last sprints (ADR 0058, B4): the planner sizes the sprints to it.
+      const capacity = task.project_id && step === "plan" ? capacityLine(await sprintCapacity(env, caller.tenantId, task.project_id)) : "";
       const prompt = run.kind === "planning"
         ? [
             `Planung des Vorhabens ${task.id}: ${task.title}`,
             `Ugurs Wunsch (in seinen Worten):\n${task.description ?? task.title}`,
             await planningContext(env, caller.tenantId, task.id),
             profile,
+            capacity,
             hints.length ? `Hinweis für diesen Durchgang:\n${hints.join("\n")}` : "",
             `Deine Aufgabe im Schritt „${definition.label}“: ${definition.instruction}`,
             PLANNING_RULE,

@@ -100,7 +100,7 @@ CREATE TABLE sprints (
   created_by TEXT,
   created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
   updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
-);
+, report TEXT);
 
 CREATE TABLE tasks (
   id TEXT PRIMARY KEY,

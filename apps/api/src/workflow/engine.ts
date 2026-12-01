@@ -4,6 +4,7 @@ import { emit } from "../events.ts";
 import { syncTaskIssue } from "../github/issues.ts";
 import { threadObjectName } from "../tenancy.ts";
 import { areaConflict, budgetBlock, capacityBlock, parseAreas } from "../work/limits.ts";
+import { writeSprintReport } from "../work/capacity.ts";
 import { CHANGE_REQUEST } from "../work/plan.ts";
 import { loadTask } from "../work/tasks.ts";
 import { handoffOf, MAX_REWORK, VERIFY_CONVENTION } from "./delivery.ts";
@@ -600,7 +601,9 @@ async function finishSprint(env: Env, tenantId: string, sprintId: string): Promi
   if (!closed.meta.changes) return false;
   const sprint = await env.DB.prepare("SELECT project_id FROM sprints WHERE tenant_id = ? AND id = ?").bind(tenantId, sprintId).first<{ project_id: string }>();
   if (!sprint) return true;
-  await emit(env, { tenantId, projectId: sprint.project_id, type: "sprint_updated", data: { sprintId, status: "done", by: "workflow" } });
+  // The sprint's report from the platform's own records (ADR 0058, B4); the next plan reads it for its capacity.
+  const report = await writeSprintReport(env, tenantId, sprintId).catch((error: unknown) => (console.error("sprint report not written", error instanceof Error ? error.message : error), null));
+  await emit(env, { tenantId, projectId: sprint.project_id, type: "sprint_updated", data: { sprintId, status: "done", by: "workflow", report } });
   const next = await env.DB.prepare(
     `SELECT s.id FROM sprints s
       WHERE s.tenant_id = ? AND s.project_id = ? AND s.status = 'planned'
