@@ -60,7 +60,7 @@ Belegt durch `tests/node-coders.test.ts`, `tests/node-implement.test.ts`, `tests
 
 ## Nachtrag 2 (01.12.2026): Konto, Modellwahl, API-Schlüssel
 
-[ADR 0056](0056-accounts-models-and-activity.md) ändert drei Punkte dieser ADR: Das Modell je Klasse ist die Wahl des Owners (Punkt 6 nennt nur noch die eingebaute Zuordnung), ein CLI kann statt mit dem Abo mit einem API-Schlüssel angemeldet sein (ein Container bekommt weiter nie beides), und jede Anmeldung trägt den Namen ihres Kontos.
+[ADR 0057](0057-accounts-models-and-activity.md) ändert drei Punkte dieser ADR: Das Modell je Klasse ist die Wahl des Owners (Punkt 6 nennt nur noch die eingebaute Zuordnung), ein CLI kann statt mit dem Abo mit einem API-Schlüssel angemeldet sein (ein Container bekommt weiter nie beides), und jede Anmeldung trägt den Namen ihres Kontos.
 
 ## Verworfen
 

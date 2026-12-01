@@ -120,7 +120,7 @@ async function signIn(adapter: CoderAdapter, nodeId: string, vault: CoderVault, 
 }
 
 /**
- * Asks what the owner calls the account behind this sign-in (ADR 0056). The Office shows the name at the workplace and
+ * Asks what the owner calls the account behind this sign-in (ADR 0057). The Office shows the name at the workplace and
  * adds up usage under it; two machines with the same name use the same plan. Enter keeps the name it has.
  */
 async function nameAccount(adapter: CoderAdapter, vault: CoderVault, mode: CoderMode): Promise<void> {

@@ -6,7 +6,7 @@ import { accountUse, type ActivityRun } from "../apps/office/src/features/activi
 import { apiHarness } from "./_helpers/api-env.ts";
 
 /**
- * ADR 0056: two machines, two accounts, at the same time. The desktop is signed in with one plan, the laptop with
+ * ADR 0057: two machines, two accounts, at the same time. The desktop is signed in with one plan, the laptop with
  * another; a third machine would share the first plan under the same name. Two tickets run in parallel, each run says
  * which CLI, model and account did it, the tokens the CLIs report land in the usage ledger, and the activity page adds
  * them up by account. The model per class is the owner's choice.

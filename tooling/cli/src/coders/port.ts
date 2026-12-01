@@ -28,7 +28,7 @@ export type CoderCredential =
   | { kind: "env"; variable: string }
   | { kind: "file"; variable: string; directory: string; file: string; login: string[]; refreshed(before: string, after: string): string | null };
 
-/** How a CLI is signed in: with the owner's plan, or with an API key that is billed per token (ADR 0056). */
+/** How a CLI is signed in: with the owner's plan, or with an API key that is billed per token (ADR 0057). */
 export type CoderMode = "subscription" | "api";
 
 /** Which account stands behind a sign-in: the owner's own name for it, kept next to the sign-in, never a credential. */

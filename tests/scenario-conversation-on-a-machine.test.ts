@@ -232,7 +232,7 @@ describe("a conversation with the developer of a machine", () => {
 
     // The run is the machine's: recorded with its seat, with tokens and without dollars.
     expect((await runsOf(h, threadId))[0]).toEqual({ seat_id: SEAT, status: "done", cost_usd: 0, kind: "chat" });
-    // Its model turn stands in the usage ledger as the plan's: the program, the account's kind, no price (ADR 0056).
+    // Its model turn stands in the usage ledger as the plan's: the program, the account's kind, no price (ADR 0057).
     expect((await h.db.prepare("SELECT provider, key_source, price_source, cost_usd FROM model_calls").all()).results).toEqual([{ provider: "claude-code", key_source: "subscription", price_source: "subscription", cost_usd: 0 }]);
     expect(await h.db.prepare("SELECT coder, account, account_mode FROM runs WHERE thread_id = ?").bind(threadId).first()).toEqual({ coder: "claude", account: "Abo", account_mode: "subscription" });
     expect((await events(h, threadId, "local_ask")).map((event) => event.step ? `${event.phase}:${event.step}` : event.phase)).toEqual(["started", "progress:source", "progress:coding", "answered"]);

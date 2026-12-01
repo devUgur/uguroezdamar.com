@@ -49,7 +49,7 @@ interface Pending {
   nodeId: string;
   /** Missing in jobs from before this field: Claude Code. */
   coder?: NodeCoder;
-  /** The model the platform named and the account of the CLI's sign-in (ADR 0056); missing in jobs from before. */
+  /** The model the platform named and the account of the CLI's sign-in (ADR 0057); missing in jobs from before. */
   model?: string;
   account?: CoderWorker["account"];
   projectId: string;

@@ -1,8 +1,8 @@
-# ADR 0056: Konten, Modellwahl je Coding-CLI und der Aktivitätsbereich
+# ADR 0057: Konten, Modellwahl je Coding-CLI und der Aktivitätsbereich
 
 - **Status:** angenommen
 - **Datum:** 01.12.2026
-- **Bezug:** [ADR 0033](0033-model-providers-and-tenant-keys.md) (Anbieter und Schlüssel), [ADR 0048](0048-seats-are-machines.md) (Arbeitsplätze), [ADR 0049](0049-live-transcript-of-agent-runs.md) (Protokoll), [ADR 0052](0052-coding-clis-behind-one-contract.md) (Coding-CLIs), [ADR 0053](0053-usage-costs-quotas-and-limits.md) (Verbrauch), [ADR 0055](0055-conversations-on-machines-and-placement.md) (Gespräche auf Rechnern)
+- **Bezug:** [ADR 0033](0033-model-providers-and-tenant-keys.md) (Anbieter und Schlüssel), [ADR 0048](0048-seats-are-machines.md) (Arbeitsplätze), [ADR 0049](0049-live-transcript-of-agent-runs.md) (Protokoll), [ADR 0052](0052-coding-clis-behind-one-contract.md) (Coding-CLIs), [ADR 0053](0053-usage-costs-quotas-and-limits.md) (Verbrauch), [ADR 0055](0055-conversations-on-machines-and-placement.md) (Gespräche auf Rechnern), [ADR 0056](0056-agent-building-blocks-like-mastra.md) (Bausteine)
 - **Ändert:** in ADR 0052 die Punkte „Wahl des Modells“ (das Modell je Klasse ist jetzt einstellbar), „`ANTHROPIC_API_KEY` kommt nie in den Container“ (jetzt: nie neben dem Abo) und aus Nachtrag 1 die verworfene „eigene Einstellung für die Modellwahl“; in ADR 0053 den Satz, Abo-Läufe erschienen nicht im Verbrauch
 
 ## Anlass
@@ -34,7 +34,7 @@ Beide Wege stehen auf derselben Seite (*Einstellungen → Modelle*), mit derselb
 - Eine Anmeldung gehört weiter zu genau einem Rechner (ADR 0052): Jeder Rechner meldet sich einmal an. **Derselbe Vorgang deckt beide Fälle ab:** Meldet man auf zwei Rechnern dasselbe Abo an, teilen sie sein Kontingent; meldet man zwei verschiedene an, hat jeder sein eigenes.
 - Damit die Plattform das unterscheiden kann, fragt die Anmeldung nach einem Namen für das Konto („Max privat“, „Pro Arbeit“). Er liegt als Klartext neben der verschlüsselten Anmeldung (`~/.ugur/nodes/<id>.<cli>.account.json`), zusammen mit der Art: `subscription` oder `api`. Der Rechner meldet beides mit dem Lebenszeichen (`capabilities.accounts`). Ein Name ist kein Geheimnis und keine Kennung beim Anbieter; die Plattform kürzt ihn auf Buchstaben, Ziffern und wenige Zeichen.
 - Gleicher Name auf zwei Rechnern heißt für die Plattform: dasselbe Konto. Das ist eine Aussage des Owners, keine Prüfung. Anmeldungen von früher heißen „Abo“; `pnpm ugur node coder name <cli>` benennt sie ohne neue Anmeldung.
-- Ein Lauf auf einem Rechner trägt CLI, Konto und Art (`runs.coder`, `runs.account`, `runs.account_mode`, Migration 0044).
+- Ein Lauf auf einem Rechner trägt CLI, Konto und Art (`runs.coder`, `runs.account`, `runs.account_mode`, Migration 0046).
 
 Verworfen: die Anmeldung zentral ablegen und an jeden Rechner verteilen. Dann läge ein Abo-Token in der Plattform und reiste über das Netz; ADR 0052 hält ihn bewusst auf dem Rechner. Ein Token je Rechner kostet einmal zwei Minuten.
 
@@ -49,7 +49,7 @@ Verworfen: die Anmeldung zentral ablegen und an jeden Rechner verteilen. Dann l�
 
 - `pnpm ugur node coder login claude --api-key` meldet Claude Code auf diesem Rechner mit einem Anthropic-Schlüssel an. Er wird wie ein Token aus der Zwischenablage gelesen, im Container geprüft und verschlüsselt gespeichert. Er ersetzt die Abo-Anmeldung dieses CLI auf diesem Rechner: **Ein Container bekommt genau eine der beiden Variablen**, denn `ANTHROPIC_API_KEY` hätte Vorrang vor dem Abo.
 - Die Plattform bucht solche Läufe zum Listenpreis von Anthropic aus dem Katalog; ein unbekanntes Modell zählt mit der hohen Sicherheitsschätzung, wie in der Cloud.
-- Der Schlüssel liegt nur auf dem Rechner. Die Schlüssel der Cloud (ADR 0033) werden nicht an Rechner verteilt: Der Container hat offenes Netz (bekannte Grenze aus ADR 0052), und ein Schlüssel, der dort abfließt, soll nur dieser eine sein.
+- Der Schlüssel liegt nur auf dem Rechner. Die Schlüssel der Cloud (ADR 0033) werden nicht an Rechner verteilt: Der Container liest seine Anmeldung, und Code aus einem Repository läuft neben ihr. Sein Netz ist auf die Hosts des CLI und die Paketregistries begrenzt (ADR 0042, Nachtrag „Netz der Container“); fließt trotzdem etwas ab, soll es nur dieser eine Schlüssel sein.
 - Nur Claude Code. Codex mit `OPENAI_API_KEY` und andere Anbieter über eine Anthropic-kompatible Adresse sind nicht gebaut; siehe „Nicht entschieden“.
 
 ### 4. Abo-Läufe stehen im Verbrauch
@@ -79,7 +79,7 @@ Jede Modellrunde, die ein CLI meldet (`usage` im Protokoll, ADR 0049), wird eine
 
 ## Nicht entschieden
 
-- **Umgebungsvariablen je Projekt.** Sinnvoll, sobald die Prüfung eines Projekts ohne sie nicht läuft (eine Datenbank-URL für Tests). Der Container der Umsetzung hat aber offenes Netz, und der Code darin kommt aus einem Repository und seinen Abhängigkeiten: Jede Variable, die er sieht, kann abfließen. Vor einer solchen Ablage braucht es den Egress-Proxy (ADR 0042, Gate 6), eine Trennung in „nur Prüfschritt ohne Netz“ und „Umsetzung“, und die Regel, dass dort nur Testwerte liegen. Das ist eine eigene Entscheidung des Owners.
+- **Umgebungsvariablen je Projekt.** Sinnvoll, sobald die Prüfung eines Projekts ohne sie nicht läuft (eine Datenbank-URL für Tests). Der Code im Container der Umsetzung kommt aber aus einem Repository und seinen Abhängigkeiten, und er erreicht den Anbieter des CLI und die Paketregistries (ADR 0042, Nachtrag „Netz der Container“): Jede Variable, die er sieht, kann dorthin abfließen. Vor einer solchen Ablage braucht es eine Trennung in „nur Prüfschritt ohne Netz“ und „Umsetzung“, und die Regel, dass dort nur Testwerte liegen. Das ist eine eigene Entscheidung des Owners.
 - **Codex mit API-Schlüssel, andere Anbieter im CLI.** Der Vertrag trägt es (`apiKey` am Adapter); gebaut wird es, wenn ein Schlüssel dafür da ist und geprüft werden kann.
 - **Kontingent eines Abos.** Kein Anbieter nennt es über eine Schnittstelle, die der Container nutzen darf. Die Plattform zählt Läufe, Zeit und Tokens je Konto und merkt ein leeres Kontingent erst am Fehler des CLI (30 Minuten Pause, ADR 0052).
 - **Werkzeugaufrufe der CLIs im Verbrauch.** Sie stehen im Protokoll des Gesprächs, nicht in `tool_calls`.

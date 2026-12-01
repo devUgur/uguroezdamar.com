@@ -104,7 +104,7 @@ export function coderTier(modelTier: string | null | undefined, escalated = fals
 }
 
 /**
- * What a CLI can be told to use for a tier (ADR 0056). The platform owns this list and the tenant's choice from it; the
+ * What a CLI can be told to use for a tier (ADR 0057). The platform owns this list and the tenant's choice from it; the
  * node only checks the shape its adapter accepts, so a new model needs no new agent. Claude Code takes aliases (the
  * newest model of a family the plan offers) or one exact model; Codex thinks more or less on its standard model;
  * Copilot has nothing to choose.
@@ -147,7 +147,7 @@ export const CODER_MODES = ["subscription", "api"] as const;
 export type CoderMode = (typeof CODER_MODES)[number];
 
 /**
- * Which account stands behind a CLI's sign-in on a node (ADR 0056): the owner's own name for it, never a credential.
+ * Which account stands behind a CLI's sign-in on a node (ADR 0057): the owner's own name for it, never a credential.
  * Two machines with the same name use the same plan, and usage adds up under it.
  */
 export interface CoderAccount {

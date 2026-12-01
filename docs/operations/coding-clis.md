@@ -49,7 +49,7 @@ pnpm ugur node coder login claude --api-key --stage dev   # statt des Abos ein A
 
 ### Ein Abo für alle Rechner, oder je Rechner ein eigenes
 
-Beides ist derselbe Vorgang ([ADR 0056](../architecture/decisions/0056-accounts-models-and-activity.md)): Jeder Rechner meldet sich einmal an, und die Anmeldung fragt am Ende nach einem Namen für das Konto.
+Beides ist derselbe Vorgang ([ADR 0057](../architecture/decisions/0057-accounts-models-and-activity.md)): Jeder Rechner meldet sich einmal an, und die Anmeldung fragt am Ende nach einem Namen für das Konto.
 
 - **Dasselbe Abo auf zwei Rechnern:** auf beiden mit demselben Konto anmelden und denselben Namen vergeben (z. B. „Max privat“). Beide teilen sich das Kontingent; das Office zählt sie unter *Aktivität* als ein Konto.
 - **Zwei Abos:** je Rechner mit dem jeweiligen Konto anmelden und zwei Namen vergeben. Jedes Abo hat sein eigenes Kontingent.
@@ -73,7 +73,7 @@ Die Plattform stuft das Ticket in eine Klasse ein. Welches Modell eine Klasse be
 | groß | als kritisch eingestuft (Sicherheit, Architektur, Produktion, Datenschutz) | Opus | viel Nachdenken |
 
 - Schickt die QA ein Ticket zurück, läuft die nächste Runde eine Klasse höher.
-- Eingebaut bekommt Claude Code Aliasse (`haiku`, `sonnet`, `opus`): das neueste Modell der Familie, das dein Abo anbietet (im Dezember 2026 Sonnet 5.5). Wählbar sind auch feste Versionen. Die Wahl gilt ab dem nächsten Auftrag, ohne Neustart des Agenten; ein Agent von vor ADR 0056 nimmt weiter die eingebaute Zuordnung, bis er neu gestartet ist.
+- Eingebaut bekommt Claude Code Aliasse (`haiku`, `sonnet`, `opus`): das neueste Modell der Familie, das dein Abo anbietet (im Dezember 2026 Sonnet 5.5). Wählbar sind auch feste Versionen. Die Wahl gilt ab dem nächsten Auftrag, ohne Neustart des Agenten; ein Agent von vor ADR 0057 nimmt weiter die eingebaute Zuordnung, bis er neu gestartet ist.
 - Welches Modell tatsächlich lief, über welches Konto und mit wie vielen Tokens, steht unter *Einstellungen → Aktivität* an jedem Lauf und im Verlauf des Tickets an jedem Schritt.
 - Die Einstufung eines Tickets lässt sich am Ticket überschreiben (`modelTier` T0 bis T4, ADR 0043).
 - Ist das Kontingent eines CLI aufgebraucht oder seine Anmeldung abgelaufen, setzt es auf diesem Rechner 30 Minuten aus; das Ticket läuft mit einem anderen CLI, auf einem anderen Rechner oder in der Cloud weiter.

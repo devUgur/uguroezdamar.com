@@ -127,7 +127,7 @@ export class CoderVault {
   }
 
   /**
-   * Which account stands behind each stored sign-in (ADR 0056): the owner's name for it and whether it is a plan or an
+   * Which account stands behind each stored sign-in (ADR 0057): the owner's name for it and whether it is a plan or an
    * API key. Plain text next to the encrypted sign-in, read without the passphrase. A sign-in from before has no such
    * file and counts as a plan.
    */

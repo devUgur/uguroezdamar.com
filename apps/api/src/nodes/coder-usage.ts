@@ -5,7 +5,7 @@ import { recordModelCall } from "../usage/ledger.ts";
 import { type CoderAccount, type CoderItem, DEFAULT_ACCOUNT_LABEL, type NodeCoder, safeAccounts } from "./port.ts";
 
 /**
- * What a coding CLI on a machine uses, in the same ledger as the cloud's model calls (ADR 0056): every model turn the
+ * What a coding CLI on a machine uses, in the same ledger as the cloud's model calls (ADR 0057): every model turn the
  * CLI reports becomes a row, so runs, daily sums and the breakdown by model include the machines. A plan costs nothing
  * per token and is booked at zero; an API key is booked at the provider's list price.
  */

@@ -20,7 +20,7 @@ export interface RunStart {
   startedAt: number;
   /** Where the work happens: node:<node id> for a machine; left out for the cloud (work/seats.ts). */
   seatId?: string;
-  /** A coding CLI on a machine did the run: which one, and behind which account (ADR 0056). */
+  /** A coding CLI on a machine did the run: which one, and behind which account (ADR 0057). */
   coder?: string;
   account?: { label: string; mode: string };
 }

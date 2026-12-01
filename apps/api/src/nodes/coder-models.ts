@@ -2,7 +2,7 @@ import type { Env } from "../env.ts";
 import { CODER_LABELS, CODER_MODELS, CODER_TIERS, type CoderModelOption, type CoderTier, isNodeCoder, NODE_CODERS, type NodeCoder } from "./port.ts";
 
 /**
- * Which model a coding CLI uses for each tier (ADR 0056). The built-in choice stands in CODER_MODELS; the owner may
+ * Which model a coding CLI uses for each tier (ADR 0057). The built-in choice stands in CODER_MODELS; the owner may
  * replace it per CLI and tier. A choice is a row in tenant_model_defaults like a role's model, under an alias of its
  * own, so both kinds of default live in one table and neither reads the other's rows.
  */

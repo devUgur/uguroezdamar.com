@@ -14,7 +14,7 @@ export interface ActivitySeat {
   answering?: string | null;
 }
 
-/** A run as GET /api/usage/runs returns it; the last six fields are missing from an API before ADR 0056. */
+/** A run as GET /api/usage/runs returns it; the last six fields are missing from an API before ADR 0057. */
 export interface ActivityRun {
   id: string;
   agentId: string;

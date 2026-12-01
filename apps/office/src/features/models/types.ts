@@ -39,7 +39,7 @@ export interface ModelDefault {
 
 export type CoderTier = "small" | "standard" | "large";
 
-/** A coding CLI of the owner's machines with what it can be told to use per class of ticket (agent API, ADR 0056). */
+/** A coding CLI of the owner's machines with what it can be told to use per class of ticket (agent API, ADR 0057). */
 export interface CoderEntry {
   id: string;
   label: string;

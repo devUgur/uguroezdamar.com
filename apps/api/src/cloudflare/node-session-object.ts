@@ -408,7 +408,7 @@ function safeCapabilities(value: unknown): Record<string, unknown> | null {
     // Coding CLIs the node can run as the developer (L3); only known names.
     coders: safeCoders(caps.coders),
     clis: safeClis(caps.clis),
-    // Which account stands behind each sign-in: the owner's own name for it, never a credential (ADR 0056).
+    // Which account stands behind each sign-in: the owner's own name for it, never a credential (ADR 0057).
     accounts: safeAccounts(caps.accounts),
     // What the agent can be asked to do beyond check jobs; missing from agents that only implement (nodes/port.ts).
     ...(Array.isArray(caps.jobs) ? { jobs: safeJobs(caps.jobs) } : {}),
