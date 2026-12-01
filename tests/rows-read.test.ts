@@ -3,7 +3,7 @@ import type { Env } from "../apps/api/src/env.ts";
 import { emit, recentEvents } from "../apps/api/src/events.ts";
 import { runMaintenance } from "../apps/api/src/maintenance.ts";
 import { teamTools } from "../apps/api/src/tools/team.ts";
-import { spentTodayFromLedger } from "../apps/api/src/usage/ledger.ts";
+import { spentToday } from "../apps/api/src/usage/daily.ts";
 import { budgetBlock } from "../apps/api/src/work/limits.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 import { sqliteD1 } from "./_helpers/sqlite-d1.ts";
@@ -75,7 +75,7 @@ async function seed(db: ReturnType<typeof sqliteD1>) {
 
 describe("rows read on D1", () => {
   it.each([
-    "/api/agents", "/api/office/state", "/api/tasks", "/api/approvals", `/api/usage/summary?from=${today}`, "/api/policies", "/api/deliveries", "/api/initiatives",
+    "/api/agents", "/api/office/state", "/api/tasks", "/api/approvals", `/api/usage/summary?from=${today}`, "/api/usage/summary", "/api/usage/today", "/api/policies", "/api/deliveries", "/api/initiatives",
     "/api/seats", "/api/threads", `/api/threads/${THREAD}`, `/api/events?thread=${THREAD}`, "/api/events?agent=chef", "/api/events?seat=cloud", "/api/events?seat=node:x", "/api/limits",
   ])("%s never walks all events or model calls", async (path) => {
     const agents = { get: () => ({ view: async () => ({ messages: [], status: { running: false, step: 0 } }) }) };
@@ -91,7 +91,7 @@ describe("rows read on D1", () => {
     await seed(db);
     await emit(env, { tenantId: "owner", agentId: "developer", threadId: THREAD, type: "message", data: {} });
     await budgetBlock(env, "owner", "uguroezdamar", "task");
-    await spentTodayFromLedger(env, "owner", "developer");
+    await spentToday(env, "owner");
     await teamTools[0]!.run({}, { env, tenantId: "owner", agentId: "chef", projectId: "uguroezdamar" } as never);
     await runMaintenance(env as Env);
     expect((await Promise.all(seen.map((statement) => walks(db, statement)))).flat()).toEqual([]);
