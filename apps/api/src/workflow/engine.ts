@@ -7,6 +7,7 @@ import { budgetBlock, capacityBlock } from "../work/limits.ts";
 import { CHANGE_REQUEST } from "../work/plan.ts";
 import { loadTask } from "../work/tasks.ts";
 import { handoffOf, MAX_REWORK, VERIFY_CONVENTION } from "./delivery.ts";
+import { deliveryFacts, factsText } from "./facts.ts";
 import { flowOf, nextStep, stepLabel } from "./flows.ts";
 import { pullRequestBranch } from "./branch.ts";
 import { closeSupersededPull, type Completion, completeWithoutOwner, type MergeConflict } from "./complete.ts";
@@ -183,7 +184,7 @@ export async function stepFinished(env: Env, input: { tenantId: string; threadId
     return true;
   }
 
-  const summary = input.outcome === "done" ? handoffOf(input.output) : input.output.slice(0, 2_000);
+  const summary = input.outcome === "done" ? await stepSummary(env, run, step.step, input.output) : input.output.slice(0, 2_000);
   const closed = await env.DB.prepare(
     "UPDATE workflow_steps SET status = ?, summary = ?, finished_at = unixepoch() WHERE tenant_id = ? AND id = ? AND status IN ('running', 'waiting_approval')",
   )
@@ -782,3 +783,14 @@ export const sqlWorkflow: WorkflowPort = {
   accepted: deliveryAccepted,
   list: listDeliveries,
 };
+
+/**
+ * The handoff of a finished step (ADR 0056, A5). After an implementation the platform's facts come first: pull
+ * request, commit, verification and files, exactly as recorded. The agent's own handoff follows, shorter, for what
+ * only it knows (decisions, open points). Other steps keep their handoff as written.
+ */
+async function stepSummary(env: Env, run: WorkflowRunRow, step: string, output: string): Promise<string> {
+  if (run.kind !== "delivery" || step !== "implement" || !run.project_id) return handoffOf(output);
+  const facts = factsText(await deliveryFacts(env.DB, run.tenant_id, run.project_id, run.task_id).catch(() => ({ pullRequest: null, commit: null, files: [], verify: null })));
+  return facts ? `Nachweise der Plattform:\n${facts}\n\n${handoffOf(output, 1_200)}` : handoffOf(output);
+}

@@ -109,6 +109,15 @@ Server Components ohne Client-Code: Die ganze Ansicht steht in der URL (`type`, 
 - **Kein neuer Prompt:** Die Prompts aller sechs Rollen sind Zeichen für Zeichen dieselben wie vorher, geprüft gegen den Stand vor dem Umbau.
 - **Bewusst nicht umgesetzt:** eigene Zeilen je Mitarbeiter in `agents`. ADR 0048 hat das zurückgestellt, bis ein Entwickler eigene Einstellungen je Platz braucht. Der Umbau würde die Kennung des Agenten in Gesprächen, Ereignissen, Aufgaben, Einstellungen und Budgets ändern. Der Rollenvertrag ist die Voraussetzung dafür: Eine Instanz wird dann eine Rolle mit eigenen Daten, ohne zweiten Prompt.
 
+## A5: Übergaben aus Nachweisen (umgesetzt)
+
+Bisher las die nächste Rolle die Übergabe der vorigen als Freitext. Der Engine schnitt dafür den Abschnitt „Übergabe:“ aus der Antwort, bis 2.000 Zeichen. Nun gilt:
+
+- **`workflow/facts.ts`** liest, was die Plattform zu einem Ticket aufgezeichnet hat: Pull Request, letzten Commit, geänderte Dateien (aus `graph_edges`) und die letzte Prüfung (`code_verified`).
+- **Übergabe nach der Umsetzung:** Sie beginnt mit diesen Nachweisen. Die Übergabe des Agenten folgt, gekürzt auf 1.200 Zeichen, nur noch für Entscheidungen und offene Punkte.
+- **QA-Prüfung:** Ihr Auftrag nennt die Nachweise. Der Reviewer muss den Pull Request nicht mehr suchen, das spart Werkzeugaufrufe.
+- **Bewusst nicht umgesetzt:** ein `defineWorkflow` mit Verzweigung und parallelen Schritten. Die beiden Abläufe sind linear und als Daten beschrieben (`workflow/flows.ts`). Ein Zeitlimit je Schritt gibt es schon (40 Minuten als Fangnetz). Parallel laufen Tickets, nicht Schritte eines Tickets (ADR 0054).
+
 ## Folgen
 
 - `apps/api` hängt von `zod` ab (Version aus dem Katalog in `pnpm-workspace.yaml`, wie `packages/server`).
