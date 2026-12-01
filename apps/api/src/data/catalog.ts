@@ -35,6 +35,7 @@ export const DATA_TABLES: readonly DataTable[] = [
   table("Gespräche", "events", "Ereignisse", "id"),
   table("Gespräche", "scheduled_jobs", "Geplante Läufe", "due_at"),
   table("Verbrauch", "model_calls", "Modellaufrufe", "id"),
+  table("Verbrauch", "usage_daily", "Tagessummen", "day"),
   table("Verbrauch", "runs", "Läufe", "started_at"),
   table("Verbrauch", "tool_calls", "Werkzeugaufrufe", "id"),
   table("Verbrauch", "work_limits", "Limits", "updated_at"),

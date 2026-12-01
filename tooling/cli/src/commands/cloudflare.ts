@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { expectedAccountId } from "../lib/cloudflare-account.ts";
 import { REPO_ROOT, run } from "../lib/exec.ts";
 
 /**
@@ -10,14 +10,6 @@ import { REPO_ROOT, run } from "../lib/exec.ts";
  */
 const PROFILE = "uguroezdamar";
 const API_DIR = resolve(REPO_ROOT, "apps/api");
-
-/** The account the API deploys to, from apps/api/wrangler.jsonc (CF_ACCOUNT_ID). */
-export function expectedAccountId(): string {
-  const config = readFileSync(resolve(API_DIR, "wrangler.jsonc"), "utf8");
-  const id = config.match(/"CF_ACCOUNT_ID":\s*"([0-9a-f]{32})"/)?.[1];
-  if (!id) throw new Error("CF_ACCOUNT_ID fehlt in apps/api/wrangler.jsonc.");
-  return id;
-}
 
 /** The project's Wrangler (apps/api), not a global one of another version. */
 function wrangler(args: string[], capture = false) {
@@ -66,6 +58,6 @@ export function cloudflare(sub: string | undefined): number {
     console.log("Die globale Wrangler-Anmeldung (z. B. ViralSync) bleibt unverändert; sie gilt nur außerhalb dieses Repositories.");
     return 0;
   }
-  console.error("pnpm ugur cf login | whoami");
+  console.error("pnpm ugur cf login | whoami | usage | sync");
   return 1;
 }

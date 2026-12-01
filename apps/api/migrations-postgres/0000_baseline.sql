@@ -265,7 +265,7 @@ CREATE TABLE model_calls (
   attempts TEXT,
   error TEXT,
   ts BIGINT NOT NULL
-, planned_tier TEXT, effective_alias TEXT, escalated BIGINT NOT NULL DEFAULT 0);
+, planned_tier TEXT, effective_alias TEXT, escalated BIGINT NOT NULL DEFAULT 0, cache_read_usd_per_m DOUBLE PRECISION, cache_write_usd_per_m DOUBLE PRECISION, price_tier TEXT, uncached_usd DOUBLE PRECISION NOT NULL DEFAULT 0);
 
 CREATE TABLE node_enrollment_attempts (
   ip_hash TEXT PRIMARY KEY,
@@ -561,6 +561,27 @@ CREATE TABLE tool_calls (
   ts BIGINT NOT NULL
 );
 
+CREATE TABLE usage_daily (
+  tenant_id TEXT NOT NULL REFERENCES tenants(id),
+  
+  day TEXT NOT NULL,
+  agent_id TEXT NOT NULL DEFAULT '',
+  project_id TEXT NOT NULL DEFAULT '',
+  provider TEXT NOT NULL,
+  model TEXT NOT NULL,
+  calls BIGINT NOT NULL DEFAULT 0,
+  errors BIGINT NOT NULL DEFAULT 0,
+  tokens_in BIGINT NOT NULL DEFAULT 0,
+  tokens_out BIGINT NOT NULL DEFAULT 0,
+  cache_read_tokens BIGINT NOT NULL DEFAULT 0,
+  cache_write_tokens BIGINT NOT NULL DEFAULT 0,
+  cost_usd DOUBLE PRECISION NOT NULL DEFAULT 0,
+  uncached_usd DOUBLE PRECISION NOT NULL DEFAULT 0,
+  latency_ms BIGINT NOT NULL DEFAULT 0,
+  timed_calls BIGINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (tenant_id, day, agent_id, project_id, provider, model)
+);
+
 CREATE TABLE work_limits (
   tenant_id TEXT NOT NULL REFERENCES tenants(id),
   scope TEXT NOT NULL CHECK (scope IN ('tenant', 'project')),
@@ -629,7 +650,6 @@ CREATE INDEX idx_execution_nodes_tenant ON execution_nodes(tenant_id, created_at
 CREATE INDEX idx_knowledge_chunks_pending ON knowledge_chunks(tenant_id, project_id, embedded);
 CREATE INDEX idx_knowledge_chunks_source ON knowledge_chunks(tenant_id, project_id, source);
 CREATE INDEX idx_memories_tenant ON memories(tenant_id, project_id);
-CREATE INDEX idx_model_calls_agent_ts ON model_calls(tenant_id, agent_id, ts);
 CREATE INDEX idx_model_calls_run ON model_calls(tenant_id, run_id);
 CREATE INDEX idx_model_calls_task ON model_calls(tenant_id, task_id);
 CREATE INDEX idx_model_calls_tenant_ts ON model_calls(tenant_id, ts DESC);

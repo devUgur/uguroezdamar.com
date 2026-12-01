@@ -1,3 +1,4 @@
+import { recordModelCall } from "../apps/api/src/usage/ledger.ts";
 import { describe, expect, it } from "vitest";
 import { runMaintenance } from "../apps/api/src/maintenance.ts";
 import { budgetBlock, DEFAULT_LIMITS, effectiveLimits } from "../apps/api/src/work/limits.ts";
@@ -30,7 +31,7 @@ async function readyTask(h: Harness, projectId = "uguroezdamar", sprintId: strin
 const start = (h: Harness, taskId: string) => h.request(`/api/tasks/${taskId}/delivery`, { method: "POST" });
 const statusOf = async (h: Harness, taskId: string) => (await h.db.prepare("SELECT status FROM tasks WHERE id = ?").bind(taskId).first<{ status: string }>())?.status;
 const spend = (h: Harness, usd: number, projectId = "uguroezdamar", taskId: string | null = null) =>
-  h.db.prepare("INSERT INTO model_calls (tenant_id, project_id, task_id, provider, model, status, cost_usd, ts) VALUES ('owner', ?, ?, 'test', 'test', 'ok', ?, ?)").bind(projectId, taskId, usd, Date.now()).run();
+  recordModelCall(h.env, { tenantId: "owner", projectId, taskId: taskId ?? undefined, provider: "test", model: "test", status: "ok", costUsd: usd });
 
 describe("how many tickets the team implements at once", () => {
   it("keeps a project to one ticket and the team to its overall limit, and leaves a refused ticket ready", async () => {
@@ -84,7 +85,7 @@ describe("money limits", () => {
     await spend(h, 8, "anderes");
     expect(await budgetBlock(h.env, "owner", null)).toMatchObject({ scope: "tenant", limitUsd: 10, message: expect.stringContaining("Tagesbudget für alle Projekte") });
     // Yesterday's cost does not count.
-    await h.db.prepare("UPDATE model_calls SET ts = ts - 2 * 86400 * 1000").run();
+    await h.db.prepare("UPDATE usage_daily SET day = '2026-01-01'").run();
     expect(await budgetBlock(h.env, "owner", null)).toBeNull();
   });
 

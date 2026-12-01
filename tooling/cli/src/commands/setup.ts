@@ -30,7 +30,7 @@ import {
 import { neonLoggedIn } from "../lib/neon.ts";
 import { confirm } from "../lib/prompt.ts";
 import { STAGES, type Stage } from "../lib/stages.ts";
-import { expectedAccountId } from "./cloudflare.ts";
+import { expectedAccountId } from "../lib/cloudflare-account.ts";
 import { doctor } from "./doctor.ts";
 import { joinNode } from "./node.ts";
 

@@ -1,4 +1,6 @@
 import type { Env } from "../env.ts";
+import type { EffectivePrice } from "../models/pricing.ts";
+import { utcDay } from "./daily.ts";
 
 /**
  * The usage ledger (plan stage 1): runs, model calls and tool calls as rows. Writes never break a run: a failed
@@ -36,10 +38,11 @@ export interface ModelCallRecord {
   tokensOut?: number;
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
-  inputUsdPerM?: number;
-  outputUsdPerM?: number;
+  price?: EffectivePrice;
   priceSource?: string;
   costUsd?: number;
+  /** Cost without the prompt cache; missing: the same as costUsd. */
+  uncachedUsd?: number;
   latencyMs?: number;
   firstTokenMs?: number | null;
   keySource?: string | null;
@@ -93,24 +96,43 @@ export function finishRun(env: Env, tenantId: string, runId: string, status: Exc
 
 export function recordModelCall(env: Env, call: ModelCallRecord): Promise<void> {
   return safely("model call", async () => {
+    const now = Date.now();
+    const cost = call.costUsd ?? 0;
+    const uncached = call.uncachedUsd ?? cost;
     const statements = [
       env.DB.prepare(
         `INSERT INTO model_calls (tenant_id, run_id, agent_id, project_id, thread_id, task_id, step, alias, provider, model, status, tokens_in, tokens_out,
-           cache_read_tokens, cache_write_tokens, input_usd_per_m, output_usd_per_m, price_source, cost_usd, latency_ms, first_token_ms, key_source, strict_policy, attempts, error, planned_tier, effective_alias, escalated, ts)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           cache_read_tokens, cache_write_tokens, input_usd_per_m, output_usd_per_m, price_source, cost_usd, latency_ms, first_token_ms, key_source, strict_policy, attempts, error, planned_tier, effective_alias, escalated,
+           cache_read_usd_per_m, cache_write_usd_per_m, price_tier, uncached_usd, ts)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(
         call.tenantId, call.runId ?? null, call.agentId ?? null, call.projectId || null, call.threadId ?? null, call.taskId ?? null, call.step ?? null,
         call.alias ?? null, call.provider, call.model, call.status, call.tokensIn ?? 0, call.tokensOut ?? 0, call.cacheReadTokens ?? 0, call.cacheWriteTokens ?? 0,
-        call.inputUsdPerM ?? 0, call.outputUsdPerM ?? 0, call.priceSource ?? "catalog", call.costUsd ?? 0, call.latencyMs ?? null, call.firstTokenMs ?? null,
+        call.price?.inputUsdPerM ?? 0, call.price?.outputUsdPerM ?? 0, call.priceSource ?? "catalog", cost, call.latencyMs ?? null, call.firstTokenMs ?? null,
         call.keySource ?? null, call.strictPolicy ? 1 : 0, call.attempts ? JSON.stringify(call.attempts) : null, call.error?.slice(0, 1_000) ?? null,
-        call.plannedTier ?? null, call.effectiveAlias ?? null, call.escalated ? 1 : 0, Date.now(),
+        call.plannedTier ?? null, call.effectiveAlias ?? null, call.escalated ? 1 : 0,
+        call.price?.cacheReadUsdPerM ?? null, call.price?.cacheWriteUsdPerM ?? null, call.price?.tier ?? null, uncached, now,
+      ),
+      env.DB.prepare(
+        `INSERT INTO usage_daily (tenant_id, day, agent_id, project_id, provider, model, calls, errors, tokens_in, tokens_out, cache_read_tokens, cache_write_tokens, cost_usd, uncached_usd, latency_ms, timed_calls)
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (tenant_id, day, agent_id, project_id, provider, model) DO UPDATE SET
+           calls = usage_daily.calls + 1, errors = usage_daily.errors + excluded.errors,
+           tokens_in = usage_daily.tokens_in + excluded.tokens_in, tokens_out = usage_daily.tokens_out + excluded.tokens_out,
+           cache_read_tokens = usage_daily.cache_read_tokens + excluded.cache_read_tokens, cache_write_tokens = usage_daily.cache_write_tokens + excluded.cache_write_tokens,
+           cost_usd = usage_daily.cost_usd + excluded.cost_usd, uncached_usd = usage_daily.uncached_usd + excluded.uncached_usd,
+           latency_ms = usage_daily.latency_ms + excluded.latency_ms, timed_calls = usage_daily.timed_calls + excluded.timed_calls`,
+      ).bind(
+        call.tenantId, utcDay(now), call.agentId ?? "", call.projectId || "", call.provider, call.model, call.status === "error" ? 1 : 0,
+        call.tokensIn ?? 0, call.tokensOut ?? 0, call.cacheReadTokens ?? 0, call.cacheWriteTokens ?? 0, cost, uncached,
+        call.latencyMs ?? 0, call.latencyMs === undefined ? 0 : 1,
       ),
     ];
     if (call.runId) {
       statements.push(
         env.DB.prepare(
           "UPDATE runs SET model_calls = model_calls + 1, tokens_in = tokens_in + ?, tokens_out = tokens_out + ?, cost_usd = cost_usd + ?, steps = MAX(steps, COALESCE(?, steps)) WHERE tenant_id = ? AND id = ?",
-        ).bind(call.tokensIn ?? 0, call.tokensOut ?? 0, call.costUsd ?? 0, call.step ?? null, call.tenantId, call.runId),
+        ).bind(call.tokensIn ?? 0, call.tokensOut ?? 0, cost, call.step ?? null, call.tenantId, call.runId),
       );
     }
     await env.DB.batch(statements);
@@ -130,14 +152,4 @@ export function recordToolCall(env: Env, call: ToolCallRecord): Promise<void> {
     if (call.runId) statements.push(env.DB.prepare("UPDATE runs SET tool_calls = tool_calls + 1 WHERE tenant_id = ? AND id = ?").bind(call.tenantId, call.runId));
     await env.DB.batch(statements);
   });
-}
-
-/** Today's (UTC) spend of an agent from the ledger: the daily budget counts real model calls. */
-export async function spentTodayFromLedger(env: Env, tenantId: string, agentId: string): Promise<number> {
-  const startOfDay = new Date();
-  startOfDay.setUTCHours(0, 0, 0, 0);
-  const row = await env.DB.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS spent FROM model_calls WHERE tenant_id = ? AND agent_id = ? AND ts >= ?")
-    .bind(tenantId, agentId, startOfDay.getTime())
-    .first<{ spent: number }>();
-  return row?.spent ?? 0;
 }

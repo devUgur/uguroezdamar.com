@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { createConnection, createServer } from "node:net";
 import { REPO_ROOT, run } from "../lib/exec.ts";
 import { followDev } from "../lib/follow-dev.ts";
@@ -75,6 +76,14 @@ async function reportReadiness(apps: AppName[], startedAt: number, signal: Abort
   }
 }
 
+/** Tells api-dev which Cloudflare plan the account has, beside the apps; without a Wrangler login nothing happens. */
+function syncCloudflarePlan(apps: AppName[]): void {
+  if (!remoteApi() || !apps.includes("office")) return;
+  const child = spawn(process.execPath, ["tooling/cli/src/main.ts", "cf", "sync", "--stage", "dev", "--apply"], { cwd: REPO_ROOT, stdio: "ignore", windowsHide: true });
+  child.on("error", () => undefined);
+  child.unref();
+}
+
 /**
  * Runs the selected apps with the dev stage's secrets injected and this machine's own addresses.
  * Only the apps start: workspace packages are compiled from source by Next, so nothing is built
@@ -122,6 +131,7 @@ export async function dev(filters: string[], options: DevOptions = {}): Promise<
   console.log(`[dev] Starting ${apps.join(" + ")}${hint}.`);
   const readiness = new AbortController();
   const report = reportReadiness(apps, startedAt, readiness.signal);
+  syncCloudflarePlan(apps);
   const follow = followDev(REPO_ROOT, readiness.signal);
   try {
     return await runManagedProcess(...invocation, {

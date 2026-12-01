@@ -1,25 +1,24 @@
+import type { ModelPrice, OffPeak } from "./pricing.ts";
+
 /**
  * Which provider and model serve each alias. Agents only know aliases. The first target is
  * primary; the rest are fallbacks, tried in order on rate limits or outages.
  *
  * Override without a deploy: put a JSON object of the same shape under the KV key `models`.
  */
-export interface ModelTarget {
+export interface AliasTarget {
   /** A key of `providers` below. */
   provider: string;
   model: string;
-  /** USD per million tokens, for the budget guard. 0 for free tiers. */
-  inputUsdPerM: number;
-  outputUsdPerM: number;
 }
 
+/** A target with the price of its catalog entry; prices stand only there. */
+export interface ModelTarget extends AliasTarget, ModelPrice {}
+
 /** A model the portal offers in its picker. */
-export interface CatalogModel {
+export interface CatalogModel extends Partial<ModelPrice> {
   id: string;
   label: string;
-  /** USD per million tokens. Missing means unknown: a paid provider then counts with DEFAULT_PAID_PRICE. */
-  inputUsdPerM?: number;
-  outputUsdPerM?: number;
   /** Own endpoint for this model, when a provider serves each model separately (Modal). */
   baseUrl?: string;
   /** Shown next to the name in the portal, e.g. cost or cold start. */
@@ -63,15 +62,23 @@ export interface ProviderConfig {
   /** One line for the portal: what the provider is good for. */
   description?: string;
   /** Price for a model of this provider without its own price; without it a paid provider counts DEFAULT_PAID_PRICE. */
-  unknownModelPrice?: { inputUsdPerM: number; outputUsdPerM: number };
+  unknownModelPrice?: ModelPrice;
 }
 
 /** Assumed price of a paid model without a known price: deliberately high, so an unknown model cannot run up a bill. */
-export const DEFAULT_PAID_PRICE = { inputUsdPerM: 5, outputUsdPerM: 25 };
+export const DEFAULT_PAID_PRICE: ModelPrice = { inputUsdPerM: 5, outputUsdPerM: 25 };
+
+/**
+ * DeepSeek's list prices of 01.12.2026 (api-docs.deepseek.com/quick_start/pricing): peak prices, half of them outside of
+ * the peak hours, and cached input at a thirtieth to a fiftieth of the input price.
+ */
+const DEEPSEEK_OFF_PEAK: OffPeak = { factor: 0.5, peakUtc: [[1, 4], [6, 10]] };
+const DEEPSEEK_FLASH: ModelPrice = { inputUsdPerM: 0.3, outputUsdPerM: 1.2, cacheReadUsdPerM: 0.006, offPeak: DEEPSEEK_OFF_PEAK };
+const DEEPSEEK_PRO: ModelPrice = { inputUsdPerM: 1.32, outputUsdPerM: 3.96, cacheReadUsdPerM: 0.044, offPeak: DEEPSEEK_OFF_PEAK };
 
 export interface ModelConfig {
   providers: Record<string, ProviderConfig>;
-  aliases: Record<string, ModelTarget[]>;
+  aliases: Record<string, AliasTarget[]>;
 }
 
 export const DEFAULT_MODEL_CONFIG: ModelConfig = {
@@ -90,9 +97,10 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
       baseUrl: "https://api.anthropic.com",
       apiKeySecret: "ANTHROPIC_API_KEY",
       models: [
-        { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", note: "Standard für Agenten", inputUsdPerM: 2, outputUsdPerM: 10 },
-        { id: "claude-opus-5-5", label: "Claude Opus 5.5", note: "für schwierige Aufgaben", inputUsdPerM: 4, outputUsdPerM: 20 },
-        { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", note: "schnell und günstig", inputUsdPerM: 0.1, outputUsdPerM: 0.5 },
+        // Prices of 01.12.2026 (platform.claude.com/docs/en/about-claude/pricing); cache writes at the five-minute rate.
+        { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", note: "Standard für Agenten", inputUsdPerM: 2, outputUsdPerM: 10, cacheReadUsdPerM: 0.1, cacheWriteUsdPerM: 2.5 },
+        { id: "claude-opus-5-5", label: "Claude Opus 5.5", note: "für schwierige Aufgaben", inputUsdPerM: 4, outputUsdPerM: 20, cacheReadUsdPerM: 0.2, cacheWriteUsdPerM: 5 },
+        { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", note: "schnell und günstig", inputUsdPerM: 0.1, outputUsdPerM: 0.5, cacheReadUsdPerM: 0.01, cacheWriteUsdPerM: 0.125, longContext: { aboveTokens: 100_000, factor: 5 } },
       ],
     },
     openai: {
@@ -122,14 +130,13 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
       baseUrl: "https://api.deepseek.com/v1",
       gatewayPath: "deepseek",
       apiKeySecret: "DEEPSEEK_API_KEY",
-      unknownModelPrice: { inputUsdPerM: 1.32, outputUsdPerM: 3.96 },
+      unknownModelPrice: DEEPSEEK_PRO,
       models: [
-        // Peak prices as reported by third parties in 11/2026 (off-peak is half): an upper bound for the budget.
-        { id: "deepseek-flash", label: "DeepSeek Flash", note: "günstig, schnell", inputUsdPerM: 0.3, outputUsdPerM: 1.2 },
-        { id: "deepseek-v4-pro", label: "DeepSeek V4 Pro", note: "stärker", inputUsdPerM: 1.32, outputUsdPerM: 3.96 },
+        { id: "deepseek-flash", label: "DeepSeek Flash", note: "günstig, schnell", ...DEEPSEEK_FLASH },
+        { id: "deepseek-v4-pro", label: "DeepSeek V4 Pro", note: "stärker", ...DEEPSEEK_PRO },
         // Older names some keys still accept; priced like the model they point to.
-        { id: "deepseek-chat", label: "DeepSeek Chat (alter Name)", inputUsdPerM: 0.3, outputUsdPerM: 1.2 },
-        { id: "deepseek-reasoner", label: "DeepSeek Reasoner (alter Name)", inputUsdPerM: 1.32, outputUsdPerM: 3.96 },
+        { id: "deepseek-chat", label: "DeepSeek Chat (alter Name)", ...DEEPSEEK_FLASH },
+        { id: "deepseek-reasoner", label: "DeepSeek Reasoner (alter Name)", ...DEEPSEEK_PRO },
       ],
     },
     moonshot: {
@@ -296,21 +303,21 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
   // rolling alias; gemini-2.5-flash is deprecated and must not be used.
   aliases: {
     "chef-smart": [
-      { provider: "anthropic", model: "claude-sonnet-5-5", inputUsdPerM: 2, outputUsdPerM: 10 },
-      { provider: "gemini", model: "gemini-flash-latest", inputUsdPerM: 0, outputUsdPerM: 0 },
-      { provider: "gemini", model: "gemini-3.5-flash-lite", inputUsdPerM: 0, outputUsdPerM: 0 },
-      { provider: "workers-ai", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", inputUsdPerM: 0, outputUsdPerM: 0 },
+      { provider: "anthropic", model: "claude-sonnet-5-5" },
+      { provider: "gemini", model: "gemini-flash-latest" },
+      { provider: "gemini", model: "gemini-3.5-flash-lite" },
+      { provider: "workers-ai", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
     ],
     coder: [
-      { provider: "anthropic", model: "claude-sonnet-5-5", inputUsdPerM: 2, outputUsdPerM: 10 },
-      { provider: "gemini", model: "gemini-flash-latest", inputUsdPerM: 0, outputUsdPerM: 0 },
-      { provider: "gemini", model: "gemini-3.5-flash-lite", inputUsdPerM: 0, outputUsdPerM: 0 },
-      { provider: "workers-ai", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", inputUsdPerM: 0, outputUsdPerM: 0 },
+      { provider: "anthropic", model: "claude-sonnet-5-5" },
+      { provider: "gemini", model: "gemini-flash-latest" },
+      { provider: "gemini", model: "gemini-3.5-flash-lite" },
+      { provider: "workers-ai", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
     ],
     "worker-cheap": [
-      { provider: "anthropic", model: "claude-haiku-5-5", inputUsdPerM: 0.1, outputUsdPerM: 0.5 },
-      { provider: "gemini", model: "gemini-3.5-flash-lite", inputUsdPerM: 0, outputUsdPerM: 0 },
-      { provider: "workers-ai", model: "@cf/meta/llama-3.1-8b-instruct-fast", inputUsdPerM: 0, outputUsdPerM: 0 },
+      { provider: "anthropic", model: "claude-haiku-5-5" },
+      { provider: "gemini", model: "gemini-3.5-flash-lite" },
+      { provider: "workers-ai", model: "@cf/meta/llama-3.1-8b-instruct-fast" },
     ],
   },
 };

@@ -74,17 +74,21 @@ export interface InferencePort {
   run(model: string, input: Record<string, unknown>): Promise<unknown>;
 }
 
-/** One measured quantity of the host's own infrastructure today, against the limit of its plan. */
-export interface InfraMeasure {
-  key: string;
-  used: number;
+/** Numbers of the host: sums per UTC day, and what is stored right now. */
+export interface InfraReading {
+  days: { day: string; values: Record<string, number> }[];
+  stored: Record<string, number>;
+  /** Who used it today, per quota: databases, Workers, models. */
+  parts: Record<string, { label: string; used: number }[]>;
+  /** The queries that read the most rows since yesterday. */
+  queries: { sql: string; count: number; rowsRead: number; rowsWritten: number }[];
 }
 
 /**
- * The host's infrastructure usage of the current UTC day (ADR 0025, Nachtrag 2). Cloudflare answers from its
- * GraphQL Analytics API; a host without such data simply has no port. Read-only, account-wide.
+ * The host's infrastructure usage (ADR 0025, Nachtrag 2; ADR 0053). Cloudflare answers from its GraphQL Analytics API;
+ * a host without such data simply has no port. Read-only, account-wide. The keys are those of usage/quotas.ts.
  */
 export interface InfraUsagePort {
-  /** Measures by key: `do.requests`, `workers.requests`, `d1.rowsRead`, `d1.rowsWritten`, `kv.reads`, `kv.writes`. */
-  today(): Promise<{ day: string; measures: InfraMeasure[] }>;
+  /** Sums per UTC day since `from` (YYYY-MM-DD), what is stored now, and who used it today. */
+  read(from: string, databaseNames: Record<string, string>): Promise<InfraReading>;
 }

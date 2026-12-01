@@ -91,6 +91,8 @@ export class EmptyResponseError extends ModelError {
     provider: string,
     /** The answer hit max_tokens before any text: a thinking model spent the whole limit on reasoning. */
     readonly lengthLimited = false,
+    /** What the empty answer used; the provider bills it. */
+    readonly usage?: Usage,
   ) {
     super(message, provider);
   }

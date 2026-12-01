@@ -1,7 +1,7 @@
 import { APPROVAL_TTL_SECONDS, PROTECTED_PATHS } from "../approvals.ts";
 import type { Env } from "../env.ts";
 import { secret } from "../env.ts";
-import { spentTodayFromLedger } from "../usage/ledger.ts";
+import { spentToday } from "../usage/daily.ts";
 import { parseList } from "../organization/catalog.ts";
 import { ModelRouter } from "../models/router.ts";
 import { PRIOR_MESSAGES } from "../runtime/context.ts";
@@ -68,20 +68,21 @@ export async function describeAgent(env: Env, tenantId: string, agentId: string)
   if (!definition) return null;
 
   const [router, settings] = await Promise.all([ModelRouter.load(env, tenantId), loadAgentSettings(env, tenantId, agentId)]);
-  const [row, project, spent, threads, pendingApprovals, memories, totals, organization, taskCounts, activeTasks] = await Promise.all([
+  const [row, project, spent, threads, pendingApprovals, memories, totals, events, organization, taskCounts, activeTasks] = await Promise.all([
     env.DB.prepare("SELECT role, daily_budget_usd, desk_x, desk_y FROM agents WHERE id = ?")
       .bind(agentId)
       .first<{ role: string; daily_budget_usd: number; desk_x: number | null; desk_y: number | null }>(),
     env.DB.prepare("SELECT id, name, repo FROM projects WHERE tenant_id = ? AND id = ?")
       .bind(tenantId, DEFAULT_PROJECT)
       .first<{ id: string; name: string; repo: string | null }>(),
-    spentTodayFromLedger(env, tenantId, agentId),
+    spentToday(env, tenantId),
     count(env, "SELECT COUNT(*) AS n FROM threads WHERE tenant_id = ? AND agent_id = ? AND archived = 0", tenantId, agentId),
     count(env, "SELECT COUNT(*) AS n FROM approvals WHERE tenant_id = ? AND agent_id = ? AND status = 'pending' AND (expires_at IS NULL OR expires_at > unixepoch())", tenantId, agentId),
     count(env, "SELECT COUNT(*) AS n FROM memories WHERE tenant_id = ? AND project_id = ?", tenantId, DEFAULT_PROJECT),
-    env.DB.prepare("SELECT COUNT(*) AS events, COALESCE(SUM(cost_usd), 0) AS cost FROM events WHERE tenant_id = ? AND agent_id = ?")
+    env.DB.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS cost FROM usage_daily WHERE tenant_id = ? AND agent_id = ?")
       .bind(tenantId, agentId)
-      .first<{ events: number; cost: number }>(),
+      .first<{ cost: number }>(),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM events WHERE tenant_id = ? AND agent_id = ?").bind(tenantId, agentId).first<{ n: number }>(),
     env.DB.prepare(
       `SELECT a.definition_id, d.runtime_key, d.version AS definition_version, r.id AS role_id, r.name AS role_name,
               r.purpose AS role_purpose, r.responsibilities, r.capabilities, r.version AS role_version, dep.name AS department_name
@@ -162,7 +163,7 @@ export async function describeAgent(env: Env, tenantId: string, agentId: string)
       staleRunMinutes: STALE_RUN_MS / 60_000,
       approvalHours: APPROVAL_TTL_SECONDS / 3600,
       dailyBudgetUsd: settings.dailyBudgetUsd ?? row?.daily_budget_usd ?? 0.5,
-      spentTodayUsd: spent,
+      spentTodayUsd: spent.byAgent[agentId] ?? 0,
     },
     storage: {
       environment: env.API_ENV || "production",
@@ -174,8 +175,8 @@ export async function describeAgent(env: Env, tenantId: string, agentId: string)
     },
     data: {
       threads,
-      events: totals?.events ?? 0,
-      costUsdTotal: totals?.cost ?? 0,
+      events: Number(events?.n ?? 0),
+      costUsdTotal: Number(totals?.cost ?? 0),
       pendingApprovals,
       projectNotes: memories,
     },

@@ -50,6 +50,11 @@ export async function handleModels(request: Request, env: Env, caller: Caller, p
     });
   }
 
+  if (path === "/api/providers/accounts" && method === "GET") {
+    const router = await ModelRouter.load(env, caller.tenantId);
+    return json(await router.accounts());
+  }
+
   if (path === "/api/providers/credentials" && method === "GET") {
     return json({ keyStore: keyStoreConfigured(env), credentials: await listCredentials(env, caller.tenantId) });
   }

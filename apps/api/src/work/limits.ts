@@ -1,6 +1,9 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
+import { spentToday, type SpentToday } from "../usage/daily.ts";
+import { agentBudgets } from "../usage/summary.ts";
+import { runtimeLimits } from "../usage/runtime-limits.ts";
 
 /**
  * The owner's limits (office master plan, phase 1). Money: per day for the whole tenant and per project, and per
@@ -49,12 +52,6 @@ export async function effectiveLimits(env: Env, tenantId: string, projectId: str
   };
 }
 
-function startOfUtcDay(): number {
-  const start = new Date();
-  start.setUTCHours(0, 0, 0, 0);
-  return start.getTime();
-}
-
 export interface BudgetBlock {
   scope: "tenant" | "project" | "ticket";
   limitUsd: number;
@@ -63,21 +60,20 @@ export interface BudgetBlock {
 }
 
 /** The first money limit that is used up, or null. Checked before every stage of a run and before a ticket starts. */
-export async function budgetBlock(env: Env, tenantId: string, projectId: string | null | undefined, taskId?: string | null): Promise<BudgetBlock | null> {
+export async function budgetBlock(env: Env, tenantId: string, projectId: string | null | undefined, taskId?: string | null, known?: SpentToday): Promise<BudgetBlock | null> {
   const limits = await effectiveLimits(env, tenantId, projectId);
   const [day, ticket] = await Promise.all([
-    env.DB.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS total, COALESCE(SUM(CASE WHEN project_id = ? THEN cost_usd ELSE 0 END), 0) AS project FROM model_calls WHERE tenant_id = ? AND ts >= ?")
-      .bind(projectId ?? "", tenantId, startOfUtcDay()).first<{ total: number; project: number }>(),
+    known ?? spentToday(env, tenantId),
     taskId
       ? env.DB.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS spent FROM model_calls WHERE tenant_id = ? AND task_id = ?").bind(tenantId, taskId).first<{ spent: number }>()
       : Promise.resolve(null),
   ]);
   const usd = (value: number) => `${value.toFixed(2)} $`;
-  const total = Number(day?.total ?? 0);
+  const total = day.totalUsd;
   if (total >= limits.tenantDailyUsd) {
     return { scope: "tenant", limitUsd: limits.tenantDailyUsd, spentUsd: total, message: `Das Tagesbudget für alle Projekte (${usd(limits.tenantDailyUsd)}) ist aufgebraucht (${usd(total)}). Weiter geht es morgen oder mit einem höheren Limit.` };
   }
-  const project = Number(day?.project ?? 0);
+  const project = projectId ? (day.byProject[projectId]?.costUsd ?? 0) : 0;
   if (projectId && limits.projectDailyUsd !== null && project >= limits.projectDailyUsd) {
     return { scope: "project", limitUsd: limits.projectDailyUsd, spentUsd: project, message: `Das Tagesbudget dieses Projekts (${usd(limits.projectDailyUsd)}) ist aufgebraucht (${usd(project)}).` };
   }
@@ -106,17 +102,24 @@ function json(data: unknown, status = 200): Response {
 }
 
 async function limitsView(env: Env, tenantId: string) {
-  const [rows, day, running] = await Promise.all([
+  const [rows, day, running, agents] = await Promise.all([
     env.DB.prepare("SELECT scope, scope_id, daily_usd, ticket_usd, max_parallel, version FROM work_limits WHERE tenant_id = ? ORDER BY scope DESC, scope_id").bind(tenantId).all<LimitRow>(),
-    env.DB.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS total FROM model_calls WHERE tenant_id = ? AND ts >= ?").bind(tenantId, startOfUtcDay()).first<{ total: number }>(),
+    spentToday(env, tenantId),
     env.DB.prepare("SELECT COUNT(*) AS n FROM workflow_runs WHERE tenant_id = ? AND kind = 'delivery' AND status = 'running'").bind(tenantId).first<{ n: number }>(),
+    agentBudgets(env, tenantId),
   ]);
   const tenant = rows.results.find((row) => row.scope === "tenant");
   return {
     defaults: DEFAULT_LIMITS,
     tenant: { dailyUsd: tenant?.daily_usd ?? null, ticketUsd: tenant?.ticket_usd ?? null, maxParallel: tenant?.max_parallel ?? null, version: tenant?.version ?? 0 },
     projects: rows.results.filter((row) => row.scope === "project").map((row) => ({ projectId: row.scope_id, dailyUsd: row.daily_usd, ticketUsd: row.ticket_usd, maxParallel: row.max_parallel, version: row.version })),
-    today: { spentUsd: Number(day?.total ?? 0), runningTickets: Number(running?.n ?? 0) },
+    today: {
+      spentUsd: day.totalUsd,
+      runningTickets: Number(running?.n ?? 0),
+      byProject: Object.fromEntries(Object.entries(day.byProject).map(([id, project]) => [id, project.costUsd])),
+    },
+    agents,
+    runtime: runtimeLimits(),
   };
 }
 

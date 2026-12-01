@@ -134,7 +134,7 @@ describe("provider keys", () => {
 
   it("counts unknown prices of paid models with the high default, free ones with zero", () => {
     expect(priceOf(DEFAULT_MODEL_CONFIG.providers.moonshot, { id: "x", label: "x" })).toEqual(DEFAULT_PAID_PRICE);
-    expect(priceOf(DEFAULT_MODEL_CONFIG.providers.deepseek, { id: "x", label: "x" })).toEqual({ inputUsdPerM: 1.32, outputUsdPerM: 3.96 });
+    expect(priceOf(DEFAULT_MODEL_CONFIG.providers.deepseek, { id: "x", label: "x" })).toMatchObject({ inputUsdPerM: 1.32, outputUsdPerM: 3.96, cacheReadUsdPerM: 0.044 });
     expect(priceOf(DEFAULT_MODEL_CONFIG.providers["workers-ai"], { id: "x", label: "x" })).toEqual({ inputUsdPerM: 0, outputUsdPerM: 0 });
   });
 });

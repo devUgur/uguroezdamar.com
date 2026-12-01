@@ -1,13 +1,15 @@
 import type { Env } from "../env.ts";
 import { secret } from "../env.ts";
 import { OWNER_TENANT } from "../tenancy.ts";
+import { hasAccountReader, readAccount, type ProviderAccount } from "./accounts.ts";
 import { AnthropicModel } from "./anthropic.ts";
-import type { CatalogModel, ModelConfig, ModelTarget, ProviderConfig } from "./config.ts";
+import type { AliasTarget, CatalogModel, ModelConfig, ModelTarget, ProviderConfig } from "./config.ts";
 import { DEFAULT_MODEL_CONFIG, DEFAULT_PAID_PRICE } from "./config.ts";
 import { listModelDefaults, loadTenantKeys, type ModelDefault, type TenantKey } from "./credentials.ts";
 import { OpenAICompatibleModel } from "./openai-compatible.ts";
-import type { ChatRequest, ChatResult, ModelPort } from "./port.ts";
+import type { ChatRequest, ChatResult, ModelPort, Usage } from "./port.ts";
 import { EmptyResponseError, ModelError } from "./port.ts";
+import { addUsage, costOf, effectivePrice, type EffectivePrice, type ModelPrice } from "./pricing.ts";
 import { WorkersAiModel } from "./workers-ai.ts";
 import type { SubrequestBudget } from "../runtime/budget.ts";
 
@@ -50,12 +52,15 @@ export interface CatalogEntry {
   /** A provider the tenant added itself (OpenAI-compatible base URL). */
   custom: boolean;
   canDiscover: boolean;
-  models: { id: string; label: string; note?: string; inputUsdPerM: number | null; outputUsdPerM: number | null; discovered?: boolean }[];
+  models: ({ id: string; label: string; note?: string; discovered?: boolean } & ListedPrice)[];
 }
 
 export interface RoutedResult extends ChatResult {
   target: ModelTarget;
+  /** The prices this call was billed with, and what it would have cost without the prompt cache. */
+  price: EffectivePrice;
   costUsd: number;
+  uncachedUsd: number;
   attempts: string[];
   /** Where the price came from (catalog, provider_default, paid_default, free) and the key (tenant, environment, builtin). */
   priceSource: PriceSource;
@@ -87,7 +92,7 @@ export class ModelRouter {
   }
 
   /** Providers and their offered models, for the portal's picker and the key settings. */
-  catalog(): { providers: CatalogEntry[]; aliases: Record<string, ModelTarget[]>; defaults: ModelDefault[] } {
+  catalog(): { providers: CatalogEntry[]; aliases: Record<string, AliasTarget[]>; defaults: ModelDefault[] } {
     const providers = Object.entries(this.config.providers).map(([id, provider]): CatalogEntry => {
       const curated = new Set((DEFAULT_MODEL_CONFIG.providers[id]?.models ?? []).map((model) => model.id));
       return {
@@ -103,13 +108,12 @@ export class ModelRouter {
         paid: provider.paid === true,
         custom: !DEFAULT_MODEL_CONFIG.providers[id],
         canDiscover: provider.discoverModels === true,
-        models: (provider.models ?? []).map(({ id: model, label, note, inputUsdPerM, outputUsdPerM }) => ({
-          id: model,
-          label,
-          note,
-          inputUsdPerM: inputUsdPerM ?? null,
-          outputUsdPerM: outputUsdPerM ?? null,
-          discovered: curated.has(model) ? undefined : true,
+        models: (provider.models ?? []).map((model) => ({
+          id: model.id,
+          label: model.label,
+          note: model.note,
+          ...listedPrice(provider, model),
+          discovered: curated.has(model.id) ? undefined : true,
         })),
       };
     });
@@ -185,6 +189,7 @@ export class ModelRouter {
 
     let lastError: unknown;
     for (const target of targets) {
+      let discarded: Usage | undefined;
       const port = this.hasCredentials(target.provider) ? this.port(target.provider, target.model) : undefined;
       if (!port?.available()) {
         attempts.push(`${target.provider}/${target.model}: skipped (no credentials)`);
@@ -197,15 +202,17 @@ export class ModelRouter {
           if (!(error instanceof EmptyResponseError)) throw error;
           attempts.push(`${target.provider}/${target.model}: ${error.message.slice(0, 200)}, erneut`);
           if (port.external) options.budget?.take();
+          discarded = error.usage;
           // Cut off while thinking: the second try gets room for the answer as well.
           const maxTokens = error.lengthLimited ? Math.min((request.maxTokens ?? 8_192) * 3, 32_768) : request.maxTokens;
           return port.chat({ ...request, model: target.model, maxTokens }, options.onDelta);
         });
         attempts.push(`${target.provider}/${target.model}: ok`);
-        const costUsd = (result.usage.inputTokens * target.inputUsdPerM + result.usage.outputTokens * target.outputUsdPerM) / 1_000_000;
+        const usage = addUsage(result.usage, discarded);
+        const price = effectivePrice(target, result.usage.inputTokens);
         const provider = this.config.providers[target.provider];
         const priceSource = priceSourceOf(provider, provider?.models?.find((model) => model.id === target.model), target);
-        return { ...result, target, costUsd, attempts, priceSource, keySource: this.keySource(target.provider) };
+        return { ...result, usage, target, price, ...costOf(usage, price), attempts, priceSource, keySource: this.keySource(target.provider) };
       } catch (error) {
         lastError = error;
         attempts.push(`${target.provider}/${target.model}: ${error instanceof Error ? error.message.slice(0, 200) : String(error)}`);
@@ -217,7 +224,7 @@ export class ModelRouter {
 
   /** The tenant's chosen model for this alias first, then the built-in chain. */
   private ordered(alias: string): ModelTarget[] {
-    const chain = this.config.aliases[alias] ?? [];
+    const chain = (this.config.aliases[alias] ?? []).map((target) => this.target(target));
     const chosen = this.defaults.find((entry) => entry.alias === alias);
     if (!chosen || !this.offers(chosen)) return chain;
     return [this.target(chosen), ...chain.filter((target) => !sameTarget(target, chosen))];
@@ -243,6 +250,12 @@ export class ModelRouter {
     const provider = this.config.providers[providerId];
     if (!provider?.apiKeySecret) return undefined;
     return this.keys.get(providerId)?.apiKey ?? (this.tenantId === OWNER_TENANT ? secret(this.env, provider.apiKeySecret) : undefined);
+  }
+
+  /** What providers with a key say about their own account (credit left, spent); one entry per provider that can tell. */
+  async accounts(): Promise<{ providerId: string; account: ProviderAccount | null; error: string | null }[]> {
+    const ids = Object.keys(this.config.providers).filter((id) => hasAccountReader(id) && this.hasCredentials(id));
+    return Promise.all(ids.map(async (providerId) => ({ providerId, ...(await readAccount(providerId, this.apiKey(providerId) ?? "")) })));
   }
 
   private hasCredentials(providerId: string): boolean {
@@ -271,7 +284,7 @@ export class ModelRouter {
   }
 }
 
-function sameTarget(target: ModelTarget, other: PinnedModel | undefined): boolean {
+function sameTarget(target: AliasTarget, other: PinnedModel | undefined): boolean {
   return Boolean(other) && target.provider === other?.provider && target.model === other?.model;
 }
 
@@ -285,10 +298,44 @@ export function priceSourceOf(provider: ProviderConfig | undefined, model: Catal
 }
 
 /** Known price, or for a paid provider the deliberately high default, so the daily budget also limits unknown models. */
-export function priceOf(provider: ProviderConfig | undefined, model: CatalogModel | undefined): { inputUsdPerM: number; outputUsdPerM: number } {
-  if (model?.inputUsdPerM !== undefined && model.outputUsdPerM !== undefined) return { inputUsdPerM: model.inputUsdPerM, outputUsdPerM: model.outputUsdPerM };
+export function priceOf(provider: ProviderConfig | undefined, model: CatalogModel | undefined): ModelPrice {
+  if (model?.inputUsdPerM !== undefined && model.outputUsdPerM !== undefined) {
+    const { inputUsdPerM, outputUsdPerM, cacheReadUsdPerM, cacheWriteUsdPerM, offPeak, longContext } = model;
+    return {
+      inputUsdPerM,
+      outputUsdPerM,
+      ...(cacheReadUsdPerM === undefined ? {} : { cacheReadUsdPerM }),
+      ...(cacheWriteUsdPerM === undefined ? {} : { cacheWriteUsdPerM }),
+      ...(offPeak ? { offPeak } : {}),
+      ...(longContext ? { longContext } : {}),
+    };
+  }
   if (provider?.unknownModelPrice) return { ...provider.unknownModelPrice };
   return provider?.paid ? { ...DEFAULT_PAID_PRICE } : { inputUsdPerM: 0, outputUsdPerM: 0 };
+}
+
+export interface ListedPrice {
+  /** List price; null when unknown (a paid provider then counts with a deliberately high one). */
+  inputUsdPerM: number | null;
+  outputUsdPerM: number | null;
+  cacheReadUsdPerM: number | null;
+  /** Share of the list price outside of peak hours; null when the hour does not matter. */
+  offPeakFactor: number | null;
+  priceSource: PriceSource;
+}
+
+/** The price as the settings show it. */
+function listedPrice(provider: ProviderConfig, model: CatalogModel): ListedPrice {
+  const price = priceOf(provider, model);
+  const priceSource = priceSourceOf(provider, model, { provider: "", model: model.id, ...price });
+  const known = priceSource === "catalog" || priceSource === "free";
+  return {
+    inputUsdPerM: known ? price.inputUsdPerM : null,
+    outputUsdPerM: known ? price.outputUsdPerM : null,
+    cacheReadUsdPerM: known ? (price.cacheReadUsdPerM ?? null) : null,
+    offPeakFactor: known ? (price.offPeak?.factor ?? null) : null,
+    priceSource,
+  };
 }
 
 /**

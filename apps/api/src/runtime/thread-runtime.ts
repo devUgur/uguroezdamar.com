@@ -1,8 +1,9 @@
 import { readWorkingMemory } from "../knowledge/store.ts";
 import { loadAgentSettings, stepsOf } from "../agents/settings.ts";
 import { buildContext, PRIOR_MESSAGES, SUMMARIZE_AFTER, summaryPrompt, type ThreadSummary, unsummarized } from "./context.ts";
-import { finishRun, recordModelCall, recordToolCall, spentTodayFromLedger, startRun } from "../usage/ledger.ts";
+import { finishRun, recordModelCall, recordToolCall, startRun } from "../usage/ledger.ts";
 import { budgetBlock } from "../work/limits.ts";
+import { spentToday } from "../usage/daily.ts";
 import { anyStrict, effectivePolicy } from "../projects/policy.ts";
 import { AGENTS } from "../agents/registry.ts";
 import { APPROVAL_TTL_SECONDS, describeApproval } from "../approvals.ts";
@@ -320,14 +321,15 @@ export class ThreadRuntime implements AgentRuntimePort {
     const definition = AGENTS[agentId];
     if (!definition) throw new Error(`Unbekannter Agent "${agentId}"`);
 
-    const [project, budgetRow, spent, thread] = await Promise.all([
+    const [project, budgetRow, spentNow, thread] = await Promise.all([
       this.env.DB.prepare("SELECT id, name, repo, status, visibility, model_policy, write_mode, default_branch FROM projects WHERE tenant_id = ? AND id = ?").bind(tenantId, projectId).first<ProjectRow>(),
       this.env.DB.prepare("/* tenant:platform */ SELECT daily_budget_usd FROM agents WHERE id = ?").bind(agentId).first<{ daily_budget_usd: number }>(),
-      spentTodayFromLedger(this.env, tenantId, agentId),
+      spentToday(this.env, tenantId),
       this.env.DB.prepare("SELECT model, seat_id FROM threads WHERE tenant_id = ? AND id = ?").bind(tenantId, threadId).first<{ model: string | null; seat_id: string | null }>(),
     ]);
     const settings = await loadAgentSettings(this.env, tenantId, agentId);
     const dailyBudget = settings.dailyBudgetUsd ?? budgetRow?.daily_budget_usd ?? 0.5;
+    const spent = spentNow.byAgent[agentId] ?? 0;
     if (spent >= dailyBudget) {
       const reply = `Mein Tagesbudget von ${dailyBudget.toFixed(2)} $ ist aufgebraucht (${spent.toFixed(2)} $). Ich mache morgen weiter oder du erhöhst das Budget.`;
       await emit(this.env, { ...base, type: "budget_blocked", data: { budget: dailyBudget, spent } });
@@ -335,7 +337,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       return { kind: "failed", reply };
     }
     // The owner's limits for the day, the project and this ticket (work/limits.ts).
-    const blocked = await budgetBlock(this.env, tenantId, projectId, run.taskId);
+    const blocked = await budgetBlock(this.env, tenantId, projectId, run.taskId, spentNow);
     if (blocked) {
       await emit(this.env, { ...base, type: "budget_blocked", data: { scope: blocked.scope, budget: blocked.limitUsd, spent: blocked.spentUsd } });
       await emit(this.env, { ...base, type: "message", data: { text: blocked.message } });
@@ -460,10 +462,10 @@ export class ThreadRuntime implements AgentRuntimePort {
           tokensOut: result.usage.outputTokens,
           cacheReadTokens: result.usage.cacheReadTokens,
           cacheWriteTokens: result.usage.cacheWriteTokens,
-          inputUsdPerM: result.target.inputUsdPerM,
-          outputUsdPerM: result.target.outputUsdPerM,
+          price: result.price,
           priceSource: result.priceSource,
           costUsd: result.costUsd,
+          uncachedUsd: result.uncachedUsd,
           latencyMs: Date.now() - started,
           firstTokenMs: firstToken,
           keySource: result.keySource,
@@ -690,7 +692,7 @@ export class ThreadRuntime implements AgentRuntimePort {
         tenantId: input.tenantId, runId: input.runId, agentId: input.agentId, projectId: input.projectId, threadId: input.threadId, taskId: input.taskId,
         step: 0, alias: "context-summary", provider: result.target.provider, model: result.target.model, status: "ok",
         tokensIn: result.usage.inputTokens, tokensOut: result.usage.outputTokens, cacheReadTokens: result.usage.cacheReadTokens,
-        inputUsdPerM: result.target.inputUsdPerM, outputUsdPerM: result.target.outputUsdPerM, priceSource: result.priceSource, costUsd: result.costUsd,
+        price: result.price, priceSource: result.priceSource, costUsd: result.costUsd, uncachedUsd: result.uncachedUsd,
         latencyMs: Date.now() - started, keySource: result.keySource, strictPolicy: input.strict, attempts: result.attempts,
       });
     } catch (error) {

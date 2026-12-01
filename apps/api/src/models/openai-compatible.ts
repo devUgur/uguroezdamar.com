@@ -165,7 +165,7 @@ async function readStream(body: ReadableStream<Uint8Array>, onDelta: (text: stri
     .map(([index, call]) => ({ id: call.id ?? `call_${Date.now()}_${index}`, name: call.name, arguments: call.arguments || "{}" }));
   if (!content && !toolCalls.length) {
     // Name why: "length" with reasoning means the limit went to thinking, not that the provider failed.
-    throw new EmptyResponseError(`${provider}: empty stream (finish=${finish ?? "none"}, reasoning=${reasoning}, out=${usage.outputTokens})`, provider, finish === "length");
+    throw new EmptyResponseError(`${provider}: empty stream (finish=${finish ?? "none"}, reasoning=${reasoning}, out=${usage.outputTokens})`, provider, finish === "length", usage);
   }
   return {
     message: { role: "assistant", content: content || null, toolCalls: toolCalls.length ? toolCalls : undefined },
