@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createPrivateKey, generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { rmSync } from "node:fs";
-import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { cpus, freemem, homedir, hostname, platform, totalmem } from "node:os";
 import { join } from "node:path";
 import { agentOutdated, restartHint } from "../lib/agent-code.ts";
@@ -13,17 +13,12 @@ import type { CoderId } from "../coders/port.ts";
 import { CODERS } from "../coders/registry.ts";
 import { CoderVault, decryptSecret, type EncryptedKey, encryptSecret, processAlive, restrictWindowsDirectory, restrictWindowsKeyFile } from "../coders/vault.ts";
 import { transcriptRelay } from "./coder-relay.ts";
-import { offerSignIn } from "./node-coder.ts";
+import { API_ORIGINS, nodeStates, upCommand } from "./node-identity.ts";
 import { runAsk, runImplement, validAskJob, validImplementJob } from "./node-implement.ts";
 import { runJob, validJob } from "./node-job.ts";
 import type { Stage } from "../lib/stages.ts";
 
 type LocalModelService = { name: string; models: string[] };
-const API_ORIGINS: Record<Stage, string> = { dev: "https://api-dev.uguroezdamar.com", prod: "https://api.uguroezdamar.com" };
-
-/** Registers only a public key with a single-use code. The private key stays in the local user's config. */
-/** What `node join` hands from pairing to connecting within one process: the new id and the passphrase just set. */
-let joined: { nodeId: string; passphrase: string } | null = null;
 
 /** The pairing code as the portal shows it: one use, ten minutes. */
 export function validPairingCode(code: string | undefined | null): code is string {
@@ -103,111 +98,44 @@ async function linkInBrowser(stage: Stage, nodeId: string, publicKey: string, po
 }
 
 /**
- * One command for a new machine: connect it and stay connected. Without a code the browser opens and the signed-in
- * owner approves there; nothing is copied. With a one-time code from the portal it pairs directly, for machines whose
- * request cannot reach a browser. The passphrase is always asked hidden.
+ * Why this computer may not be paired now, or null. One computer is one workplace: a second identity would show the
+ * same machine twice in the Office and let it take two tickets at once. `existing` are the identities that still
+ * count; one the Office removed is no reason to refuse (node-identity.ts asks the platform).
  */
-export async function joinNode(stage: Stage, code: string | undefined, portalOverride?: string, replace = false): Promise<number> {
-  let browser: { portal: string } | undefined;
-  if (!code) {
-    const portal = portalOrigin(stage, portalOverride);
-    if (!portal) {
-      console.error("--portal muss eine https-Adresse sein, oder http://localhost für ein Portal auf dieser Maschine.");
-      return 1;
-    }
-    browser = { portal };
-  }
-  const paired = await pairNode(stage, code, browser, replace);
-  if (paired !== 0 || !joined) return paired || 1;
-  // Before it connects: a workplace without a coding CLI takes no ticket, and nothing else would lead there.
-  await offerSignIn(stage, joined.nodeId, joined.passphrase);
-  console.log("");
-  return connectNode(stage, joined.nodeId);
-}
-
-/** The machine's one node of a stage, so nobody has to look up its id; null (with the reason said) otherwise. */
-export async function localNode(stage: Stage): Promise<string | null> {
-  const directory = join(homedir(), ".ugur", "nodes");
-  const ids: string[] = [];
-  for (const file of await readdir(directory).catch(() => [] as string[])) {
-    if (!/^[0-9a-f-]{36}\.json$/i.test(file)) continue;
-    try {
-      const profile = JSON.parse(await readFile(join(directory, file), "utf8")) as { nodeId?: string; stage?: Stage };
-      if (profile.stage === stage && profile.nodeId) ids.push(profile.nodeId);
-    } catch {
-      // Not a profile.
-    }
-  }
-  if (ids.length === 0) {
-    console.error(`Auf diesem Rechner ist kein Node für ${stage} gekoppelt. Koppeln: pnpm ugur node join --stage ${stage}`);
-    return null;
-  }
-  if (ids.length > 1) {
-    console.error(`Dieser Rechner ist für ${stage} mehrfach gekoppelt. Ein Rechner ist ein Arbeitsplatz: Entferne die überzähligen im Office unter Einstellungen → Rechner. Bis dahin mit der ID arbeiten: ${ids.map((id) => `pnpm ugur node connect ${id} --stage ${stage}`).join(" | ")}`);
-    return null;
-  }
-  return ids[0]!;
-}
-
-/** Connects the machine's one node of this stage. */
-export async function startNode(stage: Stage): Promise<number> {
-  const nodeId = await localNode(stage);
-  return nodeId ? connectNode(stage, nodeId) : 1;
+export function pairingRefusal(stage: Stage, existing: readonly string[]): string | null {
+  if (!existing.length) return null;
+  return [
+    `Dieser Rechner ist für ${stage} schon gekoppelt (${existing.map((id) => id.slice(0, 8)).join(", ")}). Ein Rechner ist ein Arbeitsplatz.`,
+    `Verbinden: ${upCommand(stage)}`,
+    "Einen anderen Computer koppelst du mit demselben Befehl auf jenem Computer.",
+  ].join("\n");
 }
 
 /**
- * Why this computer may not be paired now, or null. One computer is one workplace: a second identity would show the
- * same machine twice in the Office and let it take two tickets at once. `--replace` is for a workplace that was removed
- * in the Office; it needs the old agent stopped.
+ * Registers only a public key: with a one-time code, or by approval in the browser. The private key stays on this
+ * machine, encrypted with the passphrase asked here. `stale` are identities on this machine the platform no longer
+ * knows. Returns the new identity and its passphrase, or null with the reason said.
  */
-export function pairingRefusal(stage: Stage, existing: readonly string[], replace: boolean, running: (nodeId: string) => boolean): string | null {
-  if (!existing.length) return null;
-  if (!replace) {
-    return [
-      `Dieser Rechner ist für ${stage} schon gekoppelt (${existing.join(", ")}). Ein Rechner ist ein Arbeitsplatz.`,
-      `Wieder verbinden: pnpm ugur node start --stage ${stage}`,
-      "Einen anderen Computer koppelst du mit demselben Befehl auf jenem Computer.",
-      `Wurde der Arbeitsplatz im Office entfernt: pnpm ugur node join --stage ${stage} --replace`,
-    ].join("\n");
-  }
-  const live = existing.filter(running);
-  return live.length ? `Der Agent dieses Rechners läuft noch (${live.join(", ")}). Beende ihn dort mit Ctrl+C, dann noch einmal.` : null;
-}
-
-/** Whether the agent of one of this machine's identities runs right now (its lock names a living process). */
-async function agentRuns(directory: string, nodeId: string): Promise<boolean> {
-  const holder = Number(await readFile(join(directory, `${nodeId}.lock`), "utf8").catch(() => ""));
-  return holder !== process.pid && processAlive(holder);
-}
-
-export async function pairNode(stage: Stage, given?: string, browser?: { portal: string }, replace = false): Promise<number> {
-  const nodes = join(homedir(), ".ugur", "nodes");
-  const existing = pairedNodeIds(stage);
-  const alive = new Set<string>();
-  for (const id of existing) if (await agentRuns(nodes, id)) alive.add(id);
-  const refusal = pairingRefusal(stage, existing, replace, (id) => alive.has(id));
+export async function pairNode(stage: Stage, given?: string, browser?: { portal: string }, stale: readonly string[] = []): Promise<{ nodeId: string; passphrase: string } | null> {
+  const refusal = pairingRefusal(stage, pairedNodeIds(stage).filter((id) => !stale.includes(id)));
   if (refusal) {
     console.error(refusal);
-    return 1;
+    return null;
   }
-  /** The identities this pairing replaces: gone from this machine once the new one stands. */
-  const forget = async () => {
-    for (const id of existing) for (const ending of ["json", "key", "lock", "claude.json", "codex.json", "copilot.json"]) await rm(join(nodes, `${id}.${ending}`), { force: true });
-  };
   const code = browser ? "" : given ?? (await askHidden("Einmaligen Pairing-Code aus dem Owner-Portal eingeben: "));
   if (!browser && !validPairingCode(code)) {
     console.error("Pairing abgebrochen: Code ungültig oder es wird ein interaktives Terminal benötigt.");
-    return 1;
+    return null;
   }
   const passphrase = await askHidden("Schlüssel-Passphrase festlegen (mindestens 14 Zeichen): ");
   if (!passphrase || passphrase.length < 14) {
     console.error("Pairing abgebrochen: Die Passphrase muss mindestens 14 Zeichen lang sein.");
-    return 1;
+    return null;
   }
   const confirmation = await askHidden("Passphrase wiederholen: ");
   if (passphrase !== confirmation) {
     console.error("Pairing abgebrochen: Passphrases stimmen nicht überein.");
-    return 1;
+    return null;
   }
   const nodeId = randomUUID();
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
@@ -219,14 +147,14 @@ export async function pairNode(stage: Stage, given?: string, browser?: { portal:
   const windowsSid = platform() === "win32" ? restrictWindowsDirectory(directory) : null;
   if (platform() === "win32" && !windowsSid) {
     console.error("Pairing abgebrochen: Der lokale Schlüsselordner ließ sich nicht auf dieses Windows-Konto beschränken.");
-    return 1;
+    return null;
   }
   await writeFile(keyPath, encryptSecret(privateKey.export({ type: "pkcs8", format: "pem" }).toString(), passphrase), { flag: "wx", mode: 0o600 });
   if (platform() !== "win32") await chmod(keyPath, 0o600);
   if (windowsSid && !restrictWindowsKeyFile(keyPath, windowsSid)) {
     await rm(keyPath, { force: true });
     console.error("Pairing abgebrochen: Der lokale Schlüsselordner ließ sich nicht auf dieses Windows-Konto beschränken.");
-    return 1;
+    return null;
   }
   await writeFile(profilePath, JSON.stringify({ version: 1, nodeId, stage }), { flag: "wx", mode: 0o600 });
   if (platform() !== "win32") await chmod(profilePath, 0o600);
@@ -234,7 +162,7 @@ export async function pairNode(stage: Stage, given?: string, browser?: { portal:
     await rm(keyPath, { force: true });
     await rm(profilePath, { force: true });
     console.error("Pairing abgebrochen: Das lokale Geräteprofil ließ sich nicht beschränken.");
-    return 1;
+    return null;
   }
   const publicKeyBase64 = publicKey.export({ type: "spki", format: "der" }).toString("base64url");
   if (browser) {
@@ -243,12 +171,10 @@ export async function pairNode(stage: Stage, given?: string, browser?: { portal:
       await rm(keyPath, { force: true });
       await rm(profilePath, { force: true });
       console.error(`Nicht verbunden: ${refused}`);
-      return 1;
+      return null;
     }
-    joined = { nodeId, passphrase };
-    await forget();
     console.log(`Maschine verbunden (${stage}). Geräte-ID: ${nodeId}`);
-    return 0;
+    return { nodeId, passphrase };
   }
   let response: Response;
   try {
@@ -260,21 +186,19 @@ export async function pairNode(stage: Stage, given?: string, browser?: { portal:
     });
   } catch {
     console.error(`Verbindung fehlgeschlagen. Die verschlüsselte Geräteidentität bleibt unter ${keyPath}; falls der Server den Code bereits verbraucht hat, ist ein neuer Pairing-Code nötig.`);
-    return 1;
+    return null;
   }
   const result = await response.json().catch(() => ({})) as { error?: string; status?: string };
   if (!response.ok) {
     await rm(keyPath, { force: true });
     await rm(profilePath, { force: true });
     console.error(result.error ?? `Pairing fehlgeschlagen (${response.status}).`);
-    return 1;
+    return null;
   }
-  joined = { nodeId, passphrase };
-  await forget();
   console.log(`Node registriert (${stage}), Status: ${result.status ?? "paired"}.`);
   console.log(`Geräte-ID: ${nodeId}`);
   console.log(`Verschlüsselte Geräteidentität gespeichert: ${keyPath}`);
-  return 0;
+  return { nodeId, passphrase };
 }
 
 /** A bounded, read-only inventory. This never contacts the control plane or reads credentials. */
@@ -325,7 +249,7 @@ let busy = false;
 export function workplaceReport(stage: Stage, containers: boolean, signedIn: readonly CoderId[]): string[] {
   const lines: string[] = [];
   if (!containers) lines.push("Docker läuft nicht: Dieser Rechner nimmt kein Ticket. Starte Docker Desktop; der Agent meldet es von selbst.");
-  if (!signedIn.length) lines.push(`Kein Coding-CLI angemeldet: Dieser Rechner nimmt kein Ticket. In einem zweiten Terminal: pnpm ugur node coder login --stage ${stage}`);
+  if (!signedIn.length) lines.push(`Kein Coding-CLI angemeldet: Dieser Rechner nimmt kein Ticket. In einem zweiten Terminal: pnpm ugur node coder login${stage === "dev" ? "" : ` --stage ${stage}`}`);
   else lines.push(`Programmiert mit deinem Abo: ${signedIn.map((coder) => CODERS[coder].label).join(", ")}.`);
   if (containers && signedIn.length) lines.push("Arbeitsbereit: Tickets kommen von selbst, sobald ein Projekt sie auf deinen Rechnern umsetzt.");
   return lines;
@@ -394,7 +318,7 @@ function sendWaitingResults(): void {
  * Runs the node connection: presence and capabilities, and since L1 check jobs. A job runs only package-manager steps
  * of the contract in a fresh container (node-job.ts); there is no shell command and no other message that acts.
  */
-export async function connectNode(stage: Stage, nodeId: string): Promise<number> {
+export async function connectNode(stage: Stage, nodeId: string, given?: string): Promise<number> {
   if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(nodeId)) {
     console.error("Node-ID ungültig. Verwende die Geräte-ID aus `pnpm ugur node pair`.");
     return 1;
@@ -404,7 +328,7 @@ export async function connectNode(stage: Stage, nodeId: string): Promise<number>
   const keyPath = join(directory, `${nodeId}.key`);
   let profile: { version?: number; nodeId?: string; stage?: Stage };
   try { profile = JSON.parse(await readFile(profilePath, "utf8")) as typeof profile; }
-  catch { console.error("Lokales Node-Profil nicht gefunden. Pairing erneut ausführen."); return 1; }
+  catch { console.error(`Dieser Rechner hat kein Profil für diesen Node. Koppeln und verbinden: ${upCommand(stage)}`); return 1; }
   if (profile.version !== 1 || profile.nodeId !== nodeId || profile.stage !== stage) {
     console.error("Die Node-ID gehört nicht zu diesem Environment.");
     return 1;
@@ -416,9 +340,8 @@ export async function connectNode(stage: Stage, nodeId: string): Promise<number>
     console.error(`Dieser Node ist auf diesem Rechner schon verbunden (Prozess ${holder}). Beende ihn dort mit Ctrl+C, bevor du ihn erneut startest.`);
     return 1;
   }
-  // Right after `node join` the passphrase was just set in this process; otherwise it is asked hidden.
-  const passphrase = joined?.nodeId === nodeId ? joined.passphrase : await askHidden("Geräte-Schlüssel-Passphrase: ");
-  joined = null;
+  // `node up` has it already; otherwise it is asked hidden.
+  const passphrase = given ?? (await askHidden("Geräte-Schlüssel-Passphrase: "));
   if (!passphrase) { console.error("Ein interaktives Terminal ist erforderlich."); return 1; }
   let privatePem: string;
   try {
@@ -438,11 +361,21 @@ export async function connectNode(stage: Stage, nodeId: string): Promise<number>
   process.once("SIGINT", () => { stopping = true; activeSocket?.close(1000, "node stopping"); });
   console.log(`Node ${nodeId} verbindet sich mit ${stage}. Er meldet Status und Fähigkeiten und führt Prüfaufträge (install, check, test …) nur im Container aus. Mit Ctrl+C beenden.`);
   let attempt = 0;
+  removed = false;
   while (!stopping) {
-    await connectOnce(stage, nodeId, privateKey, vault, clis).catch(() => undefined);
+    const stood = await connectOnce(stage, nodeId, privateKey, vault, clis).catch(() => false);
     if (stopping) break;
+    // Refused again before the connection ever stood: the Office may have removed this workplace while the agent
+    // was away. The platform is asked now and then, not after every try.
+    if (stood) attempt = 0;
+    else if (attempt % 4 === 1 && (await nodeStates(stage, [nodeId]))?.[nodeId] === "removed") removed = true;
+    if (removed) break;
     const backoff = Math.min(30_000, 1_000 * 2 ** Math.min(attempt++, 5)) + Math.floor(Math.random() * 1_000);
     await new Promise((resolve) => setTimeout(resolve, backoff));
+  }
+  if (removed) {
+    console.error(`Dieser Arbeitsplatz wurde im Office entfernt. Neu koppeln und verbinden: ${upCommand(stage)}`);
+    return 1;
   }
   return 0;
 }
@@ -452,9 +385,11 @@ let reported = false;
 let outdatedSaid = false;
 /** When this process loaded its code. */
 const STARTED_AT = Date.now();
+/** The Office removed this workplace: reconnecting cannot succeed any more. */
+let removed = false;
 
-function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof createPrivateKey>, vault: CoderVault, clis: ReturnType<typeof scanClis>): Promise<void> {
-  return new Promise((resolve) => {
+function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof createPrivateKey>, vault: CoderVault, clis: ReturnType<typeof scanClis>): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
     const origin = API_ORIGINS[stage].replace(/^https:/, "wss:");
     const socket = new WebSocket(`${origin}/api/nodes/connect?nodeId=${encodeURIComponent(nodeId)}`);
     activeSocket = socket;
@@ -575,7 +510,7 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
         return;
       }
       // There is no other operation: no shell, no free command.
-      if (message.type === "revoked") socket.close(1008, "revoked");
+      if (message.type === "revoked") { removed = true; stopping = true; socket.close(1008, "revoked"); }
       else if (message.type !== "heartbeat_ack") socket.close(1008, "unsupported message");
     });
     socket.addEventListener("close", (event) => {
@@ -590,7 +525,7 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
           console.error("Eine andere Verbindung dieses Nodes hat übernommen (zweiter Prozess oder zweiter Rechner mit demselben Schlüssel). Dieser Prozess beendet sich.");
         }
       }
-      resolve();
+      resolve(authenticated);
     }, { once: true });
     socket.addEventListener("error", () => socket.close(), { once: true });
   });

@@ -23,16 +23,21 @@ import { accessHint, withSecrets } from "./lib/infisical.ts";
 import { parseStage, STAGES, type Stage } from "./lib/stages.ts";
 import { discoverProjects, draftProject, inspectProject } from "./commands/projects.ts";
 import { nodeCoder } from "./commands/node-coder.ts";
-import { connectNode, inspectNode, joinNode, pairNode, startNode } from "./commands/node.ts";
+import { nodeStatus, nodeUp } from "./commands/node-up.ts";
+import { connectNode, inspectNode, pairNode } from "./commands/node.ts";
 
 const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
 
-  setup [--check]            Set this machine up: checks every tool and login, installs and signs in what is
-                             missing (the browser opens one after the other), compares the accounts, pairs the node
+  Three commands cover a computer from the first day on:
+  setup [--check]            To develop here: checks every tool and login, installs and signs in what is missing
+                             (the browser opens one after the other), compares the accounts, then offers "node up"
       [--relink]             Choose a different Infisical project
-      [--skip-node]          Do not pair this machine as a node at the end
+      [--skip-node]          Do not offer "node up" at the end
                              (--check only reports and changes nothing)
-  doctor                     Check tools, logins and required secrets
+  node up [--portal <url>]   To work here: makes this computer a workplace and connects it, whatever state it is
+                             in: starts Docker, pairs it in the browser (again, if the Office removed it), signs a
+                             coding CLI in with your plan, stays connected until Ctrl+C. The same after a restart
+  doctor                     Shows both: what developing needs and what the workplace lacks. Changes nothing
   cf login | whoami          Cloudflare: Wrangler profile bound to this checkout, checked against the account
                              in apps/api/wrangler.jsonc (the global Wrangler login stays untouched)
   cf usage                   Cloudflare: plan, limits, use of the billing period and the most expensive queries
@@ -51,17 +56,15 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
       [--apply]              Sync allowlisted repository metadata to Neon dev; never deletes
   projects inspect <owner>/<repo>  Read selected public metadata and a bounded README excerpt; no persistence
   projects draft <owner>/<repo> --slug <slug>  Prepare a local schema-valid draft; --apply writes, never publishes
-  node inspect              Read-only snapshot of local CPU, memory, Docker, GPU and loopback model services
-  node join [--portal <url>] New machine in one step: the browser opens, you approve there, it stays connected
-  node join <code>          The same with a one-time code instead of the browser
-  node join --replace       This computer again, after its workplace was removed in the Office
-  node start                Connect this machine's node again (asks the passphrase), until Ctrl+C
-  node pair --stage dev     Pair this device with a one-time owner code and a local encryption passphrase
-  node connect <node-id>    Presence, check jobs and, with a coder token, implementation jobs until Ctrl+C
-  node coder list            AI CLIs on this machine and which of them this node may use
-  node coder login <cli>     Sign a CLI in for this node with your plan: claude, codex or copilot
+  node status                The workplace alone: Docker, pairing (asked of the platform), plans, connection
+  node up <code>             "node up" with a one-time code from the portal instead of the browser
+  node coder login [cli]     Add a plan to this workplace: asks which (claude, codex, copilot) and leads through
+  node coder list            AI CLIs on this machine and which of them this workplace may use
   node coder test <cli>      Ask the CLI one question in its container with the stored sign-in
   node coder logout <cli>    Delete the stored sign-in from this machine (revoke it at the provider yourself)
+  node inspect               Read-only snapshot of local CPU, memory, Docker, GPU and loopback model services
+                             (node join and node start are older names of node up; node connect <id> and node pair
+                             are its two halves, for a machine with several identities)
   secrets audit              Compare Infisical with the secrets manifest (names only)
   secrets set <KEY>          Set a declared key from a hidden prompt (both stages unless --stage)
   secrets generate [--apply] Create missing random keys and tokens; --rotate replaces existing ones
@@ -151,12 +154,16 @@ async function main(): Promise<number> {
       return draftProject(positionals[2] ?? "", values.slug ?? "", values.apply);
     case "node inspect":
       return inspectNode();
+    // One command for the first day and for every day after; "join" and "start" are its names from before.
+    case "node":
+    case "node up":
     case "node join":
-      return joinNode(stage, positionals[2], values.portal, values.replace);
     case "node start":
-      return startNode(stage);
+      return nodeUp(stage, { code: positionals[2], portal: values.portal });
+    case "node status":
+      return nodeStatus(stage);
     case "node pair":
-      return pairNode(stage, undefined, undefined, values.replace);
+      return (await pairNode(stage)) ? 0 : 1;
     case "node connect":
       return connectNode(stage, positionals[2] ?? "");
     case "node coder":

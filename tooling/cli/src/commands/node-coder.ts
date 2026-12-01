@@ -12,7 +12,7 @@ import { dockerRunning, startDocker } from "../lib/machine-setup.ts";
 import { askHidden, choose, confirm } from "../lib/prompt.ts";
 import type { Stage } from "../lib/stages.ts";
 import { checkCoder, loginInContainer } from "./node-implement.ts";
-import { localNode } from "./node.ts";
+import { currentNode } from "./node-identity.ts";
 
 const NODE_ID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
 
@@ -29,7 +29,7 @@ export async function nodeCoder(stage: Stage, action: string, coder?: string, gi
   }
   // `login <node-id>`: the id stands where the CLI would.
   if (action === "login" && coder && !coderById(coder) && NODE_ID.test(coder) && !givenNode) [coder, givenNode] = [undefined, coder];
-  const nodeId = givenNode ?? (await localNode(stage));
+  const nodeId = givenNode ?? (await currentNode(stage));
   if (!nodeId) return 1;
   if (!NODE_ID.test(nodeId)) {
     console.error("Node-ID ungültig.");
@@ -113,7 +113,7 @@ async function sayWhatHappensNext(nodeId: string, stage: Stage): Promise<void> {
   const lock = join(NODES_DIRECTORY, `${nodeId}.lock`);
   const holder = Number(await readFile(lock, "utf8").catch(() => ""));
   if (!processAlive(holder)) {
-    console.log(`Der Agent verbindet sich nach dem Koppeln von selbst, sonst mit: pnpm ugur node start --stage ${stage}`);
+    console.log(`Der Agent verbindet sich nach dem Koppeln von selbst, sonst mit: pnpm ugur node up --stage ${stage}`);
     return;
   }
   // The agent writes its lock when it starts.

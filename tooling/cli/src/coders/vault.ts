@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:
 import { existsSync } from "node:fs";
 import { chmod, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir, platform } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { CODERS, coderById } from "./registry.ts";
 import { CODER_IDS, type CoderAdapter, type CoderId } from "./port.ts";
 
@@ -58,6 +58,22 @@ export function restrictWindowsKeyFile(keyPath: string, sid: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Deletes a file of this folder. On Windows its owner may only read a key, a profile or a sign-in, and deleting asks
+ * for more than that, so the right comes first. False when the file is still there.
+ */
+export async function removeProtected(path: string): Promise<boolean> {
+  if (!existsSync(path)) return true;
+  if (platform() === "win32") {
+    const sid = restrictWindowsDirectory(dirname(path));
+    if (sid) {
+      try { execFileSync(WINDOWS_ICACLS, [path, "/grant:r", `*${sid}:F`], { timeout: 2_000, stdio: "ignore" }); } catch { /* the removal reports it */ }
+    }
+  }
+  await rm(path, { force: true }).catch(() => undefined);
+  return !existsSync(path);
 }
 
 /** Whether the process that wrote a lock file is still alive. */

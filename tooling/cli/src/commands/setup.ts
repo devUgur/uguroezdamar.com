@@ -18,7 +18,6 @@ import {
   githubOwner,
   hasTool,
   npmInstallGlobal,
-  pairedNodeIds,
   parseInfisicalProfile,
   parseNeonEmail,
   refreshPath,
@@ -31,10 +30,9 @@ import { neonLoggedIn } from "../lib/neon.ts";
 import { confirm } from "../lib/prompt.ts";
 import { STAGES, type Stage } from "../lib/stages.ts";
 import { expectedAccountId } from "../lib/cloudflare-account.ts";
-import { CoderVault } from "../coders/vault.ts";
 import { doctor } from "./doctor.ts";
-import { nodeCoder } from "./node-coder.ts";
-import { joinNode } from "./node.ts";
+import { readWorkplace, upCommand, workplaceLines } from "./node-identity.ts";
+import { nodeUp } from "./node-up.ts";
 
 const CLOUDFLARE_PROFILE = "uguroezdamar";
 const log = (text: string) => console.log(text);
@@ -342,9 +340,9 @@ function githubNote(): void {
 
 /**
  * Sets a machine up from whatever state it is in: checks every requirement, installs what is missing, signs in to
- * each service one after the other (the browser opens by itself), compares the accounts and, last, makes the
- * machine a workplace: pairs it, signs a coding CLI in with the owner's plan and connects it. Every step is skipped
- * when it is already done, so the command is safe to repeat.
+ * each service one after the other (the browser opens by itself), compares the accounts and, last, hands over to
+ * `node up` (node-up.ts), which makes the machine a workplace: Docker, pairing, a coding CLI with the owner's plan,
+ * the connection. Every step is skipped when it is already done, so the command is safe to repeat.
  * `--check` only reports. Only the non-secret project configuration is written to `.infisical.yaml`.
  */
 export async function setup(options: SetupOptions = {}): Promise<number> {
@@ -403,7 +401,7 @@ export async function setup(options: SetupOptions = {}): Promise<number> {
   section("Prüfung");
   // Without the workplace part: the next section says and does that itself, and "not paired" right before the
   // pairing reads like a failure.
-  const report = doctor(stage, { workplace: false });
+  const report = await doctor(stage, { workplace: false });
 
   if (open && !check) {
     log("\nNicht alles ist eingerichtet. Die Meldungen oben nennen den nächsten Schritt; danach `pnpm ugur setup` erneut starten.");
@@ -415,30 +413,22 @@ export async function setup(options: SetupOptions = {}): Promise<number> {
   }
 
   section("Arbeitsplatz: Dieser Rechner setzt Tickets selbst um");
-  const paired = pairedNodeIds(stage);
-  const signedIn = () => paired.some((id) => new CoderVault(id, "").available().length > 0);
   if (check) {
-    log(paired.length ? "✓ Gekoppelt" : "✗ Gekoppelt  → pnpm ugur node join --stage " + stage);
-    log(signedIn() ? "✓ Coding-CLI mit deinem Abo angemeldet" : "✗ Coding-CLI mit deinem Abo angemeldet  → " + (paired.length ? "pnpm ugur node coder login --stage " + stage : "nach dem Koppeln"));
+    const lines = workplaceLines(await readWorkplace(stage));
+    for (const line of lines) log(`${line.ok ? "✓" : "✗"} ${line.text}`);
+    if (lines.some((line) => !line.ok)) log(`Alles Fehlende am Arbeitsplatz erledigt ein Befehl: ${upCommand(stage)}`);
     log(open || report ? "\nZum Entwickeln fehlt noch etwas (siehe ✗ oben). Ohne --check richtet `pnpm ugur setup` es ein." : "\nZum Entwickeln ist alles da.");
     return open || report ? 1 : 0;
   }
-  if (options.skipNode) {
-    log("Übersprungen (--skip-node). Später: pnpm ugur node join --stage " + stage);
-  } else if (paired.length === 0) {
-    log("Drei Schritte: koppeln (der Browser öffnet sich, dort den Code bestätigen, dann eine Passphrase für den Geräteschlüssel festlegen), ein Coding-CLI mit deinem Abo anmelden, verbinden. Der Rechner bleibt verbunden, bis du mit Ctrl+C beendest.");
-    return joinNode(stage, undefined);
-  } else {
-    log("✓ Gekoppelt");
-    if (signedIn()) log("✓ Coding-CLI mit deinem Abo angemeldet");
-    else if (paired.length === 1 && (await confirm("Noch kein Coding-CLI angemeldet: Ohne nimmt der Rechner kein Ticket. Jetzt anmelden?"))) await nodeCoder(stage, "login");
-    else log("✗ Kein Coding-CLI angemeldet  → pnpm ugur node coder login --stage " + stage);
-  }
-
-  log(`
+  const later = `
 Fertig. Als Nächstes:
-  pnpm ugur node start --stage ${stage}     diesen Rechner als Arbeitsplatz verbinden (läuft, bis du mit Ctrl+C beendest)
+  ${upCommand(stage).padEnd(35)} diesen Rechner zum Arbeitsplatz machen und verbinden (auch nach jedem Neustart)
   pnpm dev:all                        Site (3100) und Portal (3101) mit dev-Secrets
-  pnpm ugur db provision --apply      nur beim allerersten Einrichten des Produkts`);
-  return 0;
+  pnpm ugur db provision --apply      nur beim allerersten Einrichten des Produkts`;
+  log(`Das übernimmt \`${upCommand(stage)}\`: Docker, Koppeln im Browser, ein Coding-CLI mit deinem Abo, Verbinden. Derselbe Befehl bringt den Rechner nach jedem Neustart zurück; er bleibt verbunden, bis du mit Ctrl+C beendest.`);
+  if (options.skipNode || !(await confirm("Diesen Rechner jetzt als Arbeitsplatz einrichten und verbinden?"))) {
+    log(later);
+    return 0;
+  }
+  return nodeUp(stage);
 }

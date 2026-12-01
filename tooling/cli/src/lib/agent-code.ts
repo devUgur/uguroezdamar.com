@@ -22,4 +22,4 @@ function codeChangedAt(directory: string): number {
  */
 export const agentOutdated = (startedAt: number, directory = CLI_SOURCE): boolean => codeChangedAt(directory) > startedAt;
 
-export const restartHint = (stage: Stage): string => `Im Terminal des Agenten Ctrl+C, dann: pnpm ugur node start --stage ${stage}`;
+export const restartHint = (stage: Stage): string => `Im Terminal des Agenten Ctrl+C, dann: pnpm ugur node up --stage ${stage}`;
