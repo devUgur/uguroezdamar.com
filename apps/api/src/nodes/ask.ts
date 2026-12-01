@@ -13,6 +13,8 @@ import { recordToolCall } from "../usage/ledger.ts";
 import { nodeSeat } from "../work/seats.ts";
 import { digest, type SourceGrant, sourceGrantKey } from "./executor.ts";
 import { findLocalSeat, IMPLEMENT_PHASES, type ImplementPhase, machineFree, type NoLocalSeat, openJobKey } from "./implement.ts";
+import { coderModel } from "./coder-models.ts";
+import { coderAccount, type CoderWorker, recordCoderUsage } from "./coder-usage.ts";
 import { type AskJob, type AskResult, CODER_LABELS, coderItems, coderOutKey, type NodeCoder, nodeSessionName } from "./port.ts";
 
 /**
@@ -25,6 +27,8 @@ import { type AskJob, type AskResult, CODER_LABELS, coderItems, coderOutKey, typ
  * machine gets neither, and the cloud answers instead and says why (runtime/thread-runtime.ts).
  */
 export const ASK_SECONDS = 10 * 60;
+/** A question is ordinary work: the tier the owner's standard model stands for. */
+const ASK_TIER = "standard" as const;
 /** How long after the limit the conversation still waits for the node's own timeout answer. */
 export const ASK_GRACE_SECONDS = 45;
 /** How long a CLI without quota or sign-in is left out on its node; the same as for a ticket. */
@@ -35,6 +39,8 @@ interface PendingAsk {
   tenantId: string;
   nodeId: string;
   coder: NodeCoder;
+  model?: string;
+  account?: CoderWorker["account"];
   projectId: string;
   threadId: string;
   runId: string;
@@ -51,6 +57,7 @@ export interface AskStarted {
   nodeId: string;
   machine: string;
   coder: NodeCoder;
+  account: NonNullable<CoderWorker["account"]>;
   /** When the conversation stops waiting for the machine (ms). */
   deadline: number;
 }
@@ -112,7 +119,8 @@ export async function startLocalAsk(
   const seat = await findLocalSeat(env, input.tenantId, input.projectId, { seatId: input.seatId, kind: "ask", strict: input.strict });
   if ("reason" in seat) return seat;
 
-  const pending: PendingAsk = { tenantId: input.tenantId, nodeId: seat.nodeId, coder: seat.coder, projectId: input.projectId, threadId: input.threadId, runId: input.runId, repo: project.repo };
+  const [model, account] = await Promise.all([coderModel(env, input.tenantId, seat.coder, ASK_TIER), coderAccount(env, input.tenantId, seat.nodeId, seat.coder)]);
+  const pending: PendingAsk = { tenantId: input.tenantId, nodeId: seat.nodeId, coder: seat.coder, model, account, projectId: input.projectId, threadId: input.threadId, runId: input.runId, repo: project.repo };
   const branch = project.write_mode === "dev-first" ? "dev" : project.default_branch || "main";
   let sha: string;
   try {
@@ -137,7 +145,8 @@ export async function startLocalAsk(
     repo: project.repo,
     sha,
     coder: seat.coder,
-    tier: "standard",
+    tier: ASK_TIER,
+    ...(model ? { model } : {}),
     prompt: askPrompt({ machine: seat.name, project: project.name, repo: project.repo, branch, summary: input.summary, history: input.history, messages: input.messages }),
     maxSeconds: ASK_SECONDS,
     source: { path: `/api/nodes/jobs/${id}/source`, token },
@@ -147,8 +156,8 @@ export async function startLocalAsk(
     await forget(env, id, seat.nodeId);
     return { reason: `Der Rechner „${seat.name}“ hat die Nachricht nicht angenommen.` };
   }
-  await emit(env, { tenantId: input.tenantId, agentId: "developer", threadId: input.threadId, projectId: input.projectId, type: "local_ask", data: { phase: "started", jobId: id, nodeId: seat.nodeId, coder: seat.coder, base: sha } });
-  return { jobId: id, nodeId: seat.nodeId, machine: seat.name, coder: seat.coder, deadline: Date.now() + (ASK_SECONDS + ASK_GRACE_SECONDS) * 1000 };
+  await emit(env, { tenantId: input.tenantId, agentId: "developer", threadId: input.threadId, projectId: input.projectId, type: "local_ask", data: { phase: "started", jobId: id, nodeId: seat.nodeId, coder: seat.coder, model: model ?? null, account: account.label, accountMode: account.mode, base: sha } });
+  return { jobId: id, nodeId: seat.nodeId, machine: seat.name, coder: seat.coder, account, deadline: Date.now() + (ASK_SECONDS + ASK_GRACE_SECONDS) * 1000 };
 }
 
 function forget(env: Env, jobId: string, nodeId: string): Promise<unknown> {
@@ -272,6 +281,7 @@ export async function localAskTranscript(env: Env, tenantId: string, nodeId: str
       data: { ...item, jobId: open.id, nodeId, coder: pending.coder },
       ...(item.kind === "usage" ? { tokensIn: item.tokensIn, tokensOut: item.tokensOut } : {}),
     });
+    if (item.kind === "usage" && pending.runId) await recordCoderUsage(env, pending, { coder: pending.coder, model: pending.model, account: pending.account }, item);
   }
   await live.flush();
   return true;

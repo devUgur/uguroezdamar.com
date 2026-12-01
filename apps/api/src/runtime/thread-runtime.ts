@@ -274,7 +274,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       return false;
     }
     run.machine = { jobId: asked.jobId, nodeId: asked.nodeId, deadline: asked.deadline };
-    if (run.runId) await setRunSeat(this.env, run.tenantId, run.runId, nodeSeat(asked.nodeId));
+    if (run.runId) await setRunSeat(this.env, run.tenantId, run.runId, nodeSeat(asked.nodeId), { coder: asked.coder, account: asked.account });
     await this.state.put<RunState>(RUN, { ...run, touchedAt: Date.now() });
     // A fallback only: the machine reports its answer, its loss and its own timeout by itself.
     await this.scheduler.wakeAt(asked.deadline);

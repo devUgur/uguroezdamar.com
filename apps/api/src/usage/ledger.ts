@@ -20,6 +20,9 @@ export interface RunStart {
   startedAt: number;
   /** Where the work happens: node:<node id> for a machine; left out for the cloud (work/seats.ts). */
   seatId?: string;
+  /** A coding CLI on a machine did the run: which one, and behind which account (ADR 0056). */
+  coder?: string;
+  account?: { label: string; mode: string };
 }
 
 export interface ModelCallRecord {
@@ -78,15 +81,22 @@ async function safely(what: string, work: () => Promise<unknown>): Promise<void>
 
 export function startRun(env: Env, run: RunStart): Promise<void> {
   return safely("start run", () =>
-    env.DB.prepare("INSERT OR IGNORE INTO runs (id, tenant_id, agent_id, project_id, thread_id, task_id, kind, started_at, seat_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(run.id, run.tenantId, run.agentId, run.projectId || null, run.threadId ?? null, run.taskId ?? null, run.kind, run.startedAt, run.seatId ?? null)
+    env.DB.prepare("INSERT OR IGNORE INTO runs (id, tenant_id, agent_id, project_id, thread_id, task_id, kind, started_at, seat_id, coder, account, account_mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(run.id, run.tenantId, run.agentId, run.projectId || null, run.threadId ?? null, run.taskId ?? null, run.kind, run.startedAt, run.seatId ?? null, run.coder ?? null, run.account?.label ?? null, run.account?.mode ?? null)
       .run(),
   );
 }
 
-/** Where a run happens became known after it began: a machine takes a conversation's turn, or gives it back to the cloud (null). */
-export function setRunSeat(env: Env, tenantId: string, runId: string, seatId: string | null): Promise<void> {
-  return safely("run seat", () => env.DB.prepare("UPDATE runs SET seat_id = ? WHERE tenant_id = ? AND id = ?").bind(seatId, tenantId, runId).run());
+/**
+ * Where a run happens became known after it began: a machine takes a conversation's turn, with its CLI and account, or
+ * gives it back to the cloud (null).
+ */
+export function setRunSeat(env: Env, tenantId: string, runId: string, seatId: string | null, by?: { coder: string; account: { label: string; mode: string } }): Promise<void> {
+  return safely("run seat", () =>
+    env.DB.prepare("UPDATE runs SET seat_id = ?, coder = ?, account = ?, account_mode = ? WHERE tenant_id = ? AND id = ?")
+      .bind(seatId, seatId ? (by?.coder ?? null) : null, seatId ? (by?.account.label ?? null) : null, seatId ? (by?.account.mode ?? null) : null, tenantId, runId)
+      .run(),
+  );
 }
 
 export function finishRun(env: Env, tenantId: string, runId: string, status: Exclude<RunStatus, "running">, fields: { steps?: number; stages?: number; outcome?: string }): Promise<void> {
