@@ -100,6 +100,15 @@ Jede Kante nennt ihren Ursprung und ihren Beleg (URL oder Dokument). Ein neu ind
 
 Server Components ohne Client-Code: Die ganze Ansicht steht in der URL (`type`, `q`, `node`, `depth`), jeder Zustand ist verlinkbar. Die Zeichnung ist für Screenreader verborgen; die Liste trägt dieselben Links. `/lab/graph` zeigt die Seite lokal mit Beispieldaten, ohne API und Anmeldung.
 
+## A2: Rollenvertrag (umgesetzt)
+
+- **`core/agent.ts`** definiert `AgentDefinition`, `defineAgent` und `defineCustomAgent`:
+  - `defineAgent({ id, name, summary, modelAlias, tools, duties, rules })` setzt den Prompt zusammen: Aufgaben der Rolle, gemeinsame Regeln, Notizen des Projekts. Die stabilen Teile stehen vorn, für den Prompt-Cache.
+  - `defineCustomAgent` ist für Chef und Reviewer. Deren Prompt ist als Ganzes geschrieben und durch `tests/api-prompt-budget.test.ts` vermessen.
+- **`tools/names.ts`** führt alle Werkzeugnamen ohne Code. Agenten nennen ihre Werkzeuge als `ToolName`, ein Tippfehler ist damit ein Typfehler. Der Vertragstest hält Namensliste und Werkzeuge gleich.
+- **Kein neuer Prompt:** Die Prompts aller sechs Rollen sind Zeichen für Zeichen dieselben wie vorher, geprüft gegen den Stand vor dem Umbau.
+- **Bewusst nicht umgesetzt:** eigene Zeilen je Mitarbeiter in `agents`. ADR 0048 hat das zurückgestellt, bis ein Entwickler eigene Einstellungen je Platz braucht. Der Umbau würde die Kennung des Agenten in Gesprächen, Ereignissen, Aufgaben, Einstellungen und Budgets ändern. Der Rollenvertrag ist die Voraussetzung dafür: Eine Instanz wird dann eine Rolle mit eigenen Daten, ohne zweiten Prompt.
+
 ## Folgen
 
 - `apps/api` hängt von `zod` ab (Version aus dem Katalog in `pnpm-workspace.yaml`, wie `packages/server`).

@@ -1,6 +1,7 @@
 import { AGENTS } from "../apps/api/src/agents/registry.ts";
 import { defineTool, modelSchema, z } from "../apps/api/src/core/tool.ts";
 import { allTools, toolByName } from "../apps/api/src/tools/registry.ts";
+import { TOOL_NAMES } from "../apps/api/src/tools/names.ts";
 import { ToolInputError, type ToolContext } from "../apps/api/src/tools/port.ts";
 
 /**
@@ -19,6 +20,10 @@ describe("tool contract", () => {
       expect(tool.spec.parameters).toMatchObject({ type: "object" });
       expect(JSON.stringify(tool.spec.parameters)).not.toMatch(/\$schema|additionalProperties|9007199254740991/);
     }
+  });
+
+  it("names every tool once in tools/names.ts, which agents are typed against", () => {
+    expect([...allTools().map((tool) => tool.spec.name)].sort()).toEqual([...TOOL_NAMES].sort());
   });
 
   it("every tool an agent names exists", () => {
