@@ -9,7 +9,7 @@ import { BlockList, connect, isIP, type Socket } from "node:net";
  *
  * This file runs inside a container as one script (egress.ts sends its text): only node: imports.
  *
- * One exception, only for a run whose model lives on the machine itself (ADR 0052, addendum 2): a model call in the
+ * One exception, only for a run whose model lives on the machine itself (ADR 0052, addendum 3): a model call in the
  * Anthropic format is passed on to the model server's port on the host. Nothing else of that server and nothing else
  * of the machine is reachable; the model list, pulling or deleting models stay out.
  */

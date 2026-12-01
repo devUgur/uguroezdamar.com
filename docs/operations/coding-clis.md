@@ -1,6 +1,6 @@
 # Coding-CLIs und Abos auf einem Rechner
 
-Ein gekoppelter Rechner setzt Tickets mit Claude Code, Codex oder GitHub Copilot um, jeweils über dein Abo. Claude Code arbeitet außerdem mit Z.ais GLM Coding Plan und mit einem Modell auf dem Rechner selbst (Ollama, LM Studio). Warum das so gebaut ist: [ADR 0052](../architecture/decisions/0052-coding-clis-behind-one-contract.md), für die weiteren Pläne der Nachtrag 2.
+Ein gekoppelter Rechner setzt Tickets mit Claude Code, Codex oder GitHub Copilot um, jeweils über dein Abo. Claude Code arbeitet außerdem mit Z.ais GLM Coding Plan und mit einem Modell auf dem Rechner selbst (Ollama, LM Studio). Warum das so gebaut ist: [ADR 0052](../architecture/decisions/0052-coding-clis-behind-one-contract.md), für die weiteren Pläne der Nachtrag 3.
 
 ## Ein Rechner wird Arbeitsplatz
 
@@ -37,6 +37,8 @@ pnpm ugur node coder list --stage dev           # was dieser Rechner hat und was
 pnpm ugur node coder login claude --stage dev   # direkt ein bestimmtes: claude, codex, copilot, zai, ollama, lmstudio
 pnpm ugur node coder test codex --stage dev     # eine Frage im Container mit der gespeicherten Anmeldung
 pnpm ugur node coder logout codex --stage dev   # löscht sie hier; beim Anbieter zusätzlich widerrufen
+pnpm ugur node coder name claude --stage dev    # dem Konto einen Namen geben, ohne neue Anmeldung
+pnpm ugur node coder login claude --api-key --stage dev   # statt des Abos ein API-Schlüssel (je Token berechnet)
 ```
 
 | Plan | Abo | So läuft die Anmeldung |
@@ -47,11 +49,20 @@ pnpm ugur node coder logout codex --stage dev   # löscht sie hier; beim Anbiete
 | Z.ai GLM (`zai`) | GLM Coding Plan | Der Befehl nennt zuerst, was Z.ais Bedingungen offenlassen, und fragt, ob du fortfährst. Dann im Z.ai-Konto einen API-Schlüssel anlegen, kopieren, Enter. Läuft mit Claude Code |
 | Ollama (`ollama`), LM Studio (`lmstudio`) | keines | Der Server muss auf dem Rechner laufen. Der Befehl listet seine Modelle, du wählst eines, es wird im Container geprüft. Läuft mit Claude Code |
 
+### Ein Abo für alle Rechner, oder je Rechner ein eigenes
+
+Beides ist derselbe Vorgang ([ADR 0057](../architecture/decisions/0057-accounts-models-and-activity.md)): Jeder Rechner meldet sich einmal an, und die Anmeldung fragt am Ende nach einem Namen für das Konto.
+
+- **Dasselbe Abo auf zwei Rechnern:** auf beiden mit demselben Konto anmelden und denselben Namen vergeben (z. B. „Max privat“). Beide teilen sich das Kontingent; das Office zählt sie unter *Aktivität* als ein Konto.
+- **Zwei Abos:** je Rechner mit dem jeweiligen Konto anmelden und zwei Namen vergeben. Jedes Abo hat sein eigenes Kontingent.
+- **Außerhalb eines Abos:** `login claude --api-key` speichert einen Anthropic-Schlüssel nur für diesen Rechner. Er ersetzt dort die Abo-Anmeldung von Claude Code; die Läufe stehen mit Dollarbetrag im Verbrauch. Zurück zum Abo: `login claude`.
+- Anmeldungen von früher heißen „Abo“. `node coder name <cli>` benennt sie; der laufende Agent meldet den Namen innerhalb einer halben Minute.
+
 - Docker Engine 28 oder neuer ist nötig: Jeder Lauf bekommt ein eigenes Netz und erreicht nur die Hosts seines CLI (`hosts` im Adapter) und die Paketregistries ([ADR 0042](../architecture/decisions/0042-hybrid-execution-nodes.md), Nachtrag „Netz der Container“). Meldet der Node „Vom Netz des Containers abgelehnt“, fehlt ein Host oder etwas wollte woandershin.
 - Das CLI selbst muss auf dem Rechner nicht installiert sein; der Node bringt es in einem eigenen Container mit.
 - Jede Anmeldung liegt verschlüsselt unter `~/.ugur/nodes/<id>.<cli>.json`. Deine Desktop-Anmeldungen bleiben unberührt.
 - Nie eine Anmeldedatei von einem Rechner auf einen anderen kopieren: Beide würden sich gegenseitig abmelden. Auf jedem Rechner einmal `login`.
-- Ein Abo arbeitet nur für seinen Inhaber, auf dessen eigenen Rechnern (ADR 0052, „Was die Anbieter erlauben“). Im Container liegt nie ein `ANTHROPIC_API_KEY`: Er hätte Vorrang vor dem Abo.
+- Ein Abo arbeitet nur für seinen Inhaber, auf dessen eigenen Rechnern (ADR 0052, „Was die Anbieter erlauben“). Im Container liegt nie ein `ANTHROPIC_API_KEY` neben dem Abo: Er hätte Vorrang.
 - Ein Container bekommt genau eine Anmeldung. Der Schlüssel von Z.ai geht nur an Z.ai, der Token deines Claude-Abos nur an Anthropic.
 - Lehnt ein Anbieter die Anmeldung ab (HTTP 401), endet der Lauf nach Sekunden; Claude Code würde es sonst minutenlang wiederholen.
 
@@ -64,7 +75,7 @@ pnpm ugur node coder logout codex --stage dev   # löscht sie hier; beim Anbiete
 
 ## Ein Modell auf dem Rechner
 
-Kostet nichts und schickt den Code an niemanden: Der Container erreicht keinen Anbieter, nur die Paketregistries und, über den Proxy seines Laufs, die Modellaufrufe an den Server auf dem Rechner. Die Modellliste, Laden und Löschen bleiben für ihn zu. Bisher mit keinem echten Modell geprüft (ADR 0052, Nachtrag 2, „Nicht belegt“).
+Kostet nichts und schickt den Code an niemanden: Der Container erreicht keinen Anbieter, nur die Paketregistries und, über den Proxy seines Laufs, die Modellaufrufe an den Server auf dem Rechner. Die Modellliste, Laden und Löschen bleiben für ihn zu. Bisher mit keinem echten Modell geprüft (ADR 0052, Nachtrag 3, „Nicht belegt“).
 
 | | Ollama | LM Studio |
 | --- | --- | --- |
@@ -73,7 +84,7 @@ Kostet nichts und schickt den Code an niemanden: Der Container erreicht keinen A
 | Kontextfenster | `OLLAMA_CONTEXT_LENGTH=64000` setzen; der Standard von 4096 reicht nicht | am Modell mindestens 64k einstellen |
 | Unter Linux zusätzlich | `OLLAMA_HOST=0.0.0.0:11434` | `lms server start --bind 0.0.0.0` |
 
-- Das Modell muss Werkzeuge aufrufen können. Du wählst genau eines; es gilt für kleine wie für kritische Tickets.
+- Das Modell muss Werkzeuge aufrufen können. Du wählst genau eines; es gilt für kleine wie für kritische Tickets. Unter *Einstellungen → Modelle* gibt es dafür nichts einzustellen, und wo sonst der Name eines Kontos steht, steht der des Modells.
 - Der Rechner bietet den Plan nur an, solange der Server antwortet. Stoppst du ihn, sagt der Agent das innerhalb einer halben Minute, und das Office zeigt den Plan nicht mehr.
 - Ein Projekt bekommt ein lokales Modell nur, wenn du es am Projekt wählst (Office → Projekt → „Umsetzung“). Das geht auch bei strenger Datenrichtlinie. Von selbst nimmt die Plattform es nie: Ob ein lokales Modell ein Ticket schafft, ist nicht gemessen.
 - Fehlt beim Start eines Tickets der Server oder das Modell, ruht der Plan 30 Minuten, und das Ticket wartet oder geht in die Cloud, je nach Ort der Umsetzung. An einen anderen Anbieter geht es nicht.
@@ -90,7 +101,7 @@ Kostet nichts und schickt den Code an niemanden: Der Container erreicht keinen A
 
 ## Welches Modell ein Ticket bekommt
 
-Die Plattform nennt nur eine Klasse, das CLI übersetzt sie in seine Modelle (`tooling/cli/src/coders/`).
+Die Plattform stuft das Ticket in eine Klasse ein. Welches Modell eine Klasse bekommt, steht im Office unter *Einstellungen → Modelle → Coding-CLIs auf deinen Rechnern* und ist je CLI einstellbar; die Tabelle zeigt die eingebaute Zuordnung.
 
 | Klasse | Wann | Claude Code | Codex | Z.ai GLM | Ollama, LM Studio |
 | --- | --- | --- | --- | --- | --- |
@@ -101,7 +112,8 @@ Die Plattform nennt nur eine Klasse, das CLI übersetzt sie in seine Modelle (`t
 GitHub Copilot nimmt immer das Standardmodell des Abos.
 
 - Schickt die QA ein Ticket zurück, läuft die nächste Runde eine Klasse höher.
-- Claude Code bekommt Aliasse (`haiku`, `sonnet`, `opus`), keine Versionen: Es nimmt das neueste Modell der Familie, das dein Abo anbietet (im Dezember 2026 Sonnet 5.5). Welches Modell tatsächlich lief, steht im Verlauf des Tickets an jedem Schritt.
+- Eingebaut bekommt Claude Code Aliasse (`haiku`, `sonnet`, `opus`): das neueste Modell der Familie, das dein Abo anbietet (im Dezember 2026 Sonnet 5.5). Wählbar sind auch feste Versionen. Die Wahl gilt ab dem nächsten Auftrag, ohne Neustart des Agenten; ein Agent von vor ADR 0057 nimmt weiter die eingebaute Zuordnung, bis er neu gestartet ist.
+- Welches Modell tatsächlich lief, über welches Konto und mit wie vielen Tokens, steht unter *Einstellungen → Aktivität* an jedem Lauf und im Verlauf des Tickets an jedem Schritt.
 - Die Einstufung eines Tickets lässt sich am Ticket überschreiben (`modelTier` T0 bis T4, ADR 0043).
 - Ist das Kontingent eines CLI aufgebraucht oder seine Anmeldung abgelaufen, setzt es auf diesem Rechner 30 Minuten aus; das Ticket läuft mit einem anderen CLI, auf einem anderen Rechner oder in der Cloud weiter.
 - Ohne Wahl am Projekt gilt: strenge Datenrichtlinie → Claude Code; offene → das erste angemeldete Abo mit Kontingent (Claude Code, Codex, GitHub Copilot, Z.ai GLM).

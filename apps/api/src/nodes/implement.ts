@@ -14,6 +14,8 @@ import { toolByName } from "../tools/registry.ts";
 import { finishRun, recordToolCall, startRun } from "../usage/ledger.ts";
 import { blockersOf, nodeSeat, type SeatBlocker } from "../work/seats.ts";
 import { resumeWaitingSteps, stepFinished, stepLost } from "../workflow/engine.ts";
+import { coderModel } from "./coder-models.ts";
+import { coderAccount, type CoderWorker, recordCoderUsage } from "./coder-usage.ts";
 import { digest, type SourceGrant, sourceGrantKey } from "./executor.ts";
 import { type ChangedFile, CODER_LABELS, CODER_PLACES, coderAllowed, coderItems, coderLostCause, coderTier, type ImplementJob, type ImplementResult, isNodeCoder, type NodeCoder, type NodeJobKind, coderOutKey, nodeSessionName, pickCoder, safeCoders, safeJobs } from "./port.ts";
 
@@ -47,6 +49,9 @@ interface Pending {
   nodeId: string;
   /** Missing in jobs from before this field: Claude Code. */
   coder?: NodeCoder;
+  /** The model the platform named and the account of the CLI's sign-in (ADR 0057); missing in jobs from before. */
+  model?: string;
+  account?: CoderWorker["account"];
   projectId: string;
   taskId: string;
   threadId: string;
@@ -230,6 +235,7 @@ export async function startLocalImplementation(env: Env, input: { tenantId: stri
   if (!project) return false;
   const task = await env.DB.prepare("SELECT model_tier, escalated FROM tasks WHERE tenant_id = ? AND id = ?").bind(input.tenantId, input.taskId).first<{ model_tier: string | null; escalated: number | null }>();
   const tier = coderTier(task?.model_tier, task?.escalated === 1);
+  const [model, account] = await Promise.all([coderModel(env, input.tenantId, coder.coder, tier), coderAccount(env, input.tenantId, coder.nodeId, coder.coder)]);
   const branch = input.branch ?? `agent/${slug(input.title)}-${input.taskId.slice(0, 6)}`;
   const ctx = context(env, { ...input, repo: project.repo });
   // Continue on the ticket's branch when it exists; otherwise start from the branch the PR will target.
@@ -242,7 +248,7 @@ export async function startLocalImplementation(env: Env, input: { tenantId: stri
   const token = [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   const grant: SourceGrant = { tenantId: input.tenantId, nodeId: coder.nodeId, repo: project.repo, sha, tokenHash: await digest(token) };
   const runId = crypto.randomUUID();
-  const pending: Pending = { tenantId: input.tenantId, nodeId: coder.nodeId, coder: coder.coder, projectId: input.projectId, taskId: input.taskId, threadId: input.threadId, runId, repo: project.repo, branch, title: input.title, sha };
+  const pending: Pending = { tenantId: input.tenantId, nodeId: coder.nodeId, coder: coder.coder, model, account, projectId: input.projectId, taskId: input.taskId, threadId: input.threadId, runId, repo: project.repo, branch, title: input.title, sha };
   const ttl = IMPLEMENT_SECONDS + 15 * 60;
   await Promise.all([
     env.CONFIG.put(sourceGrantKey(id), JSON.stringify(grant), { expirationTtl: ttl }),
@@ -257,6 +263,7 @@ export async function startLocalImplementation(env: Env, input: { tenantId: stri
     sha,
     coder: coder.coder,
     tier,
+    ...(model ? { model } : {}),
     prompt: `${input.prompt}\n\n${LOCAL_RULES}`.slice(0, 60_000),
     maxSeconds: IMPLEMENT_SECONDS,
     source: { path: `/api/nodes/jobs/${id}/source`, token },
@@ -266,7 +273,7 @@ export async function startLocalImplementation(env: Env, input: { tenantId: stri
     await Promise.all([env.CONFIG.delete(sourceGrantKey(id)), env.CONFIG.delete(pendingKey(id)), env.CONFIG.delete(openJobKey(coder.nodeId))]);
     return false;
   }
-  await startRun(env, { id: runId, tenantId: input.tenantId, agentId: "developer", projectId: input.projectId, threadId: input.threadId, taskId: input.taskId, kind: "task", startedAt: Date.now(), seatId: nodeSeat(coder.nodeId) });
+  await startRun(env, { id: runId, tenantId: input.tenantId, agentId: "developer", projectId: input.projectId, threadId: input.threadId, taskId: input.taskId, kind: "task", startedAt: Date.now(), seatId: nodeSeat(coder.nodeId), coder: coder.coder, account });
   await emit(env, {
     tenantId: input.tenantId,
     agentId: "developer",
@@ -274,7 +281,7 @@ export async function startLocalImplementation(env: Env, input: { tenantId: stri
     taskId: input.taskId,
     projectId: input.projectId,
     type: "local_implementation",
-    data: { phase: "started", jobId: id, nodeId: coder.nodeId, coder: coder.coder, tier, raised: task?.escalated === 1, branch, base: sha },
+    data: { phase: "started", jobId: id, nodeId: coder.nodeId, coder: coder.coder, tier, model: model ?? null, account: account.label, accountMode: account.mode, raised: task?.escalated === 1, branch, base: sha },
   });
   return true;
 }
@@ -470,7 +477,8 @@ export async function localImplementationProgress(env: Env, tenantId: string, no
  * The coder's transcript (ADR 0049): every item becomes a `coder_step` event in the step's conversation, so the Office
  * shows the local run like a cloud run, step by step and with its tokens. The broadcasts of one message go out as one
  * batch. Tokens sit on the `usage` items only; `result` repeats the totals for display and carries none, so sums stay
- * right. Runs through the subscription cost nothing here; the CLI's own price is kept as `notionalUsd`.
+ * right. Each `usage` item is also a row of the usage ledger (coder-usage.ts): a plan at zero cost, an API key at the
+ * list price; the CLI's own price is kept as `notionalUsd`.
  */
 export async function localImplementationTranscript(env: Env, tenantId: string, nodeId: string, message: { id: string; items: unknown }): Promise<boolean> {
   const open = await cachedOpenJob(env, tenantId, nodeId, message.id);
@@ -490,6 +498,7 @@ export async function localImplementationTranscript(env: Env, tenantId: string, 
       data: { ...item, jobId: open.id, nodeId, coder: coderOf(pending) },
       ...(item.kind === "usage" ? { tokensIn: item.tokensIn, tokensOut: item.tokensOut } : {}),
     });
+    if (item.kind === "usage") await recordCoderUsage(env, pending, { coder: coderOf(pending), model: pending.model, account: pending.account }, item);
   }
   await live.flush();
   return true;

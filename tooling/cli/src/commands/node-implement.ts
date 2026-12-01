@@ -40,6 +40,8 @@ export interface ImplementJob {
   coder: CoderId;
   /** How demanding the ticket is; an older platform names none. */
   tier?: CoderTier;
+  /** The owner's model for this tier; the adapter decides whether it takes it, otherwise the tier's own applies. */
+  model?: string;
   prompt: string;
   maxSeconds: number;
   source: { path: string; token: string };
@@ -90,6 +92,7 @@ function validCoderJob(value: unknown, kind: "implement" | "ask"): boolean {
   return (
     job.version === 1 && job.kind === kind && coderById(job.coder) !== null &&
     (job.tier === undefined || CODER_TIERS.includes(job.tier as CoderTier)) &&
+    (job.model === undefined || (typeof job.model === "string" && /^[a-z0-9][a-z0-9.-]{0,59}$/.test(job.model))) &&
     typeof job.id === "string" && /^[0-9a-f-]{36}$/.test(job.id) &&
     typeof job.repo === "string" && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(job.repo) &&
     typeof job.sha === "string" && /^[0-9a-f]{40}$/.test(job.sha) &&
@@ -218,6 +221,8 @@ interface CoderInput {
   adapter: CoderAdapter;
   session: CoderSession;
   tier: CoderTier;
+  /** The owner's model for this tier, when the adapter takes it. */
+  model?: string;
   prompt: string;
   maxSeconds: number;
   onLine?: (line: CoderLine) => void;
@@ -257,7 +262,7 @@ async function runCoderIn(egress: Egress, input: CoderInput): Promise<CoderRun> 
     }
   };
   const run = await new Promise<Omit<CoderRun, "result">>((resolve) => {
-    const child = spawn("docker", coderArgs(input.folder, input.container, nodeUser(), input.adapter, input.session, input.adapter.command(input.tier), egress), { env: { ...process.env, ...input.session.env }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const child = spawn("docker", coderArgs(input.folder, input.container, nodeUser(), input.adapter, input.session, input.adapter.command(input.tier, input.model && input.adapter.accepts(input.model) ? input.model : undefined), egress), { env: { ...process.env, ...input.session.env }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     // stdout is the transcript; only stderr (and a non-JSON stdout) is kept as raw output for a failure message.
     let output = "";
     let timedOut = false;
@@ -449,7 +454,7 @@ export async function runImplement(origin: string, job: ImplementJob, open: Open
     const missing = await localProblem(adapter, session);
     if (missing) return fail(missing, "auth");
     const coding = await runCoder({
-      folder: work, container: `ugur-impl-${job.id.slice(0, 8)}`, adapter, session, tier: job.tier ?? "standard", prompt: job.prompt, maxSeconds: job.maxSeconds, log,
+      folder: work, container: `ugur-impl-${job.id.slice(0, 8)}`, adapter, session, tier: job.tier ?? "standard", model: job.model, prompt: job.prompt, maxSeconds: job.maxSeconds, log,
       onLine: (line) => {
         if (line.items.length) transcript?.items(line.items);
         if (line.delta) transcript?.delta(line.delta);
@@ -513,7 +518,7 @@ export async function runAsk(origin: string, job: AskJob, open: OpenSession, log
     const missing = await localProblem(adapter, session);
     if (missing) return fail(missing, "auth");
     const coding = await runCoder({
-      folder: work, container: `ugur-ask-${job.id.slice(0, 8)}`, adapter, session, tier: job.tier ?? "standard", prompt: job.prompt, maxSeconds: job.maxSeconds, log,
+      folder: work, container: `ugur-ask-${job.id.slice(0, 8)}`, adapter, session, tier: job.tier ?? "standard", model: job.model, prompt: job.prompt, maxSeconds: job.maxSeconds, log,
       onLine: (line) => {
         if (line.items.length) transcript?.items(line.items);
         if (line.delta) transcript?.delta(line.delta);

@@ -15,6 +15,7 @@ import {
   setModelDefault,
   type CredentialInput,
 } from "./credentials.ts";
+import { coderCatalog, isCoderDefault, setCoderModel } from "../nodes/coder-models.ts";
 import { discoverModels } from "./discover.ts";
 import { ModelRouter } from "./router.ts";
 import { secret } from "../env.ts";
@@ -37,14 +38,25 @@ async function body<T>(request: Request): Promise<Partial<T>> {
   }
 }
 
+const CODER_REFUSALS = {
+  unknown_coder: "Unbekanntes Coding-CLI.",
+  unknown_tier: "Unbekannte Klasse.",
+  no_choice: "Dieses CLI nutzt sein Standardmodell; hier gibt es nichts zu wählen.",
+  unknown_model: "Dieses Modell bietet das CLI nicht an.",
+} as const;
+
 /** Model catalog, provider keys (never their values) and the tenant's model choices. */
 export async function handleModels(request: Request, env: Env, caller: Caller, path: string): Promise<Response | null> {
   const method = request.method;
 
   if (path === "/api/models" && method === "GET") {
-    const router = await ModelRouter.load(env, caller.tenantId);
+    const [router, coders] = await Promise.all([ModelRouter.load(env, caller.tenantId), coderCatalog(env, caller.tenantId)]);
+    const catalog = router.catalog();
     return json({
-      ...router.catalog(),
+      ...catalog,
+      // A coding CLI's choice is a default of its own kind; the roles' list leaves it out.
+      defaults: catalog.defaults.filter((entry) => !isCoderDefault(entry)),
+      coders,
       agentAliases: Object.fromEntries(Object.values(AGENTS).map((agent) => [agent.id, agent.modelAlias])),
       keyStore: keyStoreConfigured(env),
     });
@@ -62,7 +74,8 @@ export async function handleModels(request: Request, env: Env, caller: Caller, p
   const keyMatch = path.match(new RegExp(`^/api/providers/${PROVIDER_ID}/key$`));
   const verifyMatch = path.match(new RegExp(`^/api/providers/${PROVIDER_ID}/verify$`));
   const defaultMatch = path.match(new RegExp(`^/api/models/defaults/${ALIAS}$`));
-  if (!keyMatch && !verifyMatch && !defaultMatch) return null;
+  const coderMatch = path.match(/^\/api\/models\/coders\/([a-z]{1,20})\/([a-z]{1,20})$/);
+  if (!keyMatch && !verifyMatch && !defaultMatch && !coderMatch) return null;
   if (!caller.scopes.includes(PROVIDERS_WRITE)) return json({ error: "Nur der Owner darf Modellschlüssel und Modellwahl ändern." }, 403);
 
   try {
@@ -87,6 +100,12 @@ export async function handleModels(request: Request, env: Env, caller: Caller, p
       const choice = { provider: String(input.provider ?? ""), model: String(input.model ?? "") };
       if (!router.offers(choice)) return json({ error: "Dieses Modell bietet der Anbieter nicht an." }, 400);
       await setModelDefault(env, caller.tenantId, caller.actor, { alias, ...choice });
+      return json({ ok: true });
+    }
+    if (coderMatch && (method === "PUT" || method === "DELETE")) {
+      const model = method === "PUT" ? String((await body<{ model: string }>(request)).model ?? "") : null;
+      const refused = await setCoderModel(env, caller.tenantId, caller.actor, { coder: coderMatch[1], tier: coderMatch[2], model });
+      if (refused) return json({ error: CODER_REFUSALS[refused] }, 400);
       return json({ ok: true });
     }
     if (defaultMatch && method === "DELETE") {

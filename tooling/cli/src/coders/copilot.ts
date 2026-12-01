@@ -47,6 +47,7 @@ export const copilot: CoderAdapter = {
   instructions: "Lege unter github.com/settings/personal-access-tokens/new einen feingranularen Token an: ohne Repositories, einzige Berechtigung (Konto) „Copilot Requests“. Kopiere ihn.",
   extract: (text) => text.match(/(?<![A-Za-z0-9_])github_pat_[A-Za-z0-9_]{40,250}(?![A-Za-z0-9_])/)?.[0] ?? null,
   // No built-in MCP servers: the GitHub one would work with the token. The model stays the plan's default.
+  accepts: () => false,
   command: () => ["copilot", "--silent", "--allow-all", "--no-ask-user", "--no-color", "--no-auto-update", "--disable-builtin-mcps", "--secret-env-vars=COPILOT_GITHUB_TOKEN"],
   reader: () => new TextStream(),
   failure: commonFailure,

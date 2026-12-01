@@ -434,7 +434,7 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
           const snapshot = await snapshotNode();
           // Asking the machine takes a moment; the connection may be gone by now.
           if (socket.readyState !== WebSocket.OPEN) return;
-          socket.send(JSON.stringify({ type: "heartbeat", job: currentJob, capabilities: { host: snapshot.host, containers: snapshot.containers, gpus: snapshot.gpus.slice(0, 16), localModelServices: snapshot.localModelServices.map((service) => ({ name: service.name, models: service.models.slice(0, 25) })), coders: snapshot.containers.available ? offeredCoders(vault.available(), snapshot.localModelServices) : [], jobs: NODE_JOBS, clis: clis.filter((cli) => cli.installed).map(({ id, desktopLogin }) => ({ id, desktopLogin })) } }));
+          socket.send(JSON.stringify({ type: "heartbeat", job: currentJob, capabilities: { host: snapshot.host, containers: snapshot.containers, gpus: snapshot.gpus.slice(0, 16), localModelServices: snapshot.localModelServices.map((service) => ({ name: service.name, models: service.models.slice(0, 25) })), coders: snapshot.containers.available ? offeredCoders(vault.available(), snapshot.localModelServices) : [], accounts: vault.accounts(), jobs: NODE_JOBS, clis: clis.filter((cli) => cli.installed).map(({ id, desktopLogin }) => ({ id, desktopLogin })) } }));
         };
         await send();
         // Every 4 minutes: the session ends after 12 minutes without one (NodeSession). Fewer wake-ups, fewer writes.
@@ -444,7 +444,9 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
         // A model server is only asked while a plan needs it: two loopback requests, no process.
         const plans = async () => plansNow(vault, vault.available().some((coder) => CODERS[coder].credential.kind === "local") ? await modelServices() : []);
         let now = await plans();
-        let known = `${now.offered.join(",")}|${now.resting.join(",")}|${docker.current.available}`;
+        // The accounts' names too: the owner may rename one while the agent runs.
+        const seen = () => `${now.offered.join(",")}|${now.resting.join(",")}|${vault.accounts().map((account) => `${account.coder}:${account.mode}:${account.label}`).join(",")}|${docker.current.available}`;
+        let known = seen();
         if (!reported) {
           reported = true;
           for (const line of workplaceReport(stage, docker.current.available, now.offered, now.resting)) console.log(line);
@@ -459,9 +461,8 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
             console.log(`Der Code dieses Checkouts ist neuer als dieser Agent. ${restartHint(stage)}`);
           }
           now = await plans();
-          const seen = `${now.offered.join(",")}|${now.resting.join(",")}|${docker.current.available}`;
-          if (seen === known) return;
-          known = seen;
+          if (seen() === known) return;
+          known = seen();
           for (const line of workplaceReport(stage, docker.current.available, now.offered, now.resting)) console.log(line);
           await send();
         };

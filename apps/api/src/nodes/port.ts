@@ -78,7 +78,7 @@ export function validSteps(steps: unknown): steps is NodeStep[] {
 /**
  * The plans a node may work with as the developer (ADR 0052), in the order they are taken when a project chose none.
  * An id names a plan and with it who receives the code, not a program: "zai", "ollama" and "lmstudio" all run Claude
- * Code (addendum 2). The node's list is the same (tooling/cli coders/port.ts); a test holds them equal.
+ * Code (addendum 3). The node's list is the same (tooling/cli coders/port.ts); a test holds them equal.
  */
 export const NODE_CODERS = ["claude", "codex", "copilot", "zai", "ollama", "lmstudio"] as const;
 export type NodeCoder = (typeof NODE_CODERS)[number];
@@ -124,6 +124,86 @@ export type CoderTier = (typeof CODER_TIERS)[number];
 export function coderTier(modelTier: string | null | undefined, escalated = false): CoderTier {
   const planned: CoderTier = modelTier === "T0" || modelTier === "T1" ? "small" : modelTier === "T4" ? "large" : "standard";
   return escalated ? CODER_TIERS[Math.min(CODER_TIERS.indexOf(planned) + 1, CODER_TIERS.length - 1)]! : planned;
+}
+
+/**
+ * What a CLI can be told to use for a tier (ADR 0057). The platform owns this list and the tenant's choice from it; the
+ * node only checks the shape its adapter accepts, so a new model needs no new agent. Claude Code takes aliases (the
+ * newest model of a family the plan offers) or one exact model; Codex thinks more or less on its standard model;
+ * Copilot has nothing to choose.
+ */
+export interface CoderModelOption {
+  id: string;
+  label: string;
+  note?: string;
+}
+
+export const CODER_MODELS: Record<NodeCoder, { options: readonly CoderModelOption[]; tiers: Record<CoderTier, string> | null }> = {
+  claude: {
+    options: [
+      { id: "haiku", label: "Haiku", note: "neuestes Haiku des Abos; schnell, schont das Kontingent" },
+      { id: "sonnet", label: "Sonnet", note: "neuestes Sonnet des Abos; die Regel" },
+      { id: "opus", label: "Opus", note: "neuestes Opus des Abos; engstes Kontingent" },
+      { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", note: "feste Version" },
+      { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", note: "feste Version" },
+      { id: "claude-opus-5-5", label: "Claude Opus 5.5", note: "feste Version" },
+      { id: "claude-fable-5-2", label: "Claude Fable 5.2", note: "feste Version; nur wenn das Abo es anbietet" },
+    ],
+    tiers: { small: "haiku", standard: "sonnet", large: "opus" },
+  },
+  codex: {
+    options: [
+      { id: "low", label: "Wenig Nachdenken", note: "Standardmodell von Codex" },
+      { id: "medium", label: "Mittleres Nachdenken", note: "Standardmodell von Codex" },
+      { id: "high", label: "Viel Nachdenken", note: "Standardmodell von Codex" },
+    ],
+    tiers: { small: "low", standard: "medium", large: "high" },
+  },
+  copilot: { options: [], tiers: null },
+  // Claude Code's two aliases, which Z.ai's variables resolve (tooling/cli coders/claude-plans.ts); a critical ticket
+  // gets the same model as a standard one, because Z.ai's page names one model for both.
+  zai: {
+    options: [
+      { id: "haiku", label: "GLM-5.3-Flash", note: "schnell, schont das Kontingent" },
+      { id: "sonnet", label: "GLM-5.4", note: "die Regel" },
+    ],
+    tiers: { small: "haiku", standard: "sonnet", large: "sonnet" },
+  },
+  // The model is chosen on the machine, where it is loaded; the platform has nothing to choose.
+  ollama: { options: [], tiers: null },
+  lmstudio: { options: [], tiers: null },
+};
+
+/** A model as a job may name it; which ones a CLI takes is its adapter's check. */
+export const CODER_MODEL_ID = /^[a-z0-9][a-z0-9.-]{0,59}$/;
+
+/** How a CLI is signed in on a node: with the owner's plan, or with an API key that is billed per token. */
+export const CODER_MODES = ["subscription", "api"] as const;
+export type CoderMode = (typeof CODER_MODES)[number];
+
+/**
+ * Which account stands behind a CLI's sign-in on a node (ADR 0057): the owner's own name for it, never a credential.
+ * Two machines with the same name use the same plan, and usage adds up under it.
+ */
+export interface CoderAccount {
+  coder: NodeCoder;
+  mode: CoderMode;
+  label: string;
+}
+
+export const DEFAULT_ACCOUNT_LABEL = "Abo";
+
+/** The accounts a node names, cut to known CLIs and plain names. */
+export function safeAccounts(value: unknown): CoderAccount[] {
+  if (!Array.isArray(value)) return [];
+  const accounts: CoderAccount[] = [];
+  for (const item of value.slice(0, NODE_CODERS.length * 2)) {
+    const { coder, mode, label } = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+    if (!isNodeCoder(coder) || accounts.some((account) => account.coder === coder)) continue;
+    const name = typeof label === "string" ? label.replace(/[^\p{L}\p{N} ._@+-]/gu, "").trim().slice(0, 40) : "";
+    accounts.push({ coder, mode: mode === "api" ? "api" : "subscription", label: name || DEFAULT_ACCOUNT_LABEL });
+  }
+  return accounts;
 }
 
 /** The plans a node says it is signed in with, cut to the known ones. */
@@ -177,6 +257,8 @@ export interface ImplementJob {
   sha: string;
   coder: NodeCoder;
   tier?: CoderTier;
+  /** The owner's choice for this tier (CODER_MODELS); an agent from before it only reads the tier. */
+  model?: string;
   /** Ticket, criteria, handoffs and rules, as the cloud developer would get them. */
   prompt: string;
   maxSeconds: number;
@@ -231,6 +313,7 @@ export interface AskJob {
   sha: string;
   coder: NodeCoder;
   tier?: CoderTier;
+  model?: string;
   /** Rules, the conversation so far and the new message. */
   prompt: string;
   maxSeconds: number;
@@ -257,6 +340,7 @@ const validJobBase = (job: Record<string, unknown>): boolean => {
     typeof job.sha === "string" && /^[0-9a-f]{40}$/.test(job.sha) &&
     isNodeCoder(job.coder) &&
     (job.tier === undefined || CODER_TIERS.includes(job.tier as CoderTier)) &&
+    (job.model === undefined || (typeof job.model === "string" && CODER_MODEL_ID.test(job.model))) &&
     typeof job.prompt === "string" && job.prompt.length > 0 && job.prompt.length <= 60_000 &&
     typeof job.maxSeconds === "number" && job.maxSeconds > 0 && job.maxSeconds <= 3_600 &&
     !!source && typeof source.path === "string" && /^\/api\/nodes\/jobs\/[0-9a-f-]{36}\/source$/.test(source.path) &&

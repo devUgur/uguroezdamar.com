@@ -1,6 +1,6 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
-import { coderOutKey, type NodeCoder, safeClis, safeCoders, SEEN_WITHIN_SECONDS } from "../nodes/port.ts";
+import { type CoderAccount, coderOutKey, type NodeCoder, safeAccounts, safeClis, safeCoders, SEEN_WITHIN_SECONDS } from "../nodes/port.ts";
 
 /**
  * Seats (office master plan, S2): the places where tickets are implemented. Every paired machine is one seat with its
@@ -61,7 +61,7 @@ export interface Seat {
   /** The developer who sits here. One per seat: the figure the Office shows at this workplace. */
   occupant: { id: string; role: "developer"; name: string };
   device: { hostname: string | null; platform: string | null; architecture: string | null; logicalCpus: number | null; memoryBytes: number | null } | null;
-  capabilities: { containers: boolean; coders: NodeCoder[]; clis: { id: string; desktopLogin: boolean }[] } | null;
+  capabilities: { containers: boolean; coders: NodeCoder[]; clis: { id: string; desktopLogin: boolean }[]; accounts?: CoderAccount[] } | null;
   /** The project this machine is bound to; null means every project. */
   projectId: string | null;
   /** Seconds since the epoch. */
@@ -95,12 +95,12 @@ interface OpenRunRow {
 
 function capabilitiesOf(raw: string | null): { device: Seat["device"]; capabilities: Seat["capabilities"] } {
   try {
-    const caps = JSON.parse(raw ?? "null") as { host?: { name?: string | null; platform?: string; architecture?: string; logicalCpus?: number; memoryBytes?: number }; containers?: { available?: boolean }; coders?: string[]; clis?: unknown } | null;
+    const caps = JSON.parse(raw ?? "null") as { host?: { name?: string | null; platform?: string; architecture?: string; logicalCpus?: number; memoryBytes?: number }; containers?: { available?: boolean }; coders?: string[]; clis?: unknown; accounts?: unknown } | null;
     // A machine that never sent a heartbeat has said nothing about itself yet.
     if (!caps || Array.isArray(caps)) return { device: null, capabilities: null };
     return {
       device: { hostname: caps.host?.name ?? null, platform: caps.host?.platform ?? null, architecture: caps.host?.architecture ?? null, logicalCpus: caps.host?.logicalCpus ?? null, memoryBytes: caps.host?.memoryBytes ?? null },
-      capabilities: { containers: caps.containers?.available === true, coders: safeCoders(caps.coders), clis: safeClis(caps.clis) },
+      capabilities: { containers: caps.containers?.available === true, coders: safeCoders(caps.coders), clis: safeClis(caps.clis), accounts: safeAccounts(caps.accounts) },
     };
   } catch {
     return { device: null, capabilities: null };

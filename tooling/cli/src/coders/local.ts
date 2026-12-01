@@ -1,5 +1,5 @@
 /**
- * Model servers on the machine itself (ADR 0052, addendum 2): Ollama and LM Studio. The node asks them on fixed
+ * Model servers on the machine itself (ADR 0052, addendum 3): Ollama and LM Studio. The node asks them on fixed
  * loopback addresses which models they have. A coding CLI in its container does not reach the machine at all; its
  * model calls, and only those, pass through the run's proxy to the server's port (egress/). Nothing here is
  * configurable from a job: a job can never point a CLI at another address.

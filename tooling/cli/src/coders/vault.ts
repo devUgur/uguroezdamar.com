@@ -1,12 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { chmod, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir, platform } from "node:os";
 import { dirname, join } from "node:path";
 import { processAlive } from "../lib/process-alive.ts";
 import { CODERS, coderById } from "./registry.ts";
-import { CODER_IDS, type CoderAdapter, type CoderId } from "./port.ts";
+import { accountLabel, CODER_IDS, type CoderAccount, type CoderAdapter, type CoderId, credentialOf } from "./port.ts";
 
 /** Where a node keeps its key, its profile and the sign-ins of its CLIs. */
 export const NODES_DIRECTORY = join(homedir(), ".ugur", "nodes");
@@ -86,8 +86,10 @@ export interface CoderSession {
   close(): Promise<void>;
 }
 
+/** One variable with the sign-in: the plan's, or the API key's own when the owner signed in with a key. */
 export function envSession(adapter: CoderAdapter, credential: string): CoderSession {
-  return { env: { [adapter.credential.variable]: credential }, mounts: [], secrets: [credential], close: async () => undefined };
+  const variable = adapter.apiKey && credentialOf(adapter, credential)?.mode === "api" ? adapter.apiKey.variable : adapter.credential.variable;
+  return { env: { [variable]: credential }, mounts: [], secrets: [credential], close: async () => undefined };
 }
 
 /** A model on this machine: its name in the variables the CLI reads it from. Nothing in it is secret. */
@@ -128,6 +130,30 @@ export class CoderVault {
     return join(this.directory, `${this.nodeId}.${coder}.json`);
   }
 
+  private accountPath(coder: CoderId): string {
+    return join(this.directory, `${this.nodeId}.${coder}.account.json`);
+  }
+
+  /**
+   * Which account stands behind each stored sign-in (ADR 0057): the owner's name for it and whether it is a plan or an
+   * API key. Plain text next to the encrypted sign-in, read without the passphrase. A sign-in from before has no such
+   * file and counts as a plan.
+   */
+  accounts(): ({ coder: CoderId } & CoderAccount)[] {
+    return this.available().map((coder) => {
+      try {
+        const { mode, label } = JSON.parse(readFileSync(this.accountPath(coder), "utf8")) as Partial<CoderAccount>;
+        return { coder, mode: mode === "api" ? "api" : "subscription", label: accountLabel(label) };
+      } catch {
+        return { coder, mode: "subscription", label: accountLabel(null) };
+      }
+    });
+  }
+
+  async setAccount(coder: CoderId, account: CoderAccount): Promise<void> {
+    await writeFile(this.accountPath(coder), JSON.stringify({ mode: account.mode, label: accountLabel(account.label) }), { mode: 0o600 });
+  }
+
   /** The CLIs with a stored sign-in, without opening any. */
   available(): CoderId[] {
     return CODER_IDS.filter((coder) => existsSync(this.path(coder)));
@@ -136,7 +162,7 @@ export class CoderVault {
   /** The stored sign-in; null without one or with another passphrase. */
   async read(coder: CoderId): Promise<string | null> {
     try {
-      return CODERS[coder].extract(decryptSecret(JSON.parse(await readFile(this.path(coder), "utf8")) as EncryptedKey, this.passphrase));
+      return credentialOf(CODERS[coder], decryptSecret(JSON.parse(await readFile(this.path(coder), "utf8")) as EncryptedKey, this.passphrase))?.value ?? null;
     } catch {
       return null;
     }
@@ -173,6 +199,7 @@ export class CoderVault {
     const sid = platform() === "win32" ? restrictWindowsDirectory(this.directory) : null;
     if (sid) execFileSync(WINDOWS_ICACLS, [path, "/grant:r", `*${sid}:F`], { timeout: 2_000, stdio: "ignore" });
     await rm(path, { force: true });
+    await rm(this.accountPath(coder), { force: true });
     return true;
   }
 

@@ -13,7 +13,7 @@ export const PROXY_IMAGE = "node:24-bookworm-slim";
 const ALIAS = "egress";
 const PORT = 3128;
 /**
- * Where the container of a local plan finds its model (ADR 0052, addendum 2): the proxy itself, which passes model
+ * Where the container of a local plan finds its model (ADR 0052, addendum 3): the proxy itself, which passes model
  * calls on to the model server on this machine and nothing else (proxy.ts). Asked directly, not through a proxy.
  */
 export const LOCAL_MODEL_URL = `http://${ALIAS}:${PORT}`;

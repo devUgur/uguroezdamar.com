@@ -3,13 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { findLocalSeat, localImplementationFinished, startLocalImplementation } from "../apps/api/src/nodes/implement.ts";
-import { CODER_LABELS, coderTier, type ImplementJob, NODE_CODERS, pickCoder, safeClis, safeCoders } from "../apps/api/src/nodes/port.ts";
+import { CODER_LABELS, CODER_MODEL_ID, CODER_MODELS, coderTier, type ImplementJob, NODE_CODERS, pickCoder, safeAccounts, safeClis, safeCoders } from "../apps/api/src/nodes/port.ts";
 import { CodexStream, refreshedAuth } from "../tooling/cli/src/coders/codex.ts";
 import { TextStream } from "../tooling/cli/src/coders/copilot.ts";
 import { scanClis } from "../tooling/cli/src/coders/inventory.ts";
-import { CODER_IDS, CODER_TIERS, commonFailure } from "../tooling/cli/src/coders/port.ts";
+import { accountLabel, CODER_IDS, CODER_TIERS, commonFailure, credentialOf } from "../tooling/cli/src/coders/port.ts";
 import { CODERS } from "../tooling/cli/src/coders/registry.ts";
-import { CoderVault } from "../tooling/cli/src/coders/vault.ts";
+import { CoderVault, envSession } from "../tooling/cli/src/coders/vault.ts";
 import { coderArgs, coderImage, gitArgs, validImplementJob } from "../tooling/cli/src/commands/node-implement.ts";
 import { redactOutput } from "../tooling/cli/src/commands/node-job.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
@@ -63,6 +63,72 @@ describe("the contract", () => {
     // Codex signs in inside its container, Copilot's token is made on github.com: neither has a command for it.
     expect(CODERS.codex.token).toBeUndefined();
     expect(CODERS.copilot.token).toBeUndefined();
+  });
+});
+
+describe("the model of a job", () => {
+  const job = { version: 1, kind: "implement", id: "22222222-2222-4333-8444-555555555555", coder: "claude", repo: "a/b", sha: "b".repeat(40), prompt: "x", maxSeconds: 60, source: { path: "/api/nodes/jobs/22222222-2222-4333-8444-555555555555/source", token: "a".repeat(64) } };
+  it("is one the platform offers and the node's adapter takes, with the tier's own as the built-in choice", () => {
+    for (const id of CODER_IDS) {
+      const { options, tiers } = CODER_MODELS[id];
+      for (const option of options) {
+        expect(CODER_MODEL_ID.test(option.id)).toBe(true);
+        expect(CODERS[id].accepts(option.id)).toBe(true);
+        expect(validImplementJob({ ...job, coder: id, model: option.id })).toBe(true);
+      }
+      // What the platform calls built-in is what the adapter does without a model.
+      if (tiers) for (const tier of CODER_TIERS) expect(CODERS[id].command(tier, tiers[tier])).toEqual(CODERS[id].command(tier));
+      else expect(options).toEqual([]);
+    }
+  });
+
+  it("replaces the tier's model on the command line and nothing else", () => {
+    expect(CODERS.claude.command("small", "claude-fable-5-2")[3]).toBe("claude-fable-5-2");
+    expect(CODERS.codex.command("small", "high").join(" ")).toContain('model_reasoning_effort="high"');
+    // A model the adapter does not take never reaches the command line.
+    expect(CODERS.claude.accepts("gpt-9")).toBe(false);
+    expect(CODERS.claude.command("small", "gpt-9; rm -rf /")[3]).toBe("haiku");
+    expect(CODERS.copilot.accepts("opus")).toBe(false);
+    expect(validImplementJob({ ...job, model: "Opus --flag" })).toBe(false);
+  });
+});
+
+describe("the account behind a sign-in", () => {
+  const PLAN = `sk-ant-oat01-${"a".repeat(90)}`;
+  const KEY = `sk-ant-api03-${"b".repeat(95)}`;
+
+  it("is a plan or an API key, each in a variable of its own and never both", () => {
+    expect(credentialOf(CODERS.claude, `Token: ${PLAN}`)).toEqual({ value: PLAN, mode: "subscription" });
+    expect(credentialOf(CODERS.claude, KEY)).toEqual({ value: KEY, mode: "api" });
+    expect(credentialOf(CODERS.claude, "sk-ant-api03-cut")).toBeNull();
+    expect(credentialOf(CODERS.copilot, KEY)).toBeNull();
+    expect(Object.keys(envSession(CODERS.claude, PLAN).env)).toEqual(["CLAUDE_CODE_OAUTH_TOKEN"]);
+    expect(Object.keys(envSession(CODERS.claude, KEY).env)).toEqual(["ANTHROPIC_API_KEY"]);
+    expect(redactOutput(`key ${KEY}`)).not.toContain(KEY);
+  });
+
+  it("has the owner's name, kept as plain text next to the encrypted sign-in", async () => {
+    const directory = folder();
+    const vault = new CoderVault(NODE, "eine lange Passphrase", directory);
+    expect(vault.accounts()).toEqual([]);
+    expect(await vault.write("claude", KEY)).toBe(true);
+    expect(await vault.read("claude")).toBe(KEY);
+    // A sign-in from before accounts counts as a plan.
+    expect(vault.accounts()).toEqual([{ coder: "claude", mode: "subscription", label: "Abo" }]);
+    await vault.setAccount("claude", { mode: "api", label: "  Pro <Arbeit>  " });
+    expect(new CoderVault(NODE, "", directory).accounts()).toEqual([{ coder: "claude", mode: "api", label: "Pro Arbeit" }]);
+    expect(readFileSync(join(directory, `${NODE}.claude.account.json`), "utf8")).not.toContain("sk-ant");
+    expect(await vault.remove("claude")).toBe(true);
+    expect(readdirSync(directory)).toEqual([]);
+  });
+
+  it("reaches the platform as known CLIs with plain names only", () => {
+    expect(accountLabel("")).toBe("Abo");
+    expect(safeAccounts([{ coder: "claude", mode: "api", label: "Max privat" }, { coder: "claude", mode: "subscription", label: "doppelt" }, { coder: "gemini", label: "x" }, { coder: "codex", mode: "root", label: "<script>" + "x".repeat(80) }, "claude"])).toEqual([
+      { coder: "claude", mode: "api", label: "Max privat" },
+      { coder: "codex", mode: "subscription", label: `script${"x".repeat(34)}` },
+    ]);
+    expect(safeAccounts("claude")).toEqual([]);
   });
 });
 
@@ -267,7 +333,7 @@ describe("a plan without quota", () => {
   });
 
   it("never sends a strict project to a provider that may evaluate it, and says why no machine takes it", async () => {
-    // ADR 0052, addendum 2: the project chose Z.ai, its data policy forbids it. Nothing is dispatched, to no plan.
+    // ADR 0052, addendum 3: the project chose Z.ai, its data policy forbids it. Nothing is dispatched, to no plan.
     const { h, dispatched } = await setup(["claude", "zai"], { policy: "strict", coder: "zai" });
     expect(dispatched).toHaveLength(0);
     expect(await findLocalSeat(h.env, "owner", "mnp")).toEqual({ reason: "Dieses Projekt hat Z.ai GLM gewählt, seine strenge Datenrichtlinie lässt diesen Anbieter aber nicht zu." });

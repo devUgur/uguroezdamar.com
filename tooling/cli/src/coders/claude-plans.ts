@@ -1,11 +1,11 @@
 import { CoderStream } from "../commands/coder-stream.ts";
-import { CLAUDE_ENV, CLAUDE_MODELS, CLAUDE_PACKAGE, CLAUDE_VERSION, claudeCommand } from "./claude.ts";
+import { CLAUDE_ENV, CLAUDE_PACKAGE, CLAUDE_VERSION, claudeCommand } from "./claude.ts";
 import { LOCAL_MODEL_ENV } from "../egress/egress.ts";
 import { LM_STUDIO, type LocalService, modelName, OLLAMA } from "./local.ts";
-import { commonFailure, type CoderAdapter, type CoderFailure } from "./port.ts";
+import { commonFailure, type CoderAdapter, type CoderFailure, type CoderTier } from "./port.ts";
 
 /**
- * Claude Code with another plan than Anthropic's (ADR 0052, addendum 2). The program, its image and the way its
+ * Claude Code with another plan than Anthropic's (ADR 0052, addendum 3). The program, its image and the way its
  * output is read stay the same; what changes is where it sends the code and what it signs in with. Every address is
  * fixed here: neither a job nor the platform can point the CLI and its key somewhere else.
  *
@@ -35,6 +35,12 @@ const ZAI_LIMIT = /limit exhausted|insufficient balance|fair usage policy/i;
  */
 const ZAI_HOST = "api.z.ai";
 export const ZAI_MODELS = { small: "glm-5.3-flash[1m]", standard: "glm-5.4[1m]", large: "glm-5.4[1m]" } as const;
+/**
+ * What a tier asks Claude Code for. Two aliases are enough: Z.ai's page maps "sonnet" and "opus" to the same model, so
+ * a critical ticket gets no other one than a standard ticket. The owner may choose between the two per tier (ADR 0057).
+ */
+const ZAI_ALIASES: Record<CoderTier, string> = { small: "haiku", standard: "sonnet", large: "sonnet" };
+const ZAI_ALIAS = /^(haiku|sonnet)$/;
 
 export const zai: CoderAdapter = {
   ...claudeCode,
@@ -54,7 +60,9 @@ export const zai: CoderAdapter = {
   caution:
     "Z.ai erlaubt den GLM Coding Plan nur in unterstützten Werkzeugen; Claude Code gehört dazu. Zu unbeaufsichtigten Läufen sagen die Bedingungen nichts; bei einem Verstoß kann Z.ai das Kontingent kürzen oder das Konto sperren. Bei privaten Konten darf Z.ai Inhalte zur Verbesserung seiner Dienste verarbeiten: Projekte mit strenger Datenrichtlinie gehen deshalb nie an Z.ai.",
   extract: extractZaiKey,
-  command: (tier) => claudeCommand(CLAUDE_MODELS[tier]),
+  // A Claude model's name would mean nothing to Z.ai: only the two aliases its variables resolve.
+  accepts: (model) => ZAI_ALIAS.test(model),
+  command: (tier, model) => claudeCommand(model && ZAI_ALIAS.test(model) ? model : ZAI_ALIASES[tier]),
   failure: (output): CoderFailure | undefined => commonFailure(output) ?? (ZAI_LIMIT.test(output.slice(-2_000)) ? "limit" : undefined),
 };
 
@@ -88,6 +96,8 @@ function local(id: "ollama" | "lmstudio", label: string, service: LocalService, 
     hosts: [],
     instructions,
     extract: modelName,
+    // The model is the one chosen on the machine; the platform has nothing to choose here.
+    accepts: () => false,
     command: () => claudeCommand(),
     failure: (output): CoderFailure | undefined => commonFailure(output) ?? (LOCAL_GONE.test(output.slice(-2_000)) ? "auth" : undefined),
   };

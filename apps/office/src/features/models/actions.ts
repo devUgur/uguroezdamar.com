@@ -70,6 +70,19 @@ export async function deleteProviderKey(_: ActionState | null, form: FormData): 
   });
 }
 
+export async function setCoderModel(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction("providers:write", async ({ actor, scopes }) => {
+    const coder = field(form, "coder");
+    const tier = field(form, "tier");
+    if (!/^[a-z]{1,20}$/.test(coder) || !/^[a-z]{1,20}$/.test(tier)) throw new Error("Unbekanntes Coding-CLI.");
+    const model = field(form, "model");
+    if (model) await agentsApi(`/api/models/coders/${coder}/${tier}`, actor, { method: "PUT", body: { model }, scopes });
+    else await agentsApi(`/api/models/coders/${coder}/${tier}`, actor, { method: "DELETE", scopes });
+    revalidatePath("/settings/models");
+    return model ? "Modell gesetzt. Es gilt ab dem nächsten Auftrag." : "Es gilt wieder das eingebaute Modell.";
+  });
+}
+
 export async function setRoleModel(_: ActionState | null, form: FormData): Promise<ActionState> {
   return ownerAction("providers:write", async ({ actor, scopes }) => {
     const alias = field(form, "alias");

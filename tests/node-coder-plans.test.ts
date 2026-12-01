@@ -2,8 +2,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CODER_LABELS, CODER_PLACES, CODER_SERVICES, coderAllowed, coderLostCause, NODE_CODERS, offeredCoders as offeredOnPlatform, pickCoder } from "../apps/api/src/nodes/port.ts";
-import { CODER_IDS as OFFICE_IDS, CODER_LABELS as OFFICE_LABELS, LOCAL_CODERS, OPEN_CODERS } from "../apps/office/src/lib/seat.ts";
+import { CODER_PROVIDER } from "../apps/api/src/nodes/coder-usage.ts";
+import { CODER_LABELS, CODER_MODELS, CODER_PLACES, CODER_SERVICES, coderAllowed, coderLostCause, NODE_CODERS, offeredCoders as offeredOnPlatform, pickCoder } from "../apps/api/src/nodes/port.ts";
+import { accountText, CODER_IDS as OFFICE_IDS, CODER_LABELS as OFFICE_LABELS, codersText, LOCAL_CODERS, OPEN_CODERS } from "../apps/office/src/lib/seat.ts";
 import { CODERS as PORTAL_CODERS } from "../apps/portal/src/features/machines/setup.ts";
 import { extractZaiKey, ZAI_MODELS } from "../tooling/cli/src/coders/claude-plans.ts";
 import { scanClis } from "../tooling/cli/src/coders/inventory.ts";
@@ -17,7 +18,7 @@ import { coderArgs, coderImage, localProblem, withoutSecrets } from "../tooling/
 import { workplaceReport } from "../tooling/cli/src/commands/node.ts";
 
 /**
- * ADR 0052, addendum 2: one CLI, several plans. An id names who receives the code. Claude Code serves four of them:
+ * ADR 0052, addendum 3: one CLI, several plans. An id names who receives the code. Claude Code serves four of them:
  * Anthropic's plan, Z.ai's coding plan, and a model on the machine itself in Ollama or LM Studio.
  */
 vi.mock("node:child_process", async (original) => ({
@@ -59,6 +60,26 @@ describe("the plans", () => {
       expect(CODERS[id].command("standard")[0]).toBe("claude");
     }
     expect(coderImage(CODERS.codex)).not.toBe(coderImage(CODERS.claude));
+  });
+});
+
+describe("the account and the model of a plan (ADR 0057)", () => {
+  it("lets the owner choose between Z.ai's two models per tier, and nothing for a model on the machine", () => {
+    expect(CODER_MODELS.zai.options.map((option) => option.id)).toEqual(["haiku", "sonnet"]);
+    expect(CODER_MODELS.zai.tiers).toEqual({ small: "haiku", standard: "sonnet", large: "sonnet" });
+    for (const id of ["ollama", "lmstudio"] as const) expect(CODER_MODELS[id]).toEqual({ options: [], tiers: null });
+  });
+
+  it("books every plan under a name of its own, so a plan and a company's API stay apart", () => {
+    expect(new Set(Object.values(CODER_PROVIDER)).size).toBe(NODE_CODERS.length);
+    expect(CODER_PROVIDER.zai).toBe("zai-coding-plan");
+  });
+
+  it("shows the chosen model where another plan has its account", () => {
+    expect(accountText({ mode: "subscription", label: "qwen3-coder 30b" }, "ollama")).toBe("Modell „qwen3-coder 30b“");
+    expect(accountText({ mode: "subscription", label: "GLM Pro" }, "zai")).toBe("Abo „GLM Pro“");
+    expect(codersText({ containers: true, coders: ["claude", "ollama"], accounts: [{ coder: "claude", mode: "subscription", label: "Max privat" }, { coder: "ollama", mode: "subscription", label: "qwen3-coder 30b" }] }))
+      .toBe("Claude Code (Abo „Max privat“), Ollama (lokal) (Modell „qwen3-coder 30b“)");
   });
 });
 
@@ -171,7 +192,11 @@ describe("Claude Code with Z.ai's coding plan", () => {
   });
 
   it("maps the tiers through Claude Code's aliases to the models Z.ai names", () => {
-    expect(CODER_TIERS.map((tier) => CODERS.zai.command(tier)[3])).toEqual(["haiku", "sonnet", "opus"]);
+    expect(CODER_TIERS.map((tier) => CODERS.zai.command(tier)[3])).toEqual(["haiku", "sonnet", "sonnet"]);
+    // The owner may choose between the two aliases per tier (ADR 0057); a Claude model's name never goes to Z.ai.
+    expect(CODERS.zai.command("large", "haiku")[3]).toBe("haiku");
+    expect(CODERS.zai.command("small", "claude-opus-5-5")[3]).toBe("haiku");
+    expect(CODERS.ollama.command("standard", "sonnet")).toEqual(CODERS.ollama.command("standard"));
     expect([CODERS.zai.env.ANTHROPIC_DEFAULT_HAIKU_MODEL, CODERS.zai.env.ANTHROPIC_DEFAULT_SONNET_MODEL, CODERS.zai.env.ANTHROPIC_DEFAULT_OPUS_MODEL]).toEqual([ZAI_MODELS.small, ZAI_MODELS.standard, ZAI_MODELS.large]);
   });
 

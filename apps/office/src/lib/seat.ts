@@ -18,6 +18,13 @@ export interface SeatDevice {
   memoryBytes: number | null;
 }
 
+/** The account behind a CLI's sign-in on a machine: the owner's name for it, and whether it is a plan or an API key. */
+export interface SeatAccount {
+  coder: string;
+  mode: "subscription" | "api";
+  label: string;
+}
+
 /** The part of a seat these words need; both features' seats fit. */
 export interface SeatFacts {
   kind: "node" | "cloud";
@@ -26,7 +33,7 @@ export interface SeatFacts {
   readiness?: Readiness;
   sameMachineAs?: { seatId: string; name: string; certain: boolean } | null;
   device: SeatDevice | null;
-  capabilities: { containers: boolean; coders: string[] } | null;
+  capabilities: { containers: boolean; coders: string[]; accounts?: SeatAccount[] } | null;
   lastSeenAt: number | null;
   jobs: { status?: "running" | "waiting_approval" }[];
 }
@@ -78,9 +85,31 @@ export const LOCAL_CODERS: readonly CoderId[] = ["ollama", "lmstudio"];
 export const coderLabel = (coder: string): string => CODER_LABELS[coder as CoderId] ?? coder;
 export const isCoderId = (value: unknown): value is CoderId => CODER_IDS.includes(value as CoderId);
 
-/** The plans a machine programs with, by name; null while it has none or does not say. */
+/** The same under the name dev's pages use. */
+export const coderName = coderLabel;
+
+/**
+ * An account in words: „Abo Max privat“ or „API-Schlüssel Arbeit“. A model on the machine has no account; in its place
+ * stands the model the owner chose there (ADR 0052, addendum 3).
+ */
+export function accountText(account: Pick<SeatAccount, "mode" | "label">, coder?: string | null): string {
+  if (LOCAL_CODERS.includes(coder as CoderId)) return account.label === "Abo" ? "lokales Modell" : `Modell „${account.label}“`;
+  const kind = account.mode === "api" ? "API-Schlüssel" : "Abo";
+  return account.label === kind || account.label === "Abo" ? kind : `${kind} „${account.label}“`;
+}
+
+/**
+ * The CLIs a machine programs with, each with the account behind it; null while it has none or does not say. An agent
+ * from before accounts names only its CLIs.
+ */
 export function codersText(capabilities: SeatFacts["capabilities"]): string | null {
-  return capabilities?.coders.length ? capabilities.coders.map(coderLabel).join(", ") : null;
+  if (!capabilities?.coders.length) return null;
+  return capabilities.coders
+    .map((coder) => {
+      const account = capabilities.accounts?.find((entry) => entry.coder === coder);
+      return account ? `${coderName(coder)} (${accountText(account, coder)})` : coderName(coder);
+    })
+    .join(", ");
 }
 
 /**
@@ -88,7 +117,7 @@ export function codersText(capabilities: SeatFacts["capabilities"]): string | nu
  * coderTier) and the names are the adapters' (tooling/cli coders/); Codex and Copilot keep their plan's model.
  */
 export const MODEL_RULE =
-  "Claude Code arbeitet mit Sonnet. Kleine Tickets (Tippfehler, Umbenennen, Doku) gehen an Haiku, kritische (Sicherheit, Architektur, Produktion) an Opus. Z.ai GLM nimmt dafür GLM-5.4 und für kleine Tickets GLM-5.3-Flash; ein lokales Modell ist für alle Tickets das, das du auf dem Rechner gewählt hast. Schickt die QA ein Ticket zurück, läuft die nächste Runde eine Klasse höher. Welches Modell lief, steht im Verlauf des Tickets an jedem Schritt.";
+  "Eingebaut arbeitet Claude Code mit Sonnet. Kleine Tickets (Tippfehler, Umbenennen, Doku) gehen an Haiku, kritische (Sicherheit, Architektur, Produktion) an Opus. Z.ai GLM nimmt dafür GLM-5.4 und für kleine Tickets GLM-5.3-Flash; ein lokales Modell ist für alle Tickets das, das du auf dem Rechner gewählt hast. Schickt die QA ein Ticket zurück, läuft die nächste Runde eine Klasse höher. Welches Modell eine Klasse bekommt, stellst du unter Modelle ein; welches lief und über welches Konto, steht unter Aktivität.";
 
 const PLATFORM: Record<string, string> = { win32: "Windows", darwin: "macOS", linux: "Linux" };
 

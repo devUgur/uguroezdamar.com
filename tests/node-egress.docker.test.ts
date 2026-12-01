@@ -80,7 +80,7 @@ describe.skipIf(!process.env.UGUR_DOCKER_TESTS)("a container's network, for real
   });
 
   it("lets the container of a local plan make model calls at the machine's model server and reach nothing else of it", async () => {
-    // ADR 0052, addendum 2. The server listens on this machine only, as Ollama and LM Studio do by default.
+    // ADR 0052, addendum 3. The server listens on this machine only, as Ollama and LM Studio do by default.
     const seen: string[] = [];
     const model = createHttpServer((request, response) => { seen.push(`${request.method} ${request.url} ${request.headers.host}`); response.end("model"); });
     await new Promise<void>((resolve) => model.listen(0, "127.0.0.1", resolve));

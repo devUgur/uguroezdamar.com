@@ -20,6 +20,8 @@ export interface UsageFilter {
   provider?: string;
   model?: string;
   status?: string;
+  /** `cloud` or `node:<id>`: where the run happened. */
+  seatId?: string;
 }
 
 function json(data: unknown, status = 200): Response {
@@ -43,7 +45,7 @@ export function parseFilter(params: URLSearchParams, now = Date.now()): UsageFil
   };
   const to = time(params.get("to"), now, true);
   const from = Math.min(time(params.get("from"), to - 30 * DAY_MS), to);
-  return { from, to, projectId: text("project"), agentId: text("agent"), provider: text("provider"), model: text("model"), status: text("status") };
+  return { from, to, projectId: text("project"), agentId: text("agent"), provider: text("provider"), model: text("model"), status: text("status"), seatId: text("seat") };
 }
 
 /** WHERE clause for model_calls (alias c); always tenant and time first. */
@@ -82,7 +84,9 @@ export async function usageCalls(env: Env, tenantId: string, filter: UsageFilter
 
 const RUN_COLUMNS = `r.id, r.agent_id AS agentId, COALESCE((SELECT name FROM agents a WHERE a.id = r.agent_id), r.agent_id) AS agent, r.project_id AS projectId,
   r.thread_id AS threadId, r.task_id AS taskId, r.kind, r.status, r.started_at AS startedAt, r.ended_at AS endedAt, r.steps, r.model_calls AS modelCalls,
-  r.tool_calls AS toolCalls, r.tokens_in AS tokensIn, r.tokens_out AS tokensOut, r.cost_usd AS costUsd, r.outcome`;
+  r.tool_calls AS toolCalls, r.tokens_in AS tokensIn, r.tokens_out AS tokensOut, r.cost_usd AS costUsd, r.outcome,
+  r.seat_id AS seatId, r.coder, r.account, r.account_mode AS accountMode, (SELECT title FROM tasks t WHERE t.tenant_id = r.tenant_id AND t.id = r.task_id) AS title,
+  (SELECT c.model FROM model_calls c WHERE c.tenant_id = r.tenant_id AND c.run_id = r.id ORDER BY c.ts DESC, c.id DESC LIMIT 1) AS model`;
 
 export async function usageRuns(env: Env, tenantId: string, filter: UsageFilter, limit = 100) {
   const parts = ["r.tenant_id = ?", "r.started_at >= ?", "r.started_at <= ?"];
@@ -91,6 +95,11 @@ export async function usageRuns(env: Env, tenantId: string, filter: UsageFilter,
     if (value === undefined) continue;
     parts.push(`${column} = ?`);
     params.push(value);
+  }
+  if (filter.seatId === "cloud") parts.push("r.seat_id IS NULL");
+  else if (filter.seatId) {
+    parts.push("r.seat_id = ?");
+    params.push(filter.seatId);
   }
   const { results } = await env.DB.prepare(
     `SELECT ${RUN_COLUMNS} FROM runs r WHERE ${parts.join(" AND ")} ORDER BY r.started_at DESC LIMIT ?`,

@@ -8,6 +8,8 @@ import { commonFailure, type CoderAdapter, type CoderTier } from "./port.ts";
  */
 export const CLAUDE_MODELS: Record<CoderTier, string> = { small: "haiku", standard: "sonnet", large: "opus" };
 const MODELS = CLAUDE_MODELS;
+/** An alias, or one exact Claude model: what `--model` takes. */
+const MODEL = /^(haiku|sonnet|opus|claude-[a-z0-9][a-z0-9.-]{2,50})$/;
 export const CLAUDE_PACKAGE = "@anthropic-ai/claude-code";
 export const CLAUDE_VERSION = "2.1.332";
 const PACKAGE = CLAUDE_PACKAGE;
@@ -45,10 +47,16 @@ export function extractClaudeToken(text: string): string | null {
   return /^sk-ant-oat\d{2}-[A-Za-z0-9_-]{80,}$/.test(token) ? token : null;
 }
 
+/** An Anthropic API key in a pasted text; null without a whole one. */
+export function extractAnthropicKey(text: string): string | null {
+  return text.match(/sk-ant-api\d{2}-[A-Za-z0-9_-]{80,}/)?.[0] ?? null;
+}
+
 /**
  * Claude Code with the owner's plan. The token comes from `claude setup-token`: made for scripts, valid for a year,
- * separate from the desktop login. ANTHROPIC_API_KEY would outrank it, so the container never gets one. Not `--bare`:
- * that mode ignores the plan's token.
+ * separate from the desktop login. ANTHROPIC_API_KEY would outrank it, so a container gets exactly one of the two: the
+ * plan's token, or, when the owner signed this node in with an API key instead, that key. Not `--bare`: that mode
+ * ignores the plan's token.
  */
 export const claude: CoderAdapter = {
   id: "claude",
@@ -63,7 +71,13 @@ export const claude: CoderAdapter = {
   instructions: "Führe `claude setup-token` aus und kopiere den ganzen Token (bei Umbruch alle Zeilen, Text drumherum stört nicht).",
   token: (installed) => (installed ? ["claude", "setup-token"] : ["npx", "-y", `${PACKAGE}@${VERSION}`, "setup-token"]),
   extract: extractClaudeToken,
-  command: (tier) => claudeCommand(MODELS[tier]),
+  apiKey: {
+    variable: "ANTHROPIC_API_KEY",
+    instructions: "Erstelle unter https://console.anthropic.com/settings/keys einen Schlüssel nur für diesen Rechner und kopiere ihn.",
+    extract: extractAnthropicKey,
+  },
+  accepts: (model) => MODEL.test(model),
+  command: (tier, model) => claudeCommand(model && MODEL.test(model) ? model : MODELS[tier]),
   reader: () => new CoderStream(),
   failure: commonFailure,
 };
