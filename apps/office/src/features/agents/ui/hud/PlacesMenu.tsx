@@ -19,7 +19,7 @@ import {
   DropdownMenuTrigger,
 } from "@ugur/ui";
 import type { AgentSummary } from "../../types";
-import type { RoomKind } from "../../world/rooms";
+import { ROOM_DUTIES, roomOfRole, type RoomKind } from "../../world/rooms";
 import type { OfficeSimulation } from "../../world/simulation";
 import type { CameraApi } from "../world/CameraRig";
 import { AgentAvatar } from "./AgentAvatar";
@@ -90,6 +90,7 @@ export const PlacesMenu = memo(function PlacesMenu({ simulation, agents, camera,
         <DropdownMenuGroup>
           {rooms.map((room) => {
             const here = agents.filter((agent) => present[agent.id] === room.id);
+            const owners = agents.filter((agent) => roomOfRole(agent.role) === room.kind);
             const extras = ACTIONS[room.kind] ?? [];
             const fly = () => camera.current?.flyTo(room.center);
             return (
@@ -100,7 +101,10 @@ export const PlacesMenu = memo(function PlacesMenu({ simulation, agents, camera,
                   {here.length ? <span className="font-mono text-xs text-muted-foreground">{here.length}</span> : null}
                 </DropdownMenuSubTrigger>
                 <DropdownMenuPortal>
-                  <DropdownMenuSubContent className="w-56">
+                  <DropdownMenuSubContent className="w-64">
+                    <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{ROOM_DUTIES[room.kind]}</DropdownMenuLabel>
+                    {owners.length ? <p className="px-2 pb-1.5 text-xs">Zuständig: {owners.map((agent) => agent.name).join(", ")}</p> : null}
+                    <DropdownMenuSeparator />
                     <DropdownMenuItem onSelect={fly}>
                       <NavigationIcon />
                       Hinfliegen

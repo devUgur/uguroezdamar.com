@@ -169,7 +169,23 @@ export const ROOMS: Record<RoomKind, RoomBlueprint> = {
 /** The forum and the ring in the order work flows through it: idea, plan, code, operation, check, rest. */
 export const ROOM_KINDS = Object.keys(ROOMS) as RoomKind[];
 
+/**
+ * Who answers for a room and which steps of the workflows happen there (docs/architecture/agents-operating-model.md).
+ * The Office shows it in the room menu, so one sees where to look for which work.
+ */
+export const ROOM_DUTIES: Record<RoomKind, string> = {
+  forum: "Besprechungen mit dir und Übergaben zwischen den Rollen",
+  command: "Chef: Gespräche, Eingang neuer Vorhaben, Rückfragen",
+  planning: "Planer: Anforderungen, Backlog und Sprints",
+  dev: "Entwickler je Arbeitsplatz: Umsetzung der Tickets",
+  server: "Plattform: Verteilen, Merge, Issues; DevOps",
+  qa: "QA-Reviewer: unabhängige Prüfung jedes Pull Requests",
+  lounge: "Wer gerade nichts zu tun hat",
+};
+
 const ROOM_OF_ROLE: Record<string, RoomKind> = {
+  // The chef's role is "chief" since migration 0007; "ceo" stays for data from before.
+  chief: "command",
   ceo: "command",
   "product-analyst": "planning",
   "scrum-master": "planning",
