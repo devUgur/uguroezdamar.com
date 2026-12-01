@@ -39,6 +39,8 @@ import { handleTasks } from "./work/tasks.ts";
 import { HandoffError, issueHandoff, redeemHandoff } from "./handoff.ts";
 import { handlePolicies } from "./policy/routes.ts";
 import { handleInitiatives } from "./work/initiatives.ts";
+import { handleMcp } from "./mcp/server.ts";
+import { createMcpToken, listMcpDevices, revokeMcpToken } from "./mcp/tokens.ts";
 import { handleNodeLinks, handlePublicNodeLinkPoll, handlePublicNodeLinkStart } from "./nodes/link.ts";
 import { handleNodes, handlePublicNodeEnroll, handlePublicNodeSource, handlePublicNodeState } from "./nodes/routes.ts";
 import { nodeSessionName } from "./nodes/port.ts";
@@ -415,8 +417,24 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   // GitHub's return after registering the platform's app (ADR 0046): public, the signed state is the proof.
   if (path === "/api/github/app/created" && method === "GET") return completeAppRegistration(env, url);
 
+  // The platform as an MCP server for Claude Code and Claude Desktop (ADR 0058, B6): a device's own token is its authority.
+  if (path === "/api/mcp") return handleMcp(request, env);
+
   const caller = await authorize(request, env);
   if (!caller) return json({ error: "Nicht angemeldet" }, 401);
+  // The devices that may use the MCP server; only the owner adds or revokes one, and a token is shown once.
+  if (path === "/api/mcp/devices" || path.startsWith("/api/mcp/devices/")) {
+    if (!caller.scopes.includes(PROVIDERS_WRITE)) return json({ error: "Nur der Owner verwaltet MCP-Geräte." }, 403);
+    if (path === "/api/mcp/devices" && method === "GET") return json(await listMcpDevices(env, caller.tenantId));
+    if (path === "/api/mcp/devices" && method === "POST") {
+      const { name } = await body<{ name?: unknown }>(request);
+      const created = await createMcpToken(env, caller, typeof name === "string" ? name : "");
+      return "error" in created ? json(created, 400) : json(created, 201);
+    }
+    const device = path.match(/^\/api\/mcp\/devices\/([0-9a-f-]{36})$/);
+    if (device && method === "DELETE") return (await revokeMcpToken(env, caller.tenantId, device[1] ?? "")) ? json({ ok: true }) : json({ error: "Gerät nicht gefunden." }, 404);
+    return json({ error: "Nicht gefunden" }, 404);
+  }
   const githubApp = await handleGithubAppRoutes(request, env, caller, path, url.origin);
   if (githubApp) return githubApp;
 

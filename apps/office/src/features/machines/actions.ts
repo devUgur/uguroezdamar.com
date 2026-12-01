@@ -1,8 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { agentsApi, isAgentsApiId } from "@/src/adapters/agents-api";
-import { ownerAction } from "@/src/adapters/viewer";
+import { agentsApi, agentsApiOrigin, isAgentsApiId } from "@/src/adapters/agents-api";
+import { getCurrentSession } from "@/src/adapters/session";
+import { ownerAction, reason } from "@/src/adapters/viewer";
 import { field, type ActionState } from "@/src/lib/action";
 import { USER_CODE } from "./setup";
 
@@ -30,5 +31,41 @@ export async function removeMachine(_: ActionState | null, form: FormData): Prom
     await agentsApi(`/api/nodes/${id}`, actor, { method: "DELETE", scopes });
     revalidatePath("/", "layout");
     return "Rechner entfernt. Er bekommt keine Aufträge mehr.";
+  });
+}
+
+/** The outcome of adding an MCP device: on success the command with its token, shown this once and never again. */
+export interface McpAdded {
+  ok: boolean;
+  message: string;
+  command?: string;
+}
+
+/**
+ * Adds a device that uses the platform as an MCP server (ADR 0058, B6). The token goes into the command for Claude
+ * Code and is not kept by the Office; a lost one is revoked and replaced.
+ */
+export async function addMcpDevice(_: McpAdded | null, form: FormData): Promise<McpAdded> {
+  const session = await getCurrentSession();
+  if (!session?.canManage) return { ok: false, message: "Das darf nur der Owner." };
+  const api = agentsApiOrigin();
+  if (!api) return { ok: false, message: "Die Adresse der Agenten-API fehlt." };
+  try {
+    const created = await agentsApi<{ token: string }>("/api/mcp/devices", session.email, { method: "POST", body: { name: field(form, "name") }, scopes: ["providers:write"] });
+    revalidatePath("/settings/machines");
+    return { ok: true, message: "Gerät angelegt.", command: `claude mcp add --transport http --scope user ugur ${api}/api/mcp --header "Authorization: Bearer ${created.token}"` };
+  } catch (error) {
+    return { ok: false, message: reason(error) };
+  }
+}
+
+/** Revokes a device's MCP token; that device loses access at once, the others keep theirs. */
+export async function removeMcpDevice(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction("providers:write", async ({ actor, scopes }) => {
+    const id = field(form, "deviceId");
+    if (!isAgentsApiId(id)) throw new Error("Unbekanntes Gerät.");
+    await agentsApi(`/api/mcp/devices/${id}`, actor, { method: "DELETE", scopes });
+    revalidatePath("/settings/machines");
+    return "Widerrufen. Das Gerät erreicht die Plattform nicht mehr.";
   });
 }

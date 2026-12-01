@@ -92,4 +92,8 @@ Die Rolle bestimmt den Raum (`apps/office/src/features/agents/world/rooms.ts`); 
 - Gemeinsame Regeln (`SHARED_RULES`) und Aufgaben je Rolle in `agents/registry.ts`, Schrittanweisungen in `workflow/`, Werkzeugbeschreibungen in `defineTool` (`core/tool.ts`).
 - Skills je Rolle, Schritt und Profil in `skills/catalog.ts` (ADR 0058, B6): Ein Schritt bekommt nur die Skills, die zu ihm passen.
 - Zur Laufzeit liest jeder Agent die `AGENTS.md` des Ziel-Repositorys; deren Regeln haben Vorrang.
-- Die Skills in `.claude/skills/` gelten für Menschen und lokale CLIs; die Skills der Plattform lassen sich als SKILL.md exportieren (`skillMarkdown`).
+- Die Skills in `.claude/skills/` gelten für Menschen und lokale CLIs; die Skills der Plattform lassen sich als SKILL.md exportieren (`skillMarkdown`) oder über den MCP-Server lesen (`skill_get`).
+
+## MCP-Server
+
+Claude Code auf deinen Geräten erreicht die Plattform als MCP-Server (`/api/mcp`, ADR 0058, B6). Jedes Gerät hat ein eigenes Token, angelegt und widerrufen im Office unter „Rechner“. Es kann Vorhaben starten, Rückfragen beantworten und Pläne lesen oder ändern lassen; freigeben kann es nicht. Einrichten: [MCP-Server der Plattform](../operations/mcp.md).

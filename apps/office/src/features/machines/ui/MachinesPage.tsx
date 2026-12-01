@@ -3,11 +3,12 @@ import { Block, Box, Notice, Page } from "@/src/ui/parts";
 import { MODEL_RULE } from "@/src/lib/seat";
 import { connectSteps } from "../setup";
 import type { Machines } from "../types";
+import { McpDevices } from "./McpDevices";
 import { SeatCard } from "./SeatCard";
 
 /** /settings/machines: the workplaces where tickets are implemented, what they lack, and how to add one. */
 export function MachinesPage({ data }: { data: Machines }) {
-  const { seats, names, stage, origin, canManage, error } = data;
+  const { seats, names, stage, origin, canManage, error, mcp } = data;
   return (
     <Page
       title="Rechner"
@@ -47,6 +48,11 @@ export function MachinesPage({ data }: { data: Machines }) {
       ) : (
         <Notice>Verbinden und entfernen darf nur der Owner.</Notice>
       )}
+      {canManage ? (
+        <Block title={`Claude Code und Claude Desktop (${mcp.devices.length})`} hint="Die Plattform als MCP-Server: im Gespräch mit Claude auf deinem Gerät Vorhaben starten und Rückfragen beantworten.">
+          <McpDevices mcp={mcp} />
+        </Block>
+      ) : null}
     </Page>
   );
 }

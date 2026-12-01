@@ -1,6 +1,6 @@
 # ADR 0058: Betriebsmodell der Agenten
 
-- Status: accepted (B1 bis B5 und die Skills aus B6 umgesetzt; der MCP-Server folgt mit eigenem Abschnitt)
+- Status: accepted (B1 bis B6 umgesetzt; OAuth für Claude Desktop folgt)
 - Datum: 2026-12-01
 - Beteiligte: Projektverantwortlicher
 - Ergänzt: [ADR 0041](0041-initiatives-and-planning-lifecycle.md), [ADR 0043](0043-task-intelligence-and-deterministic-model-routing.md), [ADR 0055](0055-conversations-on-machines-and-placement.md), [ADR 0056](0056-agent-building-blocks-like-mastra.md)
@@ -93,7 +93,7 @@ Kein neues Framework. Fünf Bausteine auf den Verträgen aus ADR 0056 (`defineTo
 - **Über Projekte:** `continueSprints` beginnt mit dem Projekt, in dem gerade die wenigsten Tickets laufen, danach mit dem älteren Sprint. So wartet bei drei Projekten keins hinter dem ganzen Sprint eines anderen.
 - **Bewusst nicht umgesetzt:** Gewichte je Projekt. Sie kommen, wenn die faire Reihenfolge nicht reicht.
 
-## B6: Skills (umgesetzt; MCP-Server folgt)
+## B6: Skills und MCP-Server (umgesetzt)
 
 - **`core/skill.ts`**: `defineSkill` nach dem Muster der Agent Skills. Name höchstens 64 Zeichen, Beschreibung höchstens 1.024, Regeln als Liste. Ein Skill nennt die Rollen, Schritte und Profile, für die er gilt.
 - **Auswahl ohne Modell:** Bei Agent Skills wählt das Modell anhand der Beschreibung. Hier wählt die Plattform, weil Rolle, Schritt und Profil feststehen. Das kostet keine Tokens für die Auswahl, und kein Skill liegt umsonst im Prompt.
@@ -102,7 +102,15 @@ Kein neues Framework. Fünf Bausteine auf den Verträgen aus ADR 0056 (`defineTo
   - `game-planning` für Spiele, `release-tickets` für Projekte mit SemVer.
   - `git-workflow` für den Entwickler, `review-checklist` für die QA.
 - **Export:** `skillMarkdown` erzeugt eine SKILL.md, damit Claude Code auf den Rechnern dieselben Regeln liest. Das Schreiben in Repositories kommt mit der Planung auf dem Rechner.
-- **MCP-Server:** Er folgt in einem eigenen Pull Request, weil er eine eigene Anmeldung je Gerät braucht (OAuth nach MCP 2025-11-25). Das ist eine Auth-Änderung mit eigener Prüfung.
+- **MCP-Server (`mcp/server.ts`, Betrieb in [MCP-Server der Plattform](../../operations/mcp.md)):**
+  - Endpunkt `POST /api/mcp`, MCP 2025-11-25 über Streamable HTTP. Er ist zustandslos, ohne Stream, jede Antwort ein JSON.
+  - Sieben Werkzeuge: Projekte lesen, Vorhaben starten, Stand und Rückfragen lesen, Rückfragen beantworten, Plan lesen, Plan ändern lassen, Skills als SKILL.md.
+  - Jedes Werkzeug ruft denselben Handler wie das Office. Freigeben, Abbrechen und Veröffentlichen fehlen bewusst, denn das entscheidet der Owner im Office.
+- **Anmeldung je Gerät (Entscheidung):**
+  - Ein Token je Gerät (`mcp_tokens`, Migration 0050), nur als SHA-256 gespeichert, im Office angelegt und widerrufen.
+  - Ohne Scopes: Ein Gerät handelt wie die Arbeitswerkzeuge des Owners, nie als Admin. Der Service-Token des Portals gilt dort nicht.
+  - Dazu: Schutz vor fremdem `Origin` und ein Rate-Limit für falsche Tokens.
+  - Ein Token statt OAuth, weil Claude Code damit sofort verbindet und die Auth-Änderung klein bleibt. OAuth 2.1 nach MCP 2025-11-25 kommt für Claude Desktop dazu, das entfernte Server nur so anbindet. Das Gerätemodell bleibt dann bestehen.
 
 ## Folgen
 
