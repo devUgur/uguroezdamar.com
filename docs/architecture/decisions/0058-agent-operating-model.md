@@ -1,6 +1,6 @@
 # ADR 0058: Betriebsmodell der Agenten
 
-- Status: accepted (B1, B3, B4, B5 und die Skills aus B6 umgesetzt; B2 und der MCP-Server folgen, je mit eigenem Abschnitt)
+- Status: accepted (B1 bis B5 und die Skills aus B6 umgesetzt; der MCP-Server folgt mit eigenem Abschnitt)
 - Datum: 2026-12-01
 - Beteiligte: Projektverantwortlicher
 - Ergänzt: [ADR 0041](0041-initiatives-and-planning-lifecycle.md), [ADR 0043](0043-task-intelligence-and-deterministic-model-routing.md), [ADR 0055](0055-conversations-on-machines-and-placement.md), [ADR 0056](0056-agent-building-blocks-like-mastra.md)
@@ -46,7 +46,18 @@ Kein neues Framework. Fünf Bausteine auf den Verträgen aus ADR 0056 (`defineTo
   - Der Planer liest Profil, Phasenregel, erstes Epic, Versionierung, Fragen, Ready und Done.
   - Entwickler und QA lesen nur die Definition of Done.
   - Ohne Profil soll der Planer es ableiten und setzen oder nachfragen.
-- **Bewusst nicht umgesetzt:** Auswahl im Office. Sie kommt mit dem Brief (B2), damit der Owner das Profil im Gespräch und nicht in einem Formular festlegt.
+- **Auswahl im Office:** Projektseite, Block „Projektprofil“ (seit B2). Jedes Feld wird sofort gespeichert; „ableiten“ überlässt es dem Planer.
+
+## B2: Brief im Gespräch (umgesetzt)
+
+- **Pflichtfelder je Profil:** Die Fragen des Profils sind die Felder des Briefs. Der Eingang (Chef) bekommt sie mit `profileBrief(…, "intake")`, unter 600 Zeichen.
+- **Nur fehlende Felder:** Der Chef beantwortet jedes Feld in seiner Zusammenfassung mit Quelle (Wunsch, Repository, Ugurs Antwort). Mit `ask_owner` fragt er nur, was keine Quelle beantwortet, je mit Vorschlag.
+- **Pause und Fortsetzung:** Das gibt es schon, ohne neues Framework:
+  - Jede Frage ist eine Zeile in `owner_questions` mit dem Schema Frage, Grund, Vorschlag und Antwort (Mastra: `suspendSchema` und `resumeSchema`).
+  - Der Ablauf wartet (`waitForOwner`). Jede Antwort wird sofort gespeichert.
+  - Mit den Antworten läuft der Schritt erneut und liest sie im Kontext. Ein Brief kann also Tage ruhen.
+- **Im Office:** Die Rückfragen beantwortet der Owner im Vorhaben, mit einem Klick auf den Vorschlag. Das Profil legt er auf der Projektseite fest.
+- **Ohne Profil** nennt der Eingang Typ, Phase und Versionierung, wie er sie ableitet. Der Planer setzt sie dann mit `project_profile`.
 
 ## B3: Planung als ein strukturierter Plan (umgesetzt)
 

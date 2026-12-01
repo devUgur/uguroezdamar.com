@@ -55,7 +55,12 @@ Die Autonomiestufe des Projekts entscheidet je Aktionsklasse (`policy/catalog.ts
 
 ## Projektprofil
 
-Jedes Projekt hat ein Profil (ADR 0058, B1): Typ (Web-App, Mobile-App, Spiel, Bibliothek, Service/API, Website), Phase (Idee, MVP, Version 1, Pflege) und Versionierung (SemVer oder fortlaufend). Der Owner setzt es über die API, sonst leitet der Planer es ab und setzt es mit `project_profile`. Der Planer plant mit Phasenregel, erstem Epic und Definition of Ready; Entwickler und QA arbeiten gegen die Definition of Done des Profils.
+Jedes Projekt hat ein Profil (ADR 0058, B1): Typ (Web-App, Mobile-App, Spiel, Bibliothek, Service/API, Website), Phase (Idee, MVP, Version 1, Pflege) und Versionierung (SemVer oder fortlaufend).
+
+- **Festlegen:** Der Owner setzt es auf der Projektseite im Office. Sonst leitet der Planer es ab und setzt es mit `project_profile`.
+- **Eingang:** Die Fragen des Profils sind die Pflichtfelder des Briefs. Der Chef fragt nur, was Wunsch, Repository und frühere Antworten offenlassen (B2).
+- **Planung:** Der Planer plant mit Phasenregel, erstem Epic und Definition of Ready.
+- **Umsetzung und QA:** Entwickler und QA arbeiten gegen die Definition of Done des Profils.
 
 ## Was entsteht
 

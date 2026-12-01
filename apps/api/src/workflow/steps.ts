@@ -117,7 +117,8 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
       ].filter(Boolean);
       // What kind of project this is (ADR 0058, B1): the planner plans with it, the developer builds to its Definition of Done.
       const settings = task.project_id ? await projectProfile(env, caller.tenantId, task.project_id) : null;
-      const profile = settings && (step === "plan" || step === "implement") ? profileBrief(settings, step === "plan" ? "plan" : "implement") : "";
+      const audience = step === "intake" || step === "plan" || step === "implement" ? step : null;
+      const profile = settings && audience ? profileBrief(settings, audience) : "";
       // What the team delivered in its last sprints (ADR 0058, B4): the planner sizes the sprints to it.
       const capacity = task.project_id && step === "plan" ? capacityLine(await sprintCapacity(env, caller.tenantId, task.project_id)) : "";
       // The skills of this role, step and profile (ADR 0058, B6); nothing else of the catalog reaches the prompt.

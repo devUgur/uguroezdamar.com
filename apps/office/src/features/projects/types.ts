@@ -16,7 +16,26 @@ export interface Project {
   placement: "local-first" | "local-only" | "cloud-only";
   /** The coding CLI for this project on the owner's machines (ADR 0052); null: the platform chooses. */
   coder: "claude" | "codex" | "copilot" | null;
+  /** What kind of project it is, how far along and how it is versioned (ADR 0058, B1); null: the planner derives it. */
+  profile: ProfileId | null;
+  stage: ProjectStage | null;
+  versioning: "semver" | "continuous" | null;
 }
+
+/** The profiles of the agent API (apps/api/src/profiles/catalog.ts); a test keeps both lists equal. */
+export const PROFILE_LABELS = {
+  "web-app": "Web-App",
+  "mobile-app": "Mobile-App",
+  game: "Spiel",
+  library: "Bibliothek",
+  service: "Service / API",
+  website: "Website",
+} as const;
+export type ProfileId = keyof typeof PROFILE_LABELS;
+
+/** The stages of apps/api/src/core/profile.ts. */
+export const STAGE_LABELS = { idea: "Idee", mvp: "MVP", v1: "Version 1", maintenance: "Pflege" } as const;
+export type ProjectStage = keyof typeof STAGE_LABELS;
 
 /** A repository the agent token can see; `projectId` is set once it is registered as a project. */
 export interface GithubRepository {

@@ -112,6 +112,21 @@ export async function setCoder(_: ActionState | null, form: FormData): Promise<A
   });
 }
 
+/**
+ * What kind of project it is (ADR 0058, B1): type, stage and versioning. One field per form; empty clears it, and the
+ * planner derives it again from the repository and the wish.
+ */
+export async function setProfile(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction("providers:write", async ({ actor, scopes }) => {
+    const name = field(form, "field");
+    if (name !== "profile" && name !== "stage" && name !== "versioning") return "Unbekanntes Feld.";
+    const value = field(form, name);
+    await agentsApi(`/api/projects/${projectId(form)}`, actor, { method: "PATCH", body: { [name]: value || null }, scopes });
+    revalidatePath("/settings/projects", "layout");
+    return value ? "Gespeichert. Die nächste Planung und jedes neue Ticket arbeiten damit." : "Zurückgesetzt. Der Planer leitet es beim nächsten Vorhaben ab.";
+  });
+}
+
 /** Starts or refreshes the knowledge index; it runs in the background in stages. */
 export async function reindexKnowledge(_: ActionState | null, form: FormData): Promise<ActionState> {
   return ownerAction(null, async ({ actor }) => {

@@ -56,6 +56,8 @@ describe("a plan as one structured answer", () => {
     const created = await request("/api/initiatives", { method: "POST", body: { projectId: "uguroezdamar", title: "Kundenportal", brief: "Kunden sollen sich anmelden und ihre Projekte sehen können." } });
     const initiativeId = (created.body as { initiativeId: string }).initiativeId;
     const step = () => db.prepare("SELECT thread_id, step FROM workflow_steps WHERE status = 'running' ORDER BY started_at DESC, rowid DESC").first<{ thread_id: string; step: string }>();
+    // Intake reads the brief (ADR 0058, B2): without a profile it names the type it derives.
+    expect(chats.at(-1)?.text).toContain("Projektprofil: noch nicht festgelegt");
     await stepFinished(env as Env, { tenantId: "owner", threadId: (await step())!.thread_id, outcome: "done", output: "Ziel.\nÜbergabe:\n- klar" });
     expect((await step())?.step).toBe("plan");
     // The planner reads the profile part of the plan prompt: without a profile it is asked to set one.

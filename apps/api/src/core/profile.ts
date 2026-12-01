@@ -9,8 +9,11 @@ export type ProjectStage = (typeof PROJECT_STAGES)[number];
 export const VERSIONINGS = ["semver", "continuous"] as const;
 export type Versioning = (typeof VERSIONINGS)[number];
 
-/** Who reads the profile: the planner plans with it, the developer builds to it, QA checks against it. */
-export type ProfileAudience = "plan" | "implement" | "qa";
+/**
+ * Who reads the profile: intake clears the brief with it (ADR 0058, B2), the planner plans with it, the developer
+ * builds to it, QA checks against it.
+ */
+export type ProfileAudience = "intake" | "plan" | "implement" | "qa";
 
 export interface ProfileDefinition {
   id: string;
