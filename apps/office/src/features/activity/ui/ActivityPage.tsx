@@ -65,7 +65,7 @@ function AccountRow({ use }: { use: AccountUse }) {
   return (
     <tr>
       <td>
-        <span className="block">{use.mode === "cloud" ? "Cloud" : coderName(use.coder ?? "")}</span>
+        <span className="block">{use.mode === "cloud" ? "Cloud" : use.coder ? coderName(use.coder) : "Coding-CLI (älterer Lauf)"}</span>
         <span className="block text-xs text-muted-foreground">{use.mode === "cloud" ? use.label : accountText({ mode: use.mode, label: use.label }, use.coder)}</span>
       </td>
       <td className="text-muted-foreground">{use.seats.join(", ")}</td>
