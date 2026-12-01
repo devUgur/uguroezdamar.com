@@ -4,6 +4,7 @@ import Link from "next/link";
 import { cn } from "@ugur/core";
 import { BookOpenIcon, CirclePlusIcon, EllipsisVerticalIcon, ExternalLinkIcon, LockIcon, MessageSquareIcon, SlidersHorizontalIcon, SquareKanbanIcon } from "lucide-react";
 import { AvatarGroup, Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@ugur/ui";
+import { usd } from "@/src/lib/format";
 import type { AgentSummary } from "../../types";
 import { AgentAvatar } from "../hud/AgentAvatar";
 import { LEVEL_LABEL } from "../office/autonomy";
@@ -122,7 +123,7 @@ export function ProjectCard({ state, active, people, onChoose, onAction }: Proje
           {level ? <span title="Autonomie">{LEVEL_LABEL[level]}</span> : null}
           {costUsd === null ? null : (
             <span className="font-mono" title="Verbrauch heute">
-              ${costUsd.toFixed(2)}
+              {usd(costUsd)}
             </span>
           )}
         </span>

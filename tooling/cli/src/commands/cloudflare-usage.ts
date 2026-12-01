@@ -26,10 +26,10 @@ function signedIn(): Account | null {
 
 const describe = (plan: HostPlan) => `${plan.label}, ${number.format(plan.usdPerMonth)} $ im Monat${plan.since ? `, seit ${plan.since}` : ""}`;
 
+/** Compares what matters; when it was read does not. */
 function differs(stored: unknown, plan: HostPlan): boolean {
-  const { syncedAt: _then, ...left } = parsePlan(stored);
-  const { syncedAt: _now, ...right } = plan;
-  return JSON.stringify(left) !== JSON.stringify(right);
+  const content = (value: HostPlan) => JSON.stringify({ ...value, syncedAt: null });
+  return content(parsePlan(stored)) !== content(plan);
 }
 
 export async function cloudflareUsageReport(): Promise<number> {

@@ -5,6 +5,7 @@ import { memo, type ReactNode } from "react";
 import { cn } from "@ugur/core";
 import { ActivityIcon, ChartColumnIcon, ChevronRightIcon, CircleCheckIcon, LightbulbIcon, ListTodoIcon, MonitorIcon, ShieldCheckIcon, SlidersHorizontalIcon, type LucideIcon } from "lucide-react";
 import { Badge } from "@ugur/ui";
+import { usd } from "@/src/lib/format";
 import type { AgentSummary, OfficeBoard, OfficeScope } from "../../types";
 import { COLUMNS, type StatusCounts } from "../board/board";
 import { AgentAvatar } from "../hud/AgentAvatar";
@@ -117,7 +118,7 @@ export const Overview = memo(function Overview({ title, scope, board, counts, wa
         <Area icon={ShieldCheckIcon} title="Freigaben" text={approvals ? "warten auf dich" : "keine offen"} value={approvals} alert={approvals > 0} onOpen={() => onSelect({ kind: "approvals" })} />
         <Area icon={SlidersHorizontalIcon} title="Autonomie" text={!policies ? "nicht lesbar" : level ? LEVEL_LABEL[level] : levels.map((entry) => `${LEVEL_LABEL[entry.level]} ${entry.count}`).join(" · ") || "keine Projekte"} onOpen={() => onSelect({ kind: "autonomy" })} />
         <Area icon={ActivityIcon} title="Verlauf" text="Jeder Schritt aller Agenten, live, mit Tokens" onOpen={() => onSelect({ kind: "activity" })} />
-        <Area icon={ChartColumnIcon} title="Verbrauch heute" text={spend && usage ? `${spend.calls} Aufrufe · ${usage.running} Läufe aktiv` : "nicht lesbar"} value={spend ? `$${spend.costUsd.toFixed(2)}` : "–"} onOpen={() => onSelect({ kind: "usage" })} />
+        <Area icon={ChartColumnIcon} title="Verbrauch heute" text={spend && usage ? `${spend.calls} Aufrufe · ${usage.running} Läufe aktiv` : "nicht lesbar"} value={spend ? usd(spend.costUsd) : "–"} onOpen={() => onSelect({ kind: "usage" })} />
       </ul>
 
       <section aria-labelledby="inspector-team" className="flex flex-col gap-2">

@@ -80,7 +80,7 @@ export function UsageView({ page, query, exportHref, notice, actionError }: Usag
 
           <section className="flex flex-col gap-3" aria-labelledby="infra-title">
             <h2 id="infra-title" className="font-serif text-xl">
-              Infrastruktur heute
+              Infrastruktur
             </h2>
             <InfraUsageList usage={page.infra} />
           </section>

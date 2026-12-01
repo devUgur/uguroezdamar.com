@@ -40,7 +40,7 @@ export function GroupRow({ group, color, totalUsd, partsLabel }: GroupRowProps) 
       }
     >
       <div className="flex flex-col gap-4">
-        <dl className="grid grid-cols-2 gap-3 @2xl:grid-cols-5">
+        <dl className="grid grid-cols-2 gap-3 @2xl:grid-cols-3 @4xl:grid-cols-5">
           <Fact label="Tokens ein">{tokens(group.tokensIn)}</Fact>
           <Fact label="davon aus dem Cache">{`${tokens(group.cacheReadTokens)} (${percent(group.cacheReadTokens, group.tokensIn)})`}</Fact>
           <Fact label="Tokens aus">{tokens(group.tokensOut)}</Fact>
