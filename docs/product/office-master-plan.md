@@ -1,6 +1,6 @@
 # Masterplan Office: Stand, Zielbild und Reihenfolge
 
-- **Stand:** 30.11.2026, geprüft gegen den Code auf `dev` (`875d0f2`) und die Arbeitskopie
+- **Stand:** 01.12.2026 (Abschnitt 0 und E12, E13); Abschnitte 2 bis 9 vom 30.11.2026, geprüft gegen den Code auf `dev` (`875d0f2`)
 - **Zweck:** Die eine Seite, die sagt, was das Office ist, was davon läuft, was fehlt und in welcher Reihenfolge es gebaut wird
 - **Besitzer:** Owner (Ugur). Gepflegt bei jeder abgeschlossenen Phase und bei jeder Entscheidung aus Abschnitt 11
 - **Vorrang:** Dieser Plan ersetzt als Fahrplan den [Agenten-Firmenplan](agent-company-plan.md), die [Office-Brain-Roadmap](../architecture/office-brain/roadmap.md) und die Reihenfolge der [Plattform-Migration](../architecture/platform-migration.md). Diese Dokumente bleiben als Verlauf und Detailquelle erhalten. Gültige ADRs gelten weiter; wo dieser Plan eine ADR ändern will, steht das in Abschnitt 11 als offene Entscheidung.
@@ -125,6 +125,28 @@ Das Zeitlimit von 40 Minuten bleibt als Fangnetz für Schritte in der Cloud, der
 | Projektfarbe | gebaut: an der Figur (Projekt des Tickets), auf Karten und in Menüs; wer in einem anderen Projekt arbeitet, ist im gewählten Bereich blasser beschriftet und im Team-Menü getrennt |
 | Menüs als eine Einheit | gebaut: Tafel, Projekte, Chats und Einstellungen liegen im selben Rahmen mittig links vom Inspector, mit Bewegung beim Öffnen, Schließen und Wechseln; die Welt läuft weiter; Chats ohne Seitenwechsel |
 | Offen | Abnahme durch den Owner; Projekt eines freien Gesprächs an der Figur (die API meldet es nicht); Schlange und Vorrang je Projekt; weitere Anbieter neben GitHub |
+
+**Berechtigungen, arbeitsbereite Plätze, Sprints nebeneinander (01.12.2026, [ADR 0054](../architecture/decisions/0054-permissions-per-employee-and-ready-seats.md)):**
+
+Anlass war die Rückmeldung des Owners vom 01.12.2026: Berechtigungen je Mitarbeiter nicht einsehbar, falscher Entwickler antwortet, zwei Rechner mit denselben Werten, unklare Einstellungen, Sprints ohne Zusammenhang.
+
+| Teil | Stand |
+| --- | --- |
+| Der gewählte Entwickler antwortet | gebaut: Ereignisse und Live-Text nennen den Arbeitsplatz ihres Gesprächs; das Office rät nicht mehr. Ein Entwickler bleibt für Gespräch, Berechtigungen und Einstellungen an seinem Platz |
+| „Zwei Rechner, dieselben Werte“ | geklärt: Auf dem PC des Owners liefen zwei Agenten mit zwei Identitäten (`node connect d6fd9abe…` und ein zweites `node join`). Die Werte waren zweimal richtig; der zweite Computer hat keinen eigenen Platz. Das Koppeln lehnt das jetzt ab, und ein doppelt gekoppelter Computer wird als solcher gezeigt |
+| Arbeitsbereit statt online | gebaut: je Platz Zustand und Gründe (Docker, Coding-CLI, Kontingent, Lebenszeichen) nach den Bedingungen des Verteilers; Gerätename, Speicher wie das System ihn nennt, Alter des letzten Lebenszeichens |
+| Berechtigungen je Mitarbeiter | gebaut: Grenze je Mitarbeiter unter der Stufe des Projekts, für alle Projekte oder eines; Reiter „Berechtigungen“ beim Mitarbeiter und am Arbeitsplatz, im Rechtsklick-Menü, und unter *Einstellungen → Berechtigungen* |
+| Versteckte Regeln sichtbar | gebaut: „Umsetzung auf deinen Rechnern ab Hoch“ und „Merge ab Maximal“ stehen im Katalog und in der Oberfläche. Projekte auf „Manuell“ oder „Ausgewogen“ zeigen, dass ihre Tickets in der Cloud laufen |
+| Einstellungen | gebaut: Arbeit (Projekte, Team, Berechtigungen), Ressourcen (Modelle, Rechner, Verbrauch), Office (Daten, Darstellung); ein Menü für Fenster, Übersicht und Seitenleiste |
+| Sprints | gebaut: mehrere Tickets eines Sprints nebeneinander, soweit die Limits es erlauben (Vorgabe weiter eines je Projekt); ein fertiger Sprint schließt und startet den nächsten des freigegebenen Plans; „Starten“ beginnt die Arbeit |
+| Vom Owner zu tun | Den zweiten Agenten auf dem PC beenden und den doppelten Arbeitsplatz im Office entfernen; auf dem anderen Computer `pnpm ugur node join` ausführen; laufende Agenten einmal neu starten, damit sie ihren Namen melden |
+| Offen | Abnahme auf dev; Planung als Gespräch mit Überarbeitung des Plans; Gespräch direkt mit dem Coding-CLI auf dem Rechner; Entscheidungen E12 und E13 |
+
+**Nächste Schritte daraus, in dieser Reihenfolge:**
+
+1. **Planen im Gespräch.** Der Owner plant mit dem Planer in einem Gespräch, das zum Vorhaben gehört. Der Plan ist ein Entwurf (Ziel je Sprint, Tickets mit Kriterien und Abhängigkeiten), den der Owner ansieht, ändern lässt und freigibt; erst die Freigabe legt Tickets und Sprints an. Heute entstehen sie vor der Freigabe, und es gibt nur „freigeben“ oder „abbrechen“.
+2. **Sprints mit Sinn.** `sprint_propose` prüft, dass ein Sprint ein Ziel hat, nur Tickets seines Vorhabens enthält, keine Abhängigkeit in einen späteren Sprint zeigt und in die Plätze passt. Die Planansicht zeigt je Sprint Ziel, Tickets und was nebeneinander laufen kann.
+3. **Lokal arbeiten wie am eigenen Rechner.** Das Gespräch mit dem Entwickler eines Rechners führt das dort angemeldete Coding-CLI, im Checkout des Projekts; ein Wunsch aus diesem Gespräch wird ein Ticket für genau diesen Platz. Dazu Vorrang je Projekt (`local-first`, `local-only`) statt des stillen Rückfalls auf die Cloud.
 
 **Bewusst noch nicht:** eigene Einstellungen je Platz (Modell, Budget) und eine feste Zahl von Cloud-Plätzen. Rolle und Mitarbeiter sind in der Tabelle `agents` weiter eins; ADR 0048 nennt, wann sich das ändert.
 
@@ -563,6 +585,8 @@ Am 30.11.2026 arbeiteten drei Sitzungen gleichzeitig im selben Checkout. Ein Com
 | E9 | Ein Eingang statt zwei (Chat und Vorhaben)? | Ja: Alles beginnt als Nachricht an den Chef. Eine kleine Änderung setzt er direkt um, aber jeder Pull Request geht durch die QA. Was mehr als ein Ticket braucht, startet er als Vorhaben mit dem Planer. „Vorhaben anlegen“ bleibt als Abkürzung |
 | E10 | Tagesbudget je Agent behalten? | Nein. Die Limits je Tag, Projekt und Ticket ersetzen es; ein Budget je Rolle blockiert nur den Rückfall auf die Cloud |
 | E11 | Maschinen ohne Terminal verbinden: Freigabe im Browser, Agent als eigenes Paket, Schlüssel im Schlüsselspeicher des Betriebssystems statt Passphrase? | Ja zu Freigabe im Browser und eigenem Paket. Zum Schlüsselspeicher erst nach einer kurzen Prüfung je Betriebssystem; bis dahin bleibt die Passphrase |
+| E12 | Umsetzung auf den eigenen Rechnern schon ab „Ausgewogen“ statt ab „Hoch“? | Ja. Der Commit vom Rechner läuft seit Phase 1 durch dieselbe Policy wie in der Cloud; ab „Ausgewogen“ liefe er allein auf den Arbeitszweig, der Pull Request wartete auf den Owner. Heute arbeiten die Rechner in vier von sechs Projekten nicht, weil diese auf „Manuell“ oder „Ausgewogen“ stehen. Vorher einmal auf dev mit einem Ticket belegen |
+| E13 | Abhängigkeit erst erfüllt, wenn das Ticket gemergt ist (`done`), statt schon in der Prüfung (`qa`)? | Ja, sobald mehr als ein Ticket je Projekt nebeneinander läuft: Ein abhängiges Ticket startet sonst ohne den Code, auf dem es aufbaut. Unter „Maximal“ wartet der Sprint dann auf die Abnahme des Owners |
 
 ## 12. Verwandte Dokumente
 

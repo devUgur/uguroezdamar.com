@@ -75,6 +75,8 @@ pnpm ugur setup --check   # nur prüfen, nichts ändern
 
 Später genügt `pnpm ugur node start --stage dev`. Der Geräteschlüssel liegt verschlüsselt unter `~/.ugur/nodes`; die Passphrase fragt die CLI verdeckt ab.
 
+Ein Computer ist ein Arbeitsplatz (ADR 0054): `node join` lehnt ein zweites Koppeln desselben Geräts ab und nennt den Befehl zum Verbinden. Einen anderen Computer koppelt man mit demselben Befehl auf jenem Computer. Wurde der Arbeitsplatz im Office entfernt, ersetzt `pnpm ugur node join --stage dev --replace` die alte Identität; der alte Agent muss dafür beendet sein.
+
 Die tägliche Löschung abgelaufener Kontaktanfragen läuft ausschließlich auf Vercel-Production. Dafür ist `CRON_SECRET` nur für Stage `prod` deklariert und wird mit `pnpm ugur secrets generate --stage prod --apply` erzeugt. Anschließend `pnpm ugur hosting env --stage prod --apply` ausführen, damit Vercel Production den Schlüssel erhält, bevor die Site mit dem Cron-Plan ausgerollt wird. Wert nie anzeigen, kopieren oder in Logs übernehmen. `secrets audit --stage prod` prüft nur den Variablennamen; der erste Cron-Lauf und sein Ergebnis müssen in Vercel kontrolliert werden.
 
 Die CLI gibt Secret-Werte nie aus und übergibt sie auch nicht als Prozessargument: `secrets set`, `generate`, `copy`, `import` und `db provision` schreiben den Wert in eine nur für den eigenen Benutzer lesbare Datei in einem privaten Temp-Verzeichnis, reichen sie als `KEY=@datei` an Infisical und löschen sie sofort wieder.
