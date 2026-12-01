@@ -34,6 +34,7 @@ export const claude: CoderAdapter = {
   version: "2.1.332",
   credential: { kind: "env", variable: "CLAUDE_CODE_OAUTH_TOKEN" },
   env: { DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
+  hosts: ["api.anthropic.com"],
   instructions: "Führe `claude setup-token` aus und kopiere den ganzen Token (bei Umbruch alle Zeilen, Text drumherum stört nicht).",
   extract: extractClaudeToken,
   command: (tier) => [

@@ -6,8 +6,10 @@ import { cpus, freemem, homedir, hostname, platform, totalmem } from "node:os";
 import { join } from "node:path";
 import { askHidden } from "../lib/prompt.ts";
 import { scanClis } from "../coders/inventory.ts";
-import { CoderVault, decryptSecret, type EncryptedKey, encryptSecret, processAlive, restrictWindowsDirectory, restrictWindowsKeyFile } from "../coders/vault.ts";
+import { CoderVault, decryptSecret, type EncryptedKey, encryptSecret, restrictWindowsDirectory, restrictWindowsKeyFile } from "../coders/vault.ts";
 import { transcriptRelay } from "./coder-relay.ts";
+import { sweepEgress } from "../egress/egress.ts";
+import { processAlive } from "../lib/process-alive.ts";
 import { runImplement, validImplementJob } from "./node-implement.ts";
 import { runJob, validJob } from "./node-job.ts";
 import type { Stage } from "../lib/stages.ts";
@@ -358,6 +360,8 @@ export async function connectNode(stage: Stage, nodeId: string): Promise<number>
   }
   const privateKey = createPrivateKey(privatePem);
   const vault = new CoderVault(nodeId, passphrase);
+  // First what a crashed run left in Docker: its container may still write the login that recover() takes over.
+  await sweepEgress();
   await vault.recover();
   const clis = scanClis();
   stopping = false;

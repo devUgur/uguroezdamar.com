@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { processAlive } from "../tooling/cli/src/coders/vault.ts";
+import { processAlive } from "../tooling/cli/src/lib/process-alive.ts";
 import { REPLACED_CLOSE_CODE, ResultOutbox } from "../tooling/cli/src/commands/node.ts";
 
 /**

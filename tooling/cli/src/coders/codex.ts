@@ -162,6 +162,7 @@ export const codex: CoderAdapter = {
     refreshed: refreshedAuth,
   },
   env: {},
+  hosts: ["chatgpt.com", "auth.openai.com"],
   instructions: "Codex zeigt gleich eine Adresse und einen Code. Öffne die Adresse im Browser, melde dich mit deinem ChatGPT-Konto an und gib den Code ein. Die Anmeldung per Gerätecode muss in den Sicherheitseinstellungen von ChatGPT erlaubt sein.",
   extract: (raw) => {
     const login = auth(raw);

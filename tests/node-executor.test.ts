@@ -79,7 +79,7 @@ describe("steps for a node", () => {
     expect(args).toEqual(expect.arrayContaining(["--network", "none", "--read-only", "--cap-drop", "ALL", "no-new-privileges", "type=bind,source=/tmp/job/work,target=/work"]));
     expect(args.slice(-4)).toEqual(["corepack", "pnpm", "run", "check"]);
     expect(args.filter((arg) => arg.startsWith("type=bind"))).toHaveLength(1);
-    expect(dockerArgs({ name: "install", argv: ["npm", "ci"], timeoutSeconds: 10, network: true }, "/w", "c")).toEqual(expect.arrayContaining(["--network", "bridge"]));
+    expect(dockerArgs({ name: "install", argv: ["npm", "ci"], timeoutSeconds: 10, network: true }, "/w", "c", "1000:1000", { network: "ugur-egress-1", env: {} })).toEqual(expect.arrayContaining(["--network", "ugur-egress-1"]));
   });
 });
 

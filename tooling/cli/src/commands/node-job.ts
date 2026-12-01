@@ -3,12 +3,13 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { platform, tmpdir } from "node:os";
 import { join } from "node:path";
+import { egressArgs, openEgress, refusedLine, REGISTRY_HOSTS, type Egress } from "../egress/egress.ts";
 
 /**
  * The check executor of a local node (local-developer-plan.md, L1; ADR 0042 gate 4). It runs only what the job
  * contract allows: package-manager steps the platform derived from its allowlist, each in a fresh container without
  * a shell, without host paths other than the job's own folder, without credentials and, except for installing,
- * without network. The source comes from the platform with the job's one-time token; the node never sees GitHub.
+ * without network. Installing reaches the package registries and nothing else (egress/). The source comes from the platform with the job's one-time token; the node never sees GitHub.
  */
 export const IMAGE = "node:24-bookworm-slim";
 const PROGRAMS = new Set(["pnpm", "npm", "yarn"]);
@@ -22,6 +23,7 @@ export interface JobStep {
   name: string;
   argv: string[];
   timeoutSeconds: number;
+  /** Whether the step reaches the package registries. */
   network: boolean;
 }
 
@@ -84,13 +86,13 @@ export function validJob(value: unknown): value is Job {
 
 /**
  * The docker arguments of one step. Read-only root, no capabilities, no privilege escalation, limits for CPU, memory
- * and processes, a writable home and /tmp in memory, the job folder as the only mount, no network unless installing.
+ * and processes, a writable home and /tmp in memory, the job folder as the only mount, no network but the one it is given.
  */
-export function dockerArgs(step: JobStep, folder: string, container: string, user = defaultUser()): string[] {
+export function dockerArgs(step: JobStep, folder: string, container: string, user = defaultUser(), egress?: Egress): string[] {
   const program = step.argv[0] === "npm" ? step.argv : ["corepack", ...step.argv];
   return [
     "run", "--rm", "--name", container,
-    "--network", step.network ? "bridge" : "none",
+    ...egressArgs(step.network ? egress : undefined),
     "--cpus", "2", "--memory", "4g", "--pids-limit", "1024",
     "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
     "--read-only", "--tmpfs", "/tmp:rw,exec,size=1g,mode=1777", "--tmpfs", "/home/node:rw,exec,size=2g,mode=1777",
@@ -142,6 +144,23 @@ function run(command: string, args: string[], timeoutMs: number, keep: number, o
   });
 }
 
+/**
+ * Runs a step with the network it may have: a fresh one to the registries, or none. What it could not reach stands at
+ * the end of a failed step's output. A string is the reason there was no network.
+ */
+export async function withRegistries<T extends { code: number; output: string }>(step: Pick<JobStep, "network">, body: (egress?: Egress) => Promise<T>): Promise<T | string> {
+  if (!step.network) return body();
+  const egress = await openEgress(REGISTRY_HOSTS);
+  if (typeof egress === "string") return egress;
+  try {
+    const result = await body(egress);
+    const refused = result.code === 0 ? "" : refusedLine(egress);
+    return refused ? { ...result, output: `${result.output}\n${refused}` } : result;
+  } finally {
+    await egress.close();
+  }
+}
+
 async function fetchSource(origin: string, job: Job, folder: string): Promise<string | null> {
   const response = await fetch(`${origin}${job.source.path}`, { headers: { authorization: `Bearer ${job.source.token}` }, redirect: "error", signal: AbortSignal.timeout(120_000) });
   if (!response.ok || !response.body) return `Quelle nicht erhalten (${response.status}).`;
@@ -189,10 +208,14 @@ export async function runJob(origin: string, job: Job, log: (line: string) => vo
       if (left <= 0) return finish("timeout");
       const container = `ugur-job-${job.id.slice(0, 8)}-${index}`;
       const stepStarted = Date.now();
-      const result = await run("docker", dockerArgs(step, join(folder, "work"), container), Math.min(step.timeoutSeconds * 1000, left), job.maxOutputChars, () => {
+      const result = await withRegistries(step, (egress) => run("docker", dockerArgs(step, join(folder, "work"), container, undefined, egress), Math.min(step.timeoutSeconds * 1000, Math.max(1_000, deadline - Date.now())), job.maxOutputChars, () => {
         void run("docker", ["kill", container], 10_000, 200);
-      });
-      steps.push({ name: step.name, command: step.argv.join(" "), exitCode: result.timedOut ? 124 : result.code, durationMs: Date.now() - stepStarted, output: result.output, truncated: result.truncated });
+      }));
+      if (typeof result === "string") {
+        steps.push({ name: step.name, command: step.argv.join(" "), exitCode: 1, durationMs: Date.now() - stepStarted, output: result, truncated: false });
+        return finish(step.name);
+      }
+      steps.push({ name: step.name, command: step.argv.join(" "), exitCode: result.timedOut ? 124 : result.code, durationMs: Date.now() - stepStarted, output: result.output.slice(-job.maxOutputChars), truncated: result.truncated });
       log(`  ${step.name}: ${result.timedOut ? "Zeit abgelaufen" : `Exit ${result.code}`}`);
       if (result.timedOut) return finish("timeout");
       if (result.code !== 0) return finish(step.name);
