@@ -27,7 +27,7 @@ Das Audit fand eine tragfähige Laufzeit (Ports, plattformfreie Schleife, Policy
    - `defineAgent` (A2)
    - `defineWorkflow` (A5)
 4. **Wissensgraph aus Bestandsdaten (D3).** Knoten und Kanten entstehen aus Tickets, Vorhaben, Läufen, Plätzen, Pull Requests und Wissensquellen, ohne Modellaufruf. Jede Kante nennt ihren Beleg. Eine Extraktion durch ein Modell folgt erst, wenn eine Messung zeigt, dass Kontext fehlt.
-5. **React Flow nur für die Nachbarschaftsansicht des Graphen im Office (D4).**
+5. **Nachbarschaftsansicht des Graphen (D4):** Empfohlen war React Flow. Gebaut ist eine SVG-Zeichnung auf dem Server, ohne neue Bibliothek und ohne Client-JavaScript (siehe G2). Für Nachbarn bis Tiefe 2 reicht das; React Flow kommt erst, wenn Ziehen oder Zoomen gebraucht wird.
 6. **Reihenfolge (D5):**
    1. A1 `defineTool`
    2. G1 Graph
@@ -89,6 +89,16 @@ Jede Kante nennt ihren Ursprung und ihren Beleg (URL oder Dokument). Ein neu ind
 - **HTTP:** `GET /api/projects/:id/graph` (Zahlen je Typ), `…/graph/nodes?type=&q=` und `…/graph/node?id=&depth=1|2&edges=`. Die Abfrage `id` nimmt eine ID, einen Pfad oder einen Titel an.
 - **Werkzeug:** `graph_neighbors(node, depth)` für Entwickler und Tech Lead. Die Antwort ist kompakt: eine Zeile je Nachbar, höchstens 40.
 - **Ohne Werkzeug:** Chef und Reviewer bleiben ohne `graph_neighbors`, weil sonst ihre Prompt-Budgets (`tests/api-prompt-budget.test.ts`) überschritten würden.
+
+## G2: Wissensgraph im Office (umgesetzt)
+
+`/settings/projects/[id]/graph` (Feature `apps/office/src/features/graph`), erreichbar über „Wissensgraph“ auf der Projektseite:
+
+- **Links:** Suche (Titel, Pfad, ID) und die Knotentypen mit ihrer Zahl.
+- **Mitte:** die Knoten der Auswahl. Ohne Auswahl stehen dort die Tickets.
+- **Rechts:** der gewählte Knoten mit einem Bild seiner direkten Nachbarn (SVG, bis 24 im Ring) und allen Beziehungen, gruppiert nach Art. Jede Beziehung nennt ihren Beleg: einen Link zu Commit oder Pull Request oder das Dokument. Umschaltbar auf zwei Schritte.
+
+Server Components ohne Client-Code: Die ganze Ansicht steht in der URL (`type`, `q`, `node`, `depth`), jeder Zustand ist verlinkbar. Die Zeichnung ist für Screenreader verborgen; die Liste trägt dieselben Links. `/lab/graph` zeigt die Seite lokal mit Beispieldaten, ohne API und Anmeldung.
 
 ## Folgen
 
