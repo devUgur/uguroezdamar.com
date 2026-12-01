@@ -285,7 +285,7 @@ Mastra (Stand der Doku-Übersicht vom 30.11.2026) gliedert in Agents, Tools, Wor
 | Baustein | Bei uns | Zustand | Lücke |
 | --- | --- | --- | --- |
 | Agent | Rolle in `agents/registry.ts`, Einstellungen in `agent_settings` | läuft | Rolle und Mitarbeiter sind dasselbe (Befund C) |
-| Tool | `tools/*`, gefiltert je Rolle | läuft | `sandbox_run` und `memory_save` gehören keiner Rolle |
+| Tool | `defineTool` in `core/tool.ts` (Zod-Schema, Prüfung, Typen; ADR 0056, A1), `tools/*`, gefiltert je Rolle | läuft | `sandbox_run` und `memory_save` gehören keiner Rolle |
 | Workflow | `workflow/*` mit `WorkflowPort` | läuft | kein Zeitlimit, keine parallelen Schritte |
 | Harness (Dauer, Zeitpläne, Signale) | Alarme der Durable Objects, `scheduled_jobs` nur im Node-Host | teilweise | Aufträge mit Lease und ein Cron auf Cloudflare |
 | Memory | Arbeitsgedächtnis, Thread-Zusammenfassung, Wissensindex | läuft | episodisch und Graph ohne Aufrufer |
