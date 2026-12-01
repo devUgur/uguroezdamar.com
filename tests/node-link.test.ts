@@ -47,6 +47,25 @@ describe("a machine asks to be connected", () => {
     expect((await poll(h, "x")).status).toBe(400);
   });
 
+  it("tells a machine which of its identities still count, and nothing about ids it does not hold", async () => {
+    const h = apiHarness({});
+    const state = (nodeIds: unknown) => h.request("/api/nodes/state", { method: "POST", auth: false, body: { nodeIds } });
+    const { device, userCode, deviceCode } = await asked(h);
+    // Not approved yet: there is no such machine.
+    expect((await state([device.nodeId])).body).toEqual({ states: { [device.nodeId]: "removed" } });
+    expect((await h.request(`/api/nodes/links/${userCode}/approve`, { method: "POST", headers: owner, body: { name: "Laptop" } })).status).toBe(200);
+    expect((await poll(h, deviceCode)).body).toMatchObject({ status: "approved" });
+    const stranger = randomUUID();
+    expect((await state([device.nodeId, stranger])).body).toEqual({ states: { [device.nodeId]: "active", [stranger]: "removed" } });
+    // The owner removes the workplace in the Office: the machine learns it the next time it asks.
+    expect((await h.request(`/api/nodes/${device.nodeId}`, { method: "DELETE", headers: owner })).status).toBe(200);
+    expect((await state([device.nodeId])).body).toEqual({ states: { [device.nodeId]: "removed" } });
+    // Only ids, and only a few: anything else is not a question this route answers.
+    expect((await state(["not-a-uuid"])).status).toBe(400);
+    expect((await state([])).status).toBe(400);
+    expect((await state("x")).status).toBe(400);
+  });
+
   it("is slowed down after ten requests a minute from one address", async () => {
     const h = apiHarness({});
     for (let index = 0; index < 10; index += 1) expect((await start(h, machine())).status).toBe(201);

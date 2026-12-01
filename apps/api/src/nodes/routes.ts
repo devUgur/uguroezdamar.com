@@ -123,6 +123,27 @@ export async function handlePublicNodeEnroll(request: Request, env: Env): Promis
   return json({ nodeId, status: "paired", message: "Gerät registriert. Es übernimmt Prüfungen und Umsetzung, sobald es mit `pnpm ugur node connect` verbunden ist." }, 201);
 }
 
+/**
+ * POST /api/nodes/state, public: a machine asks whether the identities it holds still count. Removing a workplace in
+ * the Office revokes it here, but its key stays on the machine; without this answer the machine believes it is still
+ * paired and refuses to be paired again. The answer is "active" or "removed" and nothing else, for ids the asker
+ * already has: random UUIDs, which name no tenant and open nothing.
+ */
+export async function handlePublicNodeState(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  const input = await parseBody(request);
+  const given = Array.isArray(input?.nodeIds) ? input.nodeIds : [];
+  const ids = [...new Set(given.filter((id): id is string => typeof id === "string" && UUID.test(id)).map((id) => id.toLowerCase()))].slice(0, 8);
+  if (!ids.length || ids.length !== given.length) return json({ error: "The request is incomplete." }, 400);
+  if (await tooManyAttempts(request, env)) return json({ error: "Too many attempts. Wait a minute." }, 429);
+  // The id is the whole question: the row names its tenant, so no tenant filter is possible before it.
+  const rows = await env.DB.prepare(`/* tenant:platform */ SELECT id FROM execution_nodes WHERE id IN (${ids.map(() => "?").join(", ")}) AND status != 'revoked'`)
+    .bind(...ids)
+    .all<{ id: string }>();
+  const active = new Set(rows.results.map((row) => row.id.toLowerCase()));
+  return json({ states: Object.fromEntries(ids.map((id) => [id, active.has(id) ? "active" : "removed"])) });
+}
+
 /** Compares two hex digests without stopping at the first difference. */
 function sameDigest(left: string, right: string): boolean {
   if (left.length !== right.length) return false;

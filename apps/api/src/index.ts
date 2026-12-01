@@ -39,7 +39,7 @@ import { HandoffError, issueHandoff, redeemHandoff } from "./handoff.ts";
 import { handlePolicies } from "./policy/routes.ts";
 import { handleInitiatives } from "./work/initiatives.ts";
 import { handleNodeLinks, handlePublicNodeLinkPoll, handlePublicNodeLinkStart } from "./nodes/link.ts";
-import { handleNodes, handlePublicNodeEnroll, handlePublicNodeSource } from "./nodes/routes.ts";
+import { handleNodes, handlePublicNodeEnroll, handlePublicNodeSource, handlePublicNodeState } from "./nodes/routes.ts";
 import { nodeSessionName } from "./nodes/port.ts";
 
 // Containers of the agents (ADR 0036). Exported so activation is configuration only; unused until wrangler.jsonc binds them.
@@ -398,6 +398,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   // Connecting a machine by approval in the browser: the machine asks and collects without a login (nodes/link.ts).
   if (path === "/api/nodes/link") return handlePublicNodeLinkStart(request, env);
   if (path === "/api/nodes/link/poll") return handlePublicNodeLinkPoll(request, env);
+  // A machine asks whether its identities still count: the Office may have removed its workplace (nodes/routes.ts).
+  if (path === "/api/nodes/state") return handlePublicNodeState(request, env);
   if (path === "/api/nodes/connect" && method === "GET" && request.headers.get("upgrade")?.toLowerCase() === "websocket") {
     const nodeId = url.searchParams.get("nodeId") ?? "";
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(nodeId)) return json({ error: "Node nicht gefunden." }, 404);
