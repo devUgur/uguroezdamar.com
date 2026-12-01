@@ -1,6 +1,5 @@
-import { readWorkingMemory } from "../knowledge/store.ts";
 import { loadAgentSettings, stepsOf } from "../agents/settings.ts";
-import { buildContext, PRIOR_MESSAGES, SUMMARIZE_AFTER, summaryPrompt, type ThreadSummary, unsummarized } from "./context.ts";
+import type { ThreadSummary } from "./context.ts";
 import { finishRun, recordModelCall, recordToolCall, setRunSeat, startRun } from "../usage/ledger.ts";
 import { budgetBlock } from "../work/limits.ts";
 import { spentToday } from "../usage/daily.ts";
@@ -10,16 +9,17 @@ import { APPROVAL_TTL_SECONDS, describeApproval } from "../approvals.ts";
 import type { Env } from "../env.ts";
 import type { ThreadHost, ThreadStorePort, SchedulerPort } from "./thread-store.ts";
 import { agentLevel, decide, loadProjectPolicy, recordDecision } from "../policy/engine.ts";
-import { stepFinished } from "../workflow/engine.ts";
-import { liveViewers } from "../live/presence.ts";
 import { batchedLive, type LiveBatch } from "./live-batch.ts";
 import { loadGithubApp } from "../github/app-store.ts";
 import { emit } from "../events.ts";
-import type { ChatMessage, ToolCall } from "../models/port.ts";
+import type { ChatMessage } from "../models/port.ts";
 import { ModelRouter, type PinnedModel, type RoutedResult } from "../models/router.ts";
-import { hubObjectName, OWNER_TENANT } from "../tenancy.ts";
+import { OWNER_TENANT } from "../tenancy.ts";
 import { BudgetExhausted, SubrequestBudget } from "./budget.ts";
-import { DELTA_FLUSH_MS, HISTORY_LIMIT, STALE_RUN_MS } from "./limits.ts";
+import { HISTORY_LIMIT, STALE_RUN_MS } from "./limits.ts";
+import { DeltaBuffer } from "./delta-buffer.ts";
+import { finishTaskRun } from "./task-outcome.ts";
+import { SUMMARY, ThreadMemory } from "./thread-memory.ts";
 import { runAgentLoop, type LoopEvent } from "./loop.ts";
 import type { Accepted, AgentRuntimePort, AgentStatus, ChatInput, MachineAnswer, ResumeInput } from "./port.ts";
 import { abandonLocalAsk, startLocalAsk } from "../nodes/ask.ts";
@@ -32,6 +32,8 @@ import { PLAN_REVISE, planConversationTools } from "../tools/work.ts";
 import { planConversation } from "../work/plan.ts";
 
 export type { ChatInput, ResumeInput } from "./port.ts";
+/** Kept here for callers from before the split (ADR 0056, A4). */
+export { reviewHasPassingEvidence } from "./task-outcome.ts";
 
 
 interface ProjectRow {
@@ -73,100 +75,11 @@ interface RunState {
 export const cloudNotice = (reason: string) => `Aus der Cloud beantwortet: ${reason}`;
 
 const RUN = "run";
-/** Running summary of the thread's earlier messages (runtime/context.ts). */
-const SUMMARY = "summary";
 const INBOX = "inbox";
 /** Private repositories whose content entered this thread (legacy: true); see ToolContext.markPrivate. */
 type PrivateMark = boolean | string[];
 /** Set once private repository content entered this thread; see ToolContext.markPrivate. */
 const PRIVATE_THREAD = "private";
-type ReviewVerdict = "pass" | "changes_requested" | "needs_human";
-
-interface ReviewResult {
-  verdict: ReviewVerdict;
-  summary: string;
-  findings: string[];
-  evidence: string[];
-}
-
-function parseReviewResult(output: string): ReviewResult {
-  const fallback: ReviewResult = {
-    verdict: "needs_human",
-    summary: "Strukturiertes Prüfergebnis fehlt oder ist ungültig; menschliche Prüfung erforderlich.",
-    findings: [],
-    evidence: [],
-  };
-  const candidate = output.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1] ?? output.slice(output.indexOf("{"), output.lastIndexOf("}") + 1);
-  if (!candidate) return fallback;
-  try {
-    const value: unknown = JSON.parse(candidate);
-    if (!value || typeof value !== "object") return fallback;
-    const record = value as Record<string, unknown>;
-    const verdict = record.verdict;
-    if (verdict !== "pass" && verdict !== "changes_requested" && verdict !== "needs_human") return fallback;
-    const list = (entry: unknown) => Array.isArray(entry)
-      ? entry.filter((item): item is string => typeof item === "string").slice(0, 20).map((item) => item.slice(0, 1_000))
-      : [];
-    return {
-      verdict,
-      summary: typeof record.summary === "string" ? record.summary.slice(0, 2_000) : fallback.summary,
-      findings: list(record.findings),
-      evidence: list(record.evidence),
-    };
-  } catch {
-    return fallback;
-  }
-}
-
-export function reviewHasPassingEvidence(
-  criteria: string | null,
-  events: { type: string; data: string | null }[],
-  evidence: string[],
-): boolean {
-  if (!criteria?.trim() || !evidence.length) return false;
-  const results = new Map<string, unknown | null>();
-  // Real runs of code_verify in this review (node, workstation or CI): commit and state.
-  const runs: { state?: string; commit?: string | null }[] = [];
-  for (const event of events) {
-    if (event.type === "code_verified" && event.data) {
-      try {
-        runs.push(JSON.parse(event.data) as { state?: string; commit?: string | null });
-      } catch {
-        // Not evidence.
-      }
-      continue;
-    }
-    if (event.type !== "tool_result" || !event.data) continue;
-    let tool: string | null = null;
-    try {
-      const data = JSON.parse(event.data) as Record<string, unknown>;
-      tool = typeof data.tool === "string" ? data.tool : null;
-      if (tool === "repo_read_pull_request" || tool === "repo_check_status") {
-        results.set(tool, data.ok === true && typeof data.preview === "string" ? JSON.parse(data.preview) : null);
-      }
-    } catch {
-      // Truncated or malformed tool output is not evidence for an automatic pass.
-      if (tool === "repo_read_pull_request" || tool === "repo_check_status") results.set(tool, null);
-    }
-  }
-  const pull = results.get("repo_read_pull_request") as { truncated?: boolean; head?: { sha?: string }; files?: { patch?: string; patchTruncated?: boolean }[] } | null | undefined;
-  const checkResult = results.get("repo_check_status") as { ref?: string; checks?: unknown[] } | null | undefined;
-  const checks = checkResult?.checks;
-  const head = pull?.head?.sha;
-  const diffComplete = Boolean(
-    pull && pull.truncated === false && Array.isArray(pull.files) && pull.files.length > 0 &&
-    pull.files.every((file) => typeof file.patch === "string" && !file.patchTruncated),
-  );
-  const green = (list: unknown[]) => list.every((check) => check && typeof check === "object" &&
-    (check as Record<string, unknown>).status === "completed" &&
-    (check as Record<string, unknown>).conclusion === "success");
-  const ciGreen = Boolean(head && checkResult?.ref === head && Array.isArray(checks) && checks.length > 0 && green(checks));
-  // A real, green run of exactly the head commit counts like CI (local-developer-plan.md); a red or running CI still blocks.
-  const runGreen = Boolean(head && runs.some((run) => run.state === "passed" && run.commit === head));
-  const ciNotRed = !Array.isArray(checks) || checks.length === 0 || (checkResult?.ref === head && green(checks));
-  return diffComplete && (ciGreen || (runGreen && ciNotRed));
-}
-
 /**
  * The runtime of one chat thread, implementing AgentRuntimePort. It only needs a ThreadHost (its store and its
  * scheduler, ADR 0045) and Env: a Durable Object hosts it on Cloudflare (cloudflare/agent-object.ts), shared SQL on the
@@ -180,12 +93,15 @@ export class ThreadRuntime implements AgentRuntimePort {
   private readonly env: Env;
   /** Live messages of this thread go out bundled (runtime/live-batch.ts): one hub request per burst, not per event. */
   private readonly live: LiveBatch;
+  /** Summary, working memory and the window a run sees (runtime/thread-memory.ts). */
+  private readonly memory: ThreadMemory;
 
   constructor(host: ThreadHost, env: Env) {
     this.state = host.store;
     this.scheduler = host.scheduler;
     this.live = batchedLive(env);
     this.env = this.live.env;
+    this.memory = new ThreadMemory(this.state, this.env);
   }
 
   async chat(input: ChatInput): Promise<Accepted> {
@@ -216,7 +132,7 @@ export class ThreadRuntime implements AgentRuntimePort {
     if (run) {
       if (run.runId) await finishRun(this.env, run.tenantId ?? OWNER_TENANT, run.runId, "stopped", { steps: run.steps, stages: run.stages, outcome: "gestoppt" });
       await emit(this.env, { tenantId: run.tenantId, threadId: run.threadId, agentId: run.agentId, projectId: run.projectId, taskId: run.taskId, type: "stopped", data: { steps: run.steps } });
-      if (run.taskId) await this.finishTaskRun(run, "cancelled", "Agentenlauf gestoppt. Die Aufgabe kann nach Prüfung erneut gestartet werden.");
+      if (run.taskId) await finishTaskRun(this.env, run, "cancelled", "Agentenlauf gestoppt. Die Aufgabe kann nach Prüfung erneut gestartet werden.");
     }
   }
 
@@ -240,7 +156,7 @@ export class ThreadRuntime implements AgentRuntimePort {
   }
 
   async history(): Promise<ChatMessage[]> {
-    return this.recent(200);
+    return this.memory.recent(200);
   }
 
   async reset(): Promise<void> {
@@ -268,7 +184,7 @@ export class ThreadRuntime implements AgentRuntimePort {
     if (run && Date.now() - run.touchedAt > STALE_RUN_MS) {
       await this.state.delete(RUN);
       if (run.runId) await finishRun(this.env, run.tenantId ?? OWNER_TENANT, run.runId, "failed", { steps: run.steps, stages: run.stages, outcome: "abgelaufen" });
-      if (run.taskId) await this.finishTaskRun(run, "failed", "Agentenlauf ist abgelaufen. Bitte Aufgabe prüfen und erneut starten.");
+      if (run.taskId) await finishTaskRun(this.env, run, "failed", "Agentenlauf ist abgelaufen. Bitte Aufgabe prüfen und erneut starten.");
       return undefined;
     }
     return run;
@@ -405,7 +321,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       }
       if (run.runId) await finishRun(this.env, run.tenantId, run.runId, outcome.kind === "done" ? "done" : "failed", { steps: run.steps, stages: run.stages + 1, outcome: outcome.reply });
       const hasQueuedMessage = ((await this.state.get<string[]>(INBOX)) ?? []).length > 0;
-      if (run.taskId && !hasQueuedMessage) await this.finishTaskRun(run, outcome.kind === "done" ? "done" : "failed", outcome.reply);
+      if (run.taskId && !hasQueuedMessage) await finishTaskRun(this.env, run, outcome.kind === "done" ? "done" : "failed", outcome.reply);
       await this.state.delete(RUN);
       await this.startQueued(base);
     } catch (error) {
@@ -413,7 +329,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       await this.state.delete(RUN);
       const message = error instanceof Error ? error.message : String(error);
       if (run.runId) await finishRun(this.env, run.tenantId, run.runId, "failed", { steps: run.steps, stages: run.stages + 1, outcome: message });
-      if (run.taskId) await this.finishTaskRun(run, "failed", message).catch(() => undefined);
+      if (run.taskId) await finishTaskRun(this.env, run, "failed", message).catch(() => undefined);
       await emit(this.env, { ...base, type: "error", data: { message } }).catch(() => undefined);
     }
   }
@@ -498,10 +414,9 @@ export class ThreadRuntime implements AgentRuntimePort {
       },
     };
     // Every stage may run in a fresh object instance: the summary comes from storage, not from memory.
-    this.summaryCache = (await this.state.get<ThreadSummary>(SUMMARY)) ?? null;
-    this.workingMemory = (await readWorkingMemory(this.env, tenantId, agentId, projectId))?.content ?? null;
+    await this.memory.load(tenantId, agentId, projectId);
     if (run.stages === 0 && run.historyFrom !== undefined) {
-      await this.summarize({ tenantId, agentId, projectId, threadId, taskId: run.taskId, runId: run.runId, runFrom: run.historyFrom, router, budget, strict: privateContent() });
+      await this.memory.summarize({ tenantId, agentId, projectId, threadId, taskId: run.taskId, runId: run.runId, runFrom: run.historyFrom, router, budget, strict: privateContent() });
     }
     // A conversation bound to an initiative that is no step of its planning: Ugur talks with the planner about the plan.
     const planTalk = run.taskId ? await planConversation(this.env, tenantId, run.taskId, threadId, PLAN_REVISE) : null;
@@ -526,7 +441,7 @@ export class ThreadRuntime implements AgentRuntimePort {
         }) + (run.taskId ? (planTalk ?? "") : conversationRule(seat ? { ...seat, cloudReason: run.cloudReason } : null)),
       },
       history: {
-        recent: () => this.context(run.historyFrom),
+        recent: () => this.memory.context(run.historyFrom),
         append: (message) => this.append(notice && message.role === "assistant" && !message.toolCalls?.length && typeof message.content === "string" ? { ...message, content: noticed(message.content) } : message),
       },
       model: async (request, onDelta) => {
@@ -688,148 +603,10 @@ export class ThreadRuntime implements AgentRuntimePort {
     return { ...run, runId };
   }
 
-  private async finishTaskRun(run: RunState, outcome: "done" | "failed" | "cancelled", output: string): Promise<void> {
-    if (!run.taskId) return;
-    const review = await this.env.DB.prepare("/* tenant:parent */ SELECT id FROM task_reviews WHERE thread_id = ? AND status = 'running'")
-      .bind(run.threadId).first<{ id: string }>();
-    if (review) {
-      await this.finishTaskReview(run, review.id, outcome, output);
-      // A QA step of the delivery workflow: the engine reads the verdict and moves on.
-      await stepFinished(this.env, { tenantId: run.tenantId ?? OWNER_TENANT, threadId: run.threadId, outcome, output });
-      return;
-    }
-    // A step of the delivery workflow: the engine decides the task's status and the next role (ADR 0040, P3).
-    if (await stepFinished(this.env, { tenantId: run.tenantId ?? OWNER_TENANT, threadId: run.threadId, outcome, output })) return;
-    const status = outcome === "done" ? "review" : "blocked";
-    const result = await this.env.DB.prepare(
-      "/* tenant:parent */ UPDATE tasks SET status = ?, output = ?, updated_at = unixepoch() WHERE id = ? AND status = 'in_progress'",
-    ).bind(status, output.slice(0, 5_000), run.taskId).run();
-    if (!result.meta.changes) return;
-    await emit(this.env, {
-      tenantId: run.tenantId,
-      taskId: run.taskId,
-      projectId: run.projectId,
-      type: "task_updated",
-      data: { status, agentId: run.agentId, threadId: run.threadId, source: "agent-runtime" },
-    });
-  }
-
-  private async finishTaskReview(run: RunState, reviewId: string, outcome: "done" | "failed" | "cancelled", output: string): Promise<void> {
-    let result = outcome === "done" ? parseReviewResult(output) : null;
-    if (result?.verdict === "pass") {
-      const [review, events] = await Promise.all([
-        this.env.DB.prepare("/* tenant:parent */ SELECT t.acceptance_criteria FROM task_reviews r JOIN tasks t ON t.id = r.task_id WHERE r.id = ? AND r.thread_id = ?")
-          .bind(reviewId, run.threadId).first<{ acceptance_criteria: string | null }>(),
-        this.env.DB.prepare("SELECT type, data FROM events WHERE tenant_id = ? AND thread_id = ? AND type IN ('tool_result', 'code_verified') ORDER BY id")
-          .bind(run.tenantId, run.threadId).all<{ type: string; data: string | null }>(),
-      ]);
-      if (!reviewHasPassingEvidence(review?.acceptance_criteria ?? null, events.results, result.evidence)) {
-        result = {
-          ...result,
-          verdict: "needs_human",
-          summary: "Ein automatisches Bestehen ist nicht ausreichend belegt: Abnahmekriterien, vollständiger PR-Diff oder erfolgreiche abgeschlossene CI-Checks fehlen.",
-        };
-      }
-    }
-    const status = outcome === "done" ? "completed" : outcome;
-    const verdict = result?.verdict ?? null;
-    const nextTaskStatus = outcome !== "done" ? "blocked" : verdict === "changes_requested" ? "in_progress" : "qa";
-    const statements = await this.env.DB.batch([
-      this.env.DB.prepare(
-        `/* tenant:parent */ UPDATE tasks SET status = ?, escalated = CASE WHEN ? = 'changes_requested' THEN 1 ELSE escalated END,
-          escalated_at = CASE WHEN ? = 'changes_requested' THEN unixepoch() ELSE escalated_at END, updated_at = unixepoch()
-          WHERE id = ? AND status = 'qa' AND EXISTS (
-            SELECT 1 FROM task_reviews WHERE id = ? AND status = 'running'
-          )`,
-      ).bind(nextTaskStatus, verdict, verdict, run.taskId, reviewId),
-      this.env.DB.prepare(
-        `/* tenant:parent */ UPDATE task_reviews SET status = ?, verdict = ?, summary = ?, findings = ?, evidence = ?, raw_output = ?, error = ?, completed_at = unixepoch()
-          WHERE id = ? AND status = 'running'`,
-      ).bind(
-        status,
-        verdict,
-        result?.summary ?? (outcome === "done" ? "Prüfergebnis nicht lesbar; menschliche Prüfung erforderlich." : null),
-        JSON.stringify(result?.findings ?? []),
-        JSON.stringify(result?.evidence ?? []),
-        output.slice(0, 12_000),
-        outcome === "done" ? null : output.slice(0, 2_000),
-        reviewId,
-      ),
-    ]);
-    if (!statements[1]?.meta.changes) return;
-    await emit(this.env, {
-      tenantId: run.tenantId,
-      agentId: run.agentId,
-      threadId: run.threadId,
-      taskId: run.taskId,
-      projectId: run.projectId,
-      type: "task_review_completed",
-      data: { reviewId, status, verdict, findings: result?.findings ?? [] },
-    });
-    await emit(this.env, {
-      tenantId: run.tenantId,
-      threadId: run.threadId,
-      taskId: run.taskId,
-      projectId: run.projectId,
-      type: "task_updated",
-      data: { status: nextTaskStatus, reviewerId: run.agentId, reviewId, verdict, source: "qa-runtime" },
-    });
-  }
-
   private append(message: ChatMessage): Promise<void> {
     return this.state.messages.append(message);
   }
 
-  /** The thread as the model sees it in this run (runtime/context.ts); runs from before the builder keep the old window. */
-  private async context(runFrom: number | undefined): Promise<ChatMessage[]> {
-    if (runFrom === undefined) return this.recent(HISTORY_LIMIT);
-    const rows = await this.state.messages.window(runFrom, PRIOR_MESSAGES);
-    return buildContext(rows, runFrom, this.summaryCache, this.workingMemory);
-  }
-
-  private summaryCache: ThreadSummary | null = null;
-  private workingMemory: string | null = null;
-
-  /**
-   * Folds earlier messages into the thread summary with the cheap role model, once at the start of a run and only when
-   * enough has piled up. A failure keeps the old summary; the run goes on either way.
-   */
-  private async summarize(input: { tenantId: string; agentId: string; projectId: string; threadId: string; taskId?: string; runId?: string; runFrom: number; router: ModelRouter; budget: SubrequestBudget; strict: boolean }): Promise<void> {
-    this.summaryCache = (await this.state.get<ThreadSummary>(SUMMARY)) ?? null;
-    const rows = await this.state.messages.between(this.summaryCache?.upTo ?? 0, input.runFrom);
-    const pending = unsummarized(rows, input.runFrom, this.summaryCache);
-    if (pending.length < SUMMARIZE_AFTER) return;
-    const started = Date.now();
-    try {
-      const result = await input.router.chat("worker-cheap", { messages: summaryPrompt(this.summaryCache, pending), temperature: 0.2, maxTokens: 1_200 }, { budget: input.budget, privateContent: input.strict });
-      const text = result.message.content?.trim();
-      if (text) {
-        this.summaryCache = { text: text.slice(0, 4_000), upTo: pending.at(-1)?.id ?? this.summaryCache?.upTo ?? 0 };
-        await this.state.put(SUMMARY, this.summaryCache);
-      }
-      await recordModelCall(this.env, {
-        tenantId: input.tenantId, runId: input.runId, agentId: input.agentId, projectId: input.projectId, threadId: input.threadId, taskId: input.taskId,
-        step: 0, alias: "context-summary", provider: result.target.provider, model: result.target.model, status: "ok",
-        tokensIn: result.usage.inputTokens, tokensOut: result.usage.outputTokens, cacheReadTokens: result.usage.cacheReadTokens,
-        price: result.price, priceSource: result.priceSource, costUsd: result.costUsd, uncachedUsd: result.uncachedUsd,
-        latencyMs: Date.now() - started, keySource: result.keySource, strictPolicy: input.strict, attempts: result.attempts,
-      });
-    } catch (error) {
-      console.error("thread summary failed", error instanceof Error ? error.message : error);
-      await recordModelCall(this.env, {
-        tenantId: input.tenantId, runId: input.runId, agentId: input.agentId, projectId: input.projectId, threadId: input.threadId,
-        step: 0, alias: "context-summary", provider: "router", model: "worker-cheap", status: "error", latencyMs: Date.now() - started,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
-
-  private async recent(limit: number): Promise<ChatMessage[]> {
-    const messages: ChatMessage[] = (await this.state.messages.recent(limit)).map(({ id: _id, ...message }) => message);
-    // A window must not open with tool results whose call fell outside it.
-    while (messages.length && messages[0]?.role === "tool") messages.shift();
-    return messages;
-  }
 }
 
 /** The keyed values a thread keeps besides its messages; moved along when a thread changes host (R6a). */
@@ -862,51 +639,5 @@ function parsePinned(value: string | null | undefined): PinnedModel | undefined 
     return typeof parsed.provider === "string" && typeof parsed.model === "string" ? { provider: parsed.provider, model: parsed.model } : undefined;
   } catch {
     return undefined;
-  }
-}
-
-/** Collects streamed answer text and sends it to the live hub every DELTA_FLUSH_MS. */
-class DeltaBuffer {
-  private text = "";
-  private step = 0;
-  private timer: ReturnType<typeof setTimeout> | undefined;
-  private sending: Promise<unknown> = Promise.resolve();
-
-  constructor(
-    private readonly env: Env,
-    private readonly tenantId: string,
-    private readonly agentId: string,
-    private readonly threadId: string,
-    /** The seat whose developer answers; null for the cloud and every other agent. */
-    private readonly seatId: string | null,
-  ) {}
-
-  /** The tenant's own hub: a thread's text never goes to another tenant's browsers (ADR 0049). */
-  private get hub(): string {
-    return hubObjectName(this.tenantId);
-  }
-
-  /** Whether anyone listens; read once per stage from D1. Nobody connected: the text arrives with the final message. */
-  private listening: Promise<boolean> | undefined;
-
-  push(step: number, text: string): void {
-    this.listening ??= liveViewers(this.env.DB, this.hub).then((viewers) => viewers.sockets > 0, () => true);
-    if (step !== this.step && this.text) void this.flush();
-    this.step = step;
-    this.text += text;
-    this.timer ??= setTimeout(() => void this.flush(), DELTA_FLUSH_MS);
-  }
-
-  async flush(): Promise<void> {
-    if (this.timer !== undefined) clearTimeout(this.timer);
-    this.timer = undefined;
-    if (this.text) {
-      const message = JSON.stringify({ type: "delta", agentId: this.agentId, threadId: this.threadId, ...(this.seatId ? { seatId: this.seatId } : {}), step: this.step, text: this.text });
-      this.text = "";
-      this.sending = this.sending
-        .then(async () => ((await this.listening) === false ? 0 : this.env.HUB.get(this.hub).broadcast(message)))
-        .catch((error) => console.error("delta broadcast failed", error));
-    }
-    await this.sending;
   }
 }
