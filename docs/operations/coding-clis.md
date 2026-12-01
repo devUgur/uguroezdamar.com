@@ -11,8 +11,9 @@ pnpm ugur node coder test codex --stage dev     # eine Frage im Container mit de
 pnpm ugur node coder logout codex --stage dev   # löscht sie hier; beim Anbieter zusätzlich widerrufen
 ```
 
-- Docker muss laufen. Das CLI selbst muss auf dem Rechner nicht installiert sein.
+- Docker muss laufen, Engine 28 oder neuer. Das CLI selbst muss auf dem Rechner nicht installiert sein.
 - Jede Anmeldung liegt verschlüsselt unter `~/.ugur/nodes/<id>.<cli>.json`. Deine Desktop-Anmeldungen bleiben unberührt.
 - Welches CLI ein Projekt nutzt, steht im Portal auf der Projektseite unter „Umsetzung auf deinen Rechnern“.
 - Nie eine `auth.json` von einem Rechner auf einen anderen kopieren: Beide würden sich gegenseitig abmelden. Auf jedem Rechner einmal `login`.
+- Der Container erreicht nur die Hosts seines CLI (`hosts` im Adapter) und die Paketregistries. Meldet der Node „Vom Netz des Containers abgelehnt“, fehlt ein Host oder etwas wollte woandershin.
 - Eine Version anheben: `version` im Adapter (`tooling/cli/src/coders/`) ändern, dann `node coder test`.

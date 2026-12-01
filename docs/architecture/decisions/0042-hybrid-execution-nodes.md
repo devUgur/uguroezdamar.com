@@ -44,7 +44,7 @@ Die Cloud-Control-Plane und die isolierte Cloudflare-Workstation existieren bere
 3. **Presence-Verbindung (umgesetzt):** `pnpm ugur node connect <node-id> --stage dev|prod` entsperrt den privaten Schlüssel lokal und baut ausgehend eine hibernierbare WebSocket-Verbindung auf. `NodeSession` validiert frische Ed25519-Challenges, begrenzt Nachrichten, Connections und Heartbeat-Ausfall; Status, CPU/RAM, Container- und Modellfähigkeiten werden im Portal gezeigt. Reconnect nutzt exponentiellen Backoff. Revocation schließt den Socket.
 4. **Executor:** versionierter Task-Lease-Vertrag und isolierter, rootless Container-Adapter; nur lesende Tasks zuerst. Kill, Timeout, Netzwerkregeln, Quoten und Cleanup werden vor Schreibrechten belegt.
 5. **Scheduling und Modelle:** capability-basiertes Routing unter Daten- und Kostenpolicy; explizite Fallback-Entscheidung, nachvollziehbare Metriken und Modelldiscovery ohne Secrets.
-6. **Mehrmandant und Self-Hosting:** eigene Identitäts-/Rollenmodelle, getrennte Limits, operative Doku und Provider-Adapter vor externer Freigabe.
+6. **Mehrmandant und Self-Hosting:** eigene Identitäts-/Rollenmodelle, getrennte Limits, operative Doku und Provider-Adapter vor externer Freigabe. Dazu gehört ein Netz je Container, das nur freigegebene Hosts erreicht: gebaut, Beleg mit echten Containern offen (Nachtrag „Netz der Container“).
 
 Jedes Gate erfordert eine Dev-Abnahme. Die Node-Verbindung und Container-Ausführung werden nicht aktiviert oder deployt, bevor Authentifizierung, Isolation, Migration und Widerruf geprüft sind. Produktion bleibt eine separate Owner-Freigabe.
 
@@ -87,7 +87,7 @@ Gate 4 (Executor) folgt als L1: zuerst `code_verify` auf dem Node, danach das Co
   - **Ausgabe:** gekürzt und auf Token-Muster geprüft, auf dem Node und noch einmal auf der Plattform. Es läuft ein Auftrag zur Zeit.
 - **Wiederverwendung:** Das Ergebnis gilt eine Stunde je Commit und Befehl. Die QA nutzt den Lauf des Entwicklers, statt ihn zu wiederholen. Jeder Lauf schreibt `sandbox_run` mit `way: node`.
 - **Windows:** Docker Desktop meldet sich nicht als rootless, weil es in einer eigenen VM läuft. Diese VM gilt hier als Isolationsgrenze. Unter Linux wird rootless Docker empfohlen; der Container läuft mit der Benutzer-ID des Nodes.
-- **Bekannte Grenze:** `install` hat offenes Netz und führt Lifecycle-Skripte aus. Für die eigenen Repositories des Owners ist das vertretbar. Für fremde Repositories braucht es vorher einen Registry-Proxy (Gate 6).
+- **Bekannte Grenze:** `install` hat offenes Netz und führt Lifecycle-Skripte aus. Für die eigenen Repositories des Owners ist das vertretbar. Für fremde Repositories braucht es vorher einen Registry-Proxy (Gate 6). Überholt: Nachtrag „Netz der Container“.
 
 ## Nachtrag 30.11.2026: der Entwickler auf dem Node (L3)
 
@@ -108,7 +108,7 @@ Gate 4 (Executor) folgt als L1: zuerst `code_verify` auf dem Node, danach das Co
   - Dann endet der Schritt wie jeder andere. Wächter, QA und Merge entscheiden unverändert.
   - Eine Antwort gilt nur für den Auftrag, der für diesen Node und Mandanten offen ist, und nur einmal.
 - **Codex:** folgt als zweiter Adapter. Dessen Abo-Anmeldung erneuert sich selbst. Würde der Container sie erneuern, könnte die Anmeldung des Owners auf seinem Rechner ungültig werden. Das muss vorher gelöst sein.
-- **Bekannte Grenze:** Der Container hat offenes Netz. Für die eigenen Repositories des Owners ist das vertretbar. Vor fremden Repositories braucht es einen Egress-Proxy, der nur Modell-API und Paketquellen durchlässt (Gate 6).
+- **Bekannte Grenze:** Der Container hat offenes Netz. Für die eigenen Repositories des Owners ist das vertretbar. Vor fremden Repositories braucht es einen Egress-Proxy, der nur Modell-API und Paketquellen durchlässt (Gate 6). Überholt: Nachtrag „Netz der Container“.
 
 ## Nachtrag 30.11.2026: eine Verbindung je Node, Ergebnisse überleben einen Abbruch
 
@@ -177,3 +177,15 @@ Der Owner soll beim Verbinden einer Maschine nichts abtippen oder kopieren müss
 ## Nachtrag 01.12.2026: mehrere CLIs
 
 Codex und GitHub Copilot sind neben Claude Code angebunden, die Anmeldung von Codex ist gelöst: [ADR 0052](0052-coding-clis-behind-one-contract.md). `node coder-token` heißt jetzt `node coder login claude`; der alte Name gilt weiter.
+
+## Nachtrag 01.12.2026: Netz der Container (Teil von Gate 6)
+
+- **Netz:** Jeder Lauf mit Netz bekommt ein eigenes internes Docker-Netz (`--internal`, ohne IPv6, `gateway_mode_ipv4=isolated`). Ohne `isolated` wäre der Rechner über die Gateway-Adresse des Netzes erreichbar. Nötig ist Docker Engine 28 oder neuer. Lässt sich das Netz nicht anlegen, startet der Lauf nicht; es gibt keinen Rückfall auf das offene Netz.
+- **Proxy:** Ein Container aus `node:24-bookworm-slim` steht in diesem und im offenen Netz (`tooling/cli/src/egress/`). Sein Skript kommt auf der Befehlszeile, er hat keinen Mount, kein Geheimnis und keine neue Bibliothek. Er nimmt nur CONNECT auf Port 443 zu exakt gelisteten Namen an, löst sie selbst auf und wählt keine private Adresse.
+- **TLS bleibt zu.** Der Proxy liest nur den Servernamen, den der Client unverschlüsselt sendet, und verlangt, dass er dem angefragten Host gleicht. Sonst ließe sich über ein CDN mit einem gelisteten Namen eine fremde Seite erreichen. Ein verschlüsselter Servername (ECH) wird abgelehnt.
+- **Hosts:** Das CLI und `node coder test` erreichen das Feld `hosts` ihres Adapters und die Paketregistries (npm, yarn). `install` erreicht nur die Registries, der Login per Gerätecode nur die Hosts des CLI. Alle anderen Schritte haben weiter `--network none`.
+- **Nicht erlaubt** sind Downloads von GitHub-Releases, `nodejs.org` und Browser-CDNs. Ein Paket, das beim Installieren dort ein Programm lädt, scheitert. Bei einem gescheiterten Schritt steht der abgelehnte Host am Ende seiner Ausgabe.
+- **Aufräumen:** Netz, Proxy und alles im Netz verschwinden nach dem Lauf, beim Ende des Prozesses und bei Ctrl+C. Wird der Prozess hart beendet, endet der Proxy mit seinem stdin und der verbliebene Container hat keinen Weg nach außen; der nächste Lauf oder Start entfernt ihn. Netze lebender Prozesse und anderer Rechner bleiben unberührt.
+- **Was bleibt:** Ein erlaubter Host ist selbst ein Weg. Schadcode kann mit einem fremden Konto bei npm veröffentlichen oder beim Modellanbieter Daten ablegen, bei Copilot auch über `api.github.com`. Das Netz begrenzt die Wege, es schließt sie nicht.
+- **Belegt durch:** `tests/node-egress.test.ts` (Regeln des Proxys mit echtem TLS-Handshake, Argumente der Container).
+- **Offen:** der Lauf mit echten Containern, `UGUR_DOCKER_TESTS=1 pnpm vitest run tests/node-egress.docker.test.ts`. Er prüft erlaubten Host, fremden Host, direkte Adresse, den Rechner selbst, Installation mit npm, pnpm und yarn, Aufräumen und je CLI, ob es den Proxy beachtet und mit seinen Hosts auskommt. Bis dahin gilt nichts davon als nachgewiesen. Linux und macOS sind nicht geprüft.
