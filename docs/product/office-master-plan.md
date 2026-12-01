@@ -39,6 +39,8 @@ Dieser Abschnitt sagt, woran gerade gearbeitet wird. Es gibt genau einen Schritt
 | Gebaut, Abnahme mit echten Anmeldungen offen | **Mehrere CLIs und Abos.** Claude Code, Codex und GitHub Copilot hinter einem Vertrag, Wahl je Projekt, Ausweichen bei leerem Kontingent ([ADR 0052](../architecture/decisions/0052-coding-clis-behind-one-contract.md)) | Rechner meldet mehrere CLIs; ein Ticket läuft über Codex | CLI-Sitzung |
 | Später | Lokale Modelle, Egress-Proxy (Phase 6) | | |
 
+**Stand Abos auf den Rechnern (01.12.2026):** Koppeln, Abo anmelden und Verbinden sind ein Ablauf (`pnpm ugur setup`, `pnpm ugur node join`, `pnpm ugur node coder login`); der Agent meldet eine neue Anmeldung oder gestartetes Docker innerhalb einer Minute; Sonnet ist die Regel, Haiku für kleine und Opus für kritische Tickets, nach einer Rückgabe der QA eine Klasse höher ([ADR 0052, Nachtrag 1](../architecture/decisions/0052-coding-clis-behind-one-contract.md), [Betrieb](../operations/coding-clis.md)). Offen, Sache des Owners: auf dem zweiten Computer das Abo anmelden, auf dem ersten Docker starten und den doppelten Arbeitsplatz entfernen; danach ein echtes Ticket je Rechner als Beleg. Offen, nicht gebaut: Start des Agenten ohne Terminal und Passphrase nach einem Neustart (E11).
+
 Phase 1 ist bis auf den Beweislauf fertig (Abschnitt 9). Der Beweislauf wird als Szenario-Test in S1 nachgeholt und danach einmal auf dev bestätigt.
 
 **Stand S1 (30.11.2026):**

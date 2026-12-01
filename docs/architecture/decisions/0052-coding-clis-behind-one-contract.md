@@ -44,6 +44,20 @@ Beim Umbau gefunden und behoben:
 
 Daraus folgt: **Ein Abo arbeitet nur für seinen Inhaber.** Vor anderen Mandanten melden diese sich auf ihren eigenen Rechnern mit ihren eigenen Abos an; ein gemeinsamer Abo-Pool entsteht nie.
 
+## Nachtrag 1 (01.12.2026): geführte Anmeldung, Standardmodell als Regel
+
+Anlass: Der zweite Computer des Owners war gekoppelt und verbunden, nahm aber kein Ticket. Nichts im Ablauf führte zur Anmeldung eines CLI, und die Modellwahl schickte fast jede Umsetzung an das größte Modell.
+
+1. **Koppeln, anmelden, verbinden ist ein Ablauf.** `pnpm ugur node join` fragt nach dem Koppeln, mit welchem Abo der Rechner programmiert, und verbindet erst danach; `pnpm ugur setup` führt denselben Weg. `pnpm ugur node coder login` ohne Namen fragt, welches CLI. Für Claude Code startet der Befehl `claude setup-token` selbst (ohne installiertes Claude Code dieselbe Version über `npx`); gelesen wird der Token weiter nur aus der Zwischenablage, nie aus der Ausgabe.
+2. **Der Rechner sagt, ob er arbeitsbereit ist.** Der Agent nennt beim Start, was fehlt (Docker, Anmeldung), mit dem Befehl. Zwischen den Lebenszeichen sieht er alle 20 Sekunden nach, ob eine Anmeldung dazukam oder Docker sich änderte, und meldet es sofort; das Office wartet nicht mehr bis zu vier Minuten. Während eines Auftrags ruht diese Prüfung.
+3. **Die Klasse „Standard“ ist die Regel** (`coderTier` in `apps/api/src/nodes/port.ts`): T0 und T1 werden „klein“, T4 „groß“, alles andere „Standard“. Vorher lagen T3 und T4 beide auf „groß“, und T3 bekommt jedes Ticket, in dem „implementier“, „Backend“ oder „Datenbank“ steht. Für Claude Code heißt das Sonnet statt Opus; das schont das Kontingent des Abos, das für Opus am engsten ist.
+4. **Nach einer Rückgabe der QA eine Klasse höher.** `tasks.escalated` setzt die QA schon für die Cloud (ADR 0043); die Rechner lesen dasselbe Feld. Ein verlorener Auftrag oder eine Runde ohne grüne Prüfung hebt die Klasse nicht: Das sagt nichts über das Modell.
+5. Das Ereignis `local_implementation` (`started`) nennt CLI und Klasse; welches Modell antwortete, steht wie bisher an jedem Schritt des Verlaufs.
+
+Verworfen: feste Modellversionen im Adapter (ein neues Modell bräuchte ein Release des Agenten; die Aliasse folgen dem Abo), eine eigene Einstellung für die Modellwahl je Projekt (die Einstufung am Ticket lässt sich schon überschreiben), der Parameter `--effort` (ohne Messung, welcher Wert sich lohnt, bleibt es beim Standard des Modells).
+
+Belegt durch `tests/node-coders.test.ts`, `tests/node-implement.test.ts`, `tests/node-cli-connection.test.ts`, `tests/office-settings.test.ts`. **Nicht belegt:** die geführte Anmeldung in einem echten Terminal (sie braucht den Browser und das Abo des Owners) und ein Ticket mit dem Standardmodell auf einem Rechner.
+
 ## Verworfen
 
 - **Desktop-Anmeldung in den Container einhängen** (`~/.claude`, `~/.codex`): gibt dem Container Verlauf, Einstellungen und Plugins, und zwei Nutzer einer Codex-Anmeldung melden sich gegenseitig ab.
