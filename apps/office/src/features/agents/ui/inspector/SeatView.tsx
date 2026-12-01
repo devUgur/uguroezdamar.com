@@ -5,7 +5,7 @@ import Link from "next/link";
 import { cn } from "@ugur/core";
 import { CloudIcon, MessageSquareIcon, MonitorIcon, SlidersHorizontalIcon, UserRoundIcon } from "lucide-react";
 import { Badge, Button, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Tabs, TabsContent, TabsList, TabsTrigger } from "@ugur/ui";
-import { BLOCKER, memoryText, platformText, READY_LABEL, readinessOf, seenText, twinText } from "@/src/lib/seat";
+import { BLOCKER, codersText, memoryText, platformText, READY_LABEL, readinessOf, seenText, twinText } from "@/src/lib/seat";
 import { ThreadLink } from "../chat/ThreadLink";
 import type { AgentSummary, OfficeDelivery, OfficeScope, OfficeTask, PolicyCatalog, Seat, SeatRun, ThreadProject } from "../../types";
 import { runningStep } from "../board/progress";
@@ -55,7 +55,7 @@ function deviceRows({ kind, device, capabilities, projectId, lastSeenAt, status 
   if (device?.logicalCpus) rows.push(["Prozessor", `${device.logicalCpus} Kerne`]);
   if (device?.memoryBytes) rows.push(["Speicher", memoryText(device.memoryBytes)]);
   if (capabilities) {
-    rows.push(["Programmiert mit", capabilities.coders.join(", ") || "kein CLI angemeldet"]);
+    rows.push(["Programmiert mit", codersText(capabilities) ?? "kein Abo angemeldet"]);
     rows.push(["Docker", capabilities.containers ? "läuft" : "läuft nicht"]);
   }
   rows.push(["Arbeitet für", projectId ? projectName(projectId) : "alle Projekte"]);
@@ -173,6 +173,11 @@ export function SeatView({ seat, person, developer, state, scope, scopeName, tas
                   <span className="font-medium">{BLOCKER[blocker].label}.</span> {BLOCKER[blocker].hint}
                 </p>
               ))}
+          {ready !== "offline" && blockers.length ? (
+            <Link href="/settings/machines" className="self-start underline underline-offset-4">
+              Befehle unter Einstellungen → Rechner
+            </Link>
+          ) : null}
         </section>
       ) : null}
 

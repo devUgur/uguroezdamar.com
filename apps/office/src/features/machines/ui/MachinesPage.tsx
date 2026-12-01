@@ -1,5 +1,6 @@
 import { CopyBlock } from "@/src/ui/CopyBlock";
 import { Block, Box, Notice, Page } from "@/src/ui/parts";
+import { MODEL_RULE } from "@/src/lib/seat";
 import { connectSteps } from "../setup";
 import type { Machines } from "../types";
 import { SeatCard } from "./SeatCard";
@@ -13,7 +14,7 @@ export function MachinesPage({ data }: { data: Machines }) {
       intro="Jeder verbundene Computer ist ein Arbeitsplatz mit eigenem Entwickler und setzt ein Ticket zur Zeit um, mit dem Coding-CLI deines Abos. Verbunden heißt noch nicht arbeitsbereit: Jeder Platz sagt, was ihm fehlt. Ist keiner frei, übernimmt der Entwickler in der Cloud."
     >
       {error ? <Notice tone="error">{error}</Notice> : null}
-      <Block title={`Arbeitsplätze (${seats.length})`}>
+      <Block title={`Arbeitsplätze (${seats.length})`} hint={MODEL_RULE}>
         <ul className="grid items-start gap-3 @3xl:grid-cols-2">
           {seats.map((seat) => (
             <li key={seat.id}>

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { commands, connectSteps, missing, USER_CODE } from "../apps/office/src/features/machines/setup.ts";
-import { deviceText, memoryText, readinessOf, READY_LABEL, seenText, twinText } from "../apps/office/src/lib/seat.ts";
+import { codersText, deviceText, memoryText, MODEL_RULE, readinessOf, READY_LABEL, seenText, twinText } from "../apps/office/src/lib/seat.ts";
 import type { Seat } from "../apps/office/src/features/machines/types.ts";
 import { cellText } from "../apps/office/src/features/data/format.ts";
 import { isCurrent, OVERVIEW, SECTIONS, SETTINGS } from "../apps/office/src/lib/settingsMenu.ts";
@@ -121,6 +121,9 @@ describe("connecting a machine from the office", () => {
   it("names the stage and this office, in a form the CLI accepts", () => {
     const origin = "https://office-dev.uguroezdamar.com";
     expect(connectSteps("dev", origin)[1]?.commands).toEqual([`pnpm ugur node join --stage dev --portal ${origin}`]);
+    // Connecting alone is not enough: the plan the machine programs with and how to come back after a restart are steps too.
+    expect(connectSteps("dev", origin).map((step) => step.title)).toEqual(["Agent holen", "Verbindung starten", "Im Browser freigeben", "Abo anmelden", "Wieder verbinden"]);
+    expect(connectSteps("dev", origin)[3]?.commands).toEqual(["pnpm ugur node coder login --stage dev"]);
     expect(portalOrigin("dev", origin)).toBe(origin);
     expect(USER_CODE.test("BCDF-GHJ2")).toBe(true);
     expect(USER_CODE.test("<script>")).toBe(false);
@@ -137,7 +140,11 @@ describe("connecting a machine from the office", () => {
     // Without Docker a machine reports no CLIs, so only Docker is known to be missing.
     expect(lacks.map((entry) => [entry.label, entry.command])).toEqual([["Docker läuft nicht", null]]);
     const noCli = missing(seat({ capabilities: { containers: true, coders: [] } }), "dev");
-    expect(noCli.map((entry) => [entry.label, entry.command])).toEqual([["Kein Coding-CLI angemeldet", commands.login("claude", seat().id.replace("node:", ""), "dev")]]);
+    expect(noCli.map((entry) => [entry.label, entry.command])).toEqual([["Kein Coding-CLI angemeldet", "pnpm ugur node coder login --stage dev"]]);
+    // The plans by name, and nothing while there is none.
+    expect(codersText({ containers: true, coders: ["claude", "codex"] })).toBe("Claude Code, Codex");
+    expect(codersText({ containers: true, coders: [] })).toBeNull();
+    expect(MODEL_RULE).toContain("Sonnet");
     // What the API says about readiness counts before the seat's own facts.
     expect(missing(seat({ readiness: { state: "blocked", blockers: ["coder_paused"] } }), "dev").map((entry) => entry.command)).toEqual([null]);
   });

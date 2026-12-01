@@ -6,7 +6,7 @@ import { ActionForm, Submit } from "@/src/ui/ActionForm";
 import { CopyBlock } from "@/src/ui/CopyBlock";
 import { Box, Dot } from "@/src/ui/parts";
 import { removeMachine } from "../actions";
-import { deviceText, READY_LABEL, readinessOf, seenText, twinText, type ReadyState } from "@/src/lib/seat";
+import { codersText, deviceText, READY_LABEL, readinessOf, seenText, twinText, type ReadyState } from "@/src/lib/seat";
 import { missing, nodeId, when } from "../setup";
 import type { Seat, Stage } from "../types";
 
@@ -59,6 +59,8 @@ export function SeatCard({ seat, stage, names, canManage }: SeatCardProps) {
           {online && isNode && seat.lastSeenAt ? ` Letztes Lebenszeichen: ${seenText(seat.lastSeenAt, Date.now())}` : null}
         </p>
       )}
+
+      {isNode && codersText(seat.capabilities) ? <p className="text-sm text-muted-foreground">Programmiert mit deinem Abo: {codersText(seat.capabilities)}</p> : null}
 
       {seat.sameMachineAs ? (
         <p role="status" className="border-t border-border/60 pt-3 text-sm">

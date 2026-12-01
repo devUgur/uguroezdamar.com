@@ -93,9 +93,14 @@ export const coderOutKey = (nodeId: string, coder: NodeCoder) => `node-coder-out
 export const CODER_TIERS = ["small", "standard", "large"] as const;
 export type CoderTier = (typeof CODER_TIERS)[number];
 
-/** The planned model class of a ticket (ADR 0043) as the CLI's tier. */
-export function coderTier(modelTier: string | null | undefined): CoderTier {
-  return modelTier === "T0" || modelTier === "T1" ? "small" : modelTier === "T3" || modelTier === "T4" ? "large" : "standard";
+/**
+ * The planned model class of a ticket (ADR 0043) as the CLI's tier. "standard" is the rule (Claude Code: Sonnet):
+ * only a ticket classified as mechanical or simple goes lower, only a critical one higher. A ticket QA sent back
+ * (`escalated`) runs one tier higher than planned: the cheaper model had its try.
+ */
+export function coderTier(modelTier: string | null | undefined, escalated = false): CoderTier {
+  const planned: CoderTier = modelTier === "T0" || modelTier === "T1" ? "small" : modelTier === "T4" ? "large" : "standard";
+  return escalated ? CODER_TIERS[Math.min(CODER_TIERS.indexOf(planned) + 1, CODER_TIERS.length - 1)]! : planned;
 }
 
 /** The CLIs a node says it is signed in with, cut to the known ones. */

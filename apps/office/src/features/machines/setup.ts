@@ -10,7 +10,8 @@ export const commands = {
   install: "cd uguroezdamar.com; pnpm install",
   join: (stage: Stage, origin: string) => `pnpm ugur node join --stage ${stage} --portal ${origin}`,
   start: (stage: Stage) => `pnpm ugur node start --stage ${stage}`,
-  login: (coder: string, nodeId: string, stage: Stage) => `pnpm ugur node coder login ${coder} ${nodeId} --stage ${stage}`,
+  /** Without a name: the command asks which plan and leads through the sign-in. */
+  login: (stage: Stage) => `pnpm ugur node coder login --stage ${stage}`,
 } as const;
 
 export const nodeId = (seat: Pick<Seat, "id">): string => seat.id.replace(/^node:/, "");
@@ -25,7 +26,13 @@ export function connectSteps(stage: Stage, origin: string): Step[] {
   return [
     { title: "Agent holen", text: "Nur beim ersten Mal auf diesem Rechner. Er braucht Git, Node 24, pnpm und ein laufendes Docker.", commands: [commands.clone, commands.install] },
     { title: "Verbindung starten", text: "Im Ordner aus Schritt 1. Du wählst eine Passphrase für den Schlüssel des Rechners, dann öffnet sich dieses Office im Browser.", commands: [commands.join(stage, origin)] },
-    { title: "Im Browser freigeben", text: "Stimmt der Code mit dem im Terminal überein, gib frei. Der Rechner verbindet sich selbst und bekommt einen Schreibtisch im Büro.", commands: [] },
+    { title: "Im Browser freigeben", text: "Stimmt der Code mit dem im Terminal überein, gib frei.", commands: [] },
+    {
+      title: "Abo anmelden",
+      text: "Zurück im Terminal fragt derselbe Befehl, mit welchem Abo der Rechner programmiert: Claude Code, Codex oder GitHub Copilot. Die Anmeldung läuft im Browser und wird im Container geprüft (beim ersten Mal einige Minuten). Danach verbindet sich der Rechner und bekommt einen Schreibtisch im Büro. Ein weiteres Abo oder ein übersprungenes meldest du später so an:",
+      commands: [commands.login(stage)],
+    },
+    { title: "Wieder verbinden", text: "Der Rechner arbeitet, solange das Terminal offen ist. Nach einem Neustart: Docker starten, dann diesen Befehl. Er fragt nur die Passphrase.", commands: [commands.start(stage)] },
   ];
 }
 
@@ -44,7 +51,7 @@ export function missing(seat: Seat, stage: Stage): Missing[] {
     offline: commands.start(stage),
     silent: commands.start(stage),
     no_containers: null,
-    no_coder: commands.login("claude", nodeId(seat), stage),
+    no_coder: commands.login(stage),
     coder_paused: null,
   };
   return readinessOf(seat).blockers.map((blocker) => ({ ...BLOCKER[blocker], command: command[blocker] }));

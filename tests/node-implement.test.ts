@@ -78,6 +78,9 @@ describe("the developer on the owner's machine", () => {
     expect(h.dispatched).toHaveLength(1);
     const job = h.dispatched[0]!;
     expect(job).toMatchObject({ kind: "implement", coder: "claude", repo: "devUgur/mein-neues-projekt", sha: BASE });
+    // A README ticket is a small one; the conversation says which CLI took it and which class of model was asked for.
+    expect(job.tier).toBe("small");
+    expect(JSON.parse((await h.db.prepare("SELECT data FROM events WHERE type = 'local_implementation' AND data LIKE '%started%'").first<{ data: string }>())!.data)).toMatchObject({ phase: "started", coder: "claude", tier: "small", raised: false });
     expect(job.prompt).toContain("README erweitern");
     expect(job.prompt).toContain("Committe und pushe nicht");
 

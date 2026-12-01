@@ -43,8 +43,11 @@ export const READY_LABEL: Record<ReadyState, string> = {
 export const BLOCKER: Record<SeatBlocker, { label: string; hint: string }> = {
   offline: { label: "Nicht verbunden", hint: "Den Agenten auf diesem Rechner starten." },
   silent: { label: "Kein Lebenszeichen", hint: "Die Verbindung steht noch, aber der Rechner meldet sich nicht mehr. Schläft er, oder ist das Netz weg? Sonst den Agenten neu starten." },
-  no_containers: { label: "Docker läuft nicht", hint: "Docker Desktop starten. Der Rechner meldet es beim nächsten Lebenszeichen, spätestens nach vier Minuten. Seine Coding-CLIs nennt er erst, wenn Docker läuft." },
-  no_coder: { label: "Kein Coding-CLI angemeldet", hint: "Eines deiner Abos für diesen Rechner anmelden: claude, codex oder copilot." },
+  no_containers: { label: "Docker läuft nicht", hint: "Docker Desktop auf diesem Rechner starten. Er meldet es von selbst, meist innerhalb einer Minute. Seine Coding-CLIs nennt er erst, wenn Docker läuft." },
+  no_coder: {
+    label: "Kein Coding-CLI angemeldet",
+    hint: "Der Rechner ist verbunden, hat aber noch kein Abo, mit dem er programmiert. Führe den Befehl auf diesem Rechner aus, im Projektordner, in einem zweiten Terminal neben dem laufenden Agenten. Er fragt, welches Abo (Claude Code, Codex oder GitHub Copilot), öffnet die Anmeldung im Browser und prüft sie. Danach ist der Platz innerhalb einer Minute arbeitsbereit.",
+  },
   coder_paused: { label: "Kontingent aufgebraucht oder Anmeldung abgelaufen", hint: "Das Coding-CLI dieses Rechners ist für 30 Minuten ausgesetzt; solange übernimmt ein anderer Platz." },
 };
 
@@ -59,6 +62,20 @@ export function readinessOf(seat: SeatFacts): Readiness {
   if (seat.jobs.length) return { state: seat.jobs.some((job) => job.status !== "waiting_approval") ? "working" : "waiting", blockers };
   return { state: blockers.length ? "blocked" : "ready", blockers };
 }
+
+const CODER: Record<string, string> = { claude: "Claude Code", codex: "Codex", copilot: "GitHub Copilot" };
+
+/** The plans a machine programs with, by name; null while it has none or does not say. */
+export function codersText(capabilities: SeatFacts["capabilities"]): string | null {
+  return capabilities?.coders.length ? capabilities.coders.map((coder) => CODER[coder] ?? coder).join(", ") : null;
+}
+
+/**
+ * How a machine picks the model, in the owner's words. The rule itself is the platform's (apps/api nodes/port.ts,
+ * coderTier) and the names are Claude Code's (tooling/cli coders/claude.ts); Codex and Copilot keep their plan's model.
+ */
+export const MODEL_RULE =
+  "Claude Code arbeitet mit Sonnet. Kleine Tickets (Tippfehler, Umbenennen, Doku) gehen an Haiku, kritische (Sicherheit, Architektur, Produktion) an Opus. Schickt die QA ein Ticket zurück, läuft die nächste Runde eine Klasse höher. Welches Modell lief, steht im Verlauf des Tickets an jedem Schritt.";
 
 const PLATFORM: Record<string, string> = { win32: "Windows", darwin: "macOS", linux: "Linux" };
 

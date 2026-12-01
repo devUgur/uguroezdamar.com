@@ -17,10 +17,14 @@ const LOCAL_PHASES: Record<string, string> = {
 
 const VERIFY: Record<string, string> = { passed: "grün", failed: "rot", no_check: "kein Skript „check“" };
 
+const CODER: Record<string, string> = { claude: "Claude Code", codex: "Codex", copilot: "GitHub Copilot" };
+/** The class of model the platform asked for; the model that answered stands at every step. */
+const TIER: Record<string, string> = { small: "kleines Modell", standard: "Standardmodell", large: "großes Modell" };
+
 function local(data: Record<string, unknown>): Note | null {
   switch (data.phase) {
     case "started":
-      return { tone: "info", text: `Lokal gestartet auf einem gekoppelten Rechner${data.branch ? `, Branch ${str(data.branch)}` : ""}` };
+      return { tone: "info", text: `Lokal gestartet auf einem gekoppelten Rechner${CODER[str(data.coder)] ? ` mit ${CODER[str(data.coder)]}` : ""}${TIER[str(data.tier)] ? ` (${TIER[str(data.tier)]}${data.raised ? ", nach der Rückgabe der QA eine Klasse höher" : ""})` : ""}${data.branch ? `, Branch ${str(data.branch)}` : ""}` };
     case "progress":
       return { tone: "info", text: `Lokal: ${LOCAL_PHASES[str(data.step)] ?? str(data.step)}` };
     case "committed":

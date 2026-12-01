@@ -221,7 +221,8 @@ export async function startLocalImplementation(env: Env, input: { tenantId: stri
   const project = await env.DB.prepare("SELECT repo, default_branch, write_mode FROM projects WHERE tenant_id = ? AND id = ? AND status = 'active'")
     .bind(input.tenantId, input.projectId).first<{ repo: string; default_branch: string | null; write_mode: string | null }>();
   if (!project) return false;
-  const task = await env.DB.prepare("SELECT model_tier FROM tasks WHERE tenant_id = ? AND id = ?").bind(input.tenantId, input.taskId).first<{ model_tier: string | null }>();
+  const task = await env.DB.prepare("SELECT model_tier, escalated FROM tasks WHERE tenant_id = ? AND id = ?").bind(input.tenantId, input.taskId).first<{ model_tier: string | null; escalated: number | null }>();
+  const tier = coderTier(task?.model_tier, task?.escalated === 1);
   const branch = input.branch ?? `agent/${slug(input.title)}-${input.taskId.slice(0, 6)}`;
   const ctx = context(env, { ...input, repo: project.repo });
   // Continue on the ticket's branch when it exists; otherwise start from the branch the PR will target.
@@ -248,7 +249,7 @@ export async function startLocalImplementation(env: Env, input: { tenantId: stri
     repo: project.repo,
     sha,
     coder: coder.coder,
-    tier: coderTier(task?.model_tier),
+    tier,
     prompt: `${input.prompt}\n\n${LOCAL_RULES}`.slice(0, 60_000),
     maxSeconds: IMPLEMENT_SECONDS,
     source: { path: `/api/nodes/jobs/${id}/source`, token },
@@ -266,7 +267,7 @@ export async function startLocalImplementation(env: Env, input: { tenantId: stri
     taskId: input.taskId,
     projectId: input.projectId,
     type: "local_implementation",
-    data: { phase: "started", jobId: id, nodeId: coder.nodeId, coder: coder.coder, branch, base: sha },
+    data: { phase: "started", jobId: id, nodeId: coder.nodeId, coder: coder.coder, tier, raised: task?.escalated === 1, branch, base: sha },
   });
   return true;
 }

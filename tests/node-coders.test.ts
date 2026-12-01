@@ -49,9 +49,20 @@ describe("the contract", () => {
   });
 
   it("maps the planned model class to a tier the adapter resolves", () => {
-    expect(["T0", "T1", "T2", "T3", "T4", null].map(coderTier)).toEqual(["small", "small", "standard", "large", "large", "standard"]);
+    // The standard model is the rule: only small tickets go lower, only critical ones higher.
+    expect(["T0", "T1", "T2", "T3", "T4", null].map((tier) => coderTier(tier))).toEqual(["small", "small", "standard", "standard", "large", "standard"]);
+    // A ticket QA sent back runs one class higher, and never beyond the highest.
+    expect(["T1", "T3", "T4"].map((tier) => coderTier(tier, true))).toEqual(["standard", "large", "large"]);
     expect(CODER_TIERS.map((tier) => CODERS.claude.command(tier)[3])).toEqual(["haiku", "sonnet", "opus"]);
     expect(CODERS.codex.command("small")).toContain('model_reasoning_effort="low"');
+  });
+
+  it("lets Claude Code make its own token, with the program on the machine or the pinned version through npx", () => {
+    expect(CODERS.claude.token?.(true)).toEqual(["claude", "setup-token"]);
+    expect(CODERS.claude.token?.(false)).toEqual(["npx", "-y", `${CODERS.claude.package}@${CODERS.claude.version}`, "setup-token"]);
+    // Codex signs in inside its container, Copilot's token is made on github.com: neither has a command for it.
+    expect(CODERS.codex.token).toBeUndefined();
+    expect(CODERS.copilot.token).toBeUndefined();
   });
 });
 
