@@ -44,6 +44,10 @@ export type EventType =
   | "sandbox_run"
   | "code_verified"
   | "local_implementation"
+  /** A conversation answered on a machine (ADR 0055): started, progress, answered, failed, lost, or `cloud` with the reason. */
+  | "local_ask"
+  /** Where an implementation step runs when that is not the plain case: in the cloud with the reason, or waiting for a machine. */
+  | "implementation_placed"
   /** One step of the coding CLI on a node: text, tool call, tool result, tokens (ADR 0049). */
   | "coder_step"
   | "preview_deployed";

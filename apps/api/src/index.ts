@@ -7,7 +7,8 @@ import { emit, recentEvents } from "./events.ts";
 import { ModelRouter } from "./models/router.ts";
 import { handleModels, PROVIDERS_WRITE } from "./models/routes.ts";
 import { isNodeCoder, NODE_CODERS } from "./nodes/port.ts";
-import { effectivePolicy, MODEL_POLICIES, setProjectCoder, setProjectPolicy, type ModelPolicy } from "./projects/policy.ts";
+import { effectivePlacement, effectivePolicy, MODEL_POLICIES, PLACEMENTS, setProjectCoder, setProjectPlacement, setProjectPolicy, type ModelPolicy, type Placement } from "./projects/policy.ts";
+import { resumeWaitingSteps } from "./workflow/engine.ts";
 import { GithubAccessError } from "./github/app.ts";
 import { completeConnect, startConnect } from "./github/connect.ts";
 import { githubStatus } from "./github/credentials.ts";
@@ -553,12 +554,12 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
 
   if (path === "/api/projects" && method === "GET") {
     const { results } = await env.DB.prepare(
-      `SELECT id, name, repo, domain, status, visibility, model_policy, coder, default_branch AS defaultBranch, write_mode AS writeMode
+      `SELECT id, name, repo, domain, status, visibility, model_policy, coder, placement, default_branch AS defaultBranch, write_mode AS writeMode
          FROM projects WHERE tenant_id = ? AND status = 'active' ORDER BY name`,
     )
       .bind(caller.tenantId)
-      .all<Record<string, unknown> & { visibility: string; model_policy: string | null }>();
-    return json(results.map(({ model_policy, ...row }) => ({ ...row, modelPolicy: effectivePolicy({ visibility: row.visibility, model_policy }), modelPolicyExplicit: model_policy !== null })));
+      .all<Record<string, unknown> & { visibility: string; model_policy: string | null; placement: string | null }>();
+    return json(results.map(({ model_policy, placement, ...row }) => ({ ...row, placement: effectivePlacement(placement), modelPolicy: effectivePolicy({ visibility: row.visibility, model_policy }), modelPolicyExplicit: model_policy !== null })));
   }
 
   // The link behind the portal's "Connect GitHub" button.
@@ -613,7 +614,16 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   // The owner decides which providers may see a project's content (ADR 0033); null returns to the repository's default.
   if (projectMatch && method === "PATCH") {
     if (!caller.scopes.includes(PROVIDERS_WRITE)) return json({ error: "Nur der Owner darf die Datenrichtlinie eines Projekts ändern." }, 403);
-    const { modelPolicy, coder } = await body<{ modelPolicy: ModelPolicy | null; coder?: unknown }>(request);
+    const { modelPolicy, coder, placement } = await body<{ modelPolicy: ModelPolicy | null; coder?: unknown; placement?: unknown }>(request);
+    // Where the project's tickets are implemented (ADR 0055); null returns to local-first.
+    if (placement !== undefined) {
+      if (placement !== null && !PLACEMENTS.includes(placement as Placement)) return json({ error: `placement: ${PLACEMENTS.join(" | ")} | null` }, 400);
+      if (!(await setProjectPlacement(env, caller.tenantId, projectMatch[1] ?? "", placement as Placement | null))) return json({ error: "Projekt nicht gefunden" }, 404);
+      await emit(env, { tenantId: caller.tenantId, projectId: projectMatch[1], type: "project_policy_changed", data: { placement, by: caller.actor } });
+      // A ticket that waited for a machine may go to the cloud now, or the other way round.
+      await resumeWaitingSteps(env, caller.tenantId);
+      return json({ ok: true });
+    }
     if (coder !== undefined) {
       if (coder !== null && !isNodeCoder(coder)) return json({ error: `coder: ${NODE_CODERS.join(" | ")} | null` }, 400);
       if (!(await setProjectCoder(env, caller.tenantId, projectMatch[1] ?? "", coder))) return json({ error: "Projekt nicht gefunden" }, 404);

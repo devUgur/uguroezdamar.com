@@ -4,6 +4,8 @@ import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { threadObjectName } from "../tenancy.ts";
 import { startLocalImplementation } from "../nodes/implement.ts";
+import { placeImplementation } from "../nodes/placement.ts";
+import { SeatWait } from "./waits.ts";
 import { loadTask, startTaskReview } from "../work/tasks.ts";
 import { pullRequestBranch } from "./branch.ts";
 import { HANDOFF_RULE } from "./delivery.ts";
@@ -64,6 +66,10 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
   // A paused agent takes no step; the run then waits for Ugur with this reason.
   const agent = await env.DB.prepare("SELECT active FROM agents WHERE id = ?").bind(definition.agentId).first<{ active: number }>();
   if (agent && !agent.active) throw new Error(`${AGENTS[definition.agentId]?.name ?? definition.agentId} ist pausiert.`);
+  // Where the implementation runs is decided before anything is recorded: a step that has to wait for a machine is not
+  // started at all (SeatWait; the engine parks it and starts it again when a machine is free).
+  const place = run.kind === "delivery" && step === "implement" && task.project_id ? await placeImplementation(env, caller.tenantId, task.project_id, task.seat_id ?? null) : null;
+  if (place?.where === "wait") throw new SeatWait(place.reason);
   const threadId = crypto.randomUUID();
   // The step is recorded before its agent starts, so even a very fast run finds it when it ends.
   await env.DB.prepare("INSERT INTO workflow_steps (id, tenant_id, run_id, step, agent_id, thread_id, attempt, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'running')")
@@ -105,13 +111,23 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
             `Deine Aufgabe in diesem Schritt: ${definition.instruction}`,
             HANDOFF_RULE,
           ].filter(Boolean).join("\n\n");
-      // The developer on the owner's machine when one is online (local-developer-plan.md, L3); else the cloud developer.
-      const local = run.kind === "delivery" && step === "implement" && task.project_id
-        ? await startLocalImplementation(env, { tenantId: caller.tenantId, projectId: task.project_id, taskId: task.id, threadId, title: task.title, prompt, branch: options.branch ?? (await pullRequestBranch(env, run)) }).catch((error: unknown) => {
+      // The developer on the owner's machine when the project allows it and one is free (ADR 0055); else the cloud developer.
+      const local = place?.where === "local" && task.project_id
+        ? await startLocalImplementation(env, { tenantId: caller.tenantId, projectId: task.project_id, taskId: task.id, threadId, title: task.title, prompt, branch: options.branch ?? (await pullRequestBranch(env, run)), seat: place.seat }).catch((error: unknown) => {
             console.error("local implementation not started", error instanceof Error ? error.message : error);
             return false;
           })
         : false;
+      let cloudReason = place?.where === "cloud" ? place.reason : null;
+      if (place?.where === "local" && !local) {
+        // The machine was chosen and did not take the job. A ticket that may only run on a machine waits for the next one.
+        if (place.mustBeLocal) throw new SeatWait(`Der Rechner „${place.seat.name}“ hat den Auftrag nicht angenommen.`);
+        cloudReason = `Der Rechner „${place.seat.name}“ hat den Auftrag nicht angenommen.`;
+      }
+      // No silent fallback: the step's conversation says why the cloud implements a ticket that could run on a machine.
+      if (cloudReason) {
+        await emit(env, { tenantId: caller.tenantId, agentId: definition.agentId, threadId, taskId: task.id, projectId, type: "implementation_placed", data: { where: "cloud", reason: cloudReason } });
+      }
       const accepted = local ? { accepted: true as const, message: undefined } : await env.AGENTS.get(threadObjectName(caller.tenantId, threadId)).chat({
         tenantId: caller.tenantId,
         threadId,
@@ -123,8 +139,9 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
       if (!accepted.accepted) throw new Error(accepted.message ?? `${definition.label}: der Agent hat nicht angenommen.`);
     }
   } catch (error) {
-    await env.DB.prepare("UPDATE workflow_steps SET status = 'failed', summary = ?, finished_at = unixepoch() WHERE tenant_id = ? AND thread_id = ?")
-      .bind(`Start fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`.slice(0, 2_000), caller.tenantId, threadId)
+    const waits = error instanceof SeatWait;
+    await env.DB.prepare("UPDATE workflow_steps SET status = ?, summary = ?, finished_at = unixepoch() WHERE tenant_id = ? AND thread_id = ?")
+      .bind(waits ? "cancelled" : "failed", `${waits ? "Nicht begonnen" : "Start fehlgeschlagen"}: ${error instanceof Error ? error.message : String(error)}`.slice(0, 2_000), caller.tenantId, threadId)
       .run();
     throw error;
   }

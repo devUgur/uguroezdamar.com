@@ -13,6 +13,7 @@ import { conceptVerdict, MAX_CONCEPT_REWORK } from "./planning.ts";
 import type { WorkflowPort } from "./port.ts";
 import { type MachineProgress, machineProgress } from "./progress.ts";
 import { startStep, type WorkflowRunRow } from "./steps.ts";
+import { parkStep, SeatWait, takeWait, waitingSteps } from "./waits.ts";
 
 /**
  * The workflow engine on SQL (ADR 0040 P3, ADR 0041). A step is an agent run; when the run ends, the runtime reports
@@ -66,7 +67,59 @@ async function roundsSinceQa(env: Env, run: WorkflowRunRow): Promise<number> {
   return row?.n ?? 0;
 }
 
-async function begin(env: Env, caller: Caller, kind: "delivery" | "planning", task: { id: string; project_id: string | null }): Promise<{ workflowRunId: string; threadId: string }> {
+/**
+ * Starts a step, or parks it when it has to wait for a machine (waits.ts): the run stays `running`, its note says what
+ * it waits for, and resumeWaitingSteps starts it once a machine is free. Returns the step's conversation, null while
+ * it waits.
+ */
+async function startOrWait(env: Env, caller: Caller, run: WorkflowRunRow, step: string, note = "", attempt = 1, options: { branch?: string } = {}): Promise<string | null> {
+  try {
+    return await startStep(env, caller, run, step, note, attempt, options);
+  } catch (error) {
+    if (!(error instanceof SeatWait)) throw error;
+    await parkStep(env, run.tenant_id, run.id, { step, note, attempt, branch: options.branch, reason: error.message });
+    await env.DB.prepare("UPDATE workflow_runs SET step = ?, status = 'running', note = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?")
+      .bind(step, error.message.slice(0, 2_000), run.tenant_id, run.id).run();
+    await emit(env, { tenantId: run.tenant_id, taskId: run.task_id, projectId: run.project_id ?? undefined, type: "implementation_placed", data: { where: "waiting", workflowRunId: run.id, reason: error.message } });
+    await changed(env, run, "running", step, error.message);
+    return null;
+  }
+}
+
+/**
+ * Steps that waited for a machine get their chance: called when a machine finished a job or said it is ready, when
+ * the owner changed where a project or ticket runs, and by the host's clock. A step is taken out of the queue before
+ * it starts, so two callers never start it twice; one that still has to wait goes back in with the reason of now.
+ * Returns how many steps started.
+ */
+export async function resumeWaitingSteps(env: Env, tenantId?: string): Promise<number> {
+  let started = 0;
+  for (const wait of await waitingSteps(env, tenantId)) {
+    if (!(await takeWait(env, wait.tenant_id, wait.run_id))) continue;
+    const run = await env.DB.prepare(`SELECT ${RUN_COLUMNS} FROM workflow_runs WHERE tenant_id = ? AND id = ?`).bind(wait.tenant_id, wait.run_id).first<WorkflowRunRow>();
+    // Cancelled or handed to the owner meanwhile: nothing to start.
+    if (!run || run.status !== "running") continue;
+    try {
+      const threadId = await startStep(env, workflowCaller(wait.tenant_id), run, wait.step, wait.note ?? "", wait.attempt, wait.branch ? { branch: wait.branch } : {});
+      started += 1;
+      await changed(env, run, "running", wait.step, threadId ? "ein Rechner ist frei" : undefined);
+    } catch (error) {
+      if (error instanceof SeatWait) {
+        await parkStep(env, wait.tenant_id, wait.run_id, { step: wait.step, note: wait.note ?? "", attempt: wait.attempt, branch: wait.branch ?? undefined, reason: error.message });
+        // Only a new reason is news: the same wait is not announced with every sign of life of a machine.
+        if (error.message !== wait.reason) {
+          await env.DB.prepare("UPDATE workflow_runs SET note = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(error.message.slice(0, 2_000), run.tenant_id, run.id).run();
+          await changed(env, run, "running", wait.step, error.message);
+        }
+        continue;
+      }
+      await waitForOwner(env, run, `${stepLabel(run.kind, wait.step)} konnte nicht starten: ${error instanceof Error ? error.message : String(error)}`, true);
+    }
+  }
+  return started;
+}
+
+async function begin(env: Env, caller: Caller, kind: "delivery" | "planning", task: { id: string; project_id: string | null }): Promise<{ workflowRunId: string; threadId: string | null }> {
   const id = crypto.randomUUID();
   const first = flowOf(kind)[0]!.id;
   await env.DB.prepare("INSERT INTO workflow_runs (id, tenant_id, task_id, project_id, kind, status, step, started_by) VALUES (?, ?, ?, ?, ?, 'running', ?, ?)")
@@ -74,8 +127,8 @@ async function begin(env: Env, caller: Caller, kind: "delivery" | "planning", ta
     .run();
   const run: WorkflowRunRow = { id, tenant_id: caller.tenantId, task_id: task.id, project_id: task.project_id, status: "running", kind, step: first, rework: 0 };
   try {
-    const threadId = await startStep(env, caller, run, first);
-    await changed(env, run, "running", first);
+    const threadId = await startOrWait(env, caller, run, first);
+    if (threadId) await changed(env, run, "running", first);
     return { workflowRunId: id, threadId };
   } catch (error) {
     await waitForOwner(env, run, `Start fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`, true);
@@ -84,7 +137,7 @@ async function begin(env: Env, caller: Caller, kind: "delivery" | "planning", ta
 }
 
 /** Starts the team on a ready task: Chef → Product Owner → Tech Lead → Developer → QA → report → Ugur's acceptance. */
-export async function startDelivery(env: Env, caller: Caller, taskId: string): Promise<{ workflowRunId: string; threadId: string }> {
+export async function startDelivery(env: Env, caller: Caller, taskId: string): Promise<{ workflowRunId: string; threadId: string | null }> {
   const task = await loadTask(env, caller.tenantId, taskId);
   if (!task) throw new WorkflowError("Aufgabe nicht gefunden.", 404);
   if (task.status !== "ready") throw new WorkflowError("Nur Aufgaben auf „Ready“ kann das Team übernehmen.");
@@ -98,7 +151,7 @@ export async function startDelivery(env: Env, caller: Caller, taskId: string): P
 }
 
 /** Starts the planning of an initiative (ADR 0041): from Ugur's wish to concept, backlog and a proposed sprint. */
-export async function startPlanning(env: Env, caller: Caller, initiativeId: string): Promise<{ workflowRunId: string; threadId: string }> {
+export async function startPlanning(env: Env, caller: Caller, initiativeId: string): Promise<{ workflowRunId: string; threadId: string | null }> {
   const task = await loadTask(env, caller.tenantId, initiativeId);
   if (!task || (task as { kind?: string }).kind !== "initiative") throw new WorkflowError("Vorhaben nicht gefunden.", 404);
   if (await openRun(env, caller.tenantId, initiativeId)) throw new WorkflowError("Für dieses Vorhaben läuft schon eine Planung.");
@@ -272,8 +325,7 @@ async function advance(env: Env, run: WorkflowRunRow, finished: string, output: 
   }
   try {
     if (run.kind === "delivery" && next === "implement") note = await withBranch(env, run, note);
-    await startStep(env, caller, run, next, note, (await attemptsOf(env, run, next)) + 1);
-    await changed(env, run, "running", next);
+    if (await startOrWait(env, caller, run, next, note, (await attemptsOf(env, run, next)) + 1)) await changed(env, run, "running", next);
   } catch (error) {
     await waitForOwner(env, run, `${stepLabel(run.kind, next)} konnte nicht starten: ${error instanceof Error ? error.message : String(error)}`, true);
   }
@@ -341,8 +393,8 @@ async function closeAndRetry(env: Env, row: OpenStep, cause: string, event: "wor
   }
   try {
     const hint = `${note} Dies ist ein neuer Durchgang.`;
-    await startStep(env, workflowCaller(row.tenant_id), run, row.step, run.kind === "delivery" && row.step === "implement" ? await withBranch(env, run, hint) : hint, (await attemptsOf(env, run, row.step)) + 1);
-    await changed(env, run, "running", row.step, "neuer Durchgang");
+    const again = await startOrWait(env, workflowCaller(row.tenant_id), run, row.step, run.kind === "delivery" && row.step === "implement" ? await withBranch(env, run, hint) : hint, (await attemptsOf(env, run, row.step)) + 1);
+    if (again) await changed(env, run, "running", row.step, "neuer Durchgang");
   } catch (error) {
     await waitForOwner(env, run, `${note} Der neue Durchgang konnte nicht starten: ${error instanceof Error ? error.message : String(error)}`, true);
   }
@@ -369,8 +421,8 @@ export async function retryWorkflow(env: Env, caller: Caller, taskId: string, no
   }
   const waited = await env.DB.prepare("SELECT note FROM workflow_runs WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, run.id).first<{ note: string | null }>();
   const reason = note || (waited?.note ? `Ugur startet eine weitere Runde. Grund, warum der Ablauf wartete: ${waited.note}` : run.kind === "delivery" && run.step === "qa" ? "Ugur hat nach der QA eine weitere Runde gestartet." : "");
-  await startStep(env, caller, run, step, run.kind === "delivery" && step === "implement" ? await withBranch(env, run, reason) : reason, (await attemptsOf(env, run, step)) + 1);
-  await changed(env, run, "running", step);
+  const started = await startOrWait(env, caller, run, step, run.kind === "delivery" && step === "implement" ? await withBranch(env, run, reason) : reason, (await attemptsOf(env, run, step)) + 1);
+  if (started) await changed(env, run, "running", step);
 }
 
 /** Stops the workflow; the running step's agent stops too, its open proposals are withdrawn. */
@@ -383,6 +435,7 @@ export async function cancelWorkflow(env: Env, caller: Caller, taskId: string): 
   await env.DB.batch([
     env.DB.prepare("UPDATE workflow_runs SET status = 'cancelled', note = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(`Abgebrochen von ${caller.actor}`, caller.tenantId, run.id),
     env.DB.prepare("UPDATE workflow_steps SET status = 'cancelled', finished_at = unixepoch() WHERE tenant_id = ? AND run_id = ? AND status IN ('running', 'waiting_approval')").bind(caller.tenantId, run.id),
+    env.DB.prepare("DELETE FROM workflow_waits WHERE tenant_id = ? AND run_id = ?").bind(caller.tenantId, run.id),
     env.DB.prepare(
       "UPDATE approvals SET status = 'rejected', decided_at = unixepoch() WHERE tenant_id = ? AND status = 'pending' AND thread_id IN (SELECT thread_id FROM workflow_steps WHERE tenant_id = ? AND run_id = ?)",
     ).bind(caller.tenantId, caller.tenantId, run.id),
@@ -436,7 +489,7 @@ async function reworkAfterConflict(env: Env, run: WorkflowRunRow, conflict: Merg
       env.DB.prepare("UPDATE workflow_runs SET rework = rework + 1 WHERE tenant_id = ? AND id = ?").bind(run.tenant_id, run.id),
       env.DB.prepare("/* tenant:parent */ UPDATE tasks SET status = 'in_progress', updated_at = unixepoch() WHERE id = ? AND status IN ('qa', 'review')").bind(run.task_id),
     ]);
-    await startStep(env, workflowCaller(run.tenant_id), run, "implement", note, (await attemptsOf(env, run, "implement")) + 1, { branch });
+    await startOrWait(env, workflowCaller(run.tenant_id), run, "implement", note, (await attemptsOf(env, run, "implement")) + 1, { branch });
   } catch (error) {
     console.error("rework after a merge conflict did not start", error instanceof Error ? error.message : error);
     return false;

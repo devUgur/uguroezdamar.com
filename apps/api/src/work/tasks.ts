@@ -6,7 +6,8 @@ import { AGENTS } from "../agents/registry.ts";
 import { sprintBelongsTo } from "./sprints.ts";
 import { syncTaskIssue } from "../github/issues.ts";
 import { GithubAccessError } from "../github/app.ts";
-import { cancelDelivery, completeDelivery, deliveryAccepted, listDeliveries, retryDelivery, startDelivery, WorkflowError } from "../workflow/engine.ts";
+import { cancelDelivery, completeDelivery, deliveryAccepted, listDeliveries, resumeWaitingSteps, retryDelivery, startDelivery, WorkflowError } from "../workflow/engine.ts";
+import { seatExists } from "./seats.ts";
 import {
   classifyTask,
   effectiveAliasForTier,
@@ -44,6 +45,8 @@ export interface TaskRow {
   role?: string | null;
   project_id: string | null;
   sprint_id?: string | null;
+  /** The machine this ticket is meant for ("node:<id>"); null: any seat the project allows (ADR 0055). */
+  seat_id?: string | null;
   agent_id: string | null;
   parent_id: string | null;
   title: string;
@@ -137,6 +140,7 @@ function asTask(row: TaskRow) {
     id: row.id,
     projectId: row.project_id,
     sprintId: row.sprint_id ?? null,
+    seatId: row.seat_id ?? null,
     agent: row.agent_id ? { id: row.agent_id, name: row.agent_name ?? row.agent_id, role: row.agent_role ?? "" } : null,
     threadId: row.thread_id ?? null,
     parentId: row.parent_id,
@@ -239,6 +243,9 @@ export async function createTask(env: Env, caller: Caller, input: Record<string,
   if (kind === "initiative" && parentId) return { error: "Ein Vorhaben hat keine übergeordnete Aufgabe." };
   const role = typeof input.role === "string" && input.role ? input.role : null;
   if (role && !AGENTS[role]) return { error: `Unbekannte Rolle "${role}".` };
+  // The machine that is to implement the ticket: set by a conversation with its developer (tools/work.ts).
+  const seatId = typeof input.seatId === "string" && input.seatId ? input.seatId : null;
+  if (seatId && !(await seatExists(env, caller.tenantId, seatId))) return { error: "Unbekannter Arbeitsplatz." };
   const dependsOn = Array.isArray(input.dependsOn) ? [...new Set(input.dependsOn.filter((value): value is string => typeof value === "string" && /^[0-9a-f-]{36}$/.test(value)))] : [];
   if (dependsOn.length) {
     const { results } = await env.DB.prepare(`SELECT id FROM tasks WHERE tenant_id = ? AND project_id = ? AND id IN (${dependsOn.map(() => "?").join(", ")})`)
@@ -278,6 +285,7 @@ export async function createTask(env: Env, caller: Caller, input: Record<string,
       intelligence.maxInputTokens, intelligence.maxOutputTokens, intelligence.maxCostUsd, intelligence.confidence,
       intelligence.classificationVersion, intelligence.manualOverride ? 1 : 0, intelligence.effectiveAlias,
     ),
+    ...(seatId ? [env.DB.prepare("UPDATE tasks SET seat_id = ? WHERE tenant_id = ? AND id = ?").bind(seatId, caller.tenantId, id)] : []),
     ...dependsOn.map((dependency) => env.DB.prepare("INSERT OR IGNORE INTO task_dependencies (tenant_id, task_id, depends_on) VALUES (?, ?, ?)").bind(caller.tenantId, id, dependency)),
   ]);
   const task = await loadTask(env, caller.tenantId, id);
@@ -432,6 +440,13 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
       return json({ error: "Sprint gehört nicht zu diesem Projekt oder ist abgeschlossen." }, 400);
     }
     await env.DB.prepare("UPDATE tasks SET sprint_id = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(input.sprintId, caller.tenantId, id).run();
+  }
+  // The machine a ticket is meant for; null frees it for any seat, e.g. when that machine stays away.
+  if (input.seatId !== undefined) {
+    if (input.seatId !== null && (typeof input.seatId !== "string" || !(await seatExists(env, caller.tenantId, input.seatId)))) return json({ error: "Unbekannter Arbeitsplatz." }, 400);
+    await env.DB.prepare("UPDATE tasks SET seat_id = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(input.seatId, caller.tenantId, id).run();
+    // A step that waited for the old machine may start now.
+    await resumeWaitingSteps(env, caller.tenantId);
   }
 
   const updated = await env.DB.prepare(

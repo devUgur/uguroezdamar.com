@@ -10,8 +10,8 @@ export interface NodeSessionPort {
   revoke(): Promise<void>;
   /** Sends the job to the connected node and waits for its result; null when no authenticated socket is open. */
   run(job: NodeJob): Promise<NodeJobResult | null>;
-  /** Hands an implementation job to the node without waiting (it runs for minutes); false when the node is not connected. */
-  dispatch(job: ImplementJob): Promise<boolean>;
+  /** Hands an implementation or a question to the node without waiting (it runs for minutes); false when the node is not connected. */
+  dispatch(job: ImplementJob | AskJob): Promise<boolean>;
 }
 
 export function nodeSessionName(nodeId: string): string {
@@ -160,11 +160,55 @@ export interface ImplementResult {
 }
 
 export function validImplementJob(value: unknown): value is ImplementJob {
-  if (!value || typeof value !== "object") return false;
-  const job = value as Record<string, unknown>;
+  return !!value && typeof value === "object" && (value as Record<string, unknown>).kind === "implement" && validJobBase(value as Record<string, unknown>);
+}
+
+/**
+ * What a node's agent can be asked to do beyond check jobs. An agent closes its connection on a message it does not
+ * know, so the platform sends a kind only to a node that names it with its heartbeat (`capabilities.jobs`). Agents
+ * from before the list implement and do not answer questions.
+ */
+export const NODE_JOB_KINDS = ["implement", "ask"] as const;
+export type NodeJobKind = (typeof NODE_JOB_KINDS)[number];
+
+/** The kinds a node says it takes, cut to the known ones. */
+export function safeJobs(value: unknown): NodeJobKind[] {
+  return Array.isArray(value) ? NODE_JOB_KINDS.filter((kind) => value.includes(kind)) : [];
+}
+
+/**
+ * A question in a conversation (ADR 0055): the coding CLI reads a fresh checkout of `sha` in a container, as for an
+ * implementation, and answers with text. It changes nothing: the node throws the tree away and returns no files.
+ */
+export interface AskJob {
+  version: 1;
+  kind: "ask";
+  id: string;
+  repo: string;
+  sha: string;
+  coder: NodeCoder;
+  tier?: CoderTier;
+  /** Rules, the conversation so far and the new message. */
+  prompt: string;
+  maxSeconds: number;
+  source: { path: string; token: string };
+}
+
+export interface AskResult {
+  id: string;
+  ok: boolean;
+  /** The CLI's answer; on a failure what it said last. */
+  text: string;
+  /** Files the CLI changed against the rule; the node dropped them and only says how many. */
+  discarded: number;
+  durationMs: number;
+  reason?: "limit" | "auth";
+}
+
+const validJobBase = (job: Record<string, unknown>): boolean => {
   const source = job.source as Record<string, unknown> | undefined;
   return (
-    job.version === 1 && job.kind === "implement" &&
+    job.version === 1 &&
     typeof job.id === "string" && /^[0-9a-f-]{36}$/.test(job.id) &&
     typeof job.repo === "string" && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(job.repo) &&
     typeof job.sha === "string" && /^[0-9a-f]{40}$/.test(job.sha) &&
@@ -175,6 +219,25 @@ export function validImplementJob(value: unknown): value is ImplementJob {
     !!source && typeof source.path === "string" && /^\/api\/nodes\/jobs\/[0-9a-f-]{36}\/source$/.test(source.path) &&
     typeof source.token === "string" && /^[0-9a-f]{64}$/.test(source.token)
   );
+};
+
+export function validAskJob(value: unknown): value is AskJob {
+  return !!value && typeof value === "object" && (value as Record<string, unknown>).kind === "ask" && validJobBase(value as Record<string, unknown>);
+}
+
+/** An answer as the node sent it, cut to the contract; null when it does not fit. */
+export function askResult(value: unknown): AskResult | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.id !== "string" || typeof raw.ok !== "boolean") return null;
+  return {
+    id: raw.id,
+    ok: raw.ok,
+    text: typeof raw.text === "string" ? raw.text.slice(-24_000) : "",
+    discarded: whole(raw.discarded, 10_000),
+    durationMs: whole(raw.durationMs),
+    ...(raw.reason === "limit" || raw.reason === "auth" ? { reason: raw.reason } : {}),
+  };
 }
 
 /**

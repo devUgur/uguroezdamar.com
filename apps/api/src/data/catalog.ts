@@ -26,6 +26,7 @@ export const DATA_TABLES: readonly DataTable[] = [
   table("Arbeit", "sprints", "Sprints", "created_at"),
   table("Arbeit", "workflow_runs", "Lieferungen", "updated_at"),
   table("Arbeit", "workflow_steps", "Schritte der Lieferungen", "started_at"),
+  table("Arbeit", "workflow_waits", "Schritte, die auf einen Rechner warten", "created_at"),
   table("Arbeit", "approvals", "Freigaben", "created_at"),
   table("Arbeit", "planning_artifacts", "Planungsdokumente", "created_at"),
   table("Arbeit", "owner_questions", "Fragen an dich", "created_at"),

@@ -12,10 +12,10 @@ import { gh } from "../tools/github.ts";
 import type { ToolContext } from "../tools/port.ts";
 import { toolByName } from "../tools/registry.ts";
 import { finishRun, recordToolCall, startRun } from "../usage/ledger.ts";
-import { nodeSeat } from "../work/seats.ts";
-import { stepFinished, stepLost } from "../workflow/engine.ts";
+import { blockersOf, nodeSeat, type SeatBlocker } from "../work/seats.ts";
+import { resumeWaitingSteps, stepFinished, stepLost } from "../workflow/engine.ts";
 import { digest, type SourceGrant, sourceGrantKey } from "./executor.ts";
-import { type ChangedFile, CODER_LABELS, coderItems, coderTier, type ImplementJob, type ImplementResult, isNodeCoder, type NodeCoder, coderOutKey, nodeSessionName, pickCoder, safeCoders, SEEN_WITHIN_SECONDS } from "./port.ts";
+import { type ChangedFile, CODER_LABELS, coderItems, coderTier, type ImplementJob, type ImplementResult, isNodeCoder, type NodeCoder, type NodeJobKind, coderOutKey, nodeSessionName, pickCoder, safeCoders, safeJobs } from "./port.ts";
 
 /**
  * The developer on the owner's machine (local-developer-plan.md, L3). The cloud orchestrates; a coding CLI on the
@@ -28,10 +28,19 @@ const MAX_FILES = 40;
 /** How long a CLI without quota or sign-in is left out on its node. */
 const CODER_OUT_SECONDS = 30 * 60;
 const pendingKey = (jobId: string) => `node-impl:${jobId}`;
-/** The one implementation a node works on, so the platform can tell at once when the node no longer has it. */
-const openJobKey = (nodeId: string) => `node-impl-open:${nodeId}`;
+/** The one job a node works on (an implementation or a question), so the platform can tell at once when the node no longer has it. */
+export const openJobKey = (nodeId: string) => `node-impl-open:${nodeId}`;
 export const IMPLEMENT_PHASES = ["source", "coding", "verify"] as const;
 export type ImplementPhase = (typeof IMPLEMENT_PHASES)[number];
+
+interface NodeRow {
+  id: string;
+  name: string;
+  status: string;
+  project_id: string | null;
+  capabilities_json: string | null;
+  last_seen_at: number | null;
+}
 
 interface Pending {
   tenantId: string;
@@ -64,35 +73,123 @@ async function withQuota(env: Env, nodeId: string, coders: NodeCoder[]): Promise
   return coders.filter((_coder, index) => !out[index]);
 }
 
+/** A machine that takes the work now, with the CLI it will use. */
+export interface LocalSeat {
+  nodeId: string;
+  name: string;
+  coder: NodeCoder;
+}
+
+/** Why no machine takes the work now, in a sentence for the owner. */
+export interface NoLocalSeat {
+  reason: string;
+  /** There is no machine to speak of (none paired, or this host has none): the cloud is the plain case, not a fallback. */
+  none?: boolean;
+}
+
+interface SeatQuery {
+  /** Only this machine ("node:<id>"): a ticket or a conversation that belongs to it. */
+  seatId?: string | null;
+  /** What the machine is asked to do; a question changes nothing and needs no autonomy level. */
+  kind?: NodeJobKind;
+  /** Content that must stay with providers that do not evaluate it, whatever the project says. */
+  strict?: boolean;
+}
+
+const BLOCKER_WORDS: Record<SeatBlocker, string> = {
+  offline: "ist offline",
+  silent: "hat sich seit einigen Minuten nicht gemeldet",
+  no_containers: "hat kein laufendes Docker",
+  no_coder: "hat kein angemeldetes Coding-CLI",
+  coder_paused: "hat kein Coding-CLI mit Kontingent",
+};
+
 /**
- * A node that can be the developer now: the level of the developer in this project reaches the one local work needs
- * (commits and PRs then need no approval), and a machine is online with the CLI.
+ * The machine that can do this now, or the reason none can. The conditions are the ones the Office shows as a seat's
+ * readiness (work/seats.ts, blockersOf): connected, a sign of life, containers, a CLI that is signed in and has quota.
+ * On top of them: the machine serves this project, has the CLI the project chose, takes this kind of job, and is free.
+ * One job per machine (office master plan, S2): a machine that works is skipped, so a second machine takes the second
+ * ticket. An implementation also needs the level local work starts from (commits and PRs then need no approval).
  */
-export async function localCoder(env: Env, tenantId: string, projectId: string): Promise<{ nodeId: string; coder: NodeCoder } | null> {
-  if (!env.NODE_SESSIONS) return null;
-  const { level } = await agentLevel(env.DB, tenantId, projectId, "developer");
-  if (!reaches(level, AUTOMATIONS.local.from)) return null;
-  const { results } = await env.DB.prepare(
-    `SELECT id, capabilities_json FROM execution_nodes
-      WHERE tenant_id = ? AND status = 'online' AND (project_id IS NULL OR project_id = ?) AND last_seen_at > unixepoch() - ?
-      ORDER BY last_seen_at DESC LIMIT 8`,
-  ).bind(tenantId, projectId, SEEN_WITHIN_SECONDS).all<{ id: string; capabilities_json: string }>();
+export async function findLocalSeat(env: Env, tenantId: string, projectId: string, query: SeatQuery = {}): Promise<LocalSeat | NoLocalSeat> {
+  const kind = query.kind ?? "implement";
+  if (!env.NODE_SESSIONS) return { reason: "Rechner sind an diesem Host nicht angebunden.", none: true };
+  const wanted = query.seatId?.startsWith("node:") ? query.seatId.slice(5) : null;
+  if (query.seatId && !wanted) return { reason: "Der gewünschte Arbeitsplatz ist kein Rechner." };
+  const columns = "id, name, status, project_id, capabilities_json, last_seen_at";
+  const { results } = wanted
+    ? await env.DB.prepare(`SELECT ${columns} FROM execution_nodes WHERE tenant_id = ? AND id = ? AND status <> 'revoked'`).bind(tenantId, wanted).all<NodeRow>()
+    : await env.DB.prepare(
+        `SELECT ${columns} FROM execution_nodes
+          WHERE tenant_id = ? AND status = 'online' AND (project_id IS NULL OR project_id = ?) ORDER BY last_seen_at DESC LIMIT 8`,
+      ).bind(tenantId, projectId).all<NodeRow>();
+  if (!results.length) {
+    if (wanted) return { reason: "Der gewünschte Rechner ist nicht mehr gekoppelt." };
+    const paired = await env.DB.prepare("SELECT 1 FROM execution_nodes WHERE tenant_id = ? AND status <> 'revoked' AND (project_id IS NULL OR project_id = ?) LIMIT 1").bind(tenantId, projectId).first();
+    return paired ? { reason: "Kein Rechner ist verbunden." } : { reason: "Für dieses Projekt ist kein Rechner gekoppelt.", none: true };
+  }
+
+  if (kind === "implement") {
+    const { level } = await agentLevel(env.DB, tenantId, projectId, "developer");
+    if (!reaches(level, AUTOMATIONS.local.from)) return { reason: "Die Umsetzung auf Rechnern beginnt ab Autonomie „Hoch“; der Entwickler steht in diesem Projekt darunter." };
+  }
+
   const choice = await coderChoice(env, tenantId, projectId);
+  if (query.strict) choice.strict = true;
+  const now = Math.floor(Date.now() / 1000);
+  // The reason that says most about why nothing runs: a busy machine is closer to working than one without Docker.
+  let best = { rank: 0, reason: "Kein Rechner ist arbeitsbereit." };
+  const miss = (rank: number, reason: string) => {
+    if (rank > best.rank) best = { rank, reason };
+  };
   for (const row of results) {
+    const machine = `Der Rechner „${row.name}“`;
+    if (row.project_id && row.project_id !== projectId) {
+      miss(1, `${machine} ist an ein anderes Projekt gebunden.`);
+      continue;
+    }
+    let caps: { containers?: { available?: boolean }; coders?: unknown; jobs?: unknown } = {};
     try {
-      const caps = JSON.parse(row.capabilities_json) as { containers?: { available?: boolean }; coders?: unknown };
-      const coders = caps.containers?.available ? safeCoders(caps.coders) : [];
-      if (!pickCoder(coders, choice)) continue;
-      // One ticket per machine (office master plan, S2): a machine that works is skipped, so a second machine takes the
-      // second ticket and the cloud developer takes what is left.
-      if (await env.CONFIG.get(openJobKey(row.id))) continue;
-      const coder = pickCoder(await withQuota(env, row.id, coders), choice);
-      if (coder) return { nodeId: row.id, coder };
+      caps = (JSON.parse(row.capabilities_json ?? "{}") ?? {}) as typeof caps;
     } catch {
       // Unreadable capabilities: not a coder.
     }
+    const coders = safeCoders(caps.coders);
+    const usable = await withQuota(env, row.id, coders);
+    const blockers = blockersOf(
+      { online: row.status === "online", lastSeenAt: row.last_seen_at, capabilities: { containers: caps.containers?.available === true, coders, clis: [] } },
+      coders.filter((coder) => !usable.includes(coder)),
+      now,
+    );
+    if (blockers.length) {
+      miss(blockers.includes("offline") ? 2 : 3, `${machine} ${BLOCKER_WORDS[blockers[0]!]}.`);
+      continue;
+    }
+    // An agent from before the list of kinds implements and nothing else.
+    const kinds: readonly NodeJobKind[] = Array.isArray(caps.jobs) ? safeJobs(caps.jobs) : ["implement"];
+    if (!kinds.includes(kind)) {
+      miss(3, `${machine} läuft mit einem älteren Agenten, der das noch nicht kann; starte ihn dort neu.`);
+      continue;
+    }
+    const coder = pickCoder(usable, choice);
+    if (!coder) {
+      const need = choice.coder ? CODER_LABELS[choice.coder] : choice.strict ? CODER_LABELS.claude : "ein passendes Coding-CLI";
+      miss(4, pickCoder(coders, choice) ? `Auf dem Rechner „${row.name}“ pausiert ${need} (Kontingent oder Anmeldung).` : `Auf dem Rechner „${row.name}“ ist ${need} nicht angemeldet; dieses Projekt verlangt es.`);
+      continue;
+    }
+    if (await env.CONFIG.get(openJobKey(row.id))) {
+      miss(5, `${machine} arbeitet gerade an einem anderen Auftrag.`);
+      continue;
+    }
+    return { nodeId: row.id, name: row.name, coder };
   }
-  return null;
+  return { reason: best.reason };
+}
+
+/** A node that can be the developer now; null when none can (findLocalSeat says why). */
+export async function localCoder(env: Env, tenantId: string, projectId: string, seatId?: string | null): Promise<{ nodeId: string; coder: NodeCoder } | null> {
+  const seat = await findLocalSeat(env, tenantId, projectId, { seatId });
+  return "reason" in seat ? null : seat;
 }
 
 function context(env: Env, pending: Pick<Pending, "tenantId" | "projectId" | "taskId" | "threadId" | "repo">): ToolContext {
@@ -114,8 +211,8 @@ const LOCAL_RULES = [
  * Starts the step on a node instead of the cloud developer. False when no node can take it; the caller then starts
  * the cloud developer as before.
  */
-export async function startLocalImplementation(env: Env, input: { tenantId: string; projectId: string; taskId: string; threadId: string; title: string; prompt: string; branch: string | null }): Promise<boolean> {
-  const coder = await localCoder(env, input.tenantId, input.projectId);
+export async function startLocalImplementation(env: Env, input: { tenantId: string; projectId: string; taskId: string; threadId: string; title: string; prompt: string; branch: string | null; seat?: { nodeId: string; coder: NodeCoder } }): Promise<boolean> {
+  const coder = input.seat ?? (await localCoder(env, input.tenantId, input.projectId));
   if (!coder) return false;
   const project = await env.DB.prepare("SELECT repo, default_branch, write_mode FROM projects WHERE tenant_id = ? AND id = ? AND status = 'active'")
     .bind(input.tenantId, input.projectId).first<{ repo: string; default_branch: string | null; write_mode: string | null }>();
@@ -254,6 +351,19 @@ async function deliverUnchanged(env: Env, ctx: ToolContext, pending: Pending, re
  * guards decide (no PR or no green run → another round; green → QA).
  */
 export async function localImplementationFinished(env: Env, tenantId: string, nodeId: string, result: ImplementResult): Promise<void> {
+  try {
+    await deliver(env, tenantId, nodeId, result);
+  } finally {
+    await machineFree(env, tenantId);
+  }
+}
+
+/** A machine has room again: tickets that waited for one get their chance (workflow/engine.ts). Never fails its caller. */
+export async function machineFree(env: Env, tenantId: string): Promise<void> {
+  await resumeWaitingSteps(env, tenantId).catch((error: unknown) => console.error("waiting steps not resumed", error instanceof Error ? error.message : error));
+}
+
+async function deliver(env: Env, tenantId: string, nodeId: string, result: ImplementResult): Promise<void> {
   const raw = await env.CONFIG.get(pendingKey(result.id));
   if (!raw) return;
   const pending = JSON.parse(raw) as Pending;
@@ -395,11 +505,13 @@ const openJobs = new Map<string, { until: number; job: Awaited<ReturnType<typeof
 const viewers = new Map<string, { until: number; yes: boolean }>();
 
 async function cachedOpenJob(env: Env, tenantId: string, nodeId: string, jobId: string) {
-  const key = `${tenantId}:${nodeId}`;
+  // By job: a new job of the node is read at once, and "this is not an implementation" (a question, nodes/ask.ts) is
+  // remembered as well, so its live lines do not ask the store every time.
+  const key = `${tenantId}:${nodeId}:${jobId}`;
   const hit = openJobs.get(key);
-  // Only a hit for the same job counts; a new job of the node is read at once.
-  if (hit && hit.until > Date.now() && hit.job?.id === jobId) return hit.job;
+  if (hit && hit.until > Date.now()) return hit.job;
   const job = await openJob(env, tenantId, nodeId);
+  if (openJobs.size > 200) openJobs.clear();
   openJobs.set(key, { until: Date.now() + CACHE_MS, job });
   return job;
 }
@@ -424,6 +536,7 @@ export async function localImplementationLost(env: Env, tenantId: string, nodeId
   await finishRun(env, tenantId, pending.runId, "failed", { outcome: cause.slice(0, 500) });
   await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "local_implementation", data: { phase: "lost", jobId: open.id, nodeId, reason: cause } });
   await stepLost(env, { tenantId, threadId: pending.threadId, cause });
+  await machineFree(env, tenantId);
   return true;
 }
 

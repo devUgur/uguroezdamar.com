@@ -32,6 +32,25 @@ export async function setProjectPolicy(env: Env, tenantId: string, projectId: st
   return (result.meta.changes ?? 0) > 0;
 }
 
+/**
+ * Where a project's tickets are implemented (ADR 0055; office master plan, section 6).
+ * - local-first: on one of the owner's machines when one is ready and free, otherwise in the cloud. The default.
+ * - local-only: only on a machine; a ticket waits for one and says so. Nothing of it runs with an API model.
+ * - cloud-only: never on a machine, neither tickets nor conversations.
+ */
+export const PLACEMENTS = ["local-first", "local-only", "cloud-only"] as const;
+export type Placement = (typeof PLACEMENTS)[number];
+
+export function effectivePlacement(value: string | null | undefined): Placement {
+  return PLACEMENTS.includes(value as Placement) ? (value as Placement) : "local-first";
+}
+
+/** null returns to the default (local-first). */
+export async function setProjectPlacement(env: Env, tenantId: string, projectId: string, placement: Placement | null): Promise<boolean> {
+  const result = await env.DB.prepare("UPDATE projects SET placement = ? WHERE tenant_id = ? AND id = ? AND status = 'active'").bind(placement, tenantId, projectId).run();
+  return Number(result.meta.changes ?? 0) > 0;
+}
+
 /** The CLI that implements this project's tickets on the owner's machines (ADR 0052); null lets the platform choose. */
 export async function setProjectCoder(env: Env, tenantId: string, projectId: string, coder: string | null): Promise<boolean> {
   const result = await env.DB.prepare("UPDATE projects SET coder = ? WHERE tenant_id = ? AND id = ? AND status = 'active'").bind(coder, tenantId, projectId).run();

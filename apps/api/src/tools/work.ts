@@ -71,13 +71,21 @@ const taskCreate: Tool = {
       ? await context.env.DB.prepare("SELECT id FROM tasks WHERE tenant_id = ? AND id = ? AND kind = 'initiative'").bind(context.tenantId, context.taskId).first<{ id: string }>()
       : null;
     const parentId = typeof args.parentId === "string" && args.parentId ? args.parentId : args.kind === "epic" && initiative ? initiative.id : undefined;
+    // A ticket out of a conversation with the developer of a machine is that machine's (ADR 0055). The seat comes from
+    // the conversation, never from the model, and a project that works in the cloud only keeps its tickets there.
+    const seat = context.threadId && !context.taskId && args.kind !== "epic"
+      ? await context.env.DB.prepare(
+          `SELECT h.seat_id FROM threads h JOIN projects p ON p.tenant_id = h.tenant_id AND p.id = ?
+            WHERE h.tenant_id = ? AND h.id = ? AND h.seat_id IS NOT NULL AND COALESCE(p.placement, '') <> 'cloud-only'`,
+        ).bind(context.projectId, context.tenantId, context.threadId).first<{ seat_id: string }>()
+      : null;
     const created = await createTask(
       context.env,
       { actor: `agent:${context.agentId}`, tenantId: context.tenantId, scopes: [] },
-      { ...args, title: str(args, "title"), projectId: context.projectId, parentId },
+      { ...args, title: str(args, "title"), projectId: context.projectId, parentId, seatId: seat?.seat_id ?? undefined },
     );
     if ("error" in created) throw new ToolInputError(created.error);
-    return { id: created.task.id, kind: created.task.kind, parentId: created.task.parentId, status: created.task.status, title: created.task.title, projectId: created.task.projectId };
+    return { id: created.task.id, kind: created.task.kind, parentId: created.task.parentId, status: created.task.status, title: created.task.title, projectId: created.task.projectId, ...(created.task.seatId ? { seatId: created.task.seatId } : {}) };
   },
 };
 
