@@ -302,6 +302,13 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
   // Free tier as of 2026-11 (aistudio.google.com/docs/pricing). gemini-flash-latest is Google's
   // rolling alias; gemini-2.5-flash is deprecated and must not be used.
   aliases: {
+    // Planning runs rarely and decides everything after it (ADR 0058, B3): the strongest model first.
+    "planner-strong": [
+      { provider: "anthropic", model: "claude-opus-5-5" },
+      { provider: "anthropic", model: "claude-sonnet-5-5" },
+      { provider: "gemini", model: "gemini-flash-latest" },
+      { provider: "workers-ai", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
+    ],
     "chef-smart": [
       { provider: "anthropic", model: "claude-sonnet-5-5" },
       { provider: "gemini", model: "gemini-flash-latest" },

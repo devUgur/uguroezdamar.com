@@ -384,7 +384,8 @@ export class ThreadRuntime implements AgentRuntimePort {
           "SELECT effective_alias, model_tier, reasoning, execution_mode, review_level, escalated FROM tasks WHERE tenant_id = ? AND id = ?",
         ).bind(tenantId, run.taskId).first<{ effective_alias: string; model_tier: string; reasoning: string; execution_mode: string; review_level: string; escalated: number }>()
       : null;
-    const effectiveAlias = taskIntelligence?.effective_alias || definition.modelAlias;
+    // The planner keeps its own model (ADR 0058, B3): the initiative's classification is about the wish, not the plan.
+    const effectiveAlias = definition.modelAlias === "planner-strong" ? definition.modelAlias : taskIntelligence?.effective_alias || definition.modelAlias;
     const effectiveEffort = settings.effort
       ?? (taskIntelligence?.reasoning === "high" ? "high" : taskIntelligence?.reasoning === "low" ? "low" : null);
     const pinned = parsePinned(thread?.model);

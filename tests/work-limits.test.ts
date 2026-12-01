@@ -61,6 +61,33 @@ describe("how many tickets the team implements at once", () => {
   });
 });
 
+describe("tickets side by side by their areas (ADR 0058, B5)", () => {
+  const withAreas = async (h: Harness, areas: string[]) => {
+    const id = await readyTask(h);
+    await h.db.prepare("UPDATE tasks SET areas = ? WHERE id = ?").bind(JSON.stringify(areas), id).run();
+    return id;
+  };
+
+  it("runs tickets of one project together when their areas are apart, and keeps an overlapping one ready", async () => {
+    const h = setup();
+    const api = await withAreas(h, ["apps/api/src/work"]);
+    const office = await withAreas(h, ["apps/office"]);
+    const overlap = await withAreas(h, ["apps/api/src/work/limits.ts"]);
+    expect((await start(h, api)).status).toBe(202);
+    expect((await start(h, office)).status).toBe(202);
+    const refused = await start(h, overlap);
+    expect(refused.status).toBe(409);
+    expect((refused.body as { error: string }).error).toContain("dieselben Bereiche");
+    expect(await statusOf(h, overlap)).toBe("ready");
+  });
+
+  it("lets a ticket without areas run only alone, as before", async () => {
+    const h = setup();
+    expect((await start(h, await withAreas(h, ["apps/office"]))).status).toBe(202);
+    expect((await start(h, await readyTask(h))).status).toBe(429);
+  });
+});
+
 describe("money limits", () => {
   it("applies the defaults, lets a project and a ticket limit override them, and names the limit that is used up", async () => {
     const h = setup();

@@ -1,0 +1,89 @@
+# So arbeiten die Agenten
+
+> Stand: 01.12.2026, dev. Beschreibt den Ist-Zustand aus dem Code. Das Zielbild und jeder gebaute Baustein stehen in [ADR 0058](decisions/0058-agent-operating-model.md).
+
+Kurz: Ein Wunsch geht an den Chef. Größeres plant der Planer in einem Lauf zu Epics, Tickets und Sprints. Nach deiner Freigabe setzt je Arbeitsplatz ein Entwickler ein Ticket um, der QA-Reviewer prüft, und du (oder ab „Maximal“ die Plattform) mergst.
+
+## Rollen
+
+Definiert in `apps/api/src/agents/registry.ts` (Vertrag `core/agent.ts`, ADR 0056). Nur vier Rollen haben einen Schritt in einem Ablauf.
+
+| Rolle | Rollenprofil | Arbeitet in | Modell-Alias | Schreibt |
+| --- | --- | --- | --- | --- |
+| Chef | `chief` | Gespräch mit dem Owner; Planung, Schritt „Eingang“ | `chef-smart` | Commits und PRs nach Freigabe, `initiative_start`, `repo_create` |
+| Product Owner (Planer) | `product-analyst` | Planung, Schritt „Planung“ | `planner-strong` | den ganzen Plan mit `plan_submit` |
+| Entwickler | `coding-agent` | Ticket, Schritt „Umsetzung“ | `coder`, oder lokal das Coding-CLI des Abos | Branch `agent/…`, Commit, PR |
+| QA-Reviewer | `qa-reviewer` | Ticket, Schritt „QA“ | `chef-smart` | nichts, liest und prüft mit `code_verify` |
+| Tech Lead, Scrum Master, DevOps | eigene | in keinem Ablauf (seit 29.11.2026) | | |
+| Plattform (kein Agent) | | Issues, Verteilung, Merge, Sprintwechsel | kein Modell | |
+
+Modell-Aliase stehen in `models/config.ts`: `planner-strong` ist Claude Opus mit Rückfall auf Sonnet, `chef-smart` und `coder` sind Claude Sonnet über die API mit Rückfall auf Gemini und Workers AI, `worker-cheap` ist Claude Haiku.
+
+## Abläufe
+
+Als Daten in `workflow/planning.ts` und `workflow/delivery.ts`, ausgeführt von `workflow/engine.ts` (ADR 0041).
+
+1. **Planung:** Eingang (Chef, höchstens fünf Rückfragen mit `ask_owner`) → Planung (Planer: Anforderungen, Architektur-Skizze, dann der ganze Plan mit Epics, Tickets, Bereichen und Sprints in einem Aufruf von `plan_submit`, ADR 0058). Jeder Schritt wird als Artefakt in `planning_artifacts` gespeichert, nicht im Repository.
+2. **Freigabe:** Der Owner gibt den Plan frei oder schickt Änderungswünsche; dann plant der Planer neu. Nach der Freigabe legt die Plattform bis zu 20 GitHub-Issues an und startet den ersten Sprint.
+3. **Ticket:** Umsetzung (Entwickler) → QA (Reviewer, bis zu zwei Nacharbeitsrunden) → Abnahme.
+
+## Lokale Rechner
+
+- Ein gekoppelter Rechner ist ein Arbeitsplatz (ADR 0048) und nimmt zwei Auftragsarten an: `implement` und `ask` (`nodes/port.ts`). Planung und QA laufen immer in der Cloud.
+- Coding-CLIs: Claude Code, Codex, GitHub Copilot (ADR 0052). Die Klassifizierung des Tickets (ADR 0043) wählt die Stufe: T0/T1 klein (Haiku), T2/T3 Standard (Sonnet), T4 groß (Opus); nach einer QA-Rückweisung eine Stufe höher.
+- Der Ort folgt der Einstellung des Projekts (`nodes/placement.ts`, ADR 0055): `local-first` (Standard), `local-only`, `cloud-only`. Lokal umgesetzt wird erst ab Autonomie „Ausgewogen“.
+- Ein Rechner arbeitet an einem Auftrag zur Zeit.
+
+## Branches, Merge und Rechte
+
+Die Autonomiestufe des Projekts entscheidet je Aktionsklasse (`policy/catalog.ts`, ADR 0040 P2). Standard ist „Manuell“.
+
+| Aktion | Manuell | Ausgewogen | Hoch | Maximal |
+| --- | --- | --- | --- | --- |
+| Lesen, Tickets anlegen | frei | frei | frei | frei |
+| Commit auf `agent/…`, Preview | Freigabe | frei | frei | frei |
+| Pull Request öffnen | Freigabe | Freigabe | frei | frei |
+| Commit direkt auf `dev`, Abhängigkeiten | Freigabe | Freigabe | Freigabe | frei |
+| Merge nach grüner QA | Owner | Owner | Owner | Plattform (Squash) |
+| CI, Deploy, Anmeldung, Release-PR nach `main`, neue Repositories | immer Freigabe | | | |
+
+- Tickets entstehen auf `agent/<kurzer-name>`; der PR zielt auf `dev`, sonst auf den Standardbranch.
+- Der Chef ändert kleine Dinge nach Freigabe direkt auf `dev`, größere auf `agent/…`.
+- Die Plattform mergt nie im Repository der Plattform, nie bei geschützten Dateien und nur den geprüften Head-Commit (`workflow/complete.ts`).
+- Menschen und Owner-Sitzungen arbeiten nach `AGENTS.md` direkt auf `dev`; die Branch-Regel oben gilt für die Agenten der Plattform.
+
+## Projektprofil
+
+Jedes Projekt hat ein Profil (ADR 0058, B1): Typ (Web-App, Mobile-App, Spiel, Bibliothek, Service/API, Website), Phase (Idee, MVP, Version 1, Pflege) und Versionierung (SemVer oder fortlaufend). Der Owner setzt es über die API, sonst leitet der Planer es ab und setzt es mit `project_profile`. Der Planer plant mit Phasenregel, erstem Epic und Definition of Ready; Entwickler und QA arbeiten gegen die Definition of Done des Profils.
+
+## Was entsteht
+
+- Im Repository: der Code des Tickets und, wenn es fehlt, ein Prüfskript (`package.json` mit `check`). Keine Pläne, ADRs oder Vorlagen.
+- Ein neues Repository (`repo_create`) ist leer und privat.
+- In der Datenbank: Vorhaben, Epics, Tickets mit Abhängigkeiten, Sprints, Artefakte, Bewertungen je Schritt (`step_scores`). In GitHub: Issues nach der Freigabe.
+
+## Parallelität
+
+- Standard: drei Tickets insgesamt, einstellbar bis 20 (`work/limits.ts`). Je Projekt eins, oder bis zu drei, wenn die Tickets ihre Bereiche nennen und diese sich nicht überschneiden (ADR 0058, B5).
+- Je Projekt ist ein Sprint aktiv. Ein Durchgang startet bis zu sechs bereite Tickets, deren Abhängigkeiten gemergt sind; wartet ein Ticket des Sprints auf den Owner, startet nichts Neues.
+- Über Projekte hinweg geht das Projekt mit den wenigsten laufenden Tickets vor, danach der ältere Sprint.
+
+## Räume im Office
+
+Die Rolle bestimmt den Raum (`apps/office/src/features/agents/world/rooms.ts`); das Raummenü zeigt je Raum, wer zuständig ist und welche Schritte dort laufen.
+
+| Raum | Zuständig | Schritte |
+| --- | --- | --- |
+| Leitung | Chef | Gespräche, Eingang, Rückfragen |
+| Planung | Planer, Scrum Master | Planung, Sprints |
+| Entwicklung | Entwickler, Tech Lead; jede Rolle ohne eigenen Raum | Umsetzung |
+| Prüfstand | QA-Reviewer | QA |
+| Serverraum | DevOps; die Plattform | Verteilen, Merge, Issues |
+| Forum, Lounge | alle | Besprechung, Pause |
+
+## Wo die Regeln stehen
+
+- Gemeinsame Regeln (`SHARED_RULES`) und Aufgaben je Rolle in `agents/registry.ts`, Schrittanweisungen in `workflow/`, Werkzeugbeschreibungen in `defineTool` (`core/tool.ts`).
+- Skills je Rolle, Schritt und Profil in `skills/catalog.ts` (ADR 0058, B6): Ein Schritt bekommt nur die Skills, die zu ihm passen.
+- Zur Laufzeit liest jeder Agent die `AGENTS.md` des Ziel-Repositorys; deren Regeln haben Vorrang.
+- Die Skills in `.claude/skills/` gelten für Menschen und lokale CLIs; die Skills der Plattform lassen sich als SKILL.md exportieren (`skillMarkdown`).

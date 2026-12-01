@@ -4,6 +4,7 @@ import { emit } from "../events.ts";
 import { spentToday, type SpentToday } from "../usage/daily.ts";
 import { agentBudgets } from "../usage/summary.ts";
 import { runtimeLimits } from "../usage/runtime-limits.ts";
+import { overlappingAreas } from "../workflow/plan-draft.ts";
 
 /**
  * The owner's limits (office master plan, phase 1). Money: per day for the whole tenant and per project, and per
@@ -16,6 +17,12 @@ export const DEFAULT_LIMITS = {
   /** A project without its own row: no own money limit, one ticket at a time (no conflicting branches). */
   project: { dailyUsd: null as number | null, ticketUsd: null as number | null, maxParallel: 1 },
 } as const;
+
+/**
+ * Tickets that name the paths they change (tasks.areas, ADR 0058, B5) may run this many at a time in a project without
+ * its own limit; areaConflict keeps overlapping ones apart. A limit the owner set for the project always wins.
+ */
+export const PARALLEL_WITH_AREAS = 3;
 
 export const LIMIT_RANGES = { usd: { min: 0, max: 1_000 }, parallel: { min: 1, max: 20 } } as const;
 
@@ -85,8 +92,12 @@ export async function budgetBlock(env: Env, tenantId: string, projectId: string 
 }
 
 /** Why no further ticket may start right now, or null. Only tickets a step is working on count, not those waiting for Ugur. */
-export async function capacityBlock(env: Env, tenantId: string, projectId: string | null | undefined): Promise<string | null> {
+export async function capacityBlock(env: Env, tenantId: string, projectId: string | null | undefined, areas: readonly string[] | null = null): Promise<string | null> {
   const limits = await effectiveLimits(env, tenantId, projectId);
+  if (areas?.length && projectId) {
+    const own = await env.DB.prepare("SELECT max_parallel FROM work_limits WHERE tenant_id = ? AND scope = 'project' AND scope_id = ?").bind(tenantId, projectId).first<{ max_parallel: number | null }>();
+    if (own?.max_parallel == null) limits.projectParallel = PARALLEL_WITH_AREAS;
+  }
   const row = await env.DB.prepare(
     "SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN project_id = ? THEN 1 ELSE 0 END), 0) AS project FROM workflow_runs WHERE tenant_id = ? AND kind = 'delivery' AND status = 'running'",
   ).bind(projectId ?? "", tenantId).first<{ total: number; project: number }>();
@@ -95,6 +106,43 @@ export async function capacityBlock(env: Env, tenantId: string, projectId: strin
   const project = Number(row?.project ?? 0);
   if (projectId && project >= limits.projectParallel) return `In diesem Projekt läuft schon ${project === 1 ? "ein Ticket" : `${project} Tickets`} (Obergrenze ${limits.projectParallel}).`;
   return null;
+}
+
+/**
+ * Why this ticket may not start beside the tickets already running in its project, or null (ADR 0058, B5): it shares an
+ * area with one of them, or one side does not know its areas. Overlapping work on two branches ends in a merge conflict.
+ */
+export async function areaConflict(env: Env, tenantId: string, projectId: string | null | undefined, areas: readonly string[] | null): Promise<string | null> {
+  if (!projectId) return null;
+  const { results } = await env.DB.prepare(
+    `SELECT t.title, t.areas FROM workflow_runs r JOIN tasks t ON t.tenant_id = r.tenant_id AND t.id = r.task_id
+      WHERE r.tenant_id = ? AND r.project_id = ? AND r.kind = 'delivery' AND r.status = 'running'`,
+  ).bind(tenantId, projectId).all<{ title: string; areas: string | null }>();
+  for (const running of results) {
+    const theirs = parseAreas(running.areas);
+    // Unknown on either side counts as overlapping, unless the owner allowed more than one ticket for the project:
+    // then capacityBlock already applied his limit, as before areas existed.
+    if (!areas?.length || !theirs?.length ? !(await ownParallel(env, tenantId, projectId)) : overlappingAreas(areas, theirs)) {
+      return `Ändert dieselben Bereiche wie „${running.title}“, das gerade läuft; es folgt danach.`;
+    }
+  }
+  return null;
+}
+
+async function ownParallel(env: Env, tenantId: string, projectId: string): Promise<boolean> {
+  const own = await env.DB.prepare("SELECT max_parallel FROM work_limits WHERE tenant_id = ? AND scope = 'project' AND scope_id = ?").bind(tenantId, projectId).first<{ max_parallel: number | null }>();
+  return Number(own?.max_parallel ?? 1) > 1;
+}
+
+/** tasks.areas as stored: a JSON array of paths, or null when unknown or unreadable. */
+export function parseAreas(value: string | null | undefined): string[] | null {
+  if (!value) return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.filter((entry): entry is string => typeof entry === "string") : null;
+  } catch {
+    return null;
+  }
 }
 
 function json(data: unknown, status = 200): Response {

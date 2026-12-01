@@ -23,6 +23,8 @@ Die Klassifizierung je Ticket steht in [ADR 0043](decisions/0043-task-intelligen
 
 Die Agenten-Runtime wird nach [ADR 0045](decisions/0045-agent-runtime-independent-of-durable-objects.md) von Durable Objects gelöst. Der Zustand der Gespräche zieht in gemeinsame SQL-Tabellen, Fortsetzungen werden Aufträge mit Lease, und ein Node-Host kommt als zweite Runtime dazu. Die Phasen R1 bis R5 stehen in der [Plattform-Migration](platform-migration.md#p4-neu-zweite-runtime).
 
+Wie die Agenten heute arbeiten (Rollen, Abläufe, Branches, Rechte, Rechner, Räume), steht zusammengefasst in [So arbeiten die Agenten](agents-operating-model.md).
+
 Lokale Ausführungs-Nodes stehen in [ADR 0042](decisions/0042-hybrid-execution-nodes.md): Kopplung mit Einmal-Code, eigener Ed25519-Schlüssel, ausgehende WebSocket-Verbindung mit Challenge, Widerruf. Ausführen dürfen sie erst nach der Sandbox-Abnahme (Schritt L1 im [Plan für den lokalen Entwickler](../product/local-developer-plan.md)). Die Cloud-Workstation aus ADR 0036 bleibt ein eigener Adapter.
 
 Die Welt des Office ist seit [ADR 0047](decisions/0047-office-world-of-hex-rooms-and-browser-simulation.md) eine Wabe aus Räumen mit einer Simulation im Browser. Der Server führt nur noch, wer arbeitet, wartet oder gescheitert ist; Plätze, Wege und Pausen gehören `apps/office`.

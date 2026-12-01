@@ -87,6 +87,8 @@ const TOOL_CLASSES: Record<string, ActionClass[]> = {
   task_refine: ["work"],
   ask_owner: ["work"],
   sprint_propose: ["work"],
+  project_profile: ["work"],
+  plan_submit: ["work"],
   initiative_start: ["work"],
   plan_revise: ["work"],
   repo_commit_files: ["branch", "dev", "deps", "pipeline"],
@@ -129,6 +131,10 @@ export function classify(tool: string, args: Record<string, unknown>, writeMode:
       return { class: "work", detail: "Rückfragen an Ugur" };
     case "sprint_propose":
       return { class: "work", detail: `Sprint vorschlagen: ${String(args.name ?? "")}` };
+    case "plan_submit":
+      return { class: "work", detail: `Plan anlegen: ${Array.isArray(args.epics) ? args.epics.length : 0} Epics, ${Array.isArray(args.sprints) ? args.sprints.length : 0} Sprints` };
+    case "project_profile":
+      return { class: "work", detail: `Projektprofil: ${[args.profile, args.stage, args.versioning].filter(Boolean).join(", ")}` };
     case "initiative_start":
       return { class: "work", detail: `Vorhaben planen: ${String(args.title ?? "")}` };
     case "plan_revise":

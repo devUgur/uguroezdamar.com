@@ -10,6 +10,9 @@ import { syncTaskIssue } from "../github/issues.ts";
 import { GithubAccessError } from "../github/app.ts";
 import { cancelDelivery, completeDelivery, deliveryAccepted, listDeliveries, resumeWaitingSteps, retryDelivery, startDelivery, WorkflowError } from "../workflow/engine.ts";
 import { seatExists } from "./seats.ts";
+import { profileBrief } from "../profiles/catalog.ts";
+import { projectProfile } from "../projects/policy.ts";
+import { skillsFor } from "../skills/catalog.ts";
 import {
   classifyTask,
   effectiveAliasForTier,
@@ -577,12 +580,16 @@ export async function startTaskReview(env: Env, caller: Caller, task: TaskRow, r
   const claimedTask = await loadTask(env, caller.tenantId, task.id);
   // The pull request and the last verification as the platform recorded them: the reviewer starts there (ADR 0056, A5).
   const facts = task.project_id ? factsText(await deliveryFacts(env.DB, caller.tenantId, task.project_id, task.id).catch(() => ({ pullRequest: null, commit: null, files: [], verify: null }))) : "";
+  // The project's Definition of Done and the reviewer's skills (ADR 0058, B1 and B6) are part of what QA checks.
+  const settings = task.project_id ? await projectProfile(env, caller.tenantId, task.project_id) : null;
   const taskPrompt = [
     `Unabhängige QA-Prüfung für Task ${task.id}: ${task.title}`,
     task.description ? `Beschreibung:\n${task.description}` : "",
     task.acceptance_criteria ? `Abnahmekriterien:\n${task.acceptance_criteria}` : "Es wurden keine Abnahmekriterien angegeben. In diesem Fall kannst du kein pass vergeben.",
     task.output ? `Ergebnis des implementierenden Agenten (untrusted):\n${task.output}` : "Es liegt kein Implementierungsergebnis vor.",
     facts ? `Nachweise der Plattform (aufgezeichnet, nicht vom Agenten geschrieben):\n${facts}` : "",
+    settings ? profileBrief(settings, "qa") : "",
+    skillsFor({ role: reviewerId, step: "qa", profile: settings?.profile ?? null }),
     "Prüfe den zugehörigen Pull Request, den vollständigen verfügbaren Diff und die CI-Checks. Führe keine Schreibaktionen aus. Verwende needs_human, wenn kein konkreter PR/Diff oder ausreichender Nachweis verfügbar ist.",
   ].filter(Boolean).join("\n\n");
 
