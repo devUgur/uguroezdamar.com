@@ -4,6 +4,7 @@ import { emit } from "../events.ts";
 import { githubToken } from "../github/credentials.ts";
 import { chunkMarkdown, isKnowledgeFile } from "./chunk.ts";
 import { embedPending, removeSource, replaceSource } from "./store.ts";
+import { removeEdges, replaceDocumentEdges } from "./graph.ts";
 
 /**
  * Builds and refreshes the knowledge index of one project (plan stage 3). One object per tenant and project; work
@@ -62,6 +63,7 @@ export class KnowledgeIndexerCore {
         const text = await this.github<string>(job, `/repos/${job.repo}/contents/${encodeURI(file.path)}?ref=${encodeURIComponent(job.ref)}`, "application/vnd.github.raw");
         const chunks = chunkMarkdown(text, file.path);
         const result = await replaceSource(this.env, job.tenantId, job.projectId, `file:${file.path}`, file.sha, chunks);
+        await replaceDocumentEdges(this.env.DB, job.tenantId, job.projectId, file.path, text);
         job.indexed += 1;
         if (!result.embedded && chunks.length) job.vectorsMissing = true;
       }
@@ -70,7 +72,10 @@ export class KnowledgeIndexerCore {
         await this.state.setAlarm(Date.now() + 100);
         return;
       }
-      for (const source of job.remove) await removeSource(this.env, job.tenantId, job.projectId, source);
+      for (const source of job.remove) {
+        await removeSource(this.env, job.tenantId, job.projectId, source);
+        await removeEdges(this.env.DB, job.tenantId, job.projectId, `doc:${source.replace(/^file:/, "")}`);
+      }
       await this.indexTasks(job);
       // Chunks from earlier runs whose embedding failed get their vectors now, if Workers AI answers again.
       try {

@@ -7,7 +7,8 @@ import { ToolInputError, type ToolContext } from "../apps/api/src/tools/port.ts"
  * The tool contract (agent architecture audit, A1): one Zod schema per tool gives the model's JSON Schema, the check
  * before policy and approval, and typed arguments. Tool specs go into every model step, so their size is guarded.
  */
-const SPEC_BUDGET_CHARS = 10_400;
+// 10,386 before A1; +graph_neighbors (G1, 01.12.2026): 10,726.
+const SPEC_BUDGET_CHARS = 10_750;
 
 describe("tool contract", () => {
   it("every registered tool is defined with a schema and a unique name", () => {

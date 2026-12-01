@@ -198,6 +198,20 @@ CREATE TABLE github_user_tokens (
   updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
 );
 
+CREATE TABLE graph_edges (
+  tenant_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  from_id TEXT NOT NULL,
+  type TEXT NOT NULL,
+  to_id TEXT NOT NULL,
+  
+  to_label TEXT,
+  origin TEXT NOT NULL,
+  evidence TEXT,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  PRIMARY KEY (tenant_id, project_id, from_id, type, to_id)
+);
+
 CREATE TABLE knowledge_chunks (
   id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL REFERENCES tenants(id),
@@ -670,6 +684,8 @@ CREATE INDEX idx_events_tenant_agent ON events(tenant_id, agent_id, id);
 CREATE INDEX idx_events_tenant_thread ON events(tenant_id, thread_id, id);
 CREATE INDEX idx_events_tenant_thread_type ON events(tenant_id, thread_id, type, id);
 CREATE INDEX idx_execution_nodes_tenant ON execution_nodes(tenant_id, created_at DESC);
+CREATE INDEX idx_graph_edges_origin ON graph_edges (tenant_id, project_id, origin);
+CREATE INDEX idx_graph_edges_to ON graph_edges (tenant_id, project_id, to_id);
 CREATE INDEX idx_knowledge_chunks_pending ON knowledge_chunks(tenant_id, project_id, embedded);
 CREATE INDEX idx_knowledge_chunks_source ON knowledge_chunks(tenant_id, project_id, source);
 CREATE INDEX idx_memories_tenant ON memories(tenant_id, project_id);

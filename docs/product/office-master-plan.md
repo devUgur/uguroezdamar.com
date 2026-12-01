@@ -288,7 +288,7 @@ Mastra (Stand der Doku-Übersicht vom 30.11.2026) gliedert in Agents, Tools, Wor
 | Tool | `defineTool` in `core/tool.ts` (Zod-Schema, Prüfung, Typen; ADR 0056, A1), `tools/*`, gefiltert je Rolle | läuft | `sandbox_run` und `memory_save` gehören keiner Rolle |
 | Workflow | `workflow/*` mit `WorkflowPort` | läuft | kein Zeitlimit, keine parallelen Schritte |
 | Harness (Dauer, Zeitpläne, Signale) | Alarme der Durable Objects, `scheduled_jobs` nur im Node-Host | teilweise | Aufträge mit Lease und ein Cron auf Cloudflare |
-| Memory | Arbeitsgedächtnis, Thread-Zusammenfassung, Wissensindex | läuft | episodisch und Graph ohne Aufrufer |
+| Memory | Arbeitsgedächtnis, Thread-Zusammenfassung, Wissensindex, Wissensgraph aus Bestandsdaten (ADR 0056, G1) | läuft | episodisch fehlt |
 | Processors und Guardrails | Policy-Engine, Schwärzung der Ausgaben, Datenrichtlinie | läuft | nichts |
 | Evals und Scorer | Ergebnis je Ticket wird gespeichert | Ansatz | keine Auswertung, kein Vergleich je Modell |
 | Observability | Verbrauchsprotokoll mit Trace | läuft | Infrastruktur nur für heute |

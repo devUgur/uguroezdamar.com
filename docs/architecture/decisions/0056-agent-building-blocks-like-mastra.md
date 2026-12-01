@@ -56,6 +56,40 @@ Das Audit fand eine tragfähige Laufzeit (Ports, plattformfreie Schleife, Policy
 
 Die Risikoklasse einer Aktion bleibt im Katalog der Policy (`policy/catalog.ts`). Sie hängt von den Argumenten ab, etwa vom Branch und den Pfaden eines Commits. Als Sicherheitsregel steht sie an einer Stelle, nicht verteilt auf die Werkzeuge.
 
+## G1: Wissensgraph (umgesetzt)
+
+**Gelesen statt kopiert.** Der Graph eines Projekts entsteht bei jeder Abfrage aus den Tabellen, die die Arbeit ohnehin halten (`knowledge/graph.ts`, `loadProjectGraph`). Anders als im Audit skizziert gibt es keine Projektion in eigene Knotentabellen: Eine zweite Kopie von Tickets und Läufen könnte veralten, eine Abfrage nicht.
+
+**Knoten**
+
+| Typ | Quelle |
+| --- | --- |
+| Projekt | `projects` |
+| Vorhaben, Epic, Story, Ticket | `tasks` |
+| Sprint | `sprints` |
+| Agent | `agents` |
+| Platz (Rechner oder Cloud) | `seat_id` in `tasks` und `runs` |
+| Lauf | `runs`, die letzten 200 |
+| QA-Prüfung | `task_reviews` |
+| Dokument | `knowledge_sources` |
+| Pull Request, Commit, Datei | `graph_edges` |
+
+**Kanten aus Tabellen:** `part_of`, `depends_on`, `in_sprint`, `assigned_to`, `placed_on`, `worked_on`, `ran_by`, `ran_on`, `reviewed`.
+
+**Aufgezeichnete Kanten.** `graph_edges` (Migration `0044`) hält nur, was keine Tabelle festhält:
+
+- `opened`: Ticket → Pull Request, geschrieben von `repo_open_pull_request`.
+- `committed`: Ticket → Commit, und `touches`: Commit → Datei, geschrieben von `repo_commit_files`.
+- `links` (Dokument → Dokument) und `mentions` (Dokument → Datei in Backticks), geschrieben vom Wissensindex beim Indexieren.
+
+Jede Kante nennt ihren Ursprung und ihren Beleg (URL oder Dokument). Ein neu indexiertes Dokument ersetzt genau seine eigenen Kanten. Arbeitet ein Agent ohne Ticket, beginnt die Kante bei ihm selbst.
+
+**Zugang**
+
+- **HTTP:** `GET /api/projects/:id/graph` (Zahlen je Typ), `…/graph/nodes?type=&q=` und `…/graph/node?id=&depth=1|2&edges=`. Die Abfrage `id` nimmt eine ID, einen Pfad oder einen Titel an.
+- **Werkzeug:** `graph_neighbors(node, depth)` für Entwickler und Tech Lead. Die Antwort ist kompakt: eine Zeile je Nachbar, höchstens 40.
+- **Ohne Werkzeug:** Chef und Reviewer bleiben ohne `graph_neighbors`, weil sonst ihre Prompt-Budgets (`tests/api-prompt-budget.test.ts`) überschritten würden.
+
 ## Folgen
 
 - `apps/api` hängt von `zod` ab (Version aus dem Katalog in `pnpm-workspace.yaml`, wie `packages/server`).

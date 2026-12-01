@@ -4,6 +4,7 @@ import { allowedOwnersFor } from "../github/tenants.ts";
 import { ToolInputError } from "./port.ts";
 import { z } from "zod";
 import { defineTool, repoInput, text } from "../core/tool.ts";
+import { actorNode, recordEdges } from "../knowledge/graph.ts";
 
 const API = "https://api.github.com";
 const MAX_FILE_CHARS = 60_000;
@@ -291,9 +292,34 @@ const commitFiles = defineTool({
       method: "PATCH",
       body: JSON.stringify({ sha: commit.sha }),
     });
+    await recordCommit(context, commit.sha, message, commit.html_url, files);
     return { branch, commit: commit.sha, url: commit.html_url, files: files.map((file) => file.path) };
   },
 });
+
+/** Into the knowledge graph (ADR 0056, G1): the ticket made this commit, and the commit touched these files. */
+async function recordCommit(context: ToolContext, sha: string, message: string, url: string, files: FileChange[]): Promise<void> {
+  const commit = `commit:${sha}`;
+  await recordEdges(context.env.DB, {
+    tenantId: context.tenantId,
+    projectId: context.projectId,
+    origin: "tool:repo_commit_files",
+    edges: [
+      { from: actorNode(context), type: "committed", to: commit, toLabel: `${sha.slice(0, 7)} ${message.split("\n")[0]?.slice(0, 120) ?? ""}`.trim(), evidence: url },
+      ...files.slice(0, 50).map((file) => ({ from: commit, type: "touches" as const, to: `file:${file.path.replace(/^\/+/, "")}`, evidence: url })),
+    ],
+  });
+}
+
+/** Into the knowledge graph: the ticket opened this pull request. */
+async function recordPull(context: ToolContext, pull: { number: number; url: string }, title: string): Promise<void> {
+  await recordEdges(context.env.DB, {
+    tenantId: context.tenantId,
+    projectId: context.projectId,
+    origin: "tool:repo_open_pull_request",
+    edges: [{ from: actorNode(context), type: "opened", to: `pr:${pull.number}`, toLabel: `#${pull.number} ${title.slice(0, 120)}`, evidence: pull.url }],
+  });
+}
 
 /** The open pull request of a branch into its base, as the tool returns it; null without one. */
 async function openPull(context: ToolContext, branch: string, base: string): Promise<{ number: number; url: string; existing: true } | null> {
@@ -324,7 +350,10 @@ const openPullRequest = defineTool({
     const base = pullBase(policy, branch);
     // Repeating the call is harmless: an open pull request of this branch into the same base is returned as it is.
     const open = await openPull(context, branch, base).catch(() => null);
-    if (open) return open;
+    if (open) {
+      await recordPull(context, open, args.title);
+      return open;
+    }
     const pull = await gh<{ number: number; html_url: string }>(context, `/repos/${context.repo}/pulls`, {
       method: "POST",
       body: JSON.stringify({
@@ -334,6 +363,7 @@ const openPullRequest = defineTool({
         body: `${args.body}\n\n---\nErstellt vom ${context.agentId}-Agenten der Plattform.`,
       }),
     });
+    await recordPull(context, { number: pull.number, url: pull.html_url }, args.title);
     return { number: pull.number, url: pull.html_url };
   },
 });

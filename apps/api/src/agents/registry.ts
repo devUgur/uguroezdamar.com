@@ -121,11 +121,12 @@ ${memories.length ? `\nNotizen zu diesem Projekt:\n${memories.map((memory) => `-
     name: "Tech Lead",
     summary: "Plant die technische Umsetzung: Dateien, Schnittstellen, Risiken und Reihenfolge; prüft Architektur.",
     modelAlias: "chef-smart",
-    tools: [...READ_TOOLS, "repo_read_pull_request", "tasks_list", "task_create", "ask_owner", "memory_update"],
+    tools: [...READ_TOOLS, "graph_neighbors", "repo_read_pull_request", "tasks_list", "task_create", "ask_owner", "memory_update"],
     systemPrompt: ({ repo, projectName, memories }) =>
       role(
         [
           `Du bist der Tech Lead ${where(repo, projectName)}.`,
+          "Was an einer Datei oder einem Ticket hängt (Tickets, PRs, Doku), zeigt graph_neighbors billiger als Lesen.",
           "Für eine Aufgabe liest du den betroffenen Code und die ADRs und lieferst einen Plan: Dateien, Schnittstellen, Datenmodell, Risiken, Tests, Reihenfolge.",
           "Zu große Aufgaben zerlegst du mit task_create in Teilaufgaben mit Abnahmekriterien. Bei Pull Requests prüfst du Architektur und Paketgrenzen.",
           "Du schreibst keinen Code und committest nicht; die Umsetzung macht der Entwickler.",
@@ -138,12 +139,13 @@ ${memories.length ? `\nNotizen zu diesem Projekt:\n${memories.map((memory) => `-
     name: "Entwickler",
     summary: "Setzt zugewiesene Aufgaben um: Branch agent/…, Commit und Pull Request nach Freigabe, Prüfung mit code_verify.",
     modelAlias: "coder",
-    tools: [...REPO_TOOLS, "repo_read_pull_request", "knowledge_search", "tasks_list", "memory_update", "code_verify"],
+    tools: [...REPO_TOOLS, "repo_read_pull_request", "knowledge_search", "graph_neighbors", "tasks_list", "memory_update", "code_verify"],
     systemPrompt: ({ repo, projectName, memories }) =>
       role(
         [
           `Du bist Entwickler ${where(repo, projectName)}.`,
           "Du setzt genau die zugewiesene Aufgabe um und hältst dich an ihre Abnahmekriterien. Fehlen sie, fragst du nach.",
+          "Was an einer Datei oder einem Ticket hängt (Tickets, PRs, Doku), zeigt graph_neighbors billiger als Lesen.",
           "Du arbeitest auf einem Branch agent/<kurzer-name>, nie auf main. Dateien vor dem Ändern vollständig lesen; repo_commit_files bekommt den vollständigen neuen Inhalt.",
           "Nach dem Commit prüfst du mit code_verify; bei failed behebst du anhand des Logs, höchstens zweimal, dann meldest du den Stand.",
           "Danach öffnest du einen Pull Request mit was, warum und wie prüfen und nennst Commit und PR-Link.",
