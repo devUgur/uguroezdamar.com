@@ -1,6 +1,7 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
+import { startSprint } from "../workflow/engine.ts";
 
 /**
  * Sprints of a project. A project is one repository; its tasks are planned into sprints or wait in the backlog.
@@ -134,5 +135,7 @@ export async function handleSprints(request: Request, env: Env, caller: Caller, 
     await env.DB.prepare("UPDATE tasks SET sprint_id = NULL, updated_at = unixepoch() WHERE tenant_id = ? AND sprint_id = ? AND status != 'done'").bind(caller.tenantId, id).run();
   }
   await emit(env, { tenantId: caller.tenantId, projectId: existing.project_id, type: "sprint_updated", data: { sprintId: id, status, by: caller.actor } });
+  // Starting a sprint starts its work: the backlog tickets in it become ready and the team takes what fits.
+  if (status === "active" && existing.status !== "active") await startSprint(env, caller.tenantId, id);
   return json((await listSprints(env, caller.tenantId, existing.project_id)).find((sprint) => sprint.id === id));
 }

@@ -466,8 +466,9 @@ export async function deliveryAccepted(env: Env, tenantId: string, taskId: strin
 }
 
 /**
- * Ugur approves the planning: the proposed sprint becomes active, its tickets ready, and the team starts on the first
- * ticket whose dependencies are met. The rest of the backlog waits for the next sprint.
+ * Ugur approves the planning: the first proposed sprint becomes active, its tickets ready, and the team starts on the
+ * tickets whose dependencies are met. The approval covers the whole plan: its later sprints start by themselves, each
+ * when the one before is finished (finishSprint). While another sprint of the project still runs, this one waits its turn.
  */
 export async function approvePlanning(env: Env, caller: Caller, initiativeId: string): Promise<{ sprintId: string | null; started: string | null; issues: { synced: number; failed: number } }> {
   const run = await openRun(env, caller.tenantId, initiativeId);
@@ -479,18 +480,56 @@ export async function approvePlanning(env: Env, caller: Caller, initiativeId: st
   )
     .bind(caller.tenantId, initiativeId, initiativeId)
     .first<{ id: string }>();
-  const statements = [env.DB.prepare("UPDATE workflow_runs SET status = 'done', note = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(`Freigegeben von ${caller.actor}`, caller.tenantId, run.id)];
-  if (sprint) {
-    statements.push(
-      env.DB.prepare("UPDATE sprints SET status = 'active', starts_at = COALESCE(starts_at, unixepoch()), updated_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, sprint.id),
-      env.DB.prepare("UPDATE tasks SET status = 'ready', updated_at = unixepoch() WHERE tenant_id = ? AND sprint_id = ? AND status = 'backlog' AND kind IN ('story', 'task')").bind(caller.tenantId, sprint.id),
-    );
-  }
-  await env.DB.batch(statements);
+  await env.DB.prepare("UPDATE workflow_runs SET status = 'done', note = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(`Freigegeben von ${caller.actor}`, caller.tenantId, run.id).run();
   await changed(env, run, "done", run.step, "Planung freigegeben");
   const issues = await publishBacklog(env, caller, initiativeId);
-  const started = sprint ? await continueSprint(env, caller.tenantId, sprint.id) : null;
+  const started = sprint ? await startSprint(env, caller.tenantId, sprint.id) : null;
   return { sprintId: sprint?.id ?? null, started, issues };
+}
+
+/**
+ * A sprint begins: it becomes active, its backlog tickets ready, and the team takes what it can. One sprint per project
+ * at a time: while another one runs there, this one stays planned and follows it (finishSprint). Returns the first
+ * ticket that started, null when none did.
+ */
+export async function startSprint(env: Env, tenantId: string, sprintId: string): Promise<string | null> {
+  const sprint = await env.DB.prepare("SELECT project_id, status FROM sprints WHERE tenant_id = ? AND id = ?").bind(tenantId, sprintId).first<{ project_id: string; status: string }>();
+  if (!sprint || sprint.status === "done") return null;
+  if (sprint.status === "planned") {
+    const other = await env.DB.prepare("SELECT 1 FROM sprints WHERE tenant_id = ? AND project_id = ? AND status = 'active' AND id != ?").bind(tenantId, sprint.project_id, sprintId).first();
+    if (other) return null;
+    await env.DB.prepare("UPDATE sprints SET status = 'active', starts_at = COALESCE(starts_at, unixepoch()), updated_at = unixepoch() WHERE tenant_id = ? AND id = ? AND status = 'planned'").bind(tenantId, sprintId).run();
+    await emit(env, { tenantId, projectId: sprint.project_id, type: "sprint_updated", data: { sprintId, status: "active", by: "workflow" } });
+  }
+  await env.DB.prepare("UPDATE tasks SET status = 'ready', updated_at = unixepoch() WHERE tenant_id = ? AND sprint_id = ? AND status = 'backlog' AND kind IN ('story', 'task')").bind(tenantId, sprintId).run();
+  return continueSprint(env, tenantId, sprintId);
+}
+
+/**
+ * Every ticket of an active sprint is done: the sprint is finished, and the next sprint of an approved plan in the same
+ * project begins. A sprint the owner drew up by hand is not started for him. False while work is left.
+ */
+async function finishSprint(env: Env, tenantId: string, sprintId: string): Promise<boolean> {
+  const left = await env.DB.prepare(
+    "SELECT SUM(CASE WHEN status = 'done' THEN 0 ELSE 1 END) AS open, COUNT(*) AS total FROM tasks WHERE tenant_id = ? AND sprint_id = ? AND kind IN ('story', 'task')",
+  ).bind(tenantId, sprintId).first<{ open: number | null; total: number }>();
+  if (!left?.total || left.open) return false;
+  const closed = await env.DB.prepare("UPDATE sprints SET status = 'done', updated_at = unixepoch() WHERE tenant_id = ? AND id = ? AND status = 'active'").bind(tenantId, sprintId).run();
+  if (!closed.meta.changes) return false;
+  const sprint = await env.DB.prepare("SELECT project_id FROM sprints WHERE tenant_id = ? AND id = ?").bind(tenantId, sprintId).first<{ project_id: string }>();
+  if (!sprint) return true;
+  await emit(env, { tenantId, projectId: sprint.project_id, type: "sprint_updated", data: { sprintId, status: "done", by: "workflow" } });
+  const next = await env.DB.prepare(
+    `SELECT s.id FROM sprints s
+      WHERE s.tenant_id = ? AND s.project_id = ? AND s.status = 'planned'
+        AND EXISTS (SELECT 1 FROM tasks t
+                      JOIN tasks p ON p.tenant_id = t.tenant_id AND p.id = t.parent_id
+                      JOIN workflow_runs r ON r.tenant_id = t.tenant_id AND r.kind = 'planning' AND r.status = 'done' AND r.task_id IN (p.id, p.parent_id)
+                     WHERE t.tenant_id = s.tenant_id AND t.sprint_id = s.id)
+      ORDER BY s.created_at, s.id LIMIT 1`,
+  ).bind(tenantId, sprint.project_id).first<{ id: string }>();
+  if (next) await startSprint(env, tenantId, next.id);
+  return true;
 }
 
 /** At most this many issues per approval: every issue costs GitHub requests within one Worker request. */
@@ -538,9 +577,10 @@ async function continueSprintOf(env: Env, tenantId: string, taskId: string): Pro
 }
 
 /**
- * Active sprints that have a ready ticket and no ticket in work: each gets the chance to start its next one. A sprint
- * stands still when the team was full or a budget was used up; this lets it go on once there is room again. Called
- * when a ticket ends and by the host's clock. Without `tenantId` for every tenant. Returns how many tickets started.
+ * Active sprints that have a ready ticket and none that waits for Ugur: each gets the chance to start what fits. A
+ * sprint stands still when the team was full or a budget was used up; this lets it go on once there is room again.
+ * Called when a ticket ends and by the host's clock. Without `tenantId` for every tenant. Returns how many sprints
+ * started a ticket.
  */
 export async function continueSprints(env: Env, tenantId?: string): Promise<number> {
   const { results } = await env.DB.prepare(
@@ -548,7 +588,7 @@ export async function continueSprints(env: Env, tenantId?: string): Promise<numb
       WHERE s.status = 'active' AND (? = '' OR s.tenant_id = ?)
         AND EXISTS (SELECT 1 FROM tasks t WHERE t.tenant_id = s.tenant_id AND t.sprint_id = s.id AND t.status = 'ready' AND t.kind IN ('story', 'task'))
         AND NOT EXISTS (SELECT 1 FROM workflow_runs r JOIN tasks t ON t.id = r.task_id AND t.tenant_id = r.tenant_id
-                         WHERE r.tenant_id = s.tenant_id AND r.kind = 'delivery' AND r.status IN ('running', 'waiting_owner') AND t.sprint_id = s.id)
+                         WHERE r.tenant_id = s.tenant_id AND r.kind = 'delivery' AND r.status = 'waiting_owner' AND t.sprint_id = s.id)
       ORDER BY s.starts_at, s.created_at LIMIT 10`,
   ).bind(tenantId ?? "", tenantId ?? "").all<{ id: string; tenant_id: string }>();
   let started = 0;
@@ -556,33 +596,43 @@ export async function continueSprints(env: Env, tenantId?: string): Promise<numb
   return started;
 }
 
+/** How many tickets one pass of a sprint tries to start; the limits of the owner decide how many really do. */
+const SPRINT_STARTS = 6;
+
 /**
- * The sprint cycle: one ticket at a time goes through the team. The next starts when no delivery of the sprint is
- * running or waiting for Ugur, picking a ready ticket whose dependencies are done or ready for acceptance.
+ * The sprint cycle. Every ready ticket whose dependencies are done or ready for acceptance may start, as far as the
+ * limits of the owner let it: how many tickets run at once in the project and in total (work/limits.ts). With one per
+ * project, the default, a sprint runs one ticket after the other; with two, two seats work on the same sprint side by
+ * side. While a ticket of the sprint waits for Ugur nothing new starts: what stopped it may stop the next one as well.
+ * Returns the first ticket that started; when nothing is left to do, the sprint is finished and the next one begins.
  */
 export async function continueSprint(env: Env, tenantId: string, sprintId: string): Promise<string | null> {
   const sprint = await env.DB.prepare("SELECT status FROM sprints WHERE tenant_id = ? AND id = ?").bind(tenantId, sprintId).first<{ status: string }>();
   if (sprint?.status !== "active") return null;
-  const busy = await env.DB.prepare(
-    "SELECT 1 FROM workflow_runs r JOIN tasks t ON t.id = r.task_id AND t.tenant_id = r.tenant_id WHERE r.tenant_id = ? AND r.kind = 'delivery' AND r.status IN ('running', 'waiting_owner') AND t.sprint_id = ?",
+  const waiting = await env.DB.prepare(
+    "SELECT 1 FROM workflow_runs r JOIN tasks t ON t.id = r.task_id AND t.tenant_id = r.tenant_id WHERE r.tenant_id = ? AND r.kind = 'delivery' AND r.status = 'waiting_owner' AND t.sprint_id = ?",
   ).bind(tenantId, sprintId).first();
-  if (busy) return null;
-  const next = await env.DB.prepare(
+  if (waiting) return null;
+  const { results } = await env.DB.prepare(
     `SELECT t.id FROM tasks t
       WHERE t.tenant_id = ? AND t.sprint_id = ? AND t.status = 'ready' AND t.kind IN ('story', 'task')
         AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks b ON b.id = d.depends_on AND b.tenant_id = d.tenant_id
                          WHERE d.tenant_id = t.tenant_id AND d.task_id = t.id AND b.status NOT IN ('done', 'qa'))
-      ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, t.created_at, t.rowid LIMIT 1`,
-  ).bind(tenantId, sprintId).first<{ id: string }>();
-  if (!next) return null;
-  try {
-    await startDelivery(env, workflowCaller(tenantId), next.id);
-    return next.id;
-  } catch (error) {
-    // A full team or a used-up budget is the normal reason to wait; anything else is worth a log line.
-    if (!(error instanceof WorkflowError && error.status === 429)) console.error("sprint could not start the next ticket", error instanceof Error ? error.message : error);
-    return null;
+      ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, t.created_at, t.rowid LIMIT ?`,
+  ).bind(tenantId, sprintId, SPRINT_STARTS).all<{ id: string }>();
+  let first: string | null = null;
+  for (const next of results) {
+    try {
+      await startDelivery(env, workflowCaller(tenantId), next.id);
+      first ??= next.id;
+    } catch (error) {
+      // A full team or a used-up budget is the normal reason to wait, and it holds for the tickets after this one too.
+      if (error instanceof WorkflowError && error.status === 429) break;
+      console.error("sprint could not start a ticket", error instanceof Error ? error.message : error);
+    }
   }
+  if (!first && !results.length) await finishSprint(env, tenantId, sprintId);
+  return first;
 }
 
 export interface WorkflowView {

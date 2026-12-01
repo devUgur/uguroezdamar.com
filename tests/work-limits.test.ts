@@ -2,6 +2,7 @@ import { recordModelCall } from "../apps/api/src/usage/ledger.ts";
 import { describe, expect, it } from "vitest";
 import { runMaintenance } from "../apps/api/src/maintenance.ts";
 import { budgetBlock, DEFAULT_LIMITS, effectiveLimits } from "../apps/api/src/work/limits.ts";
+import { continueSprint } from "../apps/api/src/workflow/engine.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
 /**
@@ -102,6 +103,73 @@ describe("money limits", () => {
     expect(await runMaintenance(h.env)).toMatchObject({ startedTickets: 1 });
     expect(await statusOf(h, taskId)).toBe("in_progress");
     expect(h.chats).toHaveLength(1);
+  });
+});
+
+describe("a sprint from its start to the next one", () => {
+  const S1 = "11111111-1111-4111-8111-111111111111";
+  const S2 = "22222222-2222-4222-8222-222222222222";
+  const S3 = "33333333-3333-4333-8333-333333333333";
+  const sprint = (h: Harness, id: string, name: string, seconds: number) =>
+    h.db.prepare("INSERT INTO sprints (id, tenant_id, project_id, name, goal, status, created_at) VALUES (?, 'owner', 'uguroezdamar', ?, 'Ein Ziel', 'planned', unixepoch() + ?)").bind(id, name, seconds).run();
+  async function ticket(h: Harness, sprintId: string, parentId: string | null = null) {
+    const created = (await h.request("/api/tasks", { method: "POST", body: { title: `Ticket ${crypto.randomUUID().slice(0, 4)}`, projectId: "uguroezdamar" } })).body as { id: string };
+    await h.db.prepare("UPDATE tasks SET sprint_id = ?, parent_id = ?, status = 'backlog' WHERE id = ?").bind(sprintId, parentId, created.id).run();
+    return created.id;
+  }
+  const sprintStatus = async (h: Harness, id: string) => (await h.db.prepare("SELECT status FROM sprints WHERE id = ?").bind(id).first<{ status: string }>())?.status;
+  const finish = (h: Harness, ...ids: string[]) =>
+    Promise.all(ids.flatMap((id) => [h.db.prepare("UPDATE tasks SET status = 'done' WHERE id = ?").bind(id).run(), h.db.prepare("UPDATE workflow_runs SET status = 'done' WHERE task_id = ?").bind(id).run()]));
+
+  it("starts its work with the sprint, runs side by side what the limits allow, and keeps a dependent ticket back", async () => {
+    const h = setup();
+    await sprint(h, S1, "Sprint 1", 0);
+    const [a, b, c] = [await ticket(h, S1), await ticket(h, S1), await ticket(h, S1)];
+    await h.db.prepare("INSERT INTO task_dependencies (tenant_id, task_id, depends_on) VALUES ('owner', ?, ?)").bind(c, a).run();
+
+    // One ticket per project is the default: the sprint runs one after the other.
+    expect((await h.request(`/api/sprints/${S1}`, { method: "PATCH", headers: h.owner, body: { status: "active" } })).status).toBe(200);
+    expect(await Promise.all([a, b, c].map((id) => statusOf(h, id)))).toEqual(["in_progress", "ready", "ready"]);
+
+    // The owner allows two in this project: the second seat takes the next ticket of the same sprint, while the one
+    // that builds on unfinished work waits.
+    await h.request("/api/limits", { method: "PUT", headers: h.owner, body: { projectId: "uguroezdamar", maxParallel: 2, version: 0 } });
+    expect(await continueSprint(h.env, "owner", S1)).toBe(b);
+    expect(await Promise.all([a, b, c].map((id) => statusOf(h, id)))).toEqual(["in_progress", "in_progress", "ready"]);
+    expect(h.chats).toHaveLength(2);
+
+    // A ticket that waits for the owner holds the sprint: what stopped it may stop the next one as well.
+    await finish(h, a);
+    await h.db.prepare("UPDATE workflow_runs SET status = 'waiting_owner' WHERE task_id = ?").bind(b).run();
+    expect(await continueSprint(h.env, "owner", S1)).toBeNull();
+    expect(await statusOf(h, c)).toBe("ready");
+    await finish(h, b);
+    expect(await continueSprint(h.env, "owner", S1)).toBe(c);
+  });
+
+  it("finishes by itself and starts the next sprint of an approved plan, not one drawn up by hand", async () => {
+    const h = setup();
+    const plan = (await h.request("/api/tasks", { method: "POST", body: { title: "Vorhaben", projectId: "uguroezdamar" } })).body as { id: string };
+    await h.db.prepare("UPDATE tasks SET kind = 'initiative' WHERE id = ?").bind(plan.id).run();
+    await h.db.prepare("INSERT INTO workflow_runs (id, tenant_id, task_id, project_id, kind, status, step, started_by) VALUES ('p1', 'owner', ?, 'uguroezdamar', 'planning', 'done', 'plan', 'owner')").bind(plan.id).run();
+    // Three sprints wait: one by hand (older), two of the plan.
+    await sprint(h, S3, "Von Hand", -60);
+    await sprint(h, S1, "Plan 1", 0);
+    await sprint(h, S2, "Plan 2", 60);
+    const byHand = await ticket(h, S3);
+    const first = await ticket(h, S1, plan.id);
+    const second = await ticket(h, S2, plan.id);
+
+    await h.request(`/api/sprints/${S1}`, { method: "PATCH", headers: h.owner, body: { status: "active" } });
+    expect(await statusOf(h, first)).toBe("in_progress");
+    // Work is left: the sprint stays open.
+    expect(await continueSprint(h.env, "owner", S1)).toBeNull();
+    expect(await sprintStatus(h, S1)).toBe("active");
+
+    await finish(h, first);
+    await continueSprint(h.env, "owner", S1);
+    expect([await sprintStatus(h, S1), await sprintStatus(h, S2), await sprintStatus(h, S3)]).toEqual(["done", "active", "planned"]);
+    expect([await statusOf(h, second), await statusOf(h, byHand)]).toEqual(["in_progress", "backlog"]);
   });
 });
 
