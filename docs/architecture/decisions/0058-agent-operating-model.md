@@ -1,6 +1,6 @@
 # ADR 0058: Betriebsmodell der Agenten
 
-- Status: accepted (B1, B3 in der Cloud, B4, B5 und die Skills aus B6 umgesetzt; B3 auf dem Rechner, B2 und der MCP-Server folgen, je mit eigenem Abschnitt)
+- Status: accepted (B1, B3, B4, B5 und die Skills aus B6 umgesetzt; B2 und der MCP-Server folgen, je mit eigenem Abschnitt)
 - Datum: 2026-12-01
 - Beteiligte: Projektverantwortlicher
 - Ergänzt: [ADR 0041](0041-initiatives-and-planning-lifecycle.md), [ADR 0043](0043-task-intelligence-and-deterministic-model-routing.md), [ADR 0055](0055-conversations-on-machines-and-placement.md), [ADR 0056](0056-agent-building-blocks-like-mastra.md)
@@ -48,7 +48,7 @@ Kein neues Framework. Fünf Bausteine auf den Verträgen aus ADR 0056 (`defineTo
   - Ohne Profil soll der Planer es ableiten und setzen oder nachfragen.
 - **Bewusst nicht umgesetzt:** Auswahl im Office. Sie kommt mit dem Brief (B2), damit der Owner das Profil im Gespräch und nicht in einem Formular festlegt.
 
-## B3: Planung als ein strukturierter Plan (umgesetzt in der Cloud)
+## B3: Planung als ein strukturierter Plan (umgesetzt)
 
 - **`workflow/plan-draft.ts`**: Das Schema `PLAN_DRAFT` beschreibt den ganzen Plan.
   - Epics enthalten Tickets mit Schlüssel, Beschreibung, Kriterien als Liste, Punkten (höchstens 5), Abhängigkeiten als Schlüssel und Bereichen (Pfaden).
@@ -60,7 +60,12 @@ Kein neues Framework. Fünf Bausteine auf den Verträgen aus ADR 0056 (`defineTo
 - **Stärkeres Modell:** Das neue Alias `planner-strong` versucht zuerst Claude Opus 5.5, dann Sonnet und die freien Anbieter. Der Planer behält es auch dann, wenn das Vorhaben anders klassifiziert ist (`runtime/thread-runtime.ts`), denn die Klassifizierung bewertet den Wunsch und nicht den Plan.
 - **Ersparnis:** Bisher kostete ein Plan mit 30 Tickets rund 35 Modellschritte (je Ticket und Sprint einer, jeder liest den ganzen Kontext). Jetzt ist es ein Schritt. Das Schema kostet einmal rund 1.650 Zeichen.
 - **Bleibt:** `task_create` und `sprint_propose` für einzelne Tickets außerhalb der Planung.
-- **Noch offen:** Planung über das Abo auf einem Rechner, als eigene Auftragsart `plan` neben `implement` und `ask`.
+- **Auf dem Rechner (`nodes/plan.ts`):** Ist ein Rechner des Projekts frei, geht der Planungsschritt an sein Coding-CLI, über das Abo und mit der stärksten Stufe (`large`, bei Claude Code Opus), bis zu 20 Minuten.
+  - Es ist ein Auftrag der Art `ask` mit eigenem Prompt. Ein neuer Auftragstyp wäre nötig gewesen, damit Rechner mit älterem Agenten ihn annehmen; so plant jeder gekoppelte Rechner sofort.
+  - Statt `plan_submit` endet die Antwort mit einem Block ` ```plan ` (kompaktes JSON nach `PLAN_DRAFT`, dazu optional das Profil). Die Plattform prüft ihn mit `planProblems` und legt ihn mit `filePlan` an; danach endet der Schritt wie in der Cloud.
+  - Die Antwort eines Rechners ist auf 24.000 Zeichen begrenzt; der Prompt verlangt höchstens 20.000. Das reicht für die 60 Tickets eines Vorhabens bei knappen Beschreibungen.
+  - **Rückfall auf die Cloud:** kein Block (der Rechner hat Rückfragen), ungültiges JSON, ein Fehler aus `planProblems`, ein Rechner ohne Kontingent, ohne Antwort oder belegt. Ebenso bei einer Überarbeitung, unter deren Vorhaben schon Tickets liegen, denn nur der Cloud-Planer kann sie mit `tasks_list` lesen.
+  - Der Ort folgt der Projekteinstellung: `cloud-only` plant nie auf einem Rechner.
 
 ## B4: Sprintbericht und Kapazität (umgesetzt)
 

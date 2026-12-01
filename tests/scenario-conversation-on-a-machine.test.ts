@@ -6,7 +6,7 @@ import { localImplementationFinished } from "../apps/api/src/nodes/implement.ts"
 import { type AskJob, coderOutKey, type ImplementJob, NODE_JOB_KINDS, validAskJob, validImplementJob } from "../apps/api/src/nodes/port.ts";
 import { cloudNotice, ThreadRuntime } from "../apps/api/src/runtime/thread-runtime.ts";
 import { actorThread } from "../apps/api/src/runtime/thread-store.ts";
-import { resumeWaitingSteps } from "../apps/api/src/workflow/engine.ts";
+import { resumeWaitingSteps, stepFinished } from "../apps/api/src/workflow/engine.ts";
 import { validAskJob as nodeAcceptsAsk, validImplementJob as nodeAcceptsImplement } from "../tooling/cli/src/commands/node-implement.ts";
 import { NODE_JOBS } from "../tooling/cli/src/commands/node.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
@@ -518,5 +518,56 @@ describe("where a project is implemented", () => {
     const threadId = await conversation(h);
     const created = (await toolByName("task_create")!.run({ title: "Nur Cloud", acceptanceCriteria: "- a" }, { env: h.env as Env, tenantId: "owner", agentId: "developer", threadId, projectId: "mnp", repo: "devUgur/mein-neues-projekt", budget: { take: () => undefined, remaining: 40 } as never })) as { seatId?: string };
     expect(created.seatId).toBeUndefined();
+  });
+});
+
+describe("the planning step of an initiative (ADR 0058, B3)", () => {
+  const PLAN = JSON.stringify({
+    epics: [{ key: "web", title: "Startseite", goal: "Besucher sehen das Projekt.", tickets: [{ key: "home", title: "Startseite bauen", kind: "story", description: "Startseite mit Titel und Text, mit Test.", acceptanceCriteria: ["Startseite zeigt den Titel"], points: 2, areas: ["app/"] }] }],
+    sprints: [{ name: "Sprint 1", goal: "Die Startseite steht.", tickets: ["home"] }],
+  });
+
+  async function planning(h: Harness) {
+    await office(h);
+    const created = await h.request("/api/initiatives", { method: "POST", body: { projectId: "mnp", title: "Startseite", brief: "Eine Startseite, die das Projekt in zwei Sätzen erklärt." } });
+    const initiativeId = (created.body as { initiativeId: string }).initiativeId;
+    const step = () => h.db.prepare("SELECT thread_id, step, status FROM workflow_steps WHERE status = 'running' ORDER BY started_at DESC, rowid DESC").first<{ thread_id: string; step: string }>();
+    await stepFinished(h.env, { tenantId: "owner", threadId: (await step())!.thread_id, outcome: "done", output: "Ziel klar.\nÜbergabe:\n- klar" });
+    const plan = (await step())!;
+    expect(plan.step).toBe("plan");
+    await h.runtime(plan.thread_id).alarm();
+    return { initiativeId, threadId: plan.thread_id };
+  }
+
+  it("is thought through on a machine with the strongest model of the plan, and the platform files the plan", async () => {
+    const h = setup();
+    const { initiativeId, threadId } = await planning(h);
+    expect(h.dispatched).toHaveLength(1);
+    const job = h.dispatched[0]!.job as AskJob;
+    expect(nodeAcceptsAsk(job)).toBe(true);
+    expect(job).toMatchObject({ kind: "ask", tier: "large", maxSeconds: 1_200 });
+    expect(job.prompt).toContain("```plan");
+    expect(job.prompt).toContain("Eine Startseite, die das Projekt in zwei Sätzen erklärt.");
+    expect(model.calls).toHaveLength(0);
+
+    expect(await localAskFinished(h.env, "owner", DESKTOP, answer(job.id, `Ziel: Startseite.\nÜbergabe:\n- ein Ticket\n\n\`\`\`plan\n${PLAN}\n\`\`\``))).toBe(true);
+    expect(model.calls).toHaveLength(0);
+    expect(await lastMessage(h, threadId)).toMatch(/Auf dem Rechner geplant und angelegt: 1 Epics, 1 Tickets; Sprints: Sprint 1 \(1\)/);
+    const stepRow = await h.db.prepare("SELECT status FROM workflow_steps WHERE thread_id = ?").bind(threadId).first<{ status: string }>();
+    expect(stepRow?.status).toBe("done");
+    const [initiative] = (await h.request("/api/initiatives?project=mnp")).body as { id: string; planning: { status: string }; backlog: Record<string, number> }[];
+    expect(initiative).toMatchObject({ id: initiativeId, planning: { status: "awaiting_acceptance" }, backlog: { epic: 1, story: 1 } });
+    expect((await runsOf(h, threadId))[0]).toMatchObject({ seat_id: SEAT, status: "done", cost_usd: 0 });
+  });
+
+  it("goes to the cloud planner when the machine's plan cannot be filed", async () => {
+    const h = setup();
+    const { threadId } = await planning(h);
+    const job = h.dispatched[0]!.job as AskJob;
+    expect(await localAskFinished(h.env, "owner", DESKTOP, answer(job.id, "Welche Datenbank soll es sein? Vorschlag: keine."))).toBe(true);
+    expect((await events(h, threadId, "local_ask")).at(-1)).toMatchObject({ phase: "cloud", reason: expect.stringMatching(/keinen verwendbaren Plan/) });
+    await h.runtime(threadId).alarm();
+    expect(model.calls).toHaveLength(1);
+    expect(await h.db.prepare("SELECT COUNT(*) AS n FROM tasks WHERE kind = 'story'").first<{ n: number }>()).toEqual({ n: 0 });
   });
 });

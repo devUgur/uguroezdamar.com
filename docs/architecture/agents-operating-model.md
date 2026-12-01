@@ -11,7 +11,7 @@ Definiert in `apps/api/src/agents/registry.ts` (Vertrag `core/agent.ts`, ADR 005
 | Rolle | Rollenprofil | Arbeitet in | Modell-Alias | Schreibt |
 | --- | --- | --- | --- | --- |
 | Chef | `chief` | Gespräch mit dem Owner; Planung, Schritt „Eingang“ | `chef-smart` | Commits und PRs nach Freigabe, `initiative_start`, `repo_create` |
-| Product Owner (Planer) | `product-analyst` | Planung, Schritt „Planung“ | `planner-strong` | den ganzen Plan mit `plan_submit` |
+| Product Owner (Planer) | `product-analyst` | Planung, Schritt „Planung“ | lokal Opus über das Abo, sonst `planner-strong` | den ganzen Plan mit `plan_submit` oder als Block vom Rechner |
 | Entwickler | `coding-agent` | Ticket, Schritt „Umsetzung“ | `coder`, oder lokal das Coding-CLI des Abos | Branch `agent/…`, Commit, PR |
 | QA-Reviewer | `qa-reviewer` | Ticket, Schritt „QA“ | `chef-smart` | nichts, liest und prüft mit `code_verify` |
 | Tech Lead, Scrum Master, DevOps | eigene | in keinem Ablauf (seit 29.11.2026) | | |
@@ -29,7 +29,8 @@ Als Daten in `workflow/planning.ts` und `workflow/delivery.ts`, ausgeführt von 
 
 ## Lokale Rechner
 
-- Ein gekoppelter Rechner ist ein Arbeitsplatz (ADR 0048) und nimmt zwei Auftragsarten an: `implement` und `ask` (`nodes/port.ts`). Planung und QA laufen immer in der Cloud.
+- Ein gekoppelter Rechner ist ein Arbeitsplatz (ADR 0048) und nimmt zwei Auftragsarten an: `implement` und `ask` (`nodes/port.ts`).
+- Den Planungsschritt eines Vorhabens bekommt zuerst ein freier Rechner des Projekts, als `ask` mit der Stufe `large` (Opus über das Abo). Er liefert den Plan als JSON-Block, die Plattform prüft und legt ihn an. Geht das nicht, plant die Cloud (ADR 0058, B3). QA läuft immer in der Cloud.
 - Coding-CLIs: Claude Code, Codex, GitHub Copilot (ADR 0052). Die Klassifizierung des Tickets (ADR 0043) wählt die Stufe: T0/T1 klein (Haiku), T2/T3 Standard (Sonnet), T4 groß (Opus); nach einer QA-Rückweisung eine Stufe höher.
 - Der Ort folgt der Einstellung des Projekts (`nodes/placement.ts`, ADR 0055): `local-first` (Standard), `local-only`, `cloud-only`. Lokal umgesetzt wird erst ab Autonomie „Ausgewogen“.
 - Ein Rechner arbeitet an einem Auftrag zur Zeit.

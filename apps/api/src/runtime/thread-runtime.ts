@@ -23,6 +23,8 @@ import { SUMMARY, ThreadMemory } from "./thread-memory.ts";
 import { runAgentLoop, type LoopEvent } from "./loop.ts";
 import type { Accepted, AgentRuntimePort, AgentStatus, ChatInput, MachineAnswer, ResumeInput } from "./port.ts";
 import { abandonLocalAsk, startLocalAsk } from "../nodes/ask.ts";
+import { fileMachinePlan, planDraftEmpty } from "../nodes/plan.ts";
+import { PLANNER } from "../workflow/planning.ts";
 import { nodeSeat } from "../work/seats.ts";
 import { projectMemories } from "../tools/workspace.ts";
 import type { ToolContext } from "../tools/port.ts";
@@ -66,7 +68,7 @@ interface RunState {
   /** The run was offered to the machine of its conversation (ADR 0055); a later stage does not offer it again. */
   placed?: boolean;
   /** The question a machine answers for this run. While it is set no stage runs: the run waits for machineAnswer(). */
-  machine?: { jobId: string; nodeId: string; deadline: number };
+  machine?: { jobId: string; nodeId: string; deadline: number; purpose?: "plan" };
   /** Why the cloud answers a conversation that belongs to a machine; the answer opens with it. */
   cloudReason?: string;
 }
@@ -213,12 +215,24 @@ export class ThreadRuntime implements AgentRuntimePort {
         await this.toCloud(rest, input.text);
         return;
       }
-      const base = { tenantId: run.tenantId, threadId: run.threadId, agentId: run.agentId, projectId: run.projectId };
-      await this.append({ role: "assistant", content: input.text });
-      await emit(this.env, { ...base, type: "message", data: { text: input.text } });
-      if (run.runId) await finishRun(this.env, run.tenantId, run.runId, "done", { steps: 1, stages: 1, outcome: input.text });
+      let text = input.text;
+      // A planning step answered on a machine (ADR 0058, B3): its plan is filed here, or the cloud plans after all.
+      if (run.machine.purpose === "plan" && run.taskId) {
+        const filed = await fileMachinePlan(this.env, { tenantId: run.tenantId, agentId: run.agentId, projectId: run.projectId, initiativeId: run.taskId }, text);
+        if ("reason" in filed) {
+          await this.toCloud(rest, filed.reason);
+          return;
+        }
+        text = filed.text;
+      }
+      const base = { tenantId: run.tenantId, threadId: run.threadId, agentId: run.agentId, projectId: run.projectId, taskId: run.taskId };
+      await this.append({ role: "assistant", content: text });
+      await emit(this.env, { ...base, type: "message", data: { text } });
+      if (run.runId) await finishRun(this.env, run.tenantId, run.runId, "done", { steps: 1, stages: 1, outcome: text });
       await this.state.delete(RUN);
       await this.scheduler.cancel();
+      // A step's run ends its step, as a cloud run does in stageAlarm.
+      if (run.taskId && !((await this.state.get<string[]>(INBOX)) ?? []).length) await finishTaskRun(this.env, rest, "done", text);
       await this.startQueued(base);
     } finally {
       await this.live.flush();
@@ -249,7 +263,9 @@ export class ThreadRuntime implements AgentRuntimePort {
    */
   private async askMachine(run: RunState): Promise<boolean> {
     run.placed = true;
-    if (run.taskId || run.agentId !== "developer" || run.historyFrom === undefined) return false;
+    if (run.historyFrom === undefined) return false;
+    if (run.taskId) return this.planOnMachine(run);
+    if (run.agentId !== "developer") return false;
     const thread = await this.env.DB.prepare("SELECT seat_id FROM threads WHERE tenant_id = ? AND id = ?").bind(run.tenantId, run.threadId).first<{ seat_id: string | null }>();
     if (!thread?.seat_id) return false;
     const from = run.historyFrom;
@@ -277,6 +293,46 @@ export class ThreadRuntime implements AgentRuntimePort {
     if (run.runId) await setRunSeat(this.env, run.tenantId, run.runId, nodeSeat(asked.nodeId), { coder: asked.coder, account: asked.account });
     await this.state.put<RunState>(RUN, { ...run, touchedAt: Date.now() });
     // A fallback only: the machine reports its answer, its loss and its own timeout by itself.
+    await this.scheduler.wakeAt(asked.deadline);
+    return true;
+  }
+
+  /**
+   * Offers the planning step of an initiative to a machine of its project (ADR 0058, B3): the owner's subscription and
+   * its strongest model think, the platform files the plan. No machine, a busy one or a revision with tickets already
+   * started: the cloud planner runs as before, without a word in the plan.
+   */
+  private async planOnMachine(run: RunState): Promise<boolean> {
+    if (run.agentId !== PLANNER || !run.taskId || !run.projectId) return false;
+    const step = await this.env.DB.prepare(
+      "SELECT s.step, r.kind FROM workflow_steps s JOIN workflow_runs r ON r.id = s.run_id WHERE s.tenant_id = ? AND s.thread_id = ? AND s.status = 'running'",
+    ).bind(run.tenantId, run.threadId).first<{ step: string; kind: string }>();
+    if (step?.kind !== "planning" || step.step !== "plan" || !(await planDraftEmpty(this.env, run.tenantId, run.taskId))) return false;
+    const from = run.historyFrom ?? 0;
+    const prompt = (await this.state.messages.recent(HISTORY_LIMIT))
+      .filter((message) => message.id >= from && message.role === "user" && message.content)
+      .map((message) => message.content ?? "")
+      .join("\n\n");
+    if (!prompt) return false;
+    const asked = await startLocalAsk(this.env, {
+      tenantId: run.tenantId,
+      threadId: run.threadId,
+      projectId: run.projectId,
+      runId: run.runId ?? "",
+      strict: await this.privateRestricted(run.tenantId),
+      history: [],
+      messages: [],
+      plan: { prompt, agentId: run.agentId },
+    }).catch((error: unknown): { reason: string } => ({ reason: `Der Rechner ließ sich nicht erreichen: ${error instanceof Error ? error.message : String(error)}` }));
+    if ("reason" in asked) {
+      if (!("none" in asked && asked.none)) {
+        await emit(this.env, { tenantId: run.tenantId, threadId: run.threadId, agentId: run.agentId, projectId: run.projectId, type: "local_ask", data: { phase: "cloud", reason: asked.reason, purpose: "plan" } });
+      }
+      return false;
+    }
+    run.machine = { jobId: asked.jobId, nodeId: asked.nodeId, deadline: asked.deadline, purpose: "plan" };
+    if (run.runId) await setRunSeat(this.env, run.tenantId, run.runId, nodeSeat(asked.nodeId), { coder: asked.coder, account: asked.account });
+    await this.state.put<RunState>(RUN, { ...run, touchedAt: Date.now() });
     await this.scheduler.wakeAt(asked.deadline);
     return true;
   }
