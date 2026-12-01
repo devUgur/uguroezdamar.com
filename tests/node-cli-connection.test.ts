@@ -38,9 +38,10 @@ describe("a machine that is connected but not yet a workplace", () => {
     expect([upCommand("dev"), upCommand("prod")]).toEqual(["pnpm ugur node up", "pnpm ugur node up --stage prod"]);
   });
 
-  it("offers the three plans to choose from by number, whatever is installed", () => {
+  it("offers the plans to choose from by number, whatever is installed", () => {
     const choices = loginChoices(scanClis({ home: "/nowhere", path: "" }), ["codex"]);
-    expect(choices.map((choice) => choice.coder)).toEqual(["claude", "codex", "copilot"]);
+    // A model on this machine joins the list only while its server answers (tests/node-coder-plans.test.ts).
+    expect(choices.map((choice) => choice.coder)).toEqual(["claude", "codex", "copilot", "zai"]);
     expect(choices[0]?.text).toContain("noch nicht angemeldet");
     expect(choices[1]?.text).toContain("für diesen Rechner angemeldet");
     expect([chosen("2", 3), chosen(" 3 ", 3), chosen("", 3), chosen("4", 3), chosen("claude", 3)]).toEqual([1, 2, null, null, null]);

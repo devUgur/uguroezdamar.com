@@ -8,8 +8,20 @@ import { commonFailure, type CoderAdapter, type CoderTier } from "./port.ts";
  */
 export const CLAUDE_MODELS: Record<CoderTier, string> = { small: "haiku", standard: "sonnet", large: "opus" };
 const MODELS = CLAUDE_MODELS;
-const PACKAGE = "@anthropic-ai/claude-code";
-const VERSION = "2.1.332";
+export const CLAUDE_PACKAGE = "@anthropic-ai/claude-code";
+export const CLAUDE_VERSION = "2.1.332";
+const PACKAGE = CLAUDE_PACKAGE;
+const VERSION = CLAUDE_VERSION;
+/** For every plan of Claude Code: no update inside a run, and no traffic to Anthropic that is not the model call. */
+export const CLAUDE_ENV = { DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" };
+
+/**
+ * One headless run. With a model: an alias or a full name. Without: the model comes from the plan's variables.
+ * stream-json: every step arrives as one line while the CLI works, so the office can show it live (ADR 0049).
+ */
+export const claudeCommand = (model?: string): string[] => [
+  "claude", "-p", ...(model ? ["--model", model] : []), "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--dangerously-skip-permissions", "--max-turns", "80", "--no-session-persistence",
+];
 
 /**
  * The Claude token in a copied text: the line that starts it plus the following lines that are only token characters
@@ -41,17 +53,16 @@ export function extractClaudeToken(text: string): string | null {
 export const claude: CoderAdapter = {
   id: "claude",
   label: "Claude Code",
+  cli: "claude",
   package: PACKAGE,
   version: VERSION,
   credential: { kind: "env", variable: "CLAUDE_CODE_OAUTH_TOKEN" },
-  env: { DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
+  env: CLAUDE_ENV,
+  tokenStart: /sk-ant-oatd{2}-/,
   instructions: "Führe `claude setup-token` aus und kopiere den ganzen Token (bei Umbruch alle Zeilen, Text drumherum stört nicht).",
   token: (installed) => (installed ? ["claude", "setup-token"] : ["npx", "-y", `${PACKAGE}@${VERSION}`, "setup-token"]),
   extract: extractClaudeToken,
-  command: (tier) => [
-    // stream-json: every step arrives as one line while the CLI works, so the office can show it live (ADR 0049).
-    "claude", "-p", "--model", MODELS[tier], "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--dangerously-skip-permissions", "--max-turns", "80", "--no-session-persistence",
-  ],
+  command: (tier) => claudeCommand(MODELS[tier]),
   reader: () => new CoderStream(),
   failure: commonFailure,
 };

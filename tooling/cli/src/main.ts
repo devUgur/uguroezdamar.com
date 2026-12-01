@@ -58,7 +58,8 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
   projects draft <owner>/<repo> --slug <slug>  Prepare a local schema-valid draft; --apply writes, never publishes
   node status                The workplace alone: Docker, pairing (asked of the platform), plans, connection
   node up <code>             "node up" with a one-time code from the portal instead of the browser
-  node coder login [cli]     Add a plan to this workplace: asks which (claude, codex, copilot) and leads through
+  node coder login [plan]    Add a plan to this workplace: asks which (claude, codex, copilot, zai, or a local
+                             model in ollama or lmstudio while its server runs) and leads through
   node coder list            AI CLIs on this machine and which of them this workplace may use
   node coder test <cli>      Ask the CLI one question in its container with the stored sign-in
   node coder logout <cli>    Delete the stored sign-in from this machine (revoke it at the provider yourself)

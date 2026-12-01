@@ -32,8 +32,8 @@ const KNOWN: Known[] = [
   { id: "codex", label: "Codex", bin: "codex", logins: [".codex/auth.json"], coder: "codex", note: null },
   { id: "copilot", label: "GitHub Copilot", bin: "copilot", logins: [], coder: "copilot", note: null },
   { id: "gemini", label: "Gemini CLI", bin: "gemini", logins: [".gemini/oauth_creds.json"], coder: null, note: "Google untersagt fremder Software die Anmeldung der Gemini CLI. Gemini läuft über einen API-Schlüssel (Modelle)." },
-  { id: "kimi", label: "Kimi Code", bin: "kimi", logins: [], coder: null, note: "Noch kein Adapter." },
-  { id: "opencode", label: "OpenCode", bin: "opencode", logins: [".local/share/opencode/auth.json"], coder: null, note: "Vermittelt nur andere Anmeldungen; die werden hier direkt angebunden." },
+  { id: "kimi", label: "Kimi Code", bin: "kimi", logins: [".kimi-code/credentials"], coder: null, note: "Moonshot erlaubt das Kimi-Code-Abo nur interaktiv, nicht für unbeaufsichtigte Läufe. Kimi läuft über einen API-Schlüssel (Modelle)." },
+  { id: "opencode", label: "OpenCode", bin: "opencode", logins: [".local/share/opencode/opencode.db", ".local/share/opencode/auth.json"], coder: null, note: "Kein Adapter: Das Format seiner Ausgabe ist nicht dokumentiert, und es vermittelt nur Anmeldungen, die hier direkt angebunden sind." },
   { id: "cursor", label: "Cursor Agent", bin: "cursor-agent", logins: [], coder: null, note: "Noch kein Adapter." },
 ];
 

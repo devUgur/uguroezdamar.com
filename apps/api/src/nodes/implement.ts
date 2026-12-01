@@ -15,7 +15,7 @@ import { finishRun, recordToolCall, startRun } from "../usage/ledger.ts";
 import { blockersOf, nodeSeat, type SeatBlocker } from "../work/seats.ts";
 import { resumeWaitingSteps, stepFinished, stepLost } from "../workflow/engine.ts";
 import { digest, type SourceGrant, sourceGrantKey } from "./executor.ts";
-import { type ChangedFile, CODER_LABELS, coderItems, coderTier, type ImplementJob, type ImplementResult, isNodeCoder, type NodeCoder, type NodeJobKind, coderOutKey, nodeSessionName, pickCoder, safeCoders, safeJobs } from "./port.ts";
+import { type ChangedFile, CODER_LABELS, CODER_PLACES, coderAllowed, coderItems, coderLostCause, coderTier, type ImplementJob, type ImplementResult, isNodeCoder, type NodeCoder, type NodeJobKind, coderOutKey, nodeSessionName, pickCoder, safeCoders, safeJobs } from "./port.ts";
 
 /**
  * The developer on the owner's machine (local-developer-plan.md, L3). The cloud orchestrates; a coding CLI on the
@@ -140,6 +140,8 @@ export async function findLocalSeat(env: Env, tenantId: string, projectId: strin
 
   const choice = await coderChoice(env, tenantId, projectId);
   if (query.strict) choice.strict = true;
+  // The project chose a provider its own data policy rules out: no machine can help, and no other plan may step in.
+  if (choice.coder && !coderAllowed(choice.coder, choice.strict)) return { reason: `Dieses Projekt hat ${CODER_LABELS[choice.coder]} gewählt, seine strenge Datenrichtlinie lässt diesen Anbieter aber nicht zu.` };
   const now = Math.floor(Date.now() / 1000);
   // The reason that says most about why nothing runs: a busy machine is closer to working than one without Docker.
   let best = { rank: 0, reason: "Kein Rechner ist arbeitsbereit." };
@@ -178,7 +180,12 @@ export async function findLocalSeat(env: Env, tenantId: string, projectId: strin
     const coder = pickCoder(usable, choice);
     if (!coder) {
       const need = choice.coder ? CODER_LABELS[choice.coder] : choice.strict ? CODER_LABELS.claude : "ein passendes Coding-CLI";
-      miss(4, pickCoder(coders, choice) ? `Auf dem Rechner „${row.name}“ pausiert ${need} (Kontingent oder Anmeldung).` : `Auf dem Rechner „${row.name}“ ist ${need} nicht angemeldet; dieses Projekt verlangt es.`);
+      const local = choice.coder !== null && CODER_PLACES[choice.coder] === "local";
+      miss(4, pickCoder(coders, choice)
+        ? `Auf dem Rechner „${row.name}“ pausiert ${need} (${local ? "Modellserver oder Modell fehlte" : "Kontingent oder Anmeldung"}).`
+        : local
+          ? `Auf dem Rechner „${row.name}“ ist ${need} nicht bereit (kein Modell gewählt, oder der Modellserver läuft nicht); dieses Projekt verlangt es.`
+          : `Auf dem Rechner „${row.name}“ ist ${need} nicht angemeldet; dieses Projekt verlangt es.`);
       continue;
     }
     if (await env.CONFIG.get(openJobKey(row.id))) {
@@ -392,8 +399,7 @@ async function deliver(env: Env, tenantId: string, nodeId: string, result: Imple
   // No quota or no sign-in: nobody's work failed. The CLI is left out for a while and the step runs again, with another
   // CLI, on another machine or in the cloud, under the rule of a lost job (once by itself, then Ugur decides).
   if (!result.ok && result.reason) {
-    const label = CODER_LABELS[coderOf(pending)];
-    const cause = result.reason === "limit" ? `Das Kontingent von ${label} ist aufgebraucht.` : `${label} ist auf diesem Rechner nicht mehr angemeldet.`;
+    const cause = coderLostCause(coderOf(pending), result.reason);
     await env.CONFIG.put(coderOutKey(nodeId, coderOf(pending)), result.reason, { expirationTtl: CODER_OUT_SECONDS });
     await finishRun(env, tenantId, pending.runId, "failed", { outcome: `${cause} ${result.summary}`.slice(0, 500) });
     await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "local_implementation", data: { phase: "lost", jobId: result.id, nodeId, coder: coderOf(pending), reason: cause } });

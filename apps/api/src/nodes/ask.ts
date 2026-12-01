@@ -13,7 +13,7 @@ import { recordToolCall } from "../usage/ledger.ts";
 import { nodeSeat } from "../work/seats.ts";
 import { digest, type SourceGrant, sourceGrantKey } from "./executor.ts";
 import { findLocalSeat, IMPLEMENT_PHASES, type ImplementPhase, machineFree, type NoLocalSeat, openJobKey } from "./implement.ts";
-import { type AskJob, type AskResult, CODER_LABELS, coderItems, coderOutKey, type NodeCoder, nodeSessionName } from "./port.ts";
+import { type AskJob, type AskResult, CODER_LABELS, coderItems, coderLostCause, coderOutKey, type NodeCoder, nodeSessionName } from "./port.ts";
 
 /**
  * A conversation with the developer of a machine, answered on that machine (ADR 0055). The owner's message goes to the
@@ -228,7 +228,7 @@ export async function localAskFinished(env: Env, tenantId: string, nodeId: strin
   if (!result.ok) {
     // No quota or no sign-in: the CLI is left out for a while, as after a ticket, so the next message does not try it again.
     if (result.reason) await env.CONFIG.put(coderOutKey(nodeId, pending.coder), result.reason, { expirationTtl: CODER_OUT_SECONDS });
-    const cause = result.reason === "limit" ? `Das Kontingent von ${label} ist aufgebraucht.` : result.reason === "auth" ? `${label} ist auf dem Rechner nicht mehr angemeldet.` : `${label} hat auf dem Rechner nicht geantwortet.`;
+    const cause = result.reason ? coderLostCause(pending.coder, result.reason) : `${label} hat auf dem Rechner nicht geantwortet.`;
     await emit(env, { ...base, type: "local_ask", data: { phase: "failed", jobId: result.id, nodeId, coder: pending.coder, reason: cause, detail: result.text.slice(-500) } });
     await thread.machineAnswer({ jobId: result.id, ok: false, text: cause });
     await machineFree(env, tenantId);

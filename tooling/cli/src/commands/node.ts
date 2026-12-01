@@ -9,8 +9,9 @@ import { DockerWatch } from "../lib/docker.ts";
 import { pairedNodeIds } from "../lib/machine-setup.ts";
 import { askHidden } from "../lib/prompt.ts";
 import { scanClis } from "../coders/inventory.ts";
+import { LOCAL_SERVICES, localModels } from "../coders/local.ts";
 import type { CoderId } from "../coders/port.ts";
-import { CODERS } from "../coders/registry.ts";
+import { CODERS, offeredCoders } from "../coders/registry.ts";
 import { CoderVault, decryptSecret, type EncryptedKey, encryptSecret, processAlive, restrictWindowsDirectory, restrictWindowsKeyFile } from "../coders/vault.ts";
 import { transcriptRelay } from "./coder-relay.ts";
 import { API_ORIGINS, nodeStates, upCommand } from "./node-identity.ts";
@@ -213,14 +214,8 @@ const docker = new DockerWatch();
 async function snapshotNode() {
   // During a job the machine is busy with it: what was known before counts.
   const containers = busy ? docker.current : await docker.look();
-  const [ollama, lmStudio] = await Promise.all([
-    readModels("Ollama", "http://127.0.0.1:11434/api/tags", (body) =>
-      Array.isArray(body.models) ? body.models.map((item) => stringField(item, "name")) : []),
-    readModels("LM Studio", "http://127.0.0.1:1234/v1/models", (body) =>
-      Array.isArray(body.data) ? body.data.map((item) => stringField(item, "id")) : []),
-  ]);
   const gpus = readGpuNames();
-  const services = [ollama, lmStudio].filter((value): value is LocalModelService => value !== null);
+  const services = await modelServices();
   const output = {
     status: "local-only inventory",
     // The name tells two computers apart in the Office, and shows there when one computer was paired twice.
@@ -237,6 +232,12 @@ async function snapshotNode() {
   return output;
 }
 
+/** The model servers that answer on this machine right now (coders/local.ts): fixed loopback addresses, names only. */
+async function modelServices(): Promise<LocalModelService[]> {
+  const found = await Promise.all(LOCAL_SERVICES.map(async (service) => ({ name: service.name, models: await localModels(service) })));
+  return found.flatMap(({ name, models }) => (models ? [{ name, models }] : []));
+}
+
 let stopping = false;
 let activeSocket: WebSocket | null = null;
 /** One job at a time; a second one is refused, not queued. */
@@ -246,13 +247,23 @@ let busy = false;
  * What the owner reads when the agent starts: whether this machine will take tickets, and the one command that is
  * missing when it will not. A connected machine without Docker or without a sign-in looks fine in the terminal otherwise.
  */
-export function workplaceReport(stage: Stage, containers: boolean, signedIn: readonly CoderId[]): string[] {
+export function workplaceReport(stage: Stage, containers: boolean, signedIn: readonly CoderId[], resting: readonly CoderId[] = []): string[] {
   const lines: string[] = [];
+  const names = (coders: readonly CoderId[]) => coders.map((coder) => CODERS[coder].label).join(", ");
   if (!containers) lines.push("Docker läuft nicht: Dieser Rechner nimmt kein Ticket. Starte Docker Desktop; der Agent meldet es von selbst.");
-  if (!signedIn.length) lines.push(`Kein Coding-CLI angemeldet: Dieser Rechner nimmt kein Ticket. In einem zweiten Terminal: pnpm ugur node coder login${stage === "dev" ? "" : ` --stage ${stage}`}`);
-  else lines.push(`Programmiert mit deinem Abo: ${signedIn.map((coder) => CODERS[coder].label).join(", ")}.`);
+  if (!signedIn.length && !resting.length) lines.push(`Kein Coding-CLI angemeldet: Dieser Rechner nimmt kein Ticket. In einem zweiten Terminal: pnpm ugur node coder login${stage === "dev" ? "" : ` --stage ${stage}`}`);
+  else if (signedIn.length) lines.push(`${signedIn.every((coder) => CODERS[coder].credential.kind !== "local") ? "Programmiert mit deinem Abo" : "Programmiert mit"}: ${names(signedIn)}.`);
+  // A model on this machine is only offered while its server answers; the agent says when it does again.
+  if (resting.length) lines.push(`Gewählt, aber der Modellserver läuft gerade nicht: ${names(resting)}.`);
   if (containers && signedIn.length) lines.push("Arbeitsbereit: Tickets kommen von selbst, sobald ein Projekt sie auf deinen Rechnern umsetzt.");
   return lines;
+}
+
+/** The signed-in plans as the agent offers them now, and those that rest because their model server is not running. */
+function plansNow(vault: CoderVault, services: readonly { name: string }[]): { offered: CoderId[]; resting: CoderId[] } {
+  const all = vault.available();
+  const offered = offeredCoders(all, services);
+  return { offered, resting: all.filter((coder) => !offered.includes(coder)) };
 }
 
 /** How often the agent looks whether a sign-in or Docker changed, so the Office does not wait for the next heartbeat. */
@@ -419,17 +430,20 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
           const snapshot = await snapshotNode();
           // Asking the machine takes a moment; the connection may be gone by now.
           if (socket.readyState !== WebSocket.OPEN) return;
-          socket.send(JSON.stringify({ type: "heartbeat", job: currentJob, capabilities: { host: snapshot.host, containers: snapshot.containers, gpus: snapshot.gpus.slice(0, 16), localModelServices: snapshot.localModelServices.map((service) => ({ name: service.name, models: service.models.slice(0, 25) })), coders: snapshot.containers.available ? vault.available() : [], jobs: NODE_JOBS, clis: clis.filter((cli) => cli.installed).map(({ id, desktopLogin }) => ({ id, desktopLogin })) } }));
+          socket.send(JSON.stringify({ type: "heartbeat", job: currentJob, capabilities: { host: snapshot.host, containers: snapshot.containers, gpus: snapshot.gpus.slice(0, 16), localModelServices: snapshot.localModelServices.map((service) => ({ name: service.name, models: service.models.slice(0, 25) })), coders: snapshot.containers.available ? offeredCoders(vault.available(), snapshot.localModelServices) : [], jobs: NODE_JOBS, clis: clis.filter((cli) => cli.installed).map(({ id, desktopLogin }) => ({ id, desktopLogin })) } }));
         };
         await send();
         // Every 4 minutes: the session ends after 12 minutes without one (NodeSession). Fewer wake-ups, fewer writes.
         heartbeat = setInterval(() => { void send(); }, 4 * 60_000);
         // In between only when something the Office shows changed: a new sign-in (a file appears) or Docker. A running
         // Docker is asked every third look (it costs a process), a missing one every time. Never during a job.
-        let known = `${vault.available().join(",")}|${docker.current.available}`;
+        // A model server is only asked while a plan needs it: two loopback requests, no process.
+        const plans = async () => plansNow(vault, vault.available().some((coder) => CODERS[coder].credential.kind === "local") ? await modelServices() : []);
+        let now = await plans();
+        let known = `${now.offered.join(",")}|${now.resting.join(",")}|${docker.current.available}`;
         if (!reported) {
           reported = true;
-          for (const line of workplaceReport(stage, docker.current.available, vault.available())) console.log(line);
+          for (const line of workplaceReport(stage, docker.current.available, now.offered, now.resting)) console.log(line);
         }
         let looks = 0;
         const look = async () => {
@@ -440,10 +454,11 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
             outdatedSaid = true;
             console.log(`Der Code dieses Checkouts ist neuer als dieser Agent. ${restartHint(stage)}`);
           }
-          const now = `${vault.available().join(",")}|${docker.current.available}`;
-          if (now === known) return;
-          known = now;
-          for (const line of workplaceReport(stage, docker.current.available, vault.available())) console.log(line);
+          now = await plans();
+          const seen = `${now.offered.join(",")}|${now.resting.join(",")}|${docker.current.available}`;
+          if (seen === known) return;
+          known = seen;
+          for (const line of workplaceReport(stage, docker.current.available, now.offered, now.resting)) console.log(line);
           await send();
         };
         watch = setInterval(() => { void look(); }, WATCH_MS);
@@ -538,46 +553,4 @@ function readGpuNames(): string[] {
   } catch {
     return [];
   }
-}
-
-async function readModels(name: string, url: string, extract: (body: Record<string, unknown>) => string[]): Promise<LocalModelService | null> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 800);
-  try {
-    const response = await fetch(url, { signal: controller.signal, redirect: "error", headers: { accept: "application/json" } });
-    if (!response.ok) return null;
-    const length = Number(response.headers.get("content-length") ?? 0);
-    if (length > 256_000) return null;
-    const reader = response.body?.getReader();
-    if (!reader) return null;
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > 256_000) {
-        await reader.cancel();
-        return null;
-      }
-      chunks.push(value);
-    }
-    const bytes = new Uint8Array(size);
-    let offset = 0;
-    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-    const body: unknown = JSON.parse(new TextDecoder().decode(bytes));
-    if (!body || typeof body !== "object" || Array.isArray(body)) return null;
-    const models = extract(body as Record<string, unknown>).filter(Boolean).slice(0, 100);
-    return { name, models };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-function stringField(value: unknown, field: string): string {
-  if (!value || typeof value !== "object") return "";
-  const fieldValue = (value as Record<string, unknown>)[field];
-  return typeof fieldValue === "string" ? fieldValue.slice(0, 160) : "";
 }

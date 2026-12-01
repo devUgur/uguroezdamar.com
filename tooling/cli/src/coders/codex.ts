@@ -151,6 +151,7 @@ function toolOf(item: Record<string, unknown>): { tool: string; args: string; ou
 export const codex: CoderAdapter = {
   id: "codex",
   label: "Codex",
+  cli: "codex",
   package: "@openai/codex",
   version: "0.172.0",
   credential: {

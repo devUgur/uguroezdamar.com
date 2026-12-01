@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { platform, tmpdir } from "node:os";
 import { join } from "node:path";
+import { HOST_ALIAS, localModels } from "../coders/local.ts";
 import { CODER_TIERS, type CoderAdapter, type CoderFailure, type CoderId, type CoderTier } from "../coders/port.ts";
 import { coderById } from "../coders/registry.ts";
 import type { CoderSession } from "../coders/vault.ts";
@@ -16,7 +17,8 @@ import { dockerArgs, IMAGE, redactOutput, type StepOutcome } from "./node-job.ts
  * changed files and checks them itself with the repository's own "check" script; the platform commits them. The CLI
  * never commits or pushes. Which CLI it is, is the adapter's business (coders/).
  */
-export const coderImage = (adapter: CoderAdapter): string => `ugur-coder:${adapter.id}-${adapter.version}`;
+/** One image per CLI and version: the plans of one CLI differ in variables only. */
+export const coderImage = (adapter: CoderAdapter): string => `ugur-coder:${adapter.cli}-${adapter.version}`;
 
 const dockerfile = (adapter: CoderAdapter): string => `FROM ${IMAGE}
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
@@ -161,6 +163,8 @@ export function coderArgs(folder: string, container: string, user: string, adapt
   return [
     ...base.slice(0, imageAt),
     "--memory", "6g",
+    // Only a plan whose model runs on this machine gets a name for the host.
+    ...(adapter.credential.kind === "local" ? HOST_ALIAS : []),
     ...session.mounts,
     // By name only: the value comes from the environment of the docker client, never from the command line.
     ...Object.keys(session.env).flatMap((name) => ["--env", name]),
@@ -180,15 +184,48 @@ interface CoderRun {
   output: string;
   timedOut: boolean;
   result: { text: string; ok: boolean } | null;
+  /** The reader ended the run: the sign-in was refused and the CLI would only have retried. */
+  failure?: CoderFailure;
+}
+
+/**
+ * Removes the run's own sign-in from what the CLI wrote, by value. The patterns in redactOutput know the shapes of
+ * Claude's, OpenAI's and GitHub's tokens; a key of another provider has no shape to go by.
+ */
+export function withoutSecrets<T>(value: T, secrets: readonly string[]): T {
+  const known = secrets.filter((secret) => secret.length >= 8);
+  if (!known.length) return value;
+  const clean = (text: string) => known.reduce((result, secret) => result.replaceAll(secret, "[geschwärzt]"), text);
+  return typeof value === "string" ? (clean(value) as T) : (JSON.parse(clean(JSON.stringify(value))) as T);
+}
+
+/**
+ * Why a plan with a model on this machine cannot run now; null when it can, and for every other plan. Asked before the
+ * container starts: against a server that is not there, the CLI retries for minutes and says nothing.
+ */
+export async function localProblem(adapter: CoderAdapter, session: Pick<CoderSession, "env">): Promise<string | null> {
+  const { credential } = adapter;
+  if (credential.kind !== "local") return null;
+  const model = session.env[credential.variable] ?? "";
+  const models = await localModels(credential.service, 3_000);
+  if (!models) return `${credential.service.name} antwortet auf diesem Rechner nicht (Port ${credential.service.port}).`;
+  return models.includes(model) ? null : `${credential.service.name} hat das gewählte Modell „${model}“ nicht mehr (pnpm ugur node coder login ${adapter.id}).`;
 }
 
 /** One run of a CLI in its container, with the prompt on stdin. The container is gone when this returns. */
 async function runCoder(input: { folder: string; container: string; adapter: CoderAdapter; session: CoderSession; tier: CoderTier; prompt: string; maxSeconds: number; onLine?: (line: CoderLine) => void }): Promise<CoderRun> {
   const reader = input.adapter.reader();
   let result: CoderRun["result"] = null;
+  let failure: CoderFailure | undefined;
   const forward = (lines: CoderLine[]) => {
-    for (const line of lines) {
+    for (const line of withoutSecrets(lines, input.session.secrets)) {
+      // After the reader's verdict nothing the dying CLI still writes counts.
+      if (failure) return;
       if (line.result) result = line.result;
+      if (line.failure) {
+        failure = line.failure;
+        void exec("docker", ["kill", input.container], { timeoutMs: 30_000 });
+      }
       input.onLine?.(line);
     }
   };
@@ -211,7 +248,7 @@ async function runCoder(input: { folder: string; container: string; adapter: Cod
   });
   // The client may end before its container: what the sign-in's folder holds is read only once nothing writes it.
   await exec("docker", ["rm", "--force", input.container], { timeoutMs: 30_000 });
-  return { ...run, result };
+  return { ...run, output: withoutSecrets(run.output, input.session.secrets), result, ...(failure ? { failure } : {}) };
 }
 
 async function fetchInto(origin: string, job: Pick<ImplementJob, "source">, folder: string): Promise<string | null> {
@@ -298,11 +335,15 @@ async function verifyTree(work: string, folder: string, jobId: string, user: str
 export async function checkCoder(adapter: CoderAdapter, session: CoderSession, log: (line: string) => void): Promise<{ ok: boolean; output: string }> {
   const image = await ensureCoderImage(adapter, log);
   if (image) return { ok: false, output: image };
+  const missing = await localProblem(adapter, session);
+  if (missing) return { ok: false, output: missing };
+  // A model on this machine may first have to be loaded into memory, and it reads the CLI's long instructions slowly.
+  const maxSeconds = adapter.credential.kind === "local" ? 600 : 120;
   const folder = await mkdtemp(join(tmpdir(), "ugur-coder-test-"));
   try {
-    const run = await runCoder({ folder, container: `ugur-coder-test-${process.pid}-${Date.now()}`, adapter, session, tier: "small", prompt: "Antworte nur mit OK. Benutze keine Werkzeuge.", maxSeconds: 120 });
+    const run = await runCoder({ folder, container: `ugur-coder-test-${process.pid}-${Date.now()}`, adapter, session, tier: "small", prompt: "Antworte nur mit OK. Benutze keine Werkzeuge.", maxSeconds });
     const said = redactOutput(run.result?.text || run.output).slice(-400);
-    if (run.timedOut) return { ok: false, output: `Keine Antwort in 120 Sekunden. ${said}` };
+    if (run.timedOut) return { ok: false, output: `Keine Antwort in ${maxSeconds} Sekunden. ${said}` };
     return { ok: run.code === 0 && run.result?.ok === true, output: said };
   } finally {
     await rm(folder, { recursive: true, force: true }).catch(() => undefined);
@@ -369,6 +410,8 @@ export async function runImplement(origin: string, job: ImplementJob, open: Open
     phase("coding");
     const session = await open(adapter);
     if (!session) return fail(`Auf diesem Node ist ${adapter.label} nicht angemeldet (pnpm ugur node coder login ${adapter.id}).`, "auth");
+    const missing = await localProblem(adapter, session);
+    if (missing) return fail(missing, "auth");
     const coding = await runCoder({
       folder: work, container: `ugur-impl-${job.id.slice(0, 8)}`, adapter, session, tier: job.tier ?? "standard", prompt: job.prompt, maxSeconds: job.maxSeconds,
       onLine: (line) => {
@@ -380,7 +423,7 @@ export async function runImplement(origin: string, job: ImplementJob, open: Open
     const said = coding.result?.text || coding.output;
     const summary = redactOutput(said).slice(-12_000);
     if (coding.timedOut) return fail(`${adapter.label} hat die Zeitgrenze von ${Math.round(job.maxSeconds / 60)} Minuten erreicht.\n${summary}`);
-    if (coding.code !== 0 || coding.result?.ok === false) return fail(`${adapter.label} endete mit Exit ${coding.code}.\n${summary}`, adapter.failure(`${coding.output}\n${said}`));
+    if (coding.code !== 0 || coding.result?.ok === false) return fail(`${adapter.label} endete mit Exit ${coding.code}.\n${summary}`, coding.failure ?? adapter.failure(`${coding.output}\n${said}`));
 
     // Collected before the check, so its artifacts (node_modules, a generated lockfile) never reach the commit.
     const files = await changedFiles(work, git, session.secrets);
@@ -431,6 +474,8 @@ export async function runAsk(origin: string, job: AskJob, open: OpenSession, log
     phase("coding");
     const session = await open(adapter);
     if (!session) return fail(`Auf diesem Node ist ${adapter.label} nicht angemeldet (pnpm ugur node coder login ${adapter.id}).`, "auth");
+    const missing = await localProblem(adapter, session);
+    if (missing) return fail(missing, "auth");
     const coding = await runCoder({
       folder: work, container: `ugur-ask-${job.id.slice(0, 8)}`, adapter, session, tier: job.tier ?? "standard", prompt: job.prompt, maxSeconds: job.maxSeconds,
       onLine: (line) => {
@@ -442,7 +487,7 @@ export async function runAsk(origin: string, job: AskJob, open: OpenSession, log
     const said = coding.result?.text || coding.output;
     const text = redactOutput(said).slice(-24_000);
     if (coding.timedOut) return fail(`${adapter.label} hat die Zeitgrenze von ${Math.round(job.maxSeconds / 60)} Minuten erreicht.`);
-    if (coding.code !== 0 || coding.result?.ok === false) return fail(text.slice(-2_000), adapter.failure(`${coding.output}\n${said}`));
+    if (coding.code !== 0 || coding.result?.ok === false) return fail(text.slice(-2_000), coding.failure ?? adapter.failure(`${coding.output}\n${said}`));
     // The sign-in never leaves this machine, not even quoted in an answer.
     if (session.secrets.some((secret) => said.includes(secret))) return fail("Die Anmeldung der CLI steht in der Antwort. Nichts übernommen.");
     return { id: job.id, ok: true, text, discarded: baseline ? await changedCount(git) : 0, durationMs: Date.now() - started };

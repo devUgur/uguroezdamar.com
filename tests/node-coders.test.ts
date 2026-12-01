@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { localImplementationFinished, startLocalImplementation } from "../apps/api/src/nodes/implement.ts";
+import { findLocalSeat, localImplementationFinished, startLocalImplementation } from "../apps/api/src/nodes/implement.ts";
 import { CODER_LABELS, coderTier, type ImplementJob, NODE_CODERS, pickCoder, safeClis, safeCoders } from "../apps/api/src/nodes/port.ts";
 import { CodexStream, refreshedAuth } from "../tooling/cli/src/coders/codex.ts";
 import { TextStream } from "../tooling/cli/src/coders/copilot.ts";
@@ -264,6 +264,25 @@ describe("a plan without quota", () => {
     await localImplementationFinished(chosen.h.env, "owner", NODE, empty(chosen.dispatched[0]!.id));
     expect(chosen.dispatched).toHaveLength(1);
     expect(chosen.chats).toHaveLength(1);
+  });
+
+  it("never sends a strict project to a provider that may evaluate it, and says why no machine takes it", async () => {
+    // ADR 0052, addendum 2: the project chose Z.ai, its data policy forbids it. Nothing is dispatched, to no plan.
+    const { h, dispatched } = await setup(["claude", "zai"], { policy: "strict", coder: "zai" });
+    expect(dispatched).toHaveLength(0);
+    expect(await findLocalSeat(h.env, "owner", "mnp")).toEqual({ reason: "Dieses Projekt hat Z.ai GLM gewählt, seine strenge Datenrichtlinie lässt diesen Anbieter aber nicht zu." });
+    const open = await setup(["claude", "zai"], { policy: "open", coder: "zai" });
+    expect(open.dispatched.map((job) => job.coder)).toEqual(["zai"]);
+  });
+
+  it("takes a model on the machine itself for a strict project that chose it, and never without a choice", async () => {
+    const chosen = await setup(["claude", "ollama"], { policy: "strict", coder: "ollama" });
+    expect(chosen.dispatched.map((job) => job.coder)).toEqual(["ollama"]);
+    // The server went away: the plan rests on this machine, and the strict project goes to no other provider.
+    await localImplementationFinished(chosen.h.env, "owner", NODE, { ...empty(chosen.dispatched[0]!.id), reason: "auth", summary: "Ollama antwortet auf diesem Rechner nicht (Port 11434)." });
+    expect(chosen.dispatched).toHaveLength(1);
+    const unchosen = await setup(["ollama", "lmstudio"], { policy: "open" });
+    expect(unchosen.dispatched).toHaveLength(0);
   });
 
   it("accepts only a known CLI as a project's choice, and only from the owner", async () => {

@@ -95,6 +95,13 @@ export function envSession(adapter: CoderAdapter, credential: string): CoderSess
   return { env: { [adapter.credential.variable]: credential }, mounts: [], secrets: [credential], close: async () => undefined };
 }
 
+/** A model on this machine: its name in the variables the CLI reads it from. Nothing in it is secret. */
+export function localSession(adapter: CoderAdapter, model: string): CoderSession {
+  const { credential } = adapter;
+  const variables = credential.kind === "local" ? [credential.variable, ...credential.also] : [];
+  return { env: Object.fromEntries(variables.map((name) => [name, model])), mounts: [], secrets: [], close: async () => undefined };
+}
+
 /** A container left this file, so it is read like a stranger's: a plain file of a sane size, never a link. */
 async function readLogin(path: string): Promise<string | null> {
   try {
@@ -106,8 +113,9 @@ async function readLogin(path: string): Promise<string | null> {
 }
 
 /**
- * The sign-ins of one node's CLIs (ADR 0052), each encrypted with the node's passphrase in its own file. They are
- * read when a job needs them, so a new sign-in counts without a restart.
+ * The sign-ins of one node's plans (ADR 0052), each encrypted with the node's passphrase in its own file. They are
+ * read when a job needs them, so a new sign-in counts without a restart. A plan with a model on this machine has no
+ * secret; its file holds the name of the chosen model, kept the same way so that one list says what the node has.
  */
 export class CoderVault {
   private readonly directory: string;
@@ -190,6 +198,7 @@ export class CoderVault {
     if (!stored) return null;
     const { credential } = adapter;
     if (credential.kind === "env") return envSession(adapter, stored);
+    if (credential.kind === "local") return localSession(adapter, stored);
     const folder = await this.stateFolder(adapter.id);
     await writeFile(join(folder, credential.file), stored, { mode: 0o600 });
     return {
