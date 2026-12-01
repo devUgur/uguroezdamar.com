@@ -44,7 +44,7 @@ export function ScopeChoices({ projects, scope, onChange, onManage }: ScopeChoic
       <DropdownMenuGroup>
         <DropdownMenuItem onSelect={onManage}>
           <FolderGit2Icon />
-          Projekte & Repositories …
+          Projekte verwalten …
         </DropdownMenuItem>
       </DropdownMenuGroup>
     </>

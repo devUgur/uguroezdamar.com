@@ -25,8 +25,9 @@ export function Budgets({ budgets }: { budgets: AgentBudget[] }) {
       <li className="px-4 py-2.5 text-xs text-muted-foreground">
         Ändern:{" "}
         <Link href="/settings/organization" className={textLink}>
-          Mitarbeiter & Rollen
+          Team
         </Link>
+        , dort „Modell & Budget“ beim Mitarbeiter
       </li>
     </ul>
   );

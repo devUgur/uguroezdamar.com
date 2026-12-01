@@ -34,7 +34,7 @@ export function AutonomyView({ scope, projects, policies, canManage, onChanged, 
   }
 
   return (
-    <Panel title="Autonomie" kicker="Was ohne dich laufen darf" onBack={onBack}>
+    <Panel title="Berechtigungen" kicker="Was ohne dich laufen darf, je Projekt" onBack={onBack}>
       {!policies ? <p className="text-sm text-muted-foreground">Die Regeln sind gerade nicht lesbar.</p> : null}
       {policies && !shown.length ? <p className="text-sm text-muted-foreground">Keine Projekte in diesem Bereich.</p> : null}
       {policies

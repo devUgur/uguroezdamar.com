@@ -3,7 +3,7 @@
 import { memo, useCallback } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Building2Icon, ChartColumnIcon, CpuIcon, DatabaseIcon, FolderGit2Icon, GitBranchIcon, MessagesSquareIcon, ServerIcon, ShieldCheckIcon, SquareKanbanIcon, UsersIcon, type LucideIcon } from "lucide-react";
+import { Building2Icon, FolderGit2Icon, MessagesSquareIcon, SquareKanbanIcon, type LucideIcon } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -18,6 +18,7 @@ import {
   SidebarRail,
   useSidebar,
 } from "@ugur/ui";
+import { SETTINGS } from "@/src/lib/settingsMenu";
 import type { ThreadProject } from "../../types";
 import type { MainView } from "../inspector/selection";
 import { setView, useView } from "../inspector/useInspector";
@@ -31,36 +32,32 @@ const VIEWS: { view: MainView; label: string; icon: LucideIcon }[] = [
   { view: "chats", label: "Chats", icon: MessagesSquareIcon },
 ];
 
-/** The sections of the settings one needs most; the settings themselves have all of them. */
-const SETTINGS: { path: string; label: string; icon: LucideIcon }[] = [
-  { path: "/settings/projects", label: "GitHub & Repositories", icon: GitBranchIcon },
-  { path: "/settings/models", label: "Modelle & Schlüssel", icon: CpuIcon },
-  { path: "/settings/usage", label: "Verbrauch & Limits", icon: ChartColumnIcon },
-  { path: "/settings/organization", label: "Mitarbeiter & Rollen", icon: UsersIcon },
-  { path: "/settings/autonomy", label: "Autonomie", icon: ShieldCheckIcon },
-  { path: "/settings/machines", label: "Server & Rechner", icon: ServerIcon },
-  { path: "/settings/data", label: "Datenbank", icon: DatabaseIcon },
-];
+/** The settings one sets work up with, as their own menu orders and names them; the office itself is in the account menu. */
+const SET_UP = SETTINGS.filter((group) => group.label !== "Office");
 
 const SettingsLinks = memo(function SettingsLinks({ pathname, onOpen }: { pathname: string; onOpen: () => void }) {
   return (
-    <SidebarGroup>
-      <SidebarGroupLabel>Einrichten</SidebarGroupLabel>
-      <SidebarGroupContent>
-        <SidebarMenu>
-          {SETTINGS.map(({ path, label, icon: Icon }) => (
-            <SidebarMenuItem key={path}>
-              <SidebarMenuButton asChild isActive={pathname.startsWith(path)} tooltip={label}>
-                <Link href={path} prefetch={false} onClick={onOpen}>
-                  <Icon />
-                  <span>{label}</span>
-                </Link>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          ))}
-        </SidebarMenu>
-      </SidebarGroupContent>
-    </SidebarGroup>
+    <>
+      {SET_UP.map((group) => (
+        <SidebarGroup key={group.label}>
+          <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {group.sections.map(({ path, label, hint, icon: Icon }) => (
+                <SidebarMenuItem key={path}>
+                  <SidebarMenuButton asChild isActive={pathname.startsWith(path)} tooltip={label} title={hint}>
+                    <Link href={path} prefetch={false} onClick={onOpen}>
+                      <Icon />
+                      <span>{label}</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      ))}
+    </>
   );
 });
 

@@ -7,7 +7,7 @@ export interface Overview {
   models: { active: number; total: number } | null;
   projects: number | null;
   team: number | null;
-  seats: { online: number; total: number } | null;
+  seats: { ready: number; total: number } | null;
   usage: { spentUsd: number; dailyUsd: number; running: number; parallel: number } | null;
   data: { database: string; rows: number } | null;
 }
@@ -32,7 +32,7 @@ export async function getOverview(): Promise<Overview> {
     orNull(agentsApi<{ providers: { available: boolean }[] }>("/api/models", email)),
     orNull(agentsApi<unknown[]>("/api/projects", email)),
     orNull(agentsApi<unknown[]>("/api/agents", email)),
-    orNull(agentsApi<{ seats: { status: string }[] }>("/api/seats", email)),
+    orNull(agentsApi<{ seats: { status: string; readiness?: { state: string } }[] }>("/api/seats", email)),
     orNull(agentsApi<Limits>("/api/limits", email)),
     canManage ? orNull(agentsApi<Data>("/api/data", email, { scopes: ["data:read"] })) : null,
   ]);
@@ -40,7 +40,8 @@ export async function getOverview(): Promise<Overview> {
     models: models && { active: models.providers.filter((provider) => provider.available).length, total: models.providers.length },
     projects: projects?.length ?? null,
     team: agents?.length ?? null,
-    seats: seats && { online: seats.seats.filter((seat) => seat.status === "online").length, total: seats.seats.length },
+    // Ready means it takes work now; an API that does not say so yet only knows who is connected.
+    seats: seats && { ready: seats.seats.filter((seat) => (seat.readiness ? seat.readiness.state !== "offline" && seat.readiness.state !== "blocked" : seat.status === "online")).length, total: seats.seats.length },
     usage: limits && {
       spentUsd: limits.today.spentUsd,
       dailyUsd: limits.tenant.dailyUsd ?? limits.defaults.tenant.dailyUsd,

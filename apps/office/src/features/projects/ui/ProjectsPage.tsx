@@ -51,7 +51,7 @@ function ProjectRow({ project, canManage }: { project: Project; canManage: boole
 export function ProjectsPage({ data, notice, error }: ProjectsPageProps) {
   const { projects, repositories, app, canManage } = data;
   return (
-    <Page title="Projekte & GitHub" intro="Schreiben dürfen die Agenten nur in registrierten Projekten, auf eigenen Branches und nach den Regeln der Autonomie. In Projekten mit strenger Datenrichtlinie antworten nur Anbieter ohne Datenauswertung.">
+    <Page title="Projekte" intro="Schreiben dürfen die Agenten nur in registrierten Projekten, auf eigenen Branches und nach den Berechtigungen des Projekts. In Projekten mit strenger Datenrichtlinie antworten nur Anbieter ohne Datenauswertung.">
       {notice ? <Notice>{notice}</Notice> : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
       <Block title={`Projekte (${projects.value?.length ?? 0})`}>

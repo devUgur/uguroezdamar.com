@@ -12,7 +12,7 @@ const VIEWS = [
   { path: "/settings/usage/calls", label: "Aufrufe", filtered: true },
 ] as const;
 
-/** The views of Verbrauch & Limits. Where a filter applies, it travels along. */
+/** The views of Verbrauch. Where a filter applies, it travels along. */
 export function UsageNav() {
   const pathname = usePathname();
   const search = useSearchParams().toString();

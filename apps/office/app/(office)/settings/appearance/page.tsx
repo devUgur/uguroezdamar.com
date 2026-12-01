@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { portalUrl, requireSession } from "@/src/adapters/session";
 import { AppearancePage } from "@/src/features/agents";
 
-export const metadata: Metadata = { title: "Darstellung & Konto" };
+export const metadata: Metadata = { title: "Darstellung" };
 
 export default async function Appearance() {
   const session = await requireSession("/settings/appearance");

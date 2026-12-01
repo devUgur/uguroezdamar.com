@@ -5,7 +5,8 @@ import { commands, connectSteps, missing, USER_CODE } from "../apps/office/src/f
 import { deviceText, memoryText, readinessOf, READY_LABEL, seenText, twinText } from "../apps/office/src/lib/seat.ts";
 import type { Seat } from "../apps/office/src/features/machines/types.ts";
 import { cellText } from "../apps/office/src/features/data/format.ts";
-import { isCurrent, SETTINGS } from "../apps/office/src/features/settings/sections.ts";
+import { isCurrent, OVERVIEW, SECTIONS, SETTINGS } from "../apps/office/src/lib/settingsMenu.ts";
+import { limitOf, permissionsIn, writes, type Policies } from "../apps/office/src/lib/permissions.ts";
 import { portalOrigin } from "../tooling/cli/src/commands/node.ts";
 
 const session = vi.hoisted(() => ({ current: null as { email: string; canManage: boolean } | null }));
@@ -30,16 +31,72 @@ const seat = (over: Partial<Seat> = {}): Seat => ({
 
 describe("the menu", () => {
   it("leads only to pages that exist", () => {
-    const missingPages = SETTINGS.flatMap((group) => group.sections)
+    const missingPages = [OVERVIEW, ...SECTIONS]
       .map((section) => `../apps/office/app/(office)${section.path}/page.tsx`)
       .filter((file) => !existsSync(resolve(import.meta.dirname, file)));
     expect(missingPages).toEqual([]);
+  });
+
+  it("names every section with one word and says in a line what is inside", () => {
+    expect(SETTINGS.map((group) => [group.label, group.sections.map((section) => section.label)])).toEqual([
+      ["Arbeit", ["Projekte", "Team", "Berechtigungen"]],
+      ["Ressourcen", ["Modelle", "Rechner", "Verbrauch"]],
+      ["Office", ["Daten", "Darstellung"]],
+    ]);
+    for (const section of SECTIONS) {
+      expect(section.label).toMatch(/^[A-ZÄÖÜ][a-zäöüß]+$/);
+      expect(section.hint.length).toBeGreaterThan(15);
+    }
+    expect(new Set(SECTIONS.map((section) => section.path)).size).toBe(SECTIONS.length);
   });
 
   it("marks a section on its own pages, and the overview only on itself", () => {
     expect(isCurrent({ path: "/settings/data" }, "/settings/data/tasks")).toBe(true);
     expect(isCurrent({ path: "/settings" }, "/settings/data")).toBe(false);
     expect(isCurrent({ path: "/settings/data" }, "/settings/database")).toBe(false);
+  });
+});
+
+describe("who may do what without the owner (ADR 0054)", () => {
+  const allow = { manual: "approve", balanced: "allow", high: "allow", max: "allow" } as const;
+  const policies: Policies = {
+    levels: ["manual", "balanced", "high", "max"],
+    classes: [
+      { id: "read", label: "Lesen", levels: { manual: "allow", balanced: "allow", high: "allow", max: "allow" }, hard: false },
+      { id: "branch", label: "Commit", levels: allow, hard: false },
+      { id: "pr", label: "Pull Request", levels: { ...allow, balanced: "approve" }, hard: false },
+      { id: "project", label: "Repository anlegen", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
+    ],
+    automations: [{ id: "local", label: "Auf deinen Rechnern", from: "high", below: "Sonst die Cloud.", never: null }],
+    projects: [{ projectId: "a", level: "high", version: 2, updatedBy: null }, { projectId: "b", level: "balanced", version: 1, updatedBy: null }],
+    agents: [{ id: "chef", classes: ["read", "branch", "pr", "project"] }, { id: "developer", classes: ["read", "branch", "pr"] }, { id: "reviewer", classes: ["read"] }],
+    limits: [{ agentId: "chef", projectId: null, level: "manual", version: 1 }, { agentId: "chef", projectId: "b", level: "balanced", version: 3 }],
+  };
+
+  it("gives everybody the level of the project, with what follows from it", () => {
+    expect(permissionsIn(policies, "developer", "a")).toMatchObject({ level: "high", limitedBy: null, alone: ["Lesen", "Commit", "Pull Request"], asks: [], always: [] });
+    expect(permissionsIn(policies, "developer", "b")).toMatchObject({ level: "balanced", alone: ["Lesen", "Commit"], asks: ["Pull Request"] });
+    // Local work is the developer's, and only from its level on.
+    expect(permissionsIn(policies, "developer", "a")?.automations).toMatchObject([{ id: "local", on: true }]);
+    expect(permissionsIn(policies, "developer", "b")?.automations[0]).toMatchObject({ on: false, note: "Ab Stufe „Hoch“. Sonst die Cloud." });
+    expect(permissionsIn(policies, "chef", "a")?.automations).toEqual([]);
+    expect(permissionsIn(policies, "developer", "gibt-es-nicht")).toBeNull();
+  });
+
+  it("holds one employee below it, the limit of the project before the one for all, and never above", () => {
+    expect(permissionsIn(policies, "chef", "a")).toMatchObject({ projectLevel: "high", level: "manual", limitedBy: "all", alone: ["Lesen"], asks: ["Commit", "Pull Request"], always: ["Repository anlegen"] });
+    // In b the limit of the project counts, and it equals the project: nothing is narrowed there.
+    expect(limitOf(policies, "chef", "b")).toMatchObject({ level: "balanced", version: 3 });
+    expect(permissionsIn(policies, "chef", "b")).toMatchObject({ level: "balanced", limitedBy: null });
+    const lifted: Policies = { ...policies, limits: [{ agentId: "developer", projectId: null, level: "max", version: 1 }] };
+    expect(permissionsIn(lifted, "developer", "b")).toMatchObject({ level: "balanced", limitedBy: null });
+  });
+
+  it("knows who writes at all, and treats an API that does not say it as before", () => {
+    expect([writes(policies, "chef"), writes(policies, "reviewer")]).toEqual([true, false]);
+    const old: Policies = { levels: policies.levels, classes: policies.classes, projects: policies.projects };
+    expect(writes(old, "reviewer")).toBe(true);
+    expect(permissionsIn(old, "developer", "a")).toMatchObject({ level: "high", always: ["Repository anlegen"], automations: [] });
   });
 });
 

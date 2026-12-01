@@ -9,7 +9,7 @@ import { StageBackdrop, StageDialog } from "@ugur/ui";
 import { lastPlace, onCloseSettings } from "@/src/lib/place";
 import { menuFrame } from "@/src/ui/menuFrame";
 import { useStage } from "@/src/ui/stage";
-import { isCurrent, SETTINGS } from "../sections";
+import { isCurrent, OVERVIEW, SETTINGS } from "@/src/lib/settingsMenu";
 
 function Menu({ pathname }: { pathname: string }) {
   return (
@@ -17,9 +17,9 @@ function Menu({ pathname }: { pathname: string }) {
       aria-label="Einstellungen"
       className="flex shrink-0 gap-1 overflow-x-auto border-b border-border/60 p-2 [scrollbar-width:none] @4xl:w-52 @4xl:flex-col @4xl:gap-4 @4xl:overflow-y-auto @4xl:border-r @4xl:border-b-0 @4xl:p-3"
     >
-      {SETTINGS.map((group) => (
+      {[{ label: "", sections: [OVERVIEW] }, ...SETTINGS].map((group) => (
         <div key={group.label} className="flex gap-1 @4xl:flex-col">
-          <p className="hidden px-2 pb-1 text-xs text-muted-foreground @4xl:block">{group.label}</p>
+          {group.label ? <p className="hidden px-2 pb-1 text-xs text-muted-foreground @4xl:block">{group.label}</p> : null}
           {group.sections.map((section) => {
             const current = isCurrent(section, pathname);
             const Icon = section.icon;

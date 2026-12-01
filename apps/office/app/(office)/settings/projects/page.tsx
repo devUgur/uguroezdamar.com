@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { getProjects, ProjectsPage } from "@/src/features/projects";
 
-export const metadata: Metadata = { title: "Projekte & GitHub" };
+export const metadata: Metadata = { title: "Projekte" };
 
 type Params = Promise<Record<string, string | string[] | undefined>>;
 const first = (value: string | string[] | undefined): string | undefined => (Array.isArray(value) ? value[0] : value);

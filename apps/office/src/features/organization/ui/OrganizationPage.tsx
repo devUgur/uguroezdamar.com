@@ -15,7 +15,7 @@ interface OrganizationPageProps {
 /** /settings/organization: who works here, with which role, and what was changed about it. */
 export function OrganizationPage({ organization, audit, canManage, error }: OrganizationPageProps) {
   return (
-    <Page title="Mitarbeiter & Rollen" intro="Rollen beschreiben Verantwortung. Ausführbar wird ein Mitarbeiter erst durch eine Laufzeit im Code; Werkzeugrechte ändern sich hier nicht.">
+    <Page title="Team" intro="Wer im Office arbeitet und in welcher Rolle. Rollen beschreiben Verantwortung; ausführbar wird ein Mitarbeiter erst durch eine Laufzeit im Code. Was ein Mitarbeiter ohne dich darf, steht unter Berechtigungen.">
       {error ? <Notice tone="error">{error}</Notice> : null}
       {canManage ? null : <Notice>Ändern darf nur der Owner.</Notice>}
       {organization ? (

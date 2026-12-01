@@ -17,11 +17,11 @@ export function ModelsPage({ settings }: { settings: ModelSettings }) {
 
   return (
     <Page
-      title="Modelle & Schlüssel"
+      title="Modelle"
       intro="Mit einem Schlüssel stehen die Modelle eines Anbieters im Chat und für die Rollen zur Wahl. Schlüssel liegen verschlüsselt in der Agenten-API und werden nie wieder angezeigt, nur ihre letzten vier Zeichen."
       actions={
         <Button asChild variant="outline" size="sm">
-          <Link href="/settings/usage">Verbrauch & Limits</Link>
+          <Link href="/settings/usage">Verbrauch</Link>
         </Button>
       }
     >

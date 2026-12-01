@@ -50,12 +50,12 @@ const ACTIONS: Partial<Record<RoomKind, { action: PlaceAction; label: string; ic
   command: [{ action: "approvals", label: "Freigaben", icon: ShieldCheckIcon }],
   planning: [{ action: "board", label: "Tafel öffnen", icon: SquareKanbanIcon }],
   dev: [
-    { action: "projects", label: "Projekte & Repositories", icon: FolderGit2Icon },
+    { action: "projects", label: "Projekte", icon: FolderGit2Icon },
     { action: "machines", label: "Rechner verbinden", icon: ServerIcon },
   ],
   server: [
-    { action: "machines", label: "Server & Rechner", icon: ServerIcon },
-    { action: "data", label: "Datenbank", icon: DatabaseIcon },
+    { action: "machines", label: "Rechner", icon: ServerIcon },
+    { action: "data", label: "Daten", icon: DatabaseIcon },
     { action: "usage", label: "Verbrauch", icon: ChartColumnIcon },
   ],
 };

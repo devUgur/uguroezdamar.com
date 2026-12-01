@@ -50,7 +50,7 @@ export function AppearancePage({ email, owner, portalUrl }: AppearancePageProps)
   const { theme, setTheme } = useThemeChoice();
   const [prefs, setPrefs] = useStagePrefs();
   return (
-    <Page title="Darstellung & Konto" intro="Gilt nur für dich in diesem Browser.">
+    <Page title="Darstellung" intro="Gilt nur für dich in diesem Browser.">
       <Block title="Darstellung">
         <ul className={listBox}>
           <Choice label="Farben" value={prefs ? (theme ?? "system") : undefined} options={THEMES} onChange={setTheme} />

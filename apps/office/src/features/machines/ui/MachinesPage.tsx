@@ -9,8 +9,8 @@ export function MachinesPage({ data }: { data: Machines }) {
   const { seats, names, stage, origin, canManage, error } = data;
   return (
     <Page
-      title="Server & Rechner"
-      intro="Jeder verbundene Rechner oder Server ist ein Arbeitsplatz mit eigenem Entwickler und setzt ein Ticket zur Zeit um, über dein Claude-Abo. Ist keiner frei, übernimmt der Entwickler in der Cloud."
+      title="Rechner"
+      intro="Jeder verbundene Computer ist ein Arbeitsplatz mit eigenem Entwickler und setzt ein Ticket zur Zeit um, mit dem Coding-CLI deines Abos. Verbunden heißt noch nicht arbeitsbereit: Jeder Platz sagt, was ihm fehlt. Ist keiner frei, übernimmt der Entwickler in der Cloud."
     >
       {error ? <Notice tone="error">{error}</Notice> : null}
       <Block title={`Arbeitsplätze (${seats.length})`}>
