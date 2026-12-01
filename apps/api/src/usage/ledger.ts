@@ -84,6 +84,11 @@ export function startRun(env: Env, run: RunStart): Promise<void> {
   );
 }
 
+/** Where a run happens became known after it began: a machine takes a conversation's turn, or gives it back to the cloud (null). */
+export function setRunSeat(env: Env, tenantId: string, runId: string, seatId: string | null): Promise<void> {
+  return safely("run seat", () => env.DB.prepare("UPDATE runs SET seat_id = ? WHERE tenant_id = ? AND id = ?").bind(seatId, tenantId, runId).run());
+}
+
 export function finishRun(env: Env, tenantId: string, runId: string, status: Exclude<RunStatus, "running">, fields: { steps?: number; stages?: number; outcome?: string }): Promise<void> {
   return safely("finish run", () =>
     env.DB.prepare(

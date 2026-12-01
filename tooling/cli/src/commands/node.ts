@@ -9,7 +9,7 @@ import { askHidden } from "../lib/prompt.ts";
 import { scanClis } from "../coders/inventory.ts";
 import { CoderVault, decryptSecret, type EncryptedKey, encryptSecret, processAlive, restrictWindowsDirectory, restrictWindowsKeyFile } from "../coders/vault.ts";
 import { transcriptRelay } from "./coder-relay.ts";
-import { runImplement, validImplementJob } from "./node-implement.ts";
+import { runAsk, runImplement, validAskJob, validImplementJob } from "./node-implement.ts";
 import { runJob, validJob } from "./node-job.ts";
 import type { Stage } from "../lib/stages.ts";
 
@@ -310,6 +310,12 @@ let activeSocket: WebSocket | null = null;
 /** One job at a time; a second one is refused, not queued. */
 let busy = false;
 
+/**
+ * What this agent takes beyond check jobs. Sent with every heartbeat: the platform sends a kind only to an agent that
+ * names it, because an agent closes its connection on a message it does not know (apps/api/src/nodes/port.ts).
+ */
+export const NODE_JOBS = ["implement", "ask"] as const;
+
 /** Close code of the platform when another connection of the same node took over (NodeSession). */
 export const REPLACED_CLOSE_CODE = 4001;
 
@@ -445,7 +451,7 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
         const send = async () => {
           if (socket.readyState !== WebSocket.OPEN) return;
           const snapshot = await snapshotNode();
-          socket.send(JSON.stringify({ type: "heartbeat", job: currentJob, capabilities: { host: snapshot.host, containers: snapshot.containers, gpus: snapshot.gpus.slice(0, 16), localModelServices: snapshot.localModelServices.map((service) => ({ name: service.name, models: service.models.slice(0, 25) })), coders: snapshot.containers.available ? vault.available() : [], clis: clis.filter((cli) => cli.installed).map(({ id, desktopLogin }) => ({ id, desktopLogin })) } }));
+          socket.send(JSON.stringify({ type: "heartbeat", job: currentJob, capabilities: { host: snapshot.host, containers: snapshot.containers, gpus: snapshot.gpus.slice(0, 16), localModelServices: snapshot.localModelServices.map((service) => ({ name: service.name, models: service.models.slice(0, 25) })), coders: snapshot.containers.available ? vault.available() : [], jobs: NODE_JOBS, clis: clis.filter((cli) => cli.installed).map(({ id, desktopLogin }) => ({ id, desktopLogin })) } }));
         };
         await send();
         // Every 4 minutes: the session ends after 12 minutes without one (NodeSession). Fewer wake-ups, fewer writes.
@@ -469,6 +475,27 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
           ? transcriptRelay(id, (text) => { if (ready && activeSocket?.readyState === WebSocket.OPEN) activeSocket.send(text); })
           : undefined;
         void runImplement(API_ORIGINS[stage], job, (adapter) => vault.open(adapter), (line) => console.log(line), phase, relay)
+          .then((result) => { relay?.flush(); reply(result); })
+          .finally(() => { busy = false; currentJob = null; });
+        return;
+      }
+      if (authenticated && message.type === "ask") {
+        // A question in a conversation (ADR 0055): read and answer, in the same container as a ticket. One job at a time.
+        const job = (message as { job?: unknown }).job;
+        const id = job && typeof job === "object" && typeof (job as { id?: unknown }).id === "string" ? (job as { id: string }).id : "";
+        const reply = (result: unknown) => { outbox.add(JSON.stringify({ type: "ask_result", result })); sendWaitingResults(); };
+        const refuse = (text: string) => reply({ id, ok: false, text, discarded: 0, durationMs: 0 });
+        if (!validAskJob(job)) return refuse("Auftrag entspricht nicht dem Vertrag (ask, Version 1).");
+        if (busy) return refuse("Der Node bearbeitet schon einen Auftrag.");
+        busy = true;
+        currentJob = id;
+        const phase = (name: string) => {
+          if (ready && activeSocket?.readyState === WebSocket.OPEN) activeSocket.send(JSON.stringify({ type: "job_progress", id, phase: name }));
+        };
+        const relay = streamsTranscript
+          ? transcriptRelay(id, (text) => { if (ready && activeSocket?.readyState === WebSocket.OPEN) activeSocket.send(text); })
+          : undefined;
+        void runAsk(API_ORIGINS[stage], job, (adapter) => vault.open(adapter), (line) => console.log(line), phase, relay)
           .then((result) => { relay?.flush(); reply(result); })
           .finally(() => { busy = false; currentJob = null; });
         return;

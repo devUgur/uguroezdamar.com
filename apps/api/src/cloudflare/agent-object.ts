@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import type { ChatMessage } from "../models/port.ts";
-import type { Accepted, AgentRuntimePort, AgentStatus, ChatInput, ResumeInput } from "../runtime/port.ts";
+import type { Accepted, AgentRuntimePort, AgentStatus, ChatInput, MachineAnswer, ResumeInput } from "../runtime/port.ts";
 import { THREAD_VALUES, ThreadRuntime } from "../runtime/thread-runtime.ts";
 import { actorThread, importIntoSql, sqlThread } from "../runtime/thread-store.ts";
 import { actorState, platformFrom, type CloudflareBindings } from "./platform.ts";
@@ -36,6 +36,10 @@ export class AgentRuntime extends DurableObject<CloudflareBindings> implements A
 
   resume(input: ResumeInput): Promise<Accepted> {
     return this.runtime.resume(input);
+  }
+
+  machineAnswer(input: MachineAnswer): Promise<void> {
+    return this.runtime.machineAnswer(input);
   }
 
   stop(): Promise<void> {

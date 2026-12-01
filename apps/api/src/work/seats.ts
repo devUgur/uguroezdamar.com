@@ -70,6 +70,8 @@ export interface Seat {
   recent: SeatRun[];
   /** Newest conversations with the developer of this machine; empty for the cloud, which has all the others. */
   conversations: string[];
+  /** The conversation this machine's CLI answers right now (ADR 0055); it takes no ticket meanwhile. Null otherwise. */
+  answering: string | null;
 }
 
 interface NodeRow {
@@ -128,15 +130,16 @@ export function blockersOf(node: { online: boolean; lastSeenAt: number | null; c
   return blockers;
 }
 
-function readinessOf(blockers: SeatBlocker[], jobs: SeatJob[]): Readiness {
+function readinessOf(blockers: SeatBlocker[], jobs: SeatJob[], answering = false): Readiness {
   if (blockers.includes("offline")) return { state: "offline", blockers };
   if (jobs.length) return { state: jobs.some((job) => job.status === "running") ? "working" : "waiting", blockers };
+  if (answering) return { state: "working", blockers };
   return { state: blockers.length ? "blocked" : "ready", blockers };
 }
 
 /** Every seat of a tenant with what it works on now and what it did last. */
 export async function listSeats(env: Env, tenantId: string): Promise<Seat[]> {
-  const [nodes, open, recent, phases, talks] = await Promise.all([
+  const [nodes, open, recent, phases, talks, answers] = await Promise.all([
     env.DB.prepare("SELECT id, name, status, project_id, capabilities_json, last_seen_at FROM execution_nodes WHERE tenant_id = ? AND status <> 'revoked' ORDER BY created_at").bind(tenantId).all<NodeRow>(),
     // What is being implemented right now: the open implementation steps, each with the seat of its newest run (a
     // step that waits for an approval has no running run any more, but still belongs to its seat).
@@ -162,6 +165,10 @@ export async function listSeats(env: Env, tenantId: string): Promise<Seat[]> {
         WHERE s.tenant_id = ? AND s.step = 'implement' AND s.status IN ('running', 'waiting_approval') AND e.ts > (unixepoch() - 7200) * 1000`,
     ).bind(tenantId).all<{ thread_id: string | null; data: string | null }>(),
     env.DB.prepare("SELECT id, seat_id FROM threads WHERE tenant_id = ? AND seat_id IS NOT NULL AND archived = 0 ORDER BY updated_at DESC LIMIT 60").bind(tenantId).all<{ id: string; seat_id: string }>(),
+    // A conversation's turn that a machine answers right now: a chat run with a seat (nodes/ask.ts). Older than its
+    // limit it is a run that never ended, not work.
+    env.DB.prepare("SELECT seat_id, thread_id FROM runs WHERE tenant_id = ? AND kind = 'chat' AND status = 'running' AND seat_id IS NOT NULL AND started_at > (unixepoch() - 900) * 1000 ORDER BY started_at DESC LIMIT 20")
+      .bind(tenantId).all<{ seat_id: string; thread_id: string | null }>(),
   ]);
 
   const phaseOf = new Map<string, string>();
@@ -195,13 +202,14 @@ export async function listSeats(env: Env, tenantId: string): Promise<Seat[]> {
     // Only a connected machine with a CLI is asked for: this runs with every refresh of the Office.
     const out = await Promise.all(coders.map((coder) => env.CONFIG.get(coderOutKey(node.id, coder))));
     const jobs = jobsOf(id);
+    const answering = online ? (answers.results.find((row) => row.seat_id === id)?.thread_id ?? null) : null;
     const twin = seats.map((seat) => ({ seat, same: sameMachine(said.device, seat.device) })).find(({ same }) => same);
     seats.push({
       id,
       kind: "node",
       name: node.name,
       status: online ? "online" : "offline",
-      readiness: readinessOf(blockersOf({ online, lastSeenAt: node.last_seen_at, capabilities: said.capabilities }, coders.filter((_coder, index) => out[index]), now), jobs),
+      readiness: readinessOf(blockersOf({ online, lastSeenAt: node.last_seen_at, capabilities: said.capabilities }, coders.filter((_coder, index) => out[index]), now), jobs, Boolean(answering)),
       sameMachineAs: twin?.same ? { seatId: twin.seat.id, name: twin.seat.name, certain: twin.same.certain } : null,
       occupant: { id: `developer@${id}`, role: "developer", name: `Developer · ${node.name}` },
       ...said,
@@ -210,6 +218,7 @@ export async function listSeats(env: Env, tenantId: string): Promise<Seat[]> {
       jobs,
       recent: recentOf(id),
       conversations: conversationsOf(id),
+      answering,
     });
   }
   const cloudJobs = jobsOf(null);
@@ -228,6 +237,7 @@ export async function listSeats(env: Env, tenantId: string): Promise<Seat[]> {
     jobs: cloudJobs,
     recent: recentOf(null),
     conversations: [],
+    answering: null,
   });
   return seats;
 }

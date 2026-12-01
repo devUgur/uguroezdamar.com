@@ -1,8 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
 import { emit } from "../events.ts";
 import type { StepResult } from "../workstation/port.ts";
-import { localImplementationDelta, localImplementationFinished, localImplementationLost, localImplementationProgress, localImplementationTranscript, reconcileLocalImplementation } from "../nodes/implement.ts";
-import { type ChangedFile, type ImplementJob, type ImplementResult, type NodeJob, type NodeJobResult, type NodeSessionPort, safeClis, safeCoders } from "../nodes/port.ts";
+import { localAskDelta, localAskFinished, localAskLost, localAskProgress, localAskTranscript, reconcileLocalAsk } from "../nodes/ask.ts";
+import { localImplementationDelta, localImplementationFinished, localImplementationLost, localImplementationProgress, localImplementationTranscript, machineFree, reconcileLocalImplementation } from "../nodes/implement.ts";
+import { type AskJob, askResult, type ChangedFile, type ImplementJob, type ImplementResult, type NodeJob, type NodeJobResult, type NodeSessionPort, safeClis, safeCoders, safeJobs } from "../nodes/port.ts";
 import { platformFrom } from "./platform.ts";
 import type { CloudflareBindings } from "./platform.ts";
 
@@ -59,11 +60,12 @@ export class NodeSession extends DurableObject<CloudflareBindings> implements No
     });
   }
 
-  async dispatch(job: ImplementJob): Promise<boolean> {
+  async dispatch(job: ImplementJob | AskJob): Promise<boolean> {
     const socket = this.ctx.getWebSockets().find((candidate) => (candidate.deserializeAttachment() as Attachment | null)?.authenticated);
     if (!socket) return false;
     try {
-      socket.send(JSON.stringify({ type: "implement", job }));
+      // The message is named after the job's kind: "implement" or "ask". A node gets "ask" only when it said it takes it.
+      socket.send(JSON.stringify({ type: job.kind, job }));
       return true;
     } catch {
       return false;
@@ -141,20 +143,33 @@ export class NodeSession extends DurableObject<CloudflareBindings> implements No
       if (result) await localImplementationFinished(platformFrom(this.env), attachment.tenantId, attachment.nodeId, result);
       return;
     }
+    if (message.type === "ask_result") {
+      const result = askResult(message.result);
+      // As for an implementation: only an answer to a question that is open for exactly this node and tenant counts (nodes/ask.ts).
+      if (result) await localAskFinished(platformFrom(this.env), attachment.tenantId, attachment.nodeId, result);
+      return;
+    }
+    // Progress, transcript and live text are the same messages for both kinds of job; a node has one job, so whichever
+    // kind is open for it takes them.
     if (message.type === "job_progress") {
       if (typeof message.id === "string" && typeof message.phase === "string") {
-        await localImplementationProgress(platformFrom(this.env), attachment.tenantId, attachment.nodeId, { id: message.id, phase: message.phase });
+        const progress = { id: message.id, phase: message.phase };
+        if (!(await localImplementationProgress(platformFrom(this.env), attachment.tenantId, attachment.nodeId, progress))) await localAskProgress(platformFrom(this.env), attachment.tenantId, attachment.nodeId, progress);
       }
       return;
     }
     // The coder's transcript and its live text (ADR 0049); the core checks that the job is open for this node.
     if (message.type === "job_transcript") {
-      if (typeof message.id === "string") await localImplementationTranscript(platformFrom(this.env), attachment.tenantId, attachment.nodeId, { id: message.id, items: message.items });
+      if (typeof message.id === "string") {
+        const transcript = { id: message.id, items: message.items };
+        if (!(await localImplementationTranscript(platformFrom(this.env), attachment.tenantId, attachment.nodeId, transcript))) await localAskTranscript(platformFrom(this.env), attachment.tenantId, attachment.nodeId, transcript);
+      }
       return;
     }
     if (message.type === "job_delta") {
       if (typeof message.id === "string" && typeof message.text === "string") {
-        await localImplementationDelta(platformFrom(this.env), attachment.tenantId, attachment.nodeId, { id: message.id, text: message.text });
+        const delta = { id: message.id, text: message.text };
+        if (!(await localImplementationDelta(platformFrom(this.env), attachment.tenantId, attachment.nodeId, delta))) await localAskDelta(platformFrom(this.env), attachment.tenantId, attachment.nodeId, delta);
       }
       return;
     }
@@ -196,8 +211,11 @@ export class NodeSession extends DurableObject<CloudflareBindings> implements No
     }
     // A node that reports its job (newer CLI) is compared with what it was given: a restarted process has lost it.
     if (Object.hasOwn(message, "job")) {
-      await reconcileLocalImplementation(platformFrom(this.env), attachment.tenantId, attachment.nodeId, typeof message.job === "string" ? message.job : null);
+      const reported = typeof message.job === "string" ? message.job : null;
+      if (!(await reconcileLocalImplementation(platformFrom(this.env), attachment.tenantId, attachment.nodeId, reported))) await reconcileLocalAsk(platformFrom(this.env), attachment.tenantId, attachment.nodeId, reported);
     }
+    // The machine is here and has said what it can do: a ticket that waited for it may start (ADR 0055).
+    await machineFree(platformFrom(this.env), attachment.tenantId);
   }
 
   async webSocketClose(socket: WebSocket): Promise<void> {
@@ -285,7 +303,8 @@ export class NodeSession extends DurableObject<CloudflareBindings> implements No
     const away = await this.ctx.storage.get<{ tenantId: string; nodeId: string }>(AWAY);
     if (away && !authenticated()) {
       await this.ctx.storage.delete(AWAY);
-      await localImplementationLost(platformFrom(this.env), away.tenantId, away.nodeId, "Der Rechner ist nicht mehr verbunden.");
+      const lost = await localImplementationLost(platformFrom(this.env), away.tenantId, away.nodeId, "Der Rechner ist nicht mehr verbunden.");
+      if (!lost) await localAskLost(platformFrom(this.env), away.tenantId, away.nodeId, "Der Rechner ist nicht mehr verbunden.");
     }
   }
 }
@@ -389,6 +408,8 @@ function safeCapabilities(value: unknown): Record<string, unknown> | null {
     // Coding CLIs the node can run as the developer (L3); only known names.
     coders: safeCoders(caps.coders),
     clis: safeClis(caps.clis),
+    // What the agent can be asked to do beyond check jobs; missing from agents that only implement (nodes/port.ts).
+    ...(Array.isArray(caps.jobs) ? { jobs: safeJobs(caps.jobs) } : {}),
   };
 }
 

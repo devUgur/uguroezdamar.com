@@ -1,7 +1,7 @@
 import { readWorkingMemory } from "../knowledge/store.ts";
 import { loadAgentSettings, stepsOf } from "../agents/settings.ts";
 import { buildContext, PRIOR_MESSAGES, SUMMARIZE_AFTER, summaryPrompt, type ThreadSummary, unsummarized } from "./context.ts";
-import { finishRun, recordModelCall, recordToolCall, startRun } from "../usage/ledger.ts";
+import { finishRun, recordModelCall, recordToolCall, setRunSeat, startRun } from "../usage/ledger.ts";
 import { budgetBlock } from "../work/limits.ts";
 import { spentToday } from "../usage/daily.ts";
 import { anyStrict, effectivePolicy } from "../projects/policy.ts";
@@ -21,7 +21,9 @@ import { hubObjectName, OWNER_TENANT } from "../tenancy.ts";
 import { BudgetExhausted, SubrequestBudget } from "./budget.ts";
 import { DELTA_FLUSH_MS, HISTORY_LIMIT, STALE_RUN_MS } from "./limits.ts";
 import { runAgentLoop, type LoopEvent } from "./loop.ts";
-import type { Accepted, AgentRuntimePort, AgentStatus, ChatInput, ResumeInput } from "./port.ts";
+import type { Accepted, AgentRuntimePort, AgentStatus, ChatInput, MachineAnswer, ResumeInput } from "./port.ts";
+import { abandonLocalAsk, startLocalAsk } from "../nodes/ask.ts";
+import { nodeSeat } from "../work/seats.ts";
 import { projectMemories } from "../tools/workspace.ts";
 import type { ToolContext } from "../tools/port.ts";
 import { toolsByName } from "../tools/registry.ts";
@@ -57,7 +59,16 @@ interface RunState {
   runId?: string;
   /** First message id of this run: everything from here goes to the model in full (runtime/context.ts). */
   historyFrom?: number;
+  /** The run was offered to the machine of its conversation (ADR 0055); a later stage does not offer it again. */
+  placed?: boolean;
+  /** The question a machine answers for this run. While it is set no stage runs: the run waits for machineAnswer(). */
+  machine?: { jobId: string; nodeId: string; deadline: number };
+  /** Why the cloud answers a conversation that belongs to a machine; the answer opens with it. */
+  cloudReason?: string;
 }
+
+/** How the cloud's answer in a machine's conversation begins, so the owner knows who answered and why. */
+export const cloudNotice = (reason: string) => `Aus der Cloud beantwortet: ${reason}`;
 
 const RUN = "run";
 /** Running summary of the thread's earlier messages (runtime/context.ts). */
@@ -270,9 +281,102 @@ export class ThreadRuntime implements AgentRuntimePort {
     }
   }
 
+  /**
+   * The machine's answer to this conversation's turn (nodes/ask.ts). With an answer the turn ends like a cloud run:
+   * message, ledger, next message from the inbox. Without one the cloud takes the turn and says why. An answer for a
+   * run that is gone (stopped, timed out) changes nothing.
+   */
+  async machineAnswer(input: MachineAnswer): Promise<void> {
+    try {
+      const run = await this.state.get<RunState>(RUN);
+      if (!run?.machine || run.machine.jobId !== input.jobId) return;
+      const { machine: _machine, ...rest } = run;
+      if (!input.ok) {
+        await this.toCloud(rest, input.text);
+        return;
+      }
+      const base = { tenantId: run.tenantId, threadId: run.threadId, agentId: run.agentId, projectId: run.projectId };
+      await this.append({ role: "assistant", content: input.text });
+      await emit(this.env, { ...base, type: "message", data: { text: input.text } });
+      if (run.runId) await finishRun(this.env, run.tenantId, run.runId, "done", { steps: 1, stages: 1, outcome: input.text });
+      await this.state.delete(RUN);
+      await this.scheduler.cancel();
+      await this.startQueued(base);
+    } finally {
+      await this.live.flush();
+    }
+  }
+
+  /** The cloud answers a turn its machine could not take; the run is the cloud's from here. */
+  private async toCloud(run: RunState, reason: string): Promise<void> {
+    if (run.runId) await setRunSeat(this.env, run.tenantId, run.runId, null);
+    await emit(this.env, { tenantId: run.tenantId, threadId: run.threadId, agentId: run.agentId, projectId: run.projectId, type: "local_ask", data: { phase: "cloud", reason } });
+    const now = Date.now();
+    await this.state.put<RunState>(RUN, { ...run, placed: true, cloudReason: reason, touchedAt: now });
+    await this.scheduler.wakeAt(now);
+  }
+
+  /** Something arrived while a run was finishing: start the next one right away. */
+  private async startQueued(base: { tenantId: string; threadId: string; agentId: string; projectId: string; taskId?: string }): Promise<void> {
+    if (!((await this.state.get<string[]>(INBOX)) ?? []).length) return;
+    const now = Date.now();
+    await this.state.put<RunState>(RUN, await this.openRun({ ...base, steps: 0, stages: 0, startedAt: now, touchedAt: now }));
+    await this.scheduler.wakeAt(now);
+  }
+
+  /**
+   * Offers the turn of a conversation to the machine it belongs to: the developer's conversation with a seat, in a
+   * project, while that machine is ready and free. True when the machine took it; the run then waits for its answer.
+   * Otherwise the run notes the reason and the cloud answers as before.
+   */
+  private async askMachine(run: RunState): Promise<boolean> {
+    run.placed = true;
+    if (run.taskId || run.agentId !== "developer" || run.historyFrom === undefined) return false;
+    const thread = await this.env.DB.prepare("SELECT seat_id FROM threads WHERE tenant_id = ? AND id = ?").bind(run.tenantId, run.threadId).first<{ seat_id: string | null }>();
+    if (!thread?.seat_id) return false;
+    const from = run.historyFrom;
+    const spoken = (await this.state.messages.recent(HISTORY_LIMIT)).filter((message) => (message.role === "user" || message.role === "assistant") && message.content && !message.toolCalls?.length);
+    const messages = spoken.filter((message) => message.id >= from && message.role === "user").map((message) => message.content ?? "");
+    // An approval's outcome is a note of the platform to the cloud agent that asked for it, not a question for the machine.
+    if (!messages.length || messages.every((text) => text.startsWith("[System]"))) return false;
+    const asked = await startLocalAsk(this.env, {
+      tenantId: run.tenantId,
+      threadId: run.threadId,
+      projectId: run.projectId,
+      seatId: thread.seat_id,
+      runId: run.runId ?? "",
+      strict: await this.privateRestricted(run.tenantId),
+      summary: (await this.state.get<ThreadSummary>(SUMMARY))?.text ?? null,
+      history: spoken.filter((message) => message.id < from).map((message) => ({ role: message.role as "user" | "assistant", text: message.content ?? "" })),
+      messages,
+    }).catch((error: unknown): { reason: string } => ({ reason: `Der Rechner ließ sich nicht erreichen: ${error instanceof Error ? error.message : String(error)}` }));
+    if ("reason" in asked) {
+      run.cloudReason = asked.reason;
+      await emit(this.env, { tenantId: run.tenantId, threadId: run.threadId, agentId: run.agentId, projectId: run.projectId, type: "local_ask", data: { phase: "cloud", reason: asked.reason } });
+      return false;
+    }
+    run.machine = { jobId: asked.jobId, nodeId: asked.nodeId, deadline: asked.deadline };
+    if (run.runId) await setRunSeat(this.env, run.tenantId, run.runId, nodeSeat(asked.nodeId));
+    await this.state.put<RunState>(RUN, { ...run, touchedAt: Date.now() });
+    // A fallback only: the machine reports its answer, its loss and its own timeout by itself.
+    await this.scheduler.wakeAt(asked.deadline);
+    return true;
+  }
+
   private async stageAlarm(): Promise<void> {
     const run = await this.state.get<RunState>(RUN);
     if (!run) return;
+    if (run.machine) {
+      // Woken while a machine has the turn: only its limit ends the wait from this side.
+      if (Date.now() < run.machine.deadline) {
+        await this.scheduler.wakeAt(run.machine.deadline);
+        return;
+      }
+      const { machine, ...rest } = run;
+      await abandonLocalAsk(this.env, run.tenantId ?? OWNER_TENANT, machine.nodeId, machine.jobId);
+      await this.toCloud(rest, "Der Rechner hat in der vorgesehenen Zeit nicht geantwortet.");
+      return;
+    }
     // The GitHub tools need the platform's app (ADR 0046); a stage runs outside any API request.
     await loadGithubApp(this.env);
     // A run stored before tenants existed belongs to the owner; one stored before the ledger gets its row now.
@@ -287,6 +391,9 @@ export class ThreadRuntime implements AgentRuntimePort {
         await this.state.delete(INBOX);
       }
 
+      // A conversation with the developer of a machine runs on that machine when it can (ADR 0055).
+      if (!run.placed && (await this.askMachine(run))) return;
+
       const outcome = await this.stage(run);
       if (outcome.kind === "paused") {
         await this.state.put<RunState>(RUN, { ...run, stages: run.stages + 1, touchedAt: Date.now() });
@@ -298,12 +405,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       const hasQueuedMessage = ((await this.state.get<string[]>(INBOX)) ?? []).length > 0;
       if (run.taskId && !hasQueuedMessage) await this.finishTaskRun(run, outcome.kind === "done" ? "done" : "failed", outcome.reply);
       await this.state.delete(RUN);
-      // Something arrived while the run was finishing: start the next one right away.
-      if (((await this.state.get<string[]>(INBOX)) ?? []).length) {
-        const now = Date.now();
-        await this.state.put<RunState>(RUN, await this.openRun({ ...base, steps: 0, stages: 0, startedAt: now, touchedAt: now }));
-        await this.scheduler.wakeAt(now);
-      }
+      await this.startQueued(base);
     } catch (error) {
       // No rethrow: a retried alarm would repeat side effects. Report and end the run.
       await this.state.delete(RUN);
@@ -404,6 +506,11 @@ export class ThreadRuntime implements AgentRuntimePort {
     let step = run.steps;
     const currentStep = () => step + 1;
     const toolArgs = new Map<string, string>();
+    const seat = run.taskId ? null : await this.seat(tenantId, thread?.seat_id);
+    // The conversation belongs to a machine that cannot answer now: the cloud's answer opens with the reason, in the
+    // stored message and in the event, so the owner reads it live and after a reload.
+    const notice = seat && run.cloudReason ? cloudNotice(run.cloudReason) : null;
+    const noticed = (text: string) => (notice && !text.startsWith(notice) ? `${notice}\n\n${text}` : text);
 
     const outcome = await runAgentLoop({
       system: {
@@ -412,9 +519,12 @@ export class ThreadRuntime implements AgentRuntimePort {
           repo,
           projectName: project?.name ?? projectId,
           memories: definition.useProjectMemory === false ? [] : await projectMemories(this.env.DB, tenantId, projectId),
-        }) + (run.taskId ? "" : conversationRule(await this.seat(tenantId, thread?.seat_id))),
+        }) + (run.taskId ? "" : conversationRule(seat ? { ...seat, cloudReason: run.cloudReason } : null)),
       },
-      history: { recent: () => this.context(run.historyFrom), append: (message) => this.append(message) },
+      history: {
+        recent: () => this.context(run.historyFrom),
+        append: (message) => this.append(notice && message.role === "assistant" && !message.toolCalls?.length && typeof message.content === "string" ? { ...message, content: noticed(message.content) } : message),
+      },
       model: async (request, onDelta) => {
         const started = Date.now();
         let firstToken: number | null = null;
@@ -482,8 +592,9 @@ export class ThreadRuntime implements AgentRuntimePort {
           attempts: result.attempts,
         };
       },
-      // In a conversation every agent can say what is going on; a run on a ticket does not need to know.
-      tools: toolsByName(run.taskId ? definition.tools : [...definition.tools, TEAM_STATUS]),
+      // In a conversation every agent can say what is going on; a run on a ticket does not need to know. The developer
+      // of a machine can also file what the owner wants built: the ticket then belongs to that machine (tools/work.ts).
+      tools: toolsByName(run.taskId ? definition.tools : [...new Set([...definition.tools, TEAM_STATUS, ...(seat ? ["task_create"] : [])])]),
       context,
       budget,
       policy: async (tool, args) => {
@@ -528,7 +639,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       emit: async (event: LoopEvent) => {
         const data = (event.data ?? {}) as Record<string, unknown>;
         if (event.type === "thinking" && typeof data.step === "number") step = data.step - 1;
-        await emit(this.env, { ...base, ...event });
+        await emit(this.env, { ...base, ...(event.type === "message" && typeof data.text === "string" ? { ...event, data: { ...data, text: noticed(data.text) } } : event) });
         if (event.type === "tool_call") {
           toolArgs.set(String(data.tool), typeof data.args === "string" ? data.args : JSON.stringify(data.args ?? ""));
         } else if (event.type === "tool_result" || event.type === "approval_requested") {

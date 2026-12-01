@@ -52,12 +52,39 @@ export interface ImplementOutcome {
   reason?: CoderFailure;
 }
 
+/**
+ * A question in a conversation (ADR 0055): the same checkout and the same container as an implementation, but the CLI
+ * only reads and answers. Nothing it changes is returned; the folder is deleted like every job's.
+ */
+export interface AskJob extends Omit<ImplementJob, "kind"> {
+  kind: "ask";
+}
+
+export interface AskOutcome {
+  id: string;
+  ok: boolean;
+  text: string;
+  /** Files the CLI changed against the rule; only their number leaves this machine. */
+  discarded: number;
+  durationMs: number;
+  reason?: CoderFailure;
+}
+
 export function validImplementJob(value: unknown): value is ImplementJob {
+  return validCoderJob(value, "implement");
+}
+
+export function validAskJob(value: unknown): value is AskJob {
+  return validCoderJob(value, "ask");
+}
+
+/** The node's own check of the contract for both kinds of coder job; it does not trust the platform blindly. */
+function validCoderJob(value: unknown, kind: "implement" | "ask"): boolean {
   if (!value || typeof value !== "object") return false;
   const job = value as Record<string, unknown>;
   const source = job.source as Record<string, unknown> | undefined;
   return (
-    job.version === 1 && job.kind === "implement" && coderById(job.coder) !== null &&
+    job.version === 1 && job.kind === kind && coderById(job.coder) !== null &&
     (job.tier === undefined || CODER_TIERS.includes(job.tier as CoderTier)) &&
     typeof job.id === "string" && /^[0-9a-f-]{36}$/.test(job.id) &&
     typeof job.repo === "string" && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(job.repo) &&
@@ -187,7 +214,7 @@ async function runCoder(input: { folder: string; container: string; adapter: Cod
   return { ...run, result };
 }
 
-async function fetchInto(origin: string, job: ImplementJob, folder: string): Promise<string | null> {
+async function fetchInto(origin: string, job: Pick<ImplementJob, "source">, folder: string): Promise<string | null> {
   const response = await fetch(`${origin}${job.source.path}`, { headers: { authorization: `Bearer ${job.source.token}` }, redirect: "error", signal: AbortSignal.timeout(120_000) });
   if (!response.ok) return `Quelle nicht erhalten (${response.status}).`;
   const archive = join(folder, "source.tar.gz");
@@ -367,4 +394,69 @@ export async function runImplement(origin: string, job: ImplementJob, open: Open
   } finally {
     await rm(folder, { recursive: true, force: true }).catch(() => undefined);
   }
+}
+
+/**
+ * Answers one question end to end and always removes its folder. The CLI works in the same container as for a ticket,
+ * on a fresh checkout; its answer is its last message. What it changed in the tree is counted and thrown away with the
+ * folder: an answer never carries files.
+ */
+export async function runAsk(origin: string, job: AskJob, open: OpenSession, log: (line: string) => void = () => undefined, phase: (name: "source" | "coding") => void = () => undefined, transcript?: CoderTranscript): Promise<AskOutcome> {
+  const started = Date.now();
+  const folder = await mkdtemp(join(tmpdir(), "ugur-ask-"));
+  const user = nodeUser();
+  const fail = (text: string, reason?: CoderFailure): AskOutcome => ({ id: job.id, ok: false, text, discarded: 0, durationMs: Date.now() - started, ...(reason ? { reason } : {}) });
+  try {
+    const adapter = coderById(job.coder);
+    if (!adapter) return fail("Dieses CLI kennt der Node nicht.");
+    log(`Frage ${job.id.slice(0, 8)}: ${job.repo}@${job.sha.slice(0, 7)} mit ${adapter.label}`);
+    const image = await ensureCoderImage(adapter, log);
+    if (image) return fail(image);
+    phase("source");
+    const source = await fetchInto(origin, job, folder);
+    if (source) return fail(source);
+    const work = join(folder, "work");
+    const repository = join(folder, "git");
+    await mkdir(repository);
+    const git: Git = (args) => exec("docker", gitArgs(work, repository, coderImage(adapter), user, args), { timeoutMs: 180_000 });
+    // A baseline, only to say afterwards how many files the CLI touched although it was told not to.
+    let baseline = true;
+    for (const args of [["init", "-q"], ["add", "-A"], ["commit", "-q", "--no-verify", "--allow-empty", "-m", "baseline"]]) {
+      if ((await git(args)).code !== 0) {
+        baseline = false;
+        break;
+      }
+    }
+
+    phase("coding");
+    const session = await open(adapter);
+    if (!session) return fail(`Auf diesem Node ist ${adapter.label} nicht angemeldet (pnpm ugur node coder login ${adapter.id}).`, "auth");
+    const coding = await runCoder({
+      folder: work, container: `ugur-ask-${job.id.slice(0, 8)}`, adapter, session, tier: job.tier ?? "standard", prompt: job.prompt, maxSeconds: job.maxSeconds,
+      onLine: (line) => {
+        if (line.items.length) transcript?.items(line.items);
+        if (line.delta) transcript?.delta(line.delta);
+      },
+    }).finally(() => session.close());
+    log(`  ${adapter.label}: ${coding.timedOut ? "Zeit abgelaufen" : `Exit ${coding.code}`}`);
+    const said = coding.result?.text || coding.output;
+    const text = redactOutput(said).slice(-24_000);
+    if (coding.timedOut) return fail(`${adapter.label} hat die Zeitgrenze von ${Math.round(job.maxSeconds / 60)} Minuten erreicht.`);
+    if (coding.code !== 0 || coding.result?.ok === false) return fail(text.slice(-2_000), adapter.failure(`${coding.output}\n${said}`));
+    // The sign-in never leaves this machine, not even quoted in an answer.
+    if (session.secrets.some((secret) => said.includes(secret))) return fail("Die Anmeldung der CLI steht in der Antwort. Nichts übernommen.");
+    return { id: job.id, ok: true, text, discarded: baseline ? await changedCount(git) : 0, durationMs: Date.now() - started };
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : String(error));
+  } finally {
+    await rm(folder, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+/** How many files differ from the checkout; their content is never read. */
+async function changedCount(git: Git): Promise<number> {
+  if ((await git(["add", "-A"])).code !== 0) return 0;
+  const status = await git(["diff", "--cached", "--name-only", "--no-renames", "-z"]);
+  if (status.code !== 0) return 0;
+  return status.stdout.split("\0").filter((path) => path && !path.startsWith("node_modules/") && !path.includes("/node_modules/")).length;
 }

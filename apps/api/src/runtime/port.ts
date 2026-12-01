@@ -43,8 +43,18 @@ export interface AgentStatus {
   private?: boolean;
 }
 
+/** How a question on a machine ended (nodes/ask.ts): the answer, or why there is none. */
+export interface MachineAnswer {
+  jobId: string;
+  ok: boolean;
+  /** The developer's answer; for a failure the reason in a sentence. */
+  text: string;
+}
+
 export interface AgentRuntimePort {
   chat(input: ChatInput): Promise<Accepted>;
+  /** The machine that answers this conversation's turn is done, or lost it; then the cloud answers (ADR 0055). */
+  machineAnswer(input: MachineAnswer): Promise<void>;
   resume(input: ResumeInput): Promise<Accepted>;
   stop(): Promise<void>;
   status(tenantId?: string): Promise<AgentStatus>;

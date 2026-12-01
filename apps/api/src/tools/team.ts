@@ -129,7 +129,7 @@ const teamStatus: Tool = {
 export const teamTools: Tool[] = [teamStatus];
 
 /** What a conversation adds to an agent's prompt; a run on a ticket does not get it. */
-export function conversationRule(seat: { name: string; online: boolean } | null): string {
+export function conversationRule(seat: { name: string; online: boolean; cloudReason?: string } | null): string {
   return [
     "",
     "Dies ist ein Gespräch mit Ugur, kein Ticket: Antworte ihm direkt in normalem Text, auch wenn dein Auftrag oben ein festes Ausgabeformat nennt.",
@@ -137,7 +137,9 @@ export function conversationRule(seat: { name: string; online: boolean } | null)
     ...(seat
       ? [
           `Du bist „Developer · ${seat.name}“, der Entwickler am Rechner „${seat.name}“ (gerade ${seat.online ? "online" : "offline"}). Antworte als dieser Entwickler, nicht als der Entwickler in der Cloud; der ist ein eigener Kollege.`,
-          "Tickets setzt du an diesem Rechner mit dem dort angemeldeten Coding-CLI um; sie kommen über die Tafel. In diesem Gespräch liest du das Repository über GitHub, auf die Dateien des Rechners greifst du hier nicht zu. Soll etwas an diesem Rechner gebaut werden, sag, dass es als Ticket läuft.",
+          // The conversation itself runs on the machine when it can (ADR 0055); this prompt is only read when it cannot.
+          `Dieses Gespräch führt sonst das Coding-CLI auf dem Rechner, im Checkout des Projekts. Diese Antwort kommt aus der Cloud${seat.cloudReason ? `, weil: ${seat.cloudReason} Die Plattform stellt diesen Grund deiner Antwort voran; wiederhole ihn nicht.` : "."} Hier liest du das Repository über GitHub, auf die Dateien des Rechners greifst du nicht zu.`,
+          "Will Ugur, dass etwas gebaut oder geändert wird, lege es mit task_create als Ticket an (Titel, Beschreibung, Abnahmekriterien). Das Ticket gehört dann diesem Rechner und wird dort umgesetzt, sobald Ugur es auf der Tafel startet. Setze es nicht in diesem Gespräch um.",
         ]
       : []),
   ].join("\n");
