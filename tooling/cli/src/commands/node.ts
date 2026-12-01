@@ -12,7 +12,9 @@ import { scanClis } from "../coders/inventory.ts";
 import { LOCAL_SERVICES, localModels } from "../coders/local.ts";
 import type { CoderId } from "../coders/port.ts";
 import { CODERS, offeredCoders } from "../coders/registry.ts";
-import { CoderVault, decryptSecret, type EncryptedKey, encryptSecret, processAlive, restrictWindowsDirectory, restrictWindowsKeyFile } from "../coders/vault.ts";
+import { CoderVault, decryptSecret, type EncryptedKey, encryptSecret, restrictWindowsDirectory, restrictWindowsKeyFile } from "../coders/vault.ts";
+import { sweepEgress } from "../egress/egress.ts";
+import { processAlive } from "../lib/process-alive.ts";
 import { transcriptRelay } from "./coder-relay.ts";
 import { API_ORIGINS, nodeStates, upCommand } from "./node-identity.ts";
 import { runAsk, runImplement, validAskJob, validImplementJob } from "./node-implement.ts";
@@ -364,6 +366,8 @@ export async function connectNode(stage: Stage, nodeId: string, given?: string):
   }
   const privateKey = createPrivateKey(privatePem);
   const vault = new CoderVault(nodeId, passphrase);
+  // First what a crashed run left in Docker: its container may still write the login that recover() takes over.
+  await sweepEgress();
   await vault.recover();
   const clis = scanClis();
   stopping = false;

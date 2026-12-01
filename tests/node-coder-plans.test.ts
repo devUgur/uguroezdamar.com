@@ -7,7 +7,7 @@ import { CODER_IDS as OFFICE_IDS, CODER_LABELS as OFFICE_LABELS, LOCAL_CODERS, O
 import { CODERS as PORTAL_CODERS } from "../apps/portal/src/features/machines/setup.ts";
 import { extractZaiKey, ZAI_MODELS } from "../tooling/cli/src/coders/claude-plans.ts";
 import { scanClis } from "../tooling/cli/src/coders/inventory.ts";
-import { containerUrl, LM_STUDIO, localModels, modelName, OLLAMA } from "../tooling/cli/src/coders/local.ts";
+import { localModels, modelName, OLLAMA } from "../tooling/cli/src/coders/local.ts";
 import { CODER_IDS, CODER_TIERS } from "../tooling/cli/src/coders/port.ts";
 import { CoderStream } from "../tooling/cli/src/commands/coder-stream.ts";
 import { CODERS, offeredCoders } from "../tooling/cli/src/coders/registry.ts";
@@ -100,11 +100,14 @@ describe("a model on the machine itself", () => {
     expect(choices([{ name: "Ollama", models: ["qwen3-coder:30b"] }])).toEqual(["claude", "codex", "copilot", "zai", "ollama"]);
   });
 
-  it("is reached under the host's name, which only its container gets", () => {
-    expect(containerUrl(OLLAMA)).toBe("http://host.docker.internal:11434");
-    expect(CODERS.lmstudio.env.ANTHROPIC_BASE_URL).toBe(containerUrl(LM_STUDIO));
-    expect(args("ollama")).toEqual(expect.arrayContaining(["--add-host", "host.docker.internal:host-gateway", "ANTHROPIC_BASE_URL=http://host.docker.internal:11434"]));
-    for (const id of ["claude", "codex", "copilot", "zai"] as const) expect(args(id)).not.toContain("--add-host");
+  it("is asked through the run's proxy; its container gets no name for the machine and no provider's host", () => {
+    // What the proxy passes on, and that nothing else of the machine is reachable: tests/node-egress.test.ts.
+    for (const id of ["ollama", "lmstudio"] as const) {
+      expect(CODERS[id].env.ANTHROPIC_BASE_URL).toBe("http://egress:3128");
+      expect(CODERS[id].hosts).toEqual([]);
+      expect(args(id).join(" ")).not.toMatch(/--add-host|host\.docker\.internal|11434|:1234/);
+    }
+    expect(CODERS.zai.hosts).toEqual(["api.z.ai"]);
   });
 
   it("is the model the owner chose, for every tier, with nothing secret in the session", async () => {

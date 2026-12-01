@@ -2,15 +2,13 @@ import { effectivePolicy } from "../projects/policy.ts";
 import type { Tool } from "./port.ts";
 import type { SqlPort } from "../platform/ports.ts";
 import { createRepository, listRepositories, registerProject } from "../projects/repositories.ts";
-import { str } from "./port.ts";
+import { z } from "zod";
+import { defineTool, text } from "../core/tool.ts";
 
-const listProjects: Tool = {
-  spec: {
-    name: "projects_list",
-    description:
-      "Registrierte Projekte mit Sichtbarkeit und Schreibregel (nicht alle Repositories: dafür github_repositories_list).",
-    parameters: { type: "object", properties: {} },
-  },
+const listProjects = defineTool({
+  name: "projects_list",
+  description: "Registrierte Projekte mit Sichtbarkeit und Schreibregel (nicht alle Repositories: dafür github_repositories_list).",
+  input: z.object({}),
   async run(_args, context) {
     const { results } = await context.env.DB.prepare(
       "SELECT id, name, repo, domain, visibility, default_branch AS defaultBranch, write_mode AS writeMode FROM projects WHERE tenant_id = ? AND status = 'active' ORDER BY name",
@@ -19,15 +17,12 @@ const listProjects: Tool = {
       .all();
     return { count: results.length, projects: results };
   },
-};
+});
 
-const listGithubRepositories: Tool = {
-  spec: {
-    name: "github_repositories_list",
-    description:
-      "Alle Repositories des Kontos und ob sie registriert sind. Nur lesend.",
-    parameters: { type: "object", properties: {} },
-  },
+const listGithubRepositories = defineTool({
+  name: "github_repositories_list",
+  description: "Alle Repositories des Kontos und ob sie registriert sind. Nur lesend.",
+  input: z.object({}),
   async run(_args, context) {
     const repositories = (await listRepositories(context.env, context.tenantId, () => context.budget.take())).filter((repo) => !repo.archived);
     // Private repositories whose content Ugur has not opened to evaluating providers stay out of the model's sight:
@@ -48,18 +43,16 @@ const listGithubRepositories: Tool = {
       ...(hidden ? { hiddenPrivate: hidden, note: `${hidden} private Repositories sind ausgeblendet: Ugur hat ihren Inhalt nicht für auswertende Anbieter freigegeben. Registrieren oder freigeben kann er sie im Portal.` } : {}),
     };
   },
-};
+});
 
-const registerProjectTool: Tool = {
+const registerProjectTool = defineTool({
+  name: "project_register",
+  description:
+    "Schlägt vor, ein Repository als Projekt zu registrieren, damit Agenten dort schreiben dürfen (agent/…-Branches, per PR). Braucht Ugurs Freigabe.",
+  input: z.object({ repo: text().describe("owner/name") }),
   requiresApproval: true,
-  spec: {
-    name: "project_register",
-    description:
-      "Schlägt vor, ein Repository als Projekt zu registrieren, damit Agenten dort schreiben dürfen (agent/…-Branches, per PR). Braucht Ugurs Freigabe.",
-    parameters: { type: "object", properties: { repo: { type: "string", description: "owner/name" } }, required: ["repo"] },
-  },
   async run(args, context) {
-    const result = await registerProject(context.env, context.tenantId, str(args, "repo").trim());
+    const result = await registerProject(context.env, context.tenantId, args.repo);
     return {
       projectId: result.id,
       created: result.created,
@@ -67,47 +60,34 @@ const registerProjectTool: Tool = {
       hint: "Ugur wechselt im Chat-Kopf auf dieses Projekt; geschrieben wird nur auf agent/…-Branches per Pull Request.",
     };
   },
-};
+});
 
-const createRepositoryTool: Tool = {
+const createRepositoryTool = defineTool({
+  name: "repo_create",
+  description: "Schlägt ein neues Repository auf Ugurs Konto vor und registriert es; standardmäßig privat. Braucht Ugurs Freigabe.",
+  input: z.object({
+    name: text().describe("ohne Besitzer"),
+    description: z.string().optional(),
+    private: z.boolean().optional().describe("Standard true"),
+  }),
   requiresApproval: true,
-  spec: {
-    name: "repo_create",
-    description:
-      "Schlägt ein neues Repository auf Ugurs Konto vor und registriert es; standardmäßig privat. Braucht Ugurs Freigabe.",
-    parameters: {
-      type: "object",
-      properties: {
-        name: { type: "string", description: "ohne Besitzer" },
-        description: { type: "string" },
-        private: { type: "boolean", description: "Standard true" },
-      },
-      required: ["name"],
-    },
-  },
   async run(args, context) {
-    return createRepository(context.env, context.tenantId, {
-      name: str(args, "name").trim(),
-      description: typeof args.description === "string" ? args.description : undefined,
-      private: args.private !== false,
-    });
+    return createRepository(context.env, context.tenantId, { name: args.name, description: args.description, private: args.private !== false });
   },
-};
+});
 
-const remember: Tool = {
-  spec: {
-    name: "memory_save",
-    description: "Speichert eine dauerhafte Projektnotiz, z. B. eine Entscheidung oder Konvention.",
-    parameters: { type: "object", properties: { content: { type: "string" } }, required: ["content"] },
-  },
+const remember = defineTool({
+  name: "memory_save",
+  description: "Speichert eine dauerhafte Projektnotiz, z. B. eine Entscheidung oder Konvention.",
+  input: z.object({ content: text() }),
   async run(args, context) {
     const id = crypto.randomUUID();
     await context.env.DB.prepare("INSERT INTO memories (id, tenant_id, agent_id, project_id, content) VALUES (?, ?, ?, ?, ?)")
-      .bind(id, context.tenantId, context.agentId, context.projectId, str(args, "content"))
+      .bind(id, context.tenantId, context.agentId, context.projectId, args.content)
       .run();
     return { saved: id };
   },
-};
+});
 
 export async function projectMemories(db: SqlPort, tenantId: string, projectId: string, limit = 30): Promise<string[]> {
   const { results } = await db

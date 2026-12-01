@@ -1,10 +1,12 @@
 import { emit } from "../events.ts";
-import { assertRef, COMMAND_NAMES, DAILY_RUNS_PER_TENANT, INSTANCE_TYPE, isCommand } from "../workstation/commands.ts";
+import { assertRef, COMMAND_NAMES, DAILY_RUNS_PER_TENANT, INSTANCE_TYPE } from "../workstation/commands.ts";
 import { WorkstationUnavailable, workstationFor, type WorkstationJob, type WorkstationResult } from "../workstation/port.ts";
 import { previewAlias, previewUrl, previewWorkerName, savePreview, versionIdFrom, WRANGLER_CONFIGS } from "../workstation/previews.ts";
 import { gh, readTarget, repoMeta } from "./github.ts";
 import type { Tool, ToolContext } from "./port.ts";
-import { str, ToolInputError } from "./port.ts";
+import { ToolInputError } from "./port.ts";
+import { z } from "zod";
+import { defineTool, repoInput } from "../core/tool.ts";
 
 /** Counts the runs of a tenant per UTC day; refuses once the limit of ADR 0036 is reached. */
 async function claimRun(context: ToolContext): Promise<void> {
@@ -41,24 +43,17 @@ export async function executeInWorkstation(context: ToolContext, job: Omit<Works
   return result;
 }
 
-const sandboxRun: Tool = {
-  spec: {
-    name: "sandbox_run",
-    description: `Baut und testet in einer eigenen Workstation (Container ohne Zugangsdaten, nur lesend): ${COMMAND_NAMES.join(", ")}, vorher pnpm install. Liefert Exit-Codes und das Ende der Ausgabe. Dauert Minuten.`,
-    parameters: {
-      type: "object",
-      properties: {
-        command: { type: "string", enum: COMMAND_NAMES },
-        ref: { type: "string", description: "Branch/Commit, Standard Arbeitsbranch" },
-        repo: { type: "string", description: "owner/name, nur lesend; leer = dieses Projekt" },
-      },
-      required: ["command"],
-    },
-  },
+const sandboxRun = defineTool({
+  name: "sandbox_run",
+  description: `Baut und testet in einer eigenen Workstation (Container ohne Zugangsdaten, nur lesend): ${COMMAND_NAMES.join(", ")}, vorher pnpm install. Liefert Exit-Codes und das Ende der Ausgabe. Dauert Minuten.`,
+  input: z.object({
+    command: z.enum(COMMAND_NAMES),
+    ref: z.string().optional().describe("Branch/Commit, Standard Arbeitsbranch"),
+    repo: repoInput(),
+  }),
   async run(args, context) {
-    if (!isCommand(args.command)) throw new ToolInputError(`Befehl muss einer von ${COMMAND_NAMES.join(", ")} sein.`);
     const target = await readTarget(args, context);
-    const ref = assertRef(str(args, "ref", target.ref));
+    const ref = assertRef(args.ref || target.ref);
     const meta = await repoMeta(context, target.repo);
     if (meta.private) await context.markPrivate?.([meta.full_name]);
     const result = await executeInWorkstation(context, { repo: meta.full_name, ref, private: meta.private, command: args.command });
@@ -72,7 +67,7 @@ const sandboxRun: Tool = {
       steps: result.steps.map(({ name, command, exitCode, durationMs, output, truncated }) => ({ name, command, exitCode, seconds: Math.round(durationMs / 1000), truncated, output })),
     };
   },
-};
+});
 
 async function hasWranglerConfig(context: ToolContext, ref: string): Promise<boolean> {
   for (const file of WRANGLER_CONFIGS) {
@@ -86,21 +81,16 @@ async function hasWranglerConfig(context: ToolContext, ref: string): Promise<boo
   return false;
 }
 
-const previewDeploy: Tool = {
+const previewDeploy = defineTool({
+  name: "preview_deploy",
+  description:
+    "Schlägt eine öffentliche Cloudflare-Preview-URL für einen Branch oder PR vor (nur mit Wrangler-Konfiguration im Repository). Braucht Ugurs Freigabe.",
+  input: z.object({
+    branch: z.string().optional(),
+    pullRequest: z.coerce.number().int().optional().describe("Vorrang vor branch"),
+  }),
   requiresApproval: true,
   requiresProject: true,
-  spec: {
-    name: "preview_deploy",
-    description:
-      "Schlägt eine öffentliche Cloudflare-Preview-URL für einen Branch oder PR vor (nur mit Wrangler-Konfiguration im Repository). Braucht Ugurs Freigabe.",
-    parameters: {
-      type: "object",
-      properties: {
-        branch: { type: "string" },
-        pullRequest: { type: "integer", description: "Vorrang vor branch" },
-      },
-    },
-  },
   async run(args, context) {
     const { env } = context;
     if (!env.CF_WORKERS_SUBDOMAIN || !env.AGENT_CF_PREVIEW_TOKEN) {
@@ -109,14 +99,15 @@ const previewDeploy: Tool = {
     const project = await env.DB.prepare("SELECT id FROM projects WHERE tenant_id = ? AND repo = ? AND status = 'active'").bind(context.tenantId, context.repo).first<{ id: string }>();
     if (!project) throw new ToolInputError("Previews gibt es nur für registrierte Projekte.");
 
-    const pullRequest = Number(args.pullRequest);
+    const pullRequest = args.pullRequest ?? 0;
     let ref: string;
     let label: string;
-    if (Number.isInteger(pullRequest) && pullRequest > 0) {
+    if (pullRequest > 0) {
       ref = (await gh<{ head: { sha: string } }>(context, `/repos/${context.repo}/pulls/${pullRequest}`)).head.sha;
       label = `#${pullRequest}`;
     } else {
-      ref = assertRef(str(args, "branch"));
+      if (!args.branch) throw new ToolInputError(`Argument "branch" fehlt.`);
+      ref = assertRef(args.branch);
       label = ref;
     }
     if (!(await hasWranglerConfig(context, ref))) {
@@ -146,6 +137,6 @@ const previewDeploy: Tool = {
       ? { url, alias, ref: label, commit: result.commit, versionId }
       : { ok: false, failedAt: result.failedAt, ref: label, output: failed?.output.slice(-4_000) ?? "" };
   },
-};
+});
 
 export const sandboxTools: Tool[] = [sandboxRun, previewDeploy];

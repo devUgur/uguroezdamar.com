@@ -1,7 +1,10 @@
 import type { Tool, ToolContext } from "./port.ts";
 import { githubToken } from "../github/credentials.ts";
 import { allowedOwnersFor } from "../github/tenants.ts";
-import { str, ToolInputError } from "./port.ts";
+import { ToolInputError } from "./port.ts";
+import { z } from "zod";
+import { defineTool, repoInput, text } from "../core/tool.ts";
+import { actorNode, recordEdges } from "../knowledge/graph.ts";
 
 const API = "https://api.github.com";
 const MAX_FILE_CHARS = 60_000;
@@ -88,10 +91,6 @@ function decodeBase64(content: string): string {
 }
 
 const REPO_FORMAT = /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/;
-const repoParam = {
-  type: "string",
-  description: "owner/name, nur lesend; leer = dieses Projekt",
-} as const;
 
 interface RepoMeta {
   full_name: string;
@@ -115,7 +114,7 @@ export function repoMeta(context: ToolContext, repo: string): Promise<RepoMeta> 
  * or not; writing stays with the registered project of the chat (ADR 0029). Private content is only
  * returned after the thread has been marked private, so only models without evaluation see it.
  */
-export async function readTarget(args: Record<string, unknown>, context: ToolContext): Promise<{ repo: string; ref: string }> {
+export async function readTarget(args: { repo?: unknown }, context: ToolContext): Promise<{ repo: string; ref: string }> {
   const requested = typeof args.repo === "string" ? args.repo.trim() : "";
   if (!requested && !context.repo) {
     throw new ToolInputError("Kein Projekt in diesem Gespräch (Firmenebene): gib repo=owner/name an.");
@@ -131,25 +130,19 @@ export async function readTarget(args: Record<string, unknown>, context: ToolCon
   return { repo: info.full_name, ref: info.default_branch };
 }
 
-const listFiles: Tool = {
-  spec: {
-    name: "repo_list_files",
-    description:
-      "Dateien und Ordner unter path (leer = Wurzel); recursive=true listet alles darunter (max. 400).",
-    parameters: {
-      type: "object",
-      properties: {
-        repo: repoParam,
-        path: { type: "string", description: "z. B. apps/site" },
-        ref: { type: "string", description: "Branch/Commit, Standard dev" },
-        recursive: { type: "boolean" },
-      },
-    },
-  },
+const listFiles = defineTool({
+  name: "repo_list_files",
+  description: "Dateien und Ordner unter path (leer = Wurzel); recursive=true listet alles darunter (max. 400).",
+  input: z.object({
+    repo: repoInput(),
+    path: z.string().optional().describe("z. B. apps/site"),
+    ref: z.string().optional().describe("Branch/Commit, Standard dev"),
+    recursive: z.boolean().optional(),
+  }),
   async run(args, context) {
     const { repo, ref: defaultRef } = await readTarget(args, context);
-    const path = str(args, "path", "").replace(/^\/+|\/+$/g, "");
-    const ref = str(args, "ref", defaultRef);
+    const path = (args.path ?? "").replace(/^\/+|\/+$/g, "");
+    const ref = args.ref || defaultRef;
     if (args.recursive === true) {
       const tree = await gh<{ tree: { path: string; type: string }[]; truncated: boolean }>(
         context,
@@ -167,26 +160,20 @@ const listFiles: Tool = {
     if (!Array.isArray(entries)) return { repo: repo, ref, note: `${path} ist eine Datei, kein Ordner.` };
     return { repo: repo, ref, entries: entries.map((entry) => `${entry.type === "dir" ? "📁" : "📄"} ${entry.name}`) };
   },
-};
+});
 
-const readFile: Tool = {
-  spec: {
-    name: "repo_read_file",
-    description: "Liest eine Textdatei (bis 60.000 Zeichen).",
-    parameters: {
-      type: "object",
-      properties: {
-        repo: repoParam,
-        path: { type: "string" },
-        ref: { type: "string", description: "Branch/Commit, Standard dev" },
-      },
-      required: ["path"],
-    },
-  },
+const readFile = defineTool({
+  name: "repo_read_file",
+  description: "Liest eine Textdatei (bis 60.000 Zeichen).",
+  input: z.object({
+    repo: repoInput(),
+    path: text(),
+    ref: z.string().optional().describe("Branch/Commit, Standard dev"),
+  }),
   async run(args, context) {
     const { repo, ref: defaultRef } = await readTarget(args, context);
-    const path = str(args, "path").replace(/^\/+/, "");
-    const ref = str(args, "ref", defaultRef);
+    const path = args.path.replace(/^\/+/, "");
+    const ref = args.ref || defaultRef;
     const file = await gh<{ content?: string; encoding?: string; size: number; sha: string; type: string }>(
       context,
       `/repos/${repo}/contents/${path}?ref=${encodeURIComponent(ref)}`,
@@ -194,27 +181,25 @@ const readFile: Tool = {
     if (file.type !== "file" || file.encoding !== "base64" || file.content === undefined) {
       return { path, note: "Keine lesbare Textdatei (Ordner, zu groß oder binär)." };
     }
-    const text = decodeBase64(file.content);
+    const content = decodeBase64(file.content);
     return {
       repo: repo,
       path,
       ref,
       sha: file.sha,
-      truncated: text.length > MAX_FILE_CHARS,
-      content: text.slice(0, MAX_FILE_CHARS),
+      truncated: content.length > MAX_FILE_CHARS,
+      content: content.slice(0, MAX_FILE_CHARS),
     };
   },
-};
+});
 
-const searchCode: Tool = {
-  spec: {
-    name: "repo_search_code",
-    description: "Codesuche im Standardbranch; liefert Dateipfade.",
-    parameters: { type: "object", properties: { repo: repoParam, query: { type: "string" } }, required: ["query"] },
-  },
+const searchCode = defineTool({
+  name: "repo_search_code",
+  description: "Codesuche im Standardbranch; liefert Dateipfade.",
+  input: z.object({ repo: repoInput(), query: text() }),
   async run(args, context) {
     const { repo } = await readTarget(args, context);
-    const query = `${str(args, "query")} repo:${repo}`;
+    const query = `${args.query} repo:${repo}`;
     const result = await gh<{ total_count: number; items: { path: string }[] }>(
       context,
       `/search/code?per_page=30&q=${encodeURIComponent(query)}`,
@@ -223,7 +208,7 @@ const searchCode: Tool = {
     );
     return { total: result.total_count, paths: result.items.map((item) => item.path) };
   },
-};
+});
 
 interface FileChange {
   path: string;
@@ -243,42 +228,32 @@ export function commitProblem(args: Record<string, unknown>): string | null {
   return null;
 }
 
-const commitFiles: Tool = {
+const commitFiles = defineTool({
+  name: "repo_commit_files",
+  description:
+    "Commit auf dev (geht in die Dev-Umgebung) oder agent/… (wird von dev angelegt), nie main. Jede Datei mit vollständigem neuem Inhalt. Braucht Ugurs Freigabe.",
+  // Files are checked by commitProblem: it says what is missing in the words that help the model most.
+  input: z.object({
+    branch: z.string().describe("dev oder agent/…"),
+    message: z.string().describe("Deutsch, Imperativ"),
+    files: z.array(
+      z.object({
+        path: z.string(),
+        content: z.string().optional().describe("vollständiger neuer Inhalt"),
+        delete: z.boolean().optional(),
+      }),
+    ),
+  }),
   requiresApproval: true,
   requiresProject: true,
   check: commitProblem,
-  spec: {
-    name: "repo_commit_files",
-    description:
-      "Commit auf dev (geht in die Dev-Umgebung) oder agent/… (wird von dev angelegt), nie main. Jede Datei mit vollständigem neuem Inhalt. Braucht Ugurs Freigabe.",
-    parameters: {
-      type: "object",
-      properties: {
-        branch: { type: "string", description: "dev oder agent/…" },
-        message: { type: "string", description: "Deutsch, Imperativ" },
-        files: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: {
-              path: { type: "string" },
-              content: { type: "string", description: "vollständiger neuer Inhalt" },
-              delete: { type: "boolean" },
-            },
-            required: ["path"],
-          },
-        },
-      },
-      required: ["branch", "message", "files"],
-    },
-  },
   async run(args, context) {
     const policy = await policyOf(context);
-    const branch = str(args, "branch", policy.writeMode === "dev-first" ? WORK_BRANCH : undefined);
+    const problem = commitProblem(args);
+    if (problem) throw new ToolInputError(problem);
+    const { branch, message } = args;
     assertWritableBranch(branch, policy);
-    const message = str(args, "message");
-    const files = (Array.isArray(args.files) ? args.files : []) as FileChange[];
-    if (!files.length) throw new ToolInputError("Keine Dateien angegeben.");
+    const files: FileChange[] = args.files;
 
     const base = baseBranch(policy);
     let headSha: string;
@@ -317,9 +292,34 @@ const commitFiles: Tool = {
       method: "PATCH",
       body: JSON.stringify({ sha: commit.sha }),
     });
+    await recordCommit(context, commit.sha, message, commit.html_url, files);
     return { branch, commit: commit.sha, url: commit.html_url, files: files.map((file) => file.path) };
   },
-};
+});
+
+/** Into the knowledge graph (ADR 0056, G1): the ticket made this commit, and the commit touched these files. */
+async function recordCommit(context: ToolContext, sha: string, message: string, url: string, files: FileChange[]): Promise<void> {
+  const commit = `commit:${sha}`;
+  await recordEdges(context.env.DB, {
+    tenantId: context.tenantId,
+    projectId: context.projectId,
+    origin: "tool:repo_commit_files",
+    edges: [
+      { from: actorNode(context), type: "committed", to: commit, toLabel: `${sha.slice(0, 7)} ${message.split("\n")[0]?.slice(0, 120) ?? ""}`.trim(), evidence: url },
+      ...files.slice(0, 50).map((file) => ({ from: commit, type: "touches" as const, to: `file:${file.path.replace(/^\/+/, "")}`, evidence: url })),
+    ],
+  });
+}
+
+/** Into the knowledge graph: the ticket opened this pull request. */
+async function recordPull(context: ToolContext, pull: { number: number; url: string }, title: string): Promise<void> {
+  await recordEdges(context.env.DB, {
+    tenantId: context.tenantId,
+    projectId: context.projectId,
+    origin: "tool:repo_open_pull_request",
+    edges: [{ from: actorNode(context), type: "opened", to: `pr:${pull.number}`, toLabel: `#${pull.number} ${title.slice(0, 120)}`, evidence: pull.url }],
+  });
+}
 
 /** The open pull request of a branch into its base, as the tool returns it; null without one. */
 async function openPull(context: ToolContext, branch: string, base: string): Promise<{ number: number; url: string; existing: true } | null> {
@@ -328,81 +328,71 @@ async function openPull(context: ToolContext, branch: string, base: string): Pro
   return open[0] ? { number: open[0].number, url: open[0].html_url, existing: true } : null;
 }
 
-const openPullRequest: Tool = {
+const openPullRequest = defineTool({
+  name: "repo_open_pull_request",
+  description: "Pull Request von agent/… nach dev oder von dev nach main (Release). Kein Merge, kein Deploy. Braucht Ugurs Freigabe.",
+  input: z.object({
+    branch: text(),
+    title: text(),
+    body: text().describe("Was, warum, wie prüfen"),
+  }),
   requiresApproval: true,
   requiresProject: true,
-  check: (args) => {
-    for (const key of ["branch", "title", "body"]) if (typeof args[key] !== "string" || !(args[key] as string).trim()) return `Argument "${key}" fehlt.`;
-    return null;
-  },
-  spec: {
-    name: "repo_open_pull_request",
-    description:
-      "Pull Request von agent/… nach dev oder von dev nach main (Release). Kein Merge, kein Deploy. Braucht Ugurs Freigabe.",
-    parameters: {
-      type: "object",
-      properties: {
-        branch: { type: "string" },
-        title: { type: "string" },
-        body: { type: "string", description: "Was, warum, wie prüfen" },
-      },
-      required: ["branch", "title", "body"],
-    },
-  },
   async already(args, context) {
     const policy = await policyOf(context);
-    const branch = str(args, "branch");
-    assertWritableBranch(branch, policy);
-    return openPull(context, branch, pullBase(policy, branch));
+    assertWritableBranch(args.branch, policy);
+    return openPull(context, args.branch, pullBase(policy, args.branch));
   },
   async run(args, context) {
     const policy = await policyOf(context);
-    const branch = str(args, "branch");
+    const { branch } = args;
     assertWritableBranch(branch, policy);
     const base = pullBase(policy, branch);
     // Repeating the call is harmless: an open pull request of this branch into the same base is returned as it is.
     const open = await openPull(context, branch, base).catch(() => null);
-    if (open) return open;
+    if (open) {
+      await recordPull(context, open, args.title);
+      return open;
+    }
     const pull = await gh<{ number: number; html_url: string }>(context, `/repos/${context.repo}/pulls`, {
       method: "POST",
       body: JSON.stringify({
         head: branch,
         base,
-        title: str(args, "title"),
-        body: `${str(args, "body")}\n\n---\nErstellt vom ${context.agentId}-Agenten der Plattform.`,
+        title: args.title,
+        body: `${args.body}\n\n---\nErstellt vom ${context.agentId}-Agenten der Plattform.`,
       }),
     });
+    await recordPull(context, { number: pull.number, url: pull.html_url }, args.title);
     return { number: pull.number, url: pull.html_url };
   },
-};
+});
 
-const listPullRequests: Tool = {
-  spec: {
-    name: "repo_list_pull_requests",
-    description: "Pull Requests mit Status.",
-    parameters: { type: "object", properties: { repo: repoParam, state: { type: "string", enum: ["open", "closed", "all"] } } },
-  },
+const listPullRequests = defineTool({
+  name: "repo_list_pull_requests",
+  description: "Pull Requests mit Status.",
+  input: z.object({ repo: repoInput(), state: z.enum(["open", "closed", "all"]).optional() }),
   async run(args, context) {
     const { repo } = await readTarget(args, context);
-    const state = str(args, "state", "open");
+    const state = args.state ?? "open";
     const pulls = await gh<{ number: number; title: string; head: { ref: string }; html_url: string; draft: boolean }[]>(
       context,
       `/repos/${repo}/pulls?state=${state}&per_page=30`,
     );
     return pulls.map((pull) => ({ number: pull.number, title: pull.title, branch: pull.head.ref, url: pull.html_url }));
   },
-};
+});
 
-const readPullRequest: Tool = {
-  spec: {
-    name: "repo_read_pull_request",
-    description: "Liest Metadaten, geänderte Dateien und verfügbare Patch-Diffs eines Pull Requests. Ausschließlich lesend; maximal 20 Dateien und begrenzte Patch-Größe.",
-    parameters: { type: "object", properties: { repo: repoParam, number: { type: "integer", description: "Pull-Request-Nummer" } }, required: ["number"] },
-  },
+const readPullRequest = defineTool({
+  name: "repo_read_pull_request",
+  description: "Liest Metadaten, geänderte Dateien und verfügbare Patch-Diffs eines Pull Requests. Ausschließlich lesend; maximal 20 Dateien und begrenzte Patch-Größe.",
+  input: z.object({ repo: repoInput(), number: z.coerce.number().int().describe("Pull-Request-Nummer") }),
+  // The reviewer judges the diff; the transcript shows it in full.
+  previewChars: 40_000,
   async run(args, context) {
     const { repo } = await readTarget(args, context);
-    const number = Number(args.number);
-    if (!Number.isInteger(number) || number < 1) throw new ToolInputError("Ungültige Pull-Request-Nummer.");
+    const { number } = args;
+    if (number < 1) throw new ToolInputError("Ungültige Pull-Request-Nummer.");
     const [pull, files] = await Promise.all([
       gh<{ number: number; title: string; body: string | null; state: string; draft: boolean; head: { ref: string; sha: string }; base: { ref: string } }>(context, `/repos/${repo}/pulls/${number}`),
       gh<{ filename: string; status: string; additions: number; deletions: number; patch?: string }[]>(context, `/repos/${repo}/pulls/${number}/files?per_page=21`),
@@ -433,17 +423,16 @@ const readPullRequest: Tool = {
       truncated: files.length > 20 || boundedFiles.some((file) => file.patchTruncated),
     };
   },
-};
+});
 
-const checkStatus: Tool = {
-  spec: {
-    name: "repo_check_status",
-    description: "CI-Status (GitHub Checks) eines Branches oder Commits.",
-    parameters: { type: "object", properties: { repo: repoParam, ref: { type: "string" } }, required: ["ref"] },
-  },
+const checkStatus = defineTool({
+  name: "repo_check_status",
+  description: "CI-Status (GitHub Checks) eines Branches oder Commits.",
+  input: z.object({ repo: repoInput(), ref: text() }),
+  previewChars: 40_000,
   async run(args, context) {
     const { repo } = await readTarget(args, context);
-    const ref = str(args, "ref");
+    const { ref } = args;
     const checks = await gh<{ check_runs: { name: string; status: string; conclusion: string | null; html_url: string }[] }>(
       context,
       `/repos/${repo}/commits/${encodeURIComponent(ref)}/check-runs?per_page=50`,
@@ -453,7 +442,7 @@ const checkStatus: Tool = {
       checks: checks.check_runs.map((run) => ({ name: run.name, status: run.status, conclusion: run.conclusion, url: run.html_url })),
     };
   },
-};
+});
 
 export const githubTools: Tool[] = [
   listFiles,

@@ -47,6 +47,7 @@ pnpm ugur node coder logout codex --stage dev   # löscht sie hier; beim Anbiete
 | Z.ai GLM (`zai`) | GLM Coding Plan | Der Befehl nennt zuerst, was Z.ais Bedingungen offenlassen, und fragt, ob du fortfährst. Dann im Z.ai-Konto einen API-Schlüssel anlegen, kopieren, Enter. Läuft mit Claude Code |
 | Ollama (`ollama`), LM Studio (`lmstudio`) | keines | Der Server muss auf dem Rechner laufen. Der Befehl listet seine Modelle, du wählst eines, es wird im Container geprüft. Läuft mit Claude Code |
 
+- Docker Engine 28 oder neuer ist nötig: Jeder Lauf bekommt ein eigenes Netz und erreicht nur die Hosts seines CLI (`hosts` im Adapter) und die Paketregistries ([ADR 0042](../architecture/decisions/0042-hybrid-execution-nodes.md), Nachtrag „Netz der Container“). Meldet der Node „Vom Netz des Containers abgelehnt“, fehlt ein Host oder etwas wollte woandershin.
 - Das CLI selbst muss auf dem Rechner nicht installiert sein; der Node bringt es in einem eigenen Container mit.
 - Jede Anmeldung liegt verschlüsselt unter `~/.ugur/nodes/<id>.<cli>.json`. Deine Desktop-Anmeldungen bleiben unberührt.
 - Nie eine Anmeldedatei von einem Rechner auf einen anderen kopieren: Beide würden sich gegenseitig abmelden. Auf jedem Rechner einmal `login`.
@@ -56,14 +57,14 @@ pnpm ugur node coder logout codex --stage dev   # löscht sie hier; beim Anbiete
 
 ## Z.ai GLM
 
-- Der Plan läuft über Claude Code gegen `https://api.z.ai/api/anthropic`. Die Adresse steht fest im Adapter.
+- Der Plan läuft über Claude Code gegen `https://api.z.ai/api/anthropic`. Die Adresse steht fest im Adapter; der Container erreicht außer `api.z.ai` nur die Paketregistries.
 - Z.ai erlaubt den Plan nur in unterstützten Werkzeugen; Claude Code gehört dazu. Zu unbeaufsichtigten Läufen sagen die Bedingungen nichts. Im schlimmsten Fall kürzt Z.ai das Kontingent oder sperrt das Konto. Das ist deine Entscheidung; die Anmeldung fragt danach.
 - Bei privaten Konten darf Z.ai Inhalte zur Verbesserung seiner Dienste verarbeiten. Ein Projekt mit strenger Datenrichtlinie geht deshalb nie an Z.ai, auch nicht, wenn es Z.ai gewählt hat.
 - Bisher nur mit erfundenem Schlüssel geprüft. Nach der ersten Anmeldung: `pnpm ugur node coder test zai`, dann ein kleines Ticket in einem offenen Projekt, das Z.ai gewählt hat.
 
 ## Ein Modell auf dem Rechner
 
-Kostet nichts und schickt den Code an niemanden. Bisher mit keinem echten Modell geprüft (ADR 0052, Nachtrag 2, „Nicht belegt“).
+Kostet nichts und schickt den Code an niemanden: Der Container erreicht keinen Anbieter, nur die Paketregistries und, über den Proxy seines Laufs, die Modellaufrufe an den Server auf dem Rechner. Die Modellliste, Laden und Löschen bleiben für ihn zu. Bisher mit keinem echten Modell geprüft (ADR 0052, Nachtrag 2, „Nicht belegt“).
 
 | | Ollama | LM Studio |
 | --- | --- | --- |

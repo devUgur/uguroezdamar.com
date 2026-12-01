@@ -1,7 +1,8 @@
 /**
  * Model servers on the machine itself (ADR 0052, addendum 2): Ollama and LM Studio. The node asks them on fixed
- * loopback addresses which models they have; a coding CLI in its container reaches the same server under Docker's
- * name for the host. Nothing here is configurable from a job: a job can never point a CLI at another address.
+ * loopback addresses which models they have. A coding CLI in its container does not reach the machine at all; its
+ * model calls, and only those, pass through the run's proxy to the server's port (egress/). Nothing here is
+ * configurable from a job: a job can never point a CLI at another address.
  */
 export interface LocalService {
   /** As the heartbeat names it; the platform knows exactly these two. */
@@ -23,13 +24,6 @@ const names = (items: unknown, field: string): string[] =>
 export const OLLAMA: LocalService = { name: "Ollama", port: 11434, list: "http://127.0.0.1:11434/api/tags", models: (body) => names(body.models, "name") };
 export const LM_STUDIO: LocalService = { name: "LM Studio", port: 1234, list: "http://127.0.0.1:1234/v1/models", models: (body) => names(body.data, "id") };
 export const LOCAL_SERVICES: readonly LocalService[] = [OLLAMA, LM_STUDIO];
-
-/** The host as a container names it. Docker Desktop knows the name itself; the Linux engine gets it from --add-host. */
-export const CONTAINER_HOST = "host.docker.internal";
-export const HOST_ALIAS = ["--add-host", `${CONTAINER_HOST}:host-gateway`];
-
-/** The server's address inside a coder container. */
-export const containerUrl = (service: LocalService): string => `http://${CONTAINER_HOST}:${service.port}`;
 
 /** A model's name as both servers write it ("qwen3-coder:30b", "openai/gpt-oss-20b"); null for anything else. */
 export function modelName(text: string): string | null {

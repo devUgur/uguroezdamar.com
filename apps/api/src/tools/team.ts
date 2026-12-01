@@ -1,5 +1,7 @@
 import { AGENTS } from "../agents/registry.ts";
 import type { Env } from "../env.ts";
+import { z } from "zod";
+import { defineTool } from "../core/tool.ts";
 import type { Tool } from "./port.ts";
 
 /**
@@ -97,12 +99,10 @@ async function lastLines(env: Env, tenantId: string, threadId: string): Promise<
   return lines.reverse();
 }
 
-const teamStatus: Tool = {
-  spec: {
-    name: TEAM_STATUS,
-    description: "Wer arbeitet gerade woran: laufende und wartende Schritte aller Agenten mit Platz (Rechner oder Cloud), Beginn und den letzten Handlungen. Für Fragen wie „Was machst du gerade?“.",
-    parameters: { type: "object", properties: {} },
-  },
+const teamStatus = defineTool({
+  name: TEAM_STATUS,
+  description: "Wer arbeitet gerade woran: laufende und wartende Schritte aller Agenten mit Platz (Rechner oder Cloud), Beginn und den letzten Handlungen. Für Fragen wie „Was machst du gerade?“.",
+  input: z.object({}),
   async run(_args, context) {
     const rows = await openWork(context.env, context.tenantId, context.projectId, context.threadId ?? "");
     // What agents do in a private repository is content of it: it stays with the models that may see it (ADR 0033).
@@ -124,7 +124,7 @@ const teamStatus: Tool = {
     );
     return { scope: context.projectId || "alle Projekte", working: work, ...(work.length ? {} : { note: "Gerade arbeitet niemand und nichts wartet auf eine Freigabe." }) };
   },
-};
+});
 
 export const teamTools: Tool[] = [teamStatus];
 

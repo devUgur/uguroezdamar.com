@@ -1,8 +1,9 @@
 import { githubToken } from "../github/credentials.ts";
-import { assertRef, COMMAND_NAMES, isCommand, isCommitSha } from "../workstation/commands.ts";
+import { assertRef, COMMAND_NAMES, isCommitSha } from "../workstation/commands.ts";
 import { gh, readTarget, repoMeta } from "./github.ts";
 import type { Tool, ToolContext } from "./port.ts";
-import { str, ToolInputError } from "./port.ts";
+import { z } from "zod";
+import { defineTool, repoInput, text } from "../core/tool.ts";
 import { emit } from "../events.ts";
 import { onlineNode, verifyOnNode } from "../nodes/executor.ts";
 import { executeInWorkstation } from "./sandbox.ts";
@@ -114,20 +115,16 @@ async function verifyInCi(context: ToolContext, repo: string, ref: string) {
   };
 }
 
-const codeVerify: Tool = {
-  spec: {
-    name: "code_verify",
-    description: `Prüft Branch/Commit mit echtem Lauf: lokaler Node oder Workstation (${COMMAND_NAMES.join(", ")} aus package.json), sonst CI. Liefert Weg, Ergebnis, Log-Ende.`,
-    parameters: {
-      type: "object",
-      properties: {
-        ref: { type: "string", description: "Branch/Commit, z. B. agent/…" },
-        command: { type: "string", enum: COMMAND_NAMES, description: "Skript aus package.json für Node und Workstation, Standard check" },
-        repo: { type: "string", description: "owner/name, nur lesend; leer = dieses Projekt" },
-      },
-      required: ["ref"],
-    },
-  },
+const verifyInput = z.object({
+  ref: text().describe("Branch/Commit, z. B. agent/…"),
+  command: z.enum(COMMAND_NAMES).optional().describe("Skript aus package.json für Node und Workstation, Standard check"),
+  repo: repoInput(),
+});
+
+const codeVerify = defineTool({
+  name: "code_verify",
+  description: `Prüft Branch/Commit mit echtem Lauf: lokaler Node oder Workstation (${COMMAND_NAMES.join(", ")} aus package.json), sonst CI. Liefert Weg, Ergebnis, Log-Ende.`,
+  input: verifyInput,
   async run(args, context) {
     const result = await verify(args, context);
     // The workflow reads this to decide whether an implementation is done (engine.ts): only a real, green run counts.
@@ -142,13 +139,12 @@ const codeVerify: Tool = {
     });
     return result;
   },
-};
+});
 
-async function verify(args: Record<string, unknown>, context: ToolContext) {
+async function verify(args: z.output<typeof verifyInput>, context: ToolContext) {
     const target = await readTarget(args, context);
-    const ref = assertRef(str(args, "ref", target.ref));
-    const command = typeof args.command === "string" ? args.command : "check";
-    if (!isCommand(command)) throw new ToolInputError(`Befehl muss einer von ${COMMAND_NAMES.join(", ")} sein.`);
+    const ref = assertRef(args.ref || target.ref);
+    const command = args.command ?? "check";
     const meta = await repoMeta(context, target.repo);
     if (meta.private) await context.markPrivate?.([meta.full_name]);
     const node = await onlineNode(context);

@@ -1,6 +1,7 @@
 import { CoderStream } from "../commands/coder-stream.ts";
 import { CLAUDE_ENV, CLAUDE_MODELS, CLAUDE_PACKAGE, CLAUDE_VERSION, claudeCommand } from "./claude.ts";
-import { containerUrl, LM_STUDIO, type LocalService, modelName, OLLAMA } from "./local.ts";
+import { LOCAL_MODEL_ENV } from "../egress/egress.ts";
+import { LM_STUDIO, type LocalService, modelName, OLLAMA } from "./local.ts";
 import { commonFailure, type CoderAdapter, type CoderFailure } from "./port.ts";
 
 /**
@@ -32,6 +33,7 @@ const ZAI_LIMIT = /limit exhausted|insufficient balance|fair usage policy/i;
  * page for Claude Code gives (docs.z.ai/devpack/tool/claude, manual configuration); the tiers stay Claude Code's
  * aliases, which these variables resolve.
  */
+const ZAI_HOST = "api.z.ai";
 export const ZAI_MODELS = { small: "glm-5.3-flash[1m]", standard: "glm-5.4[1m]", large: "glm-5.4[1m]" } as const;
 
 export const zai: CoderAdapter = {
@@ -41,12 +43,13 @@ export const zai: CoderAdapter = {
   credential: { kind: "env", variable: "ANTHROPIC_AUTH_TOKEN" },
   env: {
     ...CLAUDE_ENV,
-    ANTHROPIC_BASE_URL: "https://api.z.ai/api/anthropic",
+    ANTHROPIC_BASE_URL: `https://${ZAI_HOST}/api/anthropic`,
     API_TIMEOUT_MS: "3000000",
     ANTHROPIC_DEFAULT_HAIKU_MODEL: ZAI_MODELS.small,
     ANTHROPIC_DEFAULT_SONNET_MODEL: ZAI_MODELS.standard,
     ANTHROPIC_DEFAULT_OPUS_MODEL: ZAI_MODELS.large,
   },
+  hosts: [ZAI_HOST],
   instructions: "Lege in deinem Z.ai-Konto unter „API Keys“ einen Schlüssel für deinen GLM Coding Plan an und kopiere ihn (nur den Schlüssel, ohne Text drumherum).",
   caution:
     "Z.ai erlaubt den GLM Coding Plan nur in unterstützten Werkzeugen; Claude Code gehört dazu. Zu unbeaufsichtigten Läufen sagen die Bedingungen nichts; bei einem Verstoß kann Z.ai das Kontingent kürzen oder das Konto sperren. Bei privaten Konten darf Z.ai Inhalte zur Verbesserung seiner Dienste verarbeiten: Projekte mit strenger Datenrichtlinie gehen deshalb nie an Z.ai.",
@@ -63,8 +66,8 @@ export const zai: CoderAdapter = {
 const LOCAL_GONE = /connection refused|ECONNREFUSED|issue with the selected model/i;
 
 /**
- * Claude Code with a model on this machine. Nothing leaves the computer but what the repository's own tooling loads,
- * so this is the strictest place a project's code can go. The model is the one the owner chose at sign-in, for every
+ * Claude Code with a model on this machine. Its container reaches the package registries and, through the run's proxy,
+ * the model server's model calls; no host of any provider. So this is the strictest place a project's code can go. The model is the one the owner chose at sign-in, for every
  * tier: a machine usually holds one model in memory, and swapping costs minutes. The context window is the server's
  * setting; Claude Code is told 64k, the least both servers' pages ask for it.
  */
@@ -81,7 +84,8 @@ function local(id: "ollama" | "lmstudio", label: string, service: LocalService, 
       service,
     },
     // The token is the placeholder the server's page names; it is no secret and the server ignores it.
-    env: { ...CLAUDE_ENV, ANTHROPIC_BASE_URL: containerUrl(service), ANTHROPIC_AUTH_TOKEN: token, CLAUDE_CODE_MAX_CONTEXT_TOKENS: "64000", ...env },
+    env: { ...CLAUDE_ENV, ...LOCAL_MODEL_ENV, ANTHROPIC_AUTH_TOKEN: token, CLAUDE_CODE_MAX_CONTEXT_TOKENS: "64000", ...env },
+    hosts: [],
     instructions,
     extract: modelName,
     command: () => claudeCommand(),

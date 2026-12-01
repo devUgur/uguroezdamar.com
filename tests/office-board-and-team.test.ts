@@ -74,7 +74,7 @@ describe("board tools", () => {
     const company = (await list.run({}, contextFor(env, ""))) as { scope: string; tasks: unknown[] };
     expect(company.scope).toBe("firma");
     expect(company.tasks.length).toBeGreaterThanOrEqual(1);
-    await expect(list.run({ status: "irgendwas" }, contextFor(env, ""))).rejects.toThrow(/Status/);
+    await expect(list.run({ status: "irgendwas" }, contextFor(env, ""))).rejects.toThrow(/Argument "status": erlaubt ist backlog/);
   });
 });
 

@@ -1,0 +1,76 @@
+import { AGENTS } from "../apps/api/src/agents/registry.ts";
+import { defineTool, modelSchema, z } from "../apps/api/src/core/tool.ts";
+import { allTools, toolByName } from "../apps/api/src/tools/registry.ts";
+import { TOOL_NAMES } from "../apps/api/src/tools/names.ts";
+import { ToolInputError, type ToolContext } from "../apps/api/src/tools/port.ts";
+
+/**
+ * The tool contract (agent architecture audit, A1): one Zod schema per tool gives the model's JSON Schema, the check
+ * before policy and approval, and typed arguments. Tool specs go into every model step, so their size is guarded.
+ */
+// 10,386 before A1; +graph_neighbors (G1, 01.12.2026): 10,726.
+const SPEC_BUDGET_CHARS = 10_750;
+
+describe("tool contract", () => {
+  it("every registered tool is defined with a schema and a unique name", () => {
+    const names = allTools().map((tool) => tool.spec.name);
+    expect(new Set(names).size).toBe(names.length);
+    for (const tool of allTools()) {
+      expect(tool.input, tool.spec.name).toBeDefined();
+      expect(tool.spec.parameters).toMatchObject({ type: "object" });
+      expect(JSON.stringify(tool.spec.parameters)).not.toMatch(/\$schema|additionalProperties|9007199254740991/);
+    }
+  });
+
+  it("names every tool once in tools/names.ts, which agents are typed against", () => {
+    expect([...allTools().map((tool) => tool.spec.name)].sort()).toEqual([...TOOL_NAMES].sort());
+  });
+
+  it("every tool an agent names exists", () => {
+    for (const agent of Object.values(AGENTS)) for (const name of agent.tools) expect(toolByName(name), `${agent.id}: ${name}`).toBeDefined();
+  });
+
+  it("keeps the tool specs within the token budget", () => {
+    expect(JSON.stringify(allTools().map((tool) => tool.spec)).length).toBeLessThanOrEqual(SPEC_BUDGET_CHARS);
+  });
+
+  it("refuses incomplete calls with a message for the model, before any approval", () => {
+    const commit = toolByName("repo_commit_files")!;
+    expect(commit.check?.({ branch: "agent/a", message: "x", files: [] })).toMatch(/Keine Dateien/);
+    expect(commit.check?.({ branch: "agent/a", message: "x", files: [{ path: "a" }] })).toMatch(/content fehlt/);
+    expect(toolByName("repo_read_file")!.check?.({})).toBe('Argument "path" fehlt.');
+    expect(toolByName("repo_read_file")!.check?.({ path: "  " })).toBe('Argument "path" fehlt oder ist leer.');
+    expect(toolByName("repo_list_pull_requests")!.check?.({ state: "merged" })).toBe('Argument "state": erlaubt ist open, closed, all.');
+    expect(toolByName("ask_owner")!.check?.({ questions: [{ why: "x" }] })).toBe('Argument "questions[0].question" fehlt.');
+  });
+
+  it("treats null as left out and coerces numbers the model sends as text", async () => {
+    let seen: unknown;
+    const probe = defineTool({
+      name: "probe",
+      description: "test",
+      input: z.object({ number: z.coerce.number().int(), note: z.string().optional() }),
+      async run(args) {
+        seen = args;
+        return args.number + 1;
+      },
+    });
+    expect(probe.check?.({ number: "7", note: null })).toBeNull();
+    expect(await probe.run({ number: "7", note: null }, {} as ToolContext)).toBe(8);
+    expect(seen).toEqual({ number: 7 });
+    await expect(probe.run({}, {} as ToolContext)).rejects.toBeInstanceOf(ToolInputError);
+  });
+
+  it("sends the model a compact schema", () => {
+    expect(modelSchema(z.object({ a: z.string().trim().min(1).describe("d"), n: z.number().int().optional(), list: z.array(z.string()).min(1) }))).toEqual({
+      type: "object",
+      properties: { a: { type: "string", description: "d" }, n: { type: "integer" }, list: { type: "array", items: { type: "string" } } },
+      required: ["a", "list"],
+    });
+  });
+
+  it("carries its own preview length instead of a name check in the loop", () => {
+    expect(toolByName("repo_read_pull_request")!.previewChars).toBe(40_000);
+    expect(toolByName("repo_read_file")!.previewChars).toBeUndefined();
+  });
+});

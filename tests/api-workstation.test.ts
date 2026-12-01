@@ -144,7 +144,7 @@ describe("sandbox_run", () => {
     stubGithub();
     const workstations = fakeWorkstations();
     const { env } = apiHarness({ WORKSTATION: workstations.namespace, AGENT_GITHUB_TOKEN: "test-token" });
-    await expect(tool!.run({ command: "rm -rf /" }, contextFor(env))).rejects.toThrow(/Befehl muss/);
+    await expect(tool!.run({ command: "rm -rf /" }, contextFor(env))).rejects.toThrow(/Argument "command": erlaubt ist install, check/);
     await expect(tool!.run({ command: "check", repo: "someone/else" }, contextFor(env))).rejects.toThrow(/keinen Zugriff/);
     expect(workstations.jobs).toHaveLength(0);
   });

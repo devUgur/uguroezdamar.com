@@ -36,6 +36,9 @@ export function ProjectPage({ data }: { data: ProjectDetail }) {
               <Button asChild variant="outline" size="sm">
                 <Link href={`/?project=${project.id}&view=board`}>Tafel</Link>
               </Button>
+              <Button asChild variant="outline" size="sm">
+                <Link href={`/settings/projects/${project.id}/graph`}>Wissensgraph</Link>
+              </Button>
               {canManage ? (
                 <ActionForm action={startProjectChat} values={{ projectId: project.id }}>
                   <Submit>Chat starten</Submit>

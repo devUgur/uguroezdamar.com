@@ -7,6 +7,8 @@ import { budgetBlock, capacityBlock } from "../work/limits.ts";
 import { CHANGE_REQUEST } from "../work/plan.ts";
 import { loadTask } from "../work/tasks.ts";
 import { handoffOf, MAX_REWORK, VERIFY_CONVENTION } from "./delivery.ts";
+import { type DeliveryFacts, deliveryFacts, factsText } from "./facts.ts";
+import { latestReview, scoreStep } from "./scorers.ts";
 import { flowOf, nextStep, stepLabel } from "./flows.ts";
 import { pullRequestBranch } from "./branch.ts";
 import { closeSupersededPull, type Completion, completeWithoutOwner, type MergeConflict } from "./complete.ts";
@@ -15,6 +17,7 @@ import type { WorkflowPort } from "./port.ts";
 import { type MachineProgress, machineProgress } from "./progress.ts";
 import { startStep, type WorkflowRunRow } from "./steps.ts";
 import { parkStep, SeatWait, takeWait, waitingSteps } from "./waits.ts";
+import { OPEN, workflowRuns } from "./run-store.ts";
 
 /**
  * The workflow engine on SQL (ADR 0040 P3, ADR 0041). A step is an agent run; when the run ends, the runtime reports
@@ -28,14 +31,10 @@ export class WorkflowError extends Error {
   }
 }
 
-const OPEN = "('running', 'waiting_owner', 'awaiting_acceptance')";
-const RUN_COLUMNS = "id, tenant_id, task_id, project_id, status, kind, step, rework";
 export const workflowCaller = (tenantId: string): Caller => ({ actor: "workflow", tenantId, scopes: [] });
 
-async function openRun(env: Env, tenantId: string, taskId: string): Promise<WorkflowRunRow | null> {
-  return env.DB.prepare(`SELECT ${RUN_COLUMNS} FROM workflow_runs WHERE tenant_id = ? AND task_id = ? AND status IN ${OPEN}`)
-    .bind(tenantId, taskId)
-    .first<WorkflowRunRow>();
+function openRun(env: Env, tenantId: string, taskId: string): Promise<WorkflowRunRow | null> {
+  return workflowRuns(env.DB).open(tenantId, taskId);
 }
 
 async function changed(env: Env, run: WorkflowRunRow, status: string, step: string, note?: string) {
@@ -43,9 +42,7 @@ async function changed(env: Env, run: WorkflowRunRow, status: string, step: stri
 }
 
 async function waitForOwner(env: Env, run: WorkflowRunRow, note: string, blockTask = false): Promise<void> {
-  await env.DB.prepare("UPDATE workflow_runs SET status = 'waiting_owner', note = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?")
-    .bind(note.slice(0, 2_000), run.tenant_id, run.id)
-    .run();
+  await workflowRuns(env.DB).setStatus(run, "waiting_owner", note);
   if (blockTask && run.kind === "delivery") {
     await env.DB.prepare("/* tenant:parent */ UPDATE tasks SET status = 'blocked', output = ?, updated_at = unixepoch() WHERE id = ? AND status IN ('in_progress', 'review')")
       .bind(note.slice(0, 5_000), run.task_id)
@@ -54,19 +51,8 @@ async function waitForOwner(env: Env, run: WorkflowRunRow, note: string, blockTa
   await changed(env, run, "waiting_owner", run.step, note);
 }
 
-async function attemptsOf(env: Env, run: WorkflowRunRow, step: string): Promise<number> {
-  const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM workflow_steps WHERE tenant_id = ? AND run_id = ? AND step = ?").bind(run.tenant_id, run.id, step).first<{ n: number }>();
-  return row?.n ?? 0;
-}
-
-/** Implementation rounds in a row, counted since the last QA: a QA round resets the count. */
-async function roundsSinceQa(env: Env, run: WorkflowRunRow): Promise<number> {
-  const row = await env.DB.prepare(
-    `SELECT COUNT(*) AS n FROM workflow_steps WHERE tenant_id = ? AND run_id = ? AND step = 'implement'
-       AND rowid > COALESCE((SELECT MAX(rowid) FROM workflow_steps WHERE tenant_id = ? AND run_id = ? AND step = 'qa'), 0)`,
-  ).bind(run.tenant_id, run.id, run.tenant_id, run.id).first<{ n: number }>();
-  return row?.n ?? 0;
-}
+const attemptsOf = (env: Env, run: WorkflowRunRow, step: string) => workflowRuns(env.DB).attempts(run, step);
+const roundsSinceQa = (env: Env, run: WorkflowRunRow) => workflowRuns(env.DB).roundsSinceQa(run);
 
 /**
  * Starts a step, or parks it when it has to wait for a machine (waits.ts): the run stays `running`, its note says what
@@ -79,8 +65,7 @@ async function startOrWait(env: Env, caller: Caller, run: WorkflowRunRow, step: 
   } catch (error) {
     if (!(error instanceof SeatWait)) throw error;
     await parkStep(env, run.tenant_id, run.id, { step, note, attempt, branch: options.branch, reason: error.message });
-    await env.DB.prepare("UPDATE workflow_runs SET step = ?, status = 'running', note = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?")
-      .bind(step, error.message.slice(0, 2_000), run.tenant_id, run.id).run();
+    await workflowRuns(env.DB).moveTo(run, step, error.message);
     await emit(env, { tenantId: run.tenant_id, taskId: run.task_id, projectId: run.project_id ?? undefined, type: "implementation_placed", data: { where: "waiting", workflowRunId: run.id, reason: error.message } });
     await changed(env, run, "running", step, error.message);
     return null;
@@ -97,7 +82,7 @@ export async function resumeWaitingSteps(env: Env, tenantId?: string): Promise<n
   let started = 0;
   for (const wait of await waitingSteps(env, tenantId)) {
     if (!(await takeWait(env, wait.tenant_id, wait.run_id))) continue;
-    const run = await env.DB.prepare(`SELECT ${RUN_COLUMNS} FROM workflow_runs WHERE tenant_id = ? AND id = ?`).bind(wait.tenant_id, wait.run_id).first<WorkflowRunRow>();
+    const run = await workflowRuns(env.DB).get(wait.tenant_id, wait.run_id);
     // Cancelled or handed to the owner meanwhile: nothing to start.
     if (!run || run.status !== "running") continue;
     try {
@@ -109,7 +94,7 @@ export async function resumeWaitingSteps(env: Env, tenantId?: string): Promise<n
         await parkStep(env, wait.tenant_id, wait.run_id, { step: wait.step, note: wait.note ?? "", attempt: wait.attempt, branch: wait.branch ?? undefined, reason: error.message });
         // Only a new reason is news: the same wait is not announced with every sign of life of a machine.
         if (error.message !== wait.reason) {
-          await env.DB.prepare("UPDATE workflow_runs SET note = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(error.message.slice(0, 2_000), run.tenant_id, run.id).run();
+          await workflowRuns(env.DB).setNote(run, error.message);
           await changed(env, run, "running", wait.step, error.message);
         }
         continue;
@@ -123,10 +108,8 @@ export async function resumeWaitingSteps(env: Env, tenantId?: string): Promise<n
 async function begin(env: Env, caller: Caller, kind: "delivery" | "planning", task: { id: string; project_id: string | null }): Promise<{ workflowRunId: string; threadId: string | null }> {
   const id = crypto.randomUUID();
   const first = flowOf(kind)[0]!.id;
-  await env.DB.prepare("INSERT INTO workflow_runs (id, tenant_id, task_id, project_id, kind, status, step, started_by) VALUES (?, ?, ?, ?, ?, 'running', ?, ?)")
-    .bind(id, caller.tenantId, task.id, task.project_id, kind, first, caller.actor)
-    .run();
   const run: WorkflowRunRow = { id, tenant_id: caller.tenantId, task_id: task.id, project_id: task.project_id, status: "running", kind, step: first, rework: 0 };
+  await workflowRuns(env.DB).create(run, caller.actor);
   try {
     const threadId = await startOrWait(env, caller, run, first);
     if (threadId) await changed(env, run, "running", first);
@@ -165,15 +148,15 @@ export async function startPlanning(env: Env, caller: Caller, initiativeId: stri
  */
 export async function stepFinished(env: Env, input: { tenantId: string; threadId: string; outcome: "done" | "failed" | "cancelled"; output: string }): Promise<boolean> {
   const step = await env.DB.prepare(
-    "SELECT id, run_id, step, agent_id FROM workflow_steps WHERE tenant_id = ? AND thread_id = ? AND status IN ('running', 'waiting_approval')",
+    "SELECT id, run_id, step, agent_id, attempt FROM workflow_steps WHERE tenant_id = ? AND thread_id = ? AND status IN ('running', 'waiting_approval')",
   )
     .bind(input.tenantId, input.threadId)
-    .first<{ id: string; run_id: string; step: string; agent_id: string }>();
+    .first<{ id: string; run_id: string; step: string; agent_id: string; attempt: number }>();
   if (!step) {
     // A conversation that was a step stays the engine's: a late or stopped run of it must not move the task itself.
     return Boolean(await env.DB.prepare("SELECT 1 FROM workflow_steps WHERE tenant_id = ? AND thread_id = ?").bind(input.tenantId, input.threadId).first());
   }
-  const run = await env.DB.prepare(`SELECT ${RUN_COLUMNS} FROM workflow_runs WHERE tenant_id = ? AND id = ?`).bind(input.tenantId, step.run_id).first<WorkflowRunRow>();
+  const run = await workflowRuns(env.DB).get(input.tenantId, step.run_id);
   if (!run || run.status === "cancelled" || run.status === "done") return true;
 
   const pending = await env.DB.prepare("SELECT 1 FROM approvals WHERE tenant_id = ? AND thread_id = ? AND status = 'pending'").bind(input.tenantId, input.threadId).first();
@@ -183,7 +166,11 @@ export async function stepFinished(env: Env, input: { tenantId: string; threadId
     return true;
   }
 
-  const summary = input.outcome === "done" ? handoffOf(input.output) : input.output.slice(0, 2_000);
+  // Read once: the handoff names them and the scorers rate them.
+  const facts = input.outcome === "done" && run.kind === "delivery" && step.step === "implement" && run.project_id
+    ? await deliveryFacts(env.DB, run.tenant_id, run.project_id, run.task_id).catch(() => null)
+    : null;
+  const summary = input.outcome === "done" ? stepSummary(input.output, facts) : input.output.slice(0, 2_000);
   const closed = await env.DB.prepare(
     "UPDATE workflow_steps SET status = ?, summary = ?, finished_at = unixepoch() WHERE tenant_id = ? AND id = ? AND status IN ('running', 'waiting_approval')",
   )
@@ -195,6 +182,14 @@ export async function stepFinished(env: Env, input: { tenantId: string; threadId
     await waitForOwner(env, run, `${stepLabel(run.kind, step.step)} ist nicht durchgelaufen: ${input.output.slice(0, 500)}`, true);
     return true;
   }
+  await scoreStep(env.DB, { tenantId: run.tenant_id, stepId: step.id, runId: run.id, agentId: step.agent_id }, {
+    kind: run.kind,
+    step: step.step,
+    attempt: step.attempt ?? 1,
+    output: input.output,
+    facts,
+    review: run.kind === "delivery" && step.step === "qa" ? await latestReview(env.DB, run.task_id) : null,
+  });
   if (run.kind === "planning") {
     // The full answer is the step's artifact; the next roles read it, Ugur sees it in the office.
     await env.DB.prepare(
@@ -296,7 +291,7 @@ async function advance(env: Env, run: WorkflowRunRow, finished: string, output: 
         await waitForOwner(env, run, `QA hat die Arbeit ${run.rework + 1}-mal zurückgegeben: ${review.summary ?? ""}`);
         return;
       }
-      await env.DB.prepare("UPDATE workflow_runs SET rework = rework + 1 WHERE tenant_id = ? AND id = ?").bind(run.tenant_id, run.id).run();
+      await workflowRuns(env.DB).addRework(run);
       next = "implement";
       note = `QA hat Nacharbeit verlangt. Befund: ${review.summary ?? ""}\n${review.findings ?? ""}`.slice(0, 4_000);
     } else if (review?.verdict !== "pass") {
@@ -307,7 +302,7 @@ async function advance(env: Env, run: WorkflowRunRow, finished: string, output: 
   if (run.kind === "planning" && finished === "review") {
     const verdict = conceptVerdict(output);
     if (verdict.verdict === "changes_requested" && run.rework < MAX_CONCEPT_REWORK) {
-      await env.DB.prepare("UPDATE workflow_runs SET rework = rework + 1 WHERE tenant_id = ? AND id = ?").bind(run.tenant_id, run.id).run();
+      await workflowRuns(env.DB).addRework(run);
       next = "architecture";
       note = `Die Konzeptprüfung verlangt Nacharbeit:\n${verdict.summary}`.slice(0, 4_000);
     } else if (verdict.verdict !== "pass") {
@@ -319,7 +314,7 @@ async function advance(env: Env, run: WorkflowRunRow, finished: string, output: 
   // "max" a passed QA with a green run of the head commit finishes the ticket without him (complete.ts).
   if (!next) {
     if (run.kind === "delivery" && (await finishWithoutOwner(env, run)) !== "waiting") return;
-    await env.DB.prepare("UPDATE workflow_runs SET status = 'awaiting_acceptance', updated_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(run.tenant_id, run.id).run();
+    await workflowRuns(env.DB).setStatus(run, "awaiting_acceptance");
     await changed(env, run, "awaiting_acceptance", finished);
     if (run.kind === "delivery") await continueSprintOf(env, run.tenant_id, run.task_id);
     return;
@@ -376,7 +371,7 @@ async function closeAndRetry(env: Env, row: OpenStep, cause: string, event: "wor
     .bind(`${TIMEOUT_PREFIX} ${cause}`, row.tenant_id, row.id).run();
   if (!closed.meta.changes) return false;
   await env.AGENTS.get(threadObjectName(row.tenant_id, row.thread_id)).stop().catch(() => undefined);
-  const run = await env.DB.prepare(`SELECT ${RUN_COLUMNS} FROM workflow_runs WHERE tenant_id = ? AND id = ?`).bind(row.tenant_id, row.run_id).first<WorkflowRunRow>();
+  const run = await workflowRuns(env.DB).get(row.tenant_id, row.run_id);
   if (!run || run.status !== "running") return true;
   const label = stepLabel(run.kind, row.step);
   const note = `${label} wurde ohne Ergebnis beendet: ${cause}`;
@@ -420,8 +415,8 @@ export async function retryWorkflow(env: Env, caller: Caller, taskId: string, no
   if (run.kind === "delivery") {
     await env.DB.prepare("/* tenant:parent */ UPDATE tasks SET status = 'in_progress', updated_at = unixepoch() WHERE id = ? AND status IN ('blocked', 'review', 'qa')").bind(taskId).run();
   }
-  const waited = await env.DB.prepare("SELECT note FROM workflow_runs WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, run.id).first<{ note: string | null }>();
-  const reason = note || (waited?.note ? `Ugur startet eine weitere Runde. Grund, warum der Ablauf wartete: ${waited.note}` : run.kind === "delivery" && run.step === "qa" ? "Ugur hat nach der QA eine weitere Runde gestartet." : "");
+  const waited = await workflowRuns(env.DB).note(run);
+  const reason = note || (waited ? `Ugur startet eine weitere Runde. Grund, warum der Ablauf wartete: ${waited}` : run.kind === "delivery" && run.step === "qa" ? "Ugur hat nach der QA eine weitere Runde gestartet." : "");
   const started = await startOrWait(env, caller, run, step, run.kind === "delivery" && step === "implement" ? await withBranch(env, run, reason) : reason, (await attemptsOf(env, run, step)) + 1);
   if (started) await changed(env, run, "running", step);
 }
@@ -434,7 +429,7 @@ export async function cancelWorkflow(env: Env, caller: Caller, taskId: string): 
     .bind(caller.tenantId, run.id)
     .all<{ thread_id: string }>();
   await env.DB.batch([
-    env.DB.prepare("UPDATE workflow_runs SET status = 'cancelled', note = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(`Abgebrochen von ${caller.actor}`, caller.tenantId, run.id),
+    workflowRuns(env.DB).setStatusStatement(run, "cancelled", `Abgebrochen von ${caller.actor}`),
     env.DB.prepare("UPDATE workflow_steps SET status = 'cancelled', finished_at = unixepoch() WHERE tenant_id = ? AND run_id = ? AND status IN ('running', 'waiting_approval')").bind(caller.tenantId, run.id),
     env.DB.prepare("DELETE FROM workflow_waits WHERE tenant_id = ? AND run_id = ?").bind(caller.tenantId, run.id),
     env.DB.prepare(
@@ -458,11 +453,10 @@ async function finishWithoutOwner(env: Env, run: WorkflowRunRow): Promise<"merge
   }
   if (!completion.merged) {
     if (completion.conflict && run.rework < MAX_REWORK && (await reworkAfterConflict(env, run, completion.conflict))) return "reworking";
-    await env.DB.prepare("UPDATE workflow_runs SET note = ? WHERE tenant_id = ? AND id = ?").bind(`Wartet auf deine Abnahme: ${completion.reason}`.slice(0, 2_000), run.tenant_id, run.id).run();
+    await workflowRuns(env.DB).setNote(run, `Wartet auf deine Abnahme: ${completion.reason}`, false);
     return "waiting";
   }
-  await env.DB.prepare("UPDATE workflow_runs SET status = 'done', note = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?")
-    .bind(`Von der QA abgenommen und als #${completion.number} gemergt.`, run.tenant_id, run.id).run();
+  await workflowRuns(env.DB).setStatus(run, "done", `Von der QA abgenommen und als #${completion.number} gemergt.`);
   await changed(env, run, "done", run.step, `PR #${completion.number} gemergt`);
   await continueSprintOf(env, run.tenant_id, run.task_id);
   return "merged";
@@ -487,7 +481,7 @@ async function reworkAfterConflict(env: Env, run: WorkflowRunRow, conflict: Merg
   ].join("\n");
   try {
     await env.DB.batch([
-      env.DB.prepare("UPDATE workflow_runs SET rework = rework + 1 WHERE tenant_id = ? AND id = ?").bind(run.tenant_id, run.id),
+      workflowRuns(env.DB).addReworkStatement(run),
       env.DB.prepare("/* tenant:parent */ UPDATE tasks SET status = 'in_progress', updated_at = unixepoch() WHERE id = ? AND status IN ('qa', 'review')").bind(run.task_id),
     ]);
     await startOrWait(env, workflowCaller(run.tenant_id), run, "implement", note, (await attemptsOf(env, run, "implement")) + 1, { branch });
@@ -505,15 +499,14 @@ export async function completeDelivery(env: Env, caller: Caller, taskId: string)
   const run = await openRun(env, caller.tenantId, taskId);
   if (!run || run.kind !== "delivery" || run.status !== "awaiting_acceptance") throw new WorkflowError("Dieses Ticket wartet nicht auf eine Abnahme.");
   const merged = (await finishWithoutOwner(env, run)) === "merged";
-  const row = await env.DB.prepare("SELECT note FROM workflow_runs WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, run.id).first<{ note: string | null }>();
-  return { merged, note: row?.note ?? null };
+  return { merged, note: await workflowRuns(env.DB).note(run) };
 }
 
 /** Ugur accepted the task on the board: the workflow is done, and its sprint moves on. */
 export async function deliveryAccepted(env: Env, tenantId: string, taskId: string): Promise<void> {
   const run = await openRun(env, tenantId, taskId);
   if (run) {
-    await env.DB.prepare("UPDATE workflow_runs SET status = 'done', note = NULL, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(tenantId, run.id).run();
+    await workflowRuns(env.DB).setStatus(run, "done", null);
     await changed(env, run, "done", run.step);
   }
   await continueSprintOf(env, tenantId, taskId);
@@ -534,7 +527,7 @@ export async function approvePlanning(env: Env, caller: Caller, initiativeId: st
   )
     .bind(caller.tenantId, initiativeId, initiativeId)
     .first<{ id: string }>();
-  await env.DB.prepare("UPDATE workflow_runs SET status = 'done', note = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(`Freigegeben von ${caller.actor}`, caller.tenantId, run.id).run();
+  await workflowRuns(env.DB).setStatus(run, "done", `Freigegeben von ${caller.actor}`);
   await changed(env, run, "done", run.step, "Planung freigegeben");
   const issues = await publishBacklog(env, caller, initiativeId);
   const started = sprint ? await startSprint(env, caller.tenantId, sprint.id) : null;
@@ -554,8 +547,7 @@ export async function revisePlanning(env: Env, caller: Caller, initiativeId: str
     throw new WorkflowError(`Beschreibe, was sich am Plan ändern soll (${CHANGE_REQUEST_LENGTH.min} bis ${CHANGE_REQUEST_LENGTH.max.toLocaleString("de-DE")} Zeichen).`, 400);
   }
   // Claimed first: of two requests at once only one starts a new pass.
-  const claimed = await env.DB.prepare("UPDATE workflow_runs SET status = 'running', updated_at = unixepoch() WHERE tenant_id = ? AND id = ? AND status = 'awaiting_acceptance'").bind(caller.tenantId, run.id).run();
-  if (!claimed.meta.changes) throw new WorkflowError("Die Planung wurde gerade geändert. Bitte neu laden.");
+  if (!(await workflowRuns(env.DB).claim(run, "awaiting_acceptance", "running"))) throw new WorkflowError("Die Planung wurde gerade geändert. Bitte neu laden.");
   await env.DB.prepare(
     `INSERT INTO planning_artifacts (tenant_id, initiative_id, kind, version, content, agent_id, thread_id)
      VALUES (?, ?, ?, COALESCE((SELECT MAX(version) FROM planning_artifacts WHERE tenant_id = ? AND initiative_id = ? AND kind = ?), 0) + 1, ?, NULL, NULL)`,
@@ -725,6 +717,13 @@ export async function continueSprint(env: Env, tenantId: string, sprintId: strin
   return first;
 }
 
+/** A finished step's rating by one scorer (scorers.ts); reason is null for a full score. */
+export interface StepScoreView {
+  scorer: string;
+  score: number;
+  reason: string | null;
+}
+
 export interface WorkflowView {
   id: string;
   taskId: string;
@@ -735,24 +734,30 @@ export interface WorkflowView {
   note: string | null;
   updatedAt: number;
   /** `startedAt` in ms; `progress`: where the machine is that works on a running step, null in the cloud. */
-  steps: { step: string; label: string; agentId: string; threadId: string; attempt: number; status: string; summary: string | null; startedAt: number; progress: MachineProgress | null }[];
+  steps: { step: string; label: string; agentId: string; threadId: string; attempt: number; status: string; summary: string | null; startedAt: number; progress: MachineProgress | null; scores: StepScoreView[] }[];
 }
 
 /** Open workflows of a kind and those finished in the last two weeks, with their steps. */
 export async function listWorkflows(env: Env, tenantId: string, kind: "delivery" | "planning"): Promise<WorkflowView[]> {
-  const [runs, steps, progress] = await Promise.all([
+  const [runs, steps, progress, scores] = await Promise.all([
     env.DB.prepare(
       `SELECT id, task_id, kind, status, step, rework, note, updated_at FROM workflow_runs
         WHERE tenant_id = ? AND kind = ? AND (status IN ${OPEN} OR updated_at > unixepoch() - 14 * 86400) ORDER BY updated_at DESC LIMIT 100`,
     ).bind(tenantId, kind).all<{ id: string; task_id: string; kind: string; status: string; step: string; rework: number; note: string | null; updated_at: number }>(),
     env.DB.prepare(
-      `SELECT s.run_id, s.step, s.agent_id, s.thread_id, s.attempt, s.status, s.summary, s.started_at FROM workflow_steps s
+      `SELECT s.id, s.run_id, s.step, s.agent_id, s.thread_id, s.attempt, s.status, s.summary, s.started_at FROM workflow_steps s
          JOIN workflow_runs r ON r.id = s.run_id AND r.tenant_id = s.tenant_id
         WHERE s.tenant_id = ? AND r.kind = ? AND (r.status IN ${OPEN} OR r.updated_at > unixepoch() - 14 * 86400) ORDER BY s.started_at, s.rowid`,
-    ).bind(tenantId, kind).all<{ run_id: string; step: string; agent_id: string; thread_id: string; attempt: number; status: string; summary: string | null; started_at: number }>(),
+    ).bind(tenantId, kind).all<{ id: string; run_id: string; step: string; agent_id: string; thread_id: string; attempt: number; status: string; summary: string | null; started_at: number }>(),
     // Machines only implement tickets; a planning step has no progress of theirs.
     kind === "delivery" ? machineProgress(env, tenantId) : new Map<string, MachineProgress>(),
+    env.DB.prepare(
+      `SELECT sc.step_id, sc.scorer, sc.score, sc.reason FROM step_scores sc
+         JOIN workflow_runs r ON r.id = sc.run_id AND r.tenant_id = sc.tenant_id
+        WHERE sc.tenant_id = ? AND r.kind = ? AND (r.status IN ${OPEN} OR r.updated_at > unixepoch() - 14 * 86400) ORDER BY sc.scorer`,
+    ).bind(tenantId, kind).all<{ step_id: string; scorer: string; score: number; reason: string | null }>(),
   ]);
+  const scoresOf = (stepId: string) => scores.results.filter((row) => row.step_id === stepId).map((row) => ({ scorer: row.scorer, score: Number(row.score), reason: row.reason }));
   return runs.results.map((run) => ({
     id: run.id,
     taskId: run.task_id,
@@ -764,7 +769,7 @@ export async function listWorkflows(env: Env, tenantId: string, kind: "delivery"
     updatedAt: run.updated_at,
     steps: steps.results
       .filter((step) => step.run_id === run.id)
-      .map((step) => ({ step: step.step, label: stepLabel(run.kind, step.step), agentId: step.agent_id, threadId: step.thread_id, attempt: step.attempt, status: step.status, summary: step.summary, startedAt: step.started_at * 1000, progress: step.status === "running" ? (progress.get(step.thread_id) ?? null) : null })),
+      .map((step) => ({ step: step.step, label: stepLabel(run.kind, step.step), agentId: step.agent_id, threadId: step.thread_id, attempt: step.attempt, status: step.status, summary: step.summary, startedAt: step.started_at * 1000, progress: step.status === "running" ? (progress.get(step.thread_id) ?? null) : null, scores: scoresOf(step.id) })),
   }));
 }
 
@@ -782,3 +787,13 @@ export const sqlWorkflow: WorkflowPort = {
   accepted: deliveryAccepted,
   list: listDeliveries,
 };
+
+/**
+ * The handoff of a finished step (ADR 0056, A5). After an implementation the platform's facts come first: pull
+ * request, commit, verification and files, exactly as recorded. The agent's own handoff follows, shorter, for what
+ * only it knows (decisions, open points). Other steps keep their handoff as written.
+ */
+function stepSummary(output: string, facts: DeliveryFacts | null): string {
+  const text = facts ? factsText(facts) : "";
+  return text ? `Nachweise der Plattform:\n${text}\n\n${handoffOf(output, 1_200)}` : handoffOf(output);
+}

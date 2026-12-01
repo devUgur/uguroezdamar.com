@@ -12,6 +12,7 @@ import { pullRequestBranch } from "./branch.ts";
 import { HANDOFF_RULE } from "./delivery.ts";
 import { stepDefinition, stepLabel } from "./flows.ts";
 import { PLANNING_RULE } from "./planning.ts";
+import { workflowRuns } from "./run-store.ts";
 
 /** A workflow run as the engine reads it from SQL. */
 export interface WorkflowRunRow {
@@ -86,9 +87,7 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
   await env.DB.prepare("INSERT INTO workflow_steps (id, tenant_id, run_id, step, agent_id, thread_id, attempt, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'running')")
     .bind(crypto.randomUUID(), caller.tenantId, run.id, step, definition.agentId, threadId, attempt)
     .run();
-  await env.DB.prepare("UPDATE workflow_runs SET step = ?, status = 'running', note = NULL, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?")
-    .bind(step, caller.tenantId, run.id)
-    .run();
+  await workflowRuns(env.DB).moveTo({ tenant_id: caller.tenantId, id: run.id }, step, null);
 
   try {
     if (run.kind === "delivery" && step === "qa") {
