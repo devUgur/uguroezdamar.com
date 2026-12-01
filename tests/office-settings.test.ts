@@ -40,7 +40,7 @@ describe("the menu", () => {
   it("names every section with one word and says in a line what is inside", () => {
     expect(SETTINGS.map((group) => [group.label, group.sections.map((section) => section.label)])).toEqual([
       ["Arbeit", ["Projekte", "Team", "Berechtigungen"]],
-      ["Ressourcen", ["Modelle", "Rechner", "Verbrauch"]],
+      ["Ressourcen", ["Modelle", "Rechner", "Aktivität", "Verbrauch"]],
       ["Office", ["Daten", "Darstellung"]],
     ]);
     for (const section of SECTIONS) {
@@ -145,6 +145,9 @@ describe("connecting a machine from the office", () => {
     // The plans by name, and nothing while there is none.
     expect(codersText({ containers: true, coders: ["claude", "codex"] })).toBe("Claude Code, Codex");
     expect(codersText({ containers: true, coders: [] })).toBeNull();
+    // With accounts each CLI says what stands behind it; the default name adds nothing and is left out.
+    expect(codersText({ containers: true, coders: ["claude", "codex"], accounts: [{ coder: "claude", mode: "subscription", label: "Max privat" }, { coder: "codex", mode: "subscription", label: "Abo" }] })).toBe("Claude Code (Abo „Max privat“), Codex (Abo)");
+    expect(codersText({ containers: true, coders: ["claude"], accounts: [{ coder: "claude", mode: "api", label: "Arbeit" }] })).toBe("Claude Code (API-Schlüssel „Arbeit“)");
     expect(MODEL_RULE).toContain("Sonnet");
     // What the API says about readiness counts before the seat's own facts.
     expect(missing(seat({ readiness: { state: "blocked", blockers: ["coder_paused"] } }), "dev").map((entry) => entry.command)).toEqual([null]);

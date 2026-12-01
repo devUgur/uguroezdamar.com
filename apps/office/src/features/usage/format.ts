@@ -18,6 +18,7 @@ export const PRICE_SOURCE: Record<string, string> = {
   provider_default: "Schätzung je Anbieter",
   paid_default: "Sicherheitsschätzung",
   free: "kostenlos",
+  subscription: "im Abo, ohne Preis je Token",
 };
 
 export const PRICE_TIER: Record<string, string> = {

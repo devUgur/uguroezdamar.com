@@ -37,8 +37,21 @@ export interface ModelDefault {
   model: string;
 }
 
+export type CoderTier = "small" | "standard" | "large";
+
+/** A coding CLI of the owner's machines with what it can be told to use per class of ticket (agent API, ADR 0056). */
+export interface CoderEntry {
+  id: string;
+  label: string;
+  options: { id: string; label: string; note?: string }[];
+  /** Null: the CLI has nothing to choose. */
+  tiers: Record<CoderTier, { builtin: string; chosen: string | null }> | null;
+}
+
 export interface Catalog {
   providers: Provider[];
+  /** Missing from an API before the CLIs had a choice. */
+  coders?: CoderEntry[];
   aliases: Record<string, { provider: string; model: string }[]>;
   defaults: ModelDefault[];
   agentAliases: Record<string, string>;

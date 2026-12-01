@@ -1,4 +1,4 @@
-import { ChartColumnIcon, CpuIcon, DatabaseIcon, FolderGit2Icon, LayoutDashboardIcon, MonitorIcon, PaletteIcon, ShieldCheckIcon, UsersIcon, type LucideIcon } from "lucide-react";
+import { ActivityIcon, ChartColumnIcon, CpuIcon, DatabaseIcon, FolderGit2Icon, LayoutDashboardIcon, MonitorIcon, PaletteIcon, ShieldCheckIcon, UsersIcon, type LucideIcon } from "lucide-react";
 
 export interface SettingsSection {
   path: string;
@@ -34,6 +34,7 @@ export const SETTINGS: SettingsGroup[] = [
     sections: [
       { path: "/settings/models", label: "Modelle", hint: "Anbieter, ihre Schlüssel und das Standardmodell je Rolle", icon: CpuIcon },
       { path: "/settings/machines", label: "Rechner", hint: "Arbeitsplätze: deine Computer und die Cloud", icon: MonitorIcon },
+      { path: "/settings/activity", label: "Aktivität", hint: "Was gerade läuft, an welchem Platz, mit welchem Konto, und jeder Lauf davor", icon: ActivityIcon },
       { path: "/settings/usage", label: "Verbrauch", hint: "Kosten, Limits, Kontingente und jeder Lauf", icon: ChartColumnIcon },
     ],
   },

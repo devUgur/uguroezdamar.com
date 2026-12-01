@@ -18,6 +18,13 @@ export interface SeatDevice {
   memoryBytes: number | null;
 }
 
+/** The account behind a CLI's sign-in on a machine: the owner's name for it, and whether it is a plan or an API key. */
+export interface SeatAccount {
+  coder: string;
+  mode: "subscription" | "api";
+  label: string;
+}
+
 /** The part of a seat these words need; both features' seats fit. */
 export interface SeatFacts {
   kind: "node" | "cloud";
@@ -26,7 +33,7 @@ export interface SeatFacts {
   readiness?: Readiness;
   sameMachineAs?: { seatId: string; name: string; certain: boolean } | null;
   device: SeatDevice | null;
-  capabilities: { containers: boolean; coders: string[] } | null;
+  capabilities: { containers: boolean; coders: string[]; accounts?: SeatAccount[] } | null;
   lastSeenAt: number | null;
   jobs: { status?: "running" | "waiting_approval" }[];
 }
@@ -65,9 +72,26 @@ export function readinessOf(seat: SeatFacts): Readiness {
 
 const CODER: Record<string, string> = { claude: "Claude Code", codex: "Codex", copilot: "GitHub Copilot" };
 
-/** The plans a machine programs with, by name; null while it has none or does not say. */
+export const coderName = (coder: string) => CODER[coder] ?? coder;
+
+/** An account in words: „Abo Max privat“ or „API-Schlüssel Arbeit“. */
+export function accountText(account: Pick<SeatAccount, "mode" | "label">): string {
+  const kind = account.mode === "api" ? "API-Schlüssel" : "Abo";
+  return account.label === kind || account.label === "Abo" ? kind : `${kind} „${account.label}“`;
+}
+
+/**
+ * The CLIs a machine programs with, each with the account behind it; null while it has none or does not say. An agent
+ * from before accounts names only its CLIs.
+ */
 export function codersText(capabilities: SeatFacts["capabilities"]): string | null {
-  return capabilities?.coders.length ? capabilities.coders.map((coder) => CODER[coder] ?? coder).join(", ") : null;
+  if (!capabilities?.coders.length) return null;
+  return capabilities.coders
+    .map((coder) => {
+      const account = capabilities.accounts?.find((entry) => entry.coder === coder);
+      return account ? `${coderName(coder)} (${accountText(account)})` : coderName(coder);
+    })
+    .join(", ");
 }
 
 /**
@@ -75,7 +99,7 @@ export function codersText(capabilities: SeatFacts["capabilities"]): string | nu
  * coderTier) and the names are Claude Code's (tooling/cli coders/claude.ts); Codex and Copilot keep their plan's model.
  */
 export const MODEL_RULE =
-  "Claude Code arbeitet mit Sonnet. Kleine Tickets (Tippfehler, Umbenennen, Doku) gehen an Haiku, kritische (Sicherheit, Architektur, Produktion) an Opus. Schickt die QA ein Ticket zurück, läuft die nächste Runde eine Klasse höher. Welches Modell lief, steht im Verlauf des Tickets an jedem Schritt.";
+  "Eingebaut arbeitet Claude Code mit Sonnet. Kleine Tickets (Tippfehler, Umbenennen, Doku) gehen an Haiku, kritische (Sicherheit, Architektur, Produktion) an Opus. Schickt die QA ein Ticket zurück, läuft die nächste Runde eine Klasse höher. Welches Modell eine Klasse bekommt, stellst du unter Modelle ein; welches lief und über welches Konto, steht unter Aktivität.";
 
 const PLATFORM: Record<string, string> = { win32: "Windows", darwin: "macOS", linux: "Linux" };
 

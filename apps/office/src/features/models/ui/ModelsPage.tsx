@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { Button } from "@ugur/ui";
-import { Block, listBox, Nothing, Notice, Page } from "@/src/ui/parts";
+import { Block, listBox, Nothing, Notice, Page, textLink } from "@/src/ui/parts";
 import type { ModelSettings } from "../types";
+import { CoderModels } from "./CoderModels";
 import { CustomProviderForm } from "./CustomProviderForm";
 import { ProviderRow } from "./ProviderRow";
 import { RoleDefaults } from "./RoleDefaults";
@@ -31,9 +32,25 @@ export function ModelsPage({ settings }: { settings: ModelSettings }) {
 
       {catalog ? (
         <>
-          <Block title="Standardmodell je Rolle" hint="Fällt das gewählte Modell aus, geht es in der eingebauten Reihenfolge weiter. In privaten Projekten antworten nur Anbieter ohne Datenauswertung.">
+          <Block title="Standardmodell je Rolle (Cloud, über API-Schlüssel)" hint="Fällt das gewählte Modell aus, geht es in der eingebauten Reihenfolge weiter. In privaten Projekten antworten nur Anbieter ohne Datenauswertung.">
             <RoleDefaults catalog={catalog} canManage={canManage} />
           </Block>
+          {catalog.coders?.length ? (
+            <Block
+              title="Coding-CLIs auf deinen Rechnern"
+              hint={
+                <>
+                  Ein Rechner programmiert mit dem CLI, das dort angemeldet ist: über dein Abo, oder mit einem API-Schlüssel, der nur auf diesem Rechner liegt. Die Plattform stuft jedes Ticket in eine Klasse ein; hier steht, welches Modell die Klasse bekommt. Welches Konto ein Rechner nutzt, steht unter{" "}
+                  <Link href="/settings/machines" className={textLink}>
+                    Rechner
+                  </Link>
+                  .
+                </>
+              }
+            >
+              <CoderModels coders={catalog.coders} canManage={canManage} />
+            </Block>
+          ) : null}
           <Block title={`Aktive Anbieter (${active.length})`} hint="Aufklappen zeigt Modelle mit Preis und Verbrauch der letzten 30 Tage, Guthaben und Schlüssel.">
             {active.length ? <ul className={listBox}>{active.map(row)}</ul> : <Nothing>Noch kein Anbieter hat einen Schlüssel.</Nothing>}
           </Block>

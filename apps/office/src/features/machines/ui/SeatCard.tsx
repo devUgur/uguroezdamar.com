@@ -60,7 +60,7 @@ export function SeatCard({ seat, stage, names, canManage }: SeatCardProps) {
         </p>
       )}
 
-      {isNode && codersText(seat.capabilities) ? <p className="text-sm text-muted-foreground">Programmiert mit deinem Abo: {codersText(seat.capabilities)}</p> : null}
+      {isNode && codersText(seat.capabilities) ? <p className="text-sm text-muted-foreground">Programmiert mit: {codersText(seat.capabilities)}</p> : null}
 
       {seat.sameMachineAs ? (
         <p role="status" className="border-t border-border/60 pt-3 text-sm">
