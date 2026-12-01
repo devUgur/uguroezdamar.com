@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { Env } from "../apps/api/src/env.ts";
 import { SubrequestBudget } from "../apps/api/src/runtime/budget.ts";
+import { AGENTS } from "../apps/api/src/agents/registry.ts";
 import type { ToolContext } from "../apps/api/src/tools/port.ts";
 import { toolByName } from "../apps/api/src/tools/registry.ts";
+import { PLAN_REVISE, planConversationTools } from "../apps/api/src/tools/work.ts";
+import { planConversation } from "../apps/api/src/work/plan.ts";
 import { continueSprint, stepFinished } from "../apps/api/src/workflow/engine.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
@@ -230,6 +233,53 @@ describe("planning an initiative", () => {
     await expect(propose({ name: "Sprint 3", goal: "Noch einmal das Profil ausliefern", taskIds: [profile] })).rejects.toThrow(/Liegt schon in einem Sprint: „Profil“/);
     // proposed within the same second, the sprints still have their order
     expect((await db.rows<{ id: string }>("SELECT id FROM sprints ORDER BY created_at, id")).map((row) => row.id)).toEqual([first.sprintId, second.sprintId]);
+  });
+
+  it("opens one conversation with the planner per initiative, where a change request goes back into the planning", async () => {
+    const harness = setup();
+    const { request, env, db } = harness;
+    const { initiativeId, planner } = await planned(harness);
+    const create = toolByName("task_create")!;
+    const epic = ((await create.run({ kind: "epic", title: "Anmeldung", acceptanceCriteria: "Kunden können sich anmelden" }, planner)) as { id: string }).id;
+    const login = ((await create.run({ kind: "story", parentId: epic, title: "Login-Seite", acceptanceCriteria: "Login mit E-Mail", storyPoints: 3 }, planner)) as { id: string }).id;
+    await toolByName("sprint_propose")!.run({ name: "Sprint 1", goal: "Kunden können sich anmelden", taskIds: [login] }, planner);
+    const step = (await open(db))!.thread_id;
+
+    // the conversation is a thread of the planner on the initiative that is no step; the next visit finds it again
+    const opened = await request(`/api/initiatives/${initiativeId}/conversation`, { method: "POST" });
+    expect(opened.status).toBe(201);
+    const { threadId } = opened.body as { threadId: string };
+    expect(threadId).not.toBe(step);
+    expect(await db.prepare("SELECT agent_id, project_id, task_id FROM threads WHERE id = ?").bind(threadId).first()).toEqual({ agent_id: "product-owner", project_id: "uguroezdamar", task_id: initiativeId });
+    expect((await request(`/api/initiatives/${initiativeId}/conversation`, { method: "POST" })).body).toEqual({ threadId, created: false });
+    expect((await request("/api/initiatives/00000000-0000-4000-8000-000000000000/conversation", { method: "POST" })).status).toBe(404);
+
+    // there the planner knows the plan and where it stands; a step of the planning gets its own prompt instead
+    const talk = await planConversation(env, "owner", initiativeId, threadId, PLAN_REVISE);
+    expect(talk).toContain("Der Planer arbeitet gerade am Plan");
+    expect(talk).toContain("1. Sprint 1 (planned). Ziel: Kunden können sich anmelden");
+    expect(talk).toContain("- Login-Seite (3 Punkte)");
+    expect(talk).toContain("· Login mit E-Mail");
+    expect(await planConversation(env, "owner", initiativeId, step, PLAN_REVISE)).toBeNull();
+    expect(await planConversation(env, "owner", login, threadId, PLAN_REVISE)).toBeNull();
+    // it reads and sends the plan back; the draft itself only the planning step writes
+    const tools = planConversationTools(AGENTS["product-owner"]!.tools);
+    expect(tools).toContain(PLAN_REVISE);
+    expect(tools).toContain("tasks_list");
+    expect(tools.filter((name) => ["task_create", "task_refine", "sprint_propose", "ask_owner"].includes(name))).toEqual([]);
+    expect(AGENTS["product-owner"]!.tools).not.toContain(PLAN_REVISE);
+
+    // while the planner is still at work nothing can be sent back; once the plan waits for Ugur, it can
+    const talking = { ...planner, threadId };
+    const revise = toolByName(PLAN_REVISE)!;
+    await expect(revise.run({ changes: "Bitte den Login in zwei Tickets teilen." }, talking)).rejects.toThrow(/wartet gerade nicht auf deine Freigabe/);
+    await done(env, step, "Plan v1.\nÜbergabe:\n- bitte freigeben");
+    expect(await planConversation(env, "owner", initiativeId, threadId, PLAN_REVISE)).toContain("wartet auf Ugurs Freigabe");
+    expect(await revise.run({ changes: "Bitte den Login in zwei Tickets teilen." }, talking)).toMatchObject({ round: 1 });
+    expect(await open(db)).toMatchObject({ step: "plan", attempt: 2 });
+    expect(await db.rows("SELECT title FROM tasks WHERE kind IN ('epic', 'story', 'task')")).toEqual([]);
+    // the conversation stays what it is: the new pass has a thread of its own
+    expect((await request(`/api/initiatives/${initiativeId}/conversation`, { method: "POST" })).body).toEqual({ threadId, created: false });
   });
 
   it("refuses a wish without substance and a plan that is not ready", async () => {

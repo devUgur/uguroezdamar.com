@@ -1,5 +1,6 @@
 import { createTask, TASK_STATUSES } from "../work/tasks.ts";
 import { createInitiative } from "../work/initiatives.ts";
+import { revisePlanning, WorkflowError } from "../workflow/engine.ts";
 import type { Tool } from "./port.ts";
 import { str, ToolInputError } from "./port.ts";
 
@@ -254,4 +255,42 @@ const initiativeStart: Tool = {
   },
 };
 
-export const workTools: Tool[] = [tasksList, taskCreate, taskRefine, askOwner, sprintPropose, initiativeStart];
+/** Offered only in the conversation about an initiative's plan (runtime/thread-runtime.ts), never in a planning step. */
+export const PLAN_REVISE = "plan_revise";
+/**
+ * Not for the conversation about a plan: what writes the draft, because only the planning step does that, and
+ * ask_owner, because Ugur is in the conversation and an open question would hold up the next planning step.
+ */
+const STEP_ONLY_TOOLS = ["task_create", "task_refine", "sprint_propose", "ask_owner"];
+
+/** The tools of the planner in a conversation about a plan: everything that reads, and the way back into the planning. */
+export function planConversationTools(tools: readonly string[]): string[] {
+  return [...tools.filter((name) => !STEP_ONLY_TOOLS.includes(name)), PLAN_REVISE];
+}
+
+const planRevise: Tool = {
+  requiresProject: true,
+  spec: {
+    name: PLAN_REVISE,
+    description:
+      "Schickt den Plan dieses Vorhabens mit Ugurs Änderungswünschen zurück in die Planung: Der Planungsschritt läuft neu und ersetzt den bisherigen Entwurf. Nur wenn Ugur die Änderung in diesem Gespräch verlangt hat und der Plan auf seine Freigabe wartet.",
+    parameters: {
+      type: "object",
+      properties: { changes: { type: "string", description: "Was sich am Plan ändern soll, in Ugurs Sinn und vollständig: der Planer liest nur das" } },
+      required: ["changes"],
+    },
+  },
+  async run(args, context) {
+    if (!context.taskId) throw new ToolInputError("Dieses Gespräch gehört zu keinem Vorhaben.");
+    try {
+      const revised = await revisePlanning(context.env, { actor: `agent:${context.agentId}`, tenantId: context.tenantId, scopes: [] }, context.taskId, str(args, "changes"));
+      return { round: revised.round, note: "Der Planungsschritt läuft neu. Ugur sieht den überarbeiteten Plan beim Vorhaben im Office und gibt ihn dort frei." };
+    } catch (error) {
+      // Not waiting for his approval, or too short: the planner tells Ugur why nothing changed.
+      if (error instanceof WorkflowError) throw new ToolInputError(error.message);
+      throw error;
+    }
+  },
+};
+
+export const workTools: Tool[] = [tasksList, taskCreate, taskRefine, askOwner, sprintPropose, initiativeStart, planRevise];

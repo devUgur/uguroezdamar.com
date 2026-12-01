@@ -459,6 +459,17 @@ export async function loadInitiativePlan(initiativeId: string): Promise<OfficePl
   }
 }
 
+/** The conversation with the planner about this plan; it belongs to the initiative and is found again on every visit. */
+export async function openInitiativeChat(initiativeId: string): Promise<ActionResult & { threadId?: string }> {
+  try {
+    if (!TASK_ID.test(initiativeId)) return { ok: false, error: "Ungültiges Vorhaben." };
+    const result = await agentsApi<{ threadId: string }>(`/api/initiatives/${initiativeId}/conversation`, await actor(), { method: "POST" });
+    return { ok: true, threadId: result.threadId };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
 /** Sends the plan back to the planner with what should change; the planning step runs again. */
 export async function reviseInitiative(initiativeId: string, changes: string): Promise<ActionResult> {
   try {

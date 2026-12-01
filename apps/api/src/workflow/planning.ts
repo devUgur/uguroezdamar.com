@@ -5,6 +5,9 @@ import type { StepDefinition } from "./delivery.ts";
  * wish, one planner turns it into requirements, an architecture sketch, a backlog and a proposed sprint; then Ugur
  * approves. Data only; the engine runs it. Each step's full answer is kept as an artifact.
  */
+/** The agent that writes the plan, and that Ugur talks to about it (work/initiatives.ts). */
+export const PLANNER = "product-owner";
+
 export const PLANNING: StepDefinition[] = [
   {
     id: "intake",
@@ -15,7 +18,7 @@ export const PLANNING: StepDefinition[] = [
   },
   {
     id: "plan",
-    agentId: "product-owner",
+    agentId: PLANNER,
     label: "Planung",
     redrafts: true,
     instruction: [

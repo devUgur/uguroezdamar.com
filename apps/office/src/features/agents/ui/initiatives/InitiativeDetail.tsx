@@ -3,9 +3,10 @@
 import { useEffect, useState, useTransition } from "react";
 import { cn } from "@ugur/core";
 import { Button, toast } from "@ugur/ui";
-import { answerInitiative, approveInitiative, loadInitiativePlan, reviseInitiative } from "../../actions";
+import { answerInitiative, approveInitiative, loadInitiativePlan, openInitiativeChat, reviseInitiative } from "../../actions";
 import type { AgentSummary, OfficeInitiative, OfficePlan } from "../../types";
 import { DeliveryProgress } from "../board/DeliveryProgress";
+import { openThread } from "../chat/ThreadLink";
 import { InitiativePlan } from "./InitiativePlan";
 import { PLANNING_STEPS } from "./phase";
 import { planKey } from "./plan";
@@ -48,6 +49,15 @@ export function InitiativeDetail({ initiative, agents, onChanged }: InitiativeDe
     });
   }
 
+  /** The conversation about this plan: questions, variants, and change requests the planner sends back into the planning. */
+  function talk() {
+    startTransition(async () => {
+      const result = await openInitiativeChat(initiative.id);
+      if (result.ok && result.threadId) openThread(result.threadId);
+      else toast.error(result.error ?? "Das Gespräch konnte nicht geöffnet werden.");
+    });
+  }
+
   return (
     <>
         <section className="flex flex-col gap-1">
@@ -57,6 +67,9 @@ export function InitiativeDetail({ initiative, agents, onChanged }: InitiativeDe
               Backlog: {initiative.backlog.epic ?? 0} Epics, {initiative.backlog.story ?? 0} Stories, {initiative.backlog.task ?? 0} Tasks
             </p>
           ) : null}
+          <Button type="button" variant="outline" size="sm" className="mt-1 self-start" disabled={pending} onClick={talk}>
+            Mit dem Planer sprechen
+          </Button>
         </section>
 
         {open.length ? (

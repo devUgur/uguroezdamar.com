@@ -153,3 +153,44 @@ export async function planOf(env: Env, tenantId: string, initiativeId: string): 
     changeRequests: requests.results.map((row) => ({ version: Number(row.version), text: row.content, createdAt: Number(row.created_at) })),
   };
 }
+
+const PLANNING_STATE: Record<string, string> = {
+  running: "Der Planer arbeitet gerade am Plan. Ändern lässt er sich erst wieder, wenn er auf Ugurs Freigabe wartet.",
+  waiting_owner: "Die Planung wartet auf Ugur (Rückfragen oder ein Fehler); der Plan unten ist noch nicht fertig.",
+  awaiting_acceptance: "Der Plan ist fertig und wartet auf Ugurs Freigabe. Bis dahin kann er überarbeitet werden.",
+  done: "Ugur hat den Plan freigegeben; er wird umgesetzt. Überarbeiten lässt er sich nicht mehr: Was jetzt dazukommt, ist ein neues Ticket oder ein neues Vorhaben.",
+  cancelled: "Die Planung wurde abgebrochen.",
+};
+
+const ticketLine = (ticket: PlanTicket) =>
+  [
+    `   - ${ticket.title}${ticket.storyPoints ? ` (${ticket.storyPoints} Punkte)` : ""}${ticket.dependsOn.length ? `, braucht: ${ticket.dependsOn.map((entry) => entry.title).join(", ")}` : ""}`,
+    ...ticket.acceptanceCriteria.slice(0, 6).map((criterion) => `     · ${criterion.slice(0, 200)}`),
+  ].join("\n");
+
+/**
+ * What the planner knows in a conversation with Ugur about an initiative's plan: the wish, where the planning stands
+ * and the plan as Ugur sees it. Null when the conversation is none: the task is no initiative, or the thread is a
+ * step of the workflow, which gets its own prompt (workflow/steps.ts).
+ */
+export async function planConversation(env: Env, tenantId: string, taskId: string, threadId: string, reviseTool: string): Promise<string | null> {
+  const initiative = await env.DB.prepare(
+    `SELECT t.title, t.description,
+            (SELECT r.status FROM workflow_runs r WHERE r.tenant_id = t.tenant_id AND r.task_id = t.id AND r.kind = 'planning' ORDER BY r.updated_at DESC LIMIT 1) AS planning
+       FROM tasks t WHERE t.tenant_id = ? AND t.id = ? AND t.kind = 'initiative'
+        AND NOT EXISTS (SELECT 1 FROM workflow_steps s WHERE s.tenant_id = t.tenant_id AND s.thread_id = ?)`,
+  ).bind(tenantId, taskId, threadId).first<{ title: string; description: string | null; planning: string | null }>();
+  if (!initiative) return null;
+  const plan = await planOf(env, tenantId, taskId);
+  const sprints = plan.sprints.map((sprint, index) => `${index + 1}. ${sprint.name} (${sprint.status}). Ziel: ${sprint.goal ?? "keines"}\n${sprint.tickets.map(ticketLine).join("\n")}`);
+  return [
+    "",
+    `Dies ist ein Gespräch mit Ugur über den Plan des Vorhabens „${initiative.title}“, kein Planungsschritt: Antworte ihm direkt in normalem Text, auch wenn dein Auftrag oben anderes nennt.`,
+    `Stand: ${PLANNING_STATE[initiative.planning ?? ""] ?? "Für dieses Vorhaben läuft keine Planung."}`,
+    `Ugurs Wunsch:\n${(initiative.description ?? initiative.title).slice(0, 2_000)}`,
+    sprints.length ? `Der Plan, wie Ugur ihn im Office sieht (Sprints in der Reihenfolge, in der sie laufen):\n${sprints.join("\n")}` : "Der Plan hat noch keine Sprints.",
+    plan.unplanned.length ? `In keinem Sprint:\n${plan.unplanned.map(ticketLine).join("\n")}` : "",
+    plan.changeRequests.length ? `Was Ugur schon ändern ließ:\n${plan.changeRequests.map((request) => `${request.version}. ${request.text.slice(0, 600)}`).join("\n")}` : "",
+    `Erkläre den Plan, beantworte Fragen dazu und zeig Varianten mit ihren Folgen. Tickets und Sprints legst du in diesem Gespräch nicht selbst an und änderst sie nicht. Will Ugur etwas am Plan ändern und wartet der Plan auf seine Freigabe, fasse zusammen, was sich ändern soll, und rufe ${reviseTool} damit auf: Der Planungsschritt läuft dann neu und ersetzt den Entwurf, nichts entsteht doppelt. Rufe ${reviseTool} erst auf, wenn klar ist, was er will; im Zweifel frag nach. Freigeben kann nur Ugur selbst, beim Vorhaben im Office.`,
+  ].filter((part, index) => index === 0 || part).join("\n\n").slice(0, 14_000);
+}

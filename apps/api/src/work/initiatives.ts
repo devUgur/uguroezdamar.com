@@ -1,6 +1,7 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { approvePlanning, cancelWorkflow, listWorkflows, publishBacklog, retryWorkflow, revisePlanning, startPlanning, WorkflowError } from "../workflow/engine.ts";
+import { PLANNER } from "../workflow/planning.ts";
 import { CHANGE_REQUEST, planOf } from "./plan.ts";
 import { createTask } from "./tasks.ts";
 
@@ -86,6 +87,30 @@ export async function handleInitiatives(request: Request, env: Env, caller: Call
     const id = plan[1] ?? "";
     const initiative = await env.DB.prepare("SELECT 1 FROM tasks WHERE tenant_id = ? AND id = ? AND kind = 'initiative'").bind(caller.tenantId, id).first();
     return initiative ? json(await planOf(env, caller.tenantId, id)) : json({ error: "Vorhaben nicht gefunden." }, 404);
+  }
+
+  // The conversation with the planner about this plan: bound to the initiative, found again on the next visit.
+  const talk = path.match(/^\/api\/initiatives\/([0-9a-f-]{36})\/conversation$/);
+  if (talk && request.method === "POST") {
+    const id = talk[1] ?? "";
+    const [initiative, planner, existing] = await Promise.all([
+      env.DB.prepare("SELECT project_id, title FROM tasks WHERE tenant_id = ? AND id = ? AND kind = 'initiative'").bind(caller.tenantId, id).first<{ project_id: string; title: string }>(),
+      env.DB.prepare("SELECT 1 FROM agents WHERE id = ? AND active = 1").bind(PLANNER).first(),
+      // A step of the planning has a thread on the initiative too; the conversation is the one that is no step.
+      env.DB.prepare(
+        `SELECT h.id FROM threads h WHERE h.tenant_id = ? AND h.task_id = ? AND h.agent_id = ? AND h.archived = 0
+            AND NOT EXISTS (SELECT 1 FROM workflow_steps s WHERE s.tenant_id = h.tenant_id AND s.thread_id = h.id)
+          ORDER BY h.updated_at DESC LIMIT 1`,
+      ).bind(caller.tenantId, id, PLANNER).first<{ id: string }>(),
+    ]);
+    if (!initiative) return json({ error: "Vorhaben nicht gefunden." }, 404);
+    if (existing) return json({ threadId: existing.id, created: false });
+    if (!planner) return json({ error: "Der Planer ist pausiert." }, 409);
+    const threadId = crypto.randomUUID();
+    await env.DB.prepare("INSERT INTO threads (id, tenant_id, agent_id, project_id, task_id, title, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .bind(threadId, caller.tenantId, PLANNER, initiative.project_id, id, `Plan besprechen: ${initiative.title}`.slice(0, 120), caller.actor)
+      .run();
+    return json({ threadId, created: true }, 201);
   }
 
   const match = path.match(/^\/api\/initiatives\/([0-9a-f-]{36})\/(answers|approve|revise|cancel|publish)$/);
