@@ -2,7 +2,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { CODER_IDS, type CoderId } from "../coders/port.ts";
 import { CODERS } from "../coders/registry.ts";
-import { CoderVault, NODES_DIRECTORY, processAlive, removeProtected } from "../coders/vault.ts";
+import { CoderVault, NODES_DIRECTORY, removeProtected } from "../coders/vault.ts";
+import { processAlive } from "../lib/process-alive.ts";
 import { dockerRunning, pairedNodeIds } from "../lib/machine-setup.ts";
 import type { Stage } from "../lib/stages.ts";
 

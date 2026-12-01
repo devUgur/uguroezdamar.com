@@ -37,6 +37,8 @@ export interface CoderAdapter {
   credential: CoderCredential;
   /** Fixed, non-secret variables of the container. */
   env: Record<string, string>;
+  /** The hosts the CLI needs for its model and its sign-in, by exact name. Besides the registries, all its container reaches. */
+  hosts: string[];
   /** How to get the credential, as the CLI tells the owner. */
   instructions: string;
   /**

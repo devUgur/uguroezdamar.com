@@ -6,13 +6,15 @@ import { join } from "node:path";
 import { CODER_TIERS, type CoderAdapter, type CoderFailure, type CoderId, type CoderTier } from "../coders/port.ts";
 import { coderById } from "../coders/registry.ts";
 import type { CoderSession } from "../coders/vault.ts";
+import { openEgress, refusedLine, REGISTRY_HOSTS, type Egress } from "../egress/egress.ts";
 import type { CoderItem, CoderLine } from "./coder-stream.ts";
-import { dockerArgs, IMAGE, redactOutput, type StepOutcome } from "./node-job.ts";
+import { dockerArgs, IMAGE, redactOutput, type StepOutcome, withRegistries } from "./node-job.ts";
 
 /**
  * The developer on the owner's machine (local-developer-plan.md, L3; ADR 0052). A coding CLI works on a fresh checkout
- * in a container: its own image, no host paths but the job folder, no capabilities, no GitHub access. It signs in with
- * the owner's plan through a sign-in of this node, opened for this one container. Afterwards the node collects the
+ * in a container: its own image, no host paths but the job folder, no capabilities, no GitHub access, and
+ * a network that reaches only the CLI's own hosts and the package registries (egress/). It signs in with the owner's
+ * plan through a sign-in of this node, opened for this one container. Afterwards the node collects the
  * changed files and checks them itself with the repository's own "check" script; the platform commits them. The CLI
  * never commits or pushes. Which CLI it is, is the adapter's business (coders/).
  */
@@ -153,9 +155,9 @@ export async function ensureCoderImage(adapter: CoderAdapter, log: (line: string
   return built.code === 0 ? null : `Coder-Image ließ sich nicht bauen: ${built.output.slice(-600)}`;
 }
 
-/** The docker arguments of a coder container: like a check step, but with network (model API, registries) and the sign-in. */
-export function coderArgs(folder: string, container: string, user: string, adapter: CoderAdapter, session: Pick<CoderSession, "env" | "mounts">, command: string[]): string[] {
-  const base = dockerArgs({ name: "implement", argv: ["npm", "--version"], timeoutSeconds: 1, network: true }, folder, container, user);
+/** The docker arguments of a coder container: like a check step, but with a network of its own and the sign-in. */
+export function coderArgs(folder: string, container: string, user: string, adapter: CoderAdapter, session: Pick<CoderSession, "env" | "mounts">, command: string[], egress?: Egress): string[] {
+  const base = dockerArgs({ name: "implement", argv: ["npm", "--version"], timeoutSeconds: 1, network: true }, folder, container, user, egress);
   // Swap the image and command of the check step for the coder's; everything before the image stays as it is.
   const imageAt = base.indexOf(IMAGE);
   return [
@@ -182,8 +184,33 @@ interface CoderRun {
   result: { text: string; ok: boolean } | null;
 }
 
-/** One run of a CLI in its container, with the prompt on stdin. The container is gone when this returns. */
-async function runCoder(input: { folder: string; container: string; adapter: CoderAdapter; session: CoderSession; tier: CoderTier; prompt: string; maxSeconds: number; onLine?: (line: CoderLine) => void }): Promise<CoderRun> {
+interface CoderInput {
+  folder: string;
+  container: string;
+  adapter: CoderAdapter;
+  session: CoderSession;
+  tier: CoderTier;
+  prompt: string;
+  maxSeconds: number;
+  onLine?: (line: CoderLine) => void;
+  log: (line: string) => void;
+}
+
+/** One run of a CLI in a network of its own. Without that network the CLI does not start. */
+async function runCoder(input: CoderInput): Promise<CoderRun> {
+  const egress = await openEgress([...input.adapter.hosts, ...REGISTRY_HOSTS]);
+  if (typeof egress === "string") return { code: 1, output: egress, timedOut: false, result: null };
+  try {
+    return await runCoderIn(egress, input);
+  } finally {
+    const refused = refusedLine(egress);
+    if (refused) input.log(`  ${refused}`);
+    await egress.close();
+  }
+}
+
+/** The CLI in its container, with the prompt on stdin. The container is gone when this returns. */
+async function runCoderIn(egress: Egress, input: CoderInput): Promise<CoderRun> {
   const reader = input.adapter.reader();
   let result: CoderRun["result"] = null;
   const forward = (lines: CoderLine[]) => {
@@ -193,7 +220,7 @@ async function runCoder(input: { folder: string; container: string; adapter: Cod
     }
   };
   const run = await new Promise<Omit<CoderRun, "result">>((resolve) => {
-    const child = spawn("docker", coderArgs(input.folder, input.container, nodeUser(), input.adapter, input.session, input.adapter.command(input.tier)), { env: { ...process.env, ...input.session.env }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const child = spawn("docker", coderArgs(input.folder, input.container, nodeUser(), input.adapter, input.session, input.adapter.command(input.tier), egress), { env: { ...process.env, ...input.session.env }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     // stdout is the transcript; only stderr (and a non-JSON stdout) is kept as raw output for a failure message.
     let output = "";
     let timedOut = false;
@@ -284,7 +311,11 @@ async function verifyTree(work: string, folder: string, jobId: string, user: str
   ].entries()) {
     const container = `ugur-impl-${jobId.slice(0, 8)}-v${index}`;
     const started = Date.now();
-    const run = await exec("docker", dockerArgs(step, work, container, user), { timeoutMs: step.timeoutSeconds * 1000, keep: 16_000, onTimeout: () => void exec("docker", ["kill", container]) });
+    const run = await withRegistries(step, (egress) => exec("docker", dockerArgs(step, work, container, user, egress), { timeoutMs: step.timeoutSeconds * 1000, keep: 16_000, onTimeout: () => void exec("docker", ["kill", container]) }));
+    if (typeof run === "string") {
+      steps.push({ name: step.name, command: step.argv.join(" "), exitCode: 1, durationMs: Date.now() - started, output: run, truncated: false });
+      return { state: "failed", steps };
+    }
     steps.push({ name: step.name, command: step.argv.join(" "), exitCode: run.timedOut ? 124 : run.code, durationMs: Date.now() - started, output: run.output, truncated: false });
     log(`  Prüfung ${step.name}: Exit ${run.code}`);
     if (run.code !== 0 || run.timedOut) return { state: "failed", steps };
@@ -300,7 +331,7 @@ export async function checkCoder(adapter: CoderAdapter, session: CoderSession, l
   if (image) return { ok: false, output: image };
   const folder = await mkdtemp(join(tmpdir(), "ugur-coder-test-"));
   try {
-    const run = await runCoder({ folder, container: `ugur-coder-test-${process.pid}-${Date.now()}`, adapter, session, tier: "small", prompt: "Antworte nur mit OK. Benutze keine Werkzeuge.", maxSeconds: 120 });
+    const run = await runCoder({ folder, container: `ugur-coder-test-${process.pid}-${Date.now()}`, adapter, session, tier: "small", prompt: "Antworte nur mit OK. Benutze keine Werkzeuge.", maxSeconds: 120, log });
     const said = redactOutput(run.result?.text || run.output).slice(-400);
     if (run.timedOut) return { ok: false, output: `Keine Antwort in 120 Sekunden. ${said}` };
     return { ok: run.code === 0 && run.result?.ok === true, output: said };
@@ -315,19 +346,24 @@ export async function loginInContainer(adapter: CoderAdapter, folder: string, lo
   if (credential.kind !== "file") return false;
   const image = await ensureCoderImage(adapter, log);
   if (image) { log(image); return false; }
+  // Signing in needs the CLI's own hosts only.
+  const egress = await openEgress(adapter.hosts);
+  if (typeof egress === "string") { log(egress); return false; }
   const work = await mkdtemp(join(tmpdir(), "ugur-coder-login-"));
   const container = `ugur-coder-login-${process.pid}`;
   const session = { env: { [credential.variable]: credential.directory }, mounts: ["--mount", `type=bind,source=${folder},target=${credential.directory}`] };
   try {
     const code = await new Promise<number>((resolve) => {
-      const child = spawn("docker", coderArgs(work, container, nodeUser(), adapter, session, credential.login), { env: { ...process.env, ...session.env }, stdio: ["ignore", "inherit", "inherit"] });
+      const child = spawn("docker", coderArgs(work, container, nodeUser(), adapter, session, credential.login, egress), { env: { ...process.env, ...session.env }, stdio: ["ignore", "inherit", "inherit"] });
       const timer = setTimeout(() => child.kill(), 16 * 60_000);
       child.on("error", () => resolve(1));
       child.on("close", (exit) => { clearTimeout(timer); resolve(exit ?? 1); });
     });
+    if (code !== 0 && refusedLine(egress)) log(refusedLine(egress));
     return code === 0;
   } finally {
     await exec("docker", ["rm", "--force", container], { timeoutMs: 30_000 });
+    await egress.close();
     await rm(work, { recursive: true, force: true }).catch(() => undefined);
   }
 }
@@ -370,7 +406,7 @@ export async function runImplement(origin: string, job: ImplementJob, open: Open
     const session = await open(adapter);
     if (!session) return fail(`Auf diesem Node ist ${adapter.label} nicht angemeldet (pnpm ugur node coder login ${adapter.id}).`, "auth");
     const coding = await runCoder({
-      folder: work, container: `ugur-impl-${job.id.slice(0, 8)}`, adapter, session, tier: job.tier ?? "standard", prompt: job.prompt, maxSeconds: job.maxSeconds,
+      folder: work, container: `ugur-impl-${job.id.slice(0, 8)}`, adapter, session, tier: job.tier ?? "standard", prompt: job.prompt, maxSeconds: job.maxSeconds, log,
       onLine: (line) => {
         if (line.items.length) transcript?.items(line.items);
         if (line.delta) transcript?.delta(line.delta);
@@ -432,7 +468,7 @@ export async function runAsk(origin: string, job: AskJob, open: OpenSession, log
     const session = await open(adapter);
     if (!session) return fail(`Auf diesem Node ist ${adapter.label} nicht angemeldet (pnpm ugur node coder login ${adapter.id}).`, "auth");
     const coding = await runCoder({
-      folder: work, container: `ugur-ask-${job.id.slice(0, 8)}`, adapter, session, tier: job.tier ?? "standard", prompt: job.prompt, maxSeconds: job.maxSeconds,
+      folder: work, container: `ugur-ask-${job.id.slice(0, 8)}`, adapter, session, tier: job.tier ?? "standard", prompt: job.prompt, maxSeconds: job.maxSeconds, log,
       onLine: (line) => {
         if (line.items.length) transcript?.items(line.items);
         if (line.delta) transcript?.delta(line.delta);

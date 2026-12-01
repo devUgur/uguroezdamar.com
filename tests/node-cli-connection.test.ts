@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { scanClis } from "../tooling/cli/src/coders/inventory.ts";
-import { processAlive } from "../tooling/cli/src/coders/vault.ts";
+import { processAlive } from "../tooling/cli/src/lib/process-alive.ts";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

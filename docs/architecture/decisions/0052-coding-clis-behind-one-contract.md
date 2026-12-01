@@ -33,7 +33,7 @@ Beim Umbau gefunden und behoben:
 - **Symbolische Links wurden verfolgt.** Ein Link im Ergebnis hätte eine Datei des Rechners in einen Commit bringen können. Übernommen werden nur normale Dateien.
 - **Anmeldungen in Ausgaben:** Claude-, OpenAI- und JWT-Muster werden geschwärzt. Steht die Anmeldung in einer geänderten Datei, wird nichts übernommen.
 
-**Bekannte Grenze, unverändert:** Der Container hat offenes Netz, und das CLI muss seine Anmeldung lesen können. Schadcode aus einem Repository oder einer Abhängigkeit könnte sie nach außen senden. Mit Codex betrifft das eine volle ChatGPT-Anmeldung. Für eigene Repositories ist das vertretbar; vor fremden braucht es den Egress-Proxy (ADR 0042, Gate 6).
+**Bekannte Grenze:** Das CLI muss seine Anmeldung lesen können, und Schadcode im Container kann das auch; mit Codex betrifft es eine volle ChatGPT-Anmeldung. Der Container erreicht nur noch die Hosts seines CLI (Feld `hosts` im Adapter) und die Paketregistries, über einen Proxy ohne TLS-Aufbrechung ([ADR 0042](0042-hybrid-execution-nodes.md), Nachtrag „Netz der Container“). Ein erlaubter Host bleibt ein Weg nach außen: eine Veröffentlichung bei npm mit fremdem Konto, der Modellanbieter selbst, bei Copilot `api.github.com`. Auf Windows ist das mit echten Containern belegt, auch dass jedes CLI den Proxy beachtet; was offen ist, steht dort. Für eigene Repositories ist der Rest vertretbar; vor fremden bleibt Gate 6 offen.
 
 ## Was die Anbieter erlauben (Stand 01.12.2026)
 

@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { chmod, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir, platform } from "node:os";
 import { dirname, join } from "node:path";
+import { processAlive } from "../lib/process-alive.ts";
 import { CODERS, coderById } from "./registry.ts";
 import { CODER_IDS, type CoderAdapter, type CoderId } from "./port.ts";
 
@@ -74,12 +75,6 @@ export async function removeProtected(path: string): Promise<boolean> {
   }
   await rm(path, { force: true }).catch(() => undefined);
   return !existsSync(path);
-}
-
-/** Whether the process that wrote a lock file is still alive. */
-export function processAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
 }
 
 /** A CLI's sign-in for exactly one container run: the variables and mounts it needs, and what to do afterwards. */

@@ -45,6 +45,7 @@ pnpm ugur node coder logout codex --stage dev   # löscht sie hier; beim Anbiete
 | Codex | ChatGPT Plus oder Pro | Codex zeigt im Terminal eine Adresse und einen Code. Den Agenten vorher beenden: Codex erneuert seine Anmeldung selbst, und das darf nur einer zur Zeit |
 | GitHub Copilot | Copilot | Feingranularer Token ohne Repositories, einzige Berechtigung „Copilot Requests“; kopieren, Enter |
 
+- Docker Engine 28 oder neuer ist nötig: Jeder Lauf bekommt ein eigenes Netz und erreicht nur die Hosts seines CLI (`hosts` im Adapter) und die Paketregistries ([ADR 0042](../architecture/decisions/0042-hybrid-execution-nodes.md), Nachtrag „Netz der Container“). Meldet der Node „Vom Netz des Containers abgelehnt“, fehlt ein Host oder etwas wollte woandershin.
 - Das CLI selbst muss auf dem Rechner nicht installiert sein; der Node bringt es in einem eigenen Container mit.
 - Jede Anmeldung liegt verschlüsselt unter `~/.ugur/nodes/<id>.<cli>.json`. Deine Desktop-Anmeldungen bleiben unberührt.
 - Nie eine Anmeldedatei von einem Rechner auf einen anderen kopieren: Beide würden sich gegenseitig abmelden. Auf jedem Rechner einmal `login`.
