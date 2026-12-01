@@ -45,7 +45,7 @@ Unverändert bleibt, dass ein Gespräch in der Cloud geführt wird und Arbeit au
 `GET /api/seats` liefert je Platz `readiness`: `ready`, `working`, `waiting`, `blocked` oder `offline`, mit den Gründen `offline`, `silent` (kein Lebenszeichen seit zwölf Minuten), `no_containers`, `no_coder`, `coder_paused`. Es sind dieselben Bedingungen, die der Verteiler prüft. Ein Platz ohne Verbindung sagt nur das: Was er früher über Docker und seine CLIs meldete, ist alt.
 
 - Der Rechner meldet seinen Namen mit jedem Lebenszeichen. Gleicher Name und gleiche Hardware heißen: derselbe Computer, zweimal gekoppelt (`sameMachineAs`). Ein Agent von vor dieser Änderung nennt keinen Namen; dann genügt gleiche Hardware bis aufs Byte für „vermutlich“.
-- `node join` und `node pair` lehnen eine zweite Identität auf einem gekoppelten Gerät ab. `--replace` ist für einen im Office entfernten Arbeitsplatz und verlangt, dass der alte Agent steht.
+- `node join` und `node pair` lehnen eine zweite Identität auf einem gekoppelten Gerät ab. `--replace` ist für einen im Office entfernten Arbeitsplatz und verlangt, dass der alte Agent steht. (Seit Nachtrag 3 fragt der Rechner die Plattform; `--replace` braucht es nicht mehr.)
 - Ändert sich, was ein Rechner über sich sagt, meldet es die API als `node_updated`; das Office lädt die Plätze neu.
 
 Verworfen: schnellere Lebenszeichen. Sie kosten je Rechner Aufrufe des Durable Objects; vier Minuten bleiben, und die Oberfläche zeigt das Alter des letzten.
@@ -137,3 +137,16 @@ Der Owner hat am 01.12.2026 beide offenen Fragen entschieden (Masterplan, E12 un
    - Grenze, unverändert aus Phase 1: Nach der Freigabe des Pull Requests führt der Entwickler in der Cloud das Gespräch des Schritts mit einem API-Modell zu Ende. Das sind wenige Aufrufe, aber nicht null.
    - Belegt durch `tests/node-implement.test.ts` („works on the machine from 'balanced' on“); auf dev noch nicht mit einem echten Ticket.
 2. **Eine Abhängigkeit ist erfüllt, wenn ihr Ticket `done` ist**, also gemergt. Bisher genügte `qa`; das abhängige Ticket startete dann vom Ziel-Branch ohne den Code, auf dem es aufbaut. Unter „Maximal“ wartet ein abhängiges Ticket deshalb auf die Abnahme des Owners; Tickets ohne diese Abhängigkeit laufen weiter. Verworfen: das abhängige Ticket auf dem Branch des Vorgängers aufbauen. Gestapelte Branches verlangen bei jeder Nacharbeit am Vorgänger einen Rebase und machen den Merge von der Reihenfolge abhängig.
+
+## Nachtrag 3, 01.12.2026: Die Plattform sagt, ob eine Kopplung gilt; ein Befehl für den Arbeitsplatz
+
+Anlass: Der Owner entfernte im Office beide Arbeitsplätze seines Laptops. Auf dem Laptop meldete `node join` weiter „schon gekoppelt“. Entfernen widerruft den Rechner auf der Plattform; Schlüssel und Profil bleiben auf dem Rechner, und die CLI entschied allein nach diesen Dateien. Der Ausweg `--replace` stand nur in der Fehlermeldung.
+
+1. **Der Rechner fragt die Plattform.** `POST /api/nodes/state` (öffentlich, höchstens acht IDs, gedrosselt wie das Koppeln) antwortet je ID mit `active` oder `removed`, sonst nichts. Eine ID ist eine zufällige UUID, nennt keinen Mandanten und öffnet nichts. Verworfen: eine mit dem Geräteschlüssel signierte Abfrage. Sie verlangte die Passphrase einer Identität, die es vielleicht nicht mehr gibt.
+2. **Was die Plattform nicht mehr kennt, zählt nicht.** `identityPlan` (`tooling/cli/src/commands/node-identity.ts`) behält von den Identitäten eines Rechners die eine gültige (von mehreren die mit einer Anmeldung), nennt überzählige und räumt entfernte weg. Ohne Antwort der Plattform gelten die Dateien, wie zuvor. `--replace` entfällt.
+3. **Anmeldungen überleben das Neukoppeln**, wenn die neue Passphrase dieselbe ist: Sie sind mit der Passphrase verschlüsselt, nicht mit dem Geräteschlüssel. Mit einer anderen Passphrase bleiben sie zu und werden gelöscht.
+4. **Ein Befehl:** `pnpm ugur node up` startet Docker, koppelt (oder koppelt neu), meldet ein Coding-CLI an und verbindet. Derselbe Befehl nach jedem Neustart. `setup` übergibt an ihn, `doctor` und `node status` zeigen den Zustand aus derselben Quelle, das Office nennt an jedem fehlenden Punkt diesen Befehl. `node join` und `node start` bleiben als ältere Namen.
+5. **Ein laufender Agent hört auf**, wenn sein Arbeitsplatz entfernt wird: sofort bei der Nachricht der Plattform, sonst nach wenigen abgewiesenen Verbindungen und einer Nachfrage. Vorher versuchte er es endlos weiter.
+6. Löschen unter Windows: Schlüssel, Profil und Anmeldung sind für das eigene Konto nur lesbar; `removeProtected` holt sich das Recht vor dem Löschen. Ohne das blieben die Dateien liegen, auch beim alten `--replace`.
+
+Belegt durch `tests/node-cli-connection.test.ts` und `tests/node-link.test.ts`. **Nicht belegt:** ein Durchlauf von `node up` in einem echten Terminal (Passphrase und Browser des Owners).

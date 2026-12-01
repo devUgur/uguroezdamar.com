@@ -4,17 +4,30 @@ Ein gekoppelter Rechner setzt Tickets mit Claude Code, Codex oder GitHub Copilot
 
 ## Ein Rechner wird Arbeitsplatz
 
-Drei Dinge, in dieser Reihenfolge. `pnpm ugur setup` und `pnpm ugur node join` führen durch alle drei; `pnpm ugur doctor` zeigt, welches fehlt.
+Ein Befehl, am ersten Tag und an jedem danach:
 
-| Schritt | Befehl | Was passiert |
-| --- | --- | --- |
-| 1. Docker läuft | Docker Desktop starten | Jedes Ticket läuft in einem Container; ohne Docker nimmt der Rechner keines |
-| 2. Koppeln | `pnpm ugur node join --stage dev` | Der Browser öffnet sich, du bestätigst den Code und legst eine Passphrase für den Schlüssel des Rechners fest |
-| 3. Abo anmelden | fragt derselbe Befehl direkt danach; später `pnpm ugur node coder login --stage dev` | Du wählst das Abo, meldest dich im Browser an, die Anmeldung wird im Container geprüft und verschlüsselt gespeichert |
+```bash
+pnpm ugur node up        # dev; für Produktion --stage prod
+pnpm ugur node status    # nur ansehen: Docker, Kopplung, Abos, Verbindung
+```
 
-Danach bleibt der Rechner verbunden, bis du mit Ctrl+C beendest. Nach einem Neustart: Docker starten, dann `pnpm ugur node start --stage dev` (fragt die Passphrase). Der Agent sagt beim Start, ob der Rechner arbeitsbereit ist und was fehlt. Eine neue Anmeldung oder ein gestartetes Docker meldet er von selbst innerhalb einer Minute; das Office zeigt den Platz dann als arbeitsbereit. Antwortet Docker auf einem ausgelasteten Rechner zu langsam, gilt der letzte bekannte Stand; erst nach drei Fragen ohne Antwort (je 15 Sekunden) meldet der Agent, dass Docker nicht läuft.
+`node up` geht diese Schritte durch und überspringt, was schon stimmt:
 
-Ein `git pull` ändert den laufenden Agenten nicht. Er und `node coder login` sagen, wenn der Checkout neuer ist als der Agent: im Terminal des Agenten Ctrl+C, dann `pnpm ugur node start --stage dev`.
+| Schritt | Was passiert |
+| --- | --- |
+| 1. Docker | läuft es nicht, wird Docker Desktop gestartet. Jedes Ticket läuft in einem Container |
+| 2. Arbeitsplatz | Die Plattform wird gefragt, ob die Kopplung dieses Rechners noch gilt. Gibt es keine, oder wurde der Arbeitsplatz im Office entfernt: Passphrase festlegen, der Browser öffnet sich, Code vergleichen und freigeben |
+| 3. Abo | Ist kein Coding-CLI angemeldet, fragt der Befehl, welches Abo. Die Anmeldung läuft im Browser, wird im Container geprüft und verschlüsselt gespeichert |
+| 4. Verbindung | Der Rechner bleibt verbunden, bis du mit Ctrl+C beendest |
+
+- Nach einem Neustart fragt derselbe Befehl nur die Passphrase.
+- Einen im Office entfernten Arbeitsplatz koppelt er neu und löscht die alten Dateien. Nimmst du dieselbe Passphrase wie vorher, bleiben die Anmeldungen der CLIs erhalten.
+- Läuft der Agent schon in einem anderen Terminal, sagt er das und endet.
+- `pnpm ugur setup` (Werkzeuge und Anmeldungen zum Entwickeln) bietet am Ende `node up` an; `pnpm ugur doctor` zeigt beides. `node join` und `node start` sind ältere Namen von `node up`.
+
+Der Agent sagt beim Start, ob der Rechner arbeitsbereit ist und was fehlt. Eine neue Anmeldung oder ein gestartetes Docker meldet er von selbst innerhalb einer Minute; das Office zeigt den Platz dann als arbeitsbereit. Antwortet Docker auf einem ausgelasteten Rechner zu langsam, gilt der letzte bekannte Stand; erst nach drei Fragen ohne Antwort (je 15 Sekunden) meldet der Agent, dass Docker nicht läuft.
+
+Ein `git pull` ändert den laufenden Agenten nicht. Er und `node coder login` sagen, wenn der Checkout neuer ist als der Agent: im Terminal des Agenten Ctrl+C, dann `pnpm ugur node up`.
 
 ## Anmelden
 

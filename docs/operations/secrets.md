@@ -61,7 +61,9 @@ Danach genügt `pnpm dev`. `pnpm ugur doctor` prüft Werkzeuge, Anmeldungen und 
 Ein Befehl richtet den Rechner von jedem Zustand aus ein:
 
 ```bash
-pnpm ugur setup           # prüft, installiert, meldet an, gleicht die Konten ab, koppelt die Maschine
+pnpm ugur setup           # prüft, installiert, meldet an, gleicht die Konten ab, bietet am Ende node up an
+pnpm ugur node up         # macht den Rechner zum Arbeitsplatz und verbindet ihn; derselbe Befehl nach jedem Neustart
+pnpm ugur doctor          # zeigt beides, ändert nichts
 pnpm ugur setup --check   # nur prüfen, nichts ändern
 ```
 
@@ -71,11 +73,11 @@ pnpm ugur setup --check   # nur prüfen, nichts ändern
 2. **Anmeldungen:** Infisical (Profil `uguroezdamar`, an den Checkout gebunden, Zugriff auf `dev` und `prod` gelesen; eine abgelaufene Sitzung wird erneuert), Neon, Cloudflare (nur Lesezugriff; das Konto wird gegen `CF_ACCOUNT_ID` in `apps/api/wrangler.jsonc` geprüft) und GitHub. Jede Anmeldung öffnet den Browser selbst, eine nach der anderen.
 3. **Konten abgleichen:** Infisical, Neon und Cloudflare müssen dieselbe Mail verwenden. Bei einer Abweichung meldet `setup` den betroffenen Dienst neu an und fragt erst danach, ob es trotzdem weitergehen soll. Ein Dienst, dessen CLI keine Mail zeigt, wird als nicht prüfbar gemeldet, nie als gleich.
 4. **Prüfung:** dieselben Prüfungen wie `pnpm ugur doctor`.
-5. **Maschine koppeln:** Der Browser öffnet das Portal, der Owner bestätigt den Code, danach legt man die Passphrase fest und der Rechner bleibt verbunden. `--skip-node` lässt diesen Schritt aus.
+5. **Arbeitsplatz:** `setup` fragt, ob der Rechner jetzt Arbeitsplatz werden soll, und übergibt dann an `pnpm ugur node up`. `--skip-node` lässt die Frage aus.
 
-Später genügt `pnpm ugur node start --stage dev`. Der Geräteschlüssel liegt verschlüsselt unter `~/.ugur/nodes`; die Passphrase fragt die CLI verdeckt ab.
+`pnpm ugur node up` ist der eine Befehl für den Arbeitsplatz, am ersten Tag und an jedem danach. Er startet Docker, koppelt den Rechner im Browser, meldet ein Coding-CLI mit dem Abo an ([Coding-CLIs](coding-clis.md)) und verbindet; was schon stimmt, überspringt er. Der Geräteschlüssel liegt verschlüsselt unter `~/.ugur/nodes`; die Passphrase fragt die CLI verdeckt ab. `pnpm ugur node status` zeigt nur den Zustand.
 
-Ein Computer ist ein Arbeitsplatz (ADR 0054): `node join` lehnt ein zweites Koppeln desselben Geräts ab und nennt den Befehl zum Verbinden. Einen anderen Computer koppelt man mit demselben Befehl auf jenem Computer. Wurde der Arbeitsplatz im Office entfernt, ersetzt `pnpm ugur node join --stage dev --replace` die alte Identität; der alte Agent muss dafür beendet sein.
+Ein Computer ist ein Arbeitsplatz (ADR 0054). Ob eine Kopplung noch gilt, sagt die Plattform, nicht die Dateien auf dem Rechner: Wird ein Arbeitsplatz im Office entfernt, koppelt `node up` den Rechner beim nächsten Lauf neu und räumt die alten Dateien weg. Die Anmeldung der Coding-CLIs bleibt erhalten, wenn die neue Passphrase dieselbe ist wie die alte. Einen anderen Computer koppelt man mit demselben Befehl auf jenem Computer.
 
 Die tägliche Löschung abgelaufener Kontaktanfragen läuft ausschließlich auf Vercel-Production. Dafür ist `CRON_SECRET` nur für Stage `prod` deklariert und wird mit `pnpm ugur secrets generate --stage prod --apply` erzeugt. Anschließend `pnpm ugur hosting env --stage prod --apply` ausführen, damit Vercel Production den Schlüssel erhält, bevor die Site mit dem Cron-Plan ausgerollt wird. Wert nie anzeigen, kopieren oder in Logs übernehmen. `secrets audit --stage prod` prüft nur den Variablennamen; der erste Cron-Lauf und sein Ergebnis müssen in Vercel kontrolliert werden.
 
