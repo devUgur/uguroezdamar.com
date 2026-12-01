@@ -1,8 +1,9 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
-import { AUTONOMY_LEVELS, CLASSES, DEFAULT_AUTONOMY } from "./catalog.ts";
-import { isAutonomyLevel, listProjectPolicies, POLICY_VERSION, saveProjectPolicy } from "./engine.ts";
+import { AGENTS } from "../agents/registry.ts";
+import { AUTOMATIONS, AUTONOMY_LEVELS, CLASSES, classesOf, DEFAULT_AUTONOMY } from "./catalog.ts";
+import { isAutonomyLevel, listAgentLimits, listProjectPolicies, POLICY_VERSION, saveAgentLimit, saveProjectPolicy } from "./engine.ts";
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
@@ -10,8 +11,9 @@ function json(data: unknown, status = 200): Response {
 
 /**
  * The policy engine over HTTP (ADR 0040, P2):
- * - GET  /api/policies                 catalog, levels and every project's level
+ * - GET  /api/policies                 catalog, levels, every project's level, what each agent can do and its limits
  * - PUT  /api/projects/:id/policy      set a project's level (owner: organization:write), with version check
+ * - PUT  /api/agents/:id/policy        limit one agent, in every project or in one; level null removes the limit
  * - GET  /api/policy/decisions         the log of decisions about writing actions, newest first
  */
 export async function handlePolicies(request: Request, env: Env, caller: Caller, path: string): Promise<Response | null> {
@@ -21,8 +23,30 @@ export async function handlePolicies(request: Request, env: Env, caller: Caller,
       levels: AUTONOMY_LEVELS,
       defaultLevel: DEFAULT_AUTONOMY,
       classes: Object.entries(CLASSES).map(([id, rule]) => ({ id, label: rule.label, levels: rule.levels, hard: Boolean(rule.hard) })),
+      // What the platform does by itself from a level on: shown beside the classes, decided by the same level.
+      automations: Object.entries(AUTOMATIONS).map(([id, rule]) => ({ id, ...rule })),
       projects: await listProjectPolicies(env.DB, caller.tenantId),
+      // What each agent can do at all follows from its tools; the classes it never reaches are not its business.
+      agents: Object.values(AGENTS).map((agent) => ({ id: agent.id, classes: classesOf(agent.tools) })),
+      limits: await listAgentLimits(env.DB, caller.tenantId),
     });
+  }
+
+  const limit = path.match(/^\/api\/agents\/([a-z0-9-]{1,60})\/policy$/);
+  if (limit && request.method === "PUT") {
+    if (!caller.scopes.includes("organization:write")) return json({ error: "Nur der Owner legt die Grenzen eines Mitarbeiters fest." }, 403);
+    const agentId = limit[1] ?? "";
+    if (!AGENTS[agentId]) return json({ error: "Agent nicht gefunden." }, 404);
+    const input = (await request.json().catch(() => ({}))) as { projectId?: unknown; level?: unknown; version?: unknown };
+    const level = input.level === null ? null : isAutonomyLevel(input.level) ? input.level : undefined;
+    if (level === undefined) return json({ error: `Die Grenze muss eine von ${AUTONOMY_LEVELS.join(", ")} sein, oder null für keine.` }, 400);
+    const version = Number(input.version ?? 0);
+    if (!Number.isInteger(version) || version < 0) return json({ error: "Ungültige Version." }, 400);
+    const projectId = typeof input.projectId === "string" && input.projectId ? input.projectId : null;
+    if (projectId && !(await env.DB.prepare("SELECT 1 FROM projects WHERE tenant_id = ? AND id = ? AND status = 'active'").bind(caller.tenantId, projectId).first())) return json({ error: "Projekt nicht gefunden." }, 404);
+    if (!(await saveAgentLimit(env.DB, caller.tenantId, agentId, projectId, level, version, caller.actor))) return json({ error: "Die Grenze wurde gerade anders geändert. Bitte neu laden." }, 409);
+    await emit(env, { tenantId: caller.tenantId, agentId, ...(projectId ? { projectId } : {}), type: "project_policy_changed", data: { limit: level, agent: agentId, by: caller.actor } });
+    return json({ limits: await listAgentLimits(env.DB, caller.tenantId, agentId) });
   }
 
   const match = path.match(/^\/api\/projects\/([a-z0-9-]{1,60})\/policy$/);

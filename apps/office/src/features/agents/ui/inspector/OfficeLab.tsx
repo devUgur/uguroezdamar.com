@@ -74,8 +74,8 @@ const BOARD: OfficeBoard = {
     levels: ["manual", "balanced", "high", "max"],
     defaultLevel: "balanced",
     classes: [
-      { id: "branch", label: "Commit auf agent/…", levels: { manual: "approve", balanced: "allow", high: "allow", max: "allow" }, hard: false },
-      { id: "pr", label: "Pull Request nach dev", levels: { manual: "approve", balanced: "approve", high: "allow", max: "allow" }, hard: false },
+      { id: "branch", label: "Commit auf einen Arbeitszweig (agent/…)", levels: { manual: "approve", balanced: "allow", high: "allow", max: "allow" }, hard: false },
+      { id: "pr", label: "Pull Request öffnen", levels: { manual: "approve", balanced: "approve", high: "allow", max: "allow" }, hard: false },
       { id: "pipeline", label: "CI/CD, Deploy-Konfiguration", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
     ],
     projects: [

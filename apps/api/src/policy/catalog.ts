@@ -38,15 +38,66 @@ interface ClassRule {
 export const CLASSES: Record<ActionClass, ClassRule> = {
   read: { label: "Lesen, Wissen, Prüfen", levels: { manual: "allow", balanced: "allow", high: "allow", max: "allow" } },
   work: { label: "Aufgaben im Backlog anlegen", levels: { manual: "allow", balanced: "allow", high: "allow", max: "allow" } },
-  branch: { label: "Commit auf agent/…", levels: { manual: "approve", balanced: "allow", high: "allow", max: "allow" } },
+  branch: { label: "Commit auf einen Arbeitszweig (agent/…)", levels: { manual: "approve", balanced: "allow", high: "allow", max: "allow" } },
   preview: { label: "Preview-Deploy", levels: { manual: "approve", balanced: "allow", high: "allow", max: "allow" } },
-  pr: { label: "Pull Request nach dev", levels: { manual: "approve", balanced: "approve", high: "allow", max: "allow" } },
+  pr: { label: "Pull Request öffnen", levels: { manual: "approve", balanced: "approve", high: "allow", max: "allow" } },
   dev: { label: "Commit direkt auf dev", levels: { manual: "approve", balanced: "approve", high: "approve", max: "allow" } },
   deps: { label: "Abhängigkeiten ändern", levels: { manual: "approve", balanced: "approve", high: "approve", max: "allow" } },
   pipeline: { label: "CI/CD, Deploy-Konfiguration, Anmeldung, Freigaberegeln", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
   release: { label: "Release-PR nach main", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
   project: { label: "Repositories anlegen oder registrieren", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
 };
+
+const rank = (level: AutonomyLevel) => AUTONOMY_LEVELS.indexOf(level);
+
+/** The stricter of two levels. */
+export function stricter(a: AutonomyLevel, b: AutonomyLevel): AutonomyLevel {
+  return rank(a) <= rank(b) ? a : b;
+}
+
+/** Whether a level is at least `from`. */
+export function reaches(level: AutonomyLevel, from: AutonomyLevel): boolean {
+  return rank(level) >= rank(from);
+}
+
+/**
+ * What the platform itself does from a level on. No agent calls these as a tool, so they are not action classes; they
+ * hang on the same level and are shown beside them, so that no rule of the autonomy is hidden in the code.
+ */
+export const AUTOMATIONS = {
+  local: {
+    label: "Tickets auf deinen Rechnern umsetzen, mit dem Coding-CLI deines Abos",
+    from: "high",
+    below: "Darunter setzt der Entwickler in der Cloud um, mit einem API-Modell.",
+    never: null,
+  },
+  merge: {
+    label: "Pull Request nach bestandener Prüfung mergen",
+    from: "max",
+    below: "Darunter mergst du selbst.",
+    never: "Nie bei geschützten Dateien und nie im Repository der Plattform.",
+  },
+} as const satisfies Record<string, { label: string; from: AutonomyLevel; below: string; never: string | null }>;
+
+/** The classes the calls of a tool can fall into (classify); a tool that is not listed only reads. */
+const TOOL_CLASSES: Record<string, ActionClass[]> = {
+  task_create: ["work"],
+  task_refine: ["work"],
+  ask_owner: ["work"],
+  sprint_propose: ["work"],
+  initiative_start: ["work"],
+  repo_commit_files: ["branch", "dev", "deps", "pipeline"],
+  repo_open_pull_request: ["pr", "release"],
+  preview_deploy: ["preview"],
+  project_register: ["project"],
+  repo_create: ["project"],
+};
+
+/** What an agent with these tools can do at all, in the order of the catalog. Everybody reads. */
+export function classesOf(tools: readonly string[]): ActionClass[] {
+  const reachable = new Set<ActionClass>(["read", ...tools.flatMap((tool) => TOOL_CLASSES[tool] ?? [])]);
+  return (Object.keys(CLASSES) as ActionClass[]).filter((id) => reachable.has(id));
+}
 
 const DEPENDENCY_FILES = /(^|\/)(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|package-lock\.json|yarn\.lock|requirements[^/]*\.txt|pyproject\.toml|poetry\.lock|go\.mod|go\.sum|Cargo\.(toml|lock))$/;
 

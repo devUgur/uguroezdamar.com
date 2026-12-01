@@ -5,7 +5,8 @@ import { liveViewers } from "../live/presence.ts";
 import { batchedLive } from "../runtime/live-batch.ts";
 import { hubObjectName } from "../tenancy.ts";
 import { effectivePolicy } from "../projects/policy.ts";
-import { decide, loadProjectPolicy, recordDecision } from "../policy/engine.ts";
+import { AUTOMATIONS, reaches } from "../policy/catalog.ts";
+import { agentLevel, decide, recordDecision } from "../policy/engine.ts";
 import { SubrequestBudget } from "../runtime/budget.ts";
 import { gh } from "../tools/github.ts";
 import type { ToolContext } from "../tools/port.ts";
@@ -63,11 +64,14 @@ async function withQuota(env: Env, nodeId: string, coders: NodeCoder[]): Promise
   return coders.filter((_coder, index) => !out[index]);
 }
 
-/** A node that can be the developer now: autonomy high or max (commits and PRs need no approval), online, with the CLI. */
+/**
+ * A node that can be the developer now: the level of the developer in this project reaches the one local work needs
+ * (commits and PRs then need no approval), and a machine is online with the CLI.
+ */
 export async function localCoder(env: Env, tenantId: string, projectId: string): Promise<{ nodeId: string; coder: NodeCoder } | null> {
   if (!env.NODE_SESSIONS) return null;
-  const policy = await loadProjectPolicy(env.DB, tenantId, projectId);
-  if (policy.level !== "high" && policy.level !== "max") return null;
+  const { level } = await agentLevel(env.DB, tenantId, projectId, "developer");
+  if (!reaches(level, AUTOMATIONS.local.from)) return null;
   const { results } = await env.DB.prepare(
     `SELECT id, capabilities_json FROM execution_nodes
       WHERE tenant_id = ? AND status = 'online' AND (project_id IS NULL OR project_id = ?) AND last_seen_at > unixepoch() - ?
@@ -192,8 +196,8 @@ async function underPolicy<T>(env: Env, ctx: ToolContext, pending: Pending, tool
     .bind(tenantId, projectId).first<{ default_branch: string | null; write_mode: string | null }>();
   if (!project) throw new Error("Projekt nicht aktiv.");
   const writeMode = project.write_mode === "dev-first" ? "dev-first" as const : "pr-only" as const;
-  const { level } = await loadProjectPolicy(env.DB, tenantId, projectId);
-  const decision = decide({ tool, args, writes: true, needsProject: true, repo, level, writeMode });
+  const { level, projectLevel } = await agentLevel(env.DB, tenantId, projectId, "developer");
+  const decision = decide({ tool, args, writes: true, needsProject: true, repo, level, projectLevel, writeMode });
   if (decision.decision === "allow") {
     await recordDecision(env.DB, { tenantId, runId, threadId, agentId: "developer", projectId, tool, decision });
     return (await target.run(args, ctx)) as T;

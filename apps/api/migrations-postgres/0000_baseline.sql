@@ -28,6 +28,17 @@ CREATE TABLE agent_definitions (
   created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
 );
 
+CREATE TABLE agent_policies (
+  tenant_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  project_id TEXT NOT NULL DEFAULT '',
+  level TEXT NOT NULL CHECK (level IN ('manual', 'balanced', 'high', 'max')),
+  version BIGINT NOT NULL DEFAULT 1,
+  updated_by TEXT,
+  updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  PRIMARY KEY (tenant_id, agent_id, project_id)
+);
+
 CREATE TABLE tenants (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { classify, CLASSES, DEFAULT_AUTONOMY, type AutonomyLevel } from "../apps/api/src/policy/catalog.ts";
-import { decide, recordDecision } from "../apps/api/src/policy/engine.ts";
+import { agentLevel, decide, recordDecision } from "../apps/api/src/policy/engine.ts";
 import { toolByName } from "../apps/api/src/tools/registry.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
@@ -80,6 +80,54 @@ describe("policy over the API", () => {
     expect((await request("/api/projects/uguroezdamar/policy", { method: "PUT", body: { level: "max", version: 0 }, headers: owner })).status).toBe(409);
     expect((await request("/api/projects/uguroezdamar/policy", { method: "PUT", body: { level: "irgendwas", version: 1 }, headers: owner })).status).toBe(400);
     expect((await request("/api/projects/gibt-es-nicht/policy", { method: "PUT", body: { level: "high", version: 0 }, headers: owner })).status).toBe(404);
+  });
+
+  it("limits one employee below the level of the project, for every project or for one (ADR 0054)", async () => {
+    const { env, request } = apiHarness();
+    const owner = { "x-portal-scopes": "organization:write" };
+    await request("/api/projects/uguroezdamar/policy", { method: "PUT", body: { level: "high", version: 0 }, headers: owner });
+    type Listed = { agents: { id: string; classes: string[] }[]; limits: { agentId: string; projectId: string | null; level: string; version: number }[]; automations: { id: string; from: string }[] };
+
+    // What an agent can do at all follows from its tools: the reviewer writes nothing, the planner only into the backlog.
+    const before = (await request("/api/policies")).body as Listed;
+    const classes = (id: string) => before.agents.find((agent) => agent.id === id)?.classes;
+    expect(classes("reviewer")).toEqual(["read"]);
+    expect(classes("product-owner")).toEqual(["read", "work"]);
+    expect(classes("developer")).toEqual(["read", "branch", "pr", "dev", "deps", "pipeline", "release"]);
+    expect(classes("chef")).toContain("project");
+    // What the platform does by itself from a level on is part of the answer, not hidden in the code.
+    expect(before.automations).toMatchObject([{ id: "local", from: "high" }, { id: "merge", from: "max" }]);
+    expect(before.limits).toEqual([]);
+
+    // Only the owner, only known agents, projects and levels.
+    const put = (agent: string, body: object, headers: Record<string, string> = owner) => request(`/api/agents/${agent}/policy`, { method: "PUT", body, headers });
+    expect((await put("chef", { level: "manual", version: 0 }, {})).status).toBe(403);
+    expect((await put("niemand", { level: "manual", version: 0 })).status).toBe(404);
+    expect((await put("chef", { level: "alles", version: 0 })).status).toBe(400);
+    expect((await put("chef", { projectId: "gibt-es-nicht", level: "manual", version: 0 })).status).toBe(404);
+
+    // The chef asks for every write, wherever he works; the developer keeps the level of the project.
+    expect((await put("chef", { level: "manual", version: 0 })).status).toBe(200);
+    expect(await agentLevel(env.DB, "owner", "uguroezdamar", "chef")).toEqual({ level: "manual", projectLevel: "high" });
+    expect(await agentLevel(env.DB, "owner", "uguroezdamar", "developer")).toEqual({ level: "high", projectLevel: "high" });
+    // A limit never lifts an agent above the project.
+    expect((await put("developer", { level: "max", version: 0 })).status).toBe(200);
+    expect((await agentLevel(env.DB, "owner", "uguroezdamar", "developer")).level).toBe("high");
+    // The limit for one project counts before the one for all.
+    expect((await put("chef", { projectId: "uguroezdamar", level: "balanced", version: 0 })).status).toBe(200);
+    expect((await agentLevel(env.DB, "owner", "uguroezdamar", "chef")).level).toBe("balanced");
+
+    // The decision names whose limit asked.
+    const asked = decide({ tool: "repo_open_pull_request", args: { branch: "agent/x" }, writes: true, needsProject: true, repo: "o/r", level: "balanced", projectLevel: "high" });
+    expect(asked).toMatchObject({ decision: "approve", level: "balanced" });
+    expect(asked.reason).toContain("Grenze dieses Mitarbeiters");
+
+    // Concurrent edits are refused; removing the limit gives the level of the project back.
+    expect((await put("chef", { projectId: "uguroezdamar", level: "high", version: 0 })).status).toBe(409);
+    expect((await put("chef", { projectId: "uguroezdamar", level: null, version: 1 })).status).toBe(200);
+    expect((await put("chef", { level: null, version: 1 })).status).toBe(200);
+    expect((await agentLevel(env.DB, "owner", "uguroezdamar", "chef")).level).toBe("high");
+    expect(((await request("/api/policies")).body as Listed).limits.map((limit) => limit.agentId)).toEqual(["developer"]);
   });
 
   it("logs decisions about writes, not reads, and serves them newest first", async () => {

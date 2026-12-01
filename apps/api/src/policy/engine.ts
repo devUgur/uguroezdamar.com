@@ -1,5 +1,5 @@
 import type { SqlPort } from "../platform/ports.ts";
-import { AUTONOMY_LEVELS, CLASSES, classify, DEFAULT_AUTONOMY, type ActionClass, type AutonomyLevel } from "./catalog.ts";
+import { AUTONOMY_LEVELS, CLASSES, classify, DEFAULT_AUTONOMY, stricter, type ActionClass, type AutonomyLevel } from "./catalog.ts";
 
 /**
  * The policy engine (ADR 0040, phase P2). One question before every tool call: run it, ask Ugur, or refuse it.
@@ -7,7 +7,7 @@ import { AUTONOMY_LEVELS, CLASSES, classify, DEFAULT_AUTONOMY, type ActionClass,
  */
 
 /** Changes whenever the catalog or a rule changes; every logged decision names it. */
-export const POLICY_VERSION = "2026-11-27.1";
+export const POLICY_VERSION = "2026-12-01.1";
 
 export type Decision = "allow" | "approve" | "deny";
 
@@ -29,7 +29,10 @@ export interface DecisionInput {
   needsProject: boolean;
   /** Repository of the conversation; empty on the company level. */
   repo: string;
+  /** The level this agent works with here: the level of the project, or lower where the owner limited the agent. */
   level: AutonomyLevel;
+  /** The level of the project itself, when the agent has a lower one: the reason then says whose limit asked. */
+  projectLevel?: AutonomyLevel;
   writeMode?: "pr-only" | "dev-first";
 }
 
@@ -46,13 +49,14 @@ export function decide(input: DecisionInput): PolicyDecision {
   }
   const rule = CLASSES[action.class];
   const verdict = rule.levels[input.level];
+  const limited = input.projectLevel && input.projectLevel !== input.level ? ` Das ist die Grenze dieses Mitarbeiters; das Projekt steht auf „${LEVEL_LABEL[input.projectLevel]}“.` : "";
   if (verdict === "allow") {
     return { ...base, decision: "allow", reason: action.class === "read" ? "Lesen ist immer erlaubt." : `${rule.label}: automatisch bei Autonomie „${LEVEL_LABEL[input.level]}“.` };
   }
   return {
     ...base,
     decision: "approve",
-    reason: rule.hard ? `${rule.label}: immer mit Freigabe (globale Grenze).` : `${rule.label}: Freigabe nötig bei Autonomie „${LEVEL_LABEL[input.level]}“.`,
+    reason: rule.hard ? `${rule.label}: immer mit Freigabe (globale Grenze).` : `${rule.label}: Freigabe nötig bei Autonomie „${LEVEL_LABEL[input.level]}“.${limited}`,
   };
 }
 
@@ -112,6 +116,52 @@ export async function saveProjectPolicy(db: SqlPort, tenantId: string, projectId
         .run();
   if (!result.meta.changes) return null;
   return loadProjectPolicy(db, tenantId, projectId);
+}
+
+/** The limit the owner set for one agent: in every project (projectId null) or in one. */
+export interface AgentLimit {
+  agentId: string;
+  projectId: string | null;
+  level: AutonomyLevel;
+  version: number;
+  updatedBy: string | null;
+}
+
+export async function listAgentLimits(db: SqlPort, tenantId: string, agentId?: string): Promise<AgentLimit[]> {
+  const { results } = await db.prepare("SELECT agent_id, project_id, level, version, updated_by FROM agent_policies WHERE tenant_id = ? AND (? IS NULL OR agent_id = ?) ORDER BY agent_id, project_id")
+    .bind(tenantId, agentId ?? null, agentId ?? null)
+    .all<{ agent_id: string; project_id: string; level: string; version: number; updated_by: string | null }>();
+  return results.flatMap((row) => (isAutonomyLevel(row.level) ? [{ agentId: row.agent_id, projectId: row.project_id || null, level: row.level, version: row.version, updatedBy: row.updated_by }] : []));
+}
+
+/**
+ * The level one agent works with in a project. The level of the project is the frame; a limit for this agent can only
+ * narrow it. A limit for the project itself counts before the one for every project.
+ */
+export function limitedLevel(projectLevel: AutonomyLevel, limits: readonly AgentLimit[], agentId: string, projectId: string): { level: AutonomyLevel; limit: AgentLimit | null } {
+  const own = limits.filter((limit) => limit.agentId === agentId);
+  const limit = own.find((entry) => entry.projectId === projectId) ?? own.find((entry) => entry.projectId === null) ?? null;
+  return { level: limit ? stricter(projectLevel, limit.level) : projectLevel, limit };
+}
+
+export async function agentLevel(db: SqlPort, tenantId: string, projectId: string, agentId: string, projectLevel?: AutonomyLevel): Promise<{ level: AutonomyLevel; projectLevel: AutonomyLevel }> {
+  const base = projectLevel ?? (await loadProjectPolicy(db, tenantId, projectId)).level;
+  return { level: limitedLevel(base, await listAgentLimits(db, tenantId, agentId), agentId, projectId).level, projectLevel: base };
+}
+
+/**
+ * Sets, changes or (level null) removes the limit of an agent if nobody changed it since `version` (0: there is none
+ * yet). False on a conflict.
+ */
+export async function saveAgentLimit(db: SqlPort, tenantId: string, agentId: string, projectId: string | null, level: AutonomyLevel | null, version: number, actor: string): Promise<boolean> {
+  const project = projectId ?? "";
+  const result = level === null
+    ? await db.prepare("DELETE FROM agent_policies WHERE tenant_id = ? AND agent_id = ? AND project_id = ? AND version = ?").bind(tenantId, agentId, project, version).run()
+    : version === 0
+      ? await db.prepare("INSERT OR IGNORE INTO agent_policies (tenant_id, agent_id, project_id, level, version, updated_by) VALUES (?, ?, ?, ?, 1, ?)").bind(tenantId, agentId, project, level, actor).run()
+      : await db.prepare("UPDATE agent_policies SET level = ?, version = version + 1, updated_by = ?, updated_at = unixepoch() WHERE tenant_id = ? AND agent_id = ? AND project_id = ? AND version = ?")
+          .bind(level, actor, tenantId, agentId, project, version).run();
+  return Boolean(result.meta.changes);
 }
 
 export interface DecisionRecord {

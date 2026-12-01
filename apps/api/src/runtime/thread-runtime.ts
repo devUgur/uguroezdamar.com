@@ -9,7 +9,7 @@ import { AGENTS } from "../agents/registry.ts";
 import { APPROVAL_TTL_SECONDS, describeApproval } from "../approvals.ts";
 import type { Env } from "../env.ts";
 import type { ThreadHost, ThreadStorePort, SchedulerPort } from "./thread-store.ts";
-import { decide, loadProjectPolicy, recordDecision } from "../policy/engine.ts";
+import { agentLevel, decide, loadProjectPolicy, recordDecision } from "../policy/engine.ts";
 import { stepFinished } from "../workflow/engine.ts";
 import { liveViewers } from "../live/presence.ts";
 import { batchedLive, type LiveBatch } from "./live-batch.ts";
@@ -354,6 +354,8 @@ export class ThreadRuntime implements AgentRuntimePort {
     const repo = project?.repo ?? (projectId ? this.env.DEFAULT_REPO : "");
     // The project's autonomy level, read once per stage: a change by Ugur applies from the next stage on.
     const projectPolicy = await loadProjectPolicy(this.env.DB, tenantId, projectId);
+    // The owner may have limited this agent below the level of the project (ADR 0054).
+    const autonomy = await agentLevel(this.env.DB, tenantId, projectId, agentId, projectPolicy.level);
     const writeMode = project?.write_mode === "dev-first" ? "dev-first" : "pr-only";
     const budget = new SubrequestBudget();
     const router = await ModelRouter.load(this.env, tenantId);
@@ -491,7 +493,8 @@ export class ThreadRuntime implements AgentRuntimePort {
           writes: Boolean(tool.requiresApproval),
           needsProject: Boolean(tool.requiresProject),
           repo,
-          level: projectPolicy.level,
+          level: autonomy.level,
+          projectLevel: autonomy.projectLevel,
           writeMode,
         });
         await recordDecision(this.env.DB, { tenantId, runId: run.runId, threadId, agentId, projectId, tool: tool.spec.name, decision: verdict });
