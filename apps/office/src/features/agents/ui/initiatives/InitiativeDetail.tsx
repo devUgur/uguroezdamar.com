@@ -1,12 +1,15 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { cn } from "@ugur/core";
 import { Button, toast } from "@ugur/ui";
-import { answerInitiative, approveInitiative } from "../../actions";
-import type { AgentSummary, OfficeInitiative } from "../../types";
+import { answerInitiative, approveInitiative, loadInitiativePlan, reviseInitiative } from "../../actions";
+import type { AgentSummary, OfficeInitiative, OfficePlan } from "../../types";
 import { DeliveryProgress } from "../board/DeliveryProgress";
+import { InitiativePlan } from "./InitiativePlan";
 import { PLANNING_STEPS } from "./phase";
+import { planKey } from "./plan";
+import { PlanDecision } from "./PlanDecision";
 
 interface InitiativeDetailProps {
   initiative: OfficeInitiative;
@@ -16,13 +19,23 @@ interface InitiativeDetailProps {
 
 const fieldClass = "rounded-md border border-border bg-background p-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
-/** One initiative: the wish, Ugur's open questions, the team's artifacts and the approval of the plan. */
+/** One initiative: the wish, Ugur's open questions, the plan with its sprints, his decision about it and the team's artifacts. */
 export function InitiativeDetail({ initiative, agents, onChanged }: InitiativeDetailProps) {
   const [pending, startTransition] = useTransition();
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [artifact, setArtifact] = useState(initiative.artifacts.at(-1)?.kind ?? null);
   const open = initiative.questions.filter((question) => !question.answer);
   const shown = initiative.artifacts.find((entry) => entry.kind === artifact) ?? null;
+  const [plan, setPlan] = useState<OfficePlan | null>(null);
+  // The plan is read when the detail opens and again whenever the planning moved on.
+  const key = planKey(initiative);
+  useEffect(() => {
+    let cancelled = false;
+    void loadInitiativePlan(initiative.id).then((loaded) => !cancelled && setPlan(loaded));
+    return () => {
+      cancelled = true;
+    };
+  }, [initiative.id, key]);
 
   function act(work: () => Promise<{ ok: boolean; error?: string }>, success: string) {
     startTransition(async () => {
@@ -79,13 +92,15 @@ export function InitiativeDetail({ initiative, agents, onChanged }: InitiativeDe
           </form>
         ) : null}
 
+        {plan ? <InitiativePlan plan={plan} approved={initiative.planning?.status === "done"} /> : null}
+
         {initiative.planning?.status === "awaiting_acceptance" ? (
-          <div className="flex flex-col gap-2 rounded-lg border border-border p-3 text-sm">
-            <p>Das Team hat die Planung abgeschlossen. Mit der Freigabe wird der vorgeschlagene Sprint aktiv, und das Team arbeitet die Tickets nacheinander ab.</p>
-            <Button disabled={pending} onClick={() => act(() => approveInitiative(initiative.id), "Planung freigegeben, der Sprint startet.")}>
-              Planung freigeben
-            </Button>
-          </div>
+          <PlanDecision
+            plan={plan}
+            pending={pending}
+            onApprove={() => act(() => approveInitiative(initiative.id), "Planung freigegeben, der erste Sprint startet.")}
+            onRevise={(changes) => act(() => reviseInitiative(initiative.id, changes), "Änderungen gesendet, der Planer überarbeitet den Plan.")}
+          />
         ) : null}
 
         {initiative.planning ? <DeliveryProgress delivery={initiative.planning} agents={agents} onChanged={onChanged} steps={PLANNING_STEPS} title="Planung" /> : null}

@@ -5,7 +5,7 @@ import { AgentsApiError, agentsApi, agentsApiOrigin, isAgentsApiId } from "@/src
 import { getCurrentSession } from "@/src/adapters/session";
 import { fetchOfficeBoard } from "./queries";
 import { addressOf } from "./person";
-import type { AgentConfig, AgentEvent, AgentSettings, AgentSettingsForm, AgentSummary, ChatView, ModelCatalog, AutonomyLevel, ModelChoice, NewTask, OfficeBoard, OfficeSnapshot, SentTo, TaskPatch, Thread, ThreadDetail } from "./types";
+import type { AgentConfig, AgentEvent, AgentSettings, AgentSettingsForm, AgentSummary, ChatView, ModelCatalog, AutonomyLevel, ModelChoice, NewTask, OfficeBoard, OfficePlan, OfficeSnapshot, SentTo, TaskPatch, Thread, ThreadDetail } from "./types";
 
 export interface ActionResult {
   ok: boolean;
@@ -449,7 +449,30 @@ export async function answerInitiative(initiativeId: string, answers: { id: stri
   }
 }
 
-/** Approves the plan: the proposed sprint becomes active and the team starts on it. */
+/** The plan as Ugur reads it: sprints with goal, tickets, criteria and dependencies. Null when it could not be loaded. */
+export async function loadInitiativePlan(initiativeId: string): Promise<OfficePlan | null> {
+  if (!TASK_ID.test(initiativeId)) return null;
+  try {
+    return await agentsApi<OfficePlan>(`/api/initiatives/${initiativeId}/plan`, await actor(), { quiet: true });
+  } catch {
+    return null;
+  }
+}
+
+/** Sends the plan back to the planner with what should change; the planning step runs again. */
+export async function reviseInitiative(initiativeId: string, changes: string): Promise<ActionResult> {
+  try {
+    if (!TASK_ID.test(initiativeId)) return { ok: false, error: "Ungültiges Vorhaben." };
+    const text = changes.trim();
+    if (text.length < 10) return { ok: false, error: "Beschreibe in ein, zwei Sätzen, was sich ändern soll." };
+    await agentsApi(`/api/initiatives/${initiativeId}/revise`, await actor(), { method: "POST", body: { changes: text.slice(0, 4_000) } });
+    return { ok: true };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** Approves the plan: the first sprint becomes active, the team starts on it, and the later sprints follow by themselves. */
 export async function approveInitiative(initiativeId: string): Promise<ActionResult> {
   try {
     if (!TASK_ID.test(initiativeId)) return { ok: false, error: "Ungültiges Vorhaben." };

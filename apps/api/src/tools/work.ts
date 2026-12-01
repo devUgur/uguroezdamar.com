@@ -145,36 +145,90 @@ const askOwner: Tool = {
   },
 };
 
+/** A sprint this large delivers nothing Ugur can check in one go. */
+const SPRINT_TICKETS = 20;
+
+/** The goal of a sprint: one sentence that says what can be checked afterwards. */
+function sprintGoal(value: string): string {
+  const goal = value.trim();
+  if (goal.length < 10 || goal.length > 200 || /[\r\n]/.test(goal)) {
+    throw new ToolInputError("Das Sprintziel ist ein Satz (10 bis 200 Zeichen, ohne Zeilenumbruch): was Ugur nach dem Sprint prüfen kann.");
+  }
+  return goal;
+}
+
 const sprintPropose: Tool = {
   requiresProject: true,
   spec: {
     name: "sprint_propose",
-    description: "Schlägt einen Sprint vor: Name, Sprintziel und die Ticket-IDs in Reihenfolge. Ugur gibt ihn mit der Planung frei.",
+    description:
+      "Schlägt einen Sprint vor: Name, Ziel in einem Satz (was danach prüfbar da ist) und seine Tickets. Sprints laufen in der Reihenfolge, in der du sie vorschlägst. Nur Tickets eines Vorhabens, die in keinem Sprint liegen; eine Abhängigkeit liegt im selben oder einem früheren Sprint. Ugur gibt die Sprints mit der Planung frei.",
     parameters: {
       type: "object",
-      properties: { name: { type: "string" }, goal: { type: "string" }, taskIds: { type: "array", items: { type: "string" } } },
+      properties: {
+        name: { type: "string" },
+        goal: { type: "string", description: "ein Satz: was Ugur nach dem Sprint prüfen kann" },
+        taskIds: { type: "array", items: { type: "string" }, description: "Stories und Tasks dieses Sprints" },
+      },
       required: ["name", "goal", "taskIds"],
     },
   },
   async run(args, context) {
-    const ids = (Array.isArray(args.taskIds) ? args.taskIds : []).filter((value): value is string => typeof value === "string" && /^[0-9a-f-]{36}$/.test(value));
+    const name = str(args, "name").trim().slice(0, 120);
+    const goal = sprintGoal(str(args, "goal"));
+    const ids = [...new Set((Array.isArray(args.taskIds) ? args.taskIds : []).filter((value): value is string => typeof value === "string" && /^[0-9a-f-]{36}$/.test(value)))];
     if (!ids.length) throw new ToolInputError("Mindestens ein Ticket.");
-    const { results } = await context.env.DB.prepare(
-      `SELECT id, acceptance_criteria FROM tasks WHERE tenant_id = ? AND project_id = ? AND kind IN ('story', 'task') AND status = 'backlog' AND id IN (${ids.map(() => "?").join(", ")})`,
-    )
-      .bind(context.tenantId, context.projectId, ...ids)
-      .all<{ id: string; acceptance_criteria: string | null }>();
-    const missing = ids.filter((id) => !results.some((row) => row.id === id));
+    if (ids.length > SPRINT_TICKETS) throw new ToolInputError(`Höchstens ${SPRINT_TICKETS} Tickets je Sprint; schneide ihn kleiner.`);
+    const marks = ids.map(() => "?").join(", ");
+    const [{ results }, own] = await Promise.all([
+      context.env.DB.prepare(
+        `SELECT t.id, t.title, t.kind, t.status, t.sprint_id, t.acceptance_criteria,
+                CASE p.kind WHEN 'initiative' THEN p.id WHEN 'epic' THEN p.parent_id END AS initiative_id
+           FROM tasks t LEFT JOIN tasks p ON p.tenant_id = t.tenant_id AND p.id = t.parent_id
+          WHERE t.tenant_id = ? AND t.project_id = ? AND t.id IN (${marks})`,
+      ).bind(context.tenantId, context.projectId, ...ids).all<{ id: string; title: string; kind: string; status: string; sprint_id: string | null; acceptance_criteria: string | null; initiative_id: string | null }>(),
+      // In a planning run the conversation's task is the initiative the sprint belongs to.
+      context.taskId
+        ? context.env.DB.prepare("SELECT id FROM tasks WHERE tenant_id = ? AND id = ? AND kind = 'initiative'").bind(context.tenantId, context.taskId).first<{ id: string }>()
+        : null,
+    ]);
+    const titles = (rows: { title: string }[]) => rows.map((row) => `„${row.title}“`).join(", ");
+    // In the order the planner named them.
+    const found = results.filter((row) => (row.kind === "story" || row.kind === "task") && row.status === "backlog").sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+    const missing = ids.filter((id) => !found.some((row) => row.id === id));
     if (missing.length) throw new ToolInputError(`Nicht im Backlog dieses Projekts (oder Epic): ${missing.join(", ")}`);
-    const vague = results.filter((row) => !row.acceptance_criteria?.trim()).map((row) => row.id);
-    if (vague.length) throw new ToolInputError(`Ohne Abnahmekriterien nicht sprintbereit: ${vague.join(", ")}`);
+    const foreign = own ? found.filter((row) => row.initiative_id !== own.id) : found.filter((row) => row.initiative_id !== found[0]?.initiative_id);
+    if (foreign.length) throw new ToolInputError(own ? `Gehört nicht zu diesem Vorhaben: ${titles(foreign)}` : `Ein Sprint enthält nur Tickets eines Vorhabens. Aus einem anderen: ${titles(foreign)}`);
+    const taken = found.filter((row) => row.sprint_id);
+    if (taken.length) throw new ToolInputError(`Liegt schon in einem Sprint: ${titles(taken)}`);
+    const vague = found.filter((row) => !row.acceptance_criteria?.trim());
+    if (vague.length) throw new ToolInputError(`Ohne Abnahmekriterien nicht sprintbereit: ${titles(vague)}`);
+    // Sprints run in the order they are proposed: what a ticket waits for is done, in this sprint or in one that exists.
+    const { results: dependencies } = await context.env.DB.prepare(
+      `SELECT d.task_id, b.id, b.title, b.status, b.sprint_id FROM task_dependencies d
+         JOIN tasks b ON b.tenant_id = d.tenant_id AND b.id = d.depends_on
+        WHERE d.tenant_id = ? AND d.task_id IN (${marks})`,
+    ).bind(context.tenantId, ...ids).all<{ task_id: string; id: string; title: string; status: string; sprint_id: string | null }>();
+    const late = dependencies.filter((entry) => !ids.includes(entry.id) && entry.status !== "done" && !entry.sprint_id);
+    if (late.length) {
+      const pairs = late.map((entry) => `„${found.find((row) => row.id === entry.task_id)?.title ?? entry.task_id}“ braucht „${entry.title}“`).join("; ");
+      throw new ToolInputError(`Eine Abhängigkeit läge in einem späteren Sprint: ${pairs}. Nimm das benötigte Ticket in diesen oder einen früheren Sprint.`);
+    }
+    // created_at is the order of the sprints (approvePlanning, finishSprint): two proposals within one second must not tie.
+    const last = await context.env.DB.prepare("SELECT MAX(created_at) AS at FROM sprints WHERE tenant_id = ? AND project_id = ?").bind(context.tenantId, context.projectId).first<{ at: number | null }>();
+    const createdAt = Math.max(Math.floor(Date.now() / 1000), Number(last?.at ?? 0) + 1);
     const sprintId = crypto.randomUUID();
     await context.env.DB.batch([
-      context.env.DB.prepare("INSERT INTO sprints (id, tenant_id, project_id, name, goal, status, created_by) VALUES (?, ?, ?, ?, ?, 'planned', ?)")
-        .bind(sprintId, context.tenantId, context.projectId, str(args, "name").slice(0, 120), str(args, "goal").slice(0, 1_000), `agent:${context.agentId}`),
-      ...ids.map((id) => context.env.DB.prepare("UPDATE tasks SET sprint_id = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(sprintId, context.tenantId, id)),
+      context.env.DB.prepare("INSERT INTO sprints (id, tenant_id, project_id, name, goal, status, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'planned', ?, ?, ?)")
+        .bind(sprintId, context.tenantId, context.projectId, name, goal, `agent:${context.agentId}`, createdAt, createdAt),
+      ...ids.map((id) => context.env.DB.prepare("UPDATE tasks SET sprint_id = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ? AND sprint_id IS NULL").bind(sprintId, context.tenantId, id)),
     ]);
-    return { sprintId, tickets: ids.length, status: "planned", note: "Aktiv wird er, wenn Ugur die Planung freigibt." };
+    const within = new Set(dependencies.filter((entry) => ids.includes(entry.id)).map((entry) => entry.task_id));
+    return {
+      sprintId, goal, tickets: ids.length, status: "planned",
+      startsTogether: found.filter((row) => !within.has(row.id)).map((row) => row.title),
+      note: "Aktiv wird er, wenn Ugur die Planung freigibt; nach ihm der nächste, den du vorschlägst.",
+    };
   },
 };
 

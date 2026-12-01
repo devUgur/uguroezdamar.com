@@ -4,12 +4,13 @@ import { emit } from "../events.ts";
 import { syncTaskIssue } from "../github/issues.ts";
 import { threadObjectName } from "../tenancy.ts";
 import { budgetBlock, capacityBlock } from "../work/limits.ts";
+import { CHANGE_REQUEST } from "../work/plan.ts";
 import { loadTask } from "../work/tasks.ts";
 import { handoffOf, MAX_REWORK, VERIFY_CONVENTION } from "./delivery.ts";
 import { flowOf, nextStep, stepLabel } from "./flows.ts";
 import { pullRequestBranch } from "./branch.ts";
 import { closeSupersededPull, type Completion, completeWithoutOwner, type MergeConflict } from "./complete.ts";
-import { conceptVerdict, MAX_CONCEPT_REWORK } from "./planning.ts";
+import { CHANGE_REQUEST_LENGTH, conceptVerdict, MAX_CONCEPT_REWORK, REVISION_NOTE } from "./planning.ts";
 import type { WorkflowPort } from "./port.ts";
 import { type MachineProgress, machineProgress } from "./progress.ts";
 import { startStep, type WorkflowRunRow } from "./steps.ts";
@@ -485,6 +486,38 @@ export async function approvePlanning(env: Env, caller: Caller, initiativeId: st
   const issues = await publishBacklog(env, caller, initiativeId);
   const started = sprint ? await startSprint(env, caller.tenantId, sprint.id) : null;
   return { sprintId: sprint?.id ?? null, started, issues };
+}
+
+/**
+ * Ugur read the plan and wants it changed (ADR 0054, Nachtrag 1): his words are kept beside the artifacts, and the
+ * planning step runs again with them. That pass starts from an empty draft (steps.ts), so nothing exists twice. He
+ * may do this as often as he likes; the plan is approved only by approvePlanning.
+ */
+export async function revisePlanning(env: Env, caller: Caller, initiativeId: string, changes: string): Promise<{ threadId: string; round: number }> {
+  const run = await openRun(env, caller.tenantId, initiativeId);
+  if (!run || run.kind !== "planning" || run.status !== "awaiting_acceptance") throw new WorkflowError("Die Planung wartet gerade nicht auf deine Freigabe.");
+  const text = changes.trim();
+  if (text.length < CHANGE_REQUEST_LENGTH.min || text.length > CHANGE_REQUEST_LENGTH.max) {
+    throw new WorkflowError(`Beschreibe, was sich am Plan ändern soll (${CHANGE_REQUEST_LENGTH.min} bis ${CHANGE_REQUEST_LENGTH.max.toLocaleString("de-DE")} Zeichen).`, 400);
+  }
+  // Claimed first: of two requests at once only one starts a new pass.
+  const claimed = await env.DB.prepare("UPDATE workflow_runs SET status = 'running', updated_at = unixepoch() WHERE tenant_id = ? AND id = ? AND status = 'awaiting_acceptance'").bind(caller.tenantId, run.id).run();
+  if (!claimed.meta.changes) throw new WorkflowError("Die Planung wurde gerade geändert. Bitte neu laden.");
+  await env.DB.prepare(
+    `INSERT INTO planning_artifacts (tenant_id, initiative_id, kind, version, content, agent_id, thread_id)
+     VALUES (?, ?, ?, COALESCE((SELECT MAX(version) FROM planning_artifacts WHERE tenant_id = ? AND initiative_id = ? AND kind = ?), 0) + 1, ?, NULL, NULL)`,
+  ).bind(caller.tenantId, initiativeId, CHANGE_REQUEST, caller.tenantId, initiativeId, CHANGE_REQUEST, text).run();
+  const round = await env.DB.prepare("SELECT MAX(version) AS n FROM planning_artifacts WHERE tenant_id = ? AND initiative_id = ? AND kind = ?").bind(caller.tenantId, initiativeId, CHANGE_REQUEST).first<{ n: number }>();
+  const step = flowOf("planning").find((entry) => entry.redrafts)?.id ?? run.step;
+  try {
+    const threadId = await startStep(env, caller, run, step, REVISION_NOTE, (await attemptsOf(env, run, step)) + 1);
+    await changed(env, run, "running", step, "Änderungen verlangt");
+    return { threadId, round: Number(round?.n ?? 1) };
+  } catch (error) {
+    // His request is kept; "Erneut versuchen" starts the pass again with it.
+    await waitForOwner(env, run, `${stepLabel(run.kind, step)} konnte mit deinen Änderungen nicht starten: ${error instanceof Error ? error.message : String(error)}`);
+    throw new WorkflowError("Die Überarbeitung konnte nicht starten. Dein Änderungswunsch ist gespeichert.", 502);
+  }
 }
 
 /**

@@ -1,12 +1,13 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
-import { approvePlanning, cancelWorkflow, listWorkflows, publishBacklog, retryWorkflow, startPlanning, WorkflowError } from "../workflow/engine.ts";
+import { approvePlanning, cancelWorkflow, listWorkflows, publishBacklog, retryWorkflow, revisePlanning, startPlanning, WorkflowError } from "../workflow/engine.ts";
+import { CHANGE_REQUEST, planOf } from "./plan.ts";
 import { createTask } from "./tasks.ts";
 
 /**
  * Initiatives (ADR 0041): Ugur describes what he wants; the team plans it. An initiative is a task of kind
  * "initiative"; its planning runs as the workflow "planning". These routes start it, answer its questions, show its
- * artifacts and let Ugur approve the plan.
+ * artifacts and its plan, and let Ugur send the plan back with change requests or approve it.
  */
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
@@ -51,9 +52,9 @@ export async function handleInitiatives(request: Request, env: Env, caller: Call
       env.DB.prepare("SELECT id, initiative_id, question, why, proposal, answer, asked_by FROM owner_questions WHERE tenant_id = ? ORDER BY created_at").bind(caller.tenantId).all<Record<string, string | null>>(),
       env.DB.prepare(
         `SELECT a.initiative_id, a.kind, a.version, a.content, a.agent_id, a.created_at FROM planning_artifacts a
-          WHERE a.tenant_id = ? AND a.version = (SELECT MAX(b.version) FROM planning_artifacts b WHERE b.tenant_id = a.tenant_id AND b.initiative_id = a.initiative_id AND b.kind = a.kind)
+          WHERE a.tenant_id = ? AND a.kind <> ? AND a.version = (SELECT MAX(b.version) FROM planning_artifacts b WHERE b.tenant_id = a.tenant_id AND b.initiative_id = a.initiative_id AND b.kind = a.kind)
           ORDER BY a.id`,
-      ).bind(caller.tenantId).all<{ initiative_id: string; kind: string; version: number; content: string; agent_id: string | null; created_at: number }>(),
+      ).bind(caller.tenantId, CHANGE_REQUEST).all<{ initiative_id: string; kind: string; version: number; content: string; agent_id: string | null; created_at: number }>(),
       env.DB.prepare(
         `SELECT root.id AS initiative_id, t.kind, COUNT(*) AS n FROM tasks root
            JOIN tasks e ON e.tenant_id = root.tenant_id AND e.parent_id = root.id
@@ -79,10 +80,23 @@ export async function handleInitiatives(request: Request, env: Env, caller: Call
     })));
   }
 
-  const match = path.match(/^\/api\/initiatives\/([0-9a-f-]{36})\/(answers|approve|cancel|publish)$/);
+  // The plan Ugur reads before he approves: sprints with goal, tickets, criteria and dependencies.
+  const plan = path.match(/^\/api\/initiatives\/([0-9a-f-]{36})\/plan$/);
+  if (plan && request.method === "GET") {
+    const id = plan[1] ?? "";
+    const initiative = await env.DB.prepare("SELECT 1 FROM tasks WHERE tenant_id = ? AND id = ? AND kind = 'initiative'").bind(caller.tenantId, id).first();
+    return initiative ? json(await planOf(env, caller.tenantId, id)) : json({ error: "Vorhaben nicht gefunden." }, 404);
+  }
+
+  const match = path.match(/^\/api\/initiatives\/([0-9a-f-]{36})\/(answers|approve|revise|cancel|publish)$/);
   if (!match || request.method !== "POST") return null;
   const initiativeId = match[1] ?? "";
   try {
+    if (match[2] === "revise") {
+      const input = (await request.json().catch(() => ({}))) as { changes?: unknown };
+      if (typeof input.changes !== "string") return json({ error: "changes ist nötig: was sich am Plan ändern soll." }, 400);
+      return json(await revisePlanning(env, caller, initiativeId, input.changes), 202);
+    }
     if (match[2] === "answers") {
       const input = (await request.json().catch(() => ({}))) as { answers?: { id?: unknown; answer?: unknown }[] };
       const answers = (input.answers ?? []).filter((entry) => typeof entry.id === "string" && typeof entry.answer === "string" && entry.answer.trim());
