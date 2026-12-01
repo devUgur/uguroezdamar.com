@@ -1,3 +1,5 @@
+import { CODER_LABELS } from "../../../../lib/seat";
+
 /**
  * The events of a run that are neither text nor a tool, as one short line of the transcript (ADR 0049). Events without
  * a line here (task and board changes, presence) stay out of it; the board and the office show those.
@@ -11,13 +13,13 @@ const str = (value: unknown): string => (typeof value === "string" ? value : val
 
 const LOCAL_PHASES: Record<string, string> = {
   source: "lädt den Quellstand",
-  coding: "Claude Code arbeitet",
+  coding: "das Coding-CLI arbeitet",
   verify: "prüft mit dem Skript „check“",
 };
 
 const VERIFY: Record<string, string> = { passed: "grün", failed: "rot", no_check: "kein Skript „check“" };
 
-const CODER: Record<string, string> = { claude: "Claude Code", codex: "Codex", copilot: "GitHub Copilot" };
+const CODER: Record<string, string> = CODER_LABELS;
 /** The class of model the platform asked for; the model that answered stands at every step. */
 const TIER: Record<string, string> = { small: "kleines Modell", standard: "Standardmodell", large: "großes Modell" };
 

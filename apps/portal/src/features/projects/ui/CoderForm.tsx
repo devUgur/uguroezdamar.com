@@ -3,10 +3,13 @@ import { setCoder } from "../actions";
 import type { Project } from "../types";
 
 const OPTIONS = [
-  { value: "", label: "Automatisch", text: "Bei strenger Datenrichtlinie nur Claude Code, sonst das erste angemeldete CLI mit freiem Kontingent." },
+  { value: "", label: "Automatisch", text: "Bei strenger Datenrichtlinie nur Claude Code, sonst das erste angemeldete Abo mit freiem Kontingent. Ein lokales Modell nur, wenn du es wählst." },
   { value: "claude", label: "Claude Code", text: "Über dein Claude-Abo." },
   { value: "codex", label: "Codex", text: "Über dein ChatGPT-Abo." },
   { value: "copilot", label: "GitHub Copilot", text: "Über dein Copilot-Abo." },
+  { value: "zai", label: "Z.ai GLM", text: "Über deinen GLM Coding Plan, mit Claude Code. Nicht bei strenger Datenrichtlinie: Z.ai darf Inhalte auswerten." },
+  { value: "ollama", label: "Ollama (lokal)", text: "Ein Modell auf dem Rechner selbst, mit Claude Code. Der Code verlässt den Rechner nicht." },
+  { value: "lmstudio", label: "LM Studio (lokal)", text: "Ein Modell auf dem Rechner selbst, mit Claude Code. Der Code verlässt den Rechner nicht." },
 ] as const;
 
 /** Whose plan implements this project on the owner's machines (ADR 0052). Only the owner changes it. */

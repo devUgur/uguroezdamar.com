@@ -7,6 +7,7 @@ import { getCurrentSession } from "@/src/adapters/session";
 import { officeOrigin, ownerAction, reason } from "@/src/adapters/viewer";
 import { field, PROJECT_ID, type ActionState } from "@/src/lib/action";
 import { chatHref } from "@/src/lib/place";
+import { coderLabel, isCoderId } from "@/src/lib/seat";
 import { fetchConnections } from "./queries";
 import type { Connections } from "./types";
 
@@ -105,10 +106,10 @@ export async function setPlacement(_: ActionState | null, form: FormData): Promi
 export async function setCoder(_: ActionState | null, form: FormData): Promise<ActionState> {
   return ownerAction("providers:write", async ({ actor, scopes }) => {
     const value = field(form, "coder");
-    const coder = value === "claude" || value === "codex" || value === "copilot" ? value : null;
+    const coder = isCoderId(value) ? value : null;
     await agentsApi(`/api/projects/${projectId(form)}`, actor, { method: "PATCH", body: { coder }, scopes });
     revalidatePath("/settings/projects", "layout");
-    return coder ? "Dieses Projekt geht auf deinen Rechnern nur an dieses Coding-CLI." : "Die Plattform wählt das Coding-CLI.";
+    return coder ? `Dieses Projekt geht auf deinen Rechnern nur an ${coderLabel(coder)}.` : "Die Plattform wählt das Coding-CLI.";
   });
 }
 

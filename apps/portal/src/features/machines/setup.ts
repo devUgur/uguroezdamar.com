@@ -52,6 +52,9 @@ export const CODERS = [
   { id: "claude", label: "Claude Code", plan: "Claude Pro, Max or Ultra" },
   { id: "codex", label: "Codex", plan: "ChatGPT Plus or Pro" },
   { id: "copilot", label: "GitHub Copilot", plan: "Copilot" },
+  { id: "zai", label: "Z.ai GLM", plan: "GLM Coding Plan, through Claude Code; open data policy only" },
+  { id: "ollama", label: "Ollama (local)", plan: "no plan: a model on the machine, through Claude Code" },
+  { id: "lmstudio", label: "LM Studio (local)", plan: "no plan: a model on the machine, through Claude Code" },
 ] as const;
 
 export interface CoderState {
