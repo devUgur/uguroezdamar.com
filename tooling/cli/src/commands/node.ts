@@ -7,8 +7,11 @@ import { join } from "node:path";
 import { pairedNodeIds } from "../lib/machine-setup.ts";
 import { askHidden } from "../lib/prompt.ts";
 import { scanClis } from "../coders/inventory.ts";
+import type { CoderId } from "../coders/port.ts";
+import { CODERS } from "../coders/registry.ts";
 import { CoderVault, decryptSecret, type EncryptedKey, encryptSecret, processAlive, restrictWindowsDirectory, restrictWindowsKeyFile } from "../coders/vault.ts";
 import { transcriptRelay } from "./coder-relay.ts";
+import { offerSignIn } from "./node-coder.ts";
 import { runAsk, runImplement, validAskJob, validImplementJob } from "./node-implement.ts";
 import { runJob, validJob } from "./node-job.ts";
 import type { Stage } from "../lib/stages.ts";
@@ -114,6 +117,8 @@ export async function joinNode(stage: Stage, code: string | undefined, portalOve
   }
   const paired = await pairNode(stage, code, browser, replace);
   if (paired !== 0 || !joined) return paired || 1;
+  // Before it connects: a workplace without a coding CLI takes no ticket, and nothing else would lead there.
+  await offerSignIn(stage, joined.nodeId, joined.passphrase);
   console.log("");
   return connectNode(stage, joined.nodeId);
 }
@@ -132,11 +137,11 @@ export async function localNode(stage: Stage): Promise<string | null> {
     }
   }
   if (ids.length === 0) {
-    console.error(`Auf diesem Rechner ist kein Node für ${stage} gekoppelt. Im Portal unter Machines eine Maschine hinzufügen und den dort gezeigten Befehl ausführen.`);
+    console.error(`Auf diesem Rechner ist kein Node für ${stage} gekoppelt. Koppeln: pnpm ugur node join --stage ${stage}`);
     return null;
   }
   if (ids.length > 1) {
-    console.error(`Mehrere Nodes für ${stage} gefunden. Einen wählen: ${ids.map((id) => `pnpm ugur node connect ${id} --stage ${stage}`).join(" | ")}`);
+    console.error(`Dieser Rechner ist für ${stage} mehrfach gekoppelt. Ein Rechner ist ein Arbeitsplatz: Entferne die überzähligen im Office unter Einstellungen → Rechner. Bis dahin mit der ID arbeiten: ${ids.map((id) => `pnpm ugur node connect ${id} --stage ${stage}`).join(" | ")}`);
     return null;
   }
   return ids[0]!;
@@ -311,6 +316,22 @@ let activeSocket: WebSocket | null = null;
 let busy = false;
 
 /**
+ * What the owner reads when the agent starts: whether this machine will take tickets, and the one command that is
+ * missing when it will not. A connected machine without Docker or without a sign-in looks fine in the terminal otherwise.
+ */
+export function workplaceReport(stage: Stage, containers: boolean, signedIn: readonly CoderId[]): string[] {
+  const lines: string[] = [];
+  if (!containers) lines.push("Docker läuft nicht: Dieser Rechner nimmt kein Ticket. Starte Docker Desktop; der Agent meldet es von selbst.");
+  if (!signedIn.length) lines.push(`Kein Coding-CLI angemeldet: Dieser Rechner nimmt kein Ticket. In einem zweiten Terminal: pnpm ugur node coder login --stage ${stage}`);
+  else lines.push(`Programmiert mit deinem Abo: ${signedIn.map((coder) => CODERS[coder].label).join(", ")}.`);
+  if (containers && signedIn.length) lines.push("Arbeitsbereit: Tickets kommen von selbst, sobald ein Projekt sie auf deinen Rechnern umsetzt.");
+  return lines;
+}
+
+/** How often the agent looks whether a sign-in or Docker changed, so the Office does not wait for the next heartbeat. */
+const WATCH_MS = 20_000;
+
+/**
  * What this agent takes beyond check jobs. Sent with every heartbeat: the platform sends a kind only to an agent that
  * names it, because an agent closes its connection on a message it does not know (apps/api/src/nodes/port.ts).
  */
@@ -423,6 +444,9 @@ export async function connectNode(stage: Stage, nodeId: string): Promise<number>
   return 0;
 }
 
+/** Said once per start, not after every reconnect. */
+let reported = false;
+
 function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof createPrivateKey>, vault: CoderVault, clis: ReturnType<typeof scanClis>): Promise<void> {
   return new Promise((resolve) => {
     const origin = API_ORIGINS[stage].replace(/^https:/, "wss:");
@@ -430,6 +454,7 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
     activeSocket = socket;
     let authenticated = false;
     let heartbeat: ReturnType<typeof setInterval> | undefined;
+    let watch: ReturnType<typeof setInterval> | undefined;
     socket.addEventListener("open", () => console.log("WebSocket verbunden; Geräte-Challenge wird geprüft."), { once: true });
     socket.addEventListener("message", async (event) => {
       if (typeof event.data !== "string") return;
@@ -456,6 +481,25 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
         await send();
         // Every 4 minutes: the session ends after 12 minutes without one (NodeSession). Fewer wake-ups, fewer writes.
         heartbeat = setInterval(() => { void send(); }, 4 * 60_000);
+        // In between only when something the Office shows changed: a new sign-in (a file appears) or Docker (asked
+        // every third look, it costs a process). Never during a job: the container run must not stall for it.
+        let docker = readDockerSecurity() !== null;
+        let known = `${vault.available().join(",")}|${docker}`;
+        if (!reported) {
+          reported = true;
+          for (const line of workplaceReport(stage, docker, vault.available())) console.log(line);
+        }
+        let looks = 0;
+        watch = setInterval(() => {
+          if (busy) return;
+          looks += 1;
+          if (looks % 3 === 0) docker = readDockerSecurity() !== null;
+          const now = `${vault.available().join(",")}|${docker}`;
+          if (now === known) return;
+          known = now;
+          for (const line of workplaceReport(stage, docker, vault.available())) console.log(line);
+          void send();
+        }, WATCH_MS);
         return;
       }
       if (authenticated && message.type === "implement") {
@@ -524,6 +568,7 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
     });
     socket.addEventListener("close", (event) => {
       if (heartbeat) clearInterval(heartbeat);
+      if (watch) clearInterval(watch);
       if (activeSocket === socket) {
         activeSocket = null;
         ready = false;

@@ -12,6 +12,25 @@ export async function confirm(question: string): Promise<boolean> {
   });
 }
 
+/** The answer to a numbered choice: the option's index, or null for an empty or unknown answer. */
+export function chosen(answer: string, count: number): number | null {
+  const number = Number(answer.trim());
+  return Number.isInteger(number) && number >= 1 && number <= count ? number - 1 : null;
+}
+
+/** One of several options by its number; Enter alone or anything else means none. Without a terminal: none. */
+export async function choose(question: string, options: readonly string[]): Promise<number | null> {
+  if (!process.stdin.isTTY) return null;
+  options.forEach((option, index) => console.log(`  ${index + 1}  ${option}`));
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  return new Promise((resolve) => {
+    rl.question(`${question} `, (answer) => {
+      rl.close();
+      resolve(chosen(answer, options.length));
+    });
+  });
+}
+
 /**
  * Asks for a value without echoing it. Needs an interactive terminal — a value must be typed
  * by a person, never passed as an argument or piped from a file.

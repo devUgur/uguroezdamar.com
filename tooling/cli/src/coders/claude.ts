@@ -1,8 +1,15 @@
 import { CoderStream } from "../commands/coder-stream.ts";
 import { commonFailure, type CoderAdapter, type CoderTier } from "./port.ts";
 
-/** Aliases, not versions: the CLI resolves them to what the plan offers. */
-const MODELS: Record<CoderTier, string> = { small: "haiku", standard: "sonnet", large: "opus" };
+/**
+ * Aliases, not versions: the CLI resolves them to the newest model of that family the plan offers (Sonnet 5.5 for
+ * "sonnet" in December 2026). Which tier a ticket gets is the platform's decision (apps/api nodes/port.ts, coderTier):
+ * "standard" unless the ticket is small or critical, one higher after QA sent it back.
+ */
+export const CLAUDE_MODELS: Record<CoderTier, string> = { small: "haiku", standard: "sonnet", large: "opus" };
+const MODELS = CLAUDE_MODELS;
+const PACKAGE = "@anthropic-ai/claude-code";
+const VERSION = "2.1.332";
 
 /**
  * The Claude token in a copied text: the line that starts it plus the following lines that are only token characters
@@ -30,11 +37,12 @@ export function extractClaudeToken(text: string): string | null {
 export const claude: CoderAdapter = {
   id: "claude",
   label: "Claude Code",
-  package: "@anthropic-ai/claude-code",
-  version: "2.1.332",
+  package: PACKAGE,
+  version: VERSION,
   credential: { kind: "env", variable: "CLAUDE_CODE_OAUTH_TOKEN" },
   env: { DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
   instructions: "Führe `claude setup-token` aus und kopiere den ganzen Token (bei Umbruch alle Zeilen, Text drumherum stört nicht).",
+  token: (installed) => (installed ? ["claude", "setup-token"] : ["npx", "-y", `${PACKAGE}@${VERSION}`, "setup-token"]),
   extract: extractClaudeToken,
   command: (tier) => [
     // stream-json: every step arrives as one line while the CLI works, so the office can show it live (ADR 0049).

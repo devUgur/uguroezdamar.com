@@ -1,35 +1,43 @@
 import { execFileSync } from "node:child_process";
 import { readFile, rm } from "node:fs/promises";
-import { platform } from "node:os";
+import { homedir, platform } from "node:os";
 import { join } from "node:path";
-import { scanClis } from "../coders/inventory.ts";
-import { CODER_IDS, type CoderAdapter } from "../coders/port.ts";
-import { coderById } from "../coders/registry.ts";
+import { type CliEntry, scanClis } from "../coders/inventory.ts";
+import { CODER_IDS, type CoderAdapter, type CoderId } from "../coders/port.ts";
+import { CODERS, coderById } from "../coders/registry.ts";
 import { CoderVault, decryptSecret, type EncryptedKey, envSession, NODES_DIRECTORY, processAlive } from "../coders/vault.ts";
-import { askHidden } from "../lib/prompt.ts";
+import { run } from "../lib/exec.ts";
+import { dockerRunning, startDocker } from "../lib/machine-setup.ts";
+import { askHidden, choose, confirm } from "../lib/prompt.ts";
 import type { Stage } from "../lib/stages.ts";
 import { checkCoder, loginInContainer } from "./node-implement.ts";
 import { localNode } from "./node.ts";
 
+const NODE_ID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
+
 /**
  * The sign-ins of a node's coding CLIs (ADR 0052). Each one is the node's own, made for this purpose; the desktop's
  * logins are neither read nor copied. Values are never printed and never sent to the platform.
+ *
+ * `login` without a CLI asks which one and leads through it, so nobody has to know the names or the steps.
  */
 export async function nodeCoder(stage: Stage, action: string, coder?: string, givenNode?: string): Promise<number> {
   if (!["list", "login", "test", "logout"].includes(action)) {
-    console.error("pnpm ugur node coder list | login <cli> | test <cli> | logout <cli>");
+    console.error("pnpm ugur node coder list | login [cli] | test <cli> | logout <cli>");
     return 1;
   }
+  // `login <node-id>`: the id stands where the CLI would.
+  if (action === "login" && coder && !coderById(coder) && NODE_ID.test(coder) && !givenNode) [coder, givenNode] = [undefined, coder];
   const nodeId = givenNode ?? (await localNode(stage));
   if (!nodeId) return 1;
-  if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(nodeId)) {
+  if (!NODE_ID.test(nodeId)) {
     console.error("Node-ID ungültig.");
     return 1;
   }
-  if (action === "list") return list(nodeId);
-  const adapter = coderById(coder);
+  if (action === "list") return list(nodeId, stage);
+  const adapter = coder === undefined && action === "login" ? await pick(nodeId) : coderById(coder);
   if (!adapter) {
-    console.error(`Welches CLI? ${CODER_IDS.join(", ")}`);
+    console.error(coder === undefined && action === "login" ? `Nichts gewählt. Später: pnpm ugur node coder login --stage ${stage}` : `Welches CLI? ${CODER_IDS.join(", ")}`);
     return 1;
   }
   const passphrase = await askHidden("Geräte-Schlüssel-Passphrase: ");
@@ -43,34 +51,100 @@ export async function nodeCoder(stage: Stage, action: string, coder?: string, gi
     console.error("Passphrase passt nicht zu diesem Node.");
     return 1;
   }
-  // A login that renews itself has one user at a time: the running node would renew it under our hands.
-  if (adapter.credential.kind === "file" && processAlive(Number(await readFile(join(NODES_DIRECTORY, `${nodeId}.lock`), "utf8").catch(() => "")))) {
-    console.error(`Dieser Node läuft gerade. Beende ihn mit Ctrl+C, bevor du ${adapter.label} hier anmeldest, prüfst oder abmeldest.`);
-    return 1;
-  }
   const vault = new CoderVault(nodeId, passphrase);
   if (action === "logout") {
+    if (await renewsWhileRunning(adapter, nodeId)) return 1;
     console.log((await vault.remove(adapter.id)) ? `${adapter.label}: Anmeldung auf diesem Rechner gelöscht. Beim Anbieter gilt sie weiter, bis du sie dort widerrufst.` : `${adapter.label} war nicht angemeldet.`);
     return 0;
   }
-  if (action === "test") return test(adapter, vault);
+  if (action === "test") return (await renewsWhileRunning(adapter, nodeId)) ? 1 : test(adapter, vault);
+  return signIn(adapter, nodeId, vault);
+}
+
+/**
+ * Right after pairing, before the machine connects: without a coding CLI it is a workplace nobody works at. Asks once
+ * which plan to use; Enter skips it. Never fails the pairing.
+ */
+export async function offerSignIn(stage: Stage, nodeId: string, passphrase: string): Promise<void> {
+  if (!process.stdin.isTTY || new CoderVault(nodeId, "").available().length) return;
+  console.log("\nDamit dieser Rechner Tickets umsetzt, braucht er ein Coding-CLI mit deinem Abo. Das CLI selbst läuft im Container und muss hier nicht installiert sein.");
+  const vault = new CoderVault(nodeId, passphrase);
+  for (;;) {
+    const adapter = await pick(nodeId);
+    if (!adapter) break;
+    await signIn(adapter, nodeId, vault).catch((error: unknown) => console.error(error instanceof Error ? error.message : String(error)));
+    if (!(await confirm("Noch ein Abo für diesen Rechner anmelden?"))) break;
+  }
+  if (!vault.available().length) console.log(`Ohne Anmeldung verbindet sich der Rechner, nimmt aber kein Ticket. Später in einem zweiten Terminal: pnpm ugur node coder login --stage ${stage}`);
+}
+
+/** What the owner chooses from: every CLI the node can run, with what this machine already has of it. */
+export function loginChoices(clis: readonly CliEntry[], signedIn: readonly CoderId[]): { coder: CoderId; text: string }[] {
+  return clis.flatMap((cli) =>
+    cli.coder
+      ? [{ coder: cli.coder, text: `${cli.label.padEnd(15)} ${signedIn.includes(cli.coder) ? "für diesen Rechner angemeldet (neu anmelden ersetzt es)" : cli.installed ? "hier installiert, für diesen Rechner noch nicht angemeldet" : "noch nicht angemeldet"}` }]
+      : [],
+  );
+}
+
+async function pick(nodeId: string): Promise<CoderAdapter | null> {
+  const choices = loginChoices(scanClis(), new CoderVault(nodeId, "").available());
+  console.log("\nMit welchem Abo soll dieser Rechner programmieren?");
+  const index = await choose("Nummer (Enter: keines):", choices.map((choice) => choice.text));
+  return index === null ? null : CODERS[choices[index]!.coder];
+}
+
+/** A login that renews itself has one user at a time: the running node would renew it under our hands. */
+async function renewsWhileRunning(adapter: CoderAdapter, nodeId: string): Promise<boolean> {
+  if (adapter.credential.kind !== "file" || !processAlive(Number(await readFile(join(NODES_DIRECTORY, `${nodeId}.lock`), "utf8").catch(() => "")))) return false;
+  console.error(`Dieser Node läuft gerade. Beende ihn mit Ctrl+C, bevor du ${adapter.label} hier anmeldest, prüfst oder abmeldest.`);
+  return true;
+}
+
+/** Signs one CLI in for this node; the sign-in is tested in the container before it is stored. */
+async function signIn(adapter: CoderAdapter, nodeId: string, vault: CoderVault): Promise<number> {
+  if (await renewsWhileRunning(adapter, nodeId)) return 1;
+  // The test and Codex' own login run in a container; better said now than after the browser round trip.
+  if (!dockerRunning()) {
+    console.log("Docker läuft nicht. Docker Desktop wird gestartet …");
+    if (!(await startDocker())) {
+      console.error("Docker ließ sich nicht starten. Starte Docker Desktop und führe den Befehl noch einmal aus.");
+      return 1;
+    }
+  }
   return adapter.credential.kind === "file" ? loginWithFile(adapter, vault) : loginWithToken(adapter, vault);
 }
 
-function list(nodeId: string): number {
+function list(nodeId: string, stage: Stage): number {
   const signedIn = new CoderVault(nodeId, "").available();
   for (const cli of scanClis()) {
     const state = cli.coder
-      ? signedIn.includes(cli.coder) ? "für diesen Node angemeldet" : `nicht angemeldet → pnpm ugur node coder login ${cli.coder}`
+      ? signedIn.includes(cli.coder) ? "für diesen Node angemeldet" : `nicht angemeldet → pnpm ugur node coder login ${cli.coder} --stage ${stage}`
       : cli.note;
     console.log(`${cli.label.padEnd(16)} ${(cli.installed ? "installiert" : "nicht installiert").padEnd(18)} ${state}`);
   }
   console.log("\nInstalliert sein muss nichts davon: Der Node bringt jedes CLI in einem eigenen Container mit.");
+  if (!signedIn.length) console.log(`Geführt anmelden: pnpm ugur node coder login --stage ${stage}`);
   return 0;
 }
 
+/**
+ * Lets the CLI make its token in this terminal: its own browser sign-in, then it prints the token. Nothing of it is
+ * read here; the owner copies it. False when the CLI could not be started, so the written instructions take over.
+ */
+function makeToken(adapter: CoderAdapter): boolean {
+  const installed = scanClis().some((cli) => cli.coder === adapter.id && cli.installed);
+  const command = adapter.token?.(installed);
+  if (!command) return false;
+  console.log(`\n${adapter.label} erstellt jetzt den Token für diesen Rechner: ${command.join(" ")}`);
+  console.log("Der Browser öffnet sich. Bestätige dort mit dem Konto deines Abos; danach zeigt dieses Terminal den Token.\n");
+  // Outside the checkout: the CLI shall not take this repository for its project.
+  return run(command[0]!, command.slice(1), { cwd: homedir() }).code === 0;
+}
+
 async function loginWithToken(adapter: CoderAdapter, vault: CoderVault): Promise<number> {
-  console.log(adapter.instructions);
+  const made = adapter.token && !(await confirm(`Hast du schon einen Token für ${adapter.label} kopiert?`)) ? makeToken(adapter) : false;
+  console.log(made ? "\nMarkiere den ganzen Token (bei Umbruch alle Zeilen, Text drumherum stört nicht) und kopiere ihn." : adapter.instructions);
   // Long tokens wrap in a terminal. Reading the clipboard keeps all parts; a typed line would end at the first break.
   await askHidden("Danach hier Enter drücken: ");
   const token = adapter.extract(readClipboard() ?? "");
@@ -78,7 +152,7 @@ async function loginWithToken(adapter: CoderAdapter, vault: CoderVault): Promise
     console.error(`In der Zwischenablage steht kein vollständiger Token für ${adapter.label}. Bitte erneut kopieren. Abgebrochen.`);
     return 1;
   }
-  console.log("Token gefunden. Prüfe ihn im Container …");
+  console.log("Token gefunden. Prüfe ihn im Container (beim ersten Mal wird das Image gebaut, einige Minuten) …");
   // Only a token that works is stored: a cut or expired one fails here, not in the middle of a ticket.
   const check = await checkCoder(adapter, envSession(adapter, token), (line) => console.log(line));
   if (!check.ok) {
@@ -130,7 +204,7 @@ async function test(adapter: CoderAdapter, vault: CoderVault): Promise<number> {
 }
 
 function stored(adapter: CoderAdapter, more = ""): number {
-  console.log(`${adapter.label} ist angemeldet und verschlüsselt gespeichert. ${more} Ein laufender Node meldet es mit dem nächsten Lebenszeichen (höchstens 4 Minuten).`.replace("  ", " "));
+  console.log(`${adapter.label} ist angemeldet und verschlüsselt gespeichert. ${more} Ein laufender Node meldet es innerhalb einer halben Minute im Office.`.replace("  ", " "));
   return 0;
 }
 

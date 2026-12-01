@@ -39,6 +39,11 @@ export interface CoderAdapter {
   env: Record<string, string>;
   /** How to get the credential, as the CLI tells the owner. */
   instructions: string;
+  /**
+   * For a token the CLI makes itself: the command that makes it, with the program on this machine or, without it,
+   * the same version through npx. Absent: the owner makes the token elsewhere, as the instructions say.
+   */
+  token?: (installed: boolean) => string[];
   /** The credential in a pasted or written text; null when there is none or it is cut. */
   extract(text: string): string | null;
   command(tier: CoderTier): string[];

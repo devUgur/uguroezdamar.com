@@ -31,7 +31,9 @@ import { neonLoggedIn } from "../lib/neon.ts";
 import { confirm } from "../lib/prompt.ts";
 import { STAGES, type Stage } from "../lib/stages.ts";
 import { expectedAccountId } from "../lib/cloudflare-account.ts";
+import { CoderVault } from "../coders/vault.ts";
 import { doctor } from "./doctor.ts";
+import { nodeCoder } from "./node-coder.ts";
 import { joinNode } from "./node.ts";
 
 const CLOUDFLARE_PROFILE = "uguroezdamar";
@@ -340,8 +342,9 @@ function githubNote(): void {
 
 /**
  * Sets a machine up from whatever state it is in: checks every requirement, installs what is missing, signs in to
- * each service one after the other (the browser opens by itself), compares the accounts and, last, pairs the
- * machine as a node. Every step is skipped when it is already done, so the command is safe to repeat.
+ * each service one after the other (the browser opens by itself), compares the accounts and, last, makes the
+ * machine a workplace: pairs it, signs a coding CLI in with the owner's plan and connects it. Every step is skipped
+ * when it is already done, so the command is safe to repeat.
  * `--check` only reports. Only the non-secret project configuration is written to `.infisical.yaml`.
  */
 export async function setup(options: SetupOptions = {}): Promise<number> {
@@ -398,33 +401,43 @@ export async function setup(options: SetupOptions = {}): Promise<number> {
   if (ghSignedIn()) githubNote();
 
   section("Prüfung");
-  const report = doctor(stage);
+  // Without the workplace part: the next section says and does that itself, and "not paired" right before the
+  // pairing reads like a failure.
+  const report = doctor(stage, { workplace: false });
 
-  if (check) {
-    log(open || report ? "\nEs fehlt noch etwas (siehe ✗ oben). Ohne --check richtet `pnpm ugur setup` es ein." : "\nAlles vorhanden.");
-    return open || report ? 1 : 0;
-  }
-  if (open) {
+  if (open && !check) {
     log("\nNicht alles ist eingerichtet. Die Meldungen oben nennen den nächsten Schritt; danach `pnpm ugur setup` erneut starten.");
     return 1;
   }
 
-  if (report) {
+  if (report && !check) {
     log("\nEs fehlen noch Secrets oder Datenbankangaben (siehe ✗ oben). Nur beim ersten Einrichten des Produkts:\n  pnpm ugur db provision --apply\n  pnpm ugur secrets generate --apply\n  pnpm ugur db migrate");
   }
 
-  section("Maschine koppeln");
+  section("Arbeitsplatz: Dieser Rechner setzt Tickets selbst um");
+  const paired = pairedNodeIds(stage);
+  const signedIn = () => paired.some((id) => new CoderVault(id, "").available().length > 0);
+  if (check) {
+    log(paired.length ? "✓ Gekoppelt" : "✗ Gekoppelt  → pnpm ugur node join --stage " + stage);
+    log(signedIn() ? "✓ Coding-CLI mit deinem Abo angemeldet" : "✗ Coding-CLI mit deinem Abo angemeldet  → " + (paired.length ? "pnpm ugur node coder login --stage " + stage : "nach dem Koppeln"));
+    log(open || report ? "\nZum Entwickeln fehlt noch etwas (siehe ✗ oben). Ohne --check richtet `pnpm ugur setup` es ein." : "\nZum Entwickeln ist alles da.");
+    return open || report ? 1 : 0;
+  }
   if (options.skipNode) {
     log("Übersprungen (--skip-node). Später: pnpm ugur node join --stage " + stage);
-  } else if (pairedNodeIds(stage).length > 0) {
-    log(`✓ Dieser Rechner ist für ${stage} schon gekoppelt. Verbinden: pnpm ugur node start --stage ${stage}`);
-  } else {
-    log("Der Browser öffnet das Portal: dort den Code bestätigen. Danach eine Passphrase für den Geräteschlüssel festlegen.");
+  } else if (paired.length === 0) {
+    log("Drei Schritte: koppeln (der Browser öffnet sich, dort den Code bestätigen, dann eine Passphrase für den Geräteschlüssel festlegen), ein Coding-CLI mit deinem Abo anmelden, verbinden. Der Rechner bleibt verbunden, bis du mit Ctrl+C beendest.");
     return joinNode(stage, undefined);
+  } else {
+    log("✓ Gekoppelt");
+    if (signedIn()) log("✓ Coding-CLI mit deinem Abo angemeldet");
+    else if (paired.length === 1 && (await confirm("Noch kein Coding-CLI angemeldet: Ohne nimmt der Rechner kein Ticket. Jetzt anmelden?"))) await nodeCoder(stage, "login");
+    else log("✗ Kein Coding-CLI angemeldet  → pnpm ugur node coder login --stage " + stage);
   }
 
   log(`
 Fertig. Als Nächstes:
+  pnpm ugur node start --stage ${stage}     diesen Rechner als Arbeitsplatz verbinden (läuft, bis du mit Ctrl+C beendest)
   pnpm dev:all                        Site (3100) und Portal (3101) mit dev-Secrets
   pnpm ugur db provision --apply      nur beim allerersten Einrichten des Produkts`);
   return 0;
