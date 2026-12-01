@@ -31,11 +31,14 @@ export function personOf(seats: Seat[], agentId: string): string {
 }
 
 /**
- * Who does what a conversation says: every agent itself, the developer at the seat the conversation belongs to. What no
- * machine is known for happens in the cloud.
+ * Who does what a conversation says: every agent itself, the developer at the seat the conversation belongs to. The
+ * API names the seat in live events; without it the lists of the seats say it, and what no machine is known for
+ * happens in the cloud.
  */
-export function personOfThread(seats: Seat[], agentId: string, threadId: string | undefined): string {
+export function personOfThread(seats: Seat[], agentId: string, threadId: string | undefined, seatId?: string | null): string {
   if (agentId !== DEVELOPER || !seats.length) return agentId;
+  const named = seatId ? seats.find((seat) => seat.id === seatId) : undefined;
+  if (named) return named.occupant.id;
   const at = threadId
     ? seats.find((seat) => seat.jobs.some((job) => job.threadId === threadId) || seat.conversations?.includes(threadId) || seat.recent.some((run) => run.threadId === threadId))
     : undefined;
@@ -43,10 +46,10 @@ export function personOfThread(seats: Seat[], agentId: string, threadId: string 
 }
 
 /** Whom an event comes from; a machine names itself in the events of its job. */
-export function speakerOf(seats: Seat[], event: Pick<AgentEvent, "agentId" | "threadId" | "data">): string | null {
+export function speakerOf(seats: Seat[], event: Pick<AgentEvent, "agentId" | "threadId" | "seatId" | "data">): string | null {
   if (!event.agentId) return null;
   const node = event.agentId === DEVELOPER && typeof event.data?.nodeId === "string" ? seats.find((seat) => seat.id === `node:${String(event.data?.nodeId)}`) : undefined;
-  return node?.occupant.id ?? personOfThread(seats, event.agentId, event.threadId);
+  return node?.occupant.id ?? personOfThread(seats, event.agentId, event.threadId, event.seatId);
 }
 
 /** A job that waits for an approval keeps its place, but nobody works on it. */

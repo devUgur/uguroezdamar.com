@@ -74,7 +74,7 @@ export function AgentChat({ agent, projectId, scopeName, seatId = null }: AgentC
               ? `Neues Gespräch im Projekt ${scopeName}. ${agent.name} liest das Repository; was geschrieben wird, entscheidet die Autonomie des Projekts.`
               : `Neues Gespräch auf Firmenebene, ohne Repository. Für Arbeit am Code wähle links ein Projekt.`}
           </p>
-          {seatId ? <p>Dieses Gespräch führt der Entwickler über die Cloud. Auf dem Rechner selbst läuft Arbeit als Ticket von der Tafel.</p> : null}
+          {seatId ? <p>{agent.name} antwortet hier und liest das Repository über GitHub. Was an diesem Rechner gebaut wird, läuft als Ticket von der Tafel, mit dem dort angemeldeten Coding-CLI.</p> : null}
           {view ? (
             <Button type="button" variant="outline" size="sm" onClick={() => setFresh(false)}>
               Zum letzten Gespräch

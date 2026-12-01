@@ -53,6 +53,11 @@ export interface AgentEvent {
   threadId?: string;
   taskId?: string;
   projectId?: string;
+  /**
+   * The seat whose developer this is about (`node:<id>`). Nobody has to pass it: emit() reads it from the conversation,
+   * so the office knows which developer speaks without guessing. Not stored; missing means the cloud.
+   */
+  seatId?: string;
   type: EventType;
   data?: unknown;
   tokensIn?: number;
@@ -90,7 +95,8 @@ export async function emit(env: Env, event: AgentEvent): Promise<StoredEvent> {
   const row = await env.DB.prepare(
     `INSERT INTO events (tenant_id, agent_id, thread_id, task_id, project_id, type, data, tokens_in, tokens_out, cost_usd)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     RETURNING id, ts, (SELECT sockets FROM live_presence WHERE hub = ?) AS listeners, (SELECT office FROM live_presence WHERE hub = ?) AS watchers`,
+     RETURNING id, ts, (SELECT sockets FROM live_presence WHERE hub = ?) AS listeners, (SELECT office FROM live_presence WHERE hub = ?) AS watchers,
+       (SELECT seat_id FROM threads WHERE tenant_id = ? AND id = ?) AS seat`,
   )
     .bind(
       event.tenantId,
@@ -105,10 +111,13 @@ export async function emit(env: Env, event: AgentEvent): Promise<StoredEvent> {
       event.costUsd ?? 0,
       hubObjectName(event.tenantId),
       hubObjectName(event.tenantId),
+      event.tenantId,
+      event.threadId ?? null,
     )
-    .first<{ id: number; ts: number; listeners: number | null; watchers: number | null }>();
+    .first<{ id: number; ts: number; listeners: number | null; watchers: number | null; seat: string | null }>();
 
-  const stored: StoredEvent = { ...event, id: row?.id ?? 0, ts: row?.ts ?? Date.now() };
+  const seatId = event.seatId ?? row?.seat ?? undefined;
+  const stored: StoredEvent = { ...event, ...(seatId ? { seatId } : {}), id: row?.id ?? 0, ts: row?.ts ?? Date.now() };
   // No office open: nothing to tell it. The next office page reads every agent's latest event from this table and
   // hands it to configure(), which takes any newer one (ADR 0025, Nachtrag 3).
   if (stored.agentId && stored.id && ACTIVITY_EVENTS.has(stored.type) && row?.watchers) {

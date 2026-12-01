@@ -379,7 +379,7 @@ export async function localImplementationDelta(env: Env, tenantId: string, nodeI
   if (!open || open.id !== message.id) return false;
   const hub = hubObjectName(tenantId);
   if (!(await watched(env, hub))) return false;
-  const payload = JSON.stringify({ type: "delta", agentId: "developer", threadId: open.pending.threadId, text: message.text.slice(0, 8_000) });
+  const payload = JSON.stringify({ type: "delta", agentId: "developer", threadId: open.pending.threadId, seatId: nodeSeat(nodeId), text: message.text.slice(0, 8_000) });
   await env.HUB.get(hub).broadcast(payload).catch((error: unknown) => console.error("coder delta broadcast failed", error));
   return true;
 }

@@ -47,6 +47,10 @@ describe("a machine is a workplace (S2)", () => {
     expect(personOfThread(seats, "chef", "talk")).toBe("chef");
     expect(speakerOf(seats, { agentId: "developer", threadId: "new", data: { nodeId: "2" } })).toBe("developer@node:2");
     expect(speakerOf(seats, { threadId: "new" })).toBeNull();
+    // A conversation that began a moment ago is in no list yet: the API names its seat with every event and delta.
+    expect(speakerOf(seats, { agentId: "developer", threadId: "new", seatId: "node:1" })).toBe("developer@node:1");
+    expect(personOfThread(seats, "developer", "new", "node:2")).toBe("developer@node:2");
+    expect(personOfThread(seats, "developer", "new", "node:gone")).toBe("developer@cloud");
     expect(["chef", "developer@cloud", "developer@node:1"].map(addressOf)).toEqual([{ agentId: "chef", seatId: null }, { agentId: "developer", seatId: null }, { agentId: "developer", seatId: "node:1" }]);
   });
 

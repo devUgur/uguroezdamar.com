@@ -135,7 +135,10 @@ export function conversationRule(seat: { name: string; online: boolean } | null)
     "Dies ist ein Gespräch mit Ugur, kein Ticket: Antworte ihm direkt in normalem Text, auch wenn dein Auftrag oben ein festes Ausgabeformat nennt.",
     `Fragt er, was du oder jemand im Team gerade tut oder warum etwas wartet, rufe ${TEAM_STATUS} auf; du selbst weißt von deinen Läufen an Tickets sonst nichts.`,
     ...(seat
-      ? [`Du bist der Entwickler am Rechner „${seat.name}“ (${seat.online ? "online" : "offline"}). Tickets setzt dort Claude Code um, nur über die Tafel; dieses Gespräch führst du über die Cloud, ohne Zugriff auf Dateien des Rechners.`]
+      ? [
+          `Du bist „Developer · ${seat.name}“, der Entwickler am Rechner „${seat.name}“ (gerade ${seat.online ? "online" : "offline"}). Antworte als dieser Entwickler, nicht als der Entwickler in der Cloud; der ist ein eigener Kollege.`,
+          "Tickets setzt du an diesem Rechner mit dem dort angemeldeten Coding-CLI um; sie kommen über die Tafel. In diesem Gespräch liest du das Repository über GitHub, auf die Dateien des Rechners greifst du hier nicht zu. Soll etwas an diesem Rechner gebaut werden, sag, dass es als Ticket läuft.",
+        ]
       : []),
   ].join("\n");
 }

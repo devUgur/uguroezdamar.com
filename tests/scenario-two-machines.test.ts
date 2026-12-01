@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { emit } from "../apps/api/src/events.ts";
 import { localImplementationFinished, localImplementationProgress } from "../apps/api/src/nodes/implement.ts";
+import { conversationRule } from "../apps/api/src/tools/team.ts";
 import type { ImplementJob } from "../apps/api/src/nodes/port.ts";
 import type { Seat } from "../apps/api/src/work/seats.ts";
 import { toolByName } from "../apps/api/src/tools/registry.ts";
@@ -153,6 +155,13 @@ describe("machines as seats", () => {
     expect(job.status).toBe("running");
     expect((await h.request(`/api/threads/${job.threadId}/chat`, { method: "POST", body: { text: "Und?" } })).status).toBe(409);
     expect((await h.request(`/api/threads/${id}/chat`, { method: "POST", body: { text: "Was machst du?" } })).status).toBe(200);
+
+    // Whatever happens in that conversation names its seat, so the office shows the answer at this developer and not
+    // at the cloud's; every other conversation names none. And he answers as the developer of this machine.
+    expect((await emit(h.env as never, { tenantId: "owner", agentId: "developer", threadId: id, type: "message", data: { text: "Hier." } })).seatId).toBe(seatId);
+    expect((await emit(h.env as never, { tenantId: "owner", agentId: "developer", threadId: job.threadId, type: "thinking" })).seatId).toBeUndefined();
+    expect(conversationRule({ name: "Desktop", online: true })).toContain("Developer · Desktop");
+    expect(conversationRule(null)).not.toContain("Rechner");
 
     const context = { env: h.env, tenantId: "owner", agentId: "developer", threadId: id, projectId: "", repo: "", budget: {} as never };
     const status = (await toolByName("team_status")!.run({}, context)) as { working: { agent: string; place: string; doing: string; status: string }[] };

@@ -7,6 +7,8 @@ import type { AgentEvent, OfficeSnapshot } from "../../types";
 export interface LiveDelta {
   agentId?: string;
   threadId?: string;
+  /** The seat whose developer writes; missing: the cloud, and every other agent. */
+  seatId?: string;
   step?: number;
   text: string;
 }
@@ -81,7 +83,7 @@ export function useLiveSocket(origin: string | null, handlers: Handlers): { conn
           if (payload.type === "event" && payload.event) latest.current.onEvent(payload.event);
           if (payload.type === "office" && payload.snapshot) latest.current.onOffice?.(payload.snapshot);
           if (payload.type === "delta" && payload.text) {
-            latest.current.onDelta?.({ agentId: payload.agentId, threadId: payload.threadId, step: payload.step, text: payload.text });
+            latest.current.onDelta?.({ agentId: payload.agentId, threadId: payload.threadId, seatId: payload.seatId, step: payload.step, text: payload.text });
           }
         };
         handle(JSON.parse(String(message.data)) as LivePayload);

@@ -397,7 +397,7 @@ export class ThreadRuntime implements AgentRuntimePort {
     if (run.stages === 0 && run.historyFrom !== undefined) {
       await this.summarize({ tenantId, agentId, projectId, threadId, taskId: run.taskId, runId: run.runId, runFrom: run.historyFrom, router, budget, strict: privateContent() });
     }
-    const deltas = new DeltaBuffer(this.env, tenantId, agentId, threadId);
+    const deltas = new DeltaBuffer(this.env, tenantId, agentId, threadId, thread?.seat_id ?? null);
     // The step the loop is in and the arguments of the tool call in flight, for the usage ledger.
     let step = run.steps;
     const currentStep = () => step + 1;
@@ -758,6 +758,8 @@ class DeltaBuffer {
     private readonly tenantId: string,
     private readonly agentId: string,
     private readonly threadId: string,
+    /** The seat whose developer answers; null for the cloud and every other agent. */
+    private readonly seatId: string | null,
   ) {}
 
   /** The tenant's own hub: a thread's text never goes to another tenant's browsers (ADR 0049). */
@@ -780,7 +782,7 @@ class DeltaBuffer {
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
     if (this.text) {
-      const message = JSON.stringify({ type: "delta", agentId: this.agentId, threadId: this.threadId, step: this.step, text: this.text });
+      const message = JSON.stringify({ type: "delta", agentId: this.agentId, threadId: this.threadId, ...(this.seatId ? { seatId: this.seatId } : {}), step: this.step, text: this.text });
       this.text = "";
       this.sending = this.sending
         .then(async () => ((await this.listening) === false ? 0 : this.env.HUB.get(this.hub).broadcast(message)))

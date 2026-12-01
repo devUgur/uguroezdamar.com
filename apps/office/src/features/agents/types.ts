@@ -63,6 +63,8 @@ export interface AgentEvent {
   threadId?: string;
   taskId?: string;
   projectId?: string;
+  /** The seat whose developer the event is about, as the API read it from the conversation; missing: the cloud. */
+  seatId?: string;
   data?: Record<string, unknown>;
   tokensIn?: number;
   tokensOut?: number;

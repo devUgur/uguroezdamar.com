@@ -72,7 +72,7 @@ export function useOfficeData(
   const onLiveDelta = useCallback(
     (delta: LiveDelta) => {
       if (!delta.agentId) return;
-      const speaker = personOfThread(seatsNow.current, delta.agentId, delta.threadId);
+      const speaker = personOfThread(seatsNow.current, delta.agentId, delta.threadId, delta.seatId);
       forwardDelta.current?.(delta, speaker);
       feed.delta(delta, speaker);
     },
