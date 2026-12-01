@@ -28,6 +28,22 @@ export type CoderCredential =
   | { kind: "env"; variable: string }
   | { kind: "file"; variable: string; directory: string; file: string; login: string[]; refreshed(before: string, after: string): string | null };
 
+/** How a CLI is signed in: with the owner's plan, or with an API key that is billed per token (ADR 0056). */
+export type CoderMode = "subscription" | "api";
+
+/** Which account stands behind a sign-in: the owner's own name for it, kept next to the sign-in, never a credential. */
+export interface CoderAccount {
+  mode: CoderMode;
+  label: string;
+}
+
+export const DEFAULT_ACCOUNT_LABEL = "Abo";
+
+/** A name as the owner typed it, cut to what the platform shows; empty becomes the default. */
+export function accountLabel(text: string | null | undefined): string {
+  return (text ?? "").replace(/[^\p{L}\p{N} ._@+-]/gu, "").trim().slice(0, 40) || DEFAULT_ACCOUNT_LABEL;
+}
+
 export interface CoderAdapter {
   id: CoderId;
   label: string;
@@ -48,10 +64,26 @@ export interface CoderAdapter {
   token?: (installed: boolean) => string[];
   /** The credential in a pasted or written text; null when there is none or it is cut. */
   extract(text: string): string | null;
-  command(tier: CoderTier): string[];
+  /**
+   * A second way to sign in, outside of a plan: an API key in a variable of its own. The CLI then bills per token, so
+   * the owner chooses it explicitly (`login <cli> --api-key`) and the platform books its cost.
+   */
+  apiKey?: { variable: string; instructions: string; extract(text: string): string | null };
+  /** Whether a job may name this model; the platform owns the list, the adapter only the shape it passes on. */
+  accepts(model: string): boolean;
+  /** The command line for a tier, or for the model the owner chose for it. */
+  command(tier: CoderTier, model?: string): string[];
   reader(): CoderReader;
   /** What kind of failure the CLI's own words describe; undefined for an ordinary failed run. */
   failure(output: string): CoderFailure | undefined;
+}
+
+/** A stored or pasted sign-in with its kind: the plan's first, then an API key; null when the text holds neither. */
+export function credentialOf(adapter: CoderAdapter, text: string): { value: string; mode: CoderMode } | null {
+  const plan = adapter.extract(text);
+  if (plan) return { value: plan, mode: "subscription" };
+  const key = adapter.apiKey?.extract(text);
+  return key ? { value: key, mode: "api" } : null;
 }
 
 const LIMIT = /usage limit|rate limit|limit reached|hit your .{0,20}limit|quota exceeded|too many requests|\b429\b/i;

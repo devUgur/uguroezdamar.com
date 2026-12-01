@@ -423,14 +423,16 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
           const snapshot = await snapshotNode();
           // Asking the machine takes a moment; the connection may be gone by now.
           if (socket.readyState !== WebSocket.OPEN) return;
-          socket.send(JSON.stringify({ type: "heartbeat", job: currentJob, capabilities: { host: snapshot.host, containers: snapshot.containers, gpus: snapshot.gpus.slice(0, 16), localModelServices: snapshot.localModelServices.map((service) => ({ name: service.name, models: service.models.slice(0, 25) })), coders: snapshot.containers.available ? vault.available() : [], jobs: NODE_JOBS, clis: clis.filter((cli) => cli.installed).map(({ id, desktopLogin }) => ({ id, desktopLogin })) } }));
+          socket.send(JSON.stringify({ type: "heartbeat", job: currentJob, capabilities: { host: snapshot.host, containers: snapshot.containers, gpus: snapshot.gpus.slice(0, 16), localModelServices: snapshot.localModelServices.map((service) => ({ name: service.name, models: service.models.slice(0, 25) })), coders: snapshot.containers.available ? vault.available() : [], accounts: vault.accounts(), jobs: NODE_JOBS, clis: clis.filter((cli) => cli.installed).map(({ id, desktopLogin }) => ({ id, desktopLogin })) } }));
         };
         await send();
         // Every 4 minutes: the session ends after 12 minutes without one (NodeSession). Fewer wake-ups, fewer writes.
         heartbeat = setInterval(() => { void send(); }, 4 * 60_000);
         // In between only when something the Office shows changed: a new sign-in (a file appears) or Docker. A running
         // Docker is asked every third look (it costs a process), a missing one every time. Never during a job.
-        let known = `${vault.available().join(",")}|${docker.current.available}`;
+        // The accounts' names too: the owner may rename one while the agent runs.
+        const seen = () => `${vault.accounts().map((account) => `${account.coder}:${account.mode}:${account.label}`).join(",")}|${docker.current.available}`;
+        let known = seen();
         if (!reported) {
           reported = true;
           for (const line of workplaceReport(stage, docker.current.available, vault.available())) console.log(line);
@@ -444,7 +446,7 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
             outdatedSaid = true;
             console.log(`Der Code dieses Checkouts ist neuer als dieser Agent. ${restartHint(stage)}`);
           }
-          const now = `${vault.available().join(",")}|${docker.current.available}`;
+          const now = seen();
           if (now === known) return;
           known = now;
           for (const line of workplaceReport(stage, docker.current.available, vault.available())) console.log(line);

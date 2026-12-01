@@ -132,7 +132,11 @@ export async function adoptSignIns(from: readonly string[], to: string, passphra
     for (const coder of source.available()) {
       if (target.available().includes(coder)) continue;
       const credential = await source.read(coder);
-      if (credential && (await target.write(coder, credential).catch(() => false))) adopted.push(coder);
+      if (!credential || !(await target.write(coder, credential).catch(() => false))) continue;
+      // The account's name travels with its sign-in.
+      const account = source.accounts().find((entry) => entry.coder === coder);
+      if (account) await target.setAccount(coder, account).catch(() => undefined);
+      adopted.push(coder);
     }
   }
   return adopted;

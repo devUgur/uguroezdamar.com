@@ -4,6 +4,8 @@ import { commonFailure, type CoderAdapter, type CoderReader, type CoderTier } fr
 
 /** The plan decides which models exist, so the tier only sets how long Codex thinks; the model stays its default. */
 const EFFORT: Record<CoderTier, string> = { small: "low", standard: "medium", large: "high" };
+/** What a job may name instead of the tier's own: how hard Codex thinks on its standard model. */
+const EFFORTS = Object.values(EFFORT);
 const MAX_LINE = 4_000_000;
 
 interface Auth {
@@ -168,10 +170,11 @@ export const codex: CoderAdapter = {
     const login = auth(raw);
     return login ? write(login) : null;
   },
-  command: (tier) => [
+  accepts: (model) => EFFORTS.includes(model),
+  command: (tier, model) => [
     // The container is the sandbox. No user config and no rules: nothing an earlier run left behind counts.
     "codex", "exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox",
-    "-c", 'cli_auth_credentials_store="file"', "-c", `model_reasoning_effort="${EFFORT[tier]}"`, "-",
+    "-c", 'cli_auth_credentials_store="file"', "-c", `model_reasoning_effort="${model && EFFORTS.includes(model) ? model : EFFORT[tier]}"`, "-",
   ],
   reader: () => new CodexStream(),
   failure: commonFailure,

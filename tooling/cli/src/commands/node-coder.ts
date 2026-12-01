@@ -3,14 +3,14 @@ import { readFile, rm, stat } from "node:fs/promises";
 import { homedir, platform } from "node:os";
 import { join } from "node:path";
 import { type CliEntry, scanClis } from "../coders/inventory.ts";
-import { CODER_IDS, type CoderAdapter, type CoderId } from "../coders/port.ts";
+import { accountLabel, CODER_IDS, type CoderAdapter, type CoderId, type CoderMode } from "../coders/port.ts";
 import { CODERS, coderById } from "../coders/registry.ts";
 import { CoderVault, decryptSecret, type EncryptedKey, envSession, NODES_DIRECTORY } from "../coders/vault.ts";
 import { agentOutdated, restartHint } from "../lib/agent-code.ts";
 import { run } from "../lib/exec.ts";
 import { dockerRunning, startDocker } from "../lib/machine-setup.ts";
 import { processAlive } from "../lib/process-alive.ts";
-import { askHidden, choose, confirm } from "../lib/prompt.ts";
+import { ask, askHidden, choose, confirm } from "../lib/prompt.ts";
 import type { Stage } from "../lib/stages.ts";
 import { checkCoder, loginInContainer } from "./node-implement.ts";
 import { currentNode } from "./node-identity.ts";
@@ -23,9 +23,9 @@ const NODE_ID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
  *
  * `login` without a CLI asks which one and leads through it, so nobody has to know the names or the steps.
  */
-export async function nodeCoder(stage: Stage, action: string, coder?: string, givenNode?: string): Promise<number> {
-  if (!["list", "login", "test", "logout"].includes(action)) {
-    console.error("pnpm ugur node coder list | login [cli] | test <cli> | logout <cli>");
+export async function nodeCoder(stage: Stage, action: string, coder?: string, givenNode?: string, options: { apiKey?: boolean } = {}): Promise<number> {
+  if (!["list", "login", "name", "test", "logout"].includes(action)) {
+    console.error("pnpm ugur node coder list | login [cli] [--api-key] | name <cli> | test <cli> | logout <cli>");
     return 1;
   }
   // `login <node-id>`: the id stands where the CLI would.
@@ -42,6 +42,12 @@ export async function nodeCoder(stage: Stage, action: string, coder?: string, gi
     console.error(coder === undefined && action === "login" ? `Nichts gewählt. Später: pnpm ugur node coder login --stage ${stage}` : `Welches CLI? ${CODER_IDS.join(", ")}`);
     return 1;
   }
+  if (options.apiKey && (action !== "login" || !adapter.apiKey)) {
+    console.error(action === "login" ? `${adapter.label} meldet sich hier nur über das Abo an. Mit API-Schlüssel: ${CODER_IDS.filter((id) => CODERS[id].apiKey).join(", ")}` : "--api-key gehört zu login.");
+    return 1;
+  }
+  // The name of an account is no secret and needs no passphrase.
+  if (action === "name") return rename(adapter, new CoderVault(nodeId, ""));
   const passphrase = await askHidden("Geräte-Schlüssel-Passphrase: ");
   if (!passphrase) {
     console.error("Ein interaktives Terminal ist erforderlich.");
@@ -60,7 +66,7 @@ export async function nodeCoder(stage: Stage, action: string, coder?: string, gi
     return 0;
   }
   if (action === "test") return (await renewsWhileRunning(adapter, nodeId)) ? 1 : test(adapter, vault);
-  return signIn(adapter, nodeId, vault, stage);
+  return signIn(adapter, nodeId, vault, stage, options.apiKey ? "api" : "subscription");
 }
 
 /**
@@ -104,10 +110,37 @@ async function renewsWhileRunning(adapter: CoderAdapter, nodeId: string): Promis
 }
 
 /** The sign-in, and then what the Office will see of it: that depends on the agent that runs right now. */
-async function signIn(adapter: CoderAdapter, nodeId: string, vault: CoderVault, stage: Stage): Promise<number> {
-  const result = await obtain(adapter, nodeId, vault);
-  if (result === 0) await sayWhatHappensNext(nodeId, stage);
+async function signIn(adapter: CoderAdapter, nodeId: string, vault: CoderVault, stage: Stage, mode: CoderMode = "subscription"): Promise<number> {
+  const result = await obtain(adapter, nodeId, vault, mode);
+  if (result === 0) {
+    await nameAccount(adapter, vault, mode);
+    await sayWhatHappensNext(nodeId, stage);
+  }
   return result;
+}
+
+/**
+ * Asks what the owner calls the account behind this sign-in (ADR 0056). The Office shows the name at the workplace and
+ * adds up usage under it; two machines with the same name use the same plan. Enter keeps the name it has.
+ */
+async function nameAccount(adapter: CoderAdapter, vault: CoderVault, mode: CoderMode): Promise<void> {
+  const before = vault.accounts().find((account) => account.coder === adapter.id);
+  const current = before && before.mode === mode ? before.label : accountLabel(mode === "api" ? "API" : null);
+  console.log(`\nWie heißt dieses Konto bei dir? Das Office zeigt den Namen am Arbeitsplatz und zählt den Verbrauch darunter.`);
+  console.log("Nimm auf jedem Rechner mit demselben Abo denselben Namen, bei einem anderen Abo einen anderen (z. B. „Max privat“, „Pro Arbeit“).");
+  const typed = await ask(`Name (Enter: ${current}):`);
+  await vault.setAccount(adapter.id, { mode, label: typed ? accountLabel(typed) : current });
+}
+
+async function rename(adapter: CoderAdapter, vault: CoderVault): Promise<number> {
+  const account = vault.accounts().find((entry) => entry.coder === adapter.id);
+  if (!account) {
+    console.error(`${adapter.label} ist für diesen Node nicht angemeldet.`);
+    return 1;
+  }
+  await nameAccount(adapter, vault, account.mode);
+  console.log("Gespeichert. Ein laufender Agent meldet den Namen innerhalb einer halben Minute im Office.");
+  return 0;
 }
 
 async function sayWhatHappensNext(nodeId: string, stage: Stage): Promise<void> {
@@ -125,7 +158,7 @@ async function sayWhatHappensNext(nodeId: string, stage: Stage): Promise<void> {
 }
 
 /** Signs one CLI in for this node; the sign-in is tested in the container before it is stored. */
-async function obtain(adapter: CoderAdapter, nodeId: string, vault: CoderVault): Promise<number> {
+async function obtain(adapter: CoderAdapter, nodeId: string, vault: CoderVault, mode: CoderMode): Promise<number> {
   if (await renewsWhileRunning(adapter, nodeId)) return 1;
   // The test and Codex' own login run in a container; better said now than after the browser round trip.
   if (!dockerRunning()) {
@@ -135,14 +168,45 @@ async function obtain(adapter: CoderAdapter, nodeId: string, vault: CoderVault):
       return 1;
     }
   }
+  if (mode === "api") return loginWithApiKey(adapter, vault);
   return adapter.credential.kind === "file" ? loginWithFile(adapter, vault) : loginWithToken(adapter, vault);
 }
 
+/**
+ * Signs the CLI in with an API key instead of a plan: read from the clipboard like a token, tested in the container,
+ * stored encrypted. It replaces a plan's sign-in of the same CLI on this node; a container never gets both.
+ */
+async function loginWithApiKey(adapter: CoderAdapter, vault: CoderVault): Promise<number> {
+  const { apiKey } = adapter;
+  if (!apiKey) return 1;
+  console.log(`\n${adapter.label} arbeitet mit diesem Schlüssel außerhalb deines Abos: Jeder Lauf wird beim Anbieter nach Tokens berechnet.`);
+  console.log(apiKey.instructions);
+  const typed = await askHidden("Danach hier Enter drücken (oder den Schlüssel einfügen): ");
+  const key = apiKey.extract(readClipboard() ?? "") ?? apiKey.extract(typed ?? "");
+  if (!key) {
+    console.error("In der Zwischenablage steht kein vollständiger API-Schlüssel. Nichts gespeichert.");
+    return 1;
+  }
+  console.log("Schlüssel gefunden. Prüfe ihn im Container (beim ersten Mal wird das Image gebaut, einige Minuten) …");
+  const check = await checkCoder(adapter, envSession(adapter, key), (line) => console.log(line));
+  if (!check.ok) {
+    console.error(`${adapter.label} nimmt den Schlüssel nicht an, nichts gespeichert: ${check.output.slice(-300)}`);
+    return 1;
+  }
+  if (!(await vault.write(adapter.id, key))) {
+    console.error("Die Datei ließ sich nicht schützen. Nichts gespeichert.");
+    return 1;
+  }
+  return stored(adapter, "Leere jetzt die Zwischenablage.");
+}
+
 function list(nodeId: string, stage: Stage): number {
-  const signedIn = new CoderVault(nodeId, "").available();
+  const accounts = new CoderVault(nodeId, "").accounts();
+  const signedIn = accounts.map((account) => account.coder);
+  const accountOf = (coder: CoderId) => accounts.find((account) => account.coder === coder);
   for (const cli of scanClis()) {
     const state = cli.coder
-      ? signedIn.includes(cli.coder) ? "für diesen Node angemeldet" : `nicht angemeldet → pnpm ugur node coder login ${cli.coder} --stage ${stage}`
+      ? signedIn.includes(cli.coder) ? `für diesen Node angemeldet: ${accountOf(cli.coder)?.mode === "api" ? "API-Schlüssel" : "Abo"} „${accountOf(cli.coder)?.label}“` : `nicht angemeldet → pnpm ugur node coder login ${cli.coder} --stage ${stage}`
       : cli.note;
     console.log(`${cli.label.padEnd(16)} ${(cli.installed ? "installiert" : "nicht installiert").padEnd(18)} ${state}`);
   }

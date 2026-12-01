@@ -12,6 +12,18 @@ export async function confirm(question: string): Promise<boolean> {
   });
 }
 
+/** One line of plain text; empty without a terminal or when only Enter was pressed. */
+export async function ask(question: string): Promise<string> {
+  if (!process.stdin.isTTY) return "";
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  return new Promise((resolve) => {
+    rl.question(`${question} `, (answer) => {
+      rl.close();
+      resolve(answer.trim());
+    });
+  });
+}
+
 /** The answer to a numbered choice: the option's index, or null for an empty or unknown answer. */
 export function chosen(answer: string, count: number): number | null {
   const number = Number(answer.trim());
