@@ -1,6 +1,6 @@
 # ADR 0059: Produktzyklus – vom Ziel bis zum Merge, im Takt der Ressourcen
 
-- **Status:** vorgeschlagen; Z1 bis Z3 gebaut. E1, E3 und E4 sind entschieden, E2, E5 und E6 offen (Abschnitt „Entscheidungen“).
+- **Status:** vorgeschlagen; Z1 bis Z4 gebaut. E1, E3 und E4 sind entschieden, E2, E5 und E6 offen (Abschnitt „Entscheidungen“).
 - **Datum:** 02.12.2026
 - **Bezug:** [ADR 0041](0041-initiatives-and-planning-lifecycle.md) (Vorhaben und Planung), [ADR 0042](0042-hybrid-execution-nodes.md) (Rechner), [ADR 0043](0043-task-intelligence-and-deterministic-model-routing.md) (Einstufung), [ADR 0052](0052-coding-clis-behind-one-contract.md) (Coding-CLIs), [ADR 0053](0053-usage-costs-quotas-and-limits.md) (Verbrauch), [ADR 0055](0055-conversations-on-machines-and-placement.md) (Ort der Arbeit), [ADR 0057](0057-accounts-models-and-activity.md) (Konten), [ADR 0058](0058-agent-operating-model.md) (Betriebsmodell)
 - **Ergänzt:** ADR 0041, Punkt „Nicht jetzt: Sprint-Review und nächste Iteration automatisch“ und „Artefakte als Dateien im Repository“
@@ -228,12 +228,25 @@ Senkrecht geschnitten, jeder Schritt mit Szenario-Test (simulierter Rechner, sim
 | **Z1 Kontingent sehen** (gebaut 02.12.2026, Stand unten) | 5-h-Fenster und Woche je Konto, Kalibrierung an Treffern, Pause bis zum Reset, Anzeige unter *Einstellungen → Aktivität* | Je Konto Auslastung und Reset-Zeit; nach einem Treffer pausiert das CLI bis zum Reset | – |
 | **Z2 Klassen und Wochenplan** (gebaut 02.12.2026, Stand unten) | Prioritätsklassen P0–P3 im Verteiler, Reserve, Betriebsfenster; ein gedrosseltes Abo lässt Tickets warten | Bei hoher Auslastung wartet ein Ticket, ein Gespräch läuft, und die Oberfläche sagt warum | Z1 |
 | **Z3 Ziel und Bestandsaufnahme** (gebaut 02.12.2026, Stand unten) | Ablauf `onboarding`, Vorlage `PRODUCT.md` je Profil, `goal_sha`, Pull Request | Ein vorhandenes Repository verbinden: Bestandsaufnahme lesen, Rückfragen beantworten, PR mit `PRODUCT.md` | – |
-| **Z4 Rückblick und Plan-Patch** | Ablauf `review`, Schema für Plan-Patches, Auslöser Sprintende und geänderte `PRODUCT.md` | Sprint endet → Patch-Vorschlag mit Begründung → Freigabe → nächster Sprint | Z3 |
+| **Z4 Rückblick und Plan-Patch** (gebaut 02.12.2026, Stand unten) | Ablauf `review`, Schema für Plan-Patches, Auslöser Sprintende und geänderte `PRODUCT.md` | Sprint endet → Patch-Vorschlag mit Begründung → Freigabe → nächster Sprint | Z3 |
 | **Z5 Meilensteine und Abdeckung** | `milestone_key`, Abdeckung, Vorschlag des nächsten Vorhabens, Ablauf `milestone`, Appetit als Circuit Breaker | Meilenstein erfüllt → nächstes Vorhaben steht als Vorschlag bereit | Z4 |
 | **Z6 Tagestakt** | Triage neuer Issues, roter CI, Renovate-PRs; veraltete Pläne; Circuit Breaker je Projekt | Ein Issue von Hand in GitHub anlegen → am nächsten Tag ist es eingeordnet | Z2 |
 | **Z7 Aktuell bleiben** | Renovate-Vorlage, Prüfung des Modellkatalogs, Ablauf `radar` | Ein Radar-Lauf liefert ADR-Kandidaten mit Quellen ins Backlog | Z2, Z3 |
 
 Z1 und Z3 sind unabhängig und können nebeneinander laufen. Z1 zuerst, weil jeder spätere Ablauf Kontingent braucht und sonst blind läuft.
+
+### Stand Z4 (02.12.2026)
+
+| Teil | Stand |
+| --- | --- |
+| Ablauf | gebaut: `review` auf der Engine (`workflow/review.ts`), ein Schritt „Rückblick“ des Planers. Er liest den Plan, wie er jetzt ist, mit kurzen Verweisen (die ersten 8 Zeichen der ID), den Bericht des letzten Sprints (ADR 0058, B4), das Ziel und nur die Gespräche dieser Runde, nicht die Planung davor |
+| Auslöser | gebaut: Endet ein Sprint eines freigegebenen Plans, startet `finishSprint` den Rückblick statt des nächsten Sprints. Ein Sprint ohne Vorhaben (von Hand angelegt) läuft weiter wie bisher. Ein Push, der `PRODUCT.md` im Zielbranch ändert, setzt `projects.goal_changed_at` (Migration 0056); der nächste Rückblick weist auf die geänderte Datei hin und löscht die Marke. Er startet deswegen keinen eigenen Rückblick: Ohne laufenden Plan gibt es nichts abzugleichen |
+| Patch | gebaut: Ein Block ```` ```patch ```` mit `{"ops":[…]}`, Operationen `add`, `move`, `drop`, `epic`, `sprint` (neuer Sprint am Ende). `patchProblems` (`work/plan-patch.ts`) prüft gegen den Plan: nur Tickets in `backlog` oder `ready` verschieben oder streichen, nur in geplante Sprints, Abhängigkeiten nicht in einem späteren Sprint, keine Kreise, höchstens 20 Tickets je Sprint, kein leerer neuer Sprint. `applyPatch` legt Neues an (bei einem Fehler wieder weg) und verschiebt in einem Batch; Streichen heißt: aus dem Sprint, zurück in den Backlog, nichts wird gelöscht |
+| Freigabe | gebaut: Ein leerer Patch beendet den Rückblick, und der nächste Sprint startet ohne den Owner. Jede Änderung wartet auf ihn, weil E6 offen ist: `POST /api/initiatives/:id/review/approve` prüft erneut, wendet an, legt Issues für neue Tickets an und startet den nächsten Sprint; `…/review/skip` geht ohne Änderung weiter; Änderungen verlangen über die Route der Planung (`…/revise`) |
+| Ort | gebaut: zuerst ein freier Rechner des Projekts als `ask`, Klasse P2 (Z2), aber Stufe Standard statt `large`: Ein Abgleich braucht kein Opus. Liefert er keinen lesbaren Block, schreibt die Cloud mit dem Modell des Planers (`planner-strong`); eine Modellwahl je Schritt gibt es noch nicht |
+| Anzeige | gebaut: Im Vorhaben im Office die Begründung, jede Änderung als Satz, warum ein Patch nicht passt, und die drei Entscheidungen; die Phase heißt „Rückblick wartet auf dich“ |
+| Beweis | `tests/plan-review.test.ts` (Prüfung und Lesen des Patches, Sprintende → Rückblick, leerer Patch → nächster Sprint, Freigabe wendet an, Rückgabe und Weiter ohne Änderung, Webhook `push` mit `PRODUCT.md`), `tests/office-plan-review.test.tsx` |
+| Offen | Abnahme auf dev mit einem echten Sprint. E6: Mit „Ja“ gilt ein Patch ab „Hoch“ innerhalb eines Meilensteins ohne Freigabe; dafür braucht es die Meilensteine aus Z5. Der Auslöser „Projekt hinzugefügt“ (Ziel erarbeiten) ist noch nicht gebaut. Die Bestandsaufnahme ist weiter Text; der Rückblick liest das Repository selbst |
 
 ### Stand Z3 (02.12.2026)
 
@@ -248,7 +261,7 @@ Z1 und Z3 sind unabhängig und können nebeneinander laufen. Z1 zuerst, weil jed
 | Planung | gebaut: Hat ein Projekt ein freigegebenes Ziel, sagt der Planungs-Prompt, dass `PRODUCT.md` gilt und wo sie liegt, solange der PR offen ist. Das CLI liest die Datei selbst; der Prompt trägt sie nicht |
 | Anzeige | gebaut: Block „Ziel“ auf der Projektseite im Office: starten mit Hinweis, Bestandsaufnahme und Entwurf lesen, Rückfragen beantworten, Änderungen verlangen, freigeben, danach Fassung und PR |
 | Beweis | `tests/project-goal.test.ts` (Block lesen und prüfen, Vorlage, Ablauf mit Rückgabe und Neufassung, Freigabe mit simuliertem GitHub, Ziel im Planungs-Prompt), `tests/office-project-goal.test.tsx` |
-| Offen | Abnahme auf dev mit einem echten Repository. Auslöser „Projekt hinzugefügt“ und „`PRODUCT.md` geändert“ (Webhook `push`) folgen mit Z4, weil erst dann ein Abgleich da ist, der darauf antwortet. Die Anzeige ist nicht im Browser gesehen, weil das Office die Anmeldung des Owners braucht |
+| Offen | Abnahme auf dev mit einem echten Repository. Auslöser „Projekt hinzugefügt“ und „`PRODUCT.md` geändert“ (Webhook `push`) folgen mit Z4, weil erst dann ein Abgleich da ist, der darauf antwortet (Nachtrag: der zweite ist mit Z4 gebaut). Die Anzeige ist nicht im Browser gesehen, weil das Office die Anmeldung des Owners braucht |
 
 ### Stand Z2 (02.12.2026)
 

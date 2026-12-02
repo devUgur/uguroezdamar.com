@@ -21,12 +21,13 @@ Modell-Aliase stehen in `models/config.ts`: `planner-strong` ist Claude Opus mit
 
 ## Abläufe
 
-Als Daten in `workflow/planning.ts`, `workflow/onboarding.ts` und `workflow/delivery.ts`, ausgeführt von `workflow/engine.ts` (ADR 0041).
+Als Daten in `workflow/planning.ts`, `workflow/onboarding.ts`, `workflow/review.ts` und `workflow/delivery.ts`, ausgeführt von `workflow/engine.ts` (ADR 0041).
 
 1. **Planung:** Eingang (Chef, höchstens fünf Rückfragen mit `ask_owner`) → Planung (Planer: Anforderungen, Architektur-Skizze, dann der ganze Plan mit Epics, Tickets, Bereichen und Sprints in einem Aufruf von `plan_submit`, ADR 0058). Jeder Schritt wird als Artefakt in `planning_artifacts` gespeichert, nicht im Repository.
 2. **Ziel:** Auf der Projektseite erarbeitet der Planer aus dem Repository eine Bestandsaufnahme und den Entwurf der `PRODUCT.md` (Zweck, Nutzer, Erfolgskriterien, Nicht-Ziele, Leitplanken, Technik, Meilensteine; ADR 0059, Z3), zuerst auf einem Rechner. Der Owner gibt ihn frei oder verlangt Änderungen; mit der Freigabe öffnet die Plattform einen Pull Request mit der Datei. Jede spätere Planung plant gegen sie.
 3. **Freigabe:** Der Owner gibt den Plan frei oder schickt Änderungswünsche; dann plant der Planer neu. Nach der Freigabe legt die Plattform bis zu 20 GitHub-Issues an und startet den ersten Sprint.
 4. **Ticket:** Umsetzung (Entwickler) → QA (Reviewer, bis zu zwei Nacharbeitsrunden) → Abnahme.
+5. **Rückblick:** Endet ein Sprint eines freigegebenen Plans, gleicht der Planer ab, was geliefert ist, und antwortet mit einem Patch gegen den Plan (Tickets hinzu, verschieben, streichen, neue Epics und Sprints), nicht mit einem neuen Plan (ADR 0059, Z4). Ändert der Patch nichts, startet der nächste Sprint von selbst; sonst gibt der Owner ihn frei, verlangt Änderungen oder macht ohne Änderung weiter. Eine geänderte `PRODUCT.md` im Zielbranch liest der nächste Rückblick.
 
 ## Lokale Rechner
 
