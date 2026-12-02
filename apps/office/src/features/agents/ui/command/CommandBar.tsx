@@ -21,14 +21,15 @@ export interface CommandBarProps {
   scopeSwitch?: ReactNode;
   /** Who is selected in the office: a single recipient follows. */
   selectedAgent: string | null;
-  /** Opens one person's conversation in the inspector, where the answer comes. */
-  onOpenChat: (personId: string) => void;
   /** A message went out: a new conversation may exist now. */
   onSent?: () => void;
   /** A question of the team waits: what is typed is the answer to it, as in a chat, and goes to nobody else. */
   answering?: { to: string; onAnswer: (text: string) => Promise<ActionResult> } | null;
   className?: string;
 }
+
+/** How long the field says what became of a message. */
+const NOTE_MS = 3_500;
 
 /** A key that types nothing into a field: "/" then focuses the bar, as in a game's chat. */
 function typingSomewhere(target: EventTarget | null): boolean {
@@ -39,9 +40,11 @@ function typingSomewhere(target: EventTarget | null): boolean {
  * The office's own input, bottom centre: speak or write to one agent, several or all. Each one answers in its
  * conversation in this scope, the one the inspector shows.
  */
-export const CommandBar = memo(function CommandBar({ agents, absent, states, scope, scopeSwitch, selectedAgent, onOpenChat, onSent, answering = null, className }: CommandBarProps) {
+export const CommandBar = memo(function CommandBar({ agents, absent, states, scope, scopeSwitch, selectedAgent, onSent, answering = null, className }: CommandBarProps) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  /** What became of the last message, said quietly in the empty field: the world shows the rest. */
+  const [note, setNote] = useState("");
   const [recipients, setRecipients] = useState<Recipients>(() => defaultRecipients(agents, selectedAgent));
   const field = useRef<HTMLTextAreaElement>(null);
   const names = (ids: string[]) => ids.map((id) => agents.find((agent) => agent.id === id)?.name ?? id).join(", ");
@@ -57,6 +60,12 @@ export const CommandBar = memo(function CommandBar({ agents, absent, states, sco
     window.addEventListener("keydown", focus);
     return () => window.removeEventListener("keydown", focus);
   }, []);
+
+  useEffect(() => {
+    if (!note) return;
+    const timer = setTimeout(() => setNote(""), NOTE_MS);
+    return () => clearTimeout(timer);
+  }, [note]);
 
   const ids = recipientIds(recipients, agents);
 
@@ -92,16 +101,11 @@ export const CommandBar = memo(function CommandBar({ agents, absent, states, sco
         if (!sent.length) setText(value);
       }
       if (sent.length) onSent?.();
+      // No toast for what went well: the message rises over whoever got it, and the field says it in a word.
       const only = sent.length === 1 ? sent[0] : undefined;
-      if (only && recipients === "all") {
-        toast.success(`An ${names([only.to])} gesendet: er verteilt an das Team.`, { action: { label: "Gespräch öffnen", onClick: () => onOpenChat(only.to) } });
-      } else if (only) {
-        toast.success(only.busy ? `${names([only.to])} liest es beim nächsten Schritt.` : `An ${names([only.to])} gesendet.`, {
-          action: { label: "Gespräch öffnen", onClick: () => onOpenChat(only.to) },
-        });
-      } else if (sent.length) {
-        toast.success(`An ${sent.length} Agenten gesendet.`, { description: names(sent.map((result) => result.to)) });
-      }
+      if (only && recipients === "all") setNote(`Gesendet: ${names([only.to])} verteilt an das Team.`);
+      else if (only) setNote(only.busy ? `${names([only.to])} liest es beim nächsten Schritt.` : `Gesendet an ${names([only.to])}.`);
+      else if (sent.length) setNote(`Gesendet an ${sent.length} Agenten.`);
     } catch (error) {
       setText(value);
       toast.error(error instanceof Error ? error.message : "Nachricht konnte nicht gesendet werden.");
@@ -111,7 +115,9 @@ export const CommandBar = memo(function CommandBar({ agents, absent, states, sco
   }
 
   const runs = runsFor(recipients, agents);
-  const placeholder = answering
+  const placeholder = note
+    ? note
+    : answering
     ? `Antwort an ${answering.to} …`
     : recipients === "all" ? "An das Team: der Chef verteilt …" : runs > 1 ? `An ${runs} Agenten, ${runs} Läufe parallel …` : `Nachricht an ${names(ids) || "…"} …`;
   return (

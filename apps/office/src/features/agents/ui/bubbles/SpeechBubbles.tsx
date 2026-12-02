@@ -1,48 +1,56 @@
 import { memo } from "react";
 import { cn } from "@ugur/core";
-import { ArrowRightIcon, TriangleAlertIcon, WrenchIcon } from "lucide-react";
+import { ArrowRightIcon, TriangleAlertIcon, UserRoundIcon, WrenchIcon } from "lucide-react";
 import type { AgentSummary } from "../../types";
+import { AgentAvatar } from "../hud/AgentAvatar";
 import { ProjectDot } from "../projects/marks";
 import { OWNER, type BubbleTone, type ShownBubble } from "./bubbles";
 
-/** Written out, so Tailwind finds the classes. */
+/** Written out, so Tailwind finds the classes. Every line is solid: it is read over a moving world. */
 const TONE: Record<BubbleTone, string> = {
-  speech: "border-border bg-card text-card-foreground",
-  tool: "border-border bg-muted text-muted-foreground",
+  speech: "border-foreground/25 bg-card text-card-foreground",
+  tool: "border-foreground/15 bg-muted text-foreground",
   order: "border-primary bg-primary text-primary-foreground",
   alert: "border-destructive bg-card text-card-foreground",
 };
 
 /** The room beneath a line, by the rows it stands above the next one: one row is one line. */
-const ROOM = ["h-0", "h-7", "h-14", "h-21", "h-28", "h-35", "h-42"];
-
-/** The higher up, the older and the quieter. */
-const AGE = ["", "", "opacity-90", "opacity-80", "opacity-65", "opacity-50"];
+const ROOM = ["h-0", "h-9", "h-18", "h-27", "h-36", "h-45", "h-54"];
 
 /** The name of whoever is spoken to: an agent, the developer of a seat by his role, or Ugur. */
 function nameOf(to: string, names: Readonly<Record<string, string>>): string {
   return to === OWNER ? "dich" : (names[to] ?? names[to.split("@")[0] ?? to] ?? to);
 }
 
-/** One line of the chat: who, to whom where it is said to somebody, and the words. All of them look alike. */
+/** Whose line it is: the face of the agent, or a mark for Ugur where the words are his. */
+function Face({ bubble, speaker }: { bubble: ShownBubble; speaker: AgentSummary }) {
+  if (bubble.tone !== "order") return <AgentAvatar agent={speaker} size="sm" />;
+  return (
+    <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-primary-foreground text-primary">
+      <UserRoundIcon className="size-3.5" aria-hidden />
+    </span>
+  );
+}
+
+/** One line of the chat: who, to whom, and the words. All of them look alike. */
 function Line({ bubble, speaker, names }: { bubble: ShownBubble; speaker: AgentSummary; names: Readonly<Record<string, string>> }) {
   const order = bubble.tone === "order";
   const to = order ? speaker.name : bubble.to ? nameOf(bubble.to, names) : null;
   return (
-    <p className={cn("line-clamp-2 break-words", bubble.tone === "tool" && "font-mono")}>
+    <p className={cn("line-clamp-2 min-w-0 break-words", bubble.tone === "tool" && "font-mono")}>
       {bubble.projectId ? <ProjectDot id={bubble.projectId} className="mr-1.5 inline-block size-1.5 align-middle" /> : null}
       {bubble.tone === "tool" ? <WrenchIcon className="mr-1 inline size-3 align-text-bottom" /> : null}
       {bubble.tone === "alert" ? <TriangleAlertIcon className="mr-1 inline size-3 align-text-bottom text-destructive" /> : null}
-      <span className="font-semibold">{order ? "Du" : speaker.name}</span>
+      <span className="font-bold">{order ? "Du" : speaker.name}</span>
       {to ? (
         <>
-          <ArrowRightIcon className="mx-1 inline size-3 align-text-bottom opacity-70" aria-label="an" />
-          <span className={cn("font-semibold", bubble.to === OWNER && "text-primary")}>{to}</span>
+          <ArrowRightIcon className="mx-1 inline size-3 align-text-bottom" aria-label="an" />
+          <span className={cn("font-bold", bubble.to === OWNER && "text-primary")}>{to}</span>
         </>
       ) : null}
-      <span className="font-semibold">: </span>
+      <span className="font-bold">: </span>
       {bubble.text}
-      {bubble.writing ? <span className="ml-0.5 inline-block h-2.5 w-1 translate-y-0.5 bg-current motion-safe:animate-pulse" /> : null}
+      {bubble.writing ? <span className="ml-0.5 inline-block h-3 w-1 translate-y-0.5 bg-current motion-safe:animate-pulse" /> : null}
     </p>
   );
 }
@@ -55,18 +63,17 @@ interface SpeechBubblesProps {
 }
 
 /**
- * The lines over one head like the chat of a hotel game: slim, wide and all alike, two lines of text at most. The
- * newest opens just over the head and pushes the others up a row; with nothing new they move up row by row by
- * themselves (the room beneath each grows) and fade at the top.
+ * The lines over one head like the chat of a hotel game: wide, solid and all alike, with the face of who speaks and
+ * two lines of text at most. The newest opens just over the head and pushes the others up a row; with nothing new they
+ * move up row by row by themselves (the room beneath each grows). They stay fully readable until they leave at the top.
  */
 export const SpeechBubbles = memo(function SpeechBubbles({ bubbles, speaker, names }: SpeechBubblesProps) {
   if (!bubbles.length) return null;
   return (
     <div className="flex flex-col items-center">
       {bubbles.map((bubble, index) => {
-        const row = bubble.row ?? 0;
         // How far it stands above the next line; the room under the newest is its way up from the head.
-        const room = Math.max(0, row - (bubbles[index + 1]?.row ?? -1) - 1);
+        const room = Math.max(0, (bubble.row ?? 0) - (bubbles[index + 1]?.row ?? -1) - 1);
         return (
           <div
             key={bubble.id}
@@ -77,14 +84,9 @@ export const SpeechBubbles = memo(function SpeechBubbles({ bubbles, speaker, nam
             )}
           >
             <div className="min-h-0 overflow-hidden">
-              <div className="flex justify-center px-1 pb-1">
-                <div
-                  className={cn(
-                    "w-max max-w-md rounded-lg border px-2.5 py-1 text-left text-[0.6875rem] leading-snug whitespace-normal shadow-sm transition-opacity duration-700",
-                    AGE[Math.min(row, AGE.length - 1)],
-                    TONE[bubble.tone],
-                  )}
-                >
+              <div className="flex justify-center px-2 pt-0.5 pb-1.5">
+                <div className={cn("flex w-max max-w-md items-center gap-2 rounded-xl border py-1 pr-3 pl-1 text-left text-xs leading-snug font-medium whitespace-normal shadow-md", TONE[bubble.tone])}>
+                  <Face bubble={bubble} speaker={speaker} />
                   <Line bubble={bubble} speaker={speaker} names={names} />
                 </div>
               </div>

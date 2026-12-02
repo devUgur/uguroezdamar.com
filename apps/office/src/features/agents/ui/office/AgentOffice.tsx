@@ -187,7 +187,6 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
   const openInspector = useEvent(() => setOpen(true));
   const openApprovals = useEvent(() => show({ kind: "approvals" }));
   const openInitiative = useEvent((id: string) => show({ kind: "initiative", id }));
-  const openChat = useEvent((id: string) => actOn(id, { kind: "open", tab: "chat" }));
   const openLog = useEvent(() => selected && actOn(selected.id, { kind: "open", tab: "log" }));
   const hideStream = useEvent(() => setPrefs({ stream: false }));
   const closeFigure = useEvent(() => setClick(null));
@@ -288,7 +287,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
               <div className="order-1 flex w-full flex-col gap-2 lg:order-none">
                 <ApprovalStrip asks={asks} people={people} selectedId={selectedId} onOpen={openApprovals} />
                 {selected && prefs?.stream ? <LivePanel key={selected.id} person={selected} seat={seatOf(board.seats, selected.id)} state={states[selected.id]} tasks={board.tasks} onOpen={openLog} onHide={hideStream} /> : null}
-                <CommandDock agents={people} absent={absent} states={states} scope={scope} scopeSwitch={chip} selectedAgent={selectedId} onOpenChat={openChat} onSent={reload} initiatives={board.initiatives} onInitiative={openInitiative} />
+                <CommandDock agents={people} absent={absent} states={states} scope={scope} scopeSwitch={chip} selectedAgent={selectedId} onSent={reload} initiatives={board.initiatives} onInitiative={openInitiative} />
               </div>
             )}
             <div className="order-3 flex justify-end empty:hidden lg:order-none">

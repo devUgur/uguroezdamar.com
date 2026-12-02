@@ -17,6 +17,7 @@ import {
   MAX_QUEUED,
   MAX_SHOWN,
   handoffSpeaker,
+  ownWords,
   OWNER,
   passes,
   split,
@@ -73,6 +74,13 @@ describe("speech bubbles from events", () => {
     let id = 0;
     const said = bubblesOf({ id: 1, ts: 0, type: "message", agentId: "chef", projectId: "p", data: { text } }, () => (id += 1), "chef", 3);
     expect(said.map((entry) => [entry.id, entry.agentId, entry.projectId, entry.kind])).toEqual([[1, "chef", "p", "speech"], [2, "chef", "p", "speech"], [3, "chef", "p", "speech"]]);
+  });
+
+  it("shows Ugur's own words, without the note the office adds for the agent", () => {
+    expect(ownWords("Mach das.\n\n(An das ganze Team gerichtet. Du verteilst: beantworte selbst, was du kannst. Team: A, B.)")).toBe("Mach das.");
+    expect(ownWords("Mach das.\n\n(Ging auch an: Entwickler.)")).toBe("Mach das.");
+    expect(ownWords("Mach das (bitte).")).toBe("Mach das (bitte).");
+    expect(bubblesOfEvent("user_message", { text: "Bereite das Release vor.\n\n(Ging auch an: QA.)" })).toEqual([{ kind: "order", tone: "order", text: "Bereite das Release vor." }]);
   });
 
   it("names whom something is said to", () => {

@@ -37,11 +37,10 @@ export function CommandDock({ initiatives, onInitiative, ...bar }: CommandDockPr
       const result = await answerInitiative(current.initiativeId, [{ id: current.id, answer: text }]);
       if (!result.ok) return result;
       setAnswered((before) => new Set(before).add(current.id));
-      if (!questions.some((question) => question.id !== current.id && question.initiativeId === current.initiativeId)) toast.success("Alle Rückfragen beantwortet, das Team plant weiter.");
       onSent?.();
       return result;
     },
-    [current, questions, onSent],
+    [current, onSent],
   );
   const answering = useMemo(() => (current ? { to: name, onAnswer: answer } : null), [current, name, answer]);
 

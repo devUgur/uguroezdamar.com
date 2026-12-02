@@ -181,6 +181,11 @@ const LOCAL_PHASE: Record<string, string> = {
   lost: "Verbindung zum Rechner verloren",
 };
 
+/** What Ugur wrote, without the note the office adds for the agent about who else got it (actions.ts: forTeam, forGroup). */
+export function ownWords(text: string): string {
+  return text.replace(/\n\n\((?:An das ganze Team gerichtet|Ging auch an:)[^]*\)\s*$/, "");
+}
+
 /** The step of a workflow somebody is handed, in a word. */
 const STEP_LABEL: Record<string, string> = { intake: "Eingang", plan: "Planung", implement: "Umsetzung", qa: "QA", goal: "Ziel", review: "Rückblick" };
 
@@ -232,7 +237,7 @@ export function bubblesOfEvent(type: string, data: Record<string, unknown>, part
       return one("action", "tool", LOCAL_PHASE[String(data.phase)] ?? "");
     case "user_message":
       // System notes the runtime writes itself (approvals) are no order of the owner.
-      return String(data.text ?? "").startsWith("[System]") ? [] : said(data.text, "order", "order", 2);
+      return String(data.text ?? "").startsWith("[System]") ? [] : said(ownWords(String(data.text ?? "")), "order", "order", 3);
     case "approval_requested":
       return one("status", "alert", cut(`Braucht deine Freigabe: ${String(data.summary ?? data.tool ?? "")}`.trim()));
     case "error":

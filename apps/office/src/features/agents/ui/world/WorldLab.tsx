@@ -108,7 +108,7 @@ export function WorldLab() {
             <CameraDock camera={camera} />
           </div>
           {/* Only to look at: without sign-in, sending fails. */}
-          <CommandBar absent={[]} agents={agents} states={states} scope={null} selectedAgent={selectedId} onOpenChat={() => undefined} className="absolute bottom-3 left-1/2 w-[min(40rem,calc(100%-24rem))] -translate-x-1/2" />
+          <CommandBar absent={[]} agents={agents} states={states} scope={null} selectedAgent={selectedId} className="absolute bottom-3 left-1/2 w-[min(40rem,calc(100%-24rem))] -translate-x-1/2" />
         </div>
       </main>
     </TooltipProvider>
