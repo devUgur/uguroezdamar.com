@@ -16,6 +16,36 @@ export function parseGraphQuery(params: Record<string, string | undefined>): Gra
   return { type, q, node, depth: params.depth === "2" ? 2 : 1 };
 }
 
+export interface KnowledgeRow {
+  projectId: string;
+  name: string;
+  /** null: the graph of this project could not be read. */
+  nodes: number | null;
+  edges: number | null;
+  tickets: number;
+  runs: number;
+  files: number;
+}
+
+const sum = (counts: Partial<Record<string, number>> | undefined) => Object.values(counts ?? {}).reduce<number>((total, count) => total + (count ?? 0), 0);
+
+/** /settings/knowledge: every project with the size of its graph, so the graphs are one click from the menu. */
+export async function getKnowledge(): Promise<{ rows: KnowledgeRow[]; error: string | null }> {
+  const { email } = await requireSession("/settings/knowledge");
+  try {
+    const projects = await agentsApi<{ id: string; name: string }[]>("/api/projects", email);
+    const rows = await Promise.all(
+      projects.slice(0, 24).map(async ({ id, name }): Promise<KnowledgeRow> => {
+        const summary = await agentsApi<GraphSummary>(`/api/projects/${id}/graph`, email, { quiet: true }).catch(() => null);
+        return { projectId: id, name, nodes: summary ? sum(summary.nodes) : null, edges: summary ? sum(summary.edges) : null, tickets: summary?.nodes.task ?? 0, runs: summary?.nodes.run ?? 0, files: summary?.nodes.file ?? 0 };
+      }),
+    );
+    return { rows, error: null };
+  } catch (error) {
+    return { rows: [], error: reason(error) };
+  }
+}
+
 /** The graph of one project: overview, the list for the current filter, and the chosen node with its neighbours. */
 export async function getGraph(projectId: string, query: GraphQuery): Promise<GraphView | null> {
   const { email } = await requireSession(`/settings/projects/${projectId}/graph`);
