@@ -138,7 +138,9 @@ export async function handleGithubWebhook(request: Request, env: Env): Promise<R
   }
 
   if (event === "push") {
-    const pushPayload = payload as { ref?: string; repository?: { full_name?: string } };
+    const pushPayload = payload as { ref?: string; repository?: { full_name?: string }; commits?: { added?: string[]; modified?: string[]; removed?: string[] }[] };
+    // ADR 0059, Z4: a change of the goal is marked; the next review of the plan reads the new PRODUCT.md.
+    const goalTouched = (pushPayload.commits ?? []).some((commit) => [...(commit.added ?? []), ...(commit.modified ?? []), ...(commit.removed ?? [])].includes("PRODUCT.md"));
     const repo = pushPayload.repository?.full_name?.toLowerCase();
     const ref = pushPayload.ref ?? "";
     if (!repo || !ref.startsWith("refs/heads/")) {
@@ -160,6 +162,7 @@ export async function handleGithubWebhook(request: Request, env: Env): Promise<R
     for (const project of projects) {
       const targetBranch = project.write_mode === "dev-first" ? "dev" : project.default_branch;
       if (branch !== targetBranch) continue;
+      if (goalTouched) await env.DB.prepare("UPDATE projects SET goal_changed_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(project.tenant_id, project.id).run();
       await env.INDEXER.get(`${project.tenant_id}:${project.id}`)
         .start({ tenantId: project.tenant_id, projectId: project.id, repo: project.repo, ref: targetBranch })
         .catch(() => undefined);

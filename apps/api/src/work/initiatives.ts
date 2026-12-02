@@ -1,6 +1,8 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
-import { approvePlanning, cancelWorkflow, listWorkflows, publishBacklog, retryWorkflow, revisePlanning, startPlanning, WorkflowError } from "../workflow/engine.ts";
+import { approvePlanning, approveReview, cancelWorkflow, listWorkflows, publishBacklog, retryWorkflow, revisePlanning, skipReview, startPlanning, WorkflowError } from "../workflow/engine.ts";
+import { REVIEW_STEP, patchIn } from "../workflow/review.ts";
+import { patchLines, patchProblems } from "./plan-patch.ts";
 import { PLANNER } from "../workflow/planning.ts";
 import { CHANGE_REQUEST, planOf } from "./plan.ts";
 import { createTask } from "./tasks.ts";
@@ -27,6 +29,22 @@ export async function createInitiative(env: Env, caller: Caller, input: { projec
   return { initiativeId: created.task.id };
 }
 
+export interface ReviewPatchView {
+  /** The review's reasons, without the block. */
+  reasons: string;
+  /** One line per operation; empty when nothing changes or the patch cannot be read. */
+  lines: string[];
+  /** Why it cannot be applied as it is; empty when it can. */
+  problems: string[];
+}
+
+async function reviewPatchView(env: Env, tenantId: string, initiativeId: string, content: string): Promise<ReviewPatchView> {
+  const found = patchIn(content);
+  if (!found.patch) return { reasons: found.text, lines: [], problems: content ? found.problems : [] };
+  const plan = await planOf(env, tenantId, initiativeId);
+  return { reasons: found.text, lines: patchLines(found.patch, plan), problems: patchProblems(found.patch, plan) };
+}
+
 interface InitiativeRow {
   id: string;
   project_id: string;
@@ -46,13 +64,14 @@ export async function handleInitiatives(request: Request, env: Env, caller: Call
 
   if (path === "/api/initiatives" && request.method === "GET") {
     const projectId = new URL(request.url).searchParams.get("project");
-    const [initiatives, workflows, questions, artifacts, counts] = await Promise.all([
+    const [initiatives, workflows, reviews, questions, artifacts, counts] = await Promise.all([
       // The goal of a project is no initiative to plan; it has its own place on the project page (projects/goal.ts).
       env.DB.prepare(`SELECT id, project_id, title, description, created_by, created_at FROM tasks t WHERE tenant_id = ? AND kind = 'initiative' AND (? IS NULL OR project_id = ?)
           AND NOT EXISTS (SELECT 1 FROM workflow_runs r WHERE r.tenant_id = t.tenant_id AND r.task_id = t.id AND r.kind = 'onboarding')
         ORDER BY created_at DESC LIMIT 50`)
         .bind(caller.tenantId, projectId, projectId).all<InitiativeRow>(),
       listWorkflows(env, caller.tenantId, "planning"),
+      listWorkflows(env, caller.tenantId, "review"),
       env.DB.prepare("SELECT id, initiative_id, question, why, proposal, answer, asked_by FROM owner_questions WHERE tenant_id = ? ORDER BY created_at").bind(caller.tenantId).all<Record<string, string | null>>(),
       env.DB.prepare(
         `SELECT a.initiative_id, a.kind, a.version, a.content, a.agent_id, a.created_at FROM planning_artifacts a
@@ -66,6 +85,13 @@ export async function handleInitiatives(request: Request, env: Env, caller: Call
           WHERE root.tenant_id = ? AND root.kind = 'initiative' GROUP BY root.id, t.kind`,
       ).bind(caller.tenantId).all<{ initiative_id: string; kind: string; n: number }>(),
     ]);
+    // The review waiting for Ugur (ADR 0059, Z4): its patch in his words, checked against the plan as it is now.
+    const patches = new Map<string, ReviewPatchView>();
+    for (const review of reviews.filter((entry) => entry.status === "awaiting_acceptance" || entry.status === "waiting_owner")) {
+      if (patches.has(review.taskId)) continue;
+      const content = artifacts.results.find((artifact) => artifact.initiative_id === review.taskId && artifact.kind === REVIEW_STEP)?.content ?? "";
+      patches.set(review.taskId, await reviewPatchView(env, caller.tenantId, review.taskId, content));
+    }
     return json(initiatives.results.map((row) => ({
       id: row.id,
       projectId: row.project_id,
@@ -74,6 +100,8 @@ export async function handleInitiatives(request: Request, env: Env, caller: Call
       createdBy: row.created_by,
       createdAt: row.created_at,
       planning: workflows.find((workflow) => workflow.taskId === row.id) ?? null,
+      review: reviews.find((workflow) => workflow.taskId === row.id) ?? null,
+      patch: patches.get(row.id) ?? null,
       questions: questions.results
         .filter((question) => question.initiative_id === row.id)
         .map((question) => ({ id: question.id, question: question.question, why: question.why, proposal: question.proposal, answer: question.answer, askedBy: question.asked_by })),
@@ -114,6 +142,17 @@ export async function handleInitiatives(request: Request, env: Env, caller: Call
       .bind(threadId, caller.tenantId, PLANNER, initiative.project_id, id, `Plan besprechen: ${initiative.title}`.slice(0, 120), caller.actor)
       .run();
     return json({ threadId, created: true }, 201);
+  }
+
+  // The review after a sprint (ADR 0059, Z4): apply its patch, or go on without it.
+  const review = path.match(/^\/api\/initiatives\/([0-9a-f-]{36})\/review\/(approve|skip)$/);
+  if (review && request.method === "POST") {
+    try {
+      return json(review[2] === "approve" ? await approveReview(env, caller, review[1] ?? "") : await skipReview(env, caller, review[1] ?? ""));
+    } catch (error) {
+      if (error instanceof WorkflowError) return json({ error: error.message }, error.status);
+      throw error;
+    }
   }
 
   const match = path.match(/^\/api\/initiatives\/([0-9a-f-]{36})\/(answers|approve|revise|cancel|publish)$/);

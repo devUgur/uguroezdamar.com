@@ -16,6 +16,8 @@ import { pullRequestBranch } from "./branch.ts";
 import { HANDOFF_RULE } from "./delivery.ts";
 import { stepDefinition, stepLabel, writesArtifacts } from "./flows.ts";
 import { productTemplate } from "./onboarding.ts";
+import { REVIEW_STEP } from "./review.ts";
+import { reviewBrief } from "./review-brief.ts";
 import { goalLine, projectGoal, projectName } from "../projects/goal-state.ts";
 import { PLANNING_RULE } from "./planning.ts";
 import { workflowRuns } from "./run-store.ts";
@@ -46,20 +48,23 @@ async function handoffs(env: Env, tenantId: string, run: WorkflowRunRow): Promis
 
 /**
  * Planning reads the latest artifact of every earlier step, all of Ugur's answers and everything he asked to change
- * in the plan, not just the handoffs.
+ * in the plan, not just the handoffs. A review reads only what belongs to it: its own earlier pass and the change
+ * requests since it began, not the planning that came before (`since`, `only`).
  */
-async function planningContext(env: Env, tenantId: string, initiativeId: string, kind: string): Promise<string> {
+async function planningContext(env: Env, tenantId: string, initiativeId: string, kind: string, scope: { since?: number; only?: string } = {}): Promise<string> {
+  const since = scope.since ?? 0;
+  const only = scope.only ?? null;
   const [artifacts, answers, requests] = await Promise.all([
     env.DB.prepare(
       `SELECT a.kind, a.content FROM planning_artifacts a
-        WHERE a.tenant_id = ? AND a.initiative_id = ? AND a.kind <> ?
+        WHERE a.tenant_id = ? AND a.initiative_id = ? AND a.kind <> ? AND a.created_at >= ? AND (? IS NULL OR a.kind = ?)
           AND a.version = (SELECT MAX(b.version) FROM planning_artifacts b WHERE b.tenant_id = a.tenant_id AND b.initiative_id = a.initiative_id AND b.kind = a.kind)
         ORDER BY a.id`,
-    ).bind(tenantId, initiativeId, CHANGE_REQUEST).all<{ kind: string; content: string }>(),
-    env.DB.prepare("SELECT question, answer FROM owner_questions WHERE tenant_id = ? AND initiative_id = ? AND answer IS NOT NULL ORDER BY created_at")
-      .bind(tenantId, initiativeId).all<{ question: string; answer: string }>(),
-    env.DB.prepare("SELECT version, content FROM planning_artifacts WHERE tenant_id = ? AND initiative_id = ? AND kind = ? ORDER BY version")
-      .bind(tenantId, initiativeId, CHANGE_REQUEST).all<{ version: number; content: string }>(),
+    ).bind(tenantId, initiativeId, CHANGE_REQUEST, since, only, only).all<{ kind: string; content: string }>(),
+    env.DB.prepare("SELECT question, answer FROM owner_questions WHERE tenant_id = ? AND initiative_id = ? AND answer IS NOT NULL AND created_at >= ? ORDER BY created_at")
+      .bind(tenantId, initiativeId, since).all<{ question: string; answer: string }>(),
+    env.DB.prepare("SELECT version, content FROM planning_artifacts WHERE tenant_id = ? AND initiative_id = ? AND kind = ? AND created_at >= ? ORDER BY version")
+      .bind(tenantId, initiativeId, CHANGE_REQUEST, since).all<{ version: number; content: string }>(),
   ]);
   const parts: string[] = [];
   if (answers.results.length) parts.push(`Ugurs Antworten:\n${answers.results.map((row) => `- ${row.question}\n  → ${row.answer}`).join("\n")}`);
@@ -119,19 +124,23 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
       ].filter(Boolean);
       // What kind of project this is (ADR 0058, B1): the planner plans with it, the developer builds to its Definition of Done.
       const settings = task.project_id ? await projectProfile(env, caller.tenantId, task.project_id) : null;
-      const audience = step === "intake" || step === "plan" || step === "implement" ? step : run.kind === "onboarding" ? "plan" : null;
+      const audience = step === "intake" || step === "plan" || step === "implement" ? step : run.kind === "onboarding" || run.kind === "review" ? "plan" : null;
       const profile = settings && audience ? profileBrief(settings, audience) : "";
       // What the team delivered in its last sprints (ADR 0058, B4): the planner sizes the sprints to it.
-      const capacity = task.project_id && step === "plan" ? capacityLine(await sprintCapacity(env, caller.tenantId, task.project_id)) : "";
+      const capacity = task.project_id && (step === "plan" || step === REVIEW_STEP) ? capacityLine(await sprintCapacity(env, caller.tenantId, task.project_id)) : "";
       // The skills of this role, step and profile (ADR 0058, B6); nothing else of the catalog reaches the prompt.
       const skills = skillsFor({ role: definition.agentId, step, profile: settings?.profile ?? null });
       // The project's approved goal (ADR 0059, Z3): planning measures the wish against PRODUCT.md.
-      const goal = task.project_id && run.kind === "planning" ? goalLine(await projectGoal(env, caller.tenantId, task.project_id)) : "";
+      const goal = task.project_id && (run.kind === "planning" || run.kind === "review") ? goalLine(await projectGoal(env, caller.tenantId, task.project_id)) : "";
+      // A review (ADR 0059, Z4) reads the plan as it is now and the last sprint's report, and only its own round of talk.
+      const review = run.kind === "review";
+      const since = review ? ((await env.DB.prepare("SELECT created_at FROM workflow_runs WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, run.id).first<{ created_at: number }>())?.created_at ?? 0) : 0;
       const prompt = writesArtifacts(run.kind)
         ? [
-            run.kind === "onboarding" ? `Ziel des Projekts, Vorhaben ${task.id}: ${task.title}` : `Planung des Vorhabens ${task.id}: ${task.title}`,
+            run.kind === "onboarding" ? `Ziel des Projekts, Vorhaben ${task.id}: ${task.title}` : review ? `Rückblick auf das Vorhaben ${task.id}: ${task.title}` : `Planung des Vorhabens ${task.id}: ${task.title}`,
             `Ugurs Wunsch (in seinen Worten):\n${task.description ?? task.title}`,
-            await planningContext(env, caller.tenantId, task.id, run.kind),
+            await planningContext(env, caller.tenantId, task.id, run.kind, review ? { since, only: REVIEW_STEP } : {}),
+            review ? await reviewBrief(env, caller.tenantId, task.id, task.project_id) : "",
             goal,
             profile,
             run.kind === "onboarding" && settings ? `Vorlage der PRODUCT.md:\n\n${productTemplate({ ...settings, name: await projectName(env, caller.tenantId, task.project_id) })}` : "",

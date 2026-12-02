@@ -12,6 +12,9 @@ import { type DeliveryFacts, deliveryFacts, factsText } from "./facts.ts";
 import { latestReview, scoreStep } from "./scorers.ts";
 import { flowOf, nextStep, stepLabel, type WorkflowKind, writesArtifacts } from "./flows.ts";
 import { GOAL_REVISION_NOTE } from "./onboarding.ts";
+import { patchIn, REVIEW_REVISION_NOTE, REVIEW_STEP } from "./review.ts";
+import { type AppliedPatch, applyPatch, patchProblems } from "../work/plan-patch.ts";
+import { planOf } from "../work/plan.ts";
 import { pullRequestBranch } from "./branch.ts";
 import { closeSupersededPull, type Completion, completeWithoutOwner, type MergeConflict } from "./complete.ts";
 import { isRegressionTask } from "../work/base.ts";
@@ -324,6 +327,8 @@ async function advance(env: Env, run: WorkflowRunRow, finished: string, output: 
   // "max" a passed QA with a green run of the head commit finishes the ticket without him (complete.ts).
   if (!next) {
     if (run.kind === "delivery" && (await finishWithoutOwner(env, run)) !== "waiting") return;
+    // A review with nothing to change lets the plan go on by itself (ADR 0059, Z4); any change waits for Ugur.
+    if (run.kind === "review" && (await settleEmptyReview(env, run))) return;
     await workflowRuns(env.DB).setStatus(run, "awaiting_acceptance");
     await changed(env, run, "awaiting_acceptance", finished);
     if (run.kind === "delivery") await continueSprintOf(env, run.tenant_id, run.task_id);
@@ -570,7 +575,7 @@ export async function revisePlanning(env: Env, caller: Caller, initiativeId: str
   const round = await env.DB.prepare("SELECT MAX(version) AS n FROM planning_artifacts WHERE tenant_id = ? AND initiative_id = ? AND kind = ?").bind(caller.tenantId, initiativeId, CHANGE_REQUEST).first<{ n: number }>();
   const step = flowOf(run.kind).find((entry) => entry.redrafts)?.id ?? run.step;
   try {
-    const threadId = await startStep(env, caller, run, step, run.kind === "onboarding" ? GOAL_REVISION_NOTE : REVISION_NOTE, (await attemptsOf(env, run, step)) + 1);
+    const threadId = await startStep(env, caller, run, step, run.kind === "onboarding" ? GOAL_REVISION_NOTE : run.kind === "review" ? REVIEW_REVISION_NOTE : REVISION_NOTE, (await attemptsOf(env, run, step)) + 1);
     await changed(env, run, "running", step, "Änderungen verlangt");
     return { threadId, round: Number(round?.n ?? 1) };
   } catch (error) {
@@ -614,6 +619,41 @@ async function finishSprint(env: Env, tenantId: string, sprintId: string): Promi
   // The sprint's report from the platform's own records (ADR 0058, B4); the next plan reads it for its capacity.
   const report = await writeSprintReport(env, tenantId, sprintId).catch((error: unknown) => (console.error("sprint report not written", error instanceof Error ? error.message : error), null));
   await emit(env, { tenantId, projectId: sprint.project_id, type: "sprint_updated", data: { sprintId, status: "done", by: "workflow", report } });
+  // A sprint of an approved plan ends in a review (ADR 0059, Z4); the next sprint starts after it.
+  const initiative = await initiativeOfSprint(env, tenantId, sprintId);
+  if (initiative && (await startReview(env, tenantId, initiative))) return true;
+  await continuePlan(env, tenantId, sprint.project_id);
+  return true;
+}
+
+/** The approved initiative a sprint belongs to; null for a sprint the owner drew up by hand. */
+async function initiativeOfSprint(env: Env, tenantId: string, sprintId: string): Promise<string | null> {
+  const row = await env.DB.prepare(
+    `SELECT r.task_id FROM tasks t
+       JOIN tasks p ON p.tenant_id = t.tenant_id AND p.id = t.parent_id
+       JOIN workflow_runs r ON r.tenant_id = t.tenant_id AND r.kind = 'planning' AND r.status = 'done' AND r.task_id IN (p.id, p.parent_id)
+      WHERE t.tenant_id = ? AND t.sprint_id = ? LIMIT 1`,
+  ).bind(tenantId, sprintId).first<{ task_id: string }>();
+  return row?.task_id ?? null;
+}
+
+/**
+ * Starts the review of an initiative after its sprint. True when a review is there, also one that could not start and
+ * waits for Ugur with the reason; false when another run of the initiative is open, and then the plan goes on as before.
+ */
+export async function startReview(env: Env, tenantId: string, initiativeId: string): Promise<boolean> {
+  const task = await loadTask(env, tenantId, initiativeId);
+  if (!task || (await openRun(env, tenantId, initiativeId))) return false;
+  try {
+    await begin(env, workflowCaller(tenantId), "review", task);
+  } catch (error) {
+    console.error("review not started", error instanceof Error ? error.message : error);
+  }
+  return Boolean(await openRun(env, tenantId, initiativeId));
+}
+
+/** The next sprint of an approved plan in the project begins; a sprint the owner drew up by hand is not started for him. */
+export async function continuePlan(env: Env, tenantId: string, projectId: string): Promise<string | null> {
   const next = await env.DB.prepare(
     `SELECT s.id FROM sprints s
       WHERE s.tenant_id = ? AND s.project_id = ? AND s.status = 'planned'
@@ -622,9 +662,62 @@ async function finishSprint(env: Env, tenantId: string, sprintId: string): Promi
                       JOIN workflow_runs r ON r.tenant_id = t.tenant_id AND r.kind = 'planning' AND r.status = 'done' AND r.task_id IN (p.id, p.parent_id)
                      WHERE t.tenant_id = s.tenant_id AND t.sprint_id = s.id)
       ORDER BY s.created_at, s.id LIMIT 1`,
-  ).bind(tenantId, sprint.project_id).first<{ id: string }>();
-  if (next) await startSprint(env, tenantId, next.id);
+  ).bind(tenantId, projectId).first<{ id: string }>();
+  return next ? startSprint(env, tenantId, next.id) : null;
+}
+
+/** The patch of the review's newest answer, or why there is none to apply. */
+async function reviewPatch(env: Env, tenantId: string, initiativeId: string) {
+  const artifact = await env.DB.prepare("SELECT content FROM planning_artifacts WHERE tenant_id = ? AND initiative_id = ? AND kind = ? ORDER BY version DESC LIMIT 1")
+    .bind(tenantId, initiativeId, REVIEW_STEP).first<{ content: string }>();
+  return patchIn(artifact?.content ?? "");
+}
+
+/** Ends a review whose sound patch changes nothing: the next sprint starts without Ugur. False when there is a change. */
+async function settleEmptyReview(env: Env, run: WorkflowRunRow): Promise<boolean> {
+  const { patch } = await reviewPatch(env, run.tenant_id, run.task_id);
+  if (!patch || patch.ops.length) return false;
+  await endReview(env, run, "Rückblick ohne Änderung");
   return true;
+}
+
+async function endReview(env: Env, run: WorkflowRunRow, note: string): Promise<string | null> {
+  await workflowRuns(env.DB).setStatus(run, "done", note);
+  await changed(env, run, "done", run.step, note);
+  if (!run.project_id) return null;
+  // The review read the current PRODUCT.md: a change of it is taken into account from here (Z4).
+  await env.DB.prepare("UPDATE projects SET goal_changed_at = NULL WHERE tenant_id = ? AND id = ?").bind(run.tenant_id, run.project_id).run();
+  return continuePlan(env, run.tenant_id, run.project_id);
+}
+
+/**
+ * Ugur approves the review's patch: it is checked again against the plan as it is now and applied, new tickets get
+ * their issues, and the next sprint starts. A patch that no longer fits is refused; he sends it back or goes on without.
+ */
+export async function approveReview(env: Env, caller: Caller, initiativeId: string): Promise<{ applied: AppliedPatch; started: string | null }> {
+  const run = await openRun(env, caller.tenantId, initiativeId);
+  if (!run || run.kind !== "review" || run.status !== "awaiting_acceptance") throw new WorkflowError("Kein Rückblick wartet auf deine Freigabe.");
+  const { patch, problems } = await reviewPatch(env, caller.tenantId, initiativeId);
+  const misfit = patch ? patchProblems(patch, await planOf(env, caller.tenantId, initiativeId)) : problems;
+  if (!patch || misfit.length) throw new WorkflowError(`Der Patch lässt sich nicht anwenden: ${misfit.slice(0, 4).join(" ")} Verlange Änderungen oder mach ohne Änderung weiter.`);
+  if (!(await workflowRuns(env.DB).claim(run, "awaiting_acceptance", "running"))) throw new WorkflowError("Der Rückblick wurde gerade geändert. Bitte neu laden.");
+  let applied: AppliedPatch;
+  try {
+    applied = await applyPatch(env, caller, { projectId: run.project_id ?? "", initiativeId, patch });
+  } catch (error) {
+    await workflowRuns(env.DB).setStatus(run, "awaiting_acceptance", null);
+    throw new WorkflowError(error instanceof Error ? error.message : String(error), 409);
+  }
+  if (applied.added) await publishBacklog(env, caller, initiativeId);
+  const started = await endReview(env, run, `Patch freigegeben von ${caller.actor}`);
+  return { applied, started };
+}
+
+/** Ugur goes on without the patch, or past a review that could not finish: the next sprint starts as planned. */
+export async function skipReview(env: Env, caller: Caller, initiativeId: string): Promise<{ started: string | null }> {
+  const run = await openRun(env, caller.tenantId, initiativeId);
+  if (!run || run.kind !== "review" || run.status === "running") throw new WorkflowError("Kein Rückblick wartet auf dich.");
+  return { started: await endReview(env, run, `Ohne Änderung weiter (${caller.actor})`) };
 }
 
 /** At most this many issues per approval: every issue costs GitHub requests within one Worker request. */

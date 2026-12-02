@@ -26,6 +26,7 @@ import type { Accepted, AgentRuntimePort, AgentStatus, ChatInput, MachineAnswer,
 import { abandonLocalAsk, startLocalAsk } from "../nodes/ask.ts";
 import { fileMachinePlan, planDraftEmpty } from "../nodes/plan.ts";
 import { GOAL_STEP, goalIn } from "../workflow/onboarding.ts";
+import { patchIn, REVIEW_STEP } from "../workflow/review.ts";
 import { PLANNER } from "../workflow/planning.ts";
 import { nodeSeat } from "../work/seats.ts";
 import { projectMemories } from "../tools/workspace.ts";
@@ -70,7 +71,7 @@ interface RunState {
   /** The run was offered to the machine of its conversation (ADR 0055); a later stage does not offer it again. */
   placed?: boolean;
   /** The question a machine answers for this run. While it is set no stage runs: the run waits for machineAnswer(). */
-  machine?: { jobId: string; nodeId: string; deadline: number; purpose?: "plan" | "goal" };
+  machine?: { jobId: string; nodeId: string; deadline: number; purpose?: "plan" | "goal" | "review" };
   /** Why the cloud answers a conversation that belongs to a machine; the answer opens with it. */
   cloudReason?: string;
 }
@@ -235,6 +236,14 @@ export class ThreadRuntime implements AgentRuntimePort {
           return;
         }
       }
+      // A review (ADR 0059, Z4): a patch that cannot be read is written by the cloud; whether it fits the plan Ugur sees.
+      if (run.machine.purpose === "review") {
+        const found = patchIn(text);
+        if (!found.patch) {
+          await this.toCloud(rest, `Der Rechner hat keinen lesbaren Patch geliefert: ${found.problems.slice(0, 4).join(" ")}`);
+          return;
+        }
+      }
       const base = { tenantId: run.tenantId, threadId: run.threadId, agentId: run.agentId, projectId: run.projectId, taskId: run.taskId };
       await this.append({ role: "assistant", content: text });
       await emit(this.env, { ...base, type: "message", data: { text }, runId: run.runId });
@@ -318,7 +327,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       "SELECT s.step, r.kind FROM workflow_steps s JOIN workflow_runs r ON r.id = s.run_id WHERE s.tenant_id = ? AND s.thread_id = ? AND s.status = 'running'",
     ).bind(run.tenantId, run.threadId).first<{ step: string; kind: string }>();
     // A plan (only a fresh draft) or a project's goal; every other step stays in the cloud.
-    const purpose = step?.kind === "planning" && step.step === "plan" ? "plan" : step?.kind === "onboarding" && step.step === GOAL_STEP ? "goal" : null;
+    const purpose = step?.kind === "planning" && step.step === "plan" ? "plan" : step?.kind === "onboarding" && step.step === GOAL_STEP ? "goal" : step?.kind === "review" && step.step === REVIEW_STEP ? "review" : null;
     if (!purpose || (purpose === "plan" && !(await planDraftEmpty(this.env, run.tenantId, run.taskId)))) return false;
     const from = run.historyFrom ?? 0;
     const prompt = (await this.state.messages.recent(HISTORY_LIMIT))

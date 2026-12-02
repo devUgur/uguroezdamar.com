@@ -1,14 +1,15 @@
 import { DELIVERY, type StepDefinition } from "./delivery.ts";
 import { ONBOARDING } from "./onboarding.ts";
 import { PLANNING } from "./planning.ts";
+import { REVIEW } from "./review.ts";
 
 /** The workflows the engine knows (ADR 0040 P3, ADR 0041, ADR 0059): their steps in order. */
-export const FLOWS = { delivery: DELIVERY, planning: PLANNING, onboarding: ONBOARDING } as const satisfies Record<string, StepDefinition[]>;
+export const FLOWS = { delivery: DELIVERY, planning: PLANNING, onboarding: ONBOARDING, review: REVIEW } as const satisfies Record<string, StepDefinition[]>;
 export type WorkflowKind = keyof typeof FLOWS;
 
-/** Flows whose steps write artifacts for the owner to read and approve, not code: planning and the project's goal. */
+/** Flows whose steps write artifacts for the owner to read and approve, not code: planning, the goal, the review. */
 export function writesArtifacts(kind: string): boolean {
-  return kind === "planning" || kind === "onboarding";
+  return kind === "planning" || kind === "onboarding" || kind === "review";
 }
 
 export function flowOf(kind: string): StepDefinition[] {

@@ -16,7 +16,7 @@ describe("the profile of an employee", () => {
     const planner = await profileOf(h, "product-owner");
     expect(planner.skills.map((skill) => skill.id)).toEqual(expect.arrayContaining(["architecture-sketch", "backlog-slicing"]));
     expect(planner.skills.every((skill) => skill.rules.length > 0)).toBe(true);
-    expect(planner.workflows.map((flow) => flow.kind)).toEqual(["planning", "onboarding"]);
+    expect(planner.workflows.map((flow) => flow.kind)).toEqual(["planning", "onboarding", "review"]);
     // ADR 0059, Z3: the goal of a project is the planner's too.
     expect(planner.workflows[1]!.steps.map((step) => [step.id, step.mine])).toEqual([["goal", true]]);
     expect(planner.workflows[0]!.steps.filter((step) => step.mine).map((step) => step.id)).toEqual(["plan"]);

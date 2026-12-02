@@ -17,6 +17,7 @@ import { coderModel } from "./coder-models.ts";
 import { pauseCoder, pauseText } from "./coder-pause.ts";
 import { coderAccount, type CoderWorker, recordCoderUsage } from "./coder-usage.ts";
 import { machineGoalRules } from "../workflow/onboarding.ts";
+import { machineReviewRules } from "../workflow/review.ts";
 import { machinePlanRules, PLAN_SECONDS, PLAN_TIER } from "./plan.ts";
 import { type AskJob, type AskResult, CODER_LABELS, coderItems, type NodeCoder, nodeSessionName } from "./port.ts";
 
@@ -48,9 +49,10 @@ interface PendingAsk {
   repo: string;
   /**
    * "plan": the planning step of an initiative, answered with a plan block (nodes/plan.ts); "goal": a project's goal,
-   * answered with a PRODUCT.md block (workflow/onboarding.ts). No ticket is filed from either.
+   * answered with a PRODUCT.md block (workflow/onboarding.ts); "review": a patch against a plan (workflow/review.ts).
+   * No ticket is filed from any of them.
    */
-  purpose?: "plan" | "goal";
+  purpose?: "plan" | "goal" | "review";
   /** The agent whose turn the machine takes; the developer unless it plans. */
   agentId?: string;
 }
@@ -60,7 +62,7 @@ export interface PlanAsk {
   prompt: string;
   agentId: string;
   /** What the step writes; a plan when not given. */
-  purpose?: "plan" | "goal";
+  purpose?: "plan" | "goal" | "review";
 }
 
 export interface AskTurn {
@@ -138,7 +140,8 @@ export async function startLocalAsk(
   const seat = await findLocalSeat(env, input.tenantId, input.projectId, { seatId: input.seatId, kind: "ask", strict: input.strict, klass: plan ? "P2" : "P0" });
   if ("reason" in seat) return seat;
 
-  const tier = plan ? PLAN_TIER : ASK_TIER;
+  // A review compares a plan with what was built: the owner's standard model is enough (ADR 0059, Z4).
+  const tier = plan && plan.purpose !== "review" ? PLAN_TIER : ASK_TIER;
   const seconds = plan ? PLAN_SECONDS : ASK_SECONDS;
   const [model, account] = await Promise.all([coderModel(env, input.tenantId, seat.coder, tier), coderAccount(env, input.tenantId, seat.nodeId, seat.coder)]);
   const pending: PendingAsk = {
@@ -172,7 +175,7 @@ export async function startLocalAsk(
     tier,
     ...(model ? { model } : {}),
     prompt: plan
-      ? `${plan.purpose === "goal" ? machineGoalRules(seat.name) : machinePlanRules(seat.name)}\n\n${plan.prompt}`.slice(0, 60_000)
+      ? `${plan.purpose === "goal" ? machineGoalRules(seat.name) : plan.purpose === "review" ? machineReviewRules(seat.name) : machinePlanRules(seat.name)}\n\n${plan.prompt}`.slice(0, 60_000)
       : askPrompt({ machine: seat.name, project: project.name, repo: project.repo, branch, summary: input.summary, history: input.history, messages: input.messages }),
     maxSeconds: seconds,
     source: { path: `/api/nodes/jobs/${id}/source`, token },

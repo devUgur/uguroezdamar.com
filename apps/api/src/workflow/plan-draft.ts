@@ -72,7 +72,7 @@ export function planProblems(plan: PlanDraft): string[] {
   return problems;
 }
 
-function findCycle(tickets: { key: string; dependsOn?: string[] }[]): string[] | null {
+export function findCycle(tickets: { key: string; dependsOn?: string[] }[]): string[] | null {
   const edges = new Map(tickets.map((ticket) => [ticket.key, ticket.dependsOn ?? []]));
   const state = new Map<string, "open" | "done">();
   const path: string[] = [];
