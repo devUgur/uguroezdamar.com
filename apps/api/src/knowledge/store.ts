@@ -140,13 +140,50 @@ export async function readWorkingMemory(env: Env, tenantId: string, agentId: str
   return row ? { content: row.content, version: row.version, updatedAt: row.updated_at } : null;
 }
 
-export async function writeWorkingMemory(env: Env, tenantId: string, agentId: string, projectId: string, content: string): Promise<number> {
+/** How many versions of one memory are kept; older ones go when a new one is written. */
+export const MEMORY_VERSIONS = 30;
+
+/**
+ * Replaces the memory and keeps the new version in its history. `by` says who wrote it: the agent itself (the
+ * default) or the owner correcting it. The same text again is no new version.
+ */
+export async function writeWorkingMemory(env: Env, tenantId: string, agentId: string, projectId: string, content: string, by: string = agentId): Promise<number> {
   const text = content.trim().slice(0, WORKING_MEMORY_CHARS);
-  await env.DB.prepare(
-    `INSERT INTO working_memory (tenant_id, agent_id, project_id, content) VALUES (?, ?, ?, ?)
-     ON CONFLICT (tenant_id, agent_id, project_id) DO UPDATE SET content = excluded.content, version = working_memory.version + 1, updated_at = unixepoch()`,
-  )
-    .bind(tenantId, agentId, projectId, text)
-    .run();
+  const current = await readWorkingMemory(env, tenantId, agentId, projectId);
+  if (current?.content === text) return text.length;
+  const version = (current?.version ?? 0) + 1;
+  await env.DB.batch([
+    // A memory from before versions were kept: its text becomes the first kept version, so it can be gone back to.
+    ...(current
+      ? [env.DB.prepare(
+          `INSERT INTO working_memory_versions (tenant_id, agent_id, project_id, version, content, written_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (tenant_id, agent_id, project_id, version) DO NOTHING`,
+        ).bind(tenantId, agentId, projectId, current.version, current.content, agentId, current.updatedAt)]
+      : []),
+    env.DB.prepare(
+      `INSERT INTO working_memory (tenant_id, agent_id, project_id, content, version) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (tenant_id, agent_id, project_id) DO UPDATE SET content = excluded.content, version = excluded.version, updated_at = unixepoch()`,
+    ).bind(tenantId, agentId, projectId, text, version),
+    env.DB.prepare(
+      `INSERT INTO working_memory_versions (tenant_id, agent_id, project_id, version, content, written_by) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (tenant_id, agent_id, project_id, version) DO UPDATE SET content = excluded.content, written_by = excluded.written_by, created_at = unixepoch()`,
+    ).bind(tenantId, agentId, projectId, version, text, by.slice(0, 200)),
+    env.DB.prepare("DELETE FROM working_memory_versions WHERE tenant_id = ? AND agent_id = ? AND project_id = ? AND version <= ?").bind(tenantId, agentId, projectId, version - MEMORY_VERSIONS),
+  ]);
   return text.length;
+}
+
+export interface MemoryVersion {
+  version: number;
+  content: string;
+  writtenBy: string;
+  createdAt: number;
+}
+
+/** The kept versions of one memory, newest first. A memory from before versions were kept has only its current text. */
+export async function memoryVersions(env: Env, tenantId: string, agentId: string, projectId: string): Promise<MemoryVersion[]> {
+  const { results } = await env.DB.prepare(
+    "SELECT version, content, written_by, created_at FROM working_memory_versions WHERE tenant_id = ? AND agent_id = ? AND project_id = ? ORDER BY version DESC LIMIT ?",
+  ).bind(tenantId, agentId, projectId, MEMORY_VERSIONS).all<{ version: number; content: string; written_by: string; created_at: number }>();
+  return results.map((row) => ({ version: Number(row.version), content: row.content, writtenBy: row.written_by, createdAt: Number(row.created_at) }));
 }

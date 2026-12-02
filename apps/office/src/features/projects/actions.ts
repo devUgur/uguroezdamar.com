@@ -136,6 +136,25 @@ export async function reindexKnowledge(_: ActionState | null, form: FormData): P
   });
 }
 
+/** A note every agent working in the project reads: a decision, a convention. Short, because it goes into every prompt. */
+export async function addProjectNote(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction(null, async ({ actor }) => {
+    await agentsApi(`/api/projects/${projectId(form)}/notes`, actor, { method: "POST", body: { content: field(form, "content") }, scopes: ["organization:write"] });
+    revalidatePath("/settings/projects", "layout");
+    return "Notiz gespeichert. Jeder Agent liest sie in seinem nächsten Lauf in diesem Projekt.";
+  });
+}
+
+export async function removeProjectNote(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction(null, async ({ actor }) => {
+    const noteId = field(form, "noteId");
+    if (!/^[0-9a-f-]{36}$/.test(noteId)) throw new Error("Ungültige Notiz.");
+    await agentsApi(`/api/projects/${projectId(form)}/notes/${noteId}`, actor, { method: "DELETE", scopes: ["organization:write"] });
+    revalidatePath("/settings/projects", "layout");
+    return "Notiz entfernt.";
+  });
+}
+
 export async function createSprint(_: ActionState | null, form: FormData): Promise<ActionState> {
   return ownerAction(null, async ({ actor }) => {
     await agentsApi(`/api/projects/${projectId(form)}/sprints`, actor, {

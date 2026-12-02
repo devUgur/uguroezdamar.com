@@ -30,6 +30,14 @@ export async function getProjects(): Promise<Projects> {
   return { projects, ...connections, canManage };
 }
 
+export interface ProjectNote {
+  id: string;
+  /** null: the owner wrote it. */
+  agentId: string | null;
+  content: string;
+  createdAt: number;
+}
+
 export interface ProjectDetail {
   project: Project | null;
   sprints: Sprint[];
@@ -37,6 +45,8 @@ export interface ProjectDetail {
   previews: ProjectPreviews;
   knowledge: KnowledgeStatus | null;
   memory: WorkingMemoryEntry[];
+  /** Notes of the project that every agent working there reads; newest first. */
+  notes: ProjectNote[];
   query: string;
   hits: KnowledgeHit[];
   canManage: boolean;
@@ -47,20 +57,21 @@ export interface ProjectDetail {
 export async function getProject(id: string, search: string): Promise<ProjectDetail> {
   const { email, canManage } = await requireSession("/settings/projects");
   const query = search.trim().slice(0, 300);
-  const empty: ProjectDetail = { project: null, sprints: [], tasks: [], previews: { available: false, previews: [] }, knowledge: null, memory: [], query, hits: [], canManage, error: null };
+  const empty: ProjectDetail = { project: null, sprints: [], tasks: [], previews: { available: false, previews: [] }, knowledge: null, memory: [], notes: [], query, hits: [], canManage, error: null };
   if (!PROJECT_ID.test(id)) return empty;
   const path = `/api/projects/${id}`;
   try {
-    const [projects, sprints, tasks, previews, knowledge, memory, hits] = await Promise.all([
+    const [projects, sprints, tasks, previews, knowledge, memory, notes, hits] = await Promise.all([
       agentsApi<Project[]>("/api/projects", email),
       agentsApi<Sprint[]>(`${path}/sprints`, email).catch(() => []),
       agentsApi<ProjectTask[]>(`/api/tasks?project=${id}`, email),
       agentsApi<ProjectPreviews>(`${path}/previews`, email).catch(() => empty.previews),
       agentsApi<KnowledgeStatus>(`${path}/knowledge`, email).catch(() => null),
       agentsApi<WorkingMemoryEntry[]>(`${path}/memory`, email).catch(() => []),
+      agentsApi<ProjectNote[]>(`${path}/notes`, email, { quiet: true }).catch(() => []),
       query ? agentsApi<KnowledgeHit[]>(`${path}/knowledge/search?q=${encodeURIComponent(query)}`, email).catch(() => []) : [],
     ]);
-    return { ...empty, project: projects.find((project) => project.id === id) ?? null, sprints, tasks, previews, knowledge, memory, hits };
+    return { ...empty, project: projects.find((project) => project.id === id) ?? null, sprints, tasks, previews, knowledge, memory, notes, hits };
   } catch (error) {
     return { ...empty, error: reason(error) };
   }

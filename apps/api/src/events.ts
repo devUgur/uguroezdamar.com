@@ -35,6 +35,9 @@ export type EventType =
   | "workflow_step_timeout"
   | "workflow_step_lost"
   | "knowledge_indexed"
+  /** The owner corrected an employee's memory, or added or removed a note of a project (knowledge/memory.ts). */
+  | "memory_corrected"
+  | "project_note_changed"
   | "node_pairing_created"
   | "node_registered"
   | "node_revoked"

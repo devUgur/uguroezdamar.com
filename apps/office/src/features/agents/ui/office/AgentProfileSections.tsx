@@ -2,6 +2,7 @@ import Link from "next/link";
 import { cn } from "@ugur/core";
 import type { AgentProfile } from "../../types";
 import { mono, Section, usd } from "./ConfigParts";
+import { MemoryEditor } from "./MemoryEditor";
 
 const FLOW: Record<string, string> = { planning: "Planung", delivery: "Lieferung" };
 const KIND: Record<string, string> = { chat: "Gespräch", task: "Ticket", review: "Prüfung" };
@@ -84,7 +85,7 @@ export function AgentProfileSections({ agentId, profile }: { agentId: string; pr
                     Wissensgraph
                   </Link>
                 </span>
-                <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted p-3 font-mono text-[11px] leading-5">{entry.content}</pre>
+                <MemoryEditor agentId={agentId} projectId={entry.projectId} content={entry.content} version={entry.version} />
               </li>
             ))}
           </ul>

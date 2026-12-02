@@ -198,6 +198,16 @@ export interface AgentConfig {
   profile?: AgentProfile;
 }
 
+/** One employee's memory in one project with its kept versions (apps/api/src/knowledge/memory.ts). */
+export interface AgentMemory {
+  agentId: string;
+  projectId: string;
+  /** How long the text may be: it goes into every run. */
+  limit: number;
+  current: { content: string; version: number; updatedAt: number } | null;
+  versions: { version: number; content: string; writtenBy: string; createdAt: number }[];
+}
+
 /** What an employee can do and has done (apps/api/src/agents/profile.ts). */
 export interface AgentProfile {
   skills: { id: string; description: string; steps: string[]; profiles: string[]; rules: string[] }[];

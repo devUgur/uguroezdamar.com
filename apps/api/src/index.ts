@@ -24,6 +24,7 @@ import { handleOrganizationManagement } from "./organization/manage.ts";
 import { SubrequestBudget } from "./runtime/budget.ts";
 import { officeObjectName, threadObjectName } from "./tenancy.ts";
 import { toolByName } from "./tools/registry.ts";
+import { handleMemory } from "./knowledge/memory.ts";
 import { handleKnowledge } from "./knowledge/routes.ts";
 import { handleUsage } from "./usage/routes.ts";
 import { handleLimits } from "./work/limits.ts";
@@ -471,6 +472,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     if (path === "/api/organization" && method === "GET") return json(await organizationCatalog(env));
   }
 
+  const memory = await handleMemory(request, env, caller, path);
+  if (memory) return memory;
   const knowledge = await handleKnowledge(request, env, caller, path);
   if (knowledge) return knowledge;
 

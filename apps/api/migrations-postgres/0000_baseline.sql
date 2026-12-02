@@ -700,6 +700,17 @@ CREATE TABLE working_memory (
   PRIMARY KEY (tenant_id, agent_id, project_id)
 );
 
+CREATE TABLE working_memory_versions (
+  tenant_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  version BIGINT NOT NULL,
+  content TEXT NOT NULL,
+  written_by TEXT NOT NULL,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  PRIMARY KEY (tenant_id, agent_id, project_id, version)
+);
+
 CREATE INDEX idx_agents_definition_active ON agents(definition_id, active);
 CREATE INDEX idx_approvals_status ON approvals(status, created_at);
 CREATE INDEX idx_approvals_tenant ON approvals(tenant_id, status);

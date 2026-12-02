@@ -5,7 +5,7 @@ import { AgentsApiError, agentsApi, agentsApiOrigin, isAgentsApiId } from "@/src
 import { getCurrentSession } from "@/src/adapters/session";
 import { fetchOfficeBoard } from "./queries";
 import { addressOf } from "./person";
-import type { AgentConfig, AgentEvent, AgentSettings, AgentSettingsForm, AgentSummary, ChatView, ModelCatalog, AutonomyLevel, ModelChoice, NewTask, OfficeBoard, OfficePlan, OfficeSnapshot, SentTo, TaskPatch, Thread, ThreadDetail } from "./types";
+import type { AgentConfig, AgentEvent, AgentMemory, AgentSettings, AgentSettingsForm, AgentSummary, ChatView, ModelCatalog, AutonomyLevel, ModelChoice, NewTask, OfficeBoard, OfficePlan, OfficeSnapshot, SentTo, TaskPatch, Thread, ThreadDetail } from "./types";
 
 export interface ActionResult {
   ok: boolean;
@@ -489,6 +489,32 @@ export async function approveInitiative(initiativeId: string): Promise<ActionRes
     if (!TASK_ID.test(initiativeId)) return { ok: false, error: "Ungültiges Vorhaben." };
     await agentsApi(`/api/initiatives/${initiativeId}/approve`, await actor(), { method: "POST" });
     return { ok: true };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** An employee's memory in a project with its kept versions (GET /api/agents/:id/memory/:project). */
+export async function loadMemory(agentId: string, projectId: string): Promise<AgentMemory | null> {
+  if (!/^[a-z0-9-]{1,60}$/.test(agentId) || !isProjectId(projectId)) return null;
+  try {
+    return await agentsApi<AgentMemory>(`/api/agents/${agentId}/memory/${projectId}`, await actor());
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The owner corrects what an employee remembers about a project. A new version, checked against the one he read: if
+ * the agent wrote meanwhile, nothing is overwritten unseen. Only the owner.
+ */
+export async function saveMemory(agentId: string, projectId: string, content: string, version: number): Promise<ActionResult> {
+  try {
+    const access = await organizationAccess();
+    if (!access.canManage) return { ok: false, error: "Nur der Owner ändert das Gedächtnis eines Mitarbeiters." };
+    if (!/^[a-z0-9-]{1,60}$/.test(agentId) || !isProjectId(projectId) || typeof content !== "string" || !Number.isInteger(version)) return { ok: false, error: "Ungültige Angabe." };
+    await agentsApi(`/api/agents/${agentId}/memory/${projectId}`, access.actor, { method: "PUT", body: { content, version }, scopes: ["organization:write"] });
+    return { ok: true, message: "Gespeichert. Der Mitarbeiter liest die neue Fassung in seinem nächsten Lauf." };
   } catch (error) {
     return failure(error);
   }

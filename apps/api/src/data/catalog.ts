@@ -58,6 +58,7 @@ export const DATA_TABLES: readonly DataTable[] = [
   table("Wissen", "knowledge_sources", "Wissensquellen", "indexed_at"),
   table("Wissen", "knowledge_chunks", "Wissensabschnitte", "id"),
   table("Wissen", "working_memory", "Arbeitsgedächtnis", "updated_at"),
+  table("Wissen", "working_memory_versions", "Arbeitsgedächtnis: Fassungen", "created_at"),
   table("Wissen", "graph_edges", "Wissensgraph: aufgezeichnete Kanten", "created_at"),
   table("Wissen", "memories", "Erinnerungen", "created_at"),
   table("Infrastruktur", "execution_nodes", "Gekoppelte Rechner", "created_at"),
