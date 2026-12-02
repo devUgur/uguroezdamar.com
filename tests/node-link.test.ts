@@ -1,5 +1,5 @@
 import { generateKeyPairSync, randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { newUserCode, USER_CODE } from "../apps/api/src/nodes/link.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
@@ -68,8 +68,14 @@ describe("a machine asks to be connected", () => {
 
   it("is slowed down after ten requests a minute from one address", async () => {
     const h = apiHarness({});
-    for (let index = 0; index < 10; index += 1) expect((await start(h, machine())).status).toBe(201);
-    expect((await start(h, machine())).status).toBe(429);
+    // The window is the clock minute: a fixed time in its middle, or the eleven requests may fall into two minutes.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-02T10:00:20Z") });
+    try {
+      for (let index = 0; index < 10; index += 1) expect((await start(h, machine())).status).toBe(201);
+      expect((await start(h, machine())).status).toBe(429);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

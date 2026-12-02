@@ -132,3 +132,37 @@ Eine Runde kostet echtes Geld oder Kontingent des Abos; deshalb nur auf Befehl, 
 | Widerspruch im Masterplan zum Wissensgraphen | klargestellt: der erste (ADR 0044) ist entfernt, der heutige aus Bestandsdaten (ADR 0056, G1) läuft |
 
 Nicht angefasst, mit Grund: die doppelten Spalten `agents.tools` und `agents.model_alias` (eine Migration, die Spalten löscht, gehört zu Schritt 3, wenn Rollen ohnehin Daten werden); `sandbox_run` ohne Rolle (das Werkzeug hängt am Prüfauftrag auf den Rechnern, `nodes/executor.ts`; ob es entfällt, entscheidet sich mit den Sandboxes).
+
+### Schritt 3: Rollen und Skills als Dateien (gebaut 02.12.2026)
+
+- `apps/api/definitions/agents/<id>/AGENT.md`: Kopf mit Name, Titel, Beschreibung, Modell-Alias und Werkzeugen, darunter der Text des Prompts. Platzhalter: `{{repo}}`, `{{project}}`, `{{where}}`; Bedingung: `{{#repo}}…{{/repo}}` im Projekt, `{{^repo}}…{{/repo}}` auf Firmenebene. `rules: delivery` hängt die gemeinsamen Regeln aus `definitions/rules/delivery.md` an.
+- `apps/api/definitions/skills/<id>/SKILL.md` im Format der Agent Skills (`name`, `description`), die Bindung an Rollen, Schritte und Profile unter `metadata`, die Regeln als Liste.
+- Ein Worker hat kein Dateisystem. `pnpm --filter @ugur/api definitions` erzeugt aus den Dateien `src/definitions.generated.ts`; `tests/api-definitions.test.ts` schlägt fehl, wenn das Modul älter ist als die Dateien, wenn ein Werkzeug nicht existiert oder ein Platzhalter im Prompt stehen bleibt.
+- Beleg für den Umzug: Die Prompts aller sieben Rollen in drei Lagen (Projekt, Firmenebene, mit Notizen) waren vor und nach dem Umzug zeichengleich; bei den Skills änderte sich nur die Reihenfolge zweier, die nie im selben Schritt gelten.
+- Eine neue Rolle ist jetzt eine Datei und eine Zeile in `agents` (Schreibtisch, Budget). Die Spalten `agents.tools` und `agents.model_alias` bleiben ungenutzt stehen; eine Migration, die Spalten löscht, lohnt allein dafür nicht.
+- Offen: Bearbeiten im Office (bewusst nicht: Git bleibt die Quelle), und die Workflows selbst sind weiter Code.
+
+### Schritt 4: Gedächtnis lesbar, versioniert, korrigierbar (gebaut 02.12.2026)
+
+- Jede Fassung des Arbeitsgedächtnisses bleibt mit ihrem Verfasser erhalten (`working_memory_versions`, Migration 0051, die neuesten 30). Derselbe Text noch einmal ist keine neue Fassung; ein Gedächtnis von vor der Versionierung wird beim nächsten Schreiben zur ersten Fassung.
+- `GET/PUT /api/agents/:id/memory/:project`: Der Owner korrigiert als neue Fassung, geprüft gegen die, die er gelesen hat (409, wenn der Agent inzwischen schrieb). Im Profil des Mitarbeiters: ansehen, korrigieren, eine frühere Fassung ins Feld laden.
+- Projekt-Notizen (`memories`): `GET/POST/DELETE /api/projects/:id/notes`, auf der Projektseite hinzufügen und entfernen.
+- Bewusst nicht als Dateien im Repository: Das Gedächtnis schreiben die Agenten zur Laufzeit; in Git wäre jede Notiz ein Commit. „Versioniert und lesbar“ ist in der Datenbank erfüllt.
+- Belegt durch `tests/api-memory.test.ts` (SQLite und Postgres).
+
+### Schritt 5: Wissensgraph als Bild, Zeitleiste je Lauf (gebaut 02.12.2026)
+
+- *Einstellungen → Wissen* listet je Projekt Knoten, Beziehungen, Tickets, Läufe und Dateien und führt zum Graphen.
+- Die Nachbarschaft eines Knotens als Bild: direkte Nachbarn auf dem inneren Ring, Knoten zwei Schritte entfernt außen an dem Nachbarn, über den sie erreicht werden; Farbe nach Art, Legende, Richtung der Beziehung als Linienart (`features/graph/layout.ts`, auf dem Server gezeichnet, ohne Bibliothek).
+- Ein Lauf zeigt seine Modell- und Werkzeugaufrufe als Balken über der Zeit (`features/usage/timeline.ts`).
+- Belegt durch `tests/office-graph-timeline.test.ts`. Im Browser nicht gesehen.
+- Offen: ein Bild des ganzen Graphen (bewusst nicht: mehrere tausend Knoten sind kein Bild, die Nachbarschaft ist die Frage, die man stellt).
+
+### Schritt 6: Plattform als MCP-Client (gebaut 02.12.2026)
+
+- `apps/api/src/mcp/client.ts`: `tools/list` und `tools/call` über Streamable HTTP. Zuerst im Stand 2026-07-28 (zustandslos, Methode und Werkzeugname in Headern); lehnt der Server das ab, ohne einen Fehler dieses Standes zu nennen, folgt der Handshake der älteren Stände mit Sitzung. Die erkannte Generation wird gespeichert.
+- `tool_servers` (Migration 0052), `GET/POST/PUT/DELETE /api/tool-servers`, Seite *Einstellungen → Werkzeuge*. Der Token liegt verschlüsselt wie ein Modellschlüssel und verlässt die API nie.
+- Was gilt: Die Werkzeuge bekommen nur die gewählten Rollen. Jeder Aufruf wartet auf den Owner; nur wo er dem Server glaubt, laufen als lesend markierte allein. In Projekten mit strenger Datenrichtlinie gibt es die Werkzeuge nicht, außer der Owner erlaubt den Server dort; das wird bei jedem Aufruf neu gefragt. Jede Anfrage zählt im Budget der Etappe. Ein Lauf bekommt höchstens 30 fremde Werkzeuge.
+- Nur https-Adressen im Internet. Antworten bis 1 MB, Werkzeuge mit unlesbarem Namen oder zu großem Schema werden nicht angeboten.
+- Belegt durch `tests/api-tool-servers.test.ts` mit einem nachgebauten Server beider Generationen. **Nicht belegt:** ein echter MCP-Server. Die Angaben zum Stand 2026-07-28 stammen aus der Spezifikation; die Anmeldung über OAuth ist nicht gebaut, nur ein fester Token.
+- Offen: OAuth, Prompts und Ressourcen eines Servers, Werkzeuge erst bei Bedarf laden (lohnt ab deutlich mehr als 30).
