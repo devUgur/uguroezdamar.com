@@ -4,7 +4,7 @@
  */
 export type Selection =
   | { kind: "usage" | "activity" | "work" | "approvals" | "autonomy" | "initiatives" }
-  | { kind: "new-task" | "new-initiative" }
+  | { kind: "new-task" | "new-initiative" | "send-work" }
   | { kind: "agent" | "task" | "initiative" | "seat"; id: string };
 
 export const AGENT_TABS = ["chat", "log", "work", "permissions", "settings", "profile"] as const;
@@ -33,6 +33,7 @@ export function parseSelection(query: Query): Selection | null {
   if (area) return { kind: area };
   if (value === "task:new") return { kind: "new-task" };
   if (value === "initiative:new") return { kind: "new-initiative" };
+  if (value === "work:new") return { kind: "send-work" };
   if (value.startsWith("seat:") && SEAT.test(value.slice(5))) return { kind: "seat", id: value.slice(5) };
   const [kind, id = ""] = value.split(":");
   if ((kind === "agent" || kind === "task" || kind === "initiative") && ID.test(id)) return { kind, id };
@@ -42,6 +43,7 @@ export function parseSelection(query: Query): Selection | null {
 export function selectionValue(selection: Selection): string {
   if (selection.kind === "new-task") return "task:new";
   if (selection.kind === "new-initiative") return "initiative:new";
+  if (selection.kind === "send-work") return "work:new";
   return "id" in selection ? `${selection.kind}:${selection.id}` : selection.kind;
 }
 

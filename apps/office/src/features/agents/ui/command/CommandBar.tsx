@@ -4,14 +4,14 @@ import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { SendHorizontalIcon } from "lucide-react";
 import { cn } from "@ugur/core";
 import { Button, Kbd, Textarea, toast } from "@ugur/ui";
-import { sendToAgents } from "../../actions";
+import { sendToAgents, type ActionResult } from "../../actions";
 import type { AgentSummary, OfficeScope } from "../../types";
 import { VoiceButton } from "../chat/VoiceButton";
 import type { AgentLiveState } from "../office/agentState";
 import { RecipientPicker } from "./RecipientPicker";
 import { defaultRecipients, followSelection, recipientIds, runsFor, type Recipients } from "./recipients";
 
-interface CommandBarProps {
+export interface CommandBarProps {
   /** Everybody one can talk to: the agents, the developer once per seat. */
   agents: AgentSummary[];
   absent: readonly string[];
@@ -25,6 +25,8 @@ interface CommandBarProps {
   onOpenChat: (personId: string) => void;
   /** A message went out: a new conversation may exist now. */
   onSent?: () => void;
+  /** A question of the team waits: what is typed is the answer to it, as in a chat, and goes to nobody else. */
+  answering?: { to: string; onAnswer: (text: string) => Promise<ActionResult> } | null;
   className?: string;
 }
 
@@ -37,7 +39,7 @@ function typingSomewhere(target: EventTarget | null): boolean {
  * The office's own input, bottom centre: speak or write to one agent, several or all. Each one answers in its
  * conversation in this scope, the one the inspector shows.
  */
-export const CommandBar = memo(function CommandBar({ agents, absent, states, scope, scopeSwitch, selectedAgent, onOpenChat, onSent, className }: CommandBarProps) {
+export const CommandBar = memo(function CommandBar({ agents, absent, states, scope, scopeSwitch, selectedAgent, onOpenChat, onSent, answering = null, className }: CommandBarProps) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [recipients, setRecipients] = useState<Recipients>(() => defaultRecipients(agents, selectedAgent));
@@ -58,9 +60,27 @@ export const CommandBar = memo(function CommandBar({ agents, absent, states, sco
 
   const ids = recipientIds(recipients, agents);
 
+  async function answer(value: string, onAnswer: (text: string) => Promise<ActionResult>) {
+    setSending(true);
+    setText("");
+    try {
+      const result = await onAnswer(value);
+      if (result.ok) return;
+      setText(value);
+      toast.error(result.error ?? "Antwort konnte nicht gesendet werden.");
+    } catch (error) {
+      setText(value);
+      toast.error(error instanceof Error ? error.message : "Antwort konnte nicht gesendet werden.");
+    } finally {
+      setSending(false);
+    }
+  }
+
   async function submit() {
     const value = text.trim();
-    if (!value || sending || !ids.length) return;
+    if (!value || sending) return;
+    if (answering) return answer(value, answering.onAnswer);
+    if (!ids.length) return;
     setSending(true);
     setText("");
     try {
@@ -91,11 +111,12 @@ export const CommandBar = memo(function CommandBar({ agents, absent, states, sco
   }
 
   const runs = runsFor(recipients, agents);
-  const placeholder =
-    recipients === "all" ? "An das Team: der Chef verteilt …" : runs > 1 ? `An ${runs} Agenten, ${runs} Läufe parallel …` : `Nachricht an ${names(ids) || "…"} …`;
+  const placeholder = answering
+    ? `Antwort an ${answering.to} …`
+    : recipients === "all" ? "An das Team: der Chef verteilt …" : runs > 1 ? `An ${runs} Agenten, ${runs} Läufe parallel …` : `Nachricht an ${names(ids) || "…"} …`;
   return (
     <form
-      aria-label="Nachricht an die Agenten"
+      aria-label={answering ? `Antwort an ${answering.to}` : "Nachricht an die Agenten"}
       className={cn("pointer-events-auto flex items-end gap-1 rounded-2xl border border-border bg-background/95 p-1.5 shadow-lg backdrop-blur-sm", className)}
       onSubmit={(event) => {
         event.preventDefault();
@@ -103,7 +124,7 @@ export const CommandBar = memo(function CommandBar({ agents, absent, states, sco
       }}
     >
       {scopeSwitch}
-      <RecipientPicker agents={agents} absent={absent} states={states} value={recipients} onChange={setRecipients} />
+      {answering ? null : <RecipientPicker agents={agents} absent={absent} states={states} value={recipients} onChange={setRecipients} />}
       <label htmlFor="office-command" className="sr-only">
         Nachricht
       </label>
@@ -131,7 +152,7 @@ export const CommandBar = memo(function CommandBar({ agents, absent, states, sco
         </Kbd>
       )}
       <VoiceButton value={text} onChange={setText} disabled={sending} className="rounded-full" />
-      <Button type="submit" size="icon" className="rounded-full" aria-label="Senden" title="Senden (Enter)" disabled={sending || !text.trim() || !ids.length}>
+      <Button type="submit" size="icon" className="rounded-full" aria-label="Senden" title="Senden (Enter)" disabled={sending || !text.trim() || (!answering && !ids.length)}>
         <SendHorizontalIcon />
       </Button>
     </form>

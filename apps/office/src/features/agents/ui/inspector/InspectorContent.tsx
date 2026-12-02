@@ -7,6 +7,7 @@ import { NewTaskForm } from "../board/NewTaskForm";
 import { TaskDetail } from "../board/TaskDetail";
 import { InitiativeDetail } from "../initiatives/InitiativeDetail";
 import { NewInitiativeForm } from "../initiatives/NewInitiativeForm";
+import { SendToWorkForm } from "../work/SendToWorkForm";
 import { phaseOf } from "../initiatives/phase";
 import type { AgentLiveState } from "../office/agentState";
 import type { AgentAction, PersonFacts } from "../hud/AgentActions";
@@ -114,6 +115,21 @@ export const InspectorContent = memo(function InspectorContent({ selection, tab,
             scope={scope}
             projects={projects}
             onCreated={() => {
+              onChanged();
+              onSelect({ kind: "initiatives" });
+            }}
+          />
+        </Panel>
+      );
+    case "send-work":
+      return (
+        <Panel title="An die Arbeit schicken" kicker={title} onBack={back}>
+          <SendToWorkForm
+            key={scope ?? ""}
+            scope={scope}
+            projects={projects}
+            initiatives={board.initiatives}
+            onSent={() => {
               onChanged();
               onSelect({ kind: "initiatives" });
             }}

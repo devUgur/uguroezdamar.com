@@ -12,7 +12,6 @@ import { bubblesByPerson, withAsks } from "../bubbles/bubbles";
 import { bubbleFilterOf } from "../bubbles/filter";
 import { useSpeechBubbles } from "../bubbles/useSpeechBubbles";
 import { ChatsDialog } from "../chat/ChatsDialog";
-import { CommandBar } from "../command/CommandBar";
 import { Portraits } from "../hud/AgentAvatar";
 import { NO_FILTER } from "../board/filter";
 import { CameraDock } from "../hud/CameraDock";
@@ -28,6 +27,7 @@ import { TopBar, type LiveStatus } from "../hud/TopBar";
 import { usePortraits } from "../hud/usePortraits";
 import { useStagePrefs } from "../hud/useStagePrefs";
 import { ViewMenu } from "../hud/ViewMenu";
+import { CommandDock } from "../work/CommandDock";
 import { InspectorContent } from "../inspector/InspectorContent";
 import { Overview } from "../inspector/Overview";
 import { parseSelection, type AgentTab, type Selection } from "../inspector/selection";
@@ -166,6 +166,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
     setScope(projectId);
     if (action === "board") return openBoard();
     if (action === "task") return show({ kind: "new-task" });
+    if (action === "work") return show({ kind: "send-work" });
     if (action === "autonomy") return show({ kind: "autonomy" });
     setView("world");
     const lead = agents.find((agent) => agent.role === "ceo") ?? agents[0];
@@ -184,6 +185,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
   });
   const openInspector = useEvent(() => setOpen(true));
   const openApprovals = useEvent(() => show({ kind: "approvals" }));
+  const openInitiative = useEvent((id: string) => show({ kind: "initiative", id }));
   const openChat = useEvent((id: string) => actOn(id, { kind: "open", tab: "chat" }));
   const openLog = useEvent(() => selected && actOn(selected.id, { kind: "open", tab: "log" }));
   const hideStream = useEvent(() => setPrefs({ stream: false }));
@@ -285,7 +287,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
               <div className="order-1 flex w-full flex-col gap-2 lg:order-none">
                 <ApprovalStrip asks={asks} people={people} selectedId={selectedId} onOpen={openApprovals} />
                 {selected && prefs?.stream ? <LivePanel key={selected.id} person={selected} seat={seatOf(board.seats, selected.id)} state={states[selected.id]} tasks={board.tasks} onOpen={openLog} onHide={hideStream} /> : null}
-                <CommandBar agents={people} absent={absent} states={states} scope={scope} scopeSwitch={chip} selectedAgent={selectedId} onOpenChat={openChat} onSent={reload} />
+                <CommandDock agents={people} absent={absent} states={states} scope={scope} scopeSwitch={chip} selectedAgent={selectedId} onOpenChat={openChat} onSent={reload} initiatives={board.initiatives} onInitiative={openInitiative} />
               </div>
             )}
             <div className="order-3 flex justify-end empty:hidden lg:order-none">

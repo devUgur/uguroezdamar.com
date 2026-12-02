@@ -135,6 +135,17 @@ Das Zeitlimit von 40 Minuten bleibt als Fangnetz für Schritte in der Cloud, der
 | Verlauf | gebaut: alle Läufe mit Schritten und Tokens, für alle, je Agent und je Platz |
 | Gespräch direkt mit Claude Code auf dem Rechner, Ticket fest an einen Rechner | gebaut ([ADR 0055](../architecture/decisions/0055-conversations-on-machines-and-placement.md)), Abnahme auf dev offen |
 
+**Sprechblasen als Chat der Welt, „An die Arbeit schicken“ (02.12.2026):**
+
+| Teil | Stand |
+| --- | --- |
+| Sprechblasen als Stapel | gebaut: Ein langer Text wird an Zeilen und Sätzen in mehrere Blasen geteilt (bis 6, mit „Lange Texte ganz zeigen“ bis 14). Sie erscheinen im Takt, jede neue schiebt die älteren nach oben; Gesagtes bleibt 30 Sekunden, Werkzeugzeilen 12, höchstens fünf je Kopf. Text, der live mitgeschrieben wurde, bleibt stehen, statt neu abzulaufen (`ui/bubbles/bubbles.ts`) |
+| Wer an wen | gebaut: Eine Übergabe im Ablauf (`agent_handoff`) steht über dem, der übergibt, mit Pfeil zum Empfänger. Rückfragen (`ask_owner`) erscheinen als Blasen „an dich“ mit dem Wortlaut der Frage |
+| An die Arbeit schicken | gebaut, nur Oberfläche: Ein Vorhaben, dessen Auftrag das Office schreibt (Projekt ansehen, Rückfragen stellen, nächsten Schritt planen), mit optionalem Hinweis; für ein Projekt, mehrere oder alle. Je Projekt eine Planung; Projekte, in denen schon geplant wird, bleiben außen vor. Einstieg: Rechtsklick auf eine Figur, Projektkarte, „Vorhaben“ (`ui/work/`) |
+| Rückfragen wie im Chat beantworten | gebaut: Über dem Eingabefeld steht die älteste offene Rückfrage, eine zur Zeit. Was der Owner tippt, ist die Antwort; „Vorschlag übernehmen“ beantwortet sie mit einem Klick. Nach der letzten Antwort plant das Team weiter |
+| Bewusst nicht | Kein neuer Ablauf und keine neue Route: Es ist die bestehende Planung (Chef, dann Planer). Wen man anklickt, ändert nicht, wer plant. Das selbstständige Vorschlagen des nächsten Vorhabens bleibt Z5 (ADR 0059) |
+| Offen | Abnahme auf dev mit einem echten Lauf; die Antwort des Owners erscheint nicht als eigene Blase; Rückfragen sind bei offenem Inspector nur unter „Vorhaben“ zu sehen |
+
 **Projektübergreifend arbeiten (01.12.2026, Teil von S3 in der Oberfläche):**
 
 | Teil | Stand |

@@ -1,6 +1,6 @@
 "use client";
 
-import { ActivityIcon, CirclePlusIcon, EyeIcon, ListTodoIcon, MessageSquareIcon, MonitorIcon, PanelRightIcon, ShieldCheckIcon, SlidersHorizontalIcon, SquareKanbanIcon, TicketIcon, UserRoundIcon, XIcon, type LucideIcon } from "lucide-react";
+import { ActivityIcon, CirclePlusIcon, EyeIcon, HammerIcon, ListTodoIcon, MessageSquareIcon, MonitorIcon, PanelRightIcon, ShieldCheckIcon, SlidersHorizontalIcon, SquareKanbanIcon, TicketIcon, UserRoundIcon, XIcon, type LucideIcon } from "lucide-react";
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "@ugur/ui";
 import type { AgentSummary, Seat } from "../../types";
 import type { Ticket } from "../board/tickets";
@@ -9,7 +9,7 @@ import { ACTIVITY_LABEL, type AgentActivity } from "../office/agentState";
 import { AgentAvatar } from "./AgentAvatar";
 
 /** What one can do with somebody of the office, wherever it is offered. */
-export type AgentAction = { kind: "face" | "seat" | "tickets" | "new-task" | "release" } | { kind: "open"; tab: AgentTab } | { kind: "task"; id: string };
+export type AgentAction = { kind: "face" | "seat" | "tickets" | "new-task" | "work" | "release" } | { kind: "open"; tab: AgentTab } | { kind: "task"; id: string };
 
 /** Somebody of the office with what the menus need to know. */
 export interface PersonFacts {
@@ -104,6 +104,10 @@ export function AgentActions({ facts, onAction, titled = false }: AgentActionsPr
         <DropdownMenuItem onSelect={() => onAction({ kind: "new-task" })}>
           <CirclePlusIcon />
           Neue Aufgabe
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => onAction({ kind: "work" })}>
+          <HammerIcon />
+          An die Arbeit schicken
         </DropdownMenuItem>
       </DropdownMenuGroup>
       {selected ? (

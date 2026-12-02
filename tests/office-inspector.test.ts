@@ -17,6 +17,7 @@ describe("selection in the address", () => {
       { kind: "initiatives" },
       { kind: "new-task" },
       { kind: "new-initiative" },
+      { kind: "send-work" },
       { kind: "agent", id: "product-owner" },
       { kind: "task", id: "ad50e3f2-e171-47a0-9c46-947c38f70ef1" },
       { kind: "initiative", id: "93af9a99-968e-4363-9bef-f5b7a4741215" },

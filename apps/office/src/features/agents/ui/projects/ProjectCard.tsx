@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { cn } from "@ugur/core";
-import { BookOpenIcon, CirclePlusIcon, EllipsisVerticalIcon, ExternalLinkIcon, LockIcon, MessageSquareIcon, SlidersHorizontalIcon, SquareKanbanIcon } from "lucide-react";
+import { BookOpenIcon, HammerIcon, CirclePlusIcon, EllipsisVerticalIcon, ExternalLinkIcon, LockIcon, MessageSquareIcon, SlidersHorizontalIcon, SquareKanbanIcon } from "lucide-react";
 import { AvatarGroup, Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@ugur/ui";
 import { usd } from "@/src/lib/format";
 import type { AgentSummary } from "../../types";
@@ -12,7 +12,7 @@ import { ProjectDot } from "./marks";
 import type { ProjectState } from "./summary";
 
 /** What one can do with a project besides working in it. */
-export type ProjectAction = "board" | "task" | "chat" | "autonomy";
+export type ProjectAction = "board" | "task" | "work" | "chat" | "autonomy";
 
 interface ProjectCardProps {
   state: ProjectState;
@@ -68,6 +68,10 @@ export function ProjectCard({ state, active, people, onChoose, onAction }: Proje
               <DropdownMenuItem onSelect={() => onAction("task")}>
                 <CirclePlusIcon />
                 Neue Aufgabe
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onAction("work")}>
+                <HammerIcon />
+                An die Arbeit schicken
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => onAction("chat")}>
                 <MessageSquareIcon />

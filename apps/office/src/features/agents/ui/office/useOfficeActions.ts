@@ -76,6 +76,8 @@ export function useOfficeActions({ people, states, seats, absent, tickets, selec
           return showTickets(agentId);
         case "new-task":
           return show({ kind: "new-task" });
+        case "work":
+          return show({ kind: "send-work" });
         case "release":
           return select(null);
       }
