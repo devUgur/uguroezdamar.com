@@ -25,6 +25,8 @@ Die Agenten-Runtime wird nach [ADR 0045](decisions/0045-agent-runtime-independen
 
 Wie die Agenten heute arbeiten (Rollen, Abläufe, Branches, Rechte, Rechner, Räume), steht zusammengefasst in [So arbeiten die Agenten](agents-operating-model.md).
 
+Dass die Agenten sprechen, steht als Vorschlag in [ADR 0060](decisions/0060-agents-speak.md), mit Entwurf in [Stimme der Agenten](agent-voice.md). Gesprochen wird auf dem Server hinter einem `SpeechPort` mit austauschbaren Anbietern, abgespielt im Office über einen eigenen Sprachkanal, und nur, solange jemand zuhört.
+
 Lokale Ausführungs-Nodes stehen in [ADR 0042](decisions/0042-hybrid-execution-nodes.md): Kopplung mit Einmal-Code, eigener Ed25519-Schlüssel, ausgehende WebSocket-Verbindung mit Challenge, Widerruf. Ausführen dürfen sie erst nach der Sandbox-Abnahme (Schritt L1 im [Plan für den lokalen Entwickler](../product/local-developer-plan.md)). Die Cloud-Workstation aus ADR 0036 bleibt ein eigener Adapter.
 
 Die Welt des Office ist seit [ADR 0047](decisions/0047-office-world-of-hex-rooms-and-browser-simulation.md) eine Wabe aus Räumen mit einer Simulation im Browser. Der Server führt nur noch, wer arbeitet, wartet oder gescheitert ist; Plätze, Wege und Pausen gehören `apps/office`.

@@ -1,0 +1,380 @@
+# Stimme der Agenten: Entwurf
+
+- **Stand:** 02.12.2026, Vorschlag zu [ADR 0060](decisions/0060-agents-speak.md)
+- **Ziel:** Jeder Mitarbeiter im Office hat eine eigene Stimme. Ist sie eingeschaltet, hört der Owner die Antwort, während sie geschrieben wird: ohne Lücken und ohne vorgelesenen Code. Er kann jederzeit unterbrechen. Der Anbieter lässt sich tauschen, ohne dass Office oder Runtime es merken.
+- **Messlatte:** Vom ersten Wort im Chat bis zum ersten Ton höchstens 700 ms (Median, mit Zuhörer). Keine hörbaren Lücken zwischen Sätzen. Stopp in unter 100 ms.
+
+## 1. Überblick
+
+```text
+Agent (Cloud oder Rechner)
+  └─ onDelta ─> DeltaBuffer ──(200 ms, wenn jemand zuhört)──> LiveHub ──WS──> Office (Browser)
+                                                                              │
+                         ┌──────────────── VoiceController ◄──────────────────┘
+                         │  wählt, was gesprochen wird (Chat offen? Person gewählt? Zwischentext?)
+                         ▼
+          Sprachkanal /api/voice (WS, Ticket) ─────────────────────────────────┐
+                                                                               ▼
+apps/api/src/voice  ─ VoiceSession (ein Zuhörer)                                │
+   ├─ UtteranceSource      Text einer Äußerung (vom Browser, später aus der Runtime)
+   ├─ SpeakableFilter      Markdown → sprechbarer Text (streamend)
+   ├─ Lexicon              Aussprache je Mandant (Alias-Regeln)
+   ├─ SentenceChunker      Sätze und Teilsätze, deutschtauglich
+   ├─ VoiceResolver        Mitarbeiter → Stimme → Anbieterkette (Datenrichtlinie!)
+   ├─ Metered(Fallback(Cached(Segmented?(SpeechPort))))
+   └─ AudioFramer          PCM in Binärrahmen + Zeitmarken
+                                                                               │
+          ◄──────────── Binärrahmen (PCM 24 kHz) + JSON (Zeitmarken, Ende) ─────┘
+Office: SpeechPlayer (AudioWorklet-Ringpuffer) ─> Lautsprecher
+        ├─ Pegel/Viseme ─> Figur im Büro bewegt den Mund
+        └─ gespielte Frames ─> Wort-Hervorhebung in Sprechblase und Chat
+```
+
+Begriffe:
+- **Äußerung (utterance):** Der zusammenhängende Text eines Mitarbeiters in einem Schritt eines Gesprächs: ein Zwischentext oder die Antwort. Sie hat eine eigene ID, und abbrechen lässt sie sich nur als Ganzes.
+- **Segment:** Das Stück Text, das auf einmal an den Anbieter geht. Meist ist das ein Satz, beim ersten Stück ein Teilsatz.
+- **Stimme (voice profile):** Anbieter, Modell, Stimmen-ID, Sprache, Tempo und Stiltext, dazu eine Kette von Ersatzstimmen.
+
+## 2. Der Port
+
+`apps/api/src/voice/port.ts`, plattformfrei:
+
+```ts
+export type AudioFormat =
+  | { encoding: "pcm_s16le"; sampleRate: 16000 | 22050 | 24000 | 44100 | 48000 }
+  | { encoding: "mp3" | "opus"; sampleRate: number };
+
+export interface SpeechCapabilities {
+  /** Takes text while it streams over one connection (provider WebSocket). Otherwise SegmentedSpeech feeds sentences. */
+  incrementalInput: boolean;
+  /** Keeps prosody across segments of one utterance (contexts, continue, previous_text). */
+  continuity: boolean;
+  /** Timing of spoken text, for highlighting and lip movement. */
+  alignment: "none" | "word" | "char";
+  visemes: boolean;
+  /** Free-text delivery instructions ("ruhig, leicht amüsiert"). */
+  instructions: boolean;
+  formats: AudioFormat[];
+  /** ISO 639-1 codes, or every language the model handles. */
+  languages: string[] | "multilingual";
+  /** Longest text one request or message may carry. */
+  maxChars: number;
+}
+
+export interface VoiceRef {
+  provider: string;
+  model: string;
+  voiceId: string;
+  language: string;
+  speed?: number;
+  instructions?: string;
+}
+
+export interface SpeechOptions {
+  voice: VoiceRef;
+  format: AudioFormat;
+  signal: AbortSignal;
+}
+
+export type SpeechPart =
+  | { type: "audio"; segment: number; data: Uint8Array; format: AudioFormat }
+  | { type: "alignment"; segment: number; unit: "word" | "char"; items: { text: string; startMs: number; endMs: number }[] }
+  | { type: "visemes"; segment: number; items: { id: string; startMs: number }[] }
+  | { type: "segment_end"; segment: number; characters: number }
+  | { type: "finish"; characters: number; providerMs: { firstAudio: number | null; total: number } };
+
+/** Text in while it streams; audio out. The adapter owns the connection until finish, error or abort. */
+export interface SpeechStream {
+  /** Appends text; a segment ends at flush(). */
+  push(text: string): void;
+  /** Speak what has been pushed so far as one segment. */
+  flush(): void;
+  /** No more text; parts end with finish. */
+  end(): void;
+  readonly parts: AsyncIterable<SpeechPart>;
+}
+
+export interface SpeechPort {
+  readonly provider: string;
+  readonly capabilities: SpeechCapabilities;
+  /** False without credentials; the resolver then skips it. */
+  available(): boolean;
+  /** One finished text. Context helps prosody where the provider supports it. */
+  synthesize(text: string, options: SpeechOptions & { previousText?: string; nextText?: string }): AsyncIterable<SpeechPart>;
+  /** Only when capabilities.incrementalInput. */
+  open?(options: SpeechOptions): SpeechStream;
+}
+
+export class SpeechError extends Error {
+  constructor(message: string, readonly provider: string, readonly status?: number) { super(message); }
+  /** Rate limits, outages and a missing first byte are worth the next provider; bad text or voice is not. */
+  get retryable(): boolean { return this.status === undefined || this.status === 408 || this.status === 429 || this.status >= 500; }
+}
+```
+
+Warum diese Form:
+- **Vercel AI SDK 7:** `StreamingSpeechModelV4` nimmt Text als Strom an und liefert `audio`, `finish` und Nutzung. `push`/`flush`/`end` und die Teile entsprechen dem. Ein späterer Adapter `AiSdkSpeech` bleibt damit eine Datei.
+- **LiveKit Agents:** Die Fähigkeiten (`streaming`, `aligned_transcript`), `StreamAdapter` mit Satzschneider und `FallbackAdapter` liefern die Vorbilder für `capabilities`, `SegmentedSpeech` und `FallbackSpeech`.
+- **Pipecat:** Textfilter, Kontext-IDs je Äußerung und der Abbruch, der nur gesprochene Wörter behält, liefern das Vorbild für Textstrecke und Stopp.
+
+### Hüllen (`apps/api/src/voice/wrappers/`)
+
+| Hülle | Aufgabe |
+| --- | --- |
+| `SegmentedSpeech` | Macht aus `synthesize` ein `open()`. Jedes Segment ist eine Anfrage mit `previousText`. Höchstens zwei Segmente laufen voraus, die Ausgabe bleibt in Reihenfolge. |
+| `FallbackSpeech` | Kette aus Stimmen. Ein Fehler oder ein fehlender erster Ton nach 1,5 s wechselt an der nächsten Segmentgrenze und wiederholt dieses eine Segment. Beim Wechsel mitten in der Antwort ändert sich die Stimme hörbar; das meldet `error {fallback}` dem Office. |
+| `CachedSpeech` | Speichert die ganze Äußerung über `BlobPort` (R2 bzw. Dateisystem) unter `sha256(provider, model, voice, settings, format, lexikonVersion, sprache, text)`. Es greift beim Nachhören, beim Probehören und bei festen Sätzen. Einzelne Sätze werden nicht gespeichert, weil ihr Klang vom Zusammenhang abhängt. |
+| `MeteredSpeech` | Zählt die Zeichen, die wirklich zum Anbieter gingen, und bucht sie mit Preis in den Ledger. Es prüft vor jedem Segment Tages- und Antwortgrenze. |
+
+## 3. Textstrecke (`apps/api/src/voice/text/`)
+
+Alles streamend: Jede Stufe nimmt Textstücke an und gibt sprechbare Stücke weiter, ohne auf das Ende zu warten.
+
+**SpeakableFilter** (Zustandsautomat für Markdown):
+
+| Eingabe | Gesprochen |
+| --- | --- |
+| Codeblock ```` ``` ```` | einmal je Block: „Den Code findest du im Chat.“; mehrere hintereinander zählen als einer |
+| `inline code` | bis 24 Zeichen und ohne Sonderzeichen: der Inhalt; sonst nichts |
+| `[Text](url)` | Text |
+| nackte URL | die Domain („github.com“), lange Pfade fallen weg |
+| Tabelle | „Die Tabelle steht im Chat.“ |
+| Überschrift, Listenpunkt, Leerzeile | Satzende |
+| `**fett**`, `_kursiv_`, `>` | Zeichen fallen weg |
+| Emojis (`\p{Extended_Pictographic}`) | fallen weg |
+| `#123`, `PR #45` | „Nummer 123“, „Pull Request 45“ (Lexikon) |
+| Pfade `apps/api/src/x.ts` | „x.ts in apps/api“ |
+| Versionen `v1.2.3`, Hashes | Version bleibt, Hashes ab 7 Hexzeichen fallen weg |
+
+**Lexicon:** Alias-Regeln je Mandant, also Text vor Text. Das funktioniert bei jedem Anbieter, anders als Phonem-Tags. Voreingestellt sind Projektnamen, `CI`, `PR`, `QA`, `ADR` und Mitarbeiternamen. Bearbeitet werden sie in *Einstellungen → Stimmen*. Eine Versionsnummer geht in den Cache-Schlüssel ein.
+
+**SentenceChunker:**
+- Ein Punkt wird erst entschieden, wenn das nächste sichtbare Zeichen da ist.
+- Keine Trennung:
+  - vor Kleinbuchstaben oder Ziffern;
+  - nach Abkürzungen aus der Liste (z. B., d. h., u. a., bzw., ca., usw., Dr., Prof., Nr., Str., ggf., evtl., inkl., vgl., S., Abs., Mr., e.g., i.e.);
+  - nach Ordnungszahlen vor einem Monat („3. Oktober“);
+  - in Datum, Uhrzeit, Dezimalzahl und Version.
+- Erstes Stück: an `, ; : –` ab 25 Zeichen. Kommt nach 400 ms keine Grenze, wird an einer Wortgrenze geschnitten.
+- Weitere Stücke: ganze Sätze, höchstens 280 Zeichen. Ist ein Satz länger, wird am Teilsatz geschnitten, sonst an einer Wortgrenze.
+- Anbieter mit eigenem Puffer (ElevenLabs `chunk_length_schedule`, Cartesia `max_buffer_delay_ms`, Inworld `autoMode`): Der Schneider sendet Token für Token und löst mit `flush` an seinen Grenzen aus. So bleibt die Entscheidung bei uns und gleich für jeden Anbieter.
+- Tests: eine Tabelle mit deutschen und englischen Grenzfällen in `tests/voice-chunker.test.ts`. `Intl.Segmenter` wird nur dort genutzt, wo die Regeln nichts sagen. JavaScriptCore und SpiderMonkey trennen anders als V8.
+
+**Überschneidung mit den Sprechblasen:** Die Sprechblasen schneiden Live-Text seit dem 02.12.2026 ebenfalls in Sätze (`apps/office/.../ui/bubbles/voice.ts`; „Voice“ meint dort die Blase, nicht Ton). `apps/api` darf keine Workspace-Pakete importieren, deshalb gibt es keinen gemeinsamen Code. Beide Schneider prüfen gegen dieselbe Tabelle von Grenzfällen. Sobald Ton läuft, können die Blasen die Segmentgrenzen und Zeitmarken des Sprachkanals übernehmen; dann klingen und erscheinen Sätze im selben Takt.
+
+Zahlen, Daten und Einheiten normalisiert der Anbieter, wenn er es kann (ElevenLabs `apply_text_normalization: auto` mit `language_code: de`). Eigene Regeln gibt es nur für das, was dort nachweislich falsch klingt; sie wachsen mit Beispielen im Test.
+
+## 4. Sprachkanal (Protokoll `v1`)
+
+`POST /api/voice-ticket` gibt ein Einmal-Ticket aus, wie beim Live-Hub, über eine Server Action des Office mit `API_SERVICE_TOKEN`. `GET /api/voice?ticket=` öffnet den WebSocket.
+
+- Cloudflare: ein Durable Object `VoiceSession` je Verbindung (`src/cloudflare/voice-object.ts`). Jede eingehende Nachricht bekommt dort ihr eigenes CPU-Budget, und der Anbieter-WebSocket bleibt offen.
+- Node-Host: derselbe Kern am WebSocket-Server (`src/node/voice.ts`).
+
+Browser → Server (JSON):
+
+| Nachricht | Bedeutung |
+| --- | --- |
+| `hello {v:1, formats:["pcm_s16le@24000","mp3"]}` | Was der Spieler kann |
+| `say {utterance, threadId, agentId, kind:"answer"\|"aside", text}` | Text anhängen. Die erste Nachricht einer Äußerung prüft den Zugriff auf den Thread und wählt die Stimme. |
+| `final {utterance, eventId}` | Die Äußerung ist zu Ende. Der Server liest die gespeicherte `message`, spricht einen fehlenden Rest und protokolliert eine Abweichung. |
+| `replay {eventId}` | Eine gespeicherte Nachricht vorlesen (mit Cache) |
+| `preview {agentId \| voice}` | Probehören mit festem Satz (mit Cache) |
+| `cancel {utterance?}` | Eine oder alle Äußerungen abbrechen, beim Anbieter `close_context` |
+| `played {utterance, startedMs, underruns}` | Messwerte des Spielers |
+
+Server → Browser:
+
+| Nachricht | Bedeutung |
+| --- | --- |
+| `start {utterance, seq, voice, format, provider}` (JSON) | Ordnet einer Äußerung eine kurze Nummer `seq` zu |
+| Binärrahmen | 8 Byte Kopf: `u32 seq`, `u16 segment`, `u16 flags` (Bit 0 = letzter Rahmen des Segments). Danach PCM oder ein ganzes kodiertes Segment |
+| `alignment {seq, segment, unit, items}` | Zeitmarken relativ zum Segment, bezogen auf den Originaltext |
+| `visemes {seq, segment, items}` | wo der Anbieter sie liefert (Inworld) |
+| `done {seq, characters, costUsd}` | Äußerung fertig |
+| `error {seq?, code, message, fallback?}` | `fallback: true` heißt: Es geht mit der nächsten Stimme weiter |
+| `limit {reason, resetsAt}` | Tages- oder Antwortgrenze erreicht. Das Office zeigt es und liest nicht weiter vor |
+
+Audio vom Anbieter kommt oft als Base64 in JSON. Der Server wandelt es in Bytes um, damit der Browser nur Binärrahmen sieht und ein Drittel weniger lädt.
+
+**Woher kommt der Text?** Vom Browser, der ihn als `delta` ohnehin bekommt. Gründe:
+- keine Kopplung an die Runtime;
+- jede Textquelle zählt gleich: Cloud, Rechner, Nachhören;
+- Kosten entstehen nur mit Zuhörer.
+
+Das Missbrauchsrisiko (eigener Text über unsere Rechnung) begrenzen das Ticket, die Prüfung des Threads, die Zeichengrenzen und der Abgleich mit `final`. Für Sprechen ohne Browser bekommt `UtteranceSource` einen zweiten Eingang direkt aus `DeltaBuffer`, ohne Änderung am Rest.
+
+**Schnellerer Live-Text:** `liveViewers` meldet zusätzlich, ob für einen Thread eine Sprachverbindung zuhört. Wenn ja, flusht `DeltaBuffer` alle 200 ms (`VOICE_DELTA_FLUSH_MS`), sonst wie bisher jede Sekunde.
+
+## 5. Im Office
+
+Ort: `apps/office/src/features/agents/ui/voice/`. Die Stimme gehört zu den Agenten, ein eigenes Feature dürfte deren Live-Strom nicht importieren.
+
+| Teil | Aufgabe |
+| --- | --- |
+| `useVoiceChannel` | Ticket, WebSocket, Neuverbindung, `hello` |
+| `VoiceController` | Entscheidet, was gesprochen wird: Es liest die `delta`, `model_result`, `tool_call` und `message` des Live-Stroms mit. Es führt eine Warteschlange mit einer Stimme zur Zeit. Vorrang hat der offene Chat, dann die gewählte Person, dann alle anderen. Was fremd ist und länger als 10 s wartet, verfällt und bleibt Text. |
+| `SpeechPlayer` | Ein `AudioContext`, freigeschaltet beim Einschalten der Stimme oder beim Senden (Autoplay-Regel, iOS: nur in `click`/`touchend`). AudioWorklet-Ringpuffer mit 150 ms Vorlauf. Kodierte Segmente gehen per `decodeAudioData` in denselben Zeitplan. Ausblenden in 15 ms beim Stopp. Rahmen einer abgebrochenen `seq` werden verworfen. `navigator.audioSession.type = "playback"`, wo vorhanden. |
+| `BrowserSpeech` | Rückfall ohne Server: `speechSynthesis`, ein Satz je Äußerung (Chrome bricht nach etwa 15 s ab). Er gilt für private Projekte ohne passenden Anbieter, beim Erreichen des Limits (auf Wunsch) und ohne Netz. |
+| Hervorhebung | Zeitmarken plus gespielte Frames aus dem Worklet. So sind Sprechblase und Chat Wort für Wort synchron. |
+| Figur | Pegel (AnalyserNode) oder Viseme bewegen den Mund. Der Sprecher bekommt einen Ring. |
+
+Bedienung:
+- **Composer:** Lautsprecher-Schalter neben dem Mikrofon. Beides an heißt Gesprächsmodus (V5).
+- **Nachricht:** „Vorlesen“ an jeder Antwort.
+- **Stopp:** Esc, Klick auf den Ring, neue Nachricht oder Beginn des Diktats.
+- **Einstellungen → Darstellung:** Vorlesen an oder aus; Umfang (Chat, gewählte Person, ganzes Büro); Lautstärke; Tempo; Zwischentexte; stumme Personen (wie `bubbleMuted`). Diese Werte stehen in `StagePrefs`, also localStorage.
+- **Einstellungen → Stimmen:** Stimme je Mitarbeiter mit Probehören, Lexikon, Tagesgrenze. Die Schlüssel der Sprachanbieter stehen in *Modelle und Schlüssel*, im selben Katalog wie die Modellanbieter.
+
+## 6. Daten, Schlüssel, Verbrauch, Recht
+
+**Katalog** `apps/api/src/voice/config.ts`, gleiche Form wie `models/config.ts`. Jeder Anbieter hat:
+- `kind` (welcher Adapter)
+- `label`
+- `apiKeySecret`
+- `keyUrl`
+- `trainsOnData`
+- `region` (`eu` | `us` | `global`)
+- `paid`
+- `usdPerMChars` je Modell
+- kuratierte Stimmen mit Sprache, Geschlecht und Beschreibung
+
+Er lässt sich wie die Modelle per KV-Schlüssel `voices` ohne Deploy überschreiben.
+
+**Tabelle `agent_voices`** (Migration `0057`):
+
+```sql
+CREATE TABLE agent_voices (
+  tenant_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  provider_id TEXT NOT NULL,
+  model TEXT NOT NULL,
+  voice_id TEXT NOT NULL,
+  language TEXT NOT NULL DEFAULT 'de',
+  speed REAL,
+  instructions TEXT,
+  fallback TEXT,          -- JSON: weitere VoiceRef
+  updated_by TEXT,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (tenant_id, agent_id)
+);
+```
+
+Dazu gehören:
+- ein Eintrag in `data/catalog.ts`;
+- `pnpm --filter @ugur/node-host pg:schema`;
+- die Routen `GET/PUT /api/agents/:id/voice` (Scope `organization:write`).
+
+Ohne Zeile wählt der `VoiceResolver` selbst:
+- Er nimmt den Charakter aus der Rollendatei (`voice: { gender, tone }`) und den ersten verfügbaren Anbieter, der für das Projekt erlaubt ist.
+- Daraus wählt er eine Stimme, die im Team noch frei ist.
+- Die Wahl ist stabil: Sie hängt am Hash von Mandant und Agent.
+
+**Schlüssel:**
+- Für den Owner: `ELEVENLABS_API_KEY` usw. werden zuerst in `tooling/cli/src/secrets-manifest.ts` deklariert und dann als GitHub-Actions-Secret für den Worker gesetzt (ADR 0024).
+- Andere Mandanten tragen eigene Schlüssel in `provider_credentials` ein (ADR 0033). Der Test beim Speichern ruft die Stimmenliste des Anbieters ab.
+
+**Datenrichtlinie:**
+- Der Resolver bekommt `privateContent` wie der Modell-Router.
+- Bei einem strengen Projekt bleiben nur Anbieter mit `trainsOnData: false`.
+- Bleibt keiner übrig, sagt der Server `error {code:"policy"}`, und das Office spricht mit der Browser-Stimme. Es erklärt das einmal.
+
+**Verbrauch** (ADR 0053):
+- `model_calls` und `usage_daily` bekommen `kind` (`chat` | `speech`) und `characters`.
+- Gebucht wird je Äußerung mit Anbieter, Modell, Zeichen, Kosten, Zeit bis zum ersten Ton und Rückfällen.
+- *Verbrauch & Limits* zeigt Sprache als eigene Zeile.
+- Neue Grenzen: `voice_daily_chars` je Mandant und `voice_reply_chars` je Äußerung.
+
+**Kosten zur Einordnung:** Eine Antwort hat im Mittel etwa 600 sprechbare Zeichen. 100 Antworten am Tag kosten dann:
+
+| Anbieter | Kosten pro Tag |
+| --- | --- |
+| ElevenLabs Flash | 2,40 $ |
+| Deepgram Aura-2 | 1,80 $ |
+| Inworld TTS-2 | 1,50 $ |
+
+Die Browser-Stimme kostet 0 $.
+
+**Recht und Ehrlichkeit:**
+- Die Oberfläche nennt die Stimmen „KI-Stimme“. Die Kennzeichnungspflicht nach Art. 50 Abs. 2 der KI-Verordnung trifft die Anbieter, die Offenlegung im Gespräch übernehmen wir trotzdem.
+- Geklont wird nur die eigene Stimme des Owners. Die Einwilligung wird mit Datum gespeichert.
+- EU-Datenhaltung und Zero Retention gibt es bei ElevenLabs nur im Enterprise-Tarif, bei Inworld ab dem Developer-Tarif. Deepgram hat einen EU-Endpunkt. Das steht im Katalog je Anbieter und ist in den Einstellungen sichtbar.
+
+## 7. Reihenfolge
+
+Jeder Schritt endet mit etwas, das der Owner auf dev hört, und hat einen Szenario-Test mit simuliertem Anbieter in `pnpm check`.
+
+| Schritt | Inhalt | Abnahme |
+| --- | --- | --- |
+| **V1 Durchstich** | Port, Textstrecke mit Tests, `SegmentedSpeech`, Adapter `elevenlabs` (Stream-Input-WS) und `fake` (Tests), Sprachkanal als Durable Object und im Node-Host, `SpeechPlayer` mit Worklet, Schalter im Composer, 200-ms-Flush. Eine feste Stimme für alle. Ohne Schlüssel und für private Projekte spricht `BrowserSpeech`. | Im Chat mit dem Chef auf dev: Der erste Ton kommt nach höchstens 700 ms, Code wird nicht vorgelesen, Esc stoppt sofort. Szenario-Test: Deltas hinein, geordnete PCM-Rahmen heraus, Abbruch verwirft den Rest. |
+| **V2 Jede Person ihre Stimme** | `agent_voices`, Resolver mit Charakter aus der Rollendatei, *Einstellungen → Stimmen* mit Probehören, Sprachanbieter in *Modelle und Schlüssel*, Datenrichtlinie, Verbrauch und Limits | Sechs Mitarbeiter klingen verschieden. Ein privates Projekt spricht nicht über einen Anbieter, der auswertet. Eine Äußerung steht im Verbrauch. |
+| **V3 Austauschbar beweisen** | Adapter `inworld` und `deepgram` (EU), `FallbackSpeech`, `CachedSpeech`, „Vorlesen“ an jeder Nachricht | Probehören derselben Antwort mit drei Anbietern. Ein abgeschalteter Schlüssel fällt mitten in der Antwort auf den nächsten zurück. Nachhören kostet beim zweiten Mal nichts. |
+| **V4 Das Büro spricht** | Umfang „gewählte Person“ und „ganzes Büro“, Warteschlange mit Vorrang, Mundbewegung und Ring an der Figur, Wort-Hervorhebung in der Sprechblase | Zwei Agenten arbeiten, man hört sie nacheinander, und man sieht, wer spricht. |
+| **V5 Gesprächsmodus** | Diktat und Stimme zusammen: Ende der Rede sendet nach einer Pause, Sprechen des Owners unterbricht den Agenten (Barge-in), gesprochene Wörter landen im Kontext | Ein Gespräch mit dem Chef ohne Tastatur |
+| **V6 Eigene Stimmen** | Qwen3-TTS (Apache-2.0, Deutsch, Streaming) auf Modal für Inhalte, die das Haus nicht verlassen dürfen; Stimmdesign aus Beschreibung; eigene Stimme des Owners mit Einwilligung | Ein strenges Projekt spricht ohne fremden Anbieter. |
+
+Später, mit eigener ADR: Abgriff in der Runtime für Telefon oder Telegram, Realtime-Modelle für Sprache zu Sprache.
+
+## 8. Anbieter (Stand 02.12.2026)
+
+Die Angaben stammen von den Anbietern. Wo nichts belegt ist, steht „offen“.
+
+| Anbieter, Modell | Text als Strom | Mehrere Kontexte | Zeitmarken | Preis je 1 Mio. Zeichen | Deutsch | Daten | In Workers |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| ElevenLabs `eleven_flash_v2_5` | WS `stream-input` | `multi-stream-input`, 5 je Verbindung | Zeichen | 40 $ | ja (32 Sprachen) | EU und Zero Retention nur Enterprise | roher WebSocket, Schlüssel in der ersten Nachricht |
+| ElevenLabs `eleven_v4_turbo` | nur Text-to-Dialogue-WS | 5 | offen | offen | ja (90+) | wie oben | wie oben |
+| Inworld `inworld-tts-2` / `-flash` | WS bidirektional | 5 | Wort, Zeichen, Viseme | 25 $ / 15 $ (Growth 12,50 $ / 7 $) | ja, Qualität offen | Zero Retention ab Developer, EU nur Enterprise | roher WebSocket |
+| Cartesia `sonic-3.6` | WS `continue` | ja, Zahl offen | Wort, Phonem | 38–65 $ | ja (44 Sprachen) | Zero Retention Enterprise, EU offen | roher WebSocket |
+| Deepgram Aura-2 (`aura-2-*-de`) | WS Speak/Flush/Clear | nein | nicht dokumentiert | 30 $ | ja (7 deutsche Stimmen) | EU-Endpunkt | roher WebSocket |
+| Google Chirp 3 HD | gRPC bidirektional | nein | offen | 30 $ | ja | EU | nur unär per REST |
+| Azure DragonHD(Omni) | WS v2, SDK nur C#/C++/Python | nein | Wortgrenzen | offen | ja | EU-Regionen | nur REST je Satz |
+| Amazon Polly Generative | HTTP/2 bidirektional | nein | nein | 30 $ | ja | Frankfurt | Streaming offen |
+| Fish Audio `s3-pro` | WS (MessagePack) | offen | offen | 15 $ je Mio. Bytes | offen | offen | roher WebSocket |
+| Rime `coda`, `mistv3` | WS | offen | Wort (Coda) | offen | ja | offen | roher WebSocket |
+| Workers AI `@cf/deepgram/aura-2-en/-es` | Strom, WS nur aura-1 | nein | nein | 30 $ | **nein** | Zero Retention | Binding |
+| Workers AI `inworld/tts-2` u. a. (Partner) | nein, Datei-URL | nein | Wort, Zeichen | 25 $ | ja | Zero Retention | Binding |
+| OpenAI `gpt-4o-mini-tts` | HTTP-Strom | nein | nein | Token | ja | offen | **Abschaltung 06.01.2027** |
+| Hume Octave | — | — | — | — | — | — | **abgeschaltet 13.11.2026** |
+| Browser `speechSynthesis` | Satz für Satz | — | Wortgrenzen unzuverlässig | 0 $ | je nach System | Edge-„Natural“-Stimmen senden Text an Microsoft (offen) | im Browser |
+
+Offene Gewichte für Selbsthosting mit Deutsch und gewerblicher Lizenz:
+- Qwen3-TTS 0.6B/1.7B (Apache-2.0, Streaming, Stimmdesign, 3-s-Klon)
+- Fun-CosyVoice3 (Apache-2.0)
+- Chatterbox Multilingual (MIT)
+- Zonos (Apache-2.0)
+
+Nicht gewerblich nutzbar sind Voxtral TTS, F5-TTS, XTTS-v2 und Fish S2 Pro.
+
+Quellen (Auswahl):
+- ElevenLabs: [Stream-Input](https://elevenlabs.io/docs/api-reference/text-to-speech/v-1-text-to-speech-voice-id-stream-input), [Multi-Context](https://elevenlabs.io/docs/eleven-api/guides/how-to/websockets/multi-context-web-socket), [Modelle](https://elevenlabs.io/docs/overview/models), [Preise](https://elevenlabs.io/pricing/api), [Datenhaltung](https://elevenlabs.io/docs/overview/administration/data-residency)
+- Inworld: [WebSocket](https://docs.inworld.ai/api-reference/ttsAPI/texttospeech/synthesize-speech-websocket.md), [Preise](https://inworld.ai/pricing)
+- Cartesia: [Kontexte](https://docs.cartesia.ai/use-the-api/tts-websocket/contexts.md), [Modelle](https://docs.cartesia.ai/build-with-cartesia/tts-models/latest)
+- Deepgram: [Streaming-TTS](https://developers.deepgram.com/docs/streaming-text-to-speech), [Stimmen](https://developers.deepgram.com/docs/tts-models), [Textstücke](https://developers.deepgram.com/docs/tts-text-chunking)
+- OpenAI: [Abkündigungen](https://developers.openai.com/api/docs/deprecations)
+- Hume: [dev.hume.ai/llms.txt](https://dev.hume.ai/llms.txt)
+- Workers AI: [Modelle](https://developers.cloudflare.com/ai/models/), [MeloTTS](https://developers.cloudflare.com/workers-ai/models/melotts/), [WebSockets in Workers](https://developers.cloudflare.com/workers/runtime-apis/websockets/), [Durable Objects und WebSockets](https://developers.cloudflare.com/durable-objects/best-practices/websockets/index.md)
+- Cloudflare: [Agents Voice](https://developers.cloudflare.com/agents/api-reference/voice/)
+- Vercel AI SDK: [streamSpeech](https://github.com/vercel/ai/blob/main/content/docs/07-reference/01-ai-sdk-core/12-stream-speech.mdx)
+- LiveKit: [TTS](https://github.com/livekit/agents/blob/main/livekit-agents/livekit/agents/tts/tts.py), [StreamAdapter](https://github.com/livekit/agents/blob/main/livekit-agents/livekit/agents/tts/stream_adapter.py), [FallbackAdapter](https://github.com/livekit/agents/blob/main/livekit-agents/livekit/agents/tts/fallback_adapter.py)
+- Pipecat: [TTSService](https://github.com/pipecat-ai/pipecat/blob/main/src/pipecat/services/tts_service.py), [Text](https://docs.pipecat.ai/pipecat/learn/text-to-speech.md)
+- Browser: [AudioWorklet-Muster](https://developer.chrome.com/blog/audio-worklet-design-pattern), [Autoplay](https://developer.chrome.com/blog/autoplay), [WebCodecs AudioDecoder](https://caniuse.com/mdn-api_audiodecoder)
+- Qwen: [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice)
+
+**Nicht belegt, vor V3 prüfen:**
+- Datenpolitik von ElevenLabs, Cartesia und Deepgram außerhalb von Enterprise
+- deutsche Klangqualität bei Inworld
+- ob `eleven_v4_turbo` über den TTS-WebSocket kommt
+- Preise von Azure und Gemini TTS
+- Satzgrenzen von `Intl.Segmenter` in Safari und Firefox
+- `AudioContext({sampleRate})` in Safari
+
+## 9. Risiken
+
+| Risiko | Gegenmittel |
+| --- | --- |
+| Ein Anbieter ändert Modell oder Preis oder schaltet ab (zweimal im letzten Monat) | Katalog per KV überschreibbar, Ersatzkette je Stimme, Adapter nur über `fetch` und `WebSocket` |
+| Lücken oder Knacken zwischen Sätzen | PCM statt MP3, Worklet-Ringpuffer mit Vorlauf, Kontext je Äußerung beim Anbieter |
+| Kosten laufen weg | Sprechen nur mit Zuhörer, Grenzen je Tag und Äußerung, Cache für Nachhören, Zeichen im Ledger |
+| Durable-Object-Dauer auf dem Free-Plan | Anbieterverbindung nur während einer Äußerung offen, danach schließen; E1 (Workers Paid) |
+| Autoplay-Sperre und iOS | Freischalten beim Einschalten und beim Senden, nach App-Wechsel neu, `audioSession` |
+| Zwischentext klingt unfertig | Schalter V-E4; Zwischentexte bekommen eine eigene, kürzere Obergrenze |
