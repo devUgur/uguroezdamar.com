@@ -1,5 +1,6 @@
 import { loadAgentSettings, stepsOf } from "../agents/settings.ts";
 import type { ThreadSummary } from "./context.ts";
+import { serverToolsFor } from "../mcp/servers.ts";
 import { finishRun, recordModelCall, recordToolCall, setRunSeat, startRun } from "../usage/ledger.ts";
 import { budgetBlock } from "../work/limits.ts";
 import { spentToday } from "../usage/daily.ts";
@@ -470,6 +471,8 @@ export class ThreadRuntime implements AgentRuntimePort {
         if (!tainted) tainted = seen === true || (await anyStrict(this.env, tenantId, next));
       },
     };
+    // Tools of the servers the owner connected for this role (mcp/servers.ts); none where the data policy forbids them.
+    const serverTools = await serverToolsFor(this.env, tenantId, agentId, privateContent);
     // Every stage may run in a fresh object instance: the summary comes from storage, not from memory.
     await this.memory.load(tenantId, agentId, projectId);
     if (run.stages === 0 && run.historyFrom !== undefined) {
@@ -571,7 +574,11 @@ export class ThreadRuntime implements AgentRuntimePort {
       // In a conversation every agent can say what is going on; a run on a ticket does not need to know. In the
       // conversation about a plan the planner reads and sends the plan back; it does not write the draft itself. The
       // developer of a machine can also file what the owner wants built: the ticket then belongs to that machine (tools/work.ts).
-      tools: toolsByName(planTalk ? planConversationTools(definition.tools) : run.taskId ? definition.tools : [...new Set([...definition.tools, TEAM_STATUS, ...(seat ? ["task_create"] : [])])]),
+      tools: [
+        ...toolsByName(planTalk ? planConversationTools(definition.tools) : run.taskId ? definition.tools : [...new Set([...definition.tools, TEAM_STATUS, ...(seat ? ["task_create"] : [])])]),
+        // The conversation about a plan only reads and sends the plan back; it gets no tools from outside.
+        ...(planTalk ? [] : serverTools),
+      ],
       context,
       budget,
       policy: async (tool, args) => {

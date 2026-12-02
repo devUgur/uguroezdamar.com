@@ -610,6 +610,28 @@ CREATE TABLE tool_calls (
   ts BIGINT NOT NULL
 );
 
+CREATE TABLE tool_servers (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  label TEXT NOT NULL,
+  url TEXT NOT NULL,
+  token_ciphertext TEXT,
+  token_iv TEXT,
+  agents TEXT NOT NULL DEFAULT '[]',
+  mode TEXT NOT NULL DEFAULT 'ask' CHECK (mode IN ('ask', 'read')),
+  strict_ok BIGINT NOT NULL DEFAULT 0,
+  enabled BIGINT NOT NULL DEFAULT 1,
+  era TEXT,
+  tools_json TEXT NOT NULL DEFAULT '[]',
+  tools_at BIGINT,
+  last_error TEXT,
+  created_by TEXT NOT NULL,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  UNIQUE (tenant_id, name)
+);
+
 CREATE TABLE usage_daily (
   tenant_id TEXT NOT NULL REFERENCES tenants(id),
   

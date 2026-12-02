@@ -43,6 +43,7 @@ import { HandoffError, issueHandoff, redeemHandoff } from "./handoff.ts";
 import { handlePolicies } from "./policy/routes.ts";
 import { handleInitiatives } from "./work/initiatives.ts";
 import { handleMcp } from "./mcp/server.ts";
+import { handleToolServers, serverToolByName } from "./mcp/servers.ts";
 import { createMcpToken, listMcpDevices, revokeMcpToken } from "./mcp/tokens.ts";
 import { handleNodeLinks, handlePublicNodeLinkPoll, handlePublicNodeLinkStart } from "./nodes/link.ts";
 import { handleNodes, handlePublicNodeEnroll, handlePublicNodeSource, handlePublicNodeState } from "./nodes/routes.ts";
@@ -194,7 +195,8 @@ async function decideApproval(env: Env, caller: Caller, id: string, approve: boo
   let outcome = `Abgelehnt von ${caller.actor}.`;
   let ok = false;
   if (approve) {
-    const tool = toolByName(row.action);
+    // A built-in tool, or one of a server the owner connected (mcp/servers.ts).
+    const tool = toolByName(row.action) ?? (await serverToolByName(env, caller.tenantId, row.action).catch(() => undefined));
     try {
       if (!tool) throw new Error(`Werkzeug ${row.action} existiert nicht mehr.`);
       const budget = new SubrequestBudget();
@@ -472,6 +474,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     if (path === "/api/organization" && method === "GET") return json(await organizationCatalog(env));
   }
 
+  const toolServers = await handleToolServers(request, env, caller, path);
+  if (toolServers) return toolServers;
   const memory = await handleMemory(request, env, caller, path);
   if (memory) return memory;
   const knowledge = await handleKnowledge(request, env, caller, path);

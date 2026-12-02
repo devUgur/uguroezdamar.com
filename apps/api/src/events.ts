@@ -38,6 +38,8 @@ export type EventType =
   /** The owner corrected an employee's memory, or added or removed a note of a project (knowledge/memory.ts). */
   | "memory_corrected"
   | "project_note_changed"
+  /** The owner connected, changed or disconnected a tool server (mcp/servers.ts). */
+  | "tool_server_changed"
   | "node_pairing_created"
   | "node_registered"
   | "node_revoked"
