@@ -1,6 +1,6 @@
 import { armchair, barTable, beanbag, bookshelf, catBasket, coffeeBar, coffeeTable, fireplace, floorLamp, fridge, guestChair, kicker, plant, rug, sofa } from "./furniture/rest";
 import type { Furniture } from "./furniture/furniture";
-import { archiveShelf, controlConsole, desk, deviceCabinet, forumTable, modelCore, serverRack, testBench } from "./furniture/work";
+import { archiveShelf, controlConsole, desk, deviceCabinet, forumTable, modelCore, patchPanel, serverRack, testBench } from "./furniture/work";
 import type { WallStyle } from "./furniture/walls";
 import { rotate, type Vec2 } from "./geometry";
 import { APOTHEM, type Direction } from "./hex";
@@ -31,9 +31,9 @@ export interface RoomBlueprint {
   ring?: boolean;
   /**
    * What the room keeps for the company's connections. When it is full, the next room of its kind is built behind it,
-   * outward: racks hold services (MCP tool servers and devices), binders the repositories, cores the model providers.
+   * outward: sockets hold services (MCP tool servers and devices), binders the repositories, cores the model providers.
    */
-  holds?: "rack" | "binder" | "core";
+  holds?: "socket" | "binder" | "core";
   furnish: (fit: RoomFit) => PlacedPiece[];
 }
 
@@ -136,13 +136,16 @@ export const ROOMS: Record<RoomKind, RoomBlueprint> = {
     capacity: 2,
     floor: "tiles",
     walls: { back: "brick", left: "window", right: "gallery" },
-    holds: "rack",
-    // One rack per service. The first room keeps its desks and the console; an annex is racks along every wall.
+    holds: "socket",
+    // A plug per service in the patch panel, the racks are the office's own servers. The first room keeps its desks
+    // and the console; an annex has panels and racks along every wall.
     furnish: ({ desks, first, through }) => [
       { piece: rug(1.3), at: { x: 0, z: -0.5 } },
       ...(first ? [{ piece: controlConsole(), at: { x: 0, z: -0.5 } }] : []),
-      ...(through ? [-1.4, 1.4] : [-0.92, 0, 0.92]).map((along) => against("back", serverRack(), 0.6, along)),
-      ...(first ? [] : (["left", "right"] as const).flatMap((wall) => [-0.95, 0.95].map((along) => against(wall, serverRack(), 0.6, along)))),
+      ...(through
+        ? [-1.4, 1.4].map((along) => against("back", patchPanel(3), 0.12, along))
+        : [against("back", patchPanel(5), 0.12), ...[-1.55, 1.55].map((along) => against("back", serverRack(), 0.6, along))]),
+      ...(first ? [] : (["left", "right"] as const).flatMap((wall) => [against(wall, patchPanel(4), 0.12, 0.45), against(wall, serverRack(), 0.6, -1.15)])),
       ...desksAt([["right", 0], ["left", 0]], desks),
       ...(first && desks < 2 ? [against("left", plant(1), 0.55, -0.8), against("left", floorLamp(), 0.5, 0.8)] : []),
       ...corners(plant(0.7), plant(0.8)),
@@ -236,7 +239,7 @@ export const ROOM_DUTIES: Record<RoomKind, string> = {
   command: "Chef: Gespräche, Eingang neuer Vorhaben, Rückfragen",
   planning: "Planer: Anforderungen, Backlog und Sprints",
   dev: "Entwickler je Arbeitsplatz: Umsetzung der Tickets",
-  server: "Plattform: Verteilen, Merge, Issues; DevOps. Ein Rack je Dienst (MCP)",
+  server: "Plattform: Verteilen, Merge, Issues; DevOps. Ein Stecker je Werkzeug-Server (MCP), ein Funkstecker je MCP-Gerät",
   qa: "QA-Reviewer: unabhängige Prüfung jedes Pull Requests",
   lounge: "Wer gerade nichts zu tun hat",
   archive: "Projekte und ihre Repositories: ein Ordner je Repository",

@@ -11,9 +11,11 @@ export interface LinkClick {
 export interface OfficeEquipment {
   /** One binder each in the archive. */
   repositories: readonly OfficeLink[];
-  /** One rack each in the server room: tool servers first, then devices. */
+  /** One socket each in the patch panel of the server room: tool servers first, then devices. */
   services: readonly OfficeLink[];
   /** One core each in the model room, the most used first. */
   models: readonly OfficeLink[];
+  /** The workplaces by the desk's owner: a click on the computer or the nameplate opens it. */
+  machines: Readonly<Record<string, OfficeLink>>;
   onOpen: (click: LinkClick) => void;
 }

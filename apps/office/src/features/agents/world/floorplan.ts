@@ -46,7 +46,7 @@ export interface Fixture extends Pose2 {
 
 /** What the company is connected to, as far as the building has to make room for it. */
 export interface Equipment {
-  /** MCP tool servers and devices: one rack each. */
+  /** MCP tool servers and devices: one socket each. */
   services: number;
   /** Projects: one binder each. */
   repositories: number;
@@ -57,7 +57,7 @@ export interface Equipment {
 export const NO_EQUIPMENT: Equipment = { services: 0, repositories: 0, models: 0 };
 
 /** What the building counts per kind of holder. */
-const HELD: Record<NonNullable<(typeof ROOMS)[RoomKind]["holds"]>, keyof Equipment> = { rack: "services", binder: "repositories", core: "models" };
+const HELD: Record<NonNullable<(typeof ROOMS)[RoomKind]["holds"]>, keyof Equipment> = { socket: "services", binder: "repositories", core: "models" };
 
 /** No kind grows beyond this many rooms; what does not fit stays unshown. */
 const MAX_ROOMS = 6;
@@ -252,7 +252,7 @@ export function buildFloorplan(agents: WorldAgent[], equipment: Equipment = NO_E
       plan.obstacles.push(...placed.piece.footprints.map((print) => ({ ...place(pose, { ...print.at, yaw: print.yaw ?? 0 }), width: print.width, depth: print.depth })));
       plan.fixtures.push(
         ...placed.piece.fixtures.map((fixture, part) => {
-          const counted = fixture.kind === "rack" || fixture.kind === "binder" || fixture.kind === "core";
+          const counted = fixture.kind === "socket" || fixture.kind === "binder" || fixture.kind === "core";
           const slot = counted ? (slots.get(fixture.kind) ?? 0) : undefined;
           if (slot !== undefined) slots.set(fixture.kind, slot + 1);
           return { id: `${group}/f${part}`, kind: fixture.kind, roomId: room.id, y: fixture.y, ownerId, slot, ...place(pose, { ...fixture.at, yaw: fixture.yaw ?? 0 }) };

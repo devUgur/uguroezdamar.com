@@ -1,14 +1,16 @@
 import { PROJECT_TONES, type ProjectTone } from "./ui/projects/tones";
 import { hash } from "./world/random";
-import type { ThreadProject } from "./types";
+import { codersText, deviceText, platformText, READY_LABEL, readinessOf, seenText } from "../../lib/seat";
+import type { Seat, ThreadProject } from "./types";
 
 /**
  * What the company is connected to besides its workplaces, as things one can see and click in the rooms:
  * repositories stand as binders in the archive, tool servers (MCP) and devices that use the office as an MCP server
- * each have a rack in the server room, the model providers the agents think with glow as cores behind the lead's
- * office. Machines and the cloud are no connection here: they are the desks.
+ * each plug into the patch panel of the server room, the model providers the agents think with glow as cores behind
+ * the lead's office. Machines and the cloud are the workplaces themselves: a click on the computer on a desk tells
+ * which it is, what it is connected to and who works there.
  */
-export type LinkKind = "repository" | "tool" | "device" | "model";
+export type LinkKind = "repository" | "tool" | "device" | "model" | "machine";
 
 /** How a connection is doing, in the colors of the desk signs. */
 export type LinkState = "working" | "ready" | "attention" | "offline";
@@ -77,6 +79,7 @@ export const LINK_KIND_LABEL: Record<LinkKind, string> = {
   tool: "Werkzeug-Server (MCP)",
   device: "MCP-Gerät",
   model: "Modellanbieter",
+  machine: "Arbeitsplatz",
 };
 
 export const LINK_STATE_LABEL: Record<LinkState, string> = {
@@ -128,6 +131,7 @@ function toolLink(tool: OutsideTool): OfficeLink {
     kind: "tool",
     name: tool.label,
     detail: host(tool.url),
+    tone: linkTone(`tool:${tool.id}`),
     state: !tool.enabled ? "offline" : tool.lastError ? "attention" : "ready",
     facts: [
       { label: "Adresse", value: host(tool.url) },
@@ -148,6 +152,7 @@ function deviceLink(device: OutsideDevice, now: number): OfficeLink {
     name: device.name,
     detail: used ? `zuletzt ${new Date(used).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })}` : "noch nie benutzt",
     state: used && now - used < ACTIVE_MS ? "working" : "ready",
+    tone: linkTone(`device:${device.id}`),
     facts: [
       { label: "Verbunden seit", value: new Date(device.createdAt).toLocaleDateString("de-DE") },
       { label: "Zuletzt benutzt", value: used ? new Date(used).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : "nie" },
@@ -165,10 +170,13 @@ const KEY_SOURCE: Record<OutsideProvider["keySource"], string> = {
 
 const money = (amount: number, currency = "USD") => amount.toLocaleString("de-DE", { style: "currency", currency, maximumFractionDigits: 2 });
 
-/** The provider's color: one of the project colors, fixed by its id. */
-export function providerTone(id: string): ProjectTone {
-  return PROJECT_TONES[Math.floor(hash(`provider:${id}`) * PROJECT_TONES.length)] ?? 1;
+/** A color for a thing that is no project: one of the project colors, fixed by its key. */
+export function linkTone(key: string): ProjectTone {
+  return PROJECT_TONES[Math.floor(hash(key) * PROJECT_TONES.length)] ?? 1;
 }
+
+/** The provider's color, fixed by its id. */
+export const providerTone = (id: string) => linkTone(`provider:${id}`);
 
 function modelLink(provider: OutsideProvider): OfficeLink {
   return {
@@ -191,11 +199,40 @@ function modelLink(provider: OutsideProvider): OfficeLink {
   };
 }
 
+const MACHINE_STATE = { ready: "ready", working: "working", waiting: "attention", blocked: "attention", offline: "offline" } as const;
+
+/** A workplace: the computer behind a seat, what it can work with, and who sits there. */
+export function machineLink(seat: Seat, projectName: (id: string) => string, now: number): OfficeLink {
+  const readiness = readinessOf(seat);
+  const job = seat.jobs[0];
+  const system = seat.kind === "cloud" ? "Cloud" : seat.device?.platform ? platformText(seat.device.platform) : "unbekannt";
+  return {
+    id: `machine:${seat.id}`,
+    kind: "machine",
+    name: seat.name,
+    detail: `${system} · ${seat.occupant.name}`,
+    state: MACHINE_STATE[readiness.state],
+    facts: [
+      { label: "Wer", value: seat.occupant.name },
+      { label: "Rechner", value: seat.kind === "cloud" ? "Cloud-Platz" : deviceText(seat.device) || "meldet sich nicht" },
+      { label: "Programmiert mit", value: codersText(seat.capabilities) ?? "noch keinem Coding-CLI" },
+      ...(seat.kind === "node" ? [{ label: "Docker", value: seat.capabilities?.containers ? "läuft" : "läuft nicht" }] : []),
+      { label: "Projekte", value: seat.projectId ? projectName(seat.projectId) : "alle" },
+      { label: "Zustand", value: READY_LABEL[readiness.state] },
+      ...(job ? [{ label: "Gerade", value: job.title }] : []),
+      ...(seat.status === "offline" && seat.lastSeenAt ? [{ label: "Zuletzt gesehen", value: seenText(seat.lastSeenAt, now) }] : []),
+    ],
+    href: "/settings/machines",
+  };
+}
+
 export interface LinkSources {
   projects: readonly ThreadProject[];
   loads: Readonly<Record<string, ProjectLoad>>;
   tones: Readonly<Record<string, ProjectTone>>;
   outside: OfficeOutside;
+  /** The workplaces; missing: none to click. */
+  seats?: readonly Seat[];
   now: number;
 }
 
@@ -204,17 +241,21 @@ export interface OfficeLinks {
   repositories: OfficeLink[];
   services: OfficeLink[];
   models: OfficeLink[];
+  /** The workplaces by whoever sits there (the desk's owner). */
+  machines: Readonly<Record<string, OfficeLink>>;
 }
 
 const byName = <T extends { name: string }>(list: readonly T[]) => [...list].sort((a, b) => a.name.localeCompare(b.name, "de"));
 
 /** Every connection, sorted by name, so things keep their place while others come and go. */
-export function linksOf({ projects, loads, tones, outside, now }: LinkSources): OfficeLinks {
+export function linksOf({ projects, loads, tones, outside, seats = [], now }: LinkSources): OfficeLinks {
+  const projectName = (id: string) => projects.find((project) => project.id === id)?.name ?? "ein Projekt";
   return {
     repositories: byName(projects).map((project) => projectLink(project, loads[project.id], tones[project.id])),
     services: [...[...outside.tools].sort((a, b) => a.label.localeCompare(b.label, "de")).map(toolLink), ...byName(outside.devices).map((device) => deviceLink(device, now))],
     // The most used first: they get the cores beside the door.
     models: [...outside.providers].sort((a, b) => b.calls - a.calls || a.label.localeCompare(b.label, "de")).map(modelLink),
+    machines: Object.fromEntries(seats.map((seat) => [seat.occupant.id, machineLink(seat, projectName, now)])),
   };
 }
 

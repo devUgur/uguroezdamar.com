@@ -7,7 +7,7 @@ import { LINK_KIND_LABEL, LINK_STATE_LABEL, type LinkState, type OfficeLink } fr
 import type { LinkClick } from "../world/fixtures/equipment";
 
 /** What one can do with a connection from the world. */
-export type LinkAction = "fly" | "manage";
+export type LinkAction = "fly" | "manage" | "inspect";
 
 interface LinkMenuProps {
   click: LinkClick | null;
@@ -61,6 +61,7 @@ export const LinkMenu = memo(function LinkMenu({ click, link, onAction, onClose 
             </dl>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => onAction("fly")}>Hinfliegen</DropdownMenuItem>
+            {link.kind === "machine" ? <DropdownMenuItem onSelect={() => onAction("inspect")}>Verlauf und Gespräche</DropdownMenuItem> : null}
             <DropdownMenuItem onSelect={() => onAction("manage")}>In den Einstellungen verwalten</DropdownMenuItem>
           </>
         ) : null}

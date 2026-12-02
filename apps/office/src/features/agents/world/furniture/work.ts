@@ -60,8 +60,8 @@ export function desk(width = 1.5): Furniture {
     stations: [{ kind: "desk", at: { x: 0, z: SEAT_Z }, yaw: FACING, approach: { x: 0.64, z: SEAT_Z + 0.2 }, seat: CHAIR_SEAT }],
     fixtures: [
       { kind: "laptop", at: { x: 0, z: 0.14 }, y: top },
-      // Only drawn where somebody has a sign: a machine names its workplace.
-      { kind: "sign", at: { x: 0, z: -0.33 }, y: top + 0.39 },
+      // A nameplate at the front edge, only where a machine names its workplace.
+      { kind: "sign", at: { x: -0.4, z: 0.29 }, y: top },
     ],
     glows: [{ at: { x: 0, z: 0.1 }, radius: 1.1 }],
   });
@@ -77,6 +77,31 @@ export function serverRack(): Furniture {
     ],
     footprints: [{ at: { x: 0, z: 0 }, width: 0.78, depth: 0.74 }],
     fixtures: [{ kind: "rack", at: { x: 0, z: 0.346 }, y: 0.92 }],
+  });
+}
+
+const SOCKET_STEP = 0.26;
+/** Heights of the two rows of sockets: the plugs of the tool servers above, a row more below. */
+const SOCKET_ROWS = [1.5, 1.16];
+
+/**
+ * The patch panel of the server room, on the wall: a socket for every connection over MCP. The plugs are fixtures, so
+ * the world can plug in a tool server or a device and leave the other sockets free; the cables run down into a duct.
+ */
+export function patchPanel(columns: number): Furniture {
+  const width = columns * SOCKET_STEP + 0.16;
+  const sockets = SOCKET_ROWS.flatMap((y) => Array.from({ length: columns }, (_, column) => ({ x: (column - (columns - 1) / 2) * SOCKET_STEP, y })));
+  return furniture({
+    parts: [
+      box("dark", [width, 0.72, 0.04], [0, 1.33, 0.02], { bevel: 0.015 }),
+      box("metal", [width + 0.04, 0.05, 0.07], [0, 1.715, 0.035], { bevel: 0.01 }),
+      box("accent", [width - 0.1, 0.035, 0.012], [0, 1.66, 0.046]),
+      ...sockets.flatMap(({ x, y }) => [box("metal", [0.15, 0.15, 0.014], [x, y, 0.047], { bevel: 0.006 }), box("dark", [0.07, 0.09, 0.006], [x, y, 0.056])]),
+      // The duct on the floor that takes the cables.
+      box("metal", [width, 0.07, 0.2], [0, 0.035, 0.12], { bevel: 0.012 }),
+    ],
+    footprints: [{ at: { x: 0, z: 0.12 }, width, depth: 0.3 }],
+    fixtures: sockets.map(({ x, y }) => ({ kind: "socket" as const, at: { x, z: 0.06 }, y })),
   });
 }
 

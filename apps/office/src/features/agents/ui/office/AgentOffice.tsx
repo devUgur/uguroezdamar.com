@@ -150,7 +150,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
     [projectList, tones, scope, openProjects],
   );
   const loads = useMemo(() => Object.fromEntries(projectList.map(({ project, open: count, running }) => [project.id, { open: count, running }])), [projectList]);
-  const { equipment, menu: linkMenu } = useOfficeEquipment({ plan: simulation.plan, projects, loads, tones, outside, camera });
+  const { equipment, menu: linkMenu } = useOfficeEquipment({ plan: simulation.plan, projects, loads, tones, outside, seats: board.seats, camera, onInspect: openSeat });
   const work = useMemo(() => Object.fromEntries(Object.entries(tickets).map(([id, ticket]) => [id, ticket.projectId])), [tickets]);
   const wallBoard = useMemo(() => ({ title, counts, onOpen: openBoard }), [title, counts, openBoard]);
   const cover = useCallback((next: Partial<Insets>) => void Object.assign(insets.current, next), []);

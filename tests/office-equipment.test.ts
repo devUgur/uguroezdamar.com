@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { equipmentOf, linksOf, NO_OUTSIDE, type OfficeOutside } from "../apps/office/src/features/agents/links.ts";
-import type { ThreadProject } from "../apps/office/src/features/agents/types.ts";
+import type { Seat, ThreadProject } from "../apps/office/src/features/agents/types.ts";
 import { deskDeviceOf } from "../apps/office/src/features/agents/ui/office/seats.ts";
 import { buildFloorplan, type Floorplan, type WorldAgent } from "../apps/office/src/features/agents/world/floorplan.ts";
 import { insideHex } from "../apps/office/src/features/agents/world/hex.ts";
@@ -30,7 +30,7 @@ const blocked = (plan: Floorplan, point: { x: number; z: number }) =>
     return Math.abs(lx) < box.width / 2 && Math.abs(lz) < box.depth / 2;
   });
 
-const slotsOf = (plan: Floorplan, kind: "rack" | "binder" | "core") =>
+const slotsOf = (plan: Floorplan, kind: "socket" | "binder" | "core") =>
   plan.fixtures
     .filter((fixture) => fixture.kind === kind)
     .map((fixture) => fixture.slot)
@@ -76,12 +76,14 @@ describe("equipment in the rooms", () => {
     expect(slotsOf(plan, "binder").slice(0, 3)).toEqual([0, 1, 2]);
   });
 
-  it("gives every service a rack and adds a server room when one is full", () => {
+  it("gives every service a socket in the patch panel and adds a server room when one is full", () => {
     for (const services of [0, 3, 8, 20]) {
       const plan = buildFloorplan(TEAM, { services, repositories: 0, models: 0 });
-      const racks = slotsOf(plan, "rack");
-      expect(racks.length, `${services}`).toBeGreaterThanOrEqual(services);
-      expect(racks).toEqual(racks.map((_, index) => index));
+      const sockets = slotsOf(plan, "socket");
+      expect(sockets.length, `${services}`).toBeGreaterThanOrEqual(services);
+      expect(sockets).toEqual(sockets.map((_, index) => index));
+      // The office's own racks stand in every server room, they hold no connection.
+      expect(plan.fixtures.filter((fixture) => fixture.kind === "rack").every((fixture) => fixture.slot === undefined)).toBe(true);
     }
     expect(buildFloorplan(TEAM, { services: 20, repositories: 0, models: 0 }).rooms.filter((room) => room.kind === "server").length).toBeGreaterThan(1);
   });
@@ -94,7 +96,7 @@ describe("equipment in the rooms", () => {
       expect(slots).toEqual(slots.map((_, index) => index));
     }
     expect(plan.rooms.filter((room) => room.kind === "models").map((room) => room.label)).toEqual(["Modelle", "Modelle 2"]);
-    for (const fixture of plan.fixtures.filter((entry) => entry.kind === "binder" || entry.kind === "rack" || entry.kind === "core")) {
+    for (const fixture of plan.fixtures.filter((entry) => entry.kind === "binder" || entry.kind === "socket" || entry.kind === "core")) {
       const room = plan.rooms.find((entry) => entry.id === fixture.roomId);
       expect(room && insideHex(fixture, room.center) > 0, fixture.id).toBe(true);
     }
@@ -114,6 +116,44 @@ describe("equipment in the rooms", () => {
         }
       }
     }
+  });
+});
+
+describe("workplaces", () => {
+  const device = (platform: string) => ({ hostname: "pc", platform, logicalCpus: 8, memoryBytes: 16 * 1024 ** 3 });
+  const seat = (overrides: Partial<Seat>): Seat => ({
+    id: "node:1",
+    kind: "node",
+    name: "Desktop",
+    status: "online",
+    occupant: { id: "developer@node:1", role: "coding-agent", name: "Developer · Desktop" },
+    device: device("win32"),
+    capabilities: { containers: true, coders: ["claude"] },
+    projectId: "a",
+    lastSeenAt: null,
+    jobs: [{ taskId: "t", title: "README ergänzen", projectId: "a", threadId: "th", phase: null, startedAt: 0 }],
+    recent: [],
+    ...overrides,
+  });
+
+  it("tells which computer a desk is, what it works with and who sits there", () => {
+    const { machines } = linksOf({ projects: [project("a", "Alpha")], loads: {}, tones: {}, outside: NO_OUTSIDE, seats: [seat({})], now: 0 });
+    const desk = machines["developer@node:1"];
+    expect(desk).toMatchObject({ id: "machine:node:1", kind: "machine", state: "working", detail: "Windows · Developer · Desktop", href: "/settings/machines" });
+    expect(Object.fromEntries(desk?.facts.map(({ label, value }) => [label, value]) ?? [])).toMatchObject({
+      Wer: "Developer · Desktop",
+      Rechner: "pc · Windows · 8 Kerne · 16 GB",
+      "Programmiert mit": "Claude Code",
+      Docker: "läuft",
+      Projekte: "Alpha",
+      Gerade: "README ergänzen",
+    });
+  });
+
+  it("marks a machine that cannot work, and one that is gone", () => {
+    const { machines } = linksOf({ projects: [], loads: {}, tones: {}, outside: NO_OUTSIDE, now: 0, seats: [seat({ jobs: [], capabilities: { containers: false, coders: [] } }), seat({ id: "node:2", occupant: { id: "dev2", role: "coding-agent", name: "B" }, status: "offline", jobs: [] })] });
+    expect(machines["developer@node:1"]?.state).toBe("attention");
+    expect(machines.dev2?.state).toBe("offline");
   });
 });
 
