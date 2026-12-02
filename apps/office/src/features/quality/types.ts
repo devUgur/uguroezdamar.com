@@ -29,6 +29,53 @@ export interface Miss {
   at: number;
 }
 
+/** The regression collection (apps/api/src/evaluation/regression.ts). */
+export interface EvalCase {
+  id: string;
+  projectId: string;
+  title: string;
+  description: string;
+  acceptance: string;
+  baseSha: string;
+  sourceTaskId: string | null;
+  note: string | null;
+  active: boolean;
+  createdAt: number;
+}
+
+export interface CaseResult {
+  caseId: string;
+  title: string;
+  taskId: string;
+  outcome: "accepted" | "rework" | "owner" | "failed" | "open";
+  passed: boolean;
+  attempts: number;
+  model: string | null;
+  place: "cloud" | "machine" | null;
+  costUsd: number;
+  minutes: number | null;
+  threadId: string | null;
+}
+
+export interface Round {
+  id: string;
+  projectId: string;
+  label: string;
+  status: "running" | "closed";
+  createdAt: number;
+  closedAt: number | null;
+  results: CaseResult[];
+  firstPass: number | null;
+  finalPass: number | null;
+  costUsd: number;
+}
+
+export interface Regression {
+  cases: EvalCase[];
+  rounds: Round[];
+  limit: number;
+}
+
 export interface Quality {
   days: number;
   implementations: ScoreGroup[];
