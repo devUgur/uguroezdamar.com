@@ -194,6 +194,24 @@ export interface AgentConfig {
   data: { threads: number; events: number; costUsdTotal: number; pendingApprovals: number; projectNotes: number };
   guardrails: { workBranch: string; agentBranchPrefix: string; neverWritesTo: string; protectedPaths: { path: string; reason: string }[] };
   credentials: { name: string; purpose: string; set: boolean }[];
+  /** Missing from an API before the profile. */
+  profile?: AgentProfile;
+}
+
+/** What an employee can do and has done (apps/api/src/agents/profile.ts). */
+export interface AgentProfile {
+  skills: { id: string; description: string; steps: string[]; profiles: string[]; rules: string[] }[];
+  workflows: { kind: string; steps: { id: string; label: string; agentId: string; mine: boolean }[] }[];
+  memory: {
+    working: { projectId: string; project: string; content: string; version: number; updatedAt: number }[];
+    shared: { projectId: string; project: string; notes: number }[];
+  };
+  runs: {
+    total: number;
+    done: number;
+    failed: number;
+    latest: { id: string; kind: string; status: string; startedAt: number; endedAt: number | null; projectId: string | null; title: string | null; seatId: string | null; modelCalls: number; toolCalls: number; tokensIn: number; tokensOut: number; costUsd: number }[];
+  };
 }
 
 /** Settings of one agent (employee) for this tenant (agent API: GET/PUT /api/agents/:id/settings). */

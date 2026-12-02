@@ -1,6 +1,7 @@
 import { cn } from "@ugur/core";
 import type { AgentConfig } from "../../types";
 import { Facts, mono, Section, usd } from "./ConfigParts";
+import { AgentProfileSections } from "./AgentProfileSections";
 import { OrganizationSection } from "./AgentWorkSections";
 
 /** Every setting of the agent, grouped: model, tools, prompt, limits, storage, guardrails, credentials. */
@@ -9,6 +10,7 @@ export function AgentConfigView({ config }: { config: AgentConfig }) {
   return (
     <div className="flex flex-col gap-5 pb-6 text-sm">
       <OrganizationSection organization={config.organization} />
+      {config.profile ? <AgentProfileSections agentId={config.id} profile={config.profile} /> : null}
 
       <Section title="Modell">
         <Facts rows={[["Alias", mono(config.model.alias)]]} />

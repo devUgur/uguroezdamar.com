@@ -1,4 +1,5 @@
 import { describeAgent } from "./agents/describe.ts";
+import { agentProfile } from "./agents/profile.ts";
 import { handleAgentSettings } from "./agents/settings.ts";
 import { AGENTS } from "./agents/registry.ts";
 import { authorize, type Caller } from "./auth.ts";
@@ -507,7 +508,9 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   const configMatch = path.match(/^\/api\/agents\/([a-z0-9-]{1,40})\/config$/);
   if (configMatch && method === "GET") {
     const description = await describeAgent(env, caller.tenantId, configMatch[1] ?? "");
-    return description ? json(description) : json({ error: "Unbekannter Agent" }, 404);
+    if (!description) return json({ error: "Unbekannter Agent" }, 404);
+    // What the role can do and has done (agents/profile.ts): skills, workflow steps, memory per project, latest runs.
+    return json({ ...description, profile: await agentProfile(env, caller.tenantId, description.id) });
   }
 
   if (path === "/api/agents" && method === "GET") {
