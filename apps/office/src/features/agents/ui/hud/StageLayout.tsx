@@ -134,15 +134,17 @@ function SidePanel({ open, width, onOpenChange, onWidth, onCover, children, insp
       <ResizablePanel id="world" minSize={`${LEAST_WORLD}px`} className="relative overflow-hidden!">
         {children}
       </ResizablePanel>
+      {/* No grip of its own: the left edge of the inspector is the handle, as thin as its border, and lights up while
+          the pointer is on it or drags it. The line stays off the rounded corners. */}
       <ResizableHandle
         aria-label="Breite des Inspectors"
         className={cn(
-          "pointer-events-auto z-20 w-0 bg-transparent after:w-4 after:translate-x-0 before:absolute before:top-1/2 before:left-0 before:h-12 before:w-1.5 before:-translate-y-1/2 before:rounded-full before:bg-foreground/25 before:transition-colors hover:before:bg-foreground/60",
+          "pointer-events-auto z-20 w-0 bg-transparent after:w-3 before:absolute before:inset-y-6 before:left-0 before:w-0.5 before:rounded-full before:transition-colors hover:before:bg-ring data-[separator=active]:before:bg-ring data-[separator=hover]:before:bg-ring",
           !open && "invisible",
         )}
       />
       <ResizablePanel id="inspector" panelRef={panel} collapsible collapsedSize="0px" minSize={`${SMALLEST}px`} maxSize="62%" className="overflow-hidden!" defaultSize={open ? `${width}px` : "0px"} groupResizeBehavior="preserve-pixel-size" onResize={({ inPixels }) => onCover({ right: inPixels })}>
-        <aside ref={content} aria-label="Inspector" inert={!open} className={cn("pointer-events-auto h-full py-3 pr-3 pl-2 contain-layout transition-[opacity,visibility] duration-200 ease-out motion-reduce:transition-none", !open && "invisible opacity-0")}>
+        <aside ref={content} aria-label="Inspector" inert={!open} className={cn("pointer-events-auto h-full py-3 pr-3 contain-layout transition-[opacity,visibility] duration-200 ease-out motion-reduce:transition-none", !open && "invisible opacity-0")}>
           <div className="h-full overflow-hidden rounded-xl border border-border bg-background shadow-lg">{inspector}</div>
         </aside>
       </ResizablePanel>

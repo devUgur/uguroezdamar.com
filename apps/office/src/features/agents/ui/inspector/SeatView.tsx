@@ -3,8 +3,8 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { cn } from "@ugur/core";
-import { CloudIcon, MessageSquareIcon, MonitorIcon, SlidersHorizontalIcon, UserRoundIcon } from "lucide-react";
-import { Badge, Button, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Tabs, TabsContent, TabsList, TabsTrigger } from "@ugur/ui";
+import { ActivityIcon, CloudIcon, MessageSquareIcon, MonitorIcon, Settings2Icon, ShieldCheckIcon, SlidersHorizontalIcon, UserRoundIcon } from "lucide-react";
+import { Badge, Button, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Tabs, TabsContent } from "@ugur/ui";
 import { BLOCKER, codersText, memoryText, platformText, READY_LABEL, readinessOf, seenText, twinText } from "@/src/lib/seat";
 import { ThreadLink } from "../chat/ThreadLink";
 import type { AgentSummary, OfficeDelivery, OfficeScope, OfficeTask, PolicyCatalog, Seat, SeatRun, ThreadProject } from "../../types";
@@ -19,6 +19,7 @@ import type { AgentLiveState } from "../office/agentState";
 import { ActivityStream } from "../stream/ActivityStream";
 import { AgentChat } from "./AgentChat";
 import { groupTitle, Panel, rowButton, rowList } from "./frame";
+import { InspectorTabs, type InspectorTab } from "./InspectorTabs";
 import type { AgentTab, Selection } from "./selection";
 
 interface SeatViewProps {
@@ -83,12 +84,12 @@ function Run({ run, onSelect }: { run: SeatRun; onSelect: SeatViewProps["onSelec
 }
 
 const TABS = [
-  { value: "chat", label: "Gespräch" },
-  { value: "log", label: "Verlauf" },
-  { value: "work", label: "Arbeitsplatz" },
-  { value: "permissions", label: "Berechtigungen" },
-  { value: "settings", label: "Einstellungen" },
-] as const;
+  { value: "chat", label: "Gespräch", icon: MessageSquareIcon },
+  { value: "log", label: "Verlauf", icon: ActivityIcon },
+  { value: "work", label: "Arbeitsplatz", icon: MonitorIcon },
+  { value: "permissions", label: "Berechtigungen", icon: ShieldCheckIcon },
+  { value: "settings", label: "Einstellungen", icon: Settings2Icon },
+] as const satisfies readonly InspectorTab<AgentTab>[];
 
 /** Model, limits and permissions belong to the role: one setting for the developer at every seat. */
 const SHARED = "Das gilt für alle Entwickler, an jedem Arbeitsplatz.";
@@ -101,7 +102,7 @@ export function SeatView({ seat, person, developer, state, scope, scopeName, tas
   const shown = TABS.find((entry) => entry.value === tab)?.value ?? "work";
   const agent = developer && person ? { ...developer, name: person.name } : developer;
   return (
-    <Tabs value={shown} onValueChange={(next) => onTab(TABS.find((entry) => entry.value === next)?.value ?? "chat")} className="h-full gap-0">
+    <Tabs value={shown} onValueChange={(next) => onTab(TABS.find((entry) => entry.value === next)?.value ?? "chat")} orientation="vertical" className="h-full flex-col gap-0">
     <Panel
       title={person?.name ?? seat.name}
       kicker={seat.kind === "cloud" ? "Arbeitsplatz in der Cloud" : "Rechner"}
@@ -118,15 +119,7 @@ export function SeatView({ seat, person, developer, state, scope, scopeName, tas
           </span>
         </div>
       }
-      tabs={
-        <TabsList variant="line" className="h-8 w-full justify-start gap-1 overflow-x-auto p-0">
-          {TABS.map((entry) => (
-            <TabsTrigger key={entry.value} value={entry.value} className="flex-none px-2 text-xs group-data-[orientation=horizontal]/tabs:after:bottom-0">
-              {entry.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      }
+      nav={<InspectorTabs tabs={TABS} label={`Bereiche von ${person?.name ?? seat.name}`} />}
       flush
     >
       <TabsContent value="chat" className="h-full min-h-0">

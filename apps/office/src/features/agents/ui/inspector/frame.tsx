@@ -35,6 +35,8 @@ interface PanelProps {
   header?: ReactNode;
   /** The last line of the header, on its edge. */
   tabs?: ReactNode;
+  /** Left of the content, over its whole height: the menu of the view. */
+  nav?: ReactNode;
   actions?: ReactNode;
   /** The content brings its own scrolling and spacing (a chat). */
   flush?: boolean;
@@ -55,10 +57,11 @@ function HeaderButton({ label, onClick, children }: { label: string; onClick: ()
 }
 
 /** One view of the inspector: a fixed header with the way back, and the content below it. */
-export function Panel({ title, kicker, subtitle, media, onBack, header, tabs, actions, flush = false, children }: PanelProps) {
+export function Panel({ title, kicker, subtitle, media, onBack, header, tabs, nav, actions, flush = false, children }: PanelProps) {
   const frame = useContext(Frame);
   const heading = useRef<HTMLHeadingElement>(null);
   const entered = Boolean(onBack);
+  const body = flush ? <div className="min-h-0 min-w-0 flex-1">{children}</div> : <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4">{children}</div>;
 
   // A new view takes the focus, so keyboard and screen reader follow the click in the world.
   useEffect(() => {
@@ -94,7 +97,14 @@ export function Panel({ title, kicker, subtitle, media, onBack, header, tabs, ac
         {header}
         {tabs}
       </header>
-      {flush ? <div className="min-h-0 flex-1">{children}</div> : <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">{children}</div>}
+      {nav ? (
+        <div className="flex min-h-0 flex-1">
+          {nav}
+          {body}
+        </div>
+      ) : (
+        body
+      )}
     </section>
   );
 }
