@@ -227,7 +227,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       }
       const base = { tenantId: run.tenantId, threadId: run.threadId, agentId: run.agentId, projectId: run.projectId, taskId: run.taskId };
       await this.append({ role: "assistant", content: text });
-      await emit(this.env, { ...base, type: "message", data: { text } });
+      await emit(this.env, { ...base, type: "message", data: { text }, runId: run.runId });
       if (run.runId) await finishRun(this.env, run.tenantId, run.runId, "done", { steps: 1, stages: 1, outcome: text });
       await this.state.delete(RUN);
       await this.scheduler.cancel();
@@ -616,7 +616,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       emit: async (event: LoopEvent) => {
         const data = (event.data ?? {}) as Record<string, unknown>;
         if (event.type === "thinking" && typeof data.step === "number") step = data.step - 1;
-        await emit(this.env, { ...base, ...(event.type === "message" && typeof data.text === "string" ? { ...event, data: { ...data, text: noticed(data.text) } } : event) });
+        await emit(this.env, { ...base, ...(event.type === "message" && typeof data.text === "string" ? { ...event, data: { ...data, text: noticed(data.text) }, runId: run.runId } : event) });
         if (event.type === "tool_call") {
           toolArgs.set(String(data.tool), typeof data.args === "string" ? data.args : JSON.stringify(data.args ?? ""));
         } else if (event.type === "tool_result" || event.type === "approval_requested") {

@@ -1,5 +1,6 @@
 import type { Env } from "./env.ts";
 import { phaseOf } from "./office/activity.ts";
+import { originOf } from "./origin.ts";
 import { hubObjectName, officeObjectName } from "./tenancy.ts";
 
 /** Everything an agent does becomes an event: the portal chat, the office view and cost reports read these. */
@@ -65,6 +66,11 @@ export interface AgentEvent {
    * so the office knows which developer speaks without guessing. Not stored; missing means the cloud.
    */
   seatId?: string;
+  /**
+   * The run that writes this. For a `message` emit() stores who produced it under `data.by` (origin.ts): seat, program,
+   * model and what the run had used. Not a column of its own; an answer without a run (a notice of the platform) has none.
+   */
+  runId?: string;
   type: EventType;
   data?: unknown;
   tokensIn?: number;
@@ -98,7 +104,16 @@ interface EventRow {
  */
 const ACTIVITY_EVENTS = new Set<string>(["user_message", "approval_requested", "approval_decided", "message", "stopped", "error", "budget_blocked", "local_implementation"]);
 
-export async function emit(env: Env, event: AgentEvent): Promise<StoredEvent> {
+export async function emit(env: Env, given: AgentEvent): Promise<StoredEvent> {
+  const { runId, ...event } = given;
+  // An answer carries its origin from the moment it is written. Never at the price of the answer itself.
+  if (event.type === "message" && runId && event.data && typeof event.data === "object") {
+    const by = await originOf(env, event.tenantId, runId).catch((error: unknown) => {
+      console.error("origin of an answer not read", error instanceof Error ? error.message : error);
+      return null;
+    });
+    if (by) event.data = { ...(event.data as Record<string, unknown>), by };
+  }
   const row = await env.DB.prepare(
     `INSERT INTO events (tenant_id, agent_id, thread_id, task_id, project_id, type, data, tokens_in, tokens_out, cost_usd)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)

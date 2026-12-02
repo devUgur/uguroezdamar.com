@@ -383,7 +383,7 @@ async function deliver(env: Env, tenantId: string, nodeId: string, result: Imple
   await Promise.all([env.CONFIG.delete(pendingKey(result.id)), env.CONFIG.delete(sourceGrantKey(result.id)), env.CONFIG.delete(openJobKey(nodeId))]);
 
   const finish = async (outcome: "done" | "failed", output: string) => {
-    await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "message", data: { text: output.slice(0, 8_000) } });
+    await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "message", data: { text: output.slice(0, 8_000) }, runId: pending.runId });
     await finishRun(env, tenantId, pending.runId, outcome === "done" ? "done" : "failed", { outcome: output.slice(0, 500) });
     await stepFinished(env, { tenantId, threadId: pending.threadId, outcome, output });
   };

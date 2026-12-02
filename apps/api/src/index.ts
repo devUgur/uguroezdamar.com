@@ -7,6 +7,7 @@ import { emit, recentEvents } from "./events.ts";
 import { ModelRouter } from "./models/router.ts";
 import { handleModels, PROVIDERS_WRITE } from "./models/routes.ts";
 import { isNodeCoder, NODE_CODERS } from "./nodes/port.ts";
+import { answersOf, withOrigins } from "./origin.ts";
 import { effectivePlacement, effectivePolicy, MODEL_POLICIES, PLACEMENTS, setProjectCoder, setProjectPlacement, setProjectPolicy, setProjectProfile, type ModelPolicy, type Placement } from "./projects/policy.ts";
 import { checkProfileChange } from "./profiles/change.ts";
 import { resumeWaitingSteps } from "./workflow/engine.ts";
@@ -284,12 +285,14 @@ async function handleThreads(request: Request, env: Env, caller: Caller, path: s
   if (!action && method === "GET") {
     const [{ messages, status }, approvals] = await Promise.all([threadView(), pendingApprovals(env, caller.tenantId, threadId)]);
     const events = await recentEvents(env, { tenantId: caller.tenantId, threadId, limit: 200 });
+    // The conversation is what the model reads; when and by whom each answer was written is in the event log (origin.ts).
+    const answers = await answersOf(env, caller.tenantId, threadId);
     const { results: projects } = await env.DB.prepare("SELECT id, name, repo, visibility, model_policy FROM projects WHERE tenant_id = ? AND status = 'active' ORDER BY name")
       .bind(caller.tenantId)
       .all();
     return json({
       thread: toThread(thread),
-      messages,
+      messages: withOrigins(messages, answers),
       status,
       approvals,
       events,
