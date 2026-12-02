@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@ugur/core";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle, StageBackdrop } from "@ugur/ui";
 import { useStage } from "@/src/ui/stage";
+import type { OfficeOutside } from "../../links";
 import type { OfficeBoard, OfficeRoom } from "../../types";
 import { BoardDialog } from "../board/BoardDialog";
 import { bubblesByPerson, withAsks } from "../bubbles/bubbles";
@@ -18,6 +19,7 @@ import { CameraDock } from "../hud/CameraDock";
 import { FigureMenu, type FigureClick } from "../hud/FigureMenu";
 import type { AgentAction } from "../hud/AgentActions";
 import { InspectorPill } from "../hud/InspectorPill";
+import { LinkMenu } from "../hud/LinkMenu";
 import { OfficeWorld, useCanDraw } from "../hud/OfficeWorld";
 import { PlacesMenu, type PlaceAction } from "../hud/PlacesMenu";
 import { StageLayout } from "../hud/StageLayout";
@@ -47,10 +49,13 @@ import { useCompanion } from "./useCompanion";
 import { useOfficeActions } from "./useOfficeActions";
 import { useOfficeData } from "./useOfficeData";
 import { useOfficeScope } from "./useOfficeScope";
+import { useOfficeYard } from "./useOfficeYard";
 
 interface AgentOfficeProps {
   room: OfficeRoom;
   initialBoard: OfficeBoard;
+  /** Tool servers and MCP devices: they stand in the yards around the building. */
+  outside: OfficeOutside;
   liveOrigin: string | null;
   /** Owner rights from the office session: autonomy and agent settings are editable. */
   canManage: boolean;
@@ -65,7 +70,7 @@ const BAR = 56;
  * The office like a game: the world fills the stage, and bar, board and inspector lie over it. Scope (?project=),
  * selection (?select=) and board (?view=board) live in the address and only filter loaded data in the browser.
  */
-export function AgentOffice({ room, initialBoard, liveOrigin, canManage, connect = null }: AgentOfficeProps) {
+export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage, connect = null }: AgentOfficeProps) {
   const { agents, projects } = room;
   // The office stays while one is in the settings, so that coming back loads nothing.
   const pathname = usePathname();
@@ -143,6 +148,8 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage, connect
     () => ({ projects: projectList.map(({ project: { id, name }, open: count, running }) => ({ id, name, tone: tones[id] ?? 1, open: count, running })), activeId: scope, onOpen: openProjects }),
     [projectList, tones, scope, openProjects],
   );
+  const loads = useMemo(() => Object.fromEntries(projectList.map(({ project, open: count, running }) => [project.id, { open: count, running }])), [projectList]);
+  const { yard, menu: linkMenu } = useOfficeYard({ plan: simulation.plan, projects, loads, tones, seats: board.seats, outside, camera, onSeat: openSeat });
   const work = useMemo(() => Object.fromEntries(Object.entries(tickets).map(([id, ticket]) => [id, ticket.projectId])), [tickets]);
   const wallBoard = useMemo(() => ({ title, counts, onOpen: openBoard }), [title, counts, openBoard]);
   const cover = useCallback((next: Partial<Insets>) => void Object.assign(insets.current, next), []);
@@ -205,7 +212,7 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage, connect
         onCover={cover}
         world={
           agents.length ? (
-            <OfficeWorld agents={people} states={states} simulation={simulation} team={team} selectedId={follow} onSelect={pick} onMenu={setClick} board={wallBoard} projects={projectWall} work={work} scope={scope} onServers={openServers} signs={deskSigns} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} onReady={markReady} onFailure={giveUp} bubbles={bubbles} />
+            <OfficeWorld agents={people} states={states} simulation={simulation} team={team} selectedId={follow} onSelect={pick} onMenu={setClick} board={wallBoard} projects={projectWall} work={work} scope={scope} onServers={openServers} yard={yard} signs={deskSigns} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} onReady={markReady} onFailure={giveUp} bubbles={bubbles} />
           ) : (
             <Empty className="h-full">
               <EmptyHeader>
@@ -288,6 +295,7 @@ export function AgentOffice({ room, initialBoard, liveOrigin, canManage, connect
           <StageBackdrop open={view !== "world"} onClose={() => setView("world")} />
         </div>
         <FigureMenu click={click} facts={crew.find(({ person }) => person.id === click?.id) ?? null} onAction={actOnFigure} onClose={closeFigure} />
+        <LinkMenu {...linkMenu} />
         <BoardDialog
           open={view === "board"}
           onOpenChange={toggleBoard}

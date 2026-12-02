@@ -1,6 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
+import type { OfficeOutside } from "../../links";
 import type { AgentSummary, ChatMessage, OfficeBoard, OfficeDelivery, OfficeRoom, OfficeTask, TaskStatus } from "../../types";
 import { ChatRoom } from "../chat/ChatRoom";
 import { AgentOffice } from "../office/AgentOffice";
@@ -122,6 +123,13 @@ const BOARD: OfficeBoard = {
       device: { hostname: "UGUR", platform: "win32", architecture: "x64", logicalCpus: 20, memoryBytes: 34_016_759_808 }, capabilities: { containers: false, coders: [] }, projectId: null, lastSeenAt: NOW - 200,
       jobs: [], recent: [],
     },
+    {
+      // A rented server without a screen: it stands in the yard as a cabinet.
+      id: "node:44444444-4444-4444-8444-444444444444", kind: "node", name: "VPS Frankfurt", status: "online", readiness: { state: "ready", blockers: [] },
+      occupant: { id: "developer@node:44444444-4444-4444-8444-444444444444", role: "developer", name: "Developer · VPS Frankfurt" },
+      device: { hostname: "vps-fra-1", platform: "linux", architecture: "x64", logicalCpus: 4, memoryBytes: 8 * 1024 ** 3 }, capabilities: { containers: true, coders: ["codex"] }, projectId: null, lastSeenAt: NOW - 30,
+      jobs: [], recent: [],
+    },
     { id: "cloud", kind: "cloud", name: "Cloud", status: "online", occupant: { id: "developer@cloud", role: "developer", name: "Developer · Cloud" }, device: null, capabilities: null, projectId: null, lastSeenAt: null, jobs: [], recent: [] },
   ],
   initiatives: [
@@ -137,6 +145,15 @@ const BOARD: OfficeBoard = {
       backlog: { epic: 2, task: 4 },
     },
   ],
+};
+
+/** Tool servers and devices for the yards around the building. */
+const OUTSIDE: OfficeOutside = {
+  tools: [
+    { id: "mcp-1", label: "Neon", url: "https://mcp.neon.tech/mcp", enabled: true, mode: "read", agents: [], tools: [1, 2, 3], lastError: null },
+    { id: "mcp-2", label: "Cloudflare Docs", url: "https://docs.mcp.cloudflare.com/mcp", enabled: true, mode: "ask", agents: ["developer"], tools: [1], lastError: "401 Unauthorized" },
+  ],
+  devices: [{ id: "d1", name: "Claude Desktop", createdAt: (NOW - 86_400) * 1000, lastUsedAt: Date.now() - 60_000 }],
 };
 
 const ROOM: OfficeRoom = {
@@ -167,7 +184,7 @@ export function OfficeLab() {
     );
   }
   return (
-    <OfficeShell projects={PROJECTS} portalUrl="" sidebarOpen={null} office={<AgentOffice room={ROOM} initialBoard={BOARD} liveOrigin={null} canManage />}>
+    <OfficeShell projects={PROJECTS} portalUrl="" sidebarOpen={null} office={<AgentOffice room={ROOM} initialBoard={BOARD} outside={OUTSIDE} liveOrigin={null} canManage />}>
       {null}
     </OfficeShell>
   );

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, type RefO
 import { useFrame, useThree } from "@react-three/fiber";
 import { CameraControls, CameraControlsImpl } from "@react-three/drei";
 import { Box3, type PerspectiveCamera, Vector3 } from "three";
+import type { Floorplan } from "../../world/floorplan";
 import type { Vec2 } from "../../world/geometry";
 import type { OfficeSimulation } from "../../world/simulation";
 import { AZIMUTH, faceSide, near, NO_INSETS, overviewDistance, POLAR, shortestTurn, type Insets } from "./framing";
@@ -57,6 +58,8 @@ interface CameraRigProps {
   reducedMotion: boolean;
   api: RefObject<CameraApi | null>;
   insets: RefObject<Insets>;
+  /** How far one may move: the building and the yards around it. */
+  reach?: Floorplan["bounds"];
 }
 
 /**
@@ -64,7 +67,7 @@ interface CameraRigProps {
  * double click to fly there. Who is selected is looked in the face and followed until somebody moves the picture away;
  * turning and zooming keep them in view. The picture fills the whole stage; what lies over it only moves the middle.
  */
-export function CameraRig({ simulation, followId, reducedMotion, api, insets }: CameraRigProps) {
+export function CameraRig({ simulation, followId, reducedMotion, api, insets, reach }: CameraRigProps) {
   const camera = useThree((state) => state.camera) as PerspectiveCamera;
   const size = useThree((state) => state.size);
   const controls = useRef<CameraControlsImpl>(null);
@@ -88,9 +91,12 @@ export function CameraRig({ simulation, followId, reducedMotion, api, insets }: 
   const fit = useCallback(() => {
     fitted.current = { ...insets.current };
     const distance = overviewDistance(plan, center, camera.fov, size, insets.current);
-    if (controls.current) controls.current.maxDistance = distance * 1.35;
+    // The yards lie around the building: one may step back far enough to see them all.
+    const span = (bounds: Floorplan["bounds"]) => Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ);
+    const wider = reach ? Math.max(1, span(reach) / span(plan.bounds)) : 1;
+    if (controls.current) controls.current.maxDistance = distance * 1.35 * wider;
     return distance;
-  }, [plan, center, camera, size, insets]);
+  }, [plan, center, camera, size, insets, reach]);
 
   /** A flight of its own: slower than what the hand does, and no longer with anybody. */
   const take = useCallback(
@@ -130,8 +136,9 @@ export function CameraRig({ simulation, followId, reducedMotion, api, insets }: 
   }, [glide]);
 
   useEffect(() => {
-    controls.current?.setBoundary(new Box3(new Vector3(plan.bounds.minX, 0, plan.bounds.minZ), new Vector3(plan.bounds.maxX, 1.6, plan.bounds.maxZ)));
-  }, [plan]);
+    const box = reach ?? plan.bounds;
+    controls.current?.setBoundary(new Box3(new Vector3(box.minX, 0, box.minZ), new Vector3(box.maxX, 1.6, box.maxZ)));
+  }, [plan, reach]);
 
   // The whole office at the start, and again when its shape or the window changes while nothing is followed.
   const started = useRef(false);

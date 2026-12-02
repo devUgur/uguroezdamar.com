@@ -3,6 +3,7 @@ import "server-only";
 import { cache } from "react";
 import { AgentsApiError, agentsApi, agentsApiOrigin, isAgentsApiId } from "@/src/adapters/agents-api";
 import { requireSession } from "@/src/adapters/session";
+import { NO_OUTSIDE, type OfficeOutside, type OutsideDevice, type OutsideTool } from "./links";
 import type { AgentSummary, Approval, ModelCatalog, OfficeBoard, OfficeRoom, OfficeDelivery, OfficeInitiative, OfficeSnapshot, OfficeTask, PolicyCatalog, Seat, Thread, ThreadDetail, ThreadProject } from "./types";
 
 /** Every chat read runs as the signed-in admin; without a session the portal login takes over. */
@@ -106,6 +107,19 @@ function officeError(error: unknown): string {
   if (error.status === 401 || error.status === 403) return "Die API hat den Bürostatus-Zugriff abgelehnt. API-Zugang prüfen.";
   if (error.status === 502 || error.status === 503) return error.message;
   return `Bürostatus konnte nicht geladen werden (HTTP ${error.status}).`;
+}
+
+/**
+ * What the world shows around the building besides projects and seats: tool servers (MCP) and devices that use the
+ * office as an MCP server. Devices need owner rights; without them, or when the API fails, the yards stay smaller.
+ */
+export async function loadOfficeOutside(canManage: boolean): Promise<OfficeOutside> {
+  const actor = await requireActor();
+  const [tools, devices] = await Promise.all([
+    orFallback("tool servers", agentsApi<{ servers: OutsideTool[] }>("/api/tool-servers", actor, { quiet: true }).then((answer) => answer.servers), NO_OUTSIDE.tools),
+    canManage ? orFallback("mcp devices", agentsApi<OutsideDevice[]>("/api/mcp/devices", actor, { quiet: true, scopes: ["providers:write"] }), NO_OUTSIDE.devices) : Promise.resolve(NO_OUTSIDE.devices),
+  ]);
+  return { tools, devices };
 }
 
 export function liveOrigin(): string | null {
