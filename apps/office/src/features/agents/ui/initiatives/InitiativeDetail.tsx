@@ -3,14 +3,15 @@
 import { useEffect, useState, useTransition } from "react";
 import { cn } from "@ugur/core";
 import { Button, toast } from "@ugur/ui";
-import { answerInitiative, approveInitiative, loadInitiativePlan, openInitiativeChat, reviseInitiative } from "../../actions";
+import { answerInitiative, approveInitiative, approveReview, loadInitiativePlan, openInitiativeChat, reviseInitiative, skipReview } from "../../actions";
 import type { AgentSummary, OfficeInitiative, OfficePlan } from "../../types";
 import { DeliveryProgress } from "../board/DeliveryProgress";
 import { openThread } from "../chat/ThreadLink";
 import { InitiativePlan } from "./InitiativePlan";
-import { PLANNING_STEPS } from "./phase";
+import { PLANNING_STEPS, REVIEW_STEPS } from "./phase";
 import { planKey } from "./plan";
 import { PlanDecision } from "./PlanDecision";
+import { ReviewDecision } from "./ReviewDecision";
 
 interface InitiativeDetailProps {
   initiative: OfficeInitiative;
@@ -27,6 +28,8 @@ export function InitiativeDetail({ initiative, agents, onChanged }: InitiativeDe
   const [artifact, setArtifact] = useState(initiative.artifacts.at(-1)?.kind ?? null);
   const open = initiative.questions.filter((question) => !question.answer);
   const shown = initiative.artifacts.find((entry) => entry.kind === artifact) ?? null;
+  const review = initiative.review ?? null;
+  const reviewOpen = review?.status === "awaiting_acceptance" || review?.status === "waiting_owner";
   const [plan, setPlan] = useState<OfficePlan | null>(null);
   // The plan is read when the detail opens and again whenever the planning moved on.
   const key = planKey(initiative);
@@ -116,6 +119,19 @@ export function InitiativeDetail({ initiative, agents, onChanged }: InitiativeDe
           />
         ) : null}
 
+        {review && reviewOpen ? (
+          <ReviewDecision
+            review={review}
+            patch={initiative.patch ?? null}
+            pending={pending}
+            onApprove={() => act(() => approveReview(initiative.id), "Änderungen übernommen, der nächste Sprint startet.")}
+            onRevise={(changes) => act(() => reviseInitiative(initiative.id, changes), "Änderungen gesendet, der Planer überarbeitet den Rückblick.")}
+            onSkip={() => act(() => skipReview(initiative.id), "Der nächste Sprint startet wie geplant.")}
+          />
+        ) : null}
+
+        {review && review.status === "running" ? <DeliveryProgress delivery={review} agents={agents} onChanged={onChanged} steps={REVIEW_STEPS} title="Rückblick" /> : null}
+
         {initiative.planning ? <DeliveryProgress delivery={initiative.planning} agents={agents} onChanged={onChanged} steps={PLANNING_STEPS} title="Planung" /> : null}
 
       <section aria-label="Ergebnisse" className="flex flex-col gap-2">
@@ -128,7 +144,7 @@ export function InitiativeDetail({ initiative, agents, onChanged }: InitiativeDe
               onClick={() => setArtifact(entry.kind)}
               className={cn("rounded-md border border-border px-2 py-1 text-xs hover:bg-accent", entry.kind === artifact && "bg-accent font-medium")}
             >
-              {PLANNING_STEPS.find((step) => step.step === entry.kind)?.label ?? entry.kind}
+              {[...PLANNING_STEPS, ...REVIEW_STEPS].find((step) => step.step === entry.kind)?.label ?? entry.kind}
               {entry.version > 1 ? ` · v${entry.version}` : ""}
             </button>
           ))}

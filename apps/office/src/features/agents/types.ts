@@ -342,6 +342,20 @@ export interface OfficeInitiative {
   questions: { id: string; question: string; why: string | null; proposal: string | null; answer: string | null; askedBy: string | null }[];
   artifacts: { kind: string; version: number; content: string; agentId: string | null; createdAt: number }[];
   backlog: Partial<Record<"epic" | "story" | "task", number>>;
+  /** The newest review after a sprint (ADR 0059, Z4); null before the first sprint ended. */
+  review?: OfficeDelivery | null;
+  /** The review's patch while it waits for Ugur, checked against the plan as it is now. */
+  patch?: ReviewPatch | null;
+}
+
+/** A review's patch in Ugur's words (agent API: GET /api/initiatives, ADR 0059, Z4). */
+export interface ReviewPatch {
+  /** The planner's reasons, without the block. */
+  reasons: string;
+  /** One line per change; empty when nothing changes or the patch cannot be read. */
+  lines: string[];
+  /** Why it cannot be applied as it is; empty when it can. */
+  problems: string[];
 }
 
 /** A story or task of a plan, as Ugur reads it before he approves (agent API: GET /api/initiatives/:id/plan). */

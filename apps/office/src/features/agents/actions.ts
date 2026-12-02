@@ -494,6 +494,28 @@ export async function approveInitiative(initiativeId: string): Promise<ActionRes
   }
 }
 
+/** Applies the review's patch to the plan (ADR 0059, Z4); the next sprint starts with it. */
+export async function approveReview(initiativeId: string): Promise<ActionResult> {
+  try {
+    if (!TASK_ID.test(initiativeId)) return { ok: false, error: "Ungültiges Vorhaben." };
+    await agentsApi(`/api/initiatives/${initiativeId}/review/approve`, await actor(), { method: "POST" });
+    return { ok: true };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** Goes on without the review's patch: the next sprint starts as planned. */
+export async function skipReview(initiativeId: string): Promise<ActionResult> {
+  try {
+    if (!TASK_ID.test(initiativeId)) return { ok: false, error: "Ungültiges Vorhaben." };
+    await agentsApi(`/api/initiatives/${initiativeId}/review/skip`, await actor(), { method: "POST" });
+    return { ok: true };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
 /** An employee's memory in a project with its kept versions (GET /api/agents/:id/memory/:project). */
 export async function loadMemory(agentId: string, projectId: string): Promise<AgentMemory | null> {
   if (!/^[a-z0-9-]{1,60}$/.test(agentId) || !isProjectId(projectId)) return null;

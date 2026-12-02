@@ -6,10 +6,18 @@ export const PLANNING_STEPS = [
   { step: "plan", label: "Planung" },
 ];
 
+/** The review after a sprint (apps/api/src/workflow/review.ts, ADR 0059, Z4). */
+export const REVIEW_STEPS = [{ step: "review", label: "Rückblick" }];
+
 /** Where a planning stands, in Ugur's words. */
 export function phaseOf(initiative: OfficeInitiative): { text: string; needsOwner: boolean } {
   const planning = initiative.planning;
   if (!planning) return { text: "geplant", needsOwner: false };
+  const review = initiative.review;
+  if (planning.status === "done" && review && review.status !== "done" && review.status !== "cancelled") {
+    if (review.status === "awaiting_acceptance" || review.status === "waiting_owner") return { text: "Rückblick wartet auf dich", needsOwner: true };
+    return { text: "Team prüft den Sprint", needsOwner: false };
+  }
   const openQuestions = initiative.questions.filter((question) => !question.answer).length;
   if (planning.status === "waiting_owner") return { text: openQuestions === 1 ? "1 Rückfrage an dich" : openQuestions ? `${openQuestions} Rückfragen an dich` : "wartet auf dich", needsOwner: true };
   if (planning.status === "awaiting_acceptance") return { text: "Planung zur Freigabe", needsOwner: true };
