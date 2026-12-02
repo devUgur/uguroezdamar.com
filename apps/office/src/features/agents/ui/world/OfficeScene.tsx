@@ -8,10 +8,10 @@ import { distance } from "../../world/geometry";
 import type { OfficeSimulation } from "../../world/simulation";
 import type { FigureClick } from "../hud/FigureMenu";
 import { Building } from "./Building";
-import { Campus, type OfficeYard } from "./campus/Campus";
 import { CameraRig, type CameraApi } from "./CameraRig";
 import { Figure } from "./figure/Figure";
 import type { OfficeWallBoard } from "./fixtures/Board";
+import type { OfficeEquipment } from "./fixtures/equipment";
 import { Fixtures } from "./fixtures/Fixtures";
 import type { OfficeProjectWall } from "./fixtures/ProjectWall";
 import type { OfficeSigns } from "./fixtures/Sign";
@@ -44,8 +44,8 @@ export interface OfficeSceneProps {
   projects: OfficeProjectWall;
   signs: OfficeSigns;
   onServers?: () => void;
-  /** The connections in the yards around the building. */
-  yard: OfficeYard;
+  /** Repositories in the archive, services in the server room. */
+  equipment: OfficeEquipment;
 }
 
 /**
@@ -90,7 +90,7 @@ function Clock({ simulation, reducedMotion, onReady }: { simulation: OfficeSimul
  * The office in 3D. It renders when the team, the selection or the theme changes; everything that moves reads the
  * simulation in its own frame callback, without React.
  */
-function OfficeScene({ team, simulation, selectedId, onSelect, onMenu, labels, camera, insets, quality: wanted, onReady, board, projects, signs, onServers, yard }: OfficeSceneProps) {
+function OfficeScene({ team, simulation, selectedId, onSelect, onMenu, labels, camera, insets, quality: wanted, onReady, board, projects, signs, onServers, equipment }: OfficeSceneProps) {
   const colors = useWorldColors();
   const quality = useQuality(wanted);
   const reducedMotion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches, []);
@@ -113,15 +113,14 @@ function OfficeScene({ team, simulation, selectedId, onSelect, onMenu, labels, c
       <color attach="background" args={[colors.world.ground.getStyle()]} />
       {wanted === "auto" ? <PerformanceMonitor ms={300} iterations={8} threshold={0.75} bounds={quality.bounds} onDecline={quality.decline} onIncline={quality.incline} /> : null}
       <Clock simulation={simulation} reducedMotion={reducedMotion} onReady={onReady} />
-      <CameraRig reach={yard.campus.bounds} simulation={simulation} followId={selectedId} reducedMotion={reducedMotion} api={camera} insets={insets} />
+      <CameraRig simulation={simulation} followId={selectedId} reducedMotion={reducedMotion} api={camera} insets={insets} />
       <Lights plan={plan} dark={colors.dark} />
       <Ground plan={plan} colors={colors} onPlace={flyTo} />
       <Building plan={plan} colors={colors} />
       {plan.rooms.map((room) => (
         <RoomMark key={room.id} room={room} simulation={simulation} colors={colors} />
       ))}
-      <Fixtures simulation={simulation} colors={colors} board={board} projects={projects} signs={signs} onServers={onServers} />
-      <Campus {...yard} colors={colors} />
+      <Fixtures simulation={simulation} colors={colors} board={board} projects={projects} signs={signs} equipment={equipment} onServers={onServers} />
       <FigureShadows ids={ids} simulation={simulation} color={colors.world.ink} />
       {team.map(({ id, role }) => (
         <Figure key={id} id={id} role={role} simulation={simulation} colors={colors} selected={selectedId === id} registry={figures} onSelect={onSelect} onMenu={onMenu} />

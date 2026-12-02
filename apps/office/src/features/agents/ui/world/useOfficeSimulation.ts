@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { AgentSummary } from "../../types";
+import { NO_EQUIPMENT, type Equipment } from "../../world/floorplan";
 import { OfficeSimulation, type Caption } from "../../world/simulation";
 import type { AgentLiveState } from "../office/agentState";
 
@@ -17,11 +18,13 @@ interface Member {
  * The office in motion for these agents: one simulation that both views draw. It lasts as long as the team stays the
  * same; activities only go in, nothing is ever rebuilt because somebody starts to work.
  */
-export function useOfficeSimulation(agents: AgentSummary[], states: Record<string, AgentLiveState>, absent: readonly string[] = NOBODY) {
+export function useOfficeSimulation(agents: AgentSummary[], states: Record<string, AgentLiveState>, absent: readonly string[] = NOBODY, equipment: Equipment = NO_EQUIPMENT) {
   const key = JSON.stringify(agents.map(({ id, role, desk }) => ({ id, role, desk })));
   const team = useMemo(() => JSON.parse(key) as Member[], [key]);
+  // Rooms are built anew only when the number of racks or binders changes, not with every state of a service.
+  const { services, repositories } = equipment;
   const latest = useRef(states);
-  const simulation = useMemo(() => new OfficeSimulation(team, latest.current, Date.now()), [team]);
+  const simulation = useMemo(() => new OfficeSimulation(team, latest.current, Date.now(), { services, repositories }), [team, services, repositories]);
 
   useEffect(() => {
     latest.current = states;

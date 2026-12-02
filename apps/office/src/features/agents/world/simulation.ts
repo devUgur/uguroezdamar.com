@@ -1,5 +1,5 @@
 import { Actor } from "./actor";
-import { buildFloorplan, type Floorplan, type Station, type WorldAgent } from "./floorplan";
+import { buildFloorplan, NO_EQUIPMENT, type Equipment, type Floorplan, type Station, type WorldAgent } from "./floorplan";
 import type { StationKind } from "./furniture/furniture";
 import { distance, type Vec2 } from "./geometry";
 import { Navigation } from "./navigation";
@@ -78,8 +78,8 @@ export class OfficeSimulation {
   private tick: number;
   private started = false;
 
-  constructor(agents: WorldAgent[], states: Readonly<Record<string, AgentState>>, now: number) {
-    this.plan = buildFloorplan(agents);
+  constructor(agents: WorldAgent[], states: Readonly<Record<string, AgentState>>, now: number, equipment: Equipment = NO_EQUIPMENT) {
+    this.plan = buildFloorplan(agents, equipment);
     this.pauses = new PausePlan(agents.map(({ id }) => id), this.plan.stations);
     this.tick = Math.floor(now / STEP_MS);
     for (const { id } of agents) {

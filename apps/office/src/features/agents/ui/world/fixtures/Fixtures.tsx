@@ -3,9 +3,11 @@
 import { memo } from "react";
 import type { OfficeSimulation } from "../../../world/simulation";
 import type { WorldColors } from "../palette";
+import { Binder } from "./Binder";
 import { Board, type OfficeWallBoard } from "./Board";
 import { Cat, CoffeeSteam, Fire } from "./cosy";
-import { Laptop } from "./Laptop";
+import { DeskDevice } from "./DeskDevice";
+import type { OfficeEquipment } from "./equipment";
 import { ProjectWall, type OfficeProjectWall } from "./ProjectWall";
 import { Rack } from "./Rack";
 import { Sign, type OfficeSigns } from "./Sign";
@@ -16,19 +18,27 @@ export interface FixturesProps {
   board: OfficeWallBoard;
   projects: OfficeProjectWall;
   signs: OfficeSigns;
-  /** A click on a server rack. */
+  /** Repositories in the archive, services in the server room. */
+  equipment: OfficeEquipment;
+  /** A click on a free rack. */
   onServers?: () => void;
 }
 
 /** Everything in the rooms that moves or changes. */
-export const Fixtures = memo(function Fixtures({ simulation, colors, board, projects, signs, onServers }: FixturesProps) {
+export const Fixtures = memo(function Fixtures({ simulation, colors, board, projects, signs, equipment, onServers }: FixturesProps) {
   return simulation.plan.fixtures.map((fixture) => {
     const shared = { fixture, simulation, colors };
     switch (fixture.kind) {
-      case "laptop":
-        return <Laptop key={fixture.id} {...shared} />;
+      case "laptop": {
+        const device = fixture.ownerId ? signs.byOwner[fixture.ownerId]?.device : undefined;
+        return <DeskDevice key={fixture.id} {...shared} device={device ?? "laptop"} />;
+      }
       case "rack":
-        return <Rack key={fixture.id} {...shared} onOpen={onServers} />;
+        return <Rack key={fixture.id} {...shared} link={fixture.slot === undefined ? undefined : equipment.services[fixture.slot]} onOpen={equipment.onOpen} onFree={onServers} />;
+      case "binder": {
+        const link = fixture.slot === undefined ? undefined : equipment.repositories[fixture.slot];
+        return link ? <Binder key={fixture.id} fixture={fixture} link={link} colors={colors} onOpen={equipment.onOpen} /> : null;
+      }
       case "coffee":
         return <CoffeeSteam key={fixture.id} {...shared} />;
       case "cat":

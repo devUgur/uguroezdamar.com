@@ -4,10 +4,10 @@ import { memo, useCallback } from "react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@ugur/ui";
 import { cn } from "@ugur/core";
 import { LINK_KIND_LABEL, LINK_STATE_LABEL, type LinkState, type OfficeLink } from "../../links";
-import type { LinkClick } from "../world/campus/Campus";
+import type { LinkClick } from "../world/fixtures/equipment";
 
 /** What one can do with a connection from the world. */
-export type LinkAction = "fly" | "inspect" | "manage";
+export type LinkAction = "fly" | "manage";
 
 interface LinkMenuProps {
   click: LinkClick | null;
@@ -61,7 +61,6 @@ export const LinkMenu = memo(function LinkMenu({ click, link, onAction, onClose 
             </dl>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => onAction("fly")}>Hinfliegen</DropdownMenuItem>
-            {link.seatId ? <DropdownMenuItem onSelect={() => onAction("inspect")}>Im Inspektor öffnen</DropdownMenuItem> : null}
             <DropdownMenuItem onSelect={() => onAction("manage")}>In den Einstellungen verwalten</DropdownMenuItem>
           </>
         ) : null}

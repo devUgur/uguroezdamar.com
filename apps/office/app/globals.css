@@ -49,6 +49,7 @@
 	--color-room-server: hsl(var(--room-server));
 	--color-room-qa: hsl(var(--room-qa));
 	--color-room-lounge: hsl(var(--room-lounge));
+	--color-room-archive: hsl(var(--room-archive));
 
 	--color-background: hsl(var(--background));
 	--color-foreground: hsl(var(--foreground));
@@ -203,6 +204,7 @@
 	--project-7: 186 46% 42%;
 	--project-8: 84 34% 44%;
 	--room-lounge: 346 46% 58%;
+	--room-archive: 28 46% 46%;
 	--skin-porcelain: 24 66% 84%;
 	--skin-peach: 24 62% 76%;
 	--skin-honey: 26 50% 63%;
@@ -316,6 +318,7 @@
 	--project-7: 186 46% 50%;
 	--project-8: 84 34% 52%;
 	--room-lounge: 346 44% 56%;
+	--room-archive: 28 44% 54%;
 	--skin-porcelain: 24 46% 76%;
 	--skin-peach: 24 44% 68%;
 	--skin-honey: 26 38% 56%;

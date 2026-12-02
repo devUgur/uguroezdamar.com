@@ -5,7 +5,7 @@ import { Billboard } from "@react-three/drei";
 import { CanvasTexture, SRGBColorSpace } from "three";
 import { LINK_KIND_LABEL, type OfficeLink } from "../../../links";
 import type { WorldColors } from "../palette";
-import { stateColor } from "./models";
+import { stateColor } from "./linkColor";
 
 const WIDTH = 1.5;
 const HEIGHT = 0.42;
@@ -47,11 +47,11 @@ function drawLabel(link: OfficeLink, colors: WorldColors): CanvasTexture {
 }
 
 /** The name plate over a connection; it always turns to the camera, so it can be read from everywhere. */
-export function LinkLabel({ link, colors, y, hovered }: { link: OfficeLink; colors: WorldColors; y: number; hovered: boolean }) {
+export function LinkLabel({ link, colors, y, hovered, scale = 1 }: { link: OfficeLink; colors: WorldColors; y: number; hovered: boolean; scale?: number }) {
   const texture = useMemo(() => drawLabel(link, colors), [link, colors]);
   useEffect(() => () => texture.dispose(), [texture]);
   return (
-    <Billboard position={[0, y, 0]}>
+    <Billboard position={[0, y, 0]} scale={scale}>
       <mesh position={[0, 0, -0.01]}>
         <planeGeometry args={[WIDTH + 0.06, HEIGHT + 0.06]} />
         <meshBasicMaterial color={hovered ? colors.rooms.dev : colors.world["wood-dark"]} />

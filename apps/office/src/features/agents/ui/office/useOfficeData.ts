@@ -7,6 +7,7 @@ import { countByStatus, tasksInScope } from "../board/board";
 import { handoffSpeaker } from "../bubbles/bubbles";
 import { currentTickets } from "../board/tickets";
 import { needsOwner } from "../inspector/needsOwner";
+import type { Equipment } from "../../world/floorplan";
 import { useOfficeSimulation } from "../world/useOfficeSimulation";
 import type { LiveDelta } from "../live/useLiveSocket";
 import { createFeed } from "../stream/feed";
@@ -30,6 +31,8 @@ export function useOfficeData(
   onEvent?: (event: AgentEvent, speaker: string | null) => void,
   /** Text somebody is writing at this moment. */
   onDelta?: (delta: LiveDelta, speaker: string) => void,
+  /** How many services and repositories the rooms have to hold. */
+  equipment?: Equipment,
 ) {
   const { agents } = room;
   const [board, setBoard] = useState(initialBoard);
@@ -98,7 +101,7 @@ export function useOfficeData(
   }, [board.approvals, decided, seats]);
   const states = useMemo(() => withApprovals(statesOf(live.states, seats, Object.values(talks)), Object.keys(asks)), [live.states, seats, talks, asks]);
   const absent = useMemo(() => absentFrom(seats), [seats]);
-  const { simulation, team } = useOfficeSimulation(people, states, absent);
+  const { simulation, team } = useOfficeSimulation(people, states, absent, equipment);
   useEffect(() => {
     handOff.current = (from, to) => simulation.handOff(personOf(seats, from), personOf(seats, to));
   }, [simulation, seats]);

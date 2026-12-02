@@ -11,8 +11,8 @@ import type { AgentLiveState } from "../office/agentState";
 import { cameraKeys } from "../world/cameraKeys";
 import type { CameraApi } from "../world/CameraRig";
 import { FigureLabels } from "../world/FigureLabels";
-import type { OfficeYard } from "../world/campus/Campus";
 import type { OfficeWallBoard } from "../world/fixtures/Board";
+import type { OfficeEquipment } from "../world/fixtures/equipment";
 import type { OfficeProjectWall } from "../world/fixtures/ProjectWall";
 import type { OfficeSigns } from "../world/fixtures/Sign";
 import type { Insets } from "../world/framing";
@@ -77,8 +77,8 @@ interface OfficeWorldProps {
   signs: OfficeSigns;
   /** A click on a server rack. */
   onServers?: () => void;
-  /** Everything the company is connected to, around the building. */
-  yard: OfficeYard;
+  /** Repositories in the archive, services in the server room. */
+  equipment: OfficeEquipment;
   camera: RefObject<CameraApi | null>;
   insets: RefObject<Insets>;
   prefs: StagePrefs | null;
@@ -97,7 +97,7 @@ interface OfficeWorldProps {
  * The office itself, over the whole stage: the 3D scene or the flat map of the same simulation. Nothing that lies over
  * it unmounts or resizes it; the layers only tell it, in `insets`, which part they cover.
  */
-export const OfficeWorld = memo(function OfficeWorld({ agents, states, simulation, team, selectedId, onSelect, onMenu, board, projects, signs, onServers, yard, camera, insets, prefs, canDraw, onReady, onFailure, bubbles, work, scope }: OfficeWorldProps) {
+export const OfficeWorld = memo(function OfficeWorld({ agents, states, simulation, team, selectedId, onSelect, onMenu, board, projects, signs, onServers, equipment, camera, insets, prefs, canDraw, onReady, onFailure, bubbles, work, scope }: OfficeWorldProps) {
   const [ready, setReady] = useState(false);
   const labels = useRef<LabelElements>(new Map());
   const keys = useMemo(() => cameraKeys(camera), [camera]);
@@ -124,7 +124,7 @@ export const OfficeWorld = memo(function OfficeWorld({ agents, states, simulatio
       className="relative h-full w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
     >
       <SceneBoundary onError={onFailure}>
-        <OfficeScene team={team} simulation={simulation} selectedId={selectedId} onSelect={onSelect} onMenu={onMenu} labels={labels} camera={camera} insets={insets} quality={prefs.quality} onReady={markReady} board={board} projects={projects} signs={signs} onServers={onServers} yard={yard} />
+        <OfficeScene team={team} simulation={simulation} selectedId={selectedId} onSelect={onSelect} onMenu={onMenu} labels={labels} camera={camera} insets={insets} quality={prefs.quality} onReady={markReady} board={board} projects={projects} signs={signs} onServers={onServers} equipment={equipment} />
       </SceneBoundary>
       <FigureLabels agents={agents} states={states} simulation={simulation} selectedId={selectedId} elements={labels} mode={prefs.labels} bubbles={bubbles} work={work} scope={scope} />
       {/* The same office, drawn at once: it is there before the scene is, and gives way to it. */}

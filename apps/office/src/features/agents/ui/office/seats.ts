@@ -112,6 +112,18 @@ export function absentFrom(seats: Seat[]): string[] {
   return seats.filter((seat) => seat.status === "offline").map((seat) => seat.occupant.id);
 }
 
+/** What stands on a desk: the machine behind the seat, as far as its system tells. */
+export type DeskDeviceKind = "laptop" | "desktop" | "server" | "cloud";
+
+/** A Mac as a laptop, Windows with a screen, Linux (a VPS, say) as a server, the cloud seat as the cloud. */
+export function deskDeviceOf(seat: Pick<Seat, "kind" | "device">): DeskDeviceKind {
+  if (seat.kind === "cloud") return "cloud";
+  const platform = seat.device?.platform;
+  if (platform === "linux") return "server";
+  if (platform === "win32") return "desktop";
+  return "laptop";
+}
+
 /** What the sign on a desk says. */
 export interface DeskSign {
   seatId: string;
@@ -119,6 +131,7 @@ export interface DeskSign {
   text: string;
   online: boolean;
   working: boolean;
+  device: DeskDeviceKind;
 }
 
 export function signsOf(seats: Seat[], projectName: (id: string) => string): Record<string, DeskSign> {
@@ -128,7 +141,7 @@ export function signsOf(seats: Seat[], projectName: (id: string) => string): Rec
       const job = seat.jobs.find((entry) => !isWaiting(entry)) ?? seat.jobs[0];
       // Connected is not ready: a desk whose machine lacks Docker or a signed-in CLI does not say "frei".
       const text = !online ? "offline" : job ? (isWaiting(job) ? "wartet auf dich" : job.projectId ? projectName(job.projectId) : "im Auftrag") : seat.answering ? "im Gespräch" : readinessOf(seat).state === "blocked" ? "nicht bereit" : "frei";
-      return [seat.occupant.id, { seatId: seat.id, title: seat.name, text, online, working: online && job !== undefined && !isWaiting(job) }];
+      return [seat.occupant.id, { seatId: seat.id, title: seat.name, text, online, working: online && job !== undefined && !isWaiting(job), device: deskDeviceOf(seat) }];
     }),
   );
 }

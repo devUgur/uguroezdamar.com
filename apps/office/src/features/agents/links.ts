@@ -1,12 +1,12 @@
-import { codersText, deviceText, platformText, READY_LABEL, readinessOf } from "@/src/lib/seat";
 import type { ProjectTone } from "./ui/projects/tones";
-import type { Seat, ThreadProject } from "./types";
+import type { ThreadProject } from "./types";
 
 /**
- * Everything the company is connected to, as things one can see and click in the world: repositories, machines and
- * servers, the cloud, tool servers (MCP) and devices that use the office as an MCP server.
+ * What the company is connected to besides its workplaces, as things one can see and click in the rooms:
+ * repositories stand as binders in the archive, tool servers (MCP) and devices that use the office as an MCP server
+ * each have a rack in the server room. Machines and the cloud are no connection here: they are the desks.
  */
-export type LinkKind = "repository" | "server" | "computer" | "cloud" | "tool" | "device";
+export type LinkKind = "repository" | "tool" | "device";
 
 /** How a connection is doing, in the colors of the desk signs. */
 export type LinkState = "working" | "ready" | "attention" | "offline";
@@ -23,8 +23,6 @@ export interface OfficeLink {
   facts: { label: string; value: string }[];
   /** Where it is managed. */
   href: string;
-  /** Machines and the cloud: the seat the inspector opens. */
-  seatId?: string;
 }
 
 /** Tool servers as GET /api/tool-servers returns them; only what the world shows (features/tools has them all). */
@@ -57,9 +55,6 @@ export const NO_OUTSIDE: OfficeOutside = { tools: [], devices: [] };
 
 export const LINK_KIND_LABEL: Record<LinkKind, string> = {
   repository: "Repository",
-  server: "Server",
-  computer: "Rechner",
-  cloud: "Cloud",
   tool: "Werkzeug-Server (MCP)",
   device: "MCP-Gerät",
 };
@@ -107,30 +102,6 @@ function projectLink(project: ThreadProject, load: ProjectLoad | undefined, tone
   };
 }
 
-/** A paired machine: a Linux box without a screen is a server (a VPS, for example), everything else a computer. */
-function seatLink(seat: Seat): OfficeLink {
-  const readiness = readinessOf(seat);
-  const state: LinkState = readiness.state === "working" ? "working" : readiness.state === "offline" ? "offline" : readiness.state === "ready" ? "ready" : "attention";
-  const kind: LinkKind = seat.kind === "cloud" ? "cloud" : seat.device?.platform === "linux" ? "server" : "computer";
-  const coders = codersText(seat.capabilities);
-  return {
-    id: `seat:${seat.id}`,
-    kind,
-    name: seat.name,
-    detail: seat.kind === "cloud" ? "Cloud-Arbeitsplatz" : deviceText(seat.device) || "Rechner",
-    state,
-    facts: [
-      { label: "Zustand", value: READY_LABEL[readiness.state] },
-      { label: "Arbeitsplatz von", value: seat.occupant.name },
-      ...(seat.device?.platform ? [{ label: "System", value: platformText(seat.device.platform) }] : []),
-      ...(coders ? [{ label: "Coding-CLIs", value: coders }] : []),
-      { label: "Aufträge", value: String(seat.jobs.length) },
-    ],
-    href: "/settings/machines",
-    seatId: seat.id,
-  };
-}
-
 function toolLink(tool: OutsideTool): OfficeLink {
   return {
     id: `tool:${tool.id}`,
@@ -169,18 +140,27 @@ export interface LinkSources {
   projects: readonly ThreadProject[];
   loads: Readonly<Record<string, ProjectLoad>>;
   tones: Readonly<Record<string, ProjectTone>>;
-  seats: readonly Seat[];
   outside: OfficeOutside;
   now: number;
 }
 
-/** Every connection in a fixed order, so things keep their place in the world while others come and go. */
-export function linksOf({ projects, loads, tones, seats, outside, now }: LinkSources): OfficeLink[] {
-  const byName = <T extends { name: string }>(list: readonly T[]) => [...list].sort((a, b) => a.name.localeCompare(b.name, "de"));
-  return [
-    ...byName(projects).map((project) => projectLink(project, loads[project.id], tones[project.id])),
-    ...byName(seats).map(seatLink),
-    ...[...outside.tools].sort((a, b) => a.label.localeCompare(b.label, "de")).map(toolLink),
-    ...byName(outside.devices).map((device) => deviceLink(device, now)),
-  ];
+/** The connections by where they stand: binders in the archive, racks in the server room, each in a fixed order. */
+export interface OfficeLinks {
+  repositories: OfficeLink[];
+  services: OfficeLink[];
+}
+
+const byName = <T extends { name: string }>(list: readonly T[]) => [...list].sort((a, b) => a.name.localeCompare(b.name, "de"));
+
+/** Every connection, sorted by name, so things keep their place while others come and go. */
+export function linksOf({ projects, loads, tones, outside, now }: LinkSources): OfficeLinks {
+  return {
+    repositories: byName(projects).map((project) => projectLink(project, loads[project.id], tones[project.id])),
+    services: [...[...outside.tools].sort((a, b) => a.label.localeCompare(b.label, "de")).map(toolLink), ...byName(outside.devices).map((device) => deviceLink(device, now))],
+  };
+}
+
+/** How much room the building has to make: known before the board loads, so the rooms stand from the start. */
+export function equipmentOf(projects: readonly unknown[], outside: OfficeOutside): { services: number; repositories: number } {
+  return { services: outside.tools.length + outside.devices.length, repositories: projects.length };
 }

@@ -2,9 +2,8 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Button, ThemeToggle, TooltipProvider } from "@ugur/ui";
-import { linksOf } from "../../links";
+import { linksOf, type OfficeOutside } from "../../links";
 import { TASK_STATUSES, type AgentSummary } from "../../types";
-import { layCampus } from "../../world/campus";
 import { countByStatus } from "../board/board";
 import { bubblesByPerson } from "../bubbles/bubbles";
 import { bubbleFilterOf } from "../bubbles/filter";
@@ -18,7 +17,7 @@ import { useStagePrefs } from "../hud/useStagePrefs";
 import { ViewMenu } from "../hud/ViewMenu";
 import { ACTIVITY_LABEL, type AgentActivity, type AgentLiveState } from "../office/agentState";
 import { PROJECT_TONES } from "../projects/tones";
-import type { OfficeYard } from "./campus/Campus";
+import type { OfficeEquipment } from "./fixtures/equipment";
 import type { CameraApi } from "./CameraRig";
 import { NO_INSETS, type Insets } from "./framing";
 import { useOfficeSimulation } from "./useOfficeSimulation";
@@ -43,6 +42,11 @@ const ACTIVITIES = Object.keys(ACTIVITY_LABEL) as AgentActivity[];
 const NO_SIGNS = { byOwner: {}, onOpen: () => undefined };
 const NO_WORK = {};
 const COUNTS = countByStatus([]);
+/** Services for the racks of the server room: enough for an annex. */
+const SAMPLE_OUTSIDE: OfficeOutside = {
+  tools: ["Neon", "GitHub", "Linear", "Sentry", "Cloudflare"].map((label, index) => ({ id: `t${index}`, label, url: `https://mcp.${label.toLowerCase()}.example/mcp`, enabled: index !== 3, mode: "read" as const, agents: [], tools: [], lastError: index === 4 ? "401" : null })),
+  devices: [{ id: "d1", name: "Claude Desktop", createdAt: 0, lastUsedAt: null }],
+};
 
 function everybody(activity: AgentActivity, agents: AgentSummary[], since = 0): Record<string, AgentLiveState> {
   return Object.fromEntries(agents.map(({ id }) => [id, { activity, since, bubble: "" }]));
@@ -58,20 +62,19 @@ export function WorldLab() {
   const [canDraw, giveUp] = useCanDraw();
   const camera = useRef<CameraApi | null>(null);
   const insets = useRef<Insets>({ ...NO_INSETS });
-  const { simulation, team } = useOfficeSimulation(agents, states);
   const board = useMemo(() => ({ title: `Labor (${TASK_STATUSES.length} Spalten)`, counts: COUNTS, onOpen: () => undefined }), []);
   const projects = useMemo(() => ({ projects: Array.from({ length: 13 }, (_, index) => ({ id: `p${index}`, name: `Beispiel ${index + 1}`, tone: PROJECT_TONES[index % PROJECT_TONES.length] ?? 1, open: index, running: index % 3 })), activeId: null, onOpen: () => undefined }), []);
-  const yard = useMemo((): OfficeYard => {
+  const equipment = useMemo((): OfficeEquipment => {
     const links = linksOf({
-      projects: projects.projects.slice(0, 6).map(({ id, name }) => ({ id, name, repo: `owner/${id}`, visibility: "private" })),
+      projects: projects.projects.map(({ id, name }) => ({ id, name, repo: `owner/${id}`, visibility: "private" })),
       loads: Object.fromEntries(projects.projects.map(({ id, open, running }) => [id, { open, running }])),
       tones: Object.fromEntries(projects.projects.map(({ id, tone }) => [id, tone])),
-      seats: [],
-      outside: { tools: [{ id: "t1", label: "Beispiel-MCP", url: "https://mcp.example.com/mcp", enabled: true, mode: "read", agents: [], tools: [], lastError: null }], devices: [{ id: "d1", name: "Beispiel-Gerät", createdAt: 0, lastUsedAt: null }] },
+      outside: SAMPLE_OUTSIDE,
       now: 0,
     });
-    return { campus: layCampus(simulation.plan, links), links: new Map(links.map((link) => [link.id, link])), onOpen: () => undefined };
-  }, [projects, simulation.plan]);
+    return { ...links, onOpen: () => undefined };
+  }, [projects]);
+  const { simulation, team } = useOfficeSimulation(agents, states, undefined, { services: SAMPLE_OUTSIDE.tools.length + SAMPLE_OUTSIDE.devices.length, repositories: projects.projects.length });
   const select = useCallback((id: string) => setSelectedId((current) => (current === id ? null : id)), []);
   const bubbleFilter = useMemo(() => bubbleFilterOf(prefs), [prefs]);
   const speech = useSpeechBubbles(bubbleFilter, selectedId);
@@ -99,7 +102,7 @@ export function WorldLab() {
           <ThemeToggle />
         </div>
         <div className="relative min-h-0 flex-1">
-          <OfficeWorld agents={agents} states={states} simulation={simulation} team={team} selectedId={selectedId} onSelect={select} onMenu={({ id }) => select(id)} board={board} projects={projects} yard={yard} work={NO_WORK} scope={null} signs={NO_SIGNS} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} onFailure={giveUp} bubbles={bubbles} />
+          <OfficeWorld agents={agents} states={states} simulation={simulation} team={team} selectedId={selectedId} onSelect={select} onMenu={({ id }) => select(id)} board={board} projects={projects} equipment={equipment} work={NO_WORK} scope={null} signs={NO_SIGNS} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} onFailure={giveUp} bubbles={bubbles} />
           <div className="absolute bottom-3 left-3 flex gap-2">
             <PlacesMenu simulation={simulation} agents={agents} camera={camera} onSelect={select} onAction={() => undefined} />
             <CameraDock camera={camera} />

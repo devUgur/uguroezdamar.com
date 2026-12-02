@@ -1,11 +1,11 @@
 import { armchair, barTable, beanbag, bookshelf, catBasket, coffeeBar, coffeeTable, fireplace, floorLamp, fridge, guestChair, kicker, plant, rug, sofa } from "./furniture/rest";
 import type { Furniture } from "./furniture/furniture";
-import { controlConsole, desk, deviceCabinet, forumTable, serverRack, testBench } from "./furniture/work";
+import { archiveShelf, controlConsole, desk, deviceCabinet, forumTable, serverRack, testBench } from "./furniture/work";
 import type { WallStyle } from "./furniture/walls";
 import { rotate, type Vec2 } from "./geometry";
 import { APOTHEM, type Direction } from "./hex";
 
-export type RoomKind = "forum" | "command" | "planning" | "dev" | "qa" | "server" | "lounge";
+export type RoomKind = "forum" | "command" | "planning" | "dev" | "qa" | "server" | "lounge" | "archive";
 
 export interface PlacedPiece {
   piece: Furniture;
@@ -27,7 +27,23 @@ export interface RoomBlueprint {
   capacity: number;
   floor: "planks" | "tiles";
   walls: Record<Wall, WallStyle>;
-  furnish: (desks: number) => PlacedPiece[];
+  /** False: the room has no cell in the ring and starts one step further out, behind the ring room in its direction. */
+  ring?: boolean;
+  /**
+   * What the room keeps for the company's connections. When it is full, the next room of its kind is built behind it,
+   * outward: racks hold services (MCP tool servers and devices), binders the repositories.
+   */
+  holds?: "rack" | "binder";
+  furnish: (fit: RoomFit) => PlacedPiece[];
+}
+
+/** What a room is furnished for. */
+export interface RoomFit {
+  desks: number;
+  /** The first room of its kind; the rooms behind it are annexes. */
+  first: boolean;
+  /** Another room of its kind follows behind: the middle of the back wall is its door. */
+  through: boolean;
 }
 
 export const WALL_YAW: Record<Wall, number> = { back: 0, left: Math.PI / 3, right: -Math.PI / 3 };
@@ -73,7 +89,7 @@ export const ROOMS: Record<RoomKind, RoomBlueprint> = {
     floor: "planks",
     walls: { back: "window", left: "gallery", right: "shelves" },
     // The only desk that faces the room: whoever leads sees everybody come in.
-    furnish: (desks) => [
+    furnish: ({ desks }) => [
       { piece: rug(1.7), at: { x: 0, z: -1.5 } },
       ...(desks ? [{ piece: desk(1.8), at: { x: 0, z: -2.05 }, yaw: Math.PI }] : []),
       against("right", bookshelf({ rows: 2 }), 0.32),
@@ -88,8 +104,9 @@ export const ROOMS: Record<RoomKind, RoomBlueprint> = {
     direction: "northWest",
     capacity: 2,
     floor: "planks",
-    walls: { back: "board", left: "window", right: "notes" },
-    furnish: (desks) => [
+    // The board hangs on the side towards the dev floor: the back wall is the door to the archive.
+    walls: { back: "notes", left: "window", right: "board" },
+    furnish: ({ desks }) => [
       { piece: rug(1.6), at: { x: 0, z: -0.9 } },
       { piece: beanbag(), at: { x: -0.5, z: -1.5 }, yaw: 0.5 },
       { piece: beanbag(), at: { x: 0.55, z: -1.35 }, yaw: -0.6 },
@@ -105,7 +122,7 @@ export const ROOMS: Record<RoomKind, RoomBlueprint> = {
     // The repositories hang where one sees them from the default camera, also above a full row of desks.
     walls: { back: "window", left: "projects", right: "brick" },
     // A full room leaves its back wall free: there the next one begins.
-    furnish: (desks) => [
+    furnish: ({ desks }) => [
       { piece: rug(1.5), at: { x: 0, z: -0.5 } },
       ...(desks < 3
         ? [...desksAt([["back", -0.9], ["back", 0.9]], desks), against("right", bookshelf({ rows: 3 }), 0.32), { piece: beanbag(), at: { x: 0.2, z: -0.5 }, yaw: 0.3 }, ...corners(plant(0.9), floorLamp())]
@@ -118,12 +135,15 @@ export const ROOMS: Record<RoomKind, RoomBlueprint> = {
     capacity: 2,
     floor: "tiles",
     walls: { back: "brick", left: "window", right: "gallery" },
-    furnish: (desks) => [
+    holds: "rack",
+    // One rack per service. The first room keeps its desks and the console; an annex is racks along every wall.
+    furnish: ({ desks, first, through }) => [
       { piece: rug(1.3), at: { x: 0, z: -0.5 } },
-      { piece: controlConsole(), at: { x: 0, z: -0.5 } },
-      ...[-0.92, 0, 0.92].map((along) => against("back", serverRack(), 0.6, along)),
+      ...(first ? [{ piece: controlConsole(), at: { x: 0, z: -0.5 } }] : []),
+      ...(through ? [-1.4, 1.4] : [-0.92, 0, 0.92]).map((along) => against("back", serverRack(), 0.6, along)),
+      ...(first ? [] : (["left", "right"] as const).flatMap((wall) => [-0.95, 0.95].map((along) => against(wall, serverRack(), 0.6, along)))),
       ...desksAt([["right", 0], ["left", 0]], desks),
-      ...(desks < 2 ? [against("left", plant(1), 0.55, -0.8), against("left", floorLamp(), 0.5, 0.8)] : []),
+      ...(first && desks < 2 ? [against("left", plant(1), 0.55, -0.8), against("left", floorLamp(), 0.5, 0.8)] : []),
       ...corners(plant(0.7), plant(0.8)),
     ],
   },
@@ -133,7 +153,7 @@ export const ROOMS: Record<RoomKind, RoomBlueprint> = {
     capacity: 2,
     floor: "tiles",
     walls: { back: "notes", left: "window", right: "shelves" },
-    furnish: (desks) => [
+    furnish: ({ desks }) => [
       { piece: rug(1.5), at: { x: 0, z: -0.8 } },
       against("back", testBench(), 0.48),
       ...desksAt([["left", 0], ["right", 0]], desks),
@@ -164,6 +184,25 @@ export const ROOMS: Record<RoomKind, RoomBlueprint> = {
       { piece: floorLamp(), at: { x: 0.5 - APOTHEM, z: -0.05 } },
     ],
   },
+  archive: {
+    label: "Archiv",
+    // Behind the planning room, where projects begin; it is only built once there is a project.
+    direction: "northWest",
+    ring: false,
+    holds: "binder",
+    capacity: 0,
+    floor: "planks",
+    walls: { back: "brick", left: "gallery", right: "brick" },
+    furnish: ({ first, through }) => [
+      { piece: rug(1.45), at: { x: 0, z: -0.7 } },
+      against("left", archiveShelf(first), 0.3),
+      against("right", archiveShelf(), 0.3),
+      ...(through ? [] : [against("back", archiveShelf(), 0.3)]),
+      { piece: armchair(), at: { x: -0.35, z: -0.2 }, yaw: 0.5 },
+      { piece: floorLamp(), at: { x: 0.45, z: -0.15 } },
+      ...corners(plant(0.9), plant(0.75)),
+    ],
+  },
 };
 
 /** The forum and the ring in the order work flows through it: idea, plan, code, operation, check, rest. */
@@ -178,9 +217,10 @@ export const ROOM_DUTIES: Record<RoomKind, string> = {
   command: "Chef: Gespräche, Eingang neuer Vorhaben, Rückfragen",
   planning: "Planer: Anforderungen, Backlog und Sprints",
   dev: "Entwickler je Arbeitsplatz: Umsetzung der Tickets",
-  server: "Plattform: Verteilen, Merge, Issues; DevOps",
+  server: "Plattform: Verteilen, Merge, Issues; DevOps. Ein Rack je Dienst (MCP)",
   qa: "QA-Reviewer: unabhängige Prüfung jedes Pull Requests",
   lounge: "Wer gerade nichts zu tun hat",
+  archive: "Projekte und ihre Repositories: ein Ordner je Repository",
 };
 
 const ROOM_OF_ROLE: Record<string, RoomKind> = {

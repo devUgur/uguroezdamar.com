@@ -1,0 +1,17 @@
+import type { OfficeLink } from "../../../links";
+
+/** A click on a connection in the rooms, and where on the screen. */
+export interface LinkClick {
+  id: string;
+  x: number;
+  y: number;
+}
+
+/** The connections the rooms show, in the order of their places (Fixture.slot), and what a click on one does. */
+export interface OfficeEquipment {
+  /** One binder each in the archive. */
+  repositories: readonly OfficeLink[];
+  /** One rack each in the server room: tool servers first, then devices. */
+  services: readonly OfficeLink[];
+  onOpen: (click: LinkClick) => void;
+}

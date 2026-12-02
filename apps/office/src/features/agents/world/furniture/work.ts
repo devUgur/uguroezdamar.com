@@ -80,6 +80,36 @@ export function serverRack(): Furniture {
   });
 }
 
+const SHELF_ROWS = 3;
+const SHELF_BINDERS = 8;
+const BINDER_STEP = 0.205;
+const SHELF_ROW = 0.52;
+
+/**
+ * A tall shelf of the archive: one binder per repository. The binders are fixtures, each with its place, so the world
+ * can fill them with the projects and leave the rest of the boards empty.
+ */
+export function archiveShelf(readable = false): Furniture {
+  const width = SHELF_BINDERS * BINDER_STEP + 0.2;
+  const height = SHELF_ROWS * SHELF_ROW + 0.16;
+  return furniture({
+    parts: [
+      ...[-width / 2, width / 2].map((x) => box("wood", [0.06, height, 0.4], [x, height / 2, 0], { bevel: 0.016 })),
+      box("woodDark", [width, height - 0.04, 0.03], [0, height / 2, -0.185]),
+      ...Array.from({ length: SHELF_ROWS + 1 }, (_, row) => box("wood", [width + 0.04, 0.04, 0.38], [0, 0.08 + row * SHELF_ROW, 0], { bevel: 0.01 })),
+      box("woodLight", [width + 0.1, 0.06, 0.44], [0, height + 0.02, 0], { bevel: 0.02 }),
+    ],
+    footprints: [{ at: { x: 0, z: 0 }, width: width + 0.1, depth: 0.46 }],
+    stations: readable ? [{ kind: "shelf", at: { x: 0, z: 0.62 }, yaw: FACING, approach: { x: 0, z: 0.7 } }] : [],
+    fixtures: Array.from({ length: SHELF_ROWS * SHELF_BINDERS }, (_, index) => ({
+      kind: "binder" as const,
+      at: { x: (index % SHELF_BINDERS - (SHELF_BINDERS - 1) / 2) * BINDER_STEP, z: 0.02 },
+      // From the top down: the first projects stand at eye level.
+      y: 0.1 + (SHELF_ROWS - 1 - Math.floor(index / SHELF_BINDERS)) * SHELF_ROW,
+    })),
+  });
+}
+
 /** Where QA tries things out: a workbench with devices and tools. */
 export function testBench(): Furniture {
   const top = COUNTER;

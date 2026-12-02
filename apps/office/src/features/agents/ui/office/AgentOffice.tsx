@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@ugur/core";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle, StageBackdrop } from "@ugur/ui";
 import { useStage } from "@/src/ui/stage";
-import type { OfficeOutside } from "../../links";
+import { equipmentOf, type OfficeOutside } from "../../links";
 import type { OfficeBoard, OfficeRoom } from "../../types";
 import { BoardDialog } from "../board/BoardDialog";
 import { bubblesByPerson, withAsks } from "../bubbles/bubbles";
@@ -49,7 +49,7 @@ import { useCompanion } from "./useCompanion";
 import { useOfficeActions } from "./useOfficeActions";
 import { useOfficeData } from "./useOfficeData";
 import { useOfficeScope } from "./useOfficeScope";
-import { useOfficeYard } from "./useOfficeYard";
+import { useOfficeEquipment } from "./useOfficeEquipment";
 
 interface AgentOfficeProps {
   room: OfficeRoom;
@@ -85,7 +85,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
   // Known only with the seats, which come with the data; the bubbles ask at the moment somebody speaks.
   const [chosen, setChosen] = useState<string | null>(null);
   const speech = useSpeechBubbles(bubbleFilter, chosen);
-  const { board, tasks, counts, waiting, tickets, approvals, people, states, absent, signs, simulation, team, live, feed, asks, reload, decide } = useOfficeData(room, initialBoard, liveOrigin, scope, speech.push, (delta, speaker) => speech.write(speaker, delta.text, delta.threadId));
+  const { board, tasks, counts, waiting, tickets, approvals, people, states, absent, signs, simulation, team, live, feed, asks, reload, decide } = useOfficeData(room, initialBoard, liveOrigin, scope, speech.push, (delta, speaker) => speech.write(speaker, delta.text, delta.threadId), equipmentOf(projects, outside));
   const [canDraw, giveUp] = useCanDraw();
   const [worldReady, setWorldReady] = useState(false);
   const markReady = useCallback(() => setWorldReady(true), []);
@@ -140,7 +140,8 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
   const deskSigns = useMemo(() => ({ byOwner: signs, onOpen: openSeat }), [signs, openSeat]);
   const follow = selected && !absent.includes(selected.id) ? selected.id : null;
   const openBoard = useCallback(() => setView("board"), []);
-  const openServers = useCallback(() => router.push("/settings/machines"), [router]);
+  // A free rack: the place to connect a service.
+  const openServers = useCallback(() => router.push("/settings/tools"), [router]);
   const openProjects = useCallback(() => setView("projects"), []);
   const tones = useProjectTones();
   const projectList = useMemo(() => projectStates(board, projects, tickets), [board, projects, tickets]);
@@ -149,7 +150,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
     [projectList, tones, scope, openProjects],
   );
   const loads = useMemo(() => Object.fromEntries(projectList.map(({ project, open: count, running }) => [project.id, { open: count, running }])), [projectList]);
-  const { yard, menu: linkMenu } = useOfficeYard({ plan: simulation.plan, projects, loads, tones, seats: board.seats, outside, camera, onSeat: openSeat });
+  const { equipment, menu: linkMenu } = useOfficeEquipment({ plan: simulation.plan, projects, loads, tones, outside, camera });
   const work = useMemo(() => Object.fromEntries(Object.entries(tickets).map(([id, ticket]) => [id, ticket.projectId])), [tickets]);
   const wallBoard = useMemo(() => ({ title, counts, onOpen: openBoard }), [title, counts, openBoard]);
   const cover = useCallback((next: Partial<Insets>) => void Object.assign(insets.current, next), []);
@@ -157,7 +158,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
   const act = useEvent((action: PlaceAction) => {
     if (action === "board") openBoard();
     else if (action === "projects") openProjects();
-    else if (action === "machines" || action === "data") router.push(`/settings/${action}`);
+    else if (action === "machines" || action === "tools" || action === "data") router.push(`/settings/${action}`);
     else show({ kind: action });
   });
 
@@ -214,7 +215,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
         onCover={cover}
         world={
           agents.length ? (
-            <OfficeWorld agents={people} states={states} simulation={simulation} team={team} selectedId={follow} onSelect={pick} onMenu={setClick} board={wallBoard} projects={projectWall} work={work} scope={scope} onServers={openServers} yard={yard} signs={deskSigns} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} onReady={markReady} onFailure={giveUp} bubbles={bubbles} />
+            <OfficeWorld agents={people} states={states} simulation={simulation} team={team} selectedId={follow} onSelect={pick} onMenu={setClick} board={wallBoard} projects={projectWall} work={work} scope={scope} onServers={openServers} equipment={equipment} signs={deskSigns} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} onReady={markReady} onFailure={giveUp} bubbles={bubbles} />
           ) : (
             <Empty className="h-full">
               <EmptyHeader>
