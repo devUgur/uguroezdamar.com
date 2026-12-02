@@ -1,6 +1,6 @@
 # ADR 0059: Produktzyklus – vom Ziel bis zum Merge, im Takt der Ressourcen
 
-- **Status:** vorgeschlagen. Die Entscheidungen E1 bis E6 des Owners sind offen (Abschnitt „Entscheidungen“).
+- **Status:** vorgeschlagen; Z1 bis Z3 gebaut. E1, E3 und E4 sind entschieden, E2, E5 und E6 offen (Abschnitt „Entscheidungen“).
 - **Datum:** 02.12.2026
 - **Bezug:** [ADR 0041](0041-initiatives-and-planning-lifecycle.md) (Vorhaben und Planung), [ADR 0042](0042-hybrid-execution-nodes.md) (Rechner), [ADR 0043](0043-task-intelligence-and-deterministic-model-routing.md) (Einstufung), [ADR 0052](0052-coding-clis-behind-one-contract.md) (Coding-CLIs), [ADR 0053](0053-usage-costs-quotas-and-limits.md) (Verbrauch), [ADR 0055](0055-conversations-on-machines-and-placement.md) (Ort der Arbeit), [ADR 0057](0057-accounts-models-and-activity.md) (Konten), [ADR 0058](0058-agent-operating-model.md) (Betriebsmodell)
 - **Ergänzt:** ADR 0041, Punkt „Nicht jetzt: Sprint-Review und nächste Iteration automatisch“ und „Artefakte als Dateien im Repository“
@@ -227,13 +227,28 @@ Senkrecht geschnitten, jeder Schritt mit Szenario-Test (simulierter Rechner, sim
 | --- | --- | --- | --- |
 | **Z1 Kontingent sehen** (gebaut 02.12.2026, Stand unten) | 5-h-Fenster und Woche je Konto, Kalibrierung an Treffern, Pause bis zum Reset, Anzeige unter *Einstellungen → Aktivität* | Je Konto Auslastung und Reset-Zeit; nach einem Treffer pausiert das CLI bis zum Reset | – |
 | **Z2 Klassen und Wochenplan** (gebaut 02.12.2026, Stand unten) | Prioritätsklassen P0–P3 im Verteiler, Reserve, Betriebsfenster; ein gedrosseltes Abo lässt Tickets warten | Bei hoher Auslastung wartet ein Ticket, ein Gespräch läuft, und die Oberfläche sagt warum | Z1 |
-| **Z3 Ziel und Bestandsaufnahme** | Ablauf `onboarding`, Vorlage `PRODUCT.md` je Profil, `goal_sha`, Pull Request | Ein vorhandenes Repository verbinden: Bestandsaufnahme lesen, Rückfragen beantworten, PR mit `PRODUCT.md` | – |
+| **Z3 Ziel und Bestandsaufnahme** (gebaut 02.12.2026, Stand unten) | Ablauf `onboarding`, Vorlage `PRODUCT.md` je Profil, `goal_sha`, Pull Request | Ein vorhandenes Repository verbinden: Bestandsaufnahme lesen, Rückfragen beantworten, PR mit `PRODUCT.md` | – |
 | **Z4 Rückblick und Plan-Patch** | Ablauf `review`, Schema für Plan-Patches, Auslöser Sprintende und geänderte `PRODUCT.md` | Sprint endet → Patch-Vorschlag mit Begründung → Freigabe → nächster Sprint | Z3 |
 | **Z5 Meilensteine und Abdeckung** | `milestone_key`, Abdeckung, Vorschlag des nächsten Vorhabens, Ablauf `milestone`, Appetit als Circuit Breaker | Meilenstein erfüllt → nächstes Vorhaben steht als Vorschlag bereit | Z4 |
 | **Z6 Tagestakt** | Triage neuer Issues, roter CI, Renovate-PRs; veraltete Pläne; Circuit Breaker je Projekt | Ein Issue von Hand in GitHub anlegen → am nächsten Tag ist es eingeordnet | Z2 |
 | **Z7 Aktuell bleiben** | Renovate-Vorlage, Prüfung des Modellkatalogs, Ablauf `radar` | Ein Radar-Lauf liefert ADR-Kandidaten mit Quellen ins Backlog | Z2, Z3 |
 
 Z1 und Z3 sind unabhängig und können nebeneinander laufen. Z1 zuerst, weil jeder spätere Ablauf Kontingent braucht und sonst blind läuft.
+
+### Stand Z3 (02.12.2026)
+
+| Teil | Stand |
+| --- | --- |
+| Ablauf | gebaut: `onboarding` auf der Engine (`workflow/onboarding.ts`), ein Schritt „Ziel und Bestandsaufnahme“ des Planers. Abweichend von Abschnitt 2 sind Bestandsaufnahme und Entwurf **ein** Schritt: Beide lesen dasselbe Repository, zwei Schritte würden es zweimal lesen. Die Bestandsaufnahme ist Text im Artefakt, noch kein JSON nach Schema; ein Schema kommt, sobald ein Ablauf sie maschinell liest (Z4) |
+| Träger | ein Vorhaben „Ziel: <Projekt>“, damit Rückfragen, Änderungswünsche, Wiederholen und Abbrechen wie bei der Planung laufen. Es erscheint nicht in der Liste der Vorhaben; je Projekt läuft höchstens ein Entwurf |
+| Vorlage | gebaut: `productTemplate` je Profil und Phase, mit den Abschnitten Zweck, Nutzer, Erfolgskriterien, Nicht-Ziele, Leitplanken (immer, erst fragen, nie), Technik, Meilensteine (Ergebnis, Abnahmekriterien, Appetit) und Offene Fragen. Der erste Meilenstein ist das erste Epic des Profils in seiner Phase; die Fragen des Profils stehen als Hinweis darin. Die Plattform prüft die Pflichtabschnitte und mindestens einen Meilenstein (`productProblems`) |
+| Ort | gebaut: zuerst ein freier Rechner des Projekts als `ask`, Stufe `large`, Klasse P2 (Z2); Rückfragen schreibt er unter „Offene Fragen“ in den Entwurf. Liefert er keinen verwendbaren Block, schreibt die Cloud (`planner-strong`), die auch `ask_owner` stellen kann |
+| Freigabe | gebaut: `POST /api/projects/:id/goal/approve` (nur mit `github:write`) committet die Datei auf `agent/produkt-ziel-<id>` und öffnet den Pull Request in den Zielbranch. Wiederholbar ohne zweiten Commit oder PR. Danach hält `projects` Hash (`goal_sha`, sha-256 des Texts), Commit, PR und Zeitpunkt (Migration 0055) |
+| Änderungen | gebaut: `POST /api/projects/:id/goal/revise`; der Planer schreibt die Datei mit allen bisherigen Wünschen neu. Antworten auf Rückfragen über die Route des Vorhabens |
+| Planung | gebaut: Hat ein Projekt ein freigegebenes Ziel, sagt der Planungs-Prompt, dass `PRODUCT.md` gilt und wo sie liegt, solange der PR offen ist. Das CLI liest die Datei selbst; der Prompt trägt sie nicht |
+| Anzeige | gebaut: Block „Ziel“ auf der Projektseite im Office: starten mit Hinweis, Bestandsaufnahme und Entwurf lesen, Rückfragen beantworten, Änderungen verlangen, freigeben, danach Fassung und PR |
+| Beweis | `tests/project-goal.test.ts` (Block lesen und prüfen, Vorlage, Ablauf mit Rückgabe und Neufassung, Freigabe mit simuliertem GitHub, Ziel im Planungs-Prompt), `tests/office-project-goal.test.tsx` |
+| Offen | Abnahme auf dev mit einem echten Repository. Auslöser „Projekt hinzugefügt“ und „`PRODUCT.md` geändert“ (Webhook `push`) folgen mit Z4, weil erst dann ein Abgleich da ist, der darauf antwortet. Die Anzeige ist nicht im Browser gesehen, weil das Office die Anmeldung des Owners braucht |
 
 ### Stand Z2 (02.12.2026)
 
@@ -264,7 +279,7 @@ Z1 und Z3 sind unabhängig und können nebeneinander laufen. Z1 zuerst, weil jed
 
 | Nr. | Frage | Empfehlung |
 | --- | --- | --- |
-| E1 | Ziel als Datei `PRODUCT.md` im Ziel-Repository (Git als Quelle, ADR 0019) oder nur in der Datenbank? | Datei; die Datenbank hält den Bezug |
+| E1 | Ziel als Datei `PRODUCT.md` im Ziel-Repository (Git als Quelle, ADR 0019) oder nur in der Datenbank? | **Entschieden 02.12.2026:** Datei `PRODUCT.md`; die Datenbank hält den Bezug (`goal_sha`, Commit, PR) |
 | E2 | Pläne zusätzlich als Dateien im Repository spiegeln (Spec Kit, Harness-Artikel), oder bleiben sie in Datenbank und Issues? | Vorerst nicht. Die Issues sind der lesbare Plan. Neu prüfen nach Z4 |
 | E3 | Reserve des Abos für den Owner | **Entschieden 02.12.2026:** 30 % je Woche, einstellbar unter *Verbrauch & Limits → Limits* |
 | E4 | Betriebsfenster für unbeaufsichtigte Abo-Läufe | **Entschieden 02.12.2026:** 18 h am Tag, ab 6 Uhr (Europe/Berlin), für P1 bis P3; einstellbar wie E3 |

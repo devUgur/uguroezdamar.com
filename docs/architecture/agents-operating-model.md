@@ -21,11 +21,12 @@ Modell-Aliase stehen in `models/config.ts`: `planner-strong` ist Claude Opus mit
 
 ## Abläufe
 
-Als Daten in `workflow/planning.ts` und `workflow/delivery.ts`, ausgeführt von `workflow/engine.ts` (ADR 0041).
+Als Daten in `workflow/planning.ts`, `workflow/onboarding.ts` und `workflow/delivery.ts`, ausgeführt von `workflow/engine.ts` (ADR 0041).
 
 1. **Planung:** Eingang (Chef, höchstens fünf Rückfragen mit `ask_owner`) → Planung (Planer: Anforderungen, Architektur-Skizze, dann der ganze Plan mit Epics, Tickets, Bereichen und Sprints in einem Aufruf von `plan_submit`, ADR 0058). Jeder Schritt wird als Artefakt in `planning_artifacts` gespeichert, nicht im Repository.
-2. **Freigabe:** Der Owner gibt den Plan frei oder schickt Änderungswünsche; dann plant der Planer neu. Nach der Freigabe legt die Plattform bis zu 20 GitHub-Issues an und startet den ersten Sprint.
-3. **Ticket:** Umsetzung (Entwickler) → QA (Reviewer, bis zu zwei Nacharbeitsrunden) → Abnahme.
+2. **Ziel:** Auf der Projektseite erarbeitet der Planer aus dem Repository eine Bestandsaufnahme und den Entwurf der `PRODUCT.md` (Zweck, Nutzer, Erfolgskriterien, Nicht-Ziele, Leitplanken, Technik, Meilensteine; ADR 0059, Z3), zuerst auf einem Rechner. Der Owner gibt ihn frei oder verlangt Änderungen; mit der Freigabe öffnet die Plattform einen Pull Request mit der Datei. Jede spätere Planung plant gegen sie.
+3. **Freigabe:** Der Owner gibt den Plan frei oder schickt Änderungswünsche; dann plant der Planer neu. Nach der Freigabe legt die Plattform bis zu 20 GitHub-Issues an und startet den ersten Sprint.
+4. **Ticket:** Umsetzung (Entwickler) → QA (Reviewer, bis zu zwei Nacharbeitsrunden) → Abnahme.
 
 ## Lokale Rechner
 
@@ -66,7 +67,7 @@ Jedes Projekt hat ein Profil (ADR 0058, B1): Typ (Web-App, Mobile-App, Spiel, Bi
 
 ## Was entsteht
 
-- Im Repository: der Code des Tickets und, wenn es fehlt, ein Prüfskript (`package.json` mit `check`). Keine Pläne, ADRs oder Vorlagen.
+- Im Repository: der Code des Tickets und, wenn es fehlt, ein Prüfskript (`package.json` mit `check`); nach Freigabe des Ziels die `PRODUCT.md` per Pull Request. Keine Pläne, ADRs oder Vorlagen.
 - Ein neues Repository (`repo_create`) ist leer und privat.
 - In der Datenbank: Vorhaben, Epics, Tickets mit Abhängigkeiten, Sprints, Artefakte, Bewertungen je Schritt (`step_scores`). In GitHub: Issues nach der Freigabe.
 
