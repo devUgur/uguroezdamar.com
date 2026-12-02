@@ -1,3 +1,4 @@
+import type { Origin } from "../../lib/origin";
 import type { AgentLimit, Automation } from "../../lib/permissions";
 import type { Readiness, SeatDevice } from "../../lib/seat";
 
@@ -7,6 +8,8 @@ export interface ModelChoice {
   provider: string;
   model: string;
 }
+
+export type { Origin };
 
 export interface Thread {
   id: string;
@@ -35,6 +38,9 @@ export interface ChatMessage {
   content: string | null;
   toolCalls?: ToolCall[];
   toolCallId?: string;
+  /** When an answer was written (ms) and who produced it; missing where the event log no longer has the answer. */
+  at?: number;
+  by?: Origin;
 }
 
 export interface Approval {

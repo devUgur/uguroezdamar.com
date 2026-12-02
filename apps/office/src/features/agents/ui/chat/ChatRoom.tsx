@@ -12,6 +12,7 @@ import { ApprovalCard } from "./ApprovalCard";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
 import { ModelPicker } from "./ModelPicker";
+import { ProjectDot } from "../projects/marks";
 import { ProjectPicker } from "./ProjectPicker";
 import { RunActivity } from "./RunActivity";
 import { RunFailureNotice } from "./RunFailureNotice";
@@ -115,7 +116,9 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
         </span>
         <ViewToggle view={view} onChange={setView} />
         <TokenMeter totals={transcript.totals} />
-        {scopeLocked ? null : (
+        {scopeLocked ? (
+          <ProjectChip id={thread.projectId} name={project?.name ?? thread.projectId} />
+        ) : (
           <ProjectPicker threadId={thread.id} value={thread.projectId} projects={projects ?? []} disabled={run.running} onChanged={onRefresh} />
         )}
         {headerActions}
@@ -125,6 +128,7 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
       {compact ? (
         <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1.5">
           <ViewToggle view={view} onChange={setView} />
+          <ProjectChip id={thread.projectId} name={project?.name ?? thread.projectId} />
           <TokenMeter totals={transcript.totals} className="ml-auto" />
         </div>
       ) : null}
@@ -185,6 +189,16 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
         }
         onSend={send} onStop={() => void stop()} />
     </div>
+  );
+}
+
+/** The project a conversation belongs to, always in sight: without it nobody knows later what was talked about. */
+function ProjectChip({ id, name }: { id: string | null; name: string | null }) {
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" title={id ? "Projekt dieses Gesprächs" : "Firmenebene: kein Projekt, kein Repository"}>
+      <ProjectDot id={id} className="size-2" />
+      <span className="truncate">{id ? (name ?? id) : "Firma, ohne Projekt"}</span>
+    </span>
   );
 }
 

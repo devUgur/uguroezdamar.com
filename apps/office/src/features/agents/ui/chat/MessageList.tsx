@@ -1,5 +1,6 @@
 import { cn } from "@ugur/core";
 import type { ChatMessage } from "../../types";
+import { AnswerOrigin } from "./AnswerOrigin";
 import { MessageText } from "./MessageText";
 
 /**
@@ -32,6 +33,7 @@ export function MessageList({ messages, compact = false }: { messages: ChatMessa
         return (
           <li key={index} className="flex flex-col gap-2 text-sm">
             {content ? <MessageText text={content} /> : null}
+            {content ? <AnswerOrigin at={message.at} by={message.by} /> : null}
             {tools.length ? (
               <p className="font-mono text-xs text-muted-foreground">
                 {tools.map((tool) => `→ ${tool}`).join("  ")}

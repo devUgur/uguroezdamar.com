@@ -4,7 +4,7 @@ import { cn } from "@ugur/core";
 import { PlusIcon } from "lucide-react";
 import { Button, Skeleton } from "@ugur/ui";
 import type { OfficeScope, Thread } from "../../types";
-import { ProjectDot } from "../projects/marks";
+import { ProjectDot, useProjectNames } from "../projects/marks";
 
 const WORKING = new Set(["user_message", "thinking", "model_result", "tool_call", "tool_result", "stage_paused", "approval_decided"]);
 
@@ -28,6 +28,7 @@ interface ThreadListProps {
 
 /** The open conversations; the company level shows the project of each. */
 export function ThreadList({ threads, scope, selectedId, starting, onSelect, onStart }: ThreadListProps) {
+  const names = useProjectNames();
   return (
     <nav aria-label="Chats" className="flex h-full min-h-0 flex-col">
       <div className="p-2">
@@ -51,7 +52,11 @@ export function ThreadList({ threads, scope, selectedId, starting, onSelect, onS
                 className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", selected && "bg-accent font-medium")}
               >
                 {scope ? null : <ProjectDot id={thread.projectId} className="size-2" />}
-                <span className="min-w-0 flex-1 truncate">{thread.title ?? "Neuer Chat"}</span>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate">{thread.title ?? "Neuer Chat"}</span>
+                  {/* Across projects every chat says where it belongs: the dot alone is a color, not a name. */}
+                  {scope ? null : <span className="truncate text-xs font-normal text-muted-foreground">{thread.projectId ? (names[thread.projectId] ?? thread.projectId) : "Firma, ohne Projekt"}</span>}
+                </span>
                 {marker ? (
                   <span className="flex shrink-0 items-center" title={marker.label}>
                     <span aria-hidden className={cn("size-2 rounded-full", marker.className)} />

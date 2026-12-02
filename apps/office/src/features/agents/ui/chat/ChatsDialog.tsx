@@ -5,10 +5,16 @@ import { cn } from "@ugur/core";
 import { ArrowLeftIcon } from "lucide-react";
 import { Button, Empty, EmptyDescription, EmptyHeader, EmptyTitle, StageDialog, toast, useIsMobile } from "@ugur/ui";
 import { menuFrame } from "@/src/ui/menuFrame";
+import { selectField } from "@/src/ui/parts";
+import { useProjectNames } from "../projects/marks";
 import { loadThreads, startThread } from "../../actions";
 import type { ChatView, OfficeScope, Thread } from "../../types";
 import { Conversation } from "./Conversation";
 import { ThreadList } from "./ThreadList";
+
+/** The filter's two values that are no project id. */
+const ALL = "*";
+const NONE = "-";
 
 interface ChatsDialogProps {
   open: boolean;
@@ -38,7 +44,12 @@ export const ChatsDialog = memo(function ChatsDialog({ open, onOpenChange, conta
   }, [open, reload]);
   const keep = useCallback((view: ChatView) => void seen.current.set(view.detail.thread.id, view), []);
 
-  const shown = threads && scope ? threads.filter((thread) => thread.projectId === scope) : threads;
+  // On the company level the owner picks the project himself; inside a project the office has picked it already.
+  const [picked, setPicked] = useState<string>(ALL);
+  const names = useProjectNames();
+  const filter = scope ?? (picked === ALL ? null : picked);
+  const shown = threads && filter ? threads.filter((thread) => (filter === NONE ? !thread.projectId : thread.projectId === filter)) : threads;
+  const choices = scope || !threads ? [] : [...new Set(threads.map((thread) => thread.projectId ?? NONE))];
   const current = threadId ?? (narrow ? null : (shown?.[0]?.id ?? null));
 
   function begin() {
@@ -71,8 +82,22 @@ export const ChatsDialog = memo(function ChatsDialog({ open, onOpenChange, conta
       }
     >
       <div className="flex min-h-0 flex-1">
-        <aside className={cn("min-h-0 border-border/60", narrow ? (current ? "hidden" : "w-full") : "w-60 shrink-0 border-r @5xl:w-68")}>
-          <ThreadList threads={shown} scope={scope} selectedId={current} starting={starting} onSelect={onThread} onStart={begin} />
+        <aside className={cn("min-h-0 border-border/60", narrow ? (current ? "hidden" : "w-full") : "w-60 shrink-0 border-r @5xl:w-68", "flex flex-col")}>
+          {choices.length > 1 ? (
+            <div className="px-2 pt-2">
+              <select aria-label="Chats nach Projekt filtern" value={picked} onChange={(event) => setPicked(event.target.value)} className={cn(selectField, "w-full")}>
+                <option value={ALL}>Alle Projekte ({threads?.length ?? 0})</option>
+                {choices.map((id) => (
+                  <option key={id} value={id}>
+                    {id === NONE ? "Firma, ohne Projekt" : (names[id] ?? id)} ({threads?.filter((thread) => (thread.projectId ?? NONE) === id).length ?? 0})
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+          <div className="min-h-0 flex-1">
+            <ThreadList threads={shown} scope={scope} selectedId={current} starting={starting} onSelect={onThread} onStart={begin} />
+          </div>
         </aside>
         {current ? (
           <section aria-label="Gespräch" className="min-h-0 min-w-0 flex-1">

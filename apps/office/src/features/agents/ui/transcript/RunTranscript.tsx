@@ -1,5 +1,6 @@
 import { cn } from "@ugur/core";
 import { Button } from "@ugur/ui";
+import { AnswerOrigin } from "../chat/AnswerOrigin";
 import { MessageText } from "../chat/MessageText";
 import { StepHeader } from "./StepHeader";
 import { ToolEntry } from "./ToolEntry";
@@ -59,8 +60,9 @@ function Entry({ entry }: { entry: TranscriptEntry }) {
       return <StepHeader step={entry.step} local={entry.local} model={entry.model} tokensIn={entry.tokensIn} tokensOut={entry.tokensOut} cacheReadTokens={entry.cacheReadTokens} costUsd={entry.costUsd} done={entry.done} />;
     case "text":
       return (
-        <div className={cn("text-sm", !entry.final && "text-foreground/80")}>
+        <div className={cn("flex flex-col gap-2 text-sm", !entry.final && "text-foreground/80")}>
           <MessageText text={entry.text} />
+          {entry.final ? <AnswerOrigin at={entry.at} by={entry.by} /> : null}
         </div>
       );
     case "thinking":
