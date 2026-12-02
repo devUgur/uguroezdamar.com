@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { refreshOfficeBoard } from "../../actions";
 import type { AgentEvent, Approval, OfficeBoard, OfficeRoom, OfficeScope } from "../../types";
 import { countByStatus, tasksInScope } from "../board/board";
+import { handoffSpeaker } from "../bubbles/bubbles";
 import { currentTickets } from "../board/tickets";
 import { needsOwner } from "../inspector/needsOwner";
 import { useOfficeSimulation } from "../world/useOfficeSimulation";
@@ -50,7 +51,9 @@ export function useOfficeData(
   const onLiveEvent = useCallback(
     (event: AgentEvent) => {
       const speaker = speakerOf(seatsNow.current, event);
-      forward.current?.(event, speaker);
+      // A handover is said by whoever hands over, not by the conversation it is recorded in.
+      const giver = event.type === "agent_handoff" ? handoffSpeaker(event.data ?? {}) : null;
+      forward.current?.(event, giver ? personOf(seatsNow.current, giver) : speaker);
       feed.event(event, speaker);
       const activity = event.agentId === DEVELOPER && event.threadId && speaker ? activityOf(event.type, event.data?.phase) : null;
       if (activity && event.threadId && speaker) {

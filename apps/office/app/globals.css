@@ -81,26 +81,31 @@
 	--color-sidebar-ring: hsl(var(--sidebar-ring));
 }
 
-/* Speech bubbles over the figures: appear, rise slowly and fade. Its length is BUBBLE_LIFE_MS in ui/bubbles/bubbles.ts. */
+/* Speech bubbles over the figures: a new one opens beneath the others and pushes them up; the oldest leaves at the
+   top. The length of bubble-out is BUBBLE_EXIT_MS in ui/bubbles/bubbles.ts. */
 @theme {
-	--animate-bubble-rise: bubble-rise 9s ease-out forwards;
+	--animate-bubble-in: bubble-in 0.35s ease-out both;
+	--animate-bubble-out: bubble-out 0.9s ease-in forwards;
 
-	@keyframes bubble-rise {
-		0% {
+	@keyframes bubble-in {
+		from {
+			grid-template-rows: 0fr;
 			opacity: 0;
-			transform: translateY(0.5rem) scale(0.94);
 		}
-		5% {
+		to {
+			grid-template-rows: 1fr;
 			opacity: 1;
-			transform: translateY(0) scale(1);
 		}
-		80% {
+	}
+
+	@keyframes bubble-out {
+		from {
 			opacity: 1;
-			transform: translateY(-0.5rem);
+			transform: translateY(0);
 		}
-		100% {
+		to {
 			opacity: 0;
-			transform: translateY(-1.75rem);
+			transform: translateY(-1.25rem);
 		}
 	}
 }

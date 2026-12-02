@@ -1,8 +1,9 @@
 import type { AgentEvent } from "../../types";
 
 /**
- * Speech bubbles over the figures, in the manner of a hotel game: what an agent says or does rises over its head, one
- * after another, and fades. Only the events decide what is shown; nothing here talks to the API.
+ * Speech bubbles over the figures, in the manner of a hotel game: what an agent says or does appears over its head in
+ * short bubbles, one after another in a steady beat. Each new one pushes the older ones up; they stay to be read and
+ * leave at the top. Only the events decide what is shown; nothing here talks to the API.
  */
 export const BUBBLE_KINDS = ["speech", "action", "order", "status"] as const;
 export type BubbleKind = (typeof BUBBLE_KINDS)[number];
@@ -17,6 +18,9 @@ export const BUBBLE_KIND_LABEL: Record<BubbleKind, string> = {
 /** How a bubble looks: plain speech, a tool at work, a message from the owner, something that needs attention. */
 export type BubbleTone = "speech" | "tool" | "order" | "alert";
 
+/** Ugur as the one spoken to. */
+export const OWNER = "owner";
+
 export interface Bubble {
   id: number;
   /** The person it rises over: an agent, or the developer of one seat. */
@@ -26,11 +30,19 @@ export interface Bubble {
   text: string;
   /** The repository it is about; null on the company level. */
   projectId?: string | null;
+  /** Whom it is said to: a person, an agent, or OWNER. */
+  to?: string | null;
+  /** Already read while it was written: it appears at once, without the beat. */
+  settled?: boolean;
 }
 
 export interface ShownBubble extends Bubble {
-  /** When it appeared (ms); it is gone BUBBLE_LIFE_MS later. */
+  /** When it appeared (ms). */
   bornAt: number;
+  /** When it is gone (ms); missing: it stays (being written, or waiting for an answer). */
+  leaveAt?: number;
+  /** On its way out: the last BUBBLE_EXIT_MS of its time. */
+  leaving?: boolean;
   /** Still being written: it stays and grows until the sentence is stored. */
   writing?: boolean;
   /** Stays until it is settled: an approval that waits for Ugur. */
@@ -40,29 +52,37 @@ export interface ShownBubble extends Bubble {
 export interface AgentBubbles {
   shown: ShownBubble[];
   queue: Bubble[];
-  /** When the last bubble appeared: the next waits STEP_MS. */
+  /** When the last bubble appeared: the next waits for the beat. */
   lastAt: number;
 }
 
 export type BubbleState = Readonly<Record<string, AgentBubbles>>;
 
-/** Must match the animation `bubble-rise` in app/globals.css. */
-export const BUBBLE_LIFE_MS = 9_000;
-/** One bubble after the other: a burst of tool calls becomes a sequence one can read. */
-export const BUBBLE_STEP_MS = 1_100;
-/** Over one head at a time; an older one leaves early when a new one comes. */
-export const MAX_SHOWN = 3;
+/** How long something said stays over a head: a room one can read like a chat, not a flicker. */
+export const BUBBLE_LIFE_MS = 30_000;
+/** What an agent does (a tool at work) is a glimpse and makes room sooner. */
+export const ACTION_LIFE_MS = 12_000;
+/** Must match the animation `bubble-out` in app/globals.css. */
+export const BUBBLE_EXIT_MS = 900;
+/** The beat: one bubble after the other, so a long text becomes a sequence one can read. */
+export const BUBBLE_STEP_MS = 1_500;
+/** With much waiting the beat is faster, so the bubbles do not fall behind what happens. */
+export const BUBBLE_FAST_STEP_MS = 700;
+/** Over one head at a time; the oldest leaves at the top when a new one comes. */
+export const MAX_SHOWN = 5;
 /** What waits beyond this is old news: the oldest waiting bubble is dropped. */
-export const MAX_QUEUED = 4;
-/** Long streams are cut: a bubble is a glimpse, the transcript has the rest. */
-export const BUBBLE_CHARS = 140;
-export const BUBBLE_LONG_CHARS = 420;
+export const MAX_QUEUED = 14;
+/** One bubble holds a thought, not a page: longer text is said in several. */
+export const BUBBLE_CHARS = 110;
+/** How many bubbles one text becomes at most; the transcript has the rest. */
+export const BUBBLE_PARTS = 6;
+export const BUBBLE_LONG_PARTS = 14;
 /** Text nobody finished (a lost connection) does not hang over a head for ever. */
 export const WRITING_STALE_MS = 20_000;
 
 /** Text without its Markdown marks, in one line: a glimpse is no place for layout. */
 export function plain(value: string): string {
-  return value.replace(/\*\*|`+|^#+\s/gm, "").replace(/\s+/g, " ").trim();
+  return value.replace(/\*\*|`+|^#+\s|^\s*[-*]\s+/gm, "").replace(/\s+/g, " ").trim();
 }
 
 /** One line of at most `length` characters, cut at a word where one is near. */
@@ -83,22 +103,64 @@ export function tail(value: string, length = BUBBLE_CHARS): string {
   return `…${space >= 0 && space < length * 0.4 ? end.slice(space + 1) : end}`;
 }
 
+/** Pieces of at most `size` characters, broken at a word. */
+function words(text: string, size: number): string[] {
+  const parts: string[] = [];
+  let rest = text;
+  while (rest.length > size) {
+    const space = rest.lastIndexOf(" ", size);
+    const at = space > size * 0.5 ? space : size;
+    parts.push(rest.slice(0, at).trim());
+    rest = rest.slice(at).trim();
+  }
+  if (rest) parts.push(rest);
+  return parts;
+}
+
+/**
+ * A text as the bubbles it is said in: lines and sentences stay together where they fit, and no bubble is longer than
+ * `size`. Beyond `max` bubbles the last one ends in an ellipsis.
+ */
+export function split(value: unknown, max = BUBBLE_PARTS, size = BUBBLE_CHARS): string[] {
+  if (typeof value !== "string") return [];
+  const sentences = value
+    .split(/\n+/)
+    .map(plain)
+    .filter(Boolean)
+    .flatMap((line) => line.split(/(?<=[.!?:;])\s+/))
+    .flatMap((sentence) => words(sentence, size));
+  const parts: string[] = [];
+  for (const sentence of sentences) {
+    const last = parts.at(-1);
+    if (last !== undefined && last.length + 1 + sentence.length <= size) parts[parts.length - 1] = `${last} ${sentence}`;
+    else parts.push(sentence);
+  }
+  if (parts.length <= max) return parts;
+  const kept = parts.slice(0, max);
+  kept[max - 1] = `${cut(kept[max - 1], size - 2)} …`;
+  return kept;
+}
+
 const HINT_KEYS = ["path", "file", "file_path", "query", "pattern", "url", "command", "title", "name", "branch"];
 
-/** The one argument that says what a tool works on, e.g. the file it reads. */
-export function argumentHint(args: unknown): string {
+function record(args: unknown): Record<string, unknown> | null {
   let value: unknown = args;
   if (typeof args === "string") {
     try {
       value = JSON.parse(args);
     } catch {
-      return "";
+      return null;
     }
   }
-  if (!value || typeof value !== "object") return "";
-  const record = value as Record<string, unknown>;
-  const key = HINT_KEYS.find((entry) => typeof record[entry] === "string" && record[entry]);
-  return key ? cut(record[key], 48) : "";
+  return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
+}
+
+/** The one argument that says what a tool works on, e.g. the file it reads. */
+export function argumentHint(args: unknown): string {
+  const value = record(args);
+  if (!value) return "";
+  const key = HINT_KEYS.find((entry) => typeof value[entry] === "string" && value[entry]);
+  return key ? cut(value[key], 48) : "";
 }
 
 function toolLine(tool: unknown, args: unknown): string {
@@ -114,43 +176,80 @@ const LOCAL_PHASE: Record<string, string> = {
   lost: "Verbindung zum Rechner verloren",
 };
 
+/** The step of a workflow somebody is handed, in a word. */
+const STEP_LABEL: Record<string, string> = { intake: "Eingang", plan: "Planung", implement: "Umsetzung", qa: "QA", goal: "Ziel", review: "Rückblick" };
+
 type Draft = Omit<Bubble, "id" | "agentId">;
 
-/** The bubble an event gives, or null: most events (thinking, results, usage) say nothing worth a bubble. */
-export function bubbleOfEvent(type: string, data: Record<string, unknown>, length = BUBBLE_CHARS): Draft | null {
-  const draft = (kind: BubbleKind, tone: BubbleTone, text: string): Draft | null => (text ? { kind, tone, text } : null);
+/** What the owner is asked (tool `ask_owner`): the questions themselves, not the name of the tool. */
+function questions(args: unknown): string[] {
+  const list = record(args)?.questions;
+  if (!Array.isArray(list)) return [];
+  return list.map((entry) => cut(record(entry)?.question, 2 * BUBBLE_CHARS)).filter(Boolean);
+}
+
+/** One agent hands work to the next, or the owner hands it to one; `handoffSpeaker` says over whom it is said. */
+function handoff(data: Record<string, unknown>): Draft[] {
+  if (data.phase === "failed" || typeof data.to !== "string") return [];
+  if (data.from === OWNER) return [{ kind: "order", tone: "order", text: "Übernimm das bitte." }];
+  if (typeof data.from !== "string" || data.from === data.to) return [];
+  const step = STEP_LABEL[String(data.step)];
+  return [{ kind: "speech", tone: "speech", text: step ? `Du bist dran: ${step}.` : "Du bist dran.", to: data.to }];
+}
+
+/** Over whose head a handover is said: whoever hands over; an order of the owner over whoever gets it. */
+export function handoffSpeaker(data: Record<string, unknown>): string | null {
+  const speaker = data.from === OWNER || typeof data.from !== "string" ? data.to : data.from;
+  return typeof speaker === "string" ? speaker : null;
+}
+
+/** The bubbles an event gives: most events (thinking, results, usage) say nothing, a long text says several. */
+export function bubblesOfEvent(type: string, data: Record<string, unknown>, parts = BUBBLE_PARTS): Draft[] {
+  const one = (kind: BubbleKind, tone: BubbleTone, text: string): Draft[] => (text ? [{ kind, tone, text }] : []);
+  const said = (text: unknown, kind: BubbleKind = "speech", tone: BubbleTone = "speech", max = parts): Draft[] => split(text, max).map((part) => ({ kind, tone, text: part }));
+  const tool = (name: unknown, args: unknown): Draft[] => {
+    if (name !== "ask_owner") return one("action", "tool", toolLine(name, args));
+    return questions(args).flatMap((question) => split(question, 2).map((text): Draft => ({ kind: "speech", tone: "speech", text, to: OWNER })));
+  };
   switch (type) {
     case "message":
     case "model_result":
-      return draft("speech", "speech", cut(data.text, length));
+      return said(data.text);
     case "tool_call":
-      return draft("action", "tool", toolLine(data.tool, data.args));
+      return tool(data.tool, data.args);
     case "coder_step":
-      if (data.kind === "text") return draft("speech", "speech", cut(data.text, length));
-      if (data.kind === "tool_call") return draft("action", "tool", toolLine(data.tool, data.args));
-      return null;
+      if (data.kind === "text") return said(data.text);
+      if (data.kind === "tool_call") return tool(data.tool, data.args);
+      return [];
+    case "agent_handoff":
+      return handoff(data);
     case "local_implementation":
-      return draft("action", "tool", LOCAL_PHASE[String(data.phase)] ?? "");
+      return one("action", "tool", LOCAL_PHASE[String(data.phase)] ?? "");
     case "user_message":
       // System notes the runtime writes itself (approvals) are no order of the owner.
-      return String(data.text ?? "").startsWith("[System]") ? null : draft("order", "order", cut(data.text, 90));
+      return String(data.text ?? "").startsWith("[System]") ? [] : said(data.text, "order", "order", 2);
     case "approval_requested":
-      return draft("status", "alert", cut(`Braucht deine Freigabe: ${String(data.summary ?? data.tool ?? "")}`.trim(), 90));
+      return one("status", "alert", cut(`Braucht deine Freigabe: ${String(data.summary ?? data.tool ?? "")}`.trim()));
     case "error":
-      return draft("status", "alert", cut(`Fehler: ${String(data.message ?? "unbekannt")}`, 90));
+      return one("status", "alert", cut(`Fehler: ${String(data.message ?? "unbekannt")}`));
     case "budget_blocked":
-      return draft("status", "alert", "Budget aufgebraucht");
+      return one("status", "alert", "Budget aufgebraucht");
     case "stopped":
-      return draft("status", "alert", "gestoppt");
+      return one("status", "alert", "gestoppt");
     default:
-      return null;
+      return [];
   }
 }
 
-export function bubbleOf(event: AgentEvent, id: number, speaker = event.agentId, length = BUBBLE_CHARS): Bubble | null {
-  if (!speaker) return null;
-  const draft = bubbleOfEvent(event.type, event.data ?? {}, length);
-  return draft ? { ...draft, id, agentId: speaker, projectId: event.projectId || null } : null;
+/** The first bubble of an event, or null. */
+export function bubbleOfEvent(type: string, data: Record<string, unknown>): Draft | null {
+  return bubblesOfEvent(type, data)[0] ?? null;
+}
+
+/** The bubbles of a live event over `speaker`, numbered by `nextId`. */
+export function bubblesOf(event: AgentEvent, nextId: () => number, speaker = event.agentId, parts = BUBBLE_PARTS): Bubble[] {
+  if (!speaker) return [];
+  return bubblesOfEvent(event.type, event.data ?? {}, parts).map((draft) => ({ ...draft, id: nextId(), agentId: speaker, projectId: event.projectId || null }));
 }
 
 /** Adds a bubble to its agent's queue; the same words twice in a row are said once. */
@@ -162,8 +261,23 @@ export function enqueue(state: BubbleState, bubble: Bubble): BubbleState {
   return { ...state, [bubble.agentId]: { ...current, queue } };
 }
 
+const lifeOf = (bubble: Bubble) => (bubble.kind === "action" ? ACTION_LIFE_MS : BUBBLE_LIFE_MS);
+const stays = (bubble: ShownBubble, now: number) => bubble.leaveAt === undefined || now < bubble.leaveAt;
+const leavesNow = (bubble: ShownBubble, now: number) => !bubble.leaving && bubble.leaveAt !== undefined && now >= bubble.leaveAt - BUBBLE_EXIT_MS;
+
 /**
- * The state at `now`: bubbles past their life leave, and every agent whose last bubble is old enough says its next.
+ * `bubble` joins what is shown. Nothing leaves before what is above it, so the stack only ever loses its top; what no
+ * longer fits leaves now.
+ */
+function show(shown: readonly ShownBubble[], bubble: Bubble, now: number): ShownBubble[] {
+  const before = shown.at(-1)?.leaveAt ?? 0;
+  const next: ShownBubble[] = [...shown, { ...bubble, bornAt: now, leaveAt: Math.max(now + lifeOf(bubble), before + BUBBLE_EXIT_MS / 3) }];
+  const extra = next.length - MAX_SHOWN;
+  return next.map((entry, index) => (index < extra && (entry.leaveAt ?? 0) > now + BUBBLE_EXIT_MS ? { ...entry, leaveAt: now + BUBBLE_EXIT_MS, leaving: true } : entry));
+}
+
+/**
+ * The state at `now`: bubbles past their time leave, and every agent whose last bubble is old enough says its next.
  * Returns the same object when nothing changed, so React does not draw again.
  */
 export function advance(state: BubbleState, now: number): BubbleState {
@@ -171,11 +285,17 @@ export function advance(state: BubbleState, now: number): BubbleState {
   const next: Record<string, AgentBubbles> = {};
   for (const [agentId, entry] of Object.entries(state)) {
     let { shown, queue, lastAt } = entry;
-    const alive = shown.filter((bubble) => now - bubble.bornAt < BUBBLE_LIFE_MS);
-    if (alive.length !== shown.length) shown = alive;
+    if (!shown.every((bubble) => stays(bubble, now))) shown = shown.filter((bubble) => stays(bubble, now));
+    if (shown.some((bubble) => leavesNow(bubble, now))) shown = shown.map((bubble) => (leavesNow(bubble, now) ? { ...bubble, leaving: true } : bubble));
+    // What was read while it was written is there at once; everything else keeps the beat.
+    while (queue[0]?.settled) {
+      shown = show(shown, queue[0], now);
+      queue = queue.slice(1);
+      lastAt = now;
+    }
     const [first, ...rest] = queue;
-    if (first && now - lastAt >= BUBBLE_STEP_MS) {
-      shown = [...shown, { ...first, bornAt: now }].slice(-MAX_SHOWN);
+    if (first && now - lastAt >= (queue.length > 3 ? BUBBLE_FAST_STEP_MS : BUBBLE_STEP_MS)) {
+      shown = show(shown, first, now);
       queue = rest;
       lastAt = now;
     }
@@ -188,6 +308,9 @@ export function advance(state: BubbleState, now: number): BubbleState {
 
 /** Text being written, by person. */
 export type Writing = Readonly<Record<string, { text: string; at: number; projectId?: string | null }>>;
+
+/** Bubbles of a text being written count down from here, so each keeps its place while the text grows. */
+const WRITING_ID = -10;
 
 /** The events after which what was being written is stored, or was never to be. */
 export function endsWriting(type: string, data: Record<string, unknown>): boolean {
@@ -205,6 +328,7 @@ export interface BubbleFilter {
   silent?: boolean;
   /** Text while it is written. */
   writing?: boolean;
+  /** A long text in more bubbles, instead of ending early. */
   long?: boolean;
 }
 
@@ -215,7 +339,7 @@ export function passes(filter: BubbleFilter, person: string, kind: BubbleKind, s
   return !filter.onlySelected || selected === person;
 }
 
-/** What is shown over whom, with the filter applied again; the text being written comes last. */
+/** What is shown over whom, with the filter applied again; the text being written comes last, in bubbles like any other. */
 export function bubblesByPerson(state: BubbleState, filter: BubbleFilter, selected: string | null, writing: Writing = {}): Record<string, ShownBubble[]> {
   const result: Record<string, ShownBubble[]> = {};
   for (const [person, { shown }] of Object.entries(state)) {
@@ -225,8 +349,9 @@ export function bubblesByPerson(state: BubbleState, filter: BubbleFilter, select
   if (filter.writing === false) return result;
   for (const [person, { text, at, projectId }] of Object.entries(writing)) {
     if (!text.trim() || !passes(filter, person, "speech", selected)) continue;
-    const live: ShownBubble = { id: -1, agentId: person, kind: "speech", tone: "speech", text: tail(text, filter.long ? BUBBLE_LONG_CHARS : BUBBLE_CHARS), bornAt: at, writing: true, projectId };
-    result[person] = [...(result[person] ?? []).slice(1 - MAX_SHOWN), live];
+    const parts = split(text, Number.POSITIVE_INFINITY);
+    const live = parts.map((part, index): ShownBubble => ({ id: WRITING_ID - index, agentId: person, kind: "speech", tone: "speech", text: part, bornAt: at, writing: index === parts.length - 1, projectId }));
+    result[person] = [...(result[person] ?? []), ...live].slice(-MAX_SHOWN);
   }
   return result;
 }
@@ -236,7 +361,7 @@ export function withAsks(bubbles: Readonly<Record<string, readonly ShownBubble[]
   const result: Record<string, readonly ShownBubble[]> = { ...bubbles };
   for (const [person, [first]] of Object.entries(asks)) {
     if (!first) continue;
-    const ask: ShownBubble = { id: -2, agentId: person, kind: "status", tone: "alert", text: cut(`Wartet auf deine Freigabe: ${first.summary ?? first.action}`, 120), bornAt: 0, sticky: true, projectId: first.projectId };
+    const ask: ShownBubble = { id: -2, agentId: person, kind: "status", tone: "alert", text: cut(`Wartet auf deine Freigabe: ${first.summary ?? first.action}`), bornAt: 0, sticky: true, to: OWNER, projectId: first.projectId };
     // The event of the request said the same: once is enough.
     result[person] = [...(result[person] ?? []).filter((bubble) => bubble.kind !== "status"), ask].slice(-MAX_SHOWN);
   }

@@ -52,7 +52,7 @@ export function BubbleMenu({ prefs, agents, onChange }: BubbleMenuProps) {
             Text live mitschreiben
           </DropdownMenuCheckboxItem>
           <DropdownMenuCheckboxItem disabled={off} checked={prefs.bubbleLong} onSelect={stayOpen} onCheckedChange={(bubbleLong) => onChange({ bubbleLong })}>
-            Lange Blasen
+            Lange Texte ganz zeigen (mehr Blasen)
           </DropdownMenuCheckboxItem>
           <DropdownMenuCheckboxItem checked={prefs.stream} onSelect={stayOpen} onCheckedChange={(stream) => onChange({ stream })}>
             Stream der Auswahl über dem Eingabefeld
