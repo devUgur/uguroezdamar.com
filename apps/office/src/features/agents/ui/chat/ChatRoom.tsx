@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { cn } from "@ugur/core";
 import { toast, ToggleGroup, ToggleGroupItem } from "@ugur/ui";
 import { eventsBefore, sendMessage, stopThread } from "../../actions";
@@ -12,12 +12,14 @@ import { ChatUsage, LogToggle } from "./ChatControls";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
 import { ModelPicker } from "./ModelPicker";
+import { unstored, type Pending } from "./pending";
 import { ProjectDot } from "../projects/marks";
 import { ProjectPicker } from "./ProjectPicker";
 import { RunActivity } from "./RunActivity";
 import { RunFailureNotice } from "./RunFailureNotice";
 import { latestRunFailure } from "./runFailure";
-import { localRunActive, useLiveRun } from "./useLiveRun";
+import { liveLines, localRunActive, useLiveRun } from "./useLiveRun";
+import { useStickToBottom } from "./useStickToBottom";
 
 /** A page of stored events, as the API returns it; a full page means older ones may exist. */
 const EVENT_PAGE = 200;
@@ -42,8 +44,8 @@ interface ChatRoomProps {
 export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions, scopeLocked = false, compact = false, recipient }: ChatRoomProps) {
   const { thread, messages, status, approvals, events, projects } = detail;
   const project = (projects ?? []).find((entry) => entry.id === thread.projectId) ?? null;
-  const [pending, setPending] = useState<string[]>([]);
-  const scroller = useRef<HTMLDivElement>(null);
+  const [pending, setPending] = useState<Pending[]>([]);
+  const { scroller, stick } = useStickToBottom<HTMLDivElement>();
   const failure = latestRunFailure(events);
 
   // Work on a ticket is best followed step by step; a conversation reads best as a chat (ADR 0049).
@@ -58,15 +60,16 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
     initialEvents: events,
     onSettled: onRefresh,
   });
-  const { run, connected, markRunning, reset, replaceEvents, prependEvents, dropApproval } = live;
+  const { run, connected, markRunning, sync, prependEvents, dropApproval } = live;
   const transcript = useMemo(() => buildTranscript(live.events), [live.events]);
+  const lines = useMemo(() => liveLines(run), [run]);
 
-  // Fresh server data replaces the live layer: the stored history now holds what streamed in.
-  useEffect(() => {
-    reset(status.running || localRunActive(events), approvals);
-    replaceEvents(events);
-    setPending([]);
-  }, [messages, status.running, approvals, events, reset, replaceEvents]);
+  // Fresh server data takes over what it holds of the live layer, before anything is painted: the text that streamed in
+  // is never there twice, and never gone for a moment. What it does not hold yet (a run that began since) stays.
+  useLayoutEffect(() => {
+    sync(status.running || localRunActive(events), approvals, events);
+    setPending((current) => unstored(current, messages));
+  }, [messages, status.running, approvals, events, sync]);
 
   async function loadOlder() {
     const first = live.events[0]?.id;
@@ -82,18 +85,17 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
     }
   }
 
-  useEffect(() => {
-    // Only this list scrolls; scrollIntoView would also move the page or the inspector around it.
-    const list = scroller.current;
-    if (list) list.scrollTop = list.scrollHeight;
-  }, [messages, pending, run.streaming, run.activity.length, run.approvals.length, transcript.entries.length, view]);
+  // The other view starts at its end; from there the list follows by itself while it grows.
+  useEffect(stick, [view, stick]);
 
   async function send(text: string): Promise<boolean> {
-    setPending((current) => [...current, text]);
+    const sent: Pending = { text, after: messages.length };
+    setPending((current) => [...current, sent]);
+    stick();
     markRunning();
     const result = await sendMessage(thread.id, text);
     if (!result.ok) {
-      setPending((current) => current.filter((item) => item !== text));
+      setPending((current) => current.filter((item) => item !== sent));
       toast.error(result.error ?? "Nachricht konnte nicht gesendet werden.");
       return false;
     }
@@ -147,7 +149,7 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
             <>
               <MessageList messages={messages} compact={compact} />
               {failure && !run.running && !pending.length ? <RunFailureNotice failure={failure} /> : null}
-              <RunActivity pending={pending} activity={run.activity} streaming={run.streaming} running={run.running} status={run.status} />
+              <RunActivity pending={pending.map((item) => item.text)} lines={lines} running={run.running} status={run.status} compact={compact} />
             </>
           )}
           {run.approvals.map((approval) => (

@@ -1,7 +1,7 @@
 import { cn } from "@ugur/core";
 import { Button } from "@ugur/ui";
 import { AnswerOrigin } from "../chat/AnswerOrigin";
-import { MessageText } from "../chat/MessageText";
+import { TypedText } from "../chat/TypedText";
 import { StepHeader } from "./StepHeader";
 import { ToolEntry } from "./ToolEntry";
 import type { TranscriptEntry } from "./transcript";
@@ -30,15 +30,16 @@ export function RunTranscript({ entries, streaming, running, status, onLoadOlder
         </Button>
       ) : null}
       <ol className="flex flex-col gap-3" aria-label="Protokoll">
-        {entries.map((entry) => (
+        {entries.map((entry, index) => (
           <li key={entry.key}>
-            <Entry entry={entry} />
+            {/* The newest text may have been written live a moment ago: it goes on from there. */}
+            <Entry entry={entry} newest={index === entries.length - 1} />
           </li>
         ))}
       </ol>
       {streaming ? (
         <div className="text-sm">
-          <MessageText text={streaming} />
+          <TypedText text={streaming} live />
         </div>
       ) : null}
       {running ? <p className="text-xs text-muted-foreground motion-safe:animate-pulse">{status || "arbeitet …"}</p> : null}
@@ -46,7 +47,7 @@ export function RunTranscript({ entries, streaming, running, status, onLoadOlder
   );
 }
 
-function Entry({ entry }: { entry: TranscriptEntry }) {
+function Entry({ entry, newest }: { entry: TranscriptEntry; newest: boolean }) {
   switch (entry.kind) {
     case "user":
       return (
@@ -61,7 +62,7 @@ function Entry({ entry }: { entry: TranscriptEntry }) {
     case "text":
       return (
         <div className={cn("flex flex-col gap-2 text-sm", !entry.final && "text-foreground/80")}>
-          <MessageText text={entry.text} />
+          <TypedText text={entry.text} resume={newest} />
           {entry.final ? <AnswerOrigin at={entry.at} by={entry.by} /> : null}
         </div>
       );

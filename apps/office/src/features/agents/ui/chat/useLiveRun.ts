@@ -9,17 +9,73 @@ export interface ActivityLine {
   key: string;
   label: string;
   detail?: string;
-  state: "running" | "ok" | "failed" | "note";
+  /** "said": the words of the agent, shown as the message they become; "note": a remark of the platform. */
+  state: "running" | "ok" | "failed" | "note" | "said";
   /** Pairs a tool call with its result where the event names it (ADR 0049). */
   callId?: string;
+  /** The event it comes from: stored history that reaches this far holds it, and the live line goes. */
+  at: number;
 }
 
 export interface LiveRun {
   running: boolean;
   status: string;
+  /** Text being written at this moment; with the event that stores it, it becomes a line of `activity`. */
   streaming: string;
+  /** The newest event known when `streaming` began. */
+  streamingFrom: number;
   activity: ActivityLine[];
+  /** How many lines there have been: the next one is known by this number. */
+  lines: number;
   approvals: Approval[];
+}
+
+export const NO_RUN: LiveRun = { running: false, status: "", streaming: "", streamingFrom: 0, activity: [], lines: 0, approvals: [] };
+
+type Lines = Pick<LiveRun, "activity" | "lines">;
+
+/** One more line. Its key is its number, so the text being written keeps its place when it is stored. */
+function add(current: Lines, line: Omit<ActivityLine, "key">): Lines {
+  return { activity: [...current.activity, { ...line, key: `line-${current.lines}` }], lines: current.lines + 1 };
+}
+
+/** The run as the lines it shows: what happened, and at the end the text that is still being written. */
+export function liveLines(run: Pick<LiveRun, "activity" | "lines" | "streaming">): ActivityLine[] {
+  return run.streaming.trim() ? add(run, { label: run.streaming, state: "said", at: Number.POSITIVE_INFINITY }).activity : run.activity;
+}
+
+/** The live layer with `text` as words of the agent, stored by the event `at`: it takes the place of what was written. */
+function said(current: LiveRun, text: string, at: number): Lines & Pick<LiveRun, "streaming"> {
+  const words = text.trim();
+  return { streaming: "", ...(words ? add(current, { label: words, state: "said", at }) : { activity: current.activity, lines: current.lines }) };
+}
+
+export interface Stored {
+  running: boolean;
+  approvals: Approval[];
+  /** The newest stored event the fresh history holds. */
+  covered: number;
+  /** The newest event that came live. */
+  seen: number;
+}
+
+/**
+ * Fresh stored history arrived: whatever of the live layer it holds goes, the rest stays. A run that began after the
+ * history was read (a second message sent right away) keeps its lines and its text, and text of a step that is not
+ * stored yet stays while the run goes on.
+ */
+export function settle(current: LiveRun, stored: Stored): LiveRun {
+  const running = stored.running || (stored.seen > stored.covered && current.running);
+  const keepText = current.streamingFrom > stored.covered || (stored.running && stored.covered <= stored.seen);
+  return {
+    running,
+    status: running ? current.status : "",
+    streaming: keepText ? current.streaming : "",
+    streamingFrom: current.streamingFrom,
+    activity: current.activity.filter((line) => line.at > stored.covered),
+    lines: current.lines,
+    approvals: stored.approvals,
+  };
 }
 
 interface Options {
@@ -58,13 +114,7 @@ function settles(type: string, data: Record<string, unknown>): boolean {
  */
 export function useLiveRun(options: Options) {
   const { threadId, origin, onSettled } = options;
-  const [run, setRun] = useState<LiveRun>({
-    running: options.initialRunning,
-    status: options.initialRunning ? "arbeitet …" : "",
-    streaming: "",
-    activity: [],
-    approvals: options.initialApprovals,
-  });
+  const [run, setRun] = useState<LiveRun>({ ...NO_RUN, running: options.initialRunning, status: options.initialRunning ? "arbeitet …" : "", approvals: options.initialApprovals });
   const [events, setEvents] = useState<AgentEvent[]>(options.initialEvents);
   const lastId = useRef(options.initialEvents.at(-1)?.id ?? 0);
   const settledRef = useRef(onSettled);
@@ -76,7 +126,7 @@ export function useLiveRun(options: Options) {
       lastId.current = event.id;
       const data = event.data ?? {};
       setEvents((current) => [...current, event]);
-      setRun((current) => reduce(current, event.type, data));
+      setRun((current) => reduceRun(current, event));
       if (settles(event.type, data)) settledRef.current();
     },
     [threadId],
@@ -86,24 +136,25 @@ export function useLiveRun(options: Options) {
     onEvent: apply,
     onDelta: (delta) => {
       if (delta.threadId !== threadId) return;
-      setRun((current) => ({ ...current, running: true, streaming: current.streaming + delta.text }));
+      const seen = lastId.current;
+      setRun((current) => ({ ...current, running: true, streaming: current.streaming + delta.text, streamingFrom: current.streaming ? current.streamingFrom : seen }));
     },
     onReconnect: async () => (await eventsSince(threadId, lastId.current)).forEach(apply),
   });
 
   const markRunning = useCallback(() => setRun((current) => ({ ...current, running: true, status: "arbeitet …" })), []);
-  const reset = useCallback(
-    (running: boolean, approvals: Approval[]) =>
-      setRun((current) => ({ ...current, running, status: running ? current.status : "", streaming: "", activity: [], approvals })),
-    [],
-  );
-  /** Fresh stored events replace the live ones; older pages loaded before stay in front of them. */
-  const replaceEvents = useCallback((fresh: AgentEvent[]) => {
+  /**
+   * Fresh stored history replaces what it holds of the live layer. Its events replace the live ones; older pages loaded
+   * before stay in front of them.
+   */
+  const sync = useCallback((running: boolean, approvals: Approval[], fresh: AgentEvent[]) => {
     const first = fresh[0]?.id ?? Number.POSITIVE_INFINITY;
     const last = fresh.at(-1)?.id ?? 0;
+    const seen = lastId.current;
+    setRun((current) => settle(current, { running, approvals, covered: last, seen }));
     // Live events newer than the page (they arrived while it loaded) stay behind it.
     setEvents((current) => [...current.filter((event) => event.id < first), ...fresh, ...current.filter((event) => event.id > last)]);
-    lastId.current = Math.max(lastId.current, fresh.at(-1)?.id ?? 0);
+    lastId.current = Math.max(seen, last);
   }, []);
   const prependEvents = useCallback((older: AgentEvent[]) => {
     setEvents((current) => {
@@ -116,28 +167,34 @@ export function useLiveRun(options: Options) {
     [],
   );
 
-  return { run, events, connected, markRunning, reset, replaceEvents, prependEvents, dropApproval };
+  return { run, events, connected, markRunning, sync, prependEvents, dropApproval };
 }
 
 function text(value: unknown): string {
   return typeof value === "string" ? value : value === undefined ? "" : JSON.stringify(value);
 }
 
-function reduce(current: LiveRun, type: string, data: Record<string, unknown>): LiveRun {
+/** The live layer after one event of the thread. */
+export function reduceRun(current: LiveRun, event: Pick<AgentEvent, "id" | "type" | "data">): LiveRun {
+  const { id: at, type } = event;
+  const data = event.data ?? {};
   switch (type) {
     case "user_message":
       return { ...current, running: true, status: "arbeitet …" };
     case "thinking":
-      return { ...current, running: true, status: `denkt · Schritt ${text(data.step)}` };
+      // A new step: what the last one wrote without ending in an answer stays as its words.
+      return { ...current, ...said(current, current.streaming, at), running: true, status: `denkt · Schritt ${text(data.step)}` };
     case "model_result": {
-      // Text beside tool calls comes stored with the step (ADR 0049): it replaces what streamed in.
+      // Text beside tool calls comes stored with the step (ADR 0049): it takes the place of what streamed in. Without
+      // it the text of the step is the answer, which the `message` right after stores.
       const aside = text(data.text).trim();
-      if (!aside) return current;
-      const note: ActivityLine = { key: `note-${current.activity.length}`, label: aside, state: "note" };
-      return { ...current, streaming: "", activity: [...current.activity, note] };
+      return aside ? { ...current, ...said(current, aside, at) } : current;
     }
+    case "message":
+      // The answer is stored: it stays as the last line until the history that holds it has loaded.
+      return { ...current, ...said(current, text(data.text) || current.streaming, at), running: false, status: "" };
     case "coder_step":
-      return reduceCoder(current, data);
+      return reduceCoder(current, data, at);
     case "local_implementation":
       if (LOCAL_ENDED.has(text(data.phase))) return { ...current, running: false, status: "", streaming: "" };
       return { ...current, running: true, status: data.phase === "progress" ? `lokal · ${text(data.step)}` : "arbeitet lokal …" };
@@ -148,12 +205,9 @@ function reduce(current: LiveRun, type: string, data: Record<string, unknown>): 
     case "stage_paused":
       return { ...current, status: `Etappe ${text(data.stage)} fertig, geht weiter …` };
     case "tool_call": {
-      // Text streamed before a tool call is the agent thinking aloud; keep it as a note.
-      const note: ActivityLine[] = current.streaming.trim()
-        ? [{ key: `note-${current.activity.length}`, label: current.streaming.trim(), state: "note" }]
-        : [];
-      const line: ActivityLine = { key: `tool-${current.activity.length + note.length}`, label: text(data.tool), detail: text(data.args), state: "running" };
-      return { ...current, streaming: "", status: `nutzt ${text(data.tool)}`, activity: [...current.activity, ...note, line] };
+      // Text streamed before a tool call is the agent thinking aloud; it stays as its words.
+      const before = said(current, current.streaming, at);
+      return { ...current, streaming: "", status: `nutzt ${text(data.tool)}`, ...add(before, { label: text(data.tool), detail: text(data.args), state: "running", at }) };
     }
     case "tool_result": {
       const index = current.activity.findLastIndex((line) => line.label === text(data.tool) && line.state === "running");
@@ -178,8 +232,7 @@ function reduce(current: LiveRun, type: string, data: Record<string, unknown>): 
     }
     case "policy_allowed": {
       const policy = (data.policy ?? {}) as Record<string, unknown>;
-      const line: ActivityLine = { key: `policy-${current.activity.length}`, label: `Automatisch erlaubt: ${text(data.detail)}`, detail: text(policy.reason), state: "note" };
-      return { ...current, activity: [...current.activity, line] };
+      return { ...current, ...add(current, { label: `Automatisch erlaubt: ${text(data.detail)}`, detail: text(policy.reason), state: "note", at }) };
     }
     case "approval_decided":
       return { ...current, running: true, status: "verarbeitet die Freigabe …", approvals: current.approvals.filter((a) => a.id !== text(data.approvalId)) };
@@ -189,17 +242,17 @@ function reduce(current: LiveRun, type: string, data: Record<string, unknown>): 
 }
 
 /** The coder on a node (ADR 0049): its text and tool calls feed the same activity list as a cloud run. */
-function reduceCoder(current: LiveRun, data: Record<string, unknown>): LiveRun {
+function reduceCoder(current: LiveRun, data: Record<string, unknown>, at: number): LiveRun {
   const base = { ...current, running: true };
   switch (data.kind) {
     case "text":
-      return { ...base, streaming: "", activity: [...current.activity, { key: `note-${current.activity.length}`, label: text(data.text), state: "note" }] };
+      return { ...base, ...said(current, text(data.text), at) };
     case "tool_call":
       return {
         ...base,
         streaming: "",
         status: `lokal · nutzt ${text(data.tool)}`,
-        activity: [...current.activity, { key: `tool-${current.activity.length}`, label: text(data.tool), detail: text(data.args), state: "running", callId: text(data.callId) }],
+        ...add(current, { label: text(data.tool), detail: text(data.args), state: "running", callId: text(data.callId), at }),
       };
     case "tool_result": {
       const index = current.activity.findLastIndex((line) => line.callId === text(data.callId) && line.state === "running");

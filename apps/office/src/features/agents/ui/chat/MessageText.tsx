@@ -8,9 +8,24 @@ export function MessageText({ text }: { text: string }) {
   return <div className="flex flex-col gap-3 leading-relaxed break-words">{blocks(text)}</div>;
 }
 
+/**
+ * A text cut off while it is written: bold or inline code that is open at the end is closed, so its marks never stand
+ * there as raw signs for a moment. An open code block needs nothing: it runs to the end of the text anyway.
+ */
+export function closeOpenMarks(text: string): string {
+  if ((text.match(/```/g)?.length ?? 0) % 2 === 1) return text;
+  const line = text.slice(text.lastIndexOf("\n") + 1);
+  // A mark cut in half waits for its other half.
+  if (/(^|[^*])\*$/.test(line) && (line.match(/\*\*/g)?.length ?? 0) % 2 === 0) return text.slice(0, -1);
+  if ((line.match(/`/g)?.length ?? 0) % 2 === 1) return line.endsWith("`") ? text.slice(0, -1) : `${text}\``;
+  if ((line.match(/\*\*/g)?.length ?? 0) % 2 === 1) return line.endsWith("**") ? text.slice(0, -2) : `${text}${line.endsWith("*") ? "*" : "**"}`;
+  return text;
+}
+
 function blocks(text: string): ReactNode[] {
   const nodes: ReactNode[] = [];
-  const parts = text.split(/```[^\n]*\n?([\s\S]*?)```/g);
+  // A code block nobody closed runs to the end, as in Markdown: while it is written it is code already.
+  const parts = text.split(/```[^\n]*\n?([\s\S]*?)(?:```|$)/g);
   parts.forEach((part, index) => {
     if (index % 2 === 1) {
       nodes.push(

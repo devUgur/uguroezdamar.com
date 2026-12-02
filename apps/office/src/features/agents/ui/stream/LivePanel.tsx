@@ -9,6 +9,8 @@ import { plain, tail } from "../bubbles/bubbles";
 import { useNow } from "../board/useNow";
 import { ACTIVITY_LABEL, type AgentLiveState } from "../office/agentState";
 import { TokenMeter } from "../transcript/TokenMeter";
+import { STREAM_PACE } from "../typing/reveal";
+import { useReveal } from "../typing/useReveal";
 import type { TranscriptEntry } from "../transcript/transcript";
 import { runsOf } from "./runs";
 import { useActivity } from "./useActivity";
@@ -33,10 +35,12 @@ export const LivePanel = memo(function LivePanel({ person, seat, state, tasks, o
   const run = useMemo(() => runsOf(events, tasks, now ?? 0)[0], [events, tasks, now]);
   const lines = run ? run.entries.filter((entry) => entry.kind !== "step").slice(-LINES) : [];
   const streaming = run ? (writing[run.threadId] ?? "") : "";
+  // Text arrives in bursts of a second; it is written out evenly.
+  const written = useReveal(streaming, STREAM_PACE);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
-  }, [lines.length, streaming]);
+  }, [lines.length, written]);
 
   const activity = state?.activity ?? "idle";
   return (
@@ -62,7 +66,7 @@ export const LivePanel = memo(function LivePanel({ person, seat, state, tasks, o
         ))}
         {streaming ? (
           <p className="break-words">
-            {tail(streaming, 600)}
+            {tail(streaming.slice(0, written), 600)}
             <span className="ml-0.5 inline-block h-3 w-1 translate-y-0.5 bg-current motion-safe:animate-pulse" />
           </p>
         ) : null}
