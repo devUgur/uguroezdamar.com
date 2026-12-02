@@ -97,3 +97,38 @@ Offen: der Wissensgraph als eigener Punkt im Menü und als wirkliches Bild (heut
 | 7 | Einstufung der Tickets durch ein kleines Modell | bessere Modellwahl | klein, erst nach 1 |
 
 Bewusst nicht: A2A, Graphdatenbank, weitere Rollen, Tausch der Workflow-Maschine.
+
+## Stand der Schritte
+
+### Schritt 1, erster Teil: Auswertung aus echter Arbeit (gebaut 02.12.2026)
+
+`GET /api/quality?days=` (`apps/api/src/evaluation/scorecard.ts`) und die Seite *Einstellungen → Qualität*:
+
+- **Umsetzungen** je Mitarbeiter, Modell und Ort (Cloud oder Rechner): Anzahl, Anteil im ersten Anlauf bestanden, von der QA zurückgegeben, an den Owner übergeben, gescheitert, offen, Kosten je bestandener Umsetzung, mittlere Dauer. Eine Umsetzung zählt danach, was die QA im selben Lauf als Nächstes entschied; kein Modell bewertet.
+- **Prüfungen der QA** je Modell: bestanden, Nacharbeit, an den Owner, ohne Ergebnis.
+- **Regeln je Schritt:** die vier vorhandenen Prüfer (`workflow/scorers.ts`), die bisher niemand las.
+- **Was nicht durchging:** die neuesten 30 mit Grund und Verweis ins Gespräch. Das ist das Material für die Regressionssammlung.
+
+Belegt durch `tests/api-quality.test.ts`. Zahlen von dev habe ich nicht gesehen.
+
+### Schritt 1, zweiter Teil: Regressionssammlung zum Wiederholen (offen, braucht eine Entscheidung)
+
+Eine Aufgabe lässt sich nur wiederholen, wenn sie jedes Mal vom selben Stand beginnt. Heute startet eine Umsetzung vom aktuellen Zielbranch, und ein bestandenes Ticket wird gemergt; dieselbe Aufgabe ein zweites Mal wäre dann schon erledigt. Nötig sind deshalb:
+
+1. Ein eigenes Repository nur für diese Aufgaben, dessen Pull Requests nie gemergt werden, und ein Projekt dafür mit eigenem Budget. Das legt der Owner an.
+2. Ein fester Ausgangsstand je Aufgabe (Commit), von dem der Arbeitszweig abzweigt. Das ist eine Änderung am Start der Umsetzung (`nodes/implement.ts` und der Weg in der Cloud).
+3. Eine Aufgabe als Datei im Repository der Plattform (Titel, Beschreibung, Abnahmekriterien, Ausgangsstand, erwartetes Ergebnis), entnommen aus „Was nicht durchging“.
+4. Eine Runde: alle Aufgaben als Tickets starten, Ergebnis je Runde aus derselben Auswertung, nebeneinander je Modell und Stand der Prompts.
+
+Eine Runde kostet echtes Geld oder Kontingent des Abos; deshalb nur auf Befehl, nie von selbst.
+
+### Schritt 2: Aufräumen (gebaut 02.12.2026)
+
+| Was | Getan |
+| --- | --- |
+| Toter Planungszweig „review“ → „architecture“ mit `conceptVerdict` und `MAX_CONCEPT_REWORK` | entfernt |
+| Kosten- und Token-Grenzen je Ticket, berechnet und nie gelesen | werden nicht mehr berechnet; die Spalten bleiben leer. Was ein Ticket kosten darf, ist das Limit des Owners (`work/limits.ts`), das die Laufzeit durchsetzt |
+| `memory_save` ohne Rolle: Projekt-Notizen wurden gelesen, konnten aber nicht entstehen | der Planer hat das Werkzeug: Entscheidungen und Konventionen fallen in der Planung, und der feste Prompt des Chefs hat ein Budget (`tests/api-prompt-budget.test.ts`) |
+| Widerspruch im Masterplan zum Wissensgraphen | klargestellt: der erste (ADR 0044) ist entfernt, der heutige aus Bestandsdaten (ADR 0056, G1) läuft |
+
+Nicht angefasst, mit Grund: die doppelten Spalten `agents.tools` und `agents.model_alias` (eine Migration, die Spalten löscht, gehört zu Schritt 3, wenn Rollen ohnehin Daten werden); `sandbox_run` ohne Rolle (das Werkzeug hängt am Prüfauftrag auf den Rechnern, `nodes/executor.ts`; ob es entfällt, entscheidet sich mit den Sandboxes).

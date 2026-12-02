@@ -291,7 +291,7 @@ Der Stapel ist breiter geworden, als ein Einzelner ihn braucht. Regel: Was dem W
 | Open Source (P6), Projektvorlagen, DevOps-Provisionierung (6b) | **ruht** | erst wenn der eigene Betrieb trägt |
 | GitHub Projects V2 mit eigener OAuth App | **entfernt** (30.11.2026) | ADR 0046 ersetzt den Zugang; Issues reichen als Spiegel |
 | Portfolio-Produkte im Portal (`/portfolio`) | **ruht** | Gruppierung ohne Nutzer; die Site liest ihre Inhalte aus Git |
-| Wissensgraph, episodisches Gedächtnis, Context Assembler | **entfernt** (30.11.2026) | ohne Daten und Aufrufer; siehe Phase 0 |
+| Der erste Wissensgraph (ADR 0044), episodisches Gedächtnis, Context Assembler | **entfernt** (30.11.2026) | ohne Daten und Aufrufer; siehe Phase 0. Der heutige Wissensgraph ist ein anderer: aus Bestandsdaten je Anfrage gebaut (ADR 0056, G1) und läuft |
 | Graphify im Portal-Agenten | **ruht** | lokaler Pilot genügt |
 | Rollen Tech Lead, Scrum Master, DevOps | **aus dem Büro nehmen** | bleiben als Rollenprofil im Katalog, bekommen keinen Platz, bis ein Ablauf sie braucht |
 | Schritt „Bericht“ durch ein Modell | **bleibt weg** | der Bericht entsteht aus Ereignissen |
