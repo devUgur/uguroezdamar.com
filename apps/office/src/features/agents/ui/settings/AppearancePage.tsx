@@ -3,7 +3,7 @@
 import { ExternalLinkIcon, LogOutIcon, MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
 import { Button, ToggleGroup, ToggleGroupItem, useThemeChoice } from "@ugur/ui";
 import { Block, listBox, Page } from "@/src/ui/parts";
-import { speakersOf, withSpeakers, type Speakers, type StagePrefs } from "../hud/stagePrefs";
+import { speakersOf, TEXT_SIZES, withSpeakers, type Speakers, type StagePrefs } from "../hud/stagePrefs";
 import { useStagePrefs } from "../hud/useStagePrefs";
 
 interface AppearancePageProps {
@@ -54,6 +54,17 @@ export function AppearancePage({ email, owner, portalUrl }: AppearancePageProps)
       <Block title="Darstellung">
         <ul className={listBox}>
           <Choice label="Farben" value={prefs ? (theme ?? "system") : undefined} options={THEMES} onChange={setTheme} />
+          <Choice
+            label="Textgröße"
+            hint="Für das ganze Office, in kleinen Schritten."
+            value={prefs?.textSize}
+            options={[
+              { value: "compact", label: "Kompakt" },
+              { value: "normal", label: "Normal" },
+              { value: "large", label: "Groß" },
+            ]}
+            onChange={(textSize) => setPrefs({ textSize: TEXT_SIZES.find((size) => size === textSize) ?? "normal" })}
+          />
           <Choice
             label="Büro als"
             hint="Die Karte braucht keine Grafikkarte."

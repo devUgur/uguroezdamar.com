@@ -23,7 +23,12 @@ export interface StagePrefs {
   bubbleLong: boolean;
   /** The run of whoever is selected, live over the input, while the inspector is closed. */
   stream: boolean;
+  /** All text of the office a step smaller or larger; small steps, so nothing breaks. */
+  textSize: TextSize;
 }
+
+export const TEXT_SIZES = ["compact", "normal", "large"] as const;
+export type TextSize = (typeof TEXT_SIZES)[number];
 
 /** Who speaks: everybody, whoever is selected, or nobody. */
 export type Speakers = "all" | "selected" | "none";
@@ -37,7 +42,7 @@ export function withSpeakers(speakers: Speakers): Partial<StagePrefs> {
   return { bubbles: speakers === "all", bubbleOnlySelected: false, bubbleSelected: speakers === "selected" };
 }
 
-export const DEFAULT_PREFS: StagePrefs = { mode: "3d", labels: "all", quality: "auto", inspectorOpen: true, inspectorWidth: 384, bubbles: false, bubbleKinds: [...BUBBLE_KINDS], bubbleMuted: [], bubbleOnlySelected: false, bubbleSelected: true, bubbleWriting: true, bubbleLong: false, stream: true };
+export const DEFAULT_PREFS: StagePrefs = { mode: "3d", labels: "all", quality: "auto", inspectorOpen: true, inspectorWidth: 384, bubbles: false, bubbleKinds: [...BUBBLE_KINDS], bubbleMuted: [], bubbleOnlySelected: false, bubbleSelected: true, bubbleWriting: true, bubbleLong: false, stream: true, textSize: "normal" };
 
 /** An agent, or the developer of one seat ("developer@node:…"). */
 const AGENT_ID = /^[A-Za-z0-9-]{1,60}(?:@[A-Za-z0-9:-]{1,70})?$/;
@@ -69,5 +74,6 @@ export function parsePrefs(stored: string | null): StagePrefs {
     bubbleWriting: value.bubbleWriting !== false,
     bubbleLong: value.bubbleLong === true,
     stream: value.stream !== false,
+    textSize: oneOf(value.textSize, TEXT_SIZES, DEFAULT_PREFS.textSize),
   };
 }

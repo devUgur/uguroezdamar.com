@@ -5,10 +5,10 @@ import { cn } from "@ugur/core";
 import { toast, ToggleGroup, ToggleGroupItem } from "@ugur/ui";
 import { eventsBefore, sendMessage, stopThread } from "../../actions";
 import { RunTranscript } from "../transcript/RunTranscript";
-import { TokenMeter } from "../transcript/TokenMeter";
 import { buildTranscript } from "../transcript/transcript";
 import type { ModelCatalog, ThreadDetail } from "../../types";
 import { ApprovalCard } from "./ApprovalCard";
+import { ChatUsage, LogToggle } from "./ChatControls";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
 import { ModelPicker } from "./ModelPicker";
@@ -115,7 +115,7 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
           {liveOrigin ? (connected ? "live" : "verbindet …") : "API nicht konfiguriert"}
         </span>
         <ViewToggle view={view} onChange={setView} />
-        <TokenMeter totals={transcript.totals} />
+        <ChatUsage totals={transcript.totals} />
         {scopeLocked ? (
           <ProjectChip id={thread.projectId} name={project?.name ?? thread.projectId} />
         ) : (
@@ -124,14 +124,6 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
         {headerActions}
       </header>
       )}
-
-      {compact ? (
-        <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1.5">
-          <ViewToggle view={view} onChange={setView} />
-          <ProjectChip id={thread.projectId} name={project?.name ?? thread.projectId} />
-          <TokenMeter totals={transcript.totals} className="ml-auto" />
-        </div>
-      ) : null}
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
         <div className={cn("mx-auto flex max-w-3xl flex-col gap-6", compact ? "gap-4 px-3 py-3" : "px-4 py-6 sm:px-6 sm:py-8")}>
@@ -178,14 +170,21 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
               onChanged={onRefresh}
             />
             {compact ? (
-              <>
-                <span className="min-w-0 truncate px-1 text-xs text-muted-foreground" title={project?.repo ? `Repository ${project.repo}` : "Kein Repository: lesen mit Angabe des Namens, schreiben nur im Projekt"}>
-                  {project?.name ?? "Firma"}
-                </span>
-                <span className="ml-auto flex shrink-0 items-center">{headerActions}</span>
-              </>
+              // In the inspector there is no bar over the chat: the protocol switch sits here, beside the input.
+              <span className="ml-auto flex shrink-0 items-center">
+                <LogToggle log={view === "log"} onChange={(log) => setView(log ? "log" : "chat")} />
+                {headerActions}
+              </span>
             ) : null}
           </>
+        }
+        footer={
+          compact ? (
+            <>
+              <ProjectChip id={thread.projectId} name={project?.name ?? thread.projectId} />
+              <ChatUsage totals={transcript.totals} className="-mr-1.5 h-6" />
+            </>
+          ) : undefined
         }
         onSend={send} onStop={() => void stop()} />
     </div>
