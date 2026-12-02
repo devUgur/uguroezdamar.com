@@ -12,7 +12,7 @@ import { CODERS } from "../tooling/cli/src/coders/registry.ts";
 import { CoderVault, envSession } from "../tooling/cli/src/coders/vault.ts";
 import { coderArgs, coderImage, gitArgs, validImplementJob } from "../tooling/cli/src/commands/node-implement.ts";
 import { redactOutput } from "../tooling/cli/src/commands/node-job.ts";
-import { apiHarness } from "./_helpers/api-env.ts";
+import { apiHarness, aroundTheClock } from "./_helpers/api-env.ts";
 
 /**
  * ADR 0052: several coding CLIs behind one contract. Which one takes a ticket is the platform's decision; how it signs
@@ -294,6 +294,7 @@ describe("a plan without quota", () => {
     const agents = { get: () => ({ chat: async (input: { text: string }) => { chats.push(input.text); return { accepted: true }; }, resume: async () => ({ accepted: true }), stop: async () => undefined }) };
     const sessions = { get: () => ({ dispatch: async (job: ImplementJob) => { dispatched.push(job); return true; } }) };
     const h = apiHarness({ AGENTS: agents, NODE_SESSIONS: sessions, AGENT_GITHUB_TOKEN: "test-token" });
+    await aroundTheClock(h);
     vi.stubGlobal("fetch", vi.fn(async (input: string | URL) => (String(input).includes("/git/ref/heads/main") ? json({ object: { sha: BASE } }) : json({ message: "Not Found" }, 404))));
     await h.db.prepare("INSERT INTO projects (id, tenant_id, name, repo, status, default_branch, write_mode, model_policy) VALUES ('mnp', 'owner', 'P', 'devUgur/mein-neues-projekt', 'active', 'main', 'pr-only', ?)").bind(project.policy).run();
     await h.db.prepare("INSERT INTO project_policies (tenant_id, project_id, level) VALUES ('owner', 'mnp', 'max')").run();

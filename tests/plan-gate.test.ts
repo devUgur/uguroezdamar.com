@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { findLocalSeat } from "../apps/api/src/nodes/implement.ts";
 import { placeImplementation } from "../apps/api/src/nodes/placement.ts";
 import { recordQuotaUse } from "../apps/api/src/usage/coder-quota.ts";
@@ -15,6 +15,8 @@ const DAY = 24 * HOUR;
 // Wednesday, 02.12.2026, 11:00 in Berlin.
 const NOW = Date.parse("2026-12-02T10:00:00Z");
 const ALWAYS = { ...DEFAULT_PLAN_POLICY, windowHours: 24 };
+
+afterEach(() => vi.useRealTimers());
 
 const quota = (session: number, week: number, more: Partial<GateQuota["week"]> = {}): GateQuota => ({
   session: { units: session, ceiling: 10, resetsAt: NOW + 2 * HOUR },
@@ -66,6 +68,14 @@ describe("the gate of a plan", () => {
     expect(withinHours({ ...night, windowStartHour: 20, windowHours: 10 }, late).ok).toBe(true);
   });
 
+  it("reads the hours from the owner's clock, in winter and in summer", () => {
+    const open = (iso: string) => withinHours(DEFAULT_PLAN_POLICY, Date.parse(iso)).ok;
+    // Winter, Berlin is an hour ahead of UTC: open from 6:00, closed from 0:00.
+    expect([open("2026-12-03T04:59:00Z"), open("2026-12-03T05:00:00Z"), open("2026-12-03T22:59:00Z"), open("2026-12-03T23:00:00Z")]).toEqual([false, true, true, false]);
+    // Summer, two hours ahead.
+    expect([open("2026-07-01T03:59:00Z"), open("2026-07-01T04:00:00Z"), open("2026-07-01T21:59:00Z"), open("2026-07-01T22:00:00Z")]).toEqual([false, true, true, false]);
+  });
+
   it("says why in the owner's words", () => {
     expect(gateText({ ok: false, why: "hours", until: Date.parse("2026-12-03T05:00:00Z") }, "P1", DEFAULT_PLAN_POLICY, "Max")).toBe("Tickets über das Abo „Max“ starten nur zwischen 6 und 0 Uhr; es wartet bis Do., 06:00.");
     expect(gateText({ ok: false, why: "session", until: null }, "P2", DEFAULT_PLAN_POLICY, "Max")).toBe("Das 5-Stunden-Fenster des Abos „Max“ ist für Planung voll (ab 70 %); es wartet.");
@@ -74,7 +84,8 @@ describe("the gate of a plan", () => {
 
 const NODE = "d6fd9abe-5902-40bc-a333-d2176ffbb709";
 
-async function machine(policy: { reservePercent: number; windowStartHour: number; windowHours: number }) {
+/** A machine on a plan; without a policy the owner saved none and the defaults apply. */
+async function machine(policy?: { reservePercent: number; windowStartHour: number; windowHours: number }) {
   const h = apiHarness({ NODE_SESSIONS: { get: () => ({}) } });
   await h.db.prepare("INSERT INTO projects (id, tenant_id, name, repo, status, default_branch, write_mode, model_policy) VALUES ('mnp', 'owner', 'P', 'devUgur/mein-neues-projekt', 'active', 'main', 'pr-only', 'open')").run();
   await h.db.prepare("INSERT INTO project_policies (tenant_id, project_id, level) VALUES ('owner', 'mnp', 'max')").run();
@@ -82,6 +93,7 @@ async function machine(policy: { reservePercent: number; windowStartHour: number
   await h.db.prepare("INSERT INTO execution_nodes (id, tenant_id, enrollment_id, name, public_key, status, capabilities_json, last_seen_at, active_session_id) VALUES (?, 'owner', 'e1', 'Desktop', 'k', 'online', ?, unixepoch(), 's1')")
     .bind(NODE, JSON.stringify({ containers: { available: true }, coders: ["claude"], jobs: ["implement", "ask"], accounts: [{ coder: "claude", label: "Max", mode: "subscription" }] }))
     .run();
+  if (!policy) return h;
   const saved = await h.request("/api/usage/quota/policy", { method: "PUT", body: { ...policy, version: 0 }, headers: { "x-portal-scopes": "organization:write" } });
   expect(saved.status).toBe(200);
   return h;
@@ -115,6 +127,24 @@ describe("a machine whose plan is held back", () => {
     const next = (Number(new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Berlin", hourCycle: "h23", hour: "numeric" }).format(Date.now())) + 2) % 24;
     const h = await machine({ reservePercent: 30, windowStartHour: next, windowHours: 1 });
     expect(await placeImplementation(h.env, "owner", "mnp", null)).toEqual({ where: "wait", reason: expect.stringContaining(`Tickets über das Abo „Max“ starten nur zwischen ${next} und`) });
+  });
+
+  it("follows the default hours when the owner saved none: by day the machine takes the ticket, at night it waits", async () => {
+    const h = await machine();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const at = async (iso: string) => {
+      vi.setSystemTime(Date.parse(iso));
+      // By this clock the machine reported in just now.
+      await h.db.prepare("UPDATE execution_nodes SET last_seen_at = ?").bind(Math.floor(Date.now() / 1000)).run();
+      return placeImplementation(h.env, "owner", "mnp", null);
+    };
+    // Thursday, 03.12.2026, 12:00 in Berlin.
+    expect(await at("2026-12-03T11:00:00Z")).toMatchObject({ where: "local", seat: { nodeId: NODE, coder: "claude" } });
+    // The same day, 03:00: the ticket waits and says until when. The owner's question is answered all the same.
+    expect(await at("2026-12-03T02:00:00Z")).toEqual({ where: "wait", reason: "Tickets über das Abo „Max“ starten nur zwischen 6 und 0 Uhr; es wartet bis Do., 06:00." });
+    expect(await findLocalSeat(h.env, "owner", "mnp", { kind: "ask", klass: "P0" })).toMatchObject({ nodeId: NODE });
+    // 06:00: the hours begin.
+    expect(await at("2026-12-03T05:00:00Z")).toMatchObject({ where: "local" });
   });
 });
 

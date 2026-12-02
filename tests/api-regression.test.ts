@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 // The API first, as the application loads it: the modules below are part of its import graph.
-import { apiHarness } from "./_helpers/api-env.ts";
+import { apiHarness, aroundTheClock } from "./_helpers/api-env.ts";
 import { caseResults, roundBranch, type RoundView } from "../apps/api/src/evaluation/regression.ts";
 import { loadScorecard } from "../apps/api/src/evaluation/scorecard.ts";
 import type { ImplementJob } from "../apps/api/src/nodes/port.ts";
@@ -42,6 +42,7 @@ async function project(h: ReturnType<typeof setup>, level = "max") {
 }
 
 async function machine(h: ReturnType<typeof setup>) {
+  await aroundTheClock(h);
   await h.db.prepare("INSERT INTO node_enrollments (id, tenant_id, name, code_hash, expires_at, created_by) VALUES ('e1', 'owner', 'Rechner', 'h', unixepoch() + 600, 'test')").run();
   await h.db.prepare("INSERT INTO execution_nodes (id, tenant_id, enrollment_id, name, public_key, status, capabilities_json, last_seen_at, active_session_id) VALUES (?, 'owner', 'e1', 'Rechner', 'k', 'online', ?, unixepoch(), 's1')")
     .bind(NODE, JSON.stringify({ containers: { available: true }, coders: ["claude"] })).run();

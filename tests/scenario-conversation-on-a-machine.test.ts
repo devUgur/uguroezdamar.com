@@ -9,7 +9,7 @@ import { actorThread } from "../apps/api/src/runtime/thread-store.ts";
 import { resumeWaitingSteps, stepFinished } from "../apps/api/src/workflow/engine.ts";
 import { validAskJob as nodeAcceptsAsk, validImplementJob as nodeAcceptsImplement } from "../tooling/cli/src/commands/node-implement.ts";
 import { NODE_JOBS } from "../tooling/cli/src/commands/node.ts";
-import { apiHarness } from "./_helpers/api-env.ts";
+import { apiHarness, aroundTheClock } from "./_helpers/api-env.ts";
 import { memoryActorState } from "./_helpers/memory-actor.ts";
 
 /**
@@ -101,6 +101,7 @@ function setup() {
 type Harness = ReturnType<typeof setup>;
 
 async function office(h: Harness, options: { level?: string } = {}) {
+  await aroundTheClock(h);
   await h.db.prepare("INSERT INTO projects (id, tenant_id, name, repo, status, default_branch, write_mode, visibility) VALUES ('mnp', 'owner', 'Mein neues Projekt', 'devUgur/mein-neues-projekt', 'active', 'main', 'pr-only', 'private')").run();
   await h.db.prepare("INSERT INTO project_policies (tenant_id, project_id, level) VALUES ('owner', 'mnp', ?)").bind(options.level ?? "max").run();
   // Several tickets of the project at once, so that a second one can meet a busy machine (the default is one).

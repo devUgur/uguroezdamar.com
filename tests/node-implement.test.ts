@@ -4,7 +4,7 @@ import type { ImplementJob } from "../apps/api/src/nodes/port.ts";
 import { envSession } from "../tooling/cli/src/coders/vault.ts";
 import { claude } from "../tooling/cli/src/coders/claude.ts";
 import { coderArgs, validImplementJob } from "../tooling/cli/src/commands/node-implement.ts";
-import { apiHarness } from "./_helpers/api-env.ts";
+import { apiHarness, aroundTheClock } from "./_helpers/api-env.ts";
 
 /**
  * L3 (local-developer-plan.md): with a coder node online and autonomy high or max, the implementation step goes to
@@ -57,6 +57,7 @@ function setup(level: "max" | "balanced" | "manual", coders = ["claude"], git: {
 }
 
 async function start(h: ReturnType<typeof setup>) {
+  await aroundTheClock(h);
   await h.db.prepare("INSERT INTO projects (id, tenant_id, name, repo, status, default_branch, write_mode) VALUES ('mnp', 'owner', 'Mein neues Projekt', 'devUgur/mein-neues-projekt', 'active', 'main', 'pr-only')").run();
   await h.db.prepare("INSERT INTO project_policies (tenant_id, project_id, level) VALUES ('owner', 'mnp', ?)").bind(h.level).run();
   await h.db.prepare("INSERT INTO node_enrollments (id, tenant_id, name, code_hash, expires_at, created_by) VALUES ('e1', 'owner', 'Rechner', 'h', unixepoch() + 600, 'test')").run();

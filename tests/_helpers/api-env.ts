@@ -3,6 +3,7 @@ import { vi } from "vitest";
 import api from "../../apps/api/src/index.ts";
 import type { Env } from "../../apps/api/src/env.ts";
 import { pgliteSql } from "../../apps/api/src/node/postgres.ts";
+import { DEFAULT_PLAN_POLICY } from "../../apps/api/src/usage/plan-gate.ts";
 import { sqliteD1 } from "./sqlite-d1.ts";
 
 // Workers add timingSafeEqual to crypto.subtle; Node has it on the crypto module only.
@@ -69,6 +70,18 @@ export function apiHarness(extra: Record<string, unknown> = {}) {
     return { status: response.status, body: body as never, location: response.headers.get("location") };
   }
   return { env, db, kv, request };
+}
+
+/**
+ * The owner lets unattended work start at any hour. Without a saved policy the default hours apply (6 to 0 o'clock in
+ * Berlin, ADR 0059), and a test that puts a ticket on a machine's plan would pass by day and fail at night. Every test
+ * with a machine that is not about those hours says this first; tests/plan-gate.test.ts covers the hours themselves.
+ */
+export async function aroundTheClock(h: Pick<ReturnType<typeof apiHarness>, "db">, tenantId = "owner"): Promise<void> {
+  await h.db
+    .prepare("INSERT INTO plan_policy (tenant_id, reserve_percent, window_start_hour, window_hours, updated_by) VALUES (?, ?, 0, 24, 'test')")
+    .bind(tenantId, DEFAULT_PLAN_POLICY.reservePercent)
+    .run();
 }
 
 /** GitHub's signature header for a webhook body. */

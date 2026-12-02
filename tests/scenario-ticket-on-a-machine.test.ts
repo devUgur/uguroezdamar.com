@@ -3,7 +3,7 @@ import type { Env } from "../apps/api/src/env.ts";
 import { localImplementationFinished, localImplementationLost, localImplementationProgress, reconcileLocalImplementation } from "../apps/api/src/nodes/implement.ts";
 import type { ImplementJob } from "../apps/api/src/nodes/port.ts";
 import { stepFinished } from "../apps/api/src/workflow/engine.ts";
-import { apiHarness } from "./_helpers/api-env.ts";
+import { apiHarness, aroundTheClock } from "./_helpers/api-env.ts";
 
 /**
  * The proof run as a test (office master plan, S1): one ticket from "ready" to the merged pull request, implemented
@@ -51,6 +51,7 @@ function setup() {
 type Harness = ReturnType<typeof setup>;
 
 async function readyTicket(h: Harness) {
+  await aroundTheClock(h);
   await h.db.prepare("INSERT INTO projects (id, tenant_id, name, repo, status, default_branch, write_mode) VALUES ('mnp', 'owner', 'Mein neues Projekt', 'devUgur/mein-neues-projekt', 'active', 'main', 'pr-only')").run();
   await h.db.prepare("INSERT INTO project_policies (tenant_id, project_id, level) VALUES ('owner', 'mnp', 'max')").run();
   await h.db.prepare("INSERT INTO node_enrollments (id, tenant_id, name, code_hash, expires_at, created_by) VALUES ('e1', 'owner', 'Rechner', 'h', unixepoch() + 600, 'test')").run();
