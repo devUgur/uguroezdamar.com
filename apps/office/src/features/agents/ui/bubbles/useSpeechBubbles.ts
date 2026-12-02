@@ -2,77 +2,102 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AgentEvent } from "../../types";
-import { advance, BUBBLE_LONG_PARTS, BUBBLE_PARTS, bubblesOf, endsWriting, enqueue, passes, WRITING_STALE_MS, WRITTEN_SHOWN, type BubbleFilter, type BubbleState, type Writing } from "./bubbles";
+import { advance, BUBBLE_LONG_PARTS, BUBBLE_PARTS, bubblesOf, endsWriting, enqueue, passes, sentences, type Bubble, type BubbleFilter, type BubbleState } from "./bubbles";
+import { beginsAnew, newVoice, release, speak, unsaid, VOICE_IDLE_MS, wordsOf, written, type Voice } from "./voice";
 
-/** How often the bubbles move on while any are shown or waiting. */
+/** How often the bubbles move on. */
 const TICK_MS = 250;
-/** Of a text still being written only the end is kept. */
-const KEPT_CHARS = 4_000;
-/** A text that was read while it was written is split whole: its end stays where it was read. */
-const ALL_PARTS = 200;
-
-function without(writing: Writing, gone: (person: string, at: number) => boolean): Writing {
-  const kept = Object.entries(writing).filter(([person, { at }]) => !gone(person, at));
-  return kept.length === Object.keys(writing).length ? writing : Object.fromEntries(kept);
-}
+const NOTHING: BubbleState = {};
 
 /**
  * The speech bubbles of every person, fed by the office's live events (`push`) and by the text being written (`write`).
- * Off, nothing is kept; a filter applies to what arrives, and the view filters again, so a changed filter takes effect
- * at once.
+ * Text is said while it is written, sentence by sentence, and not again when it is stored. Off, nothing is kept; a
+ * filter applies to what arrives, and the view filters again, so a changed filter takes effect at once.
  */
 export function useSpeechBubbles(filter: BubbleFilter | null, selected: string | null) {
-  const [state, setState] = useState<BubbleState>({});
-  const [writing, setWriting] = useState<Writing>({});
+  const [state, setState] = useState<BubbleState>(NOTHING);
+  /** The same state, for whoever changes it between two draws: events, text and the beat all come from outside React. */
+  const store = useRef<BubbleState>(NOTHING);
+  const commit = useCallback((next: BubbleState) => {
+    if (next === store.current) return;
+    store.current = next;
+    setState(next);
+  }, []);
   const latest = useRef({ filter, selected });
   latest.current = { filter, selected };
   const ids = useRef(0);
   /** Text being written names its conversation, not its project: the events of the conversation do. */
   const projects = useRef(new Map<string, string | null>());
-  /** Who is being read at this moment: what they wrote needs no second telling, bubble by bubble. */
-  const writers = useRef(new Set<string>());
+  /** What each person writes, or wrote last. */
+  const voices = useRef(new Map<string, Voice>());
 
-  const push = useCallback((event: AgentEvent, speaker: string | null | undefined = event.agentId) => {
-    const { filter: current, selected: chosen } = latest.current;
-    if (event.threadId && event.projectId !== undefined) projects.current.set(event.threadId, event.projectId || null);
-    if (!current || !speaker) return;
-    const ends = endsWriting(event.type, event.data ?? {});
-    const read = ends && writers.current.delete(speaker);
-    if (ends) setWriting((before) => without(before, (person) => person === speaker));
-    const said = bubblesOf(event, () => (ids.current += 1), speaker, read ? ALL_PARTS : current.long ? BUBBLE_LONG_PARTS : BUBBLE_PARTS).filter((bubble) => passes(current, bubble.agentId, bubble.kind, chosen));
-    if (!said.length) return;
-    // Speech that was read as it came stays as it stood; only what is new keeps the beat.
-    const settled = read && said.every((bubble) => bubble.kind === "speech");
-    const bubbles = settled ? said.slice(-WRITTEN_SHOWN).map((bubble) => ({ ...bubble, settled })) : said;
-    setState((before) => bubbles.reduce(enqueue, before));
-  }, []);
+  /**
+   * Says what `voice` has ready: the sentences that have ended, or all of it ("all": nobody goes on writing), and
+   * `more` after it. "over": the text is stored or broken off, what is written next is another one.
+   */
+  const say = useCallback(
+    (voice: Voice, how: "sentences" | "all" | "over" = "sentences", more = "") => {
+      const { ready, rest } = release(voice.rest, how !== "sentences");
+      const pieces = sentences(more ? `${ready}\n${more}` : ready);
+      const line = (text: string): Bubble => ({ id: (ids.current += 1), agentId: voice.speaker, kind: "speech", tone: "speech", text, projectId: voice.projectId });
+      const said = speak(store.current, { ...voice, rest }, pieces, line, latest.current.filter?.long ? BUBBLE_LONG_PARTS : BUBBLE_PARTS, Date.now());
+      voices.current.set(voice.speaker, how === "over" ? { ...said.voice, open: null, closed: true } : said.voice);
+      commit(said.state);
+    },
+    [commit],
+  );
 
-  const write = useCallback((speaker: string, text: string, threadId?: string) => {
-    const { filter: current, selected: chosen } = latest.current;
-    if (!current || current.writing === false || !passes(current, speaker, "speech", chosen)) return;
-    writers.current.add(speaker);
-    setWriting((before) => ({ ...before, [speaker]: { text: ((before[speaker]?.text ?? "") + text).slice(-KEPT_CHARS), at: Date.now(), projectId: projects.current.get(threadId ?? "") ?? null } }));
-  }, []);
+  const push = useCallback(
+    (event: AgentEvent, speaker: string | null | undefined = event.agentId) => {
+      const { filter: current, selected: chosen } = latest.current;
+      if (event.threadId && event.projectId !== undefined) projects.current.set(event.threadId, event.projectId || null);
+      if (!current || !speaker) return;
+      const data = event.data ?? {};
+      const voice = voices.current.get(speaker);
+      const words = wordsOf(event.type, data);
+      const missing = voice && words ? unsaid(voice.all, words) : null;
+      if (voice && missing !== null) {
+        // It was said while it was written: only what is still missing of it is added.
+        say({ ...voice, all: words }, "over", passes(current, speaker, "speech", chosen) ? missing : "");
+        return;
+      }
+      if (voice && !voice.closed && (endsWriting(event.type, data) || beginsAnew(event.type))) say(voice, "over");
+      if (beginsAnew(event.type)) voices.current.delete(speaker);
+      const said = bubblesOf(event, () => (ids.current += 1), speaker, current.long ? BUBBLE_LONG_PARTS : BUBBLE_PARTS).filter((bubble) => passes(current, bubble.agentId, bubble.kind, chosen));
+      // Words that come stored right away are known, too: the same text right after (the answer of a coder) is not said twice.
+      if (words) voices.current.set(speaker, { ...newVoice(speaker, event.projectId, Date.now()), all: words, closed: true });
+      if (said.length) commit(said.reduce(enqueue, store.current));
+    },
+    [commit, say],
+  );
+
+  const write = useCallback(
+    (speaker: string, text: string, threadId?: string) => {
+      const { filter: current, selected: chosen } = latest.current;
+      if (!current || current.writing === false || !passes(current, speaker, "speech", chosen)) return;
+      const now = Date.now();
+      const before = voices.current.get(speaker);
+      const voice = before && !before.closed ? before : newVoice(speaker, projects.current.get(threadId ?? "") ?? null, now);
+      say(written(voice, text, now));
+    },
+    [say],
+  );
 
   const enabled = filter !== null;
   useEffect(() => {
-    if (enabled) return;
-    setState({});
-    setWriting({});
-    writers.current.clear();
-  }, [enabled]);
-
-  const busy = Object.keys(state).length > 0 || Object.keys(writing).length > 0;
-  useEffect(() => {
-    if (!busy) return;
-    setState((before) => advance(before, Date.now()));
+    if (!enabled) {
+      voices.current.clear();
+      commit(NOTHING);
+      return;
+    }
     const timer = setInterval(() => {
       const now = Date.now();
-      setState((before) => advance(before, now));
-      setWriting((before) => without(before, (_person, at) => now - at > WRITING_STALE_MS));
+      // A sentence nobody ends (a lost connection, a pause) is said as far as it got.
+      for (const voice of [...voices.current.values()]) if (!voice.closed && voice.rest.trim() && now - voice.at > VOICE_IDLE_MS) say(voice, "all");
+      commit(advance(store.current, now));
     }, TICK_MS);
     return () => clearInterval(timer);
-  }, [busy]);
+  }, [enabled, commit, say]);
 
-  return { bubbles: state, writing, push, write };
+  return { bubbles: state, push, write };
 }

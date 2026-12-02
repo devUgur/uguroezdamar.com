@@ -1,10 +1,18 @@
+"use client";
+
 import { memo } from "react";
 import { cn } from "@ugur/core";
 import { ArrowRightIcon, TriangleAlertIcon, UserRoundIcon, WrenchIcon } from "lucide-react";
 import type { AgentSummary } from "../../types";
 import { AgentAvatar } from "../hud/AgentAvatar";
 import { ProjectDot } from "../projects/marks";
-import { OWNER, type BubbleTone, type ShownBubble } from "./bubbles";
+import type { Pace } from "../typing/reveal";
+import { useReveal } from "../typing/useReveal";
+import { BUBBLE_CPS, BUBBLE_QUICK_CPS, OWNER, writeMs, type BubbleTone, type ShownBubble } from "./bubbles";
+
+/** How a line is written: at the speed the beat waits for (bubbles.ts). */
+const WRITE: Pace = { cps: BUBBLE_CPS };
+const WRITE_QUICK: Pace = { cps: BUBBLE_QUICK_CPS };
 
 /** Written out, so Tailwind finds the classes. Every line is solid: it is read over a moving world. */
 const TONE: Record<BubbleTone, string> = {
@@ -29,12 +37,19 @@ function Face({ bubble, speaker }: { bubble: ShownBubble; speaker: AgentSummary 
   );
 }
 
-/** One line of the chat: who, to whom, and the words. All of them look alike. */
+/**
+ * One line of the chat: who, to whom, and the words. All of them look alike. The words are written into it letter by
+ * letter; the line has its full size from the start (what is not written yet takes its room unseen), so nothing around
+ * it moves while it is written.
+ */
 function Line({ bubble, speaker, names }: { bubble: ShownBubble; speaker: AgentSummary; names: Readonly<Record<string, string>> }) {
   const order = bubble.tone === "order";
   const to = order ? speaker.name : bubble.to ? nameOf(bubble.to, names) : null;
+  // A line that comes back into view (the figure was out of sight) was written long ago: it is simply there.
+  const old = Date.now() - bubble.bornAt > writeMs(bubble.text.length, bubble.quick);
+  const written = useReveal(bubble.text, bubble.sticky ? null : bubble.quick ? WRITE_QUICK : WRITE, { whole: old });
   return (
-    <p className={cn("line-clamp-2 min-w-0 break-words", bubble.tone === "tool" && "font-mono")}>
+    <p className={cn("line-clamp-4 min-w-0 break-words", bubble.tone === "tool" && "font-mono")}>
       {bubble.projectId ? <ProjectDot id={bubble.projectId} className="mr-1.5 inline-block size-1.5 align-middle" /> : null}
       {bubble.tone === "tool" ? <WrenchIcon className="mr-1 inline size-3 align-text-bottom" /> : null}
       {bubble.tone === "alert" ? <TriangleAlertIcon className="mr-1 inline size-3 align-text-bottom text-destructive" /> : null}
@@ -46,8 +61,16 @@ function Line({ bubble, speaker, names }: { bubble: ShownBubble; speaker: AgentS
         </>
       ) : null}
       <span className="font-bold">: </span>
-      {bubble.text}
-      {bubble.writing ? <span className="ml-0.5 inline-block h-3 w-1 translate-y-0.5 bg-current motion-safe:animate-pulse" /> : null}
+      {written < bubble.text.length ? (
+        <>
+          <span>{bubble.text.slice(0, written)}</span>
+          {/* Where the writing is; it takes no room, so the words stand where they will stay. */}
+          <span aria-hidden className="-mr-0.5 border-l-2 border-current motion-safe:animate-pulse" />
+          <span className="invisible">{bubble.text.slice(written)}</span>
+        </>
+      ) : (
+        bubble.text
+      )}
     </p>
   );
 }
@@ -63,9 +86,9 @@ interface SpeechBubblesProps {
 
 /**
  * The lines over one head like the chat of a hotel game: wide, solid and all alike, with the face of who speaks and
- * two lines of text at most. The newest opens just over the head and pushes the others up a row; with nothing new they
- * move up row by row by themselves (a step of room opens beneath), all the way to the top of the window. They stay
- * fully readable on the way.
+ * four lines of text at most. The newest opens just over the head, its words are written into it, and it pushes the
+ * others up a row; with nothing new they move up row by row by themselves (a step of room opens beneath), all the way
+ * to the top of the window. They stay fully readable on the way.
  */
 export const SpeechBubbles = memo(function SpeechBubbles({ bubbles, speaker, names, onOpen }: SpeechBubblesProps) {
   if (!bubbles.length) return null;
@@ -79,7 +102,7 @@ export const SpeechBubbles = memo(function SpeechBubbles({ bubbles, speaker, nam
             key={bubble.id}
             className={cn(
               "grid justify-items-center",
-              !bubble.settled && !bubble.sticky && "animate-bubble-in motion-reduce:animate-none",
+              !bubble.sticky && "animate-bubble-in motion-reduce:animate-none",
               bubble.leaving && "animate-bubble-out motion-reduce:animate-none",
             )}
           >
@@ -89,7 +112,7 @@ export const SpeechBubbles = memo(function SpeechBubbles({ bubbles, speaker, nam
                   title={onOpen ? "Doppelklick: Verlauf öffnen" : undefined}
                   onDoubleClick={onOpen ? () => onOpen(speaker.id) : undefined}
                   className={cn(
-                    "flex w-max max-w-xl items-center gap-2 rounded-xl border py-1 pr-3 pl-1 text-left text-xs leading-snug font-medium whitespace-normal shadow-md",
+                    "flex w-max max-w-xl items-start gap-2 rounded-xl border py-1 pr-3 pl-1 text-left text-xs leading-snug font-medium whitespace-normal shadow-md",
                     onOpen && "pointer-events-auto cursor-pointer",
                     TONE[bubble.tone],
                   )}

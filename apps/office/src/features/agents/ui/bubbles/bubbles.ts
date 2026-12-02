@@ -2,9 +2,9 @@ import type { AgentEvent } from "../../types";
 
 /**
  * Speech bubbles over the figures, in the manner of a hotel game: what an agent says or does appears over its head as
- * one slim line, one after another in a steady beat. A line stays where it appeared for a while and then moves up row
- * by row, pushed by the next one or by itself, until it leaves at the top. Only the events decide what is shown;
- * nothing here talks to the API.
+ * a wide line, one after another. Each is written out letter by letter (the view does that) and the next waits until
+ * it is written and read. A line stays where it appeared for a while and then moves up row by row, pushed by the next
+ * one or by itself, until it leaves at the top. Only the events decide what is shown; nothing here talks to the API.
  */
 export const BUBBLE_KINDS = ["speech", "action", "order", "status"] as const;
 export type BubbleKind = (typeof BUBBLE_KINDS)[number];
@@ -33,8 +33,6 @@ export interface Bubble {
   projectId?: string | null;
   /** Whom it is said to: a person, an agent, or OWNER. */
   to?: string | null;
-  /** Already read while it was written: it appears at once, without the beat. */
-  settled?: boolean;
 }
 
 export interface ShownBubble extends Bubble {
@@ -46,17 +44,17 @@ export interface ShownBubble extends Bubble {
   leaveAt?: number;
   /** On its way out at the top, for BUBBLE_EXIT_MS. */
   leaving?: boolean;
-  /** Still being written: it stays and grows until the sentence is stored. */
-  writing?: boolean;
-  /** Stays until it is settled: an approval that waits for Ugur. */
+  /** Much is waiting behind it: it is written faster. */
+  quick?: boolean;
+  /** Stays until it is settled: an approval that waits for Ugur. It is there at once, not written out. */
   sticky?: boolean;
 }
 
 export interface AgentBubbles {
   shown: ShownBubble[];
   queue: Bubble[];
-  /** When the last bubble appeared: the next waits for the beat. */
-  lastAt: number;
+  /** When the newest line is written out: the next waits for that, and a pause to read. */
+  writtenAt: number;
   /** When the rows last moved up. */
   movedAt?: number;
 }
@@ -69,23 +67,29 @@ export const BUBBLE_HOLD_MS = 8_000;
 export const BUBBLE_RISE_MS = 3_000;
 /** Must match the animation `bubble-out` in app/globals.css. */
 export const BUBBLE_EXIT_MS = 900;
-/** The beat: one bubble after the other, so a long text becomes a sequence one can read. */
-export const BUBBLE_STEP_MS = 2_200;
-/** With much waiting the beat is faster, so the bubbles do not fall behind what happens. */
-export const BUBBLE_FAST_STEP_MS = 1_000;
+/** Letters per second a line is written at: the view writes it, the beat waits for it. */
+export const BUBBLE_CPS = 80;
+/** After a line is written, before the next one comes: time to read its end. */
+export const BUBBLE_PAUSE_MS = 900;
+/** With much waiting lines are written faster, so the bubbles do not fall behind what happens. */
+export const BUBBLE_QUICK_CPS = 200;
+export const BUBBLE_QUICK_PAUSE_MS = 300;
+/** More waiting than this is much. */
+const QUICK_FROM = 3;
 /** The rows over one head, enough to reach the top of a large window; whatever moves beyond the last leaves. */
 export const MAX_SHOWN = 28;
-/** Of a text being written, or just written, this many lines stand over the head at once. */
-export const WRITTEN_SHOWN = 6;
 /** What waits beyond this is old news: the oldest waiting bubble is dropped. */
 export const MAX_QUEUED = 14;
-/** One bubble is a line, two at most (the width is in SpeechBubbles.tsx): longer text is said in several. */
-export const BUBBLE_CHARS = 170;
+/** One bubble is four lines at most (the width is in SpeechBubbles.tsx): longer text is said in several. */
+export const BUBBLE_CHARS = 300;
 /** How many bubbles one text becomes at most; the transcript has the rest. */
 export const BUBBLE_PARTS = 6;
 export const BUBBLE_LONG_PARTS = 14;
-/** Text nobody finished (a lost connection) does not hang over a head for ever. */
-export const WRITING_STALE_MS = 20_000;
+
+/** How long writing `letters` takes. */
+export function writeMs(letters: number, quick = false): number {
+  return (Math.max(0, letters) / (quick ? BUBBLE_QUICK_CPS : BUBBLE_CPS)) * 1_000;
+}
 
 /** Text without its Markdown marks, in one line: a glimpse is no place for layout. */
 export function plain(value: string): string {
@@ -124,20 +128,27 @@ function words(text: string, size: number): string[] {
   return parts;
 }
 
+/** Where one sentence ends and the next begins. The number of a list ("2.") is no sentence: it stays with its point. */
+const SENTENCE_END = /(?<=[!?:;]|(?<!(?:^|\s)\d{1,3})\.)\s+/;
+
+/** A text as its sentences, each line by itself; one longer than `size` is broken at words. */
+export function sentences(value: unknown, size = BUBBLE_CHARS): string[] {
+  if (typeof value !== "string") return [];
+  return value
+    .split(/\n+/)
+    .map(plain)
+    .filter(Boolean)
+    .flatMap((line) => line.split(SENTENCE_END))
+    .flatMap((sentence) => words(sentence, size));
+}
+
 /**
  * A text as the bubbles it is said in: lines and sentences stay together where they fit, and no bubble is longer than
  * `size`. Beyond `max` bubbles the last one ends in an ellipsis.
  */
 export function split(value: unknown, max = BUBBLE_PARTS, size = BUBBLE_CHARS): string[] {
-  if (typeof value !== "string") return [];
-  const sentences = value
-    .split(/\n+/)
-    .map(plain)
-    .filter(Boolean)
-    .flatMap((line) => line.split(/(?<=[.!?:;])\s+/))
-    .flatMap((sentence) => words(sentence, size));
   const parts: string[] = [];
-  for (const sentence of sentences) {
+  for (const sentence of sentences(value, size)) {
     const last = parts.at(-1);
     if (last !== undefined && last.length + 1 + sentence.length <= size) parts[parts.length - 1] = `${last} ${sentence}`;
     else parts.push(sentence);
@@ -266,7 +277,7 @@ export function bubblesOf(event: AgentEvent, nextId: () => number, speaker = eve
 
 /** Adds a bubble to its agent's queue; the same words twice in a row are said once. */
 export function enqueue(state: BubbleState, bubble: Bubble): BubbleState {
-  const current: AgentBubbles = state[bubble.agentId] ?? { shown: [], queue: [], lastAt: 0, movedAt: 0 };
+  const current: AgentBubbles = state[bubble.agentId] ?? { shown: [], queue: [], writtenAt: 0, movedAt: 0 };
   const last = current.queue.at(-1) ?? current.shown.at(-1);
   if (last?.text === bubble.text) return state;
   const queue = [...current.queue, bubble].slice(-MAX_QUEUED);
@@ -284,54 +295,63 @@ function rise(shown: readonly ShownBubble[], now: number): ShownBubble[] {
 }
 
 /** `bubble` appears just over the head and pushes everything else up a row. */
-function show(shown: readonly ShownBubble[], bubble: Bubble, now: number): ShownBubble[] {
-  return [...rise(shown, now), { ...bubble, bornAt: now, row: 0 }];
+function show(shown: readonly ShownBubble[], bubble: Bubble, now: number, quick: boolean): ShownBubble[] {
+  return [...rise(shown, now), { ...bubble, bornAt: now, row: 0, ...(quick ? { quick } : {}) }];
 }
 
 /**
- * The state at `now`: every agent whose last bubble is old enough says its next, which pushes the others up; with
- * nothing new the rows move up by themselves, first after a while and then in a beat, and what is past the top leaves.
- * Returns the same object when nothing changed, so React does not draw again.
+ * The state at `now`: every agent whose newest line is written and read says its next, which pushes the others up;
+ * with nothing new the rows move up by themselves, first after a while and then in a beat, and what is past the top
+ * leaves. Returns the same object when nothing changed, so React does not draw again.
  */
 export function advance(state: BubbleState, now: number): BubbleState {
   let changed = false;
   const next: Record<string, AgentBubbles> = {};
   for (const [agentId, entry] of Object.entries(state)) {
-    let { shown, queue, lastAt } = entry;
+    let { shown, queue, writtenAt } = entry;
     let movedAt = entry.movedAt ?? 0;
     if (!shown.every((bubble) => stays(bubble, now))) shown = shown.filter((bubble) => stays(bubble, now));
-    // What was read while it was written is there at once; everything else keeps the beat.
-    while (queue[0]?.settled) {
-      shown = show(shown, queue[0], now);
-      queue = queue.slice(1);
-      lastAt = movedAt = now;
-    }
     const [first, ...rest] = queue;
-    if (first && now - lastAt >= (queue.length > 3 ? BUBBLE_FAST_STEP_MS : BUBBLE_STEP_MS)) {
-      shown = show(shown, first, now);
+    // What Ugur wrote himself he knows: it does not hold up the answer.
+    const quick = queue.length > QUICK_FROM || first?.tone === "order";
+    if (first && now >= writtenAt + (shown.length ? (quick ? BUBBLE_QUICK_PAUSE_MS : BUBBLE_PAUSE_MS) : 0)) {
+      shown = show(shown, first, now, quick);
       queue = rest;
-      lastAt = movedAt = now;
-    } else if (!first && shown.length && now - movedAt >= (shown.at(-1)?.row ? BUBBLE_RISE_MS : BUBBLE_HOLD_MS)) {
+      movedAt = now;
+      writtenAt = now + writeMs(first.text.length, quick);
+    } else if (!first && shown.length && now - Math.max(movedAt, writtenAt) >= (shown.at(-1)?.row ? BUBBLE_RISE_MS : BUBBLE_HOLD_MS)) {
       shown = rise(shown, now);
       movedAt = now;
     }
     if (shown !== entry.shown || queue !== entry.queue) changed = true;
-    if (shown.length || queue.length) next[agentId] = shown === entry.shown && queue === entry.queue ? entry : { shown, queue, lastAt, movedAt };
+    if (shown.length || queue.length) next[agentId] = shown === entry.shown && queue === entry.queue ? entry : { shown, queue, writtenAt, movedAt };
     else changed = true;
   }
   return changed ? next : state;
 }
 
-/** Text being written, by person. */
-export type Writing = Readonly<Record<string, { text: string; at: number; projectId?: string | null }>>;
+/**
+ * The line `id` of `speaker` says more: `text` are its words from now on. That works while it waits, or while it is
+ * the newest and still stands just over the head; the same state comes back once it has moved on.
+ */
+export function extend(state: BubbleState, speaker: string, id: number, text: string, now: number): BubbleState {
+  const entry = state[speaker];
+  if (!entry) return state;
+  if (entry.queue.some((bubble) => bubble.id === id)) return { ...state, [speaker]: { ...entry, queue: entry.queue.map((bubble) => (bubble.id === id ? { ...bubble, text } : bubble)) } };
+  const last = entry.shown.at(-1);
+  if (!last || last.id !== id || last.row || last.leaving) return state;
+  const writtenAt = Math.max(entry.writtenAt, now) + writeMs(text.length - last.text.length, last.quick);
+  return { ...state, [speaker]: { ...entry, shown: [...entry.shown.slice(0, -1), { ...last, text }], writtenAt } };
+}
 
-/** Bubbles of a text being written count down from here, so each keeps its place while the text grows. */
-const WRITING_ID = -10;
-
-/** The events after which what was being written is stored, or was never to be. */
+/**
+ * The events after which the text that was being written is stored, or was never to be. A step without text of its own
+ * (`model_result` of an answer) ends nothing: its text is the answer, stored by the `message` right after.
+ */
 export function endsWriting(type: string, data: Record<string, unknown>): boolean {
   if (type === "coder_step") return data.kind === "text" || data.kind === "tool_call";
-  return type === "message" || type === "model_result" || type === "tool_call" || type === "thinking" || type === "error" || type === "stopped";
+  if (type === "model_result") return typeof data.text === "string" && data.text.trim() !== "";
+  return type === "message" || type === "tool_call" || type === "thinking" || type === "error" || type === "stopped";
 }
 
 export interface BubbleFilter {
@@ -342,7 +362,7 @@ export interface BubbleFilter {
   onlySelected: boolean;
   /** Without a selection nobody speaks. */
   silent?: boolean;
-  /** Text while it is written. */
+  /** Text is said while it is written, sentence by sentence; off: once it is stored. */
   writing?: boolean;
   /** A long text in more bubbles, instead of ending early. */
   long?: boolean;
@@ -355,19 +375,12 @@ export function passes(filter: BubbleFilter, person: string, kind: BubbleKind, s
   return !filter.onlySelected || selected === person;
 }
 
-/** What is shown over whom, with the filter applied again; the text being written comes last, in bubbles like any other. */
-export function bubblesByPerson(state: BubbleState, filter: BubbleFilter, selected: string | null, writing: Writing = {}): Record<string, ShownBubble[]> {
+/** What is shown over whom, with the filter applied again. */
+export function bubblesByPerson(state: BubbleState, filter: BubbleFilter, selected: string | null): Record<string, ShownBubble[]> {
   const result: Record<string, ShownBubble[]> = {};
   for (const [person, { shown }] of Object.entries(state)) {
     const visible = shown.filter((bubble) => passes(filter, person, bubble.kind, selected));
     if (visible.length) result[person] = visible;
-  }
-  if (filter.writing === false) return result;
-  for (const [person, { text, at, projectId }] of Object.entries(writing)) {
-    if (!text.trim() || !passes(filter, person, "speech", selected)) continue;
-    const parts = split(text, Number.POSITIVE_INFINITY);
-    const live = parts.map((part, index): ShownBubble => ({ id: WRITING_ID - index, agentId: person, kind: "speech", tone: "speech", text: part, bornAt: at, writing: index === parts.length - 1, projectId }));
-    result[person] = [...(result[person] ?? []), ...live.slice(-WRITTEN_SHOWN)];
   }
   return result;
 }

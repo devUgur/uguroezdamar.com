@@ -115,8 +115,8 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
   const selected = people.find((person) => person.id === selectedId) ?? null;
   if (chosen !== selectedId) setChosen(selectedId);
   const bubbles = useMemo(
-    () => (bubbleFilter ? withAsks(bubblesByPerson(speech.bubbles, bubbleFilter, selectedId, speech.writing), asks) : null),
-    [bubbleFilter, speech.bubbles, speech.writing, selectedId, asks],
+    () => (bubbleFilter ? withAsks(bubblesByPerson(speech.bubbles, bubbleFilter, selectedId), asks) : null),
+    [bubbleFilter, speech.bubbles, selectedId, asks],
   );
 
   const setOpen = useCallback((next: boolean) => (desktop ? setPrefs({ inspectorOpen: next }) : setSheet(next)), [desktop, setPrefs]);

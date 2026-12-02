@@ -30,9 +30,9 @@ describe("the lines of speech over one head", () => {
     expect(said).toContain("Chef-Agent dich : Mit Login?");
     expect(said.endsWith("Chef-Agent : Ich fasse zusammen.")).toBe(true);
     expect(html.match(/aria-label="an"/g)).toHaveLength(3);
-    // All alike: one shape, two lines of text at most.
+    // All alike: one shape, four lines of text at most.
     expect(html.match(/max-w-xl/g)).toHaveLength(4);
-    expect(html.match(/line-clamp-2/g)).toHaveLength(4);
+    expect(html.match(/line-clamp-4/g)).toHaveLength(4);
     // Each with the face of who speaks.
     expect(html.match(/data-slot="avatar"/g)).toHaveLength(4);
   });
@@ -53,15 +53,24 @@ describe("the lines of speech over one head", () => {
     expect(apart.join("")).not.toContain("opacity-");
   });
 
-  it("opens new lines, lets old ones leave, and leaves alone what was read or waits", () => {
-    const html = renderToStaticMarkup(
-      <SpeechBubbles speaker={chef} names={names} bubbles={[bubble(1, "geht", { leaving: true, row: 6 }), bubble(2, "gelesen", { settled: true, row: 2 }), bubble(3, "wartet", { sticky: true }), bubble(4, "neu", { row: 0 })]} />,
-    );
+  it("opens new lines, lets old ones leave, and leaves alone what waits", () => {
+    const html = renderToStaticMarkup(<SpeechBubbles speaker={chef} names={names} bubbles={[bubble(1, "geht", { leaving: true, row: 6 }), bubble(2, "wartet", { sticky: true }), bubble(3, "neu", { row: 0 })]} />);
     const rows = html.split(/<div class="grid/).slice(1);
-    expect(rows).toHaveLength(4);
+    expect(rows).toHaveLength(3);
     expect(rows[0]).toContain("animate-bubble-out");
     expect(rows[1]).not.toContain("animate-bubble-in");
-    expect(rows[2]).not.toContain("animate-bubble-in");
-    expect(rows[3]).toContain("animate-bubble-in");
+    expect(rows[2]).toContain("animate-bubble-in");
+  });
+
+  it("has its full size from the start: what is not written yet takes its room unseen", () => {
+    const rows = renderToStaticMarkup(
+      <SpeechBubbles speaker={chef} names={names} bubbles={[bubble(1, "wartet auf dich", { sticky: true }), bubble(2, "schon lange gesagt", { row: 3 }), bubble(3, "wird geschrieben", { row: 0, bornAt: Date.now() })]} />,
+    )
+      .split(/<div class="grid/)
+      .slice(1);
+    // What waits for Ugur is there at once, and so is a line written long ago that comes back into view.
+    expect(rows[0]).not.toContain("invisible");
+    expect(rows[1]).not.toContain("invisible");
+    expect(rows[2]).toContain('<span class="invisible">wird geschrieben</span>');
   });
 });

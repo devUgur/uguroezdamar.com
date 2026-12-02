@@ -7,7 +7,7 @@ import { TASK_STATUSES, type AgentSummary } from "../../types";
 import { countByStatus } from "../board/board";
 import { bubblesByPerson } from "../bubbles/bubbles";
 import { bubbleFilterOf } from "../bubbles/filter";
-import { sampleEvents } from "../bubbles/samples";
+import { sampleEvents, sampleStream } from "../bubbles/samples";
 import { useSpeechBubbles } from "../bubbles/useSpeechBubbles";
 import { CommandBar } from "../command/CommandBar";
 import { CameraDock } from "../hud/CameraDock";
@@ -79,7 +79,13 @@ export function WorldLab() {
   const select = useCallback((id: string) => setSelectedId((current) => (current === id ? null : id)), []);
   const bubbleFilter = useMemo(() => bubbleFilterOf(prefs), [prefs]);
   const speech = useSpeechBubbles(bubbleFilter, selectedId);
-  const bubbles = useMemo(() => (bubbleFilter ? bubblesByPerson(speech.bubbles, bubbleFilter, selectedId, speech.writing) : null), [bubbleFilter, speech.bubbles, speech.writing, selectedId]);
+  const bubbles = useMemo(() => (bubbleFilter ? bubblesByPerson(speech.bubbles, bubbleFilter, selectedId) : null), [bubbleFilter, speech.bubbles, selectedId]);
+  /** An answer as a real run sends it: text in bursts, then the events that store it. */
+  const { push, write } = speech;
+  const writeAnswer = useCallback(() => {
+    const { agentId, steps } = sampleStream(selectedId ?? undefined);
+    for (const { after, event, text } of steps) setTimeout(() => (event ? push(event) : write(agentId, text ?? "")), after);
+  }, [selectedId, push, write]);
 
   return (
     <TooltipProvider>
@@ -98,6 +104,9 @@ export function WorldLab() {
           </Button>
           <Button variant="secondary" size="sm" disabled={!prefs?.bubbles} title={prefs?.bubbles ? undefined : "Erst unter Ansicht einschalten"} onClick={() => sampleEvents().forEach((event) => speech.push(event))}>
             Sprechblasen-Szene
+          </Button>
+          <Button variant="secondary" size="sm" disabled={!prefs?.bubbles} title={prefs?.bubbles ? "Eine Antwort, live geschrieben wie von einem Modell" : "Erst unter Ansicht einschalten"} onClick={writeAnswer}>
+            Antwort schreiben
           </Button>
           {prefs ? <ViewMenu prefs={prefs} canDraw={canDraw !== false} camera={camera} agents={agents} onChange={setPrefs} /> : null}
           <ThemeToggle />

@@ -5,8 +5,9 @@ import {
   BUBBLE_CHARS,
   BUBBLE_EXIT_MS,
   BUBBLE_HOLD_MS,
+  BUBBLE_PAUSE_MS,
+  BUBBLE_QUICK_PAUSE_MS,
   BUBBLE_RISE_MS,
-  BUBBLE_STEP_MS,
   bubbleOfEvent,
   bubblesOf,
   bubblesOfEvent,
@@ -14,23 +15,28 @@ import {
   cut,
   endsWriting,
   enqueue,
+  extend,
   MAX_QUEUED,
   MAX_SHOWN,
   handoffSpeaker,
   ownWords,
   OWNER,
   passes,
+  sentences,
   split,
   withAsks,
-  WRITTEN_SHOWN,
+  writeMs,
   type Bubble,
   type BubbleState,
 } from "../apps/office/src/features/agents/ui/bubbles/bubbles.ts";
 import { defaultRecipients, followSelection, recipientLabel, runsFor, toggleRecipient } from "../apps/office/src/features/agents/ui/command/recipients.ts";
 import { bubbleFilterOf } from "../apps/office/src/features/agents/ui/bubbles/filter.ts";
+import { newVoice, release, speak, unsaid, wordsOf, written, type Voice } from "../apps/office/src/features/agents/ui/bubbles/voice.ts";
 import { DEFAULT_PREFS, parsePrefs, speakersOf, withSpeakers } from "../apps/office/src/features/agents/ui/hud/stagePrefs.ts";
 
 const bubble = (id: number, text = `Satz ${id}`, agentId = "chef"): Bubble => ({ id, agentId, kind: "speech", tone: "speech", text });
+/** From one line appearing to the next: it is written, then read. */
+const STEP = writeMs("Satz 1".length) + BUBBLE_PAUSE_MS;
 
 describe("speech bubbles from events", () => {
   it("cuts long text at a word and keeps short text", () => {
@@ -62,7 +68,7 @@ describe("speech bubbles from events", () => {
 
   it("says a long text in several bubbles, broken at sentences and lines", () => {
     expect(split("Kurz und gut.")).toEqual(["Kurz und gut."]);
-    const text = "Erster Satz mit etwas Inhalt. Zweiter Satz, der noch dazu passt.\n\n- Ein Punkt der Liste\n- Noch ein Punkt\n\n" + "wort ".repeat(60);
+    const text = "Erster Satz mit etwas Inhalt. Zweiter Satz, der noch dazu passt.\n\n- Ein Punkt der Liste\n- Noch ein Punkt\n\n" + "wort ".repeat(120);
     const parts = split(text, 10);
     expect(parts.length).toBeGreaterThan(2);
     expect(parts.every((part) => part.length <= BUBBLE_CHARS)).toBe(true);
@@ -102,25 +108,44 @@ describe("speech bubbles from events", () => {
 });
 
 describe("bubbles one after another", () => {
-  it("shows one bubble per beat, each pushing the others up a row", () => {
+  it("shows one bubble after the other, each once the one before is written and read, pushing the others up a row", () => {
     let state: BubbleState = {};
     for (let id = 1; id <= 3; id += 1) state = enqueue(state, bubble(id));
     state = advance(state, 10_000);
     expect(state.chef?.shown.map((entry) => [entry.id, entry.row])).toEqual([[1, 0]]);
-    expect(advance(state, 10_000 + BUBBLE_STEP_MS - 1)).toBe(state);
-    state = advance(state, 10_000 + BUBBLE_STEP_MS);
-    state = advance(state, 10_000 + 2 * BUBBLE_STEP_MS);
+    expect(advance(state, 10_000 + STEP - 1)).toBe(state);
+    state = advance(state, 10_000 + STEP);
+    state = advance(state, 10_000 + 2 * STEP);
     expect(state.chef?.shown.map((entry) => [entry.id, entry.row])).toEqual([[1, 2], [2, 1], [3, 0]]);
+  });
+
+  it("gives a long line the time it takes to write, and hurries when much is waiting or the words are Ugur's own", () => {
+    const long = "wort ".repeat(50).trim();
+    let state: BubbleState = advance(enqueue(enqueue({}, bubble(1, long)), bubble(2)), 10_000);
+    expect(advance(state, 10_000 + writeMs(long.length) + BUBBLE_PAUSE_MS - 1)).toBe(state);
+    state = advance(state, 10_000 + writeMs(long.length) + BUBBLE_PAUSE_MS);
+    expect(state.chef?.shown.map((entry) => entry.id)).toEqual([1, 2]);
+    expect(writeMs(long.length)).toBeGreaterThan(2_000);
+
+    let busy: BubbleState = {};
+    for (let id = 1; id <= 6; id += 1) busy = enqueue(busy, bubble(id));
+    busy = advance(busy, 10_000);
+    expect(busy.chef?.shown[0]?.quick).toBe(true);
+    busy = advance(busy, 10_000 + writeMs("Satz 1".length, true) + BUBBLE_QUICK_PAUSE_MS);
+    expect(busy.chef?.shown.map((entry) => entry.id)).toEqual([1, 2]);
+    const order = advance(enqueue({}, { ...bubble(1), kind: "order", tone: "order" }), 10_000);
+    expect(order.chef?.shown[0]?.quick).toBe(true);
   });
 
   it("stays for a while, then moves up row by row by itself and leaves at the top", () => {
     let state: BubbleState = advance(enqueue({}, bubble(1)), 10_000);
-    // It stays where it appeared for a while.
-    expect(advance(state, 10_000 + BUBBLE_HOLD_MS - 1)).toBe(state);
-    state = advance(state, 10_000 + BUBBLE_HOLD_MS);
+    // It stays where it appeared for a while, counted from when it is written.
+    const written = 10_000 + writeMs("Satz 1".length);
+    expect(advance(state, written + BUBBLE_HOLD_MS - 1)).toBe(state);
+    state = advance(state, written + BUBBLE_HOLD_MS);
     expect(state.chef?.shown[0]?.row).toBe(1);
     // From then on in a beat.
-    let now = 10_000 + BUBBLE_HOLD_MS;
+    let now = written + BUBBLE_HOLD_MS;
     expect(advance(state, now + BUBBLE_RISE_MS - 1)).toBe(state);
     for (let row = 2; row < MAX_SHOWN; row += 1) {
       state = advance(state, (now += BUBBLE_RISE_MS));
@@ -133,17 +158,28 @@ describe("bubbles one after another", () => {
     expect(advance(state, now + BUBBLE_EXIT_MS)).toEqual({});
   });
 
-  it("keeps the room a line gained when the next one comes, and shows at once what was read while written", () => {
+  it("keeps the room a line gained when the next one comes", () => {
     let state: BubbleState = advance(enqueue({}, bubble(1)), 10_000);
-    state = advance(state, 10_000 + BUBBLE_HOLD_MS);
-    state = advance(enqueue(state, bubble(2)), 10_000 + BUBBLE_HOLD_MS + BUBBLE_STEP_MS);
+    state = advance(state, 20_000);
+    state = advance(enqueue(state, bubble(2)), 20_000 + STEP);
     expect(state.chef?.shown.map((entry) => [entry.id, entry.row])).toEqual([[1, 2], [2, 0]]);
+  });
 
-    let read: BubbleState = {};
-    for (let id = 1; id <= 3; id += 1) read = enqueue(read, { ...bubble(id), settled: true });
-    read = advance(read, 2_000);
-    expect(read.chef?.shown.map((entry) => [entry.id, entry.row])).toEqual([[1, 2], [2, 1], [3, 0]]);
-    expect(read.chef?.queue).toEqual([]);
+  it("lets a line say more while it waits or still stands just over the head, and not once it has moved on", () => {
+    let state: BubbleState = enqueue(enqueue({}, bubble(1)), bubble(2));
+    // Waiting: the words are simply more.
+    state = extend(state, "chef", 2, "Satz 2 und mehr", 0);
+    expect(state.chef?.queue.map((entry) => entry.text)).toEqual(["Satz 1", "Satz 2 und mehr"]);
+    state = advance(state, 10_000);
+    // Shown, but not the newest of the queue's end: line 1 is the newest over the head.
+    const more = extend(state, "chef", 1, "Satz 1 geht weiter", 10_000);
+    expect(more.chef?.shown[0]?.text).toBe("Satz 1 geht weiter");
+    // The next one waits for the longer writing.
+    expect(more.chef?.writtenAt).toBe(10_000 + writeMs("Satz 1 geht weiter".length));
+    const on = advance(more, 30_000);
+    expect(on.chef?.shown.map((entry) => entry.id)).toEqual([1, 2]);
+    expect(extend(on, "chef", 1, "zu spät", 30_000)).toBe(on);
+    expect(extend(on, "nobody", 1, "x", 0)).toBe(on);
   });
 
   it("forgets what waits too long and says the same thing once", () => {
@@ -156,7 +192,7 @@ describe("bubbles one after another", () => {
   it("never shows more rows than fit over one head", () => {
     let state: BubbleState = {};
     let now = 1_000;
-    for (let id = 1; id <= MAX_SHOWN + 1; id += 1) state = advance(enqueue(state, bubble(id)), (now += BUBBLE_STEP_MS));
+    for (let id = 1; id <= MAX_SHOWN + 1; id += 1) state = advance(enqueue(state, bubble(id)), (now += 2_000));
     // The one too many is on its way out and gone a moment later.
     expect(state.chef?.shown.map((entry) => entry.leaving ?? false)).toEqual([true, ...Array.from({ length: MAX_SHOWN }, () => false)]);
     state = advance(state, now + BUBBLE_EXIT_MS);
@@ -188,21 +224,15 @@ describe("bubbles one after another", () => {
     for (const speakers of ["all", "selected", "none"] as const) expect(speakersOf(parsePrefs(JSON.stringify(withSpeakers(speakers))))).toBe(speakers);
   });
 
-  it("shows a text that is still being written in bubbles, after what was said", () => {
-    const filter = bubbleFilterOf({ ...DEFAULT_PREFS, ...withSpeakers("all") })!;
-    const state = advance(enqueue({}, bubble(1)), 5_000);
-    const writing = { chef: { text: "Ich lese gerade", at: 1 } };
-    expect(bubblesByPerson(state, filter, null, writing).chef?.map((entry) => [entry.text, entry.writing ?? false])).toEqual([["Satz 1", false], ["Ich lese gerade", true]]);
-    expect(bubblesByPerson(state, { ...filter, writing: false }, null, writing).chef).toHaveLength(1);
-    const long = bubblesByPerson({}, filter, null, { chef: { text: "Ein ganzer Satz steht schon da. ".repeat(40) + "Und der letzte wächst", at: 1 } }).chef ?? [];
-    expect(long).toHaveLength(WRITTEN_SHOWN);
-    expect(long.map((entry) => entry.writing)).toEqual([...Array.from({ length: WRITTEN_SHOWN - 1 }, () => false), true]);
-    expect(long.at(-1)?.text.endsWith("Und der letzte wächst")).toBe(true);
+  it("says an approval that waits until it is decided, and knows when written text is stored", () => {
     const asked = withAsks({ chef: [{ ...bubble(1), bornAt: 1, kind: "status" }] }, { chef: [{ id: "a", action: "x", summary: "PR öffnen", projectId: "p" }], reviewer: [] });
     expect(asked.chef).toMatchObject([{ text: "Wartet auf deine Freigabe: PR öffnen", sticky: true, projectId: "p" }]);
     expect(asked.reviewer).toBeUndefined();
     expect(endsWriting("message", {})).toBe(true);
     expect(endsWriting("coder_step", { kind: "usage" })).toBe(false);
+    // The step of an answer has no text of its own: the answer follows as a message, the written text stays until then.
+    expect(endsWriting("model_result", { step: 1 })).toBe(false);
+    expect(endsWriting("model_result", { step: 1, text: "Ich schaue nach." })).toBe(true);
   });
 
   it("are off until switched on, and a stored filter is read safely", () => {
@@ -213,6 +243,120 @@ describe("bubbles one after another", () => {
       bubbleMuted: ["chef"],
       bubbleOnlySelected: false,
     });
+  });
+});
+
+describe("text said while it is written", () => {
+  /** A speaker as the office drives it: text arrives in bursts, the stored event at the end. */
+  function speaker(max = 6) {
+    let id = 0;
+    let state: BubbleState = {};
+    let voice: Voice = newVoice("chef", null, 0);
+    const line = (text: string): Bubble => ({ id: (id += 1), agentId: "chef", kind: "speech", tone: "speech", text });
+    const say = (all: boolean, more = "") => {
+      const { ready, rest } = release(voice.rest, all);
+      const said = speak(state, { ...voice, rest }, sentences(more ? `${ready}\n${more}` : ready), line, max, 0);
+      state = said.state;
+      voice = said.voice;
+    };
+    return {
+      write: (text: string) => {
+        voice = written(voice, text, 0);
+        say(false);
+      },
+      store: (text: string) => {
+        const missing = unsaid(voice.all, text);
+        if (missing !== null) say(true, missing);
+        return missing;
+      },
+      lines: () => [...(state.chef?.shown ?? []), ...(state.chef?.queue ?? [])].map((entry) => entry.text),
+      show: (now: number) => void (state = advance(state, now)),
+      voice: () => voice,
+    };
+  }
+
+  it("says a sentence when it has ended, and keeps what is not finished", () => {
+    expect(release("Erster Satz. Zweiter Sa")).toEqual({ ready: "Erster Satz. ", rest: "Zweiter Sa" });
+    expect(release("Version 3.5 ist")).toEqual({ ready: "", rest: "Version 3.5 ist" });
+    expect(release("Eine Zeile\nund mehr")).toEqual({ ready: "Eine Zeile\n", rest: "und mehr" });
+    expect(release("Zweiter Sa", true)).toEqual({ ready: "Zweiter Sa", rest: "" });
+    // The number of a list waits for its point, so it never stands alone at the end of a line.
+    expect(release("Drei Dinge: 1. Das Chan")).toEqual({ ready: "Drei Dinge: ", rest: "1. Das Chan" });
+    expect(sentences("Drei Dinge: 1. Das Changelog fehlt. 2. Die Version auch.")).toEqual(["Drei Dinge:", "1. Das Changelog fehlt.", "2. Die Version auch."]);
+    // A sentence longer than a whole line does not wait for its end: its finished words are said.
+    const endless = "wort ".repeat(80) + "halb";
+    expect(release(endless)).toEqual({ ready: "wort ".repeat(80), rest: "halb" });
+  });
+
+  it("tells a text once: bursts become lines sentence by sentence, and the stored text adds nothing", () => {
+    const chef = speaker();
+    chef.write("Ich habe mir das Release ange");
+    expect(chef.lines()).toEqual([]);
+    chef.write("sehen. Drei Dinge sind noch offen. Das Chan");
+    expect(chef.lines()).toEqual(["Ich habe mir das Release angesehen. Drei Dinge sind noch offen."]);
+    chef.write("gelog fehlt.");
+    // The last sentence has no end yet; the event that stores the text ends it.
+    expect(chef.lines()).toHaveLength(1);
+    expect(chef.store("Ich habe mir das Release angesehen. Drei Dinge sind noch offen. Das Changelog fehlt.")).toBe("");
+    expect(chef.lines()).toEqual(["Ich habe mir das Release angesehen. Drei Dinge sind noch offen. Das Changelog fehlt."]);
+  });
+
+  it("never changes words that were said: a line only gets longer, and a full one is followed by the next", () => {
+    const chef = speaker();
+    const sentence = "Dieser Satz hat ungefähr sechzig Zeichen und endet mit Punkt. ";
+    const seen: string[][] = [];
+    for (let burst = 0; burst < 12; burst += 1) {
+      chef.write(sentence);
+      seen.push(chef.lines());
+    }
+    for (let index = 1; index < seen.length; index += 1) {
+      const before = seen[index - 1] ?? [];
+      const after = seen[index] ?? [];
+      expect(after.length).toBeGreaterThanOrEqual(before.length);
+      before.forEach((text, line) => expect(after[line]?.startsWith(text)).toBe(true));
+    }
+    expect(chef.lines().every((text) => text.length <= BUBBLE_CHARS)).toBe(true);
+    expect(chef.lines().length).toBeGreaterThan(2);
+  });
+
+  it("fills a line that already stands over the head before it opens the next", () => {
+    const chef = speaker();
+    chef.write("Drei Dinge sind noch offen:\n\n");
+    chef.show(10_000);
+    chef.write("1. Das Changelog fehlt. 2. Die Version steht noch auf der Vorabversion. ");
+    expect(chef.lines()).toEqual(["Drei Dinge sind noch offen: 1. Das Changelog fehlt. 2. Die Version steht noch auf der Vorabversion."]);
+  });
+
+  it("opens the next line once the newest has moved on, and ends a long text open", () => {
+    const chef = speaker(2);
+    chef.write("Eins. ");
+    chef.show(10_000);
+    chef.show(40_000);
+    // The line moved up by itself: what comes now is a new line, not more of the old one.
+    chef.write("Zwei. ");
+    expect(chef.lines()).toEqual(["Eins.", "Zwei."]);
+    chef.write(("wort ".repeat(55) + "Ende. ").repeat(3));
+    expect(chef.lines()).toHaveLength(2);
+    expect(chef.lines()[1]?.endsWith(" …")).toBe(true);
+    chef.write("Noch mehr. ");
+    expect(chef.lines()).toHaveLength(2);
+  });
+
+  it("adds what the live text missed, and knows another text", () => {
+    expect(unsaid("Ich schaue", "Ich schaue nach. Dann melde ich mich.")).toBe("nach. Dann melde ich mich.");
+    expect(unsaid("**Fertig.**\n\n- Punkt eins", "Fertig.\n- Punkt eins")).toBe("");
+    // Stored text cut at its end, or live text that began in the middle, is still the same text.
+    expect(unsaid("Ein langer Text, der ganz geschrieben wurde und sehr viel länger ist als das, was gespeichert wird.", "Ein langer Text, der ganz geschrieben wurde und sehr viel länger ist…")).toBe("");
+    expect(unsaid("Hallo Ugur, hier ist die Antwort.", "Ich habe nach 24 Schritten angehalten.")).toBeNull();
+    expect(unsaid("", "Irgendwas")).toBeNull();
+    expect(wordsOf("message", { text: "Fertig." })).toBe("Fertig.");
+    expect(wordsOf("model_result", { step: 1 })).toBe("");
+    expect(wordsOf("coder_step", { kind: "text", text: "Ich lese." })).toBe("Ich lese.");
+    expect(wordsOf("coder_step", { kind: "tool_call", text: "x" })).toBe("");
+    const chef = speaker();
+    chef.write("Ich schaue");
+    expect(chef.store("Ich schaue nach. Dann melde ich mich.")).toBe("nach. Dann melde ich mich.");
+    expect(chef.lines()).toEqual(["Ich schaue nach. Dann melde ich mich."]);
   });
 });
 
