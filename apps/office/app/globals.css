@@ -416,6 +416,14 @@
 	}
 }
 
+/* Text size, chosen under Settings → Darstellung: one step of 1px on the root, so everything set in rem follows. */
+html[data-text-size="compact"] {
+	font-size: 93.75%;
+}
+html[data-text-size="large"] {
+	font-size: 106.25%;
+}
+
 /* Fallbacks for broad compatibility */
 html, body {
 	font-family: var(--font-sans, Inter), system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial;

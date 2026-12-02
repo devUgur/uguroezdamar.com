@@ -78,4 +78,10 @@ describe("how somebody likes to see the office", () => {
     expect(parsePrefs(JSON.stringify({ mode: "2d", labels: "loud", quality: "low", inspectorOpen: false, inspectorWidth: 20 }))).toEqual({ ...DEFAULT_PREFS, mode: "2d", quality: "low", inspectorOpen: false });
     expect(parsePrefs(JSON.stringify({ inspectorWidth: 512.6 })).inspectorWidth).toBe(513);
   });
+
+  it("keeps a known text size and falls back to normal", () => {
+    expect(DEFAULT_PREFS.textSize).toBe("normal");
+    expect(parsePrefs(JSON.stringify({ textSize: "compact" })).textSize).toBe("compact");
+    expect(parsePrefs(JSON.stringify({ textSize: "huge" })).textSize).toBe("normal");
+  });
 });

@@ -18,6 +18,7 @@ import { doingAt, isWaiting } from "../office/seats";
 import type { AgentLiveState } from "../office/agentState";
 import { ActivityStream } from "../stream/ActivityStream";
 import { AgentChat } from "./AgentChat";
+import { AgentFacts } from "./AgentFacts";
 import { groupTitle, Panel, rowButton, rowList } from "./frame";
 import { InspectorTabs, type InspectorTab } from "./InspectorTabs";
 import type { AgentTab, Selection } from "./selection";
@@ -84,6 +85,7 @@ function Run({ run, onSelect }: { run: SeatRun; onSelect: SeatViewProps["onSelec
 }
 
 const TABS = [
+  { value: "profile", label: "Profil", icon: UserRoundIcon },
   { value: "chat", label: "Gespräch", icon: MessageSquareIcon },
   { value: "log", label: "Verlauf", icon: ActivityIcon },
   { value: "work", label: "Arbeitsplatz", icon: MonitorIcon },
@@ -122,6 +124,15 @@ export function SeatView({ seat, person, developer, state, scope, scopeName, tas
       nav={<InspectorTabs tabs={TABS} label={`Bereiche von ${person?.name ?? seat.name}`} />}
       flush
     >
+      {shown === "profile" ? (
+        <TabsContent value="profile" className="flex h-full min-h-0 flex-col gap-5 overflow-y-auto p-4">
+          <div className="flex flex-col gap-1 text-sm">
+            {developer?.summary ? <p>{developer.summary}</p> : null}
+            <p className="text-muted-foreground">{person ? `${person.name} sitzt an diesem Arbeitsplatz. ` : ""}{SHARED}</p>
+          </div>
+          <AgentFacts agentId="developer" tab="profile" />
+        </TabsContent>
+      ) : null}
       <TabsContent value="chat" className="h-full min-h-0">
         {agent ? <AgentChat key={`${seat.id}:${scope ?? ""}`} agent={agent} projectId={scope} scopeName={scopeName} seatId={seat.kind === "cloud" ? null : seat.id} /> : null}
       </TabsContent>
@@ -200,10 +211,6 @@ export function SeatView({ seat, person, developer, state, scope, scopeName, tas
       </section>
 
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={() => onSelect({ kind: "agent", id: "developer" }, "profile")}>
-          <UserRoundIcon data-icon="inline-start" />
-          Profil der Rolle
-        </Button>
         <Button asChild variant="ghost" size="sm">
           <Link href="/settings/machines">
             <SlidersHorizontalIcon data-icon="inline-start" />

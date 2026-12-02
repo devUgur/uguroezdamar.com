@@ -1,24 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { cn } from "@ugur/core";
 import { ActivityIcon, BriefcaseIcon, EllipsisIcon, MessageSquareIcon, Settings2Icon, ShieldCheckIcon, UserRoundIcon } from "lucide-react";
-import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, Skeleton, Tabs, TabsContent } from "@ugur/ui";
-import { loadAgentConfig } from "../../actions";
-import type { AgentConfig, AgentSummary, OfficeDelivery, OfficeScope, OfficeTask, PolicyCatalog, ThreadProject } from "../../types";
+import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, Tabs, TabsContent } from "@ugur/ui";
+import type { AgentSummary, OfficeDelivery, OfficeScope, OfficeTask, PolicyCatalog, ThreadProject } from "../../types";
 import { STATUS_LABEL } from "../board/board";
 import { progressLine, runningStep } from "../board/progress";
 import { StepBar, StepProgress } from "../board/StepProgress";
 import { useNow } from "../board/useNow";
 import { AgentActions, type AgentAction, type PersonFacts } from "../hud/AgentActions";
 import { AgentAvatar } from "../hud/AgentAvatar";
-import { AgentConfigView } from "../office/AgentConfigView";
-import { AgentSettingsPanel } from "../office/AgentSettingsPanel";
 import { PermissionsPanel } from "../office/PermissionsPanel";
-import { WorkSection } from "../office/AgentWorkSections";
 import { ACTIVITY_LABEL, type AgentLiveState } from "../office/agentState";
 import { ActivityStream } from "../stream/ActivityStream";
 import { AgentChat } from "./AgentChat";
+import { AgentFacts } from "./AgentFacts";
 import { Panel } from "./frame";
 import { InspectorTabs, type InspectorTab } from "./InspectorTabs";
 import { AGENT_TABS, type AgentTab, type Selection } from "./selection";
@@ -112,45 +108,12 @@ export function AgentView({ agent, state, facts, scope, scopeName, tasks, delive
               {tab === "permissions" ? (
                 <PermissionsPanel agentId={agent.id} name={agent.name} scope={scope} projects={projects} policies={policies} canManage={canManage} onChanged={onChanged} />
               ) : (
-                <AgentFacts key={agent.id} agent={agent} tab={tab} />
+                <AgentFacts key={agent.id} agentId={agent.id} tab={tab} />
               )}
             </div>
           </TabsContent>
         )}
       </Panel>
     </Tabs>
-  );
-}
-
-/** The tabs that read the agent's configuration; it is loaded once and again after a change of the settings. */
-function AgentFacts({ agent, tab }: { agent: AgentSummary; tab: Exclude<AgentTab, "chat" | "log" | "permissions"> }) {
-  const [config, setConfig] = useState<AgentConfig | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
-  const [reload, setReload] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    loadAgentConfig(agent.id).then(
-      (loaded) => !cancelled && setConfig(loaded),
-      (error: unknown) => !cancelled && setFailed(error instanceof Error ? error.message : "Konfiguration konnte nicht geladen werden."),
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [agent.id, reload]);
-
-  if (tab === "settings") return <AgentSettingsPanel agentId={agent.id} onSaved={() => setReload((count) => count + 1)} />;
-  if (!config) return failed ? <p className="text-sm text-destructive">{failed}</p> : <FactsLoading />;
-  return tab === "work" ? <WorkSection work={config.work} /> : <AgentConfigView config={config} />;
-}
-
-function FactsLoading() {
-  return (
-    <div role="status" aria-label="Wird geladen" className="flex flex-col gap-3">
-      <Skeleton className="h-4 w-1/3" />
-      <Skeleton className="h-20" />
-      <Skeleton className="h-4 w-1/2" />
-      <Skeleton className="h-28" />
-    </div>
   );
 }
