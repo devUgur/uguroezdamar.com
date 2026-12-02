@@ -10,7 +10,8 @@ import { loadTask } from "../work/tasks.ts";
 import { handoffOf, MAX_REWORK, VERIFY_CONVENTION } from "./delivery.ts";
 import { type DeliveryFacts, deliveryFacts, factsText } from "./facts.ts";
 import { latestReview, scoreStep } from "./scorers.ts";
-import { flowOf, nextStep, stepLabel } from "./flows.ts";
+import { flowOf, nextStep, stepLabel, type WorkflowKind, writesArtifacts } from "./flows.ts";
+import { GOAL_REVISION_NOTE } from "./onboarding.ts";
 import { pullRequestBranch } from "./branch.ts";
 import { closeSupersededPull, type Completion, completeWithoutOwner, type MergeConflict } from "./complete.ts";
 import { isRegressionTask } from "../work/base.ts";
@@ -42,6 +43,9 @@ function openRun(env: Env, tenantId: string, taskId: string): Promise<WorkflowRu
 async function changed(env: Env, run: WorkflowRunRow, status: string, step: string, note?: string) {
   await emit(env, { tenantId: run.tenant_id, taskId: run.task_id, projectId: run.project_id ?? undefined, type: "workflow_updated", data: { workflowRunId: run.id, kind: run.kind, status, step, note } });
 }
+
+/** For flows that finish outside the engine (projects/goal.ts): the office hears about it like any other change. */
+export const changedRun = changed;
 
 async function waitForOwner(env: Env, run: WorkflowRunRow, note: string, blockTask = false): Promise<void> {
   await workflowRuns(env.DB).setStatus(run, "waiting_owner", note);
@@ -107,7 +111,7 @@ export async function resumeWaitingSteps(env: Env, tenantId?: string): Promise<n
   return started;
 }
 
-async function begin(env: Env, caller: Caller, kind: "delivery" | "planning", task: { id: string; project_id: string | null }): Promise<{ workflowRunId: string; threadId: string | null }> {
+async function begin(env: Env, caller: Caller, kind: WorkflowKind, task: { id: string; project_id: string | null }): Promise<{ workflowRunId: string; threadId: string | null }> {
   const id = crypto.randomUUID();
   const first = flowOf(kind)[0]!.id;
   const run: WorkflowRunRow = { id, tenant_id: caller.tenantId, task_id: task.id, project_id: task.project_id, status: "running", kind, step: first, rework: 0 };
@@ -146,6 +150,17 @@ export async function startPlanning(env: Env, caller: Caller, initiativeId: stri
   if (!task || (task as { kind?: string }).kind !== "initiative") throw new WorkflowError("Vorhaben nicht gefunden.", 404);
   if (await openRun(env, caller.tenantId, initiativeId)) throw new WorkflowError("Für dieses Vorhaben läuft schon eine Planung.");
   return begin(env, caller, "planning", task);
+}
+
+/**
+ * Starts the work on a project's goal (ADR 0059, Z3): assessment and a draft of PRODUCT.md, kept below an initiative
+ * like a plan, so questions, change requests and the machine's turn work as they do for planning.
+ */
+export async function startOnboarding(env: Env, caller: Caller, initiativeId: string): Promise<{ workflowRunId: string; threadId: string | null }> {
+  const task = await loadTask(env, caller.tenantId, initiativeId);
+  if (!task || (task as { kind?: string }).kind !== "initiative") throw new WorkflowError("Vorhaben nicht gefunden.", 404);
+  if (await openRun(env, caller.tenantId, initiativeId)) throw new WorkflowError("Für dieses Ziel läuft schon ein Entwurf.");
+  return begin(env, caller, "onboarding", task);
 }
 
 /**
@@ -196,7 +211,7 @@ export async function stepFinished(env: Env, input: { tenantId: string; threadId
     facts,
     review: run.kind === "delivery" && step.step === "qa" ? await latestReview(env.DB, run.task_id) : null,
   });
-  if (run.kind === "planning") {
+  if (writesArtifacts(run.kind)) {
     // The full answer is the step's artifact; the next roles read it, Ugur sees it in the office.
     await env.DB.prepare(
       `INSERT INTO planning_artifacts (tenant_id, initiative_id, kind, version, content, agent_id, thread_id)
@@ -541,10 +556,10 @@ export async function approvePlanning(env: Env, caller: Caller, initiativeId: st
  */
 export async function revisePlanning(env: Env, caller: Caller, initiativeId: string, changes: string): Promise<{ threadId: string; round: number }> {
   const run = await openRun(env, caller.tenantId, initiativeId);
-  if (!run || run.kind !== "planning" || run.status !== "awaiting_acceptance") throw new WorkflowError("Die Planung wartet gerade nicht auf deine Freigabe.");
+  if (!run || !writesArtifacts(run.kind) || run.status !== "awaiting_acceptance") throw new WorkflowError("Die Planung wartet gerade nicht auf deine Freigabe.");
   const text = changes.trim();
   if (text.length < CHANGE_REQUEST_LENGTH.min || text.length > CHANGE_REQUEST_LENGTH.max) {
-    throw new WorkflowError(`Beschreibe, was sich am Plan ändern soll (${CHANGE_REQUEST_LENGTH.min} bis ${CHANGE_REQUEST_LENGTH.max.toLocaleString("de-DE")} Zeichen).`, 400);
+    throw new WorkflowError(`Beschreibe, was sich ${run.kind === "onboarding" ? "am Entwurf" : "am Plan"} ändern soll (${CHANGE_REQUEST_LENGTH.min} bis ${CHANGE_REQUEST_LENGTH.max.toLocaleString("de-DE")} Zeichen).`, 400);
   }
   // Claimed first: of two requests at once only one starts a new pass.
   if (!(await workflowRuns(env.DB).claim(run, "awaiting_acceptance", "running"))) throw new WorkflowError("Die Planung wurde gerade geändert. Bitte neu laden.");
@@ -553,9 +568,9 @@ export async function revisePlanning(env: Env, caller: Caller, initiativeId: str
      VALUES (?, ?, ?, COALESCE((SELECT MAX(version) FROM planning_artifacts WHERE tenant_id = ? AND initiative_id = ? AND kind = ?), 0) + 1, ?, NULL, NULL)`,
   ).bind(caller.tenantId, initiativeId, CHANGE_REQUEST, caller.tenantId, initiativeId, CHANGE_REQUEST, text).run();
   const round = await env.DB.prepare("SELECT MAX(version) AS n FROM planning_artifacts WHERE tenant_id = ? AND initiative_id = ? AND kind = ?").bind(caller.tenantId, initiativeId, CHANGE_REQUEST).first<{ n: number }>();
-  const step = flowOf("planning").find((entry) => entry.redrafts)?.id ?? run.step;
+  const step = flowOf(run.kind).find((entry) => entry.redrafts)?.id ?? run.step;
   try {
-    const threadId = await startStep(env, caller, run, step, REVISION_NOTE, (await attemptsOf(env, run, step)) + 1);
+    const threadId = await startStep(env, caller, run, step, run.kind === "onboarding" ? GOAL_REVISION_NOTE : REVISION_NOTE, (await attemptsOf(env, run, step)) + 1);
     await changed(env, run, "running", step, "Änderungen verlangt");
     return { threadId, round: Number(round?.n ?? 1) };
   } catch (error) {
@@ -747,7 +762,7 @@ export interface WorkflowView {
 }
 
 /** Open workflows of a kind and those finished in the last two weeks, with their steps. */
-export async function listWorkflows(env: Env, tenantId: string, kind: "delivery" | "planning"): Promise<WorkflowView[]> {
+export async function listWorkflows(env: Env, tenantId: string, kind: WorkflowKind): Promise<WorkflowView[]> {
   const [runs, steps, progress, scores] = await Promise.all([
     env.DB.prepare(
       `SELECT id, task_id, kind, status, step, rework, note, updated_at FROM workflow_runs

@@ -86,7 +86,7 @@ CREATE TABLE projects (
   status TEXT NOT NULL DEFAULT 'active',
   daily_budget_usd DOUBLE PRECISION NOT NULL DEFAULT 1.0,
   created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
-, visibility TEXT NOT NULL DEFAULT 'private', default_branch TEXT NOT NULL DEFAULT 'main', write_mode TEXT NOT NULL DEFAULT 'pr-only', tenant_id TEXT NOT NULL DEFAULT 'owner', model_policy TEXT, coder TEXT, placement TEXT, profile TEXT, stage TEXT, versioning TEXT);
+, visibility TEXT NOT NULL DEFAULT 'private', default_branch TEXT NOT NULL DEFAULT 'main', write_mode TEXT NOT NULL DEFAULT 'pr-only', tenant_id TEXT NOT NULL DEFAULT 'owner', model_policy TEXT, coder TEXT, placement TEXT, profile TEXT, stage TEXT, versioning TEXT, goal_sha TEXT, goal_commit TEXT, goal_pr_url TEXT, goal_at BIGINT);
 
 CREATE TABLE sprints (
   id TEXT PRIMARY KEY,
@@ -894,7 +894,7 @@ INSERT INTO agents (id, name, role, model_alias, tools, daily_budget_usd, desk_x
 INSERT INTO agents (id, name, role, model_alias, tools, daily_budget_usd, desk_x, desk_y, avatar, active, definition_id, version, last_mutation_id) OVERRIDING SYSTEM VALUE VALUES ('developer', 'Entwickler', 'coding-agent', 'coder', '[]', 1, 1, 2, NULL, 1, 'developer-v1', 1, NULL);
 INSERT INTO agents (id, name, role, model_alias, tools, daily_budget_usd, desk_x, desk_y, avatar, active, definition_id, version, last_mutation_id) OVERRIDING SYSTEM VALUE VALUES ('devops', 'DevOps', 'devops-release', 'worker-cheap', '[]', 0.3, 2, 2, NULL, 1, 'devops-v1', 1, NULL);
 INSERT INTO agents (id, name, role, model_alias, tools, daily_budget_usd, desk_x, desk_y, avatar, active, definition_id, version, last_mutation_id) OVERRIDING SYSTEM VALUE VALUES ('scrum-master', 'Scrum Master', 'scrum-master', 'chef-smart', '[]', 0.5, 3, 2, NULL, 1, 'scrum-master-v1', 1, NULL);
-INSERT INTO projects (id, name, repo, domain, status, daily_budget_usd, visibility, default_branch, write_mode, tenant_id, model_policy, coder, placement, profile, stage, versioning) OVERRIDING SYSTEM VALUE VALUES ('uguroezdamar', 'uguroezdamar.com', 'devUgur/uguroezdamar.com', 'uguroezdamar.com', 'active', 1, 'public', 'main', 'dev-first', 'owner', NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO projects (id, name, repo, domain, status, daily_budget_usd, visibility, default_branch, write_mode, tenant_id, model_policy, coder, placement, profile, stage, versioning, goal_sha, goal_commit, goal_pr_url, goal_at) OVERRIDING SYSTEM VALUE VALUES ('uguroezdamar', 'uguroezdamar.com', 'devUgur/uguroezdamar.com', 'uguroezdamar.com', 'active', 1, 'public', 'main', 'dev-first', 'owner', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
 INSERT INTO portfolio_projects (id, tenant_id, name, summary, status, priority, created_by, version) OVERRIDING SYSTEM VALUE VALUES ('uguroezdamar-com', 'owner', 'uguroezdamar.com', 'Persönliche Website und Admin-Portal.', 'active', 'P1', 'system', 1);
 INSERT INTO portfolio_project_repositories (tenant_id, portfolio_project_id, repository_project_id) OVERRIDING SYSTEM VALUE VALUES ('owner', 'uguroezdamar-com', 'uguroezdamar');
 SELECT setval(pg_get_serial_sequence('events', 'id'), COALESCE((SELECT MAX(id) FROM events), 0) + 1, false);

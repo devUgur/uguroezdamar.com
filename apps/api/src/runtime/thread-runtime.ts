@@ -25,6 +25,7 @@ import { runAgentLoop, type LoopEvent } from "./loop.ts";
 import type { Accepted, AgentRuntimePort, AgentStatus, ChatInput, MachineAnswer, ResumeInput } from "./port.ts";
 import { abandonLocalAsk, startLocalAsk } from "../nodes/ask.ts";
 import { fileMachinePlan, planDraftEmpty } from "../nodes/plan.ts";
+import { GOAL_STEP, goalIn } from "../workflow/onboarding.ts";
 import { PLANNER } from "../workflow/planning.ts";
 import { nodeSeat } from "../work/seats.ts";
 import { projectMemories } from "../tools/workspace.ts";
@@ -69,7 +70,7 @@ interface RunState {
   /** The run was offered to the machine of its conversation (ADR 0055); a later stage does not offer it again. */
   placed?: boolean;
   /** The question a machine answers for this run. While it is set no stage runs: the run waits for machineAnswer(). */
-  machine?: { jobId: string; nodeId: string; deadline: number; purpose?: "plan" };
+  machine?: { jobId: string; nodeId: string; deadline: number; purpose?: "plan" | "goal" };
   /** Why the cloud answers a conversation that belongs to a machine; the answer opens with it. */
   cloudReason?: string;
 }
@@ -226,6 +227,14 @@ export class ThreadRuntime implements AgentRuntimePort {
         }
         text = filed.text;
       }
+      // The goal of a project (ADR 0059, Z3): a draft without a sound PRODUCT.md is written by the cloud instead.
+      if (run.machine.purpose === "goal") {
+        const draft = goalIn(text);
+        if (!draft.product) {
+          await this.toCloud(rest, `Der Rechner hat keinen verwendbaren Entwurf der PRODUCT.md geliefert: ${draft.problems.join(" ")}`);
+          return;
+        }
+      }
       const base = { tenantId: run.tenantId, threadId: run.threadId, agentId: run.agentId, projectId: run.projectId, taskId: run.taskId };
       await this.append({ role: "assistant", content: text });
       await emit(this.env, { ...base, type: "message", data: { text }, runId: run.runId });
@@ -308,7 +317,9 @@ export class ThreadRuntime implements AgentRuntimePort {
     const step = await this.env.DB.prepare(
       "SELECT s.step, r.kind FROM workflow_steps s JOIN workflow_runs r ON r.id = s.run_id WHERE s.tenant_id = ? AND s.thread_id = ? AND s.status = 'running'",
     ).bind(run.tenantId, run.threadId).first<{ step: string; kind: string }>();
-    if (step?.kind !== "planning" || step.step !== "plan" || !(await planDraftEmpty(this.env, run.tenantId, run.taskId))) return false;
+    // A plan (only a fresh draft) or a project's goal; every other step stays in the cloud.
+    const purpose = step?.kind === "planning" && step.step === "plan" ? "plan" : step?.kind === "onboarding" && step.step === GOAL_STEP ? "goal" : null;
+    if (!purpose || (purpose === "plan" && !(await planDraftEmpty(this.env, run.tenantId, run.taskId)))) return false;
     const from = run.historyFrom ?? 0;
     const prompt = (await this.state.messages.recent(HISTORY_LIMIT))
       .filter((message) => message.id >= from && message.role === "user" && message.content)
@@ -323,15 +334,15 @@ export class ThreadRuntime implements AgentRuntimePort {
       strict: await this.privateRestricted(run.tenantId),
       history: [],
       messages: [],
-      plan: { prompt, agentId: run.agentId },
+      plan: { prompt, agentId: run.agentId, purpose },
     }).catch((error: unknown): { reason: string } => ({ reason: `Der Rechner ließ sich nicht erreichen: ${error instanceof Error ? error.message : String(error)}` }));
     if ("reason" in asked) {
       if (!("none" in asked && asked.none)) {
-        await emit(this.env, { tenantId: run.tenantId, threadId: run.threadId, agentId: run.agentId, projectId: run.projectId, type: "local_ask", data: { phase: "cloud", reason: asked.reason, purpose: "plan" } });
+        await emit(this.env, { tenantId: run.tenantId, threadId: run.threadId, agentId: run.agentId, projectId: run.projectId, type: "local_ask", data: { phase: "cloud", reason: asked.reason, purpose } });
       }
       return false;
     }
-    run.machine = { jobId: asked.jobId, nodeId: asked.nodeId, deadline: asked.deadline, purpose: "plan" };
+    run.machine = { jobId: asked.jobId, nodeId: asked.nodeId, deadline: asked.deadline, purpose };
     if (run.runId) await setRunSeat(this.env, run.tenantId, run.runId, nodeSeat(asked.nodeId), { coder: asked.coder, account: asked.account });
     await this.state.put<RunState>(RUN, { ...run, touchedAt: Date.now() });
     await this.scheduler.wakeAt(asked.deadline);

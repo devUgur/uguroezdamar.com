@@ -14,7 +14,9 @@ import { CHANGE_REQUEST, discardDraft } from "../work/plan.ts";
 import { loadTask, startTaskReview } from "../work/tasks.ts";
 import { pullRequestBranch } from "./branch.ts";
 import { HANDOFF_RULE } from "./delivery.ts";
-import { stepDefinition, stepLabel } from "./flows.ts";
+import { stepDefinition, stepLabel, writesArtifacts } from "./flows.ts";
+import { productTemplate } from "./onboarding.ts";
+import { goalLine, projectGoal, projectName } from "../projects/goal-state.ts";
 import { PLANNING_RULE } from "./planning.ts";
 import { workflowRuns } from "./run-store.ts";
 
@@ -46,7 +48,7 @@ async function handoffs(env: Env, tenantId: string, run: WorkflowRunRow): Promis
  * Planning reads the latest artifact of every earlier step, all of Ugur's answers and everything he asked to change
  * in the plan, not just the handoffs.
  */
-async function planningContext(env: Env, tenantId: string, initiativeId: string): Promise<string> {
+async function planningContext(env: Env, tenantId: string, initiativeId: string, kind: string): Promise<string> {
   const [artifacts, answers, requests] = await Promise.all([
     env.DB.prepare(
       `SELECT a.kind, a.content FROM planning_artifacts a
@@ -62,10 +64,10 @@ async function planningContext(env: Env, tenantId: string, initiativeId: string)
   const parts: string[] = [];
   if (answers.results.length) parts.push(`Ugurs Antworten:\n${answers.results.map((row) => `- ${row.question}\n  → ${row.answer}`).join("\n")}`);
   // Each artifact keeps its end in view; the whole context stays within the prompt limit.
-  for (const row of artifacts.results) parts.push(`## Artefakt ${stepLabel("planning", row.kind)}\n${row.content.slice(0, 6_000)}`);
+  for (const row of artifacts.results) parts.push(`## Artefakt ${stepLabel(kind, row.kind)}\n${row.content.slice(0, 6_000)}`);
   // After the plan they refer to; all rounds, so a later one does not undo what an earlier one asked for.
   if (requests.results.length) {
-    parts.push(`Ugurs Änderungswünsche zum Plan (alle Runden; bei Widerspruch gilt die letzte):\n${requests.results.map((row) => `${row.version}. ${row.content}`).join("\n")}`);
+    parts.push(`Ugurs Änderungswünsche${kind === "planning" ? " zum Plan" : ""} (alle Runden; bei Widerspruch gilt die letzte):\n${requests.results.map((row) => `${row.version}. ${row.content}`).join("\n")}`);
   }
   return parts.join("\n\n");
 }
@@ -117,18 +119,22 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
       ].filter(Boolean);
       // What kind of project this is (ADR 0058, B1): the planner plans with it, the developer builds to its Definition of Done.
       const settings = task.project_id ? await projectProfile(env, caller.tenantId, task.project_id) : null;
-      const audience = step === "intake" || step === "plan" || step === "implement" ? step : null;
+      const audience = step === "intake" || step === "plan" || step === "implement" ? step : run.kind === "onboarding" ? "plan" : null;
       const profile = settings && audience ? profileBrief(settings, audience) : "";
       // What the team delivered in its last sprints (ADR 0058, B4): the planner sizes the sprints to it.
       const capacity = task.project_id && step === "plan" ? capacityLine(await sprintCapacity(env, caller.tenantId, task.project_id)) : "";
       // The skills of this role, step and profile (ADR 0058, B6); nothing else of the catalog reaches the prompt.
       const skills = skillsFor({ role: definition.agentId, step, profile: settings?.profile ?? null });
-      const prompt = run.kind === "planning"
+      // The project's approved goal (ADR 0059, Z3): planning measures the wish against PRODUCT.md.
+      const goal = task.project_id && run.kind === "planning" ? goalLine(await projectGoal(env, caller.tenantId, task.project_id)) : "";
+      const prompt = writesArtifacts(run.kind)
         ? [
-            `Planung des Vorhabens ${task.id}: ${task.title}`,
+            run.kind === "onboarding" ? `Ziel des Projekts, Vorhaben ${task.id}: ${task.title}` : `Planung des Vorhabens ${task.id}: ${task.title}`,
             `Ugurs Wunsch (in seinen Worten):\n${task.description ?? task.title}`,
-            await planningContext(env, caller.tenantId, task.id),
+            await planningContext(env, caller.tenantId, task.id, run.kind),
+            goal,
             profile,
+            run.kind === "onboarding" && settings ? `Vorlage der PRODUCT.md:\n\n${productTemplate({ ...settings, name: await projectName(env, caller.tenantId, task.project_id) })}` : "",
             capacity,
             skills,
             hints.length ? `Hinweis für diesen Durchgang:\n${hints.join("\n")}` : "",

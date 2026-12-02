@@ -25,7 +25,7 @@ const PLAN_BLOCK = /```plan\s*\n([\s\S]*?)```/;
  */
 export function machinePlanRules(machine: string): string {
   return [
-    `Du planst auf dem Rechner „${machine}“ in einem frischen Checkout des Projekts. Lies Repository, AGENTS.md und gültige ADRs, bevor du planst. Ändere keine Dateien; was du änderst, wird verworfen.`,
+    `Du planst auf dem Rechner „${machine}“ in einem frischen Checkout des Projekts. Lies Repository, AGENTS.md, PRODUCT.md (das Ziel, falls vorhanden) und gültige ADRs, bevor du planst. Ändere keine Dateien; was du änderst, wird verworfen.`,
     "Du hast hier keine Werkzeuge der Plattform: kein plan_submit, kein ask_owner, kein project_profile, kein tasks_list. Stattdessen:",
     "- Schreibe zuerst die Zusammenfassung für Ugur (höchstens 3.000 Zeichen, mit „Übergabe:“ am Ende).",
     "- Schließe mit genau einem Block ```plan und einer Zeile kompaktem JSON ohne Einrückung, danach nichts mehr. Antwort samt Block höchstens 20.000 Zeichen: Beschreibungen knapp, aber vollständig.",

@@ -47,7 +47,10 @@ export async function handleInitiatives(request: Request, env: Env, caller: Call
   if (path === "/api/initiatives" && request.method === "GET") {
     const projectId = new URL(request.url).searchParams.get("project");
     const [initiatives, workflows, questions, artifacts, counts] = await Promise.all([
-      env.DB.prepare(`SELECT id, project_id, title, description, created_by, created_at FROM tasks WHERE tenant_id = ? AND kind = 'initiative' AND (? IS NULL OR project_id = ?) ORDER BY created_at DESC LIMIT 50`)
+      // The goal of a project is no initiative to plan; it has its own place on the project page (projects/goal.ts).
+      env.DB.prepare(`SELECT id, project_id, title, description, created_by, created_at FROM tasks t WHERE tenant_id = ? AND kind = 'initiative' AND (? IS NULL OR project_id = ?)
+          AND NOT EXISTS (SELECT 1 FROM workflow_runs r WHERE r.tenant_id = t.tenant_id AND r.task_id = t.id AND r.kind = 'onboarding')
+        ORDER BY created_at DESC LIMIT 50`)
         .bind(caller.tenantId, projectId, projectId).all<InitiativeRow>(),
       listWorkflows(env, caller.tenantId, "planning"),
       env.DB.prepare("SELECT id, initiative_id, question, why, proposal, answer, asked_by FROM owner_questions WHERE tenant_id = ? ORDER BY created_at").bind(caller.tenantId).all<Record<string, string | null>>(),

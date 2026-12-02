@@ -16,6 +16,7 @@ import { findLocalSeat, IMPLEMENT_PHASES, type ImplementPhase, machineFree, type
 import { coderModel } from "./coder-models.ts";
 import { pauseCoder, pauseText } from "./coder-pause.ts";
 import { coderAccount, type CoderWorker, recordCoderUsage } from "./coder-usage.ts";
+import { machineGoalRules } from "../workflow/onboarding.ts";
 import { machinePlanRules, PLAN_SECONDS, PLAN_TIER } from "./plan.ts";
 import { type AskJob, type AskResult, CODER_LABELS, coderItems, type NodeCoder, nodeSessionName } from "./port.ts";
 
@@ -45,8 +46,11 @@ interface PendingAsk {
   threadId: string;
   runId: string;
   repo: string;
-  /** "plan": the planning step of an initiative, answered with a plan block (nodes/plan.ts); no ticket is filed from it. */
-  purpose?: "plan";
+  /**
+   * "plan": the planning step of an initiative, answered with a plan block (nodes/plan.ts); "goal": a project's goal,
+   * answered with a PRODUCT.md block (workflow/onboarding.ts). No ticket is filed from either.
+   */
+  purpose?: "plan" | "goal";
   /** The agent whose turn the machine takes; the developer unless it plans. */
   agentId?: string;
 }
@@ -55,6 +59,8 @@ interface PendingAsk {
 export interface PlanAsk {
   prompt: string;
   agentId: string;
+  /** What the step writes; a plan when not given. */
+  purpose?: "plan" | "goal";
 }
 
 export interface AskTurn {
@@ -137,7 +143,7 @@ export async function startLocalAsk(
   const [model, account] = await Promise.all([coderModel(env, input.tenantId, seat.coder, tier), coderAccount(env, input.tenantId, seat.nodeId, seat.coder)]);
   const pending: PendingAsk = {
     tenantId: input.tenantId, nodeId: seat.nodeId, coder: seat.coder, model, account, projectId: input.projectId, threadId: input.threadId, runId: input.runId, repo: project.repo,
-    ...(plan ? { purpose: "plan" as const, agentId } : {}),
+    ...(plan ? { purpose: plan.purpose ?? "plan", agentId } : {}),
   };
   const branch = project.write_mode === "dev-first" ? "dev" : project.default_branch || "main";
   let sha: string;
@@ -166,7 +172,7 @@ export async function startLocalAsk(
     tier,
     ...(model ? { model } : {}),
     prompt: plan
-      ? `${machinePlanRules(seat.name)}\n\n${plan.prompt}`.slice(0, 60_000)
+      ? `${plan.purpose === "goal" ? machineGoalRules(seat.name) : machinePlanRules(seat.name)}\n\n${plan.prompt}`.slice(0, 60_000)
       : askPrompt({ machine: seat.name, project: project.name, repo: project.repo, branch, summary: input.summary, history: input.history, messages: input.messages }),
     maxSeconds: seconds,
     source: { path: `/api/nodes/jobs/${id}/source`, token },
@@ -176,7 +182,7 @@ export async function startLocalAsk(
     await forget(env, id, seat.nodeId);
     return { reason: `Der Rechner „${seat.name}“ hat die Nachricht nicht angenommen.` };
   }
-  await emit(env, { tenantId: input.tenantId, agentId, threadId: input.threadId, projectId: input.projectId, type: "local_ask", data: { phase: "started", jobId: id, nodeId: seat.nodeId, coder: seat.coder, model: model ?? null, account: account.label, accountMode: account.mode, base: sha, ...(plan ? { purpose: "plan" } : {}) } });
+  await emit(env, { tenantId: input.tenantId, agentId, threadId: input.threadId, projectId: input.projectId, type: "local_ask", data: { phase: "started", jobId: id, nodeId: seat.nodeId, coder: seat.coder, model: model ?? null, account: account.label, accountMode: account.mode, base: sha, ...(plan ? { purpose: plan.purpose ?? "plan" } : {}) } });
   return { jobId: id, nodeId: seat.nodeId, machine: seat.name, coder: seat.coder, account, deadline: Date.now() + (seconds + ASK_GRACE_SECONDS) * 1000 };
 }
 
@@ -264,9 +270,9 @@ export async function localAskFinished(env: Env, tenantId: string, nodeId: strin
     return true;
   }
 
-  // A plan goes to the conversation unchanged: the runtime reads and files its block (runtime/thread-runtime.ts).
-  if (pending.purpose === "plan") {
-    await emit(env, { ...base, type: "local_ask", data: { phase: "answered", jobId: result.id, nodeId, coder: pending.coder, durationMs: result.durationMs, discarded: result.discarded, purpose: "plan" } });
+  // A plan or a goal goes to the conversation unchanged: the runtime reads its block (runtime/thread-runtime.ts).
+  if (pending.purpose) {
+    await emit(env, { ...base, type: "local_ask", data: { phase: "answered", jobId: result.id, nodeId, coder: pending.coder, durationMs: result.durationMs, discarded: result.discarded, purpose: pending.purpose } });
     await thread.machineAnswer({ jobId: result.id, ok: true, text: result.text });
     await machineFree(env, tenantId);
     return true;
