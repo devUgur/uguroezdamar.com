@@ -17,9 +17,11 @@ import { blockersOf, nodeSeat, type SeatBlocker } from "../work/seats.ts";
 import { resumeWaitingSteps, stepFinished, stepLost } from "../workflow/engine.ts";
 import { coderModel } from "./coder-models.ts";
 import { pauseCoder, pauseText } from "./coder-pause.ts";
+import { gateText, planGate, type PlanPolicy, type QuotaClass } from "../usage/plan-gate.ts";
+import { quotaView, type QuotaWithGates } from "../usage/plan-policy.ts";
 import { coderAccount, type CoderWorker, recordCoderUsage } from "./coder-usage.ts";
 import { digest, type SourceGrant, sourceGrantKey } from "./executor.ts";
-import { type ChangedFile, CODER_LABELS, coderItems, coderTier, type ImplementJob, type ImplementResult, isNodeCoder, type NodeCoder, type NodeJobKind, coderOutKey, nodeSessionName, pickCoder, safeCoders, safeJobs } from "./port.ts";
+import { type ChangedFile, type CoderAccount, CODER_LABELS, coderItems, coderTier, DEFAULT_ACCOUNT_LABEL, type ImplementJob, type ImplementResult, isNodeCoder, type NodeCoder, type NodeJobKind, coderOutKey, nodeSessionName, pickCoder, safeAccounts, safeCoders, safeJobs } from "./port.ts";
 
 /**
  * The developer on the owner's machine (local-developer-plan.md, L3). The cloud orchestrates; a coding CLI on the
@@ -90,6 +92,11 @@ export interface NoLocalSeat {
   reason: string;
   /** There is no machine to speak of (none paired, or this host has none): the cloud is the plain case, not a fallback. */
   none?: boolean;
+  /**
+   * A machine could take it, but its plan is held back for this class of work (ADR 0059, Z2): the work waits for the
+   * plan rather than going to paid API calls.
+   */
+  throttled?: boolean;
 }
 
 interface SeatQuery {
@@ -99,6 +106,26 @@ interface SeatQuery {
   kind?: NodeJobKind;
   /** Content that must stay with providers that do not evaluate it, whatever the project says. */
   strict?: boolean;
+  /** The class of the work for the plan's quota; by default a ticket is P1 and a question P0. */
+  klass?: QuotaClass;
+}
+
+/** The plan accounts' gates for one class, read once per search; a CLI on an API key is never held back by them. */
+function planGates(env: Env, tenantId: string, klass: QuotaClass) {
+  let loaded: Promise<{ accounts: QuotaWithGates[]; policy: PlanPolicy }> | null = null;
+  return async (coder: NodeCoder, account: CoderAccount | undefined): Promise<string | null> => {
+    if (klass === "P0" || (account && account.mode !== "subscription")) return null;
+    loaded ??= quotaView(env, tenantId);
+    const { accounts, policy } = await loaded;
+    const label = account?.label ?? DEFAULT_ACCOUNT_LABEL;
+    const quota = accounts.find((entry) => entry.coder === coder && entry.account === label);
+    // No run on this plan yet: nothing to measure, only the hours apply.
+    const gate = quota ? quota.gates.find((entry) => entry.klass === klass)! : (() => {
+      const open = planGate(klass, { session: { units: 0, ceiling: null, resetsAt: null }, week: { units: 0, ceiling: null, startedAt: null, resetsAt: null, resetKnown: false } }, policy, Date.now());
+      return open.ok ? { ok: true, text: null } : { ok: false, text: gateText(open, klass, policy, label) };
+    })();
+    return gate.ok ? null : gate.text;
+  };
 }
 
 /** The levels as the Office names them, for the sentence that says why a machine does not implement. */
@@ -147,17 +174,18 @@ export async function findLocalSeat(env: Env, tenantId: string, projectId: strin
   if (query.strict) choice.strict = true;
   const now = Math.floor(Date.now() / 1000);
   // The reason that says most about why nothing runs: a busy machine is closer to working than one without Docker.
-  let best = { rank: 0, reason: "Kein Rechner ist arbeitsbereit." };
-  const miss = (rank: number, reason: string) => {
-    if (rank > best.rank) best = { rank, reason };
+  let best = { rank: 0, reason: "Kein Rechner ist arbeitsbereit.", throttled: false };
+  const miss = (rank: number, reason: string, throttled = false) => {
+    if (rank > best.rank) best = { rank, reason, throttled };
   };
+  const gate = planGates(env, tenantId, query.klass ?? (kind === "implement" ? "P1" : "P0"));
   for (const row of results) {
     const machine = `Der Rechner „${row.name}“`;
     if (row.project_id && row.project_id !== projectId) {
       miss(1, `${machine} ist an ein anderes Projekt gebunden.`);
       continue;
     }
-    let caps: { containers?: { available?: boolean }; coders?: unknown; jobs?: unknown } = {};
+    let caps: { containers?: { available?: boolean }; coders?: unknown; jobs?: unknown; accounts?: unknown } = {};
     try {
       caps = (JSON.parse(row.capabilities_json ?? "{}") ?? {}) as typeof caps;
     } catch {
@@ -180,10 +208,17 @@ export async function findLocalSeat(env: Env, tenantId: string, projectId: strin
       miss(3, `${machine} läuft mit einem älteren Agenten, der das noch nicht kann; starte ihn dort neu.`);
       continue;
     }
-    const coder = pickCoder(usable, choice);
-    if (!coder) {
+    if (!pickCoder(usable, choice)) {
       const need = choice.coder ? CODER_LABELS[choice.coder] : choice.strict ? CODER_LABELS.claude : "ein passendes Coding-CLI";
       miss(4, pickCoder(coders, choice) ? `Auf dem Rechner „${row.name}“ pausiert ${need} (Kontingent oder Anmeldung).` : `Auf dem Rechner „${row.name}“ ist ${need} nicht angemeldet; dieses Projekt verlangt es.`);
+      continue;
+    }
+    // The plan's quota for this class of work (ADR 0059, Z2): a held-back plan says most, since the machine could work.
+    const accounts = safeAccounts(caps.accounts);
+    const held = await Promise.all(usable.map((entry) => gate(entry, accounts.find((account) => account.coder === entry))));
+    const coder = pickCoder(usable.filter((_entry, index) => held[index] === null), choice);
+    if (!coder) {
+      miss(6, held.find((text) => text !== null) ?? `${machine} schont sein Abo.`, true);
       continue;
     }
     if (await env.CONFIG.get(openJobKey(row.id))) {
@@ -192,7 +227,7 @@ export async function findLocalSeat(env: Env, tenantId: string, projectId: strin
     }
     return { nodeId: row.id, name: row.name, coder };
   }
-  return { reason: best.reason };
+  return best.throttled ? { reason: best.reason, throttled: true } : { reason: best.reason };
 }
 
 /** A node that can be the developer now; null when none can (findLocalSeat says why). */

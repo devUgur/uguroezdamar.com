@@ -128,7 +128,8 @@ export async function startLocalAsk(
     .bind(input.tenantId, input.projectId).first<{ name: string; repo: string | null; default_branch: string | null; write_mode: string | null; placement: string | null }>();
   if (!project?.repo) return { reason: "Das Projekt dieses Gesprächs hat kein Repository." };
   if (effectivePlacement(project.placement) === "cloud-only") return { reason: `Das Projekt „${project.name}“ ist auf „nur Cloud“ gestellt.` };
-  const seat = await findLocalSeat(env, input.tenantId, input.projectId, { seatId: input.seatId, kind: "ask", strict: input.strict });
+  // A plan is planning work (P2) and yields to tickets when the plan runs short; a question of the owner is never held back.
+  const seat = await findLocalSeat(env, input.tenantId, input.projectId, { seatId: input.seatId, kind: "ask", strict: input.strict, klass: plan ? "P2" : "P0" });
   if ("reason" in seat) return seat;
 
   const tier = plan ? PLAN_TIER : ASK_TIER;

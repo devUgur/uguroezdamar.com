@@ -81,12 +81,33 @@ export interface PlanQuota {
   lastHitAt: number | null;
   lastHitWindow: "session" | "week" | null;
   pausedUntil: number | null;
+  /** Which classes of work the plan takes now (ADR 0059, Z2); missing from an API before it. */
+  gates?: PlanGate[];
+}
+
+export interface PlanGate {
+  klass: "P0" | "P1" | "P2" | "P3";
+  label: string;
+  ok: boolean;
+  until: number | null;
+  text: string | null;
+}
+
+/** The owner's rules for the plans (GET /api/usage/quota/policy). */
+export interface PlanPolicy {
+  reservePercent: number;
+  windowStartHour: number;
+  windowHours: number;
+  timeZone: string;
+  version: number;
 }
 
 export interface Activity {
   seats: ActivitySeat[];
   /** The plans' windows; empty before the first run on a plan. */
   quota: PlanQuota[];
+  /** Null from an API before ADR 0059, Z2. */
+  policy: PlanPolicy | null;
   /** Runs since midnight (UTC), newest first. */
   today: ActivityRun[];
   /** The newest runs of the last week. */

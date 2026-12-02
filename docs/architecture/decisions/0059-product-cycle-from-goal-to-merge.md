@@ -226,7 +226,7 @@ Senkrecht geschnitten, jeder Schritt mit Szenario-Test (simulierter Rechner, sim
 | Schritt | Inhalt | Abnahme auf dev | Hängt ab von |
 | --- | --- | --- | --- |
 | **Z1 Kontingent sehen** (gebaut 02.12.2026, Stand unten) | 5-h-Fenster und Woche je Konto, Kalibrierung an Treffern, Pause bis zum Reset, Anzeige unter *Einstellungen → Aktivität* | Je Konto Auslastung und Reset-Zeit; nach einem Treffer pausiert das CLI bis zum Reset | – |
-| **Z2 Klassen und Wochenplan** | Prioritätsklassen P0–P3 im Verteiler, Reserve, Betriebsfenster, Kostenleiter | Bei hoher Auslastung startet ein Ticket, ein Rückblick wartet, und die Oberfläche sagt warum | Z1 |
+| **Z2 Klassen und Wochenplan** (gebaut 02.12.2026, Stand unten) | Prioritätsklassen P0–P3 im Verteiler, Reserve, Betriebsfenster; ein gedrosseltes Abo lässt Tickets warten | Bei hoher Auslastung wartet ein Ticket, ein Gespräch läuft, und die Oberfläche sagt warum | Z1 |
 | **Z3 Ziel und Bestandsaufnahme** | Ablauf `onboarding`, Vorlage `PRODUCT.md` je Profil, `goal_sha`, Pull Request | Ein vorhandenes Repository verbinden: Bestandsaufnahme lesen, Rückfragen beantworten, PR mit `PRODUCT.md` | – |
 | **Z4 Rückblick und Plan-Patch** | Ablauf `review`, Schema für Plan-Patches, Auslöser Sprintende und geänderte `PRODUCT.md` | Sprint endet → Patch-Vorschlag mit Begründung → Freigabe → nächster Sprint | Z3 |
 | **Z5 Meilensteine und Abdeckung** | `milestone_key`, Abdeckung, Vorschlag des nächsten Vorhabens, Ablauf `milestone`, Appetit als Circuit Breaker | Meilenstein erfüllt → nächstes Vorhaben steht als Vorschlag bereit | Z4 |
@@ -234,6 +234,18 @@ Senkrecht geschnitten, jeder Schritt mit Szenario-Test (simulierter Rechner, sim
 | **Z7 Aktuell bleiben** | Renovate-Vorlage, Prüfung des Modellkatalogs, Ablauf `radar` | Ein Radar-Lauf liefert ADR-Kandidaten mit Quellen ins Backlog | Z2, Z3 |
 
 Z1 und Z3 sind unabhängig und können nebeneinander laufen. Z1 zuerst, weil jeder spätere Ablauf Kontingent braucht und sonst blind läuft.
+
+### Stand Z2 (02.12.2026)
+
+| Teil | Stand |
+| --- | --- |
+| Regel | gebaut, rein und ohne Datenbank (`usage/plan-gate.ts`): P0 läuft immer. P1 bis 85 %, P2 bis 70 %, P3 bis 50 % des 5-Stunden-Fensters. Die Woche gibt bis zu einem Zeitpunkt den vergangenen Anteil plus einen Tag Vorlauf frei, mal (100 % − Reserve); P3 bleibt 10 Punkte darunter. Eine rollende Woche ohne bekannten Reset hält nur die Reserve. Ohne gelernte Decke hält nur das Betriebsfenster etwas an |
+| Regeln des Owners | gebaut: Tabelle `plan_policy` (Migration 0054), `GET`/`PUT /api/usage/quota/policy` (nur der Owner, mit Version), Formular unter *Verbrauch & Limits → Limits*. Vorgabe 30 % Reserve, 6 bis 24 Uhr Europe/Berlin |
+| Verteiler | gebaut: `findLocalSeat` prüft je Coding-CLI mit Abo das Konto für die Klasse (Ticket P1, Gespräch P0, Planung auf dem Rechner P2). Ein CLI mit API-Schlüssel wird nicht gedrosselt |
+| Warten statt zahlen | gebaut (`nodes/placement.ts`): Hält das Abo ein Ticket zurück, wartet es auch bei `local-first`, statt in die Cloud zu gehen; die Wartung alle 15 Minuten startet es, sobald die Regel es erlaubt. Die Planung weicht wie bisher auf die Cloud aus, weil der Owner auf seinen Plan wartet |
+| Anzeige | gebaut: Unter *Aktivität* je Abo, welche Klassen es gerade nimmt, und der erste Grund, warum eine wartet; darüber die Regeln mit Weg zum Ändern |
+| Beweis | `tests/plan-gate.test.ts` (Klassen, Woche, Stunden über Mitternacht, Texte, Platzierung, API auf SQLite und Postgres), `tests/office-plan-quota.test.tsx` |
+| Offen | Abnahme auf dev. Die Kostenleiter für P2 und P3 auf günstige API-Modelle folgt mit den Abläufen aus Z4 bis Z7, die es heute noch nicht gibt |
 
 ### Stand Z1 (02.12.2026)
 
@@ -254,8 +266,8 @@ Z1 und Z3 sind unabhängig und können nebeneinander laufen. Z1 zuerst, weil jed
 | --- | --- | --- |
 | E1 | Ziel als Datei `PRODUCT.md` im Ziel-Repository (Git als Quelle, ADR 0019) oder nur in der Datenbank? | Datei; die Datenbank hält den Bezug |
 | E2 | Pläne zusätzlich als Dateien im Repository spiegeln (Spec Kit, Harness-Artikel), oder bleiben sie in Datenbank und Issues? | Vorerst nicht. Die Issues sind der lesbare Plan. Neu prüfen nach Z4 |
-| E3 | Reserve des Abos für den Owner | 30 % je Woche |
-| E4 | Betriebsfenster für unbeaufsichtigte Abo-Läufe | 18 h am Tag, Pause nachts für P2 und P3 |
+| E3 | Reserve des Abos für den Owner | **Entschieden 02.12.2026:** 30 % je Woche, einstellbar unter *Verbrauch & Limits → Limits* |
+| E4 | Betriebsfenster für unbeaufsichtigte Abo-Läufe | **Entschieden 02.12.2026:** 18 h am Tag, ab 6 Uhr (Europe/Berlin), für P1 bis P3; einstellbar wie E3 |
 | E5 | P3 (Triage mit Modell, Radar) über das Abo oder über einen API-Schlüssel mit eigenem Budget? | Abo innerhalb von Reserve und Fenster; API-Schlüssel, sobald die Plattform Mandanten außer dem Owner bedient |
 | E6 | Darf ab „Hoch“ ein Plan-Patch innerhalb eines Meilensteins ohne Freigabe gelten? | Ja; das Ziel und ganze Pläne bleiben immer beim Owner |
 

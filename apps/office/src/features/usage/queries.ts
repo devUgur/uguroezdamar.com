@@ -4,7 +4,7 @@ import { agentsApi, agentsApiResponse, isAgentsApiId } from "@/src/adapters/agen
 import { getCurrentSession, requireSession } from "@/src/adapters/session";
 import { reason } from "@/src/adapters/viewer";
 import { readable, type InfraUsage } from "@/src/ui/quota/types";
-import type { FilterOption, ModelCallRow, ProviderAccount, RunRow, RunTrace, UsageQuery, UsageSummary, WorkLimits } from "./types";
+import type { FilterOption, ModelCallRow, PlanRules, ProviderAccount, RunRow, RunTrace, UsageQuery, UsageSummary, WorkLimits } from "./types";
 
 const KEYS: (keyof UsageQuery)[] = ["from", "to", "project", "agent", "provider", "model"];
 
@@ -40,6 +40,12 @@ export async function getSummary(query: UsageQuery): Promise<Loaded<UsageSummary
 export async function getLimits(): Promise<Loaded<WorkLimits> & { canManage: boolean }> {
   const { email, canManage } = await requireSession("/settings/usage/limits");
   return { ...(await load(agentsApi<WorkLimits>("/api/limits", email))), canManage };
+}
+
+/** The rules for the plans; an API before ADR 0059 (Z2) has none, which the page shows as missing, not as an error. */
+export async function getPlanRules(): Promise<PlanRules | null> {
+  const { email } = await requireSession("/settings/usage/limits");
+  return agentsApi<PlanRules>("/api/usage/quota/policy", email, { quiet: true }).catch(() => null);
 }
 
 export async function getAccounts(): Promise<ProviderAccount[]> {

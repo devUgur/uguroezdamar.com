@@ -152,7 +152,7 @@ export function ActivityPage({ activity }: { activity: Activity }) {
         )}
       </Block>
 
-      <PlanQuotaBlock quota={activity.quota} />
+      <PlanQuotaBlock quota={activity.quota} policy={activity.policy} />
 
       <Block
         title="Konten heute"

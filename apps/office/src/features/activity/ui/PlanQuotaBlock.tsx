@@ -1,8 +1,9 @@
+import Link from "next/link";
 import { Badge } from "@ugur/ui";
 import { usd } from "@/src/lib/format";
 import { coderName } from "@/src/lib/seat";
-import { Block, listBox, Meter, Nothing } from "@/src/ui/parts";
-import type { PlanQuota, PlanWindow } from "../types";
+import { Block, Dot, listBox, Meter, Nothing, textLink } from "@/src/ui/parts";
+import type { PlanGate, PlanPolicy, PlanQuota, PlanWindow } from "../types";
 
 /** A window counts as nearly full from here on; the same share the host's limits warn at. */
 const WARN_PERCENT = 70;
@@ -32,6 +33,25 @@ function WindowLine({ label, window, hits }: { label: string; window: PlanWindow
   );
 }
 
+/** Which classes of work the plan takes now, and the first reason one waits (ADR 0059, Z2). */
+function Gates({ gates }: { gates: PlanGate[] }) {
+  const held = gates.find((gate) => !gate.ok && gate.text);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs" aria-label="Was das Abo jetzt übernimmt">
+        {gates.map((gate) => (
+          <li key={gate.klass} className="flex items-center gap-1.5">
+            <Dot tone={gate.ok ? "good" : "bad"} />
+            {gate.label}
+            <span className="sr-only">{gate.ok ? "läuft" : "wartet"}</span>
+          </li>
+        ))}
+      </ul>
+      {held ? <p className="text-xs text-muted-foreground">{held.text}</p> : null}
+    </div>
+  );
+}
+
 function AccountQuota({ quota }: { quota: PlanQuota }) {
   return (
     <li className="flex flex-col gap-3 p-4">
@@ -45,17 +65,32 @@ function AccountQuota({ quota }: { quota: PlanQuota }) {
         <WindowLine label="5-Stunden-Fenster" window={quota.session} hits={quota.hits} />
         <WindowLine label="Woche" window={quota.week} hits={quota.hits} />
       </div>
+      {quota.gates?.length ? <Gates gates={quota.gates} /> : null}
     </li>
   );
 }
 
-/** How full each plan is, as far as the platform's own runs show it (ADR 0059, Z1). */
-export function PlanQuotaBlock({ quota }: { quota: PlanQuota[] }) {
+/** The owner's rules in one sentence, with the way to change them. */
+function PolicyLine({ policy }: { policy: PlanPolicy }) {
+  const hours = policy.windowHours >= 24 ? "rund um die Uhr" : `von ${policy.windowStartHour} bis ${(policy.windowStartHour + policy.windowHours) % 24} Uhr`;
+  return (
+    <p className="text-xs text-muted-foreground">
+      {policy.reservePercent} % jeder Woche bleiben dir. Arbeit ohne dich startet {hours}; Tickets bis 85 %, Planung bis 70 %, Hintergrund bis 50 % des 5-Stunden-Fensters.{" "}
+      <Link href="/settings/usage/limits" className={textLink}>
+        Ändern
+      </Link>
+    </p>
+  );
+}
+
+/** How full each plan is, as far as the platform's own runs show it, and what it takes now (ADR 0059, Z1 and Z2). */
+export function PlanQuotaBlock({ quota, policy }: { quota: PlanQuota[]; policy: PlanPolicy | null }) {
   return (
     <Block
       title="Kontingent der Abos"
-      hint="Was die Läufe der Plattform vom 5-Stunden-Fenster und von der Woche jedes Abos verbraucht haben, gemessen als API-Gegenwert. Die Decke lernt die Plattform, sobald ein Abo „Limit“ meldet. Dein eigener Chat mit demselben Abo zählt mit, ist hier aber nicht zu sehen: Die Werte sind eine Untergrenze."
+      hint="Was die Läufe der Plattform vom 5-Stunden-Fenster und von der Woche jedes Abos verbraucht haben, gemessen als API-Gegenwert. Die Decke lernt die Plattform, sobald ein Abo „Limit“ meldet. Dein eigener Chat mit demselben Abo zählt mit, ist hier aber nicht zu sehen: Die Werte sind eine Untergrenze. Wartet eine Arbeit auf das Abo, geht sie nicht teuer in die Cloud."
     >
+      {policy ? <PolicyLine policy={policy} /> : null}
       {quota.length ? (
         <ul className={listBox}>
           {quota.map((entry) => (

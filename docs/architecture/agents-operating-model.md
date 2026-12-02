@@ -35,6 +35,7 @@ Als Daten in `workflow/planning.ts` und `workflow/delivery.ts`, ausgeführt von 
 - Der Ort folgt der Einstellung des Projekts (`nodes/placement.ts`, ADR 0055): `local-first` (Standard), `local-only`, `cloud-only`. Lokal umgesetzt wird erst ab Autonomie „Ausgewogen“.
 - Ein Rechner arbeitet an einem Auftrag zur Zeit.
 - Meldet ein Abo „Limit“, pausiert es bis zum Reset, den das CLI nennt, auf jedem Rechner mit demselben Konto. Ohne genannte Zeit pausiert es geschätzt 15 bis 90 Minuten. Die Plattform zählt je Abo das 5-Stunden-Fenster und die Woche und lernt die Decke aus den Treffern (ADR 0059, Z1; *Einstellungen → Aktivität*).
+- Ein Abo nimmt Arbeit nach Klassen (ADR 0059, Z2): Gespräche mit dir immer, Tickets bis 85 %, Planung bis 70 %, Hintergrund bis 50 % des 5-Stunden-Fensters. Über die Woche verteilt, mit einer Reserve für dich (Vorgabe 30 %), und Arbeit ohne dich nur im Betriebsfenster (Vorgabe 6 bis 24 Uhr). Ein zurückgehaltenes Ticket wartet auf das Abo, statt in die Cloud zu gehen. Einstellbar unter *Verbrauch & Limits → Limits*.
 
 ## Branches, Merge und Rechte
 

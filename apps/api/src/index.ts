@@ -31,7 +31,7 @@ import { handleUsage } from "./usage/routes.ts";
 import { handleLimits } from "./work/limits.ts";
 import { handleData } from "./data/routes.ts";
 import { CLOUD_SEAT, handleSeats, localJobRunning, seatExists } from "./work/seats.ts";
-import { quotaOverview } from "./usage/coder-quota.ts";
+import { handleQuota } from "./usage/plan-policy.ts";
 import { infraUsage } from "./usage/infra.ts";
 import { sharedThreadView } from "./runtime/shared-view.ts";
 import { approvalPreview } from "./approval-preview.ts";
@@ -486,7 +486,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   if (knowledge) return knowledge;
 
   if (path === "/api/usage/infra" && method === "GET") return json(await infraUsage(env, caller.tenantId));
-  if (path === "/api/usage/quota" && method === "GET") return json({ accounts: await quotaOverview(env, caller.tenantId) });
+  const quota = await handleQuota(request, env, caller, path);
+  if (quota) return quota;
   const usage = await handleUsage(request, env, caller, path);
   if (usage) return usage;
 

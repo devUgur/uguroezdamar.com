@@ -40,6 +40,7 @@ export const DATA_TABLES: readonly DataTable[] = [
   table("Verbrauch", "usage_daily", "Tagessummen", "day"),
   table("Verbrauch", "coder_quota", "Kontingent der Abos", "updated_at"),
   table("Verbrauch", "coder_usage_hourly", "Abo-Verbrauch je Stunde", "hour"),
+  table("Verbrauch", "plan_policy", "Regeln der Abos", "updated_at"),
   table("Verbrauch", "runs", "Läufe", "started_at"),
   table("Verbrauch", "tool_calls", "Werkzeugaufrufe", "id"),
   table("Verbrauch", "work_limits", "Limits", "updated_at"),
