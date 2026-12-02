@@ -31,7 +31,7 @@ describe("the lines of speech over one head", () => {
     expect(said.endsWith("Chef-Agent : Ich fasse zusammen.")).toBe(true);
     expect(html.match(/aria-label="an"/g)).toHaveLength(3);
     // All alike: one shape, two lines of text at most.
-    expect(html.match(/max-w-md/g)).toHaveLength(4);
+    expect(html.match(/max-w-xl/g)).toHaveLength(4);
     expect(html.match(/line-clamp-2/g)).toHaveLength(4);
     // Each with the face of who speaks.
     expect(html.match(/data-slot="avatar"/g)).toHaveLength(4);
@@ -45,10 +45,10 @@ describe("the lines of speech over one head", () => {
     const rows = (html: string) => html.split(/<div class="grid/).slice(1);
     // Two lines one after the other stand close; the older one is a row up.
     const close = rows(renderToStaticMarkup(<SpeechBubbles speaker={chef} names={names} bubbles={[bubble(1, "eins", { row: 1 }), bubble(2, "zwei", { row: 0 })]} />));
-    expect(close.map((row) => row.match(/ h-\d+/)?.[0])).toEqual([" h-0", " h-0"]);
+    expect(close.map((row) => row.match(/data-step/g)?.length ?? 0)).toEqual([0, 0]);
     // After a while alone, the older one stands two rows higher, and the newest has left the head by one.
     const apart = rows(renderToStaticMarkup(<SpeechBubbles speaker={chef} names={names} bubbles={[bubble(1, "eins", { row: 4 }), bubble(2, "zwei", { row: 1 })]} />));
-    expect(apart.map((row) => row.match(/ h-\d+/)?.[0])).toEqual([" h-18", " h-9"]);
+    expect(apart.map((row) => row.match(/data-step/g)?.length ?? 0)).toEqual([2, 1]);
     // Old lines stay as readable as new ones: nothing fades before it leaves.
     expect(apart.join("")).not.toContain("opacity-");
   });

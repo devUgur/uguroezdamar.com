@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AgentEvent } from "../../types";
-import { advance, BUBBLE_LONG_PARTS, BUBBLE_PARTS, bubblesOf, endsWriting, enqueue, MAX_SHOWN, passes, WRITING_STALE_MS, type BubbleFilter, type BubbleState, type Writing } from "./bubbles";
+import { advance, BUBBLE_LONG_PARTS, BUBBLE_PARTS, bubblesOf, endsWriting, enqueue, passes, WRITING_STALE_MS, WRITTEN_SHOWN, type BubbleFilter, type BubbleState, type Writing } from "./bubbles";
 
 /** How often the bubbles move on while any are shown or waiting. */
 const TICK_MS = 250;
@@ -43,7 +43,7 @@ export function useSpeechBubbles(filter: BubbleFilter | null, selected: string |
     if (!said.length) return;
     // Speech that was read as it came stays as it stood; only what is new keeps the beat.
     const settled = read && said.every((bubble) => bubble.kind === "speech");
-    const bubbles = settled ? said.slice(-MAX_SHOWN).map((bubble) => ({ ...bubble, settled })) : said;
+    const bubbles = settled ? said.slice(-WRITTEN_SHOWN).map((bubble) => ({ ...bubble, settled })) : said;
     setState((before) => bubbles.reduce(enqueue, before));
   }, []);
 

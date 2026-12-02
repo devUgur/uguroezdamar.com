@@ -100,6 +100,14 @@
 		}
 	}
 
+	--animate-bubble-step: bubble-step 0.7s ease-out both;
+
+	@keyframes bubble-step {
+		from {
+			height: 0;
+		}
+	}
+
 	@keyframes bubble-out {
 		from {
 			opacity: 1;

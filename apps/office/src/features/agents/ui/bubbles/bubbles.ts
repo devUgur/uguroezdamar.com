@@ -64,21 +64,23 @@ export interface AgentBubbles {
 export type BubbleState = Readonly<Record<string, AgentBubbles>>;
 
 /** How long the newest line stays just over the head before it starts to move up by itself. */
-export const BUBBLE_HOLD_MS = 10_000;
+export const BUBBLE_HOLD_MS = 8_000;
 /** The beat of moving up with nothing new: one row at a time. */
-export const BUBBLE_RISE_MS = 4_000;
+export const BUBBLE_RISE_MS = 3_000;
 /** Must match the animation `bubble-out` in app/globals.css. */
 export const BUBBLE_EXIT_MS = 900;
 /** The beat: one bubble after the other, so a long text becomes a sequence one can read. */
 export const BUBBLE_STEP_MS = 2_200;
 /** With much waiting the beat is faster, so the bubbles do not fall behind what happens. */
 export const BUBBLE_FAST_STEP_MS = 1_000;
-/** The rows over one head; whatever moves beyond the last leaves. */
-export const MAX_SHOWN = 6;
+/** The rows over one head, enough to reach the top of a large window; whatever moves beyond the last leaves. */
+export const MAX_SHOWN = 28;
+/** Of a text being written, or just written, this many lines stand over the head at once. */
+export const WRITTEN_SHOWN = 6;
 /** What waits beyond this is old news: the oldest waiting bubble is dropped. */
 export const MAX_QUEUED = 14;
 /** One bubble is a line, two at most (the width is in SpeechBubbles.tsx): longer text is said in several. */
-export const BUBBLE_CHARS = 130;
+export const BUBBLE_CHARS = 170;
 /** How many bubbles one text becomes at most; the transcript has the rest. */
 export const BUBBLE_PARTS = 6;
 export const BUBBLE_LONG_PARTS = 14;
@@ -365,7 +367,7 @@ export function bubblesByPerson(state: BubbleState, filter: BubbleFilter, select
     if (!text.trim() || !passes(filter, person, "speech", selected)) continue;
     const parts = split(text, Number.POSITIVE_INFINITY);
     const live = parts.map((part, index): ShownBubble => ({ id: WRITING_ID - index, agentId: person, kind: "speech", tone: "speech", text: part, bornAt: at, writing: index === parts.length - 1, projectId }));
-    result[person] = [...(result[person] ?? []), ...live].slice(-MAX_SHOWN);
+    result[person] = [...(result[person] ?? []), ...live.slice(-WRITTEN_SHOWN)];
   }
   return result;
 }

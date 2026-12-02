@@ -22,6 +22,7 @@ import {
   passes,
   split,
   withAsks,
+  WRITTEN_SHOWN,
   type Bubble,
   type BubbleState,
 } from "../apps/office/src/features/agents/ui/bubbles/bubbles.ts";
@@ -154,9 +155,8 @@ describe("bubbles one after another", () => {
 
   it("never shows more rows than fit over one head", () => {
     let state: BubbleState = {};
-    for (let id = 1; id <= MAX_SHOWN + 1; id += 1) state = enqueue(state, bubble(id));
     let now = 1_000;
-    for (let step = 0; step <= MAX_SHOWN; step += 1) state = advance(state, (now += BUBBLE_STEP_MS));
+    for (let id = 1; id <= MAX_SHOWN + 1; id += 1) state = advance(enqueue(state, bubble(id)), (now += BUBBLE_STEP_MS));
     // The one too many is on its way out and gone a moment later.
     expect(state.chef?.shown.map((entry) => entry.leaving ?? false)).toEqual([true, ...Array.from({ length: MAX_SHOWN }, () => false)]);
     state = advance(state, now + BUBBLE_EXIT_MS);
@@ -195,8 +195,8 @@ describe("bubbles one after another", () => {
     expect(bubblesByPerson(state, filter, null, writing).chef?.map((entry) => [entry.text, entry.writing ?? false])).toEqual([["Satz 1", false], ["Ich lese gerade", true]]);
     expect(bubblesByPerson(state, { ...filter, writing: false }, null, writing).chef).toHaveLength(1);
     const long = bubblesByPerson({}, filter, null, { chef: { text: "Ein ganzer Satz steht schon da. ".repeat(40) + "Und der letzte wächst", at: 1 } }).chef ?? [];
-    expect(long).toHaveLength(MAX_SHOWN);
-    expect(long.map((entry) => entry.writing)).toEqual([...Array.from({ length: MAX_SHOWN - 1 }, () => false), true]);
+    expect(long).toHaveLength(WRITTEN_SHOWN);
+    expect(long.map((entry) => entry.writing)).toEqual([...Array.from({ length: WRITTEN_SHOWN - 1 }, () => false), true]);
     expect(long.at(-1)?.text.endsWith("Und der letzte wächst")).toBe(true);
     const asked = withAsks({ chef: [{ ...bubble(1), bornAt: 1, kind: "status" }] }, { chef: [{ id: "a", action: "x", summary: "PR öffnen", projectId: "p" }], reviewer: [] });
     expect(asked.chef).toMatchObject([{ text: "Wartet auf deine Freigabe: PR öffnen", sticky: true, projectId: "p" }]);

@@ -14,9 +14,6 @@ const TONE: Record<BubbleTone, string> = {
   alert: "border-destructive bg-card text-card-foreground",
 };
 
-/** The room beneath a line, by the rows it stands above the next one: one row is one line. */
-const ROOM = ["h-0", "h-9", "h-18", "h-27", "h-36", "h-45", "h-54"];
-
 /** The name of whoever is spoken to: an agent, the developer of a seat by his role, or Ugur. */
 function nameOf(to: string, names: Readonly<Record<string, string>>): string {
   return to === OWNER ? "dich" : (names[to] ?? names[to.split("@")[0] ?? to] ?? to);
@@ -60,14 +57,17 @@ interface SpeechBubblesProps {
   speaker: AgentSummary;
   /** Names by person and agent, for whoever is spoken to. */
   names: Readonly<Record<string, string>>;
+  /** A double click on a line: the whole of what this person said and did is asked for. */
+  onOpen?: (personId: string) => void;
 }
 
 /**
  * The lines over one head like the chat of a hotel game: wide, solid and all alike, with the face of who speaks and
  * two lines of text at most. The newest opens just over the head and pushes the others up a row; with nothing new they
- * move up row by row by themselves (the room beneath each grows). They stay fully readable until they leave at the top.
+ * move up row by row by themselves (a step of room opens beneath), all the way to the top of the window. They stay
+ * fully readable on the way.
  */
-export const SpeechBubbles = memo(function SpeechBubbles({ bubbles, speaker, names }: SpeechBubblesProps) {
+export const SpeechBubbles = memo(function SpeechBubbles({ bubbles, speaker, names, onOpen }: SpeechBubblesProps) {
   if (!bubbles.length) return null;
   return (
     <div className="flex flex-col items-center">
@@ -85,12 +85,23 @@ export const SpeechBubbles = memo(function SpeechBubbles({ bubbles, speaker, nam
           >
             <div className="min-h-0 overflow-hidden">
               <div className="flex justify-center px-2 pt-0.5 pb-1.5">
-                <div className={cn("flex w-max max-w-md items-center gap-2 rounded-xl border py-1 pr-3 pl-1 text-left text-xs leading-snug font-medium whitespace-normal shadow-md", TONE[bubble.tone])}>
+                <div
+                  title={onOpen ? "Doppelklick: Verlauf öffnen" : undefined}
+                  onDoubleClick={onOpen ? () => onOpen(speaker.id) : undefined}
+                  className={cn(
+                    "flex w-max max-w-xl items-center gap-2 rounded-xl border py-1 pr-3 pl-1 text-left text-xs leading-snug font-medium whitespace-normal shadow-md",
+                    onOpen && "pointer-events-auto cursor-pointer",
+                    TONE[bubble.tone],
+                  )}
+                >
                   <Face bubble={bubble} speaker={speaker} />
                   <Line bubble={bubble} speaker={speaker} names={names} />
                 </div>
               </div>
-              <div className={cn("transition-[height] duration-700 ease-out motion-reduce:transition-none", ROOM[Math.min(room, ROOM.length - 1)])} />
+              {/* One step of room per row it moved up alone; each opens once, in the beat. */}
+              {Array.from({ length: room }, (_, step) => (
+                <div key={step} data-step className="h-9 animate-bubble-step motion-reduce:animate-none" />
+              ))}
             </div>
           </div>
         );

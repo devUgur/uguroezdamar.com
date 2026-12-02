@@ -187,6 +187,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
   const openInspector = useEvent(() => setOpen(true));
   const openApprovals = useEvent(() => show({ kind: "approvals" }));
   const openInitiative = useEvent((id: string) => show({ kind: "initiative", id }));
+  const openLogOf = useEvent((id: string) => actOn(id, { kind: "open", tab: "log" }));
   const openLog = useEvent(() => selected && actOn(selected.id, { kind: "open", tab: "log" }));
   const hideStream = useEvent(() => setPrefs({ stream: false }));
   const closeFigure = useEvent(() => setClick(null));
@@ -214,7 +215,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
         onCover={cover}
         world={
           agents.length ? (
-            <OfficeWorld agents={people} states={states} simulation={simulation} team={team} selectedId={follow} onSelect={pick} onMenu={setClick} board={wallBoard} projects={projectWall} work={work} scope={scope} onServers={openServers} equipment={equipment} signs={deskSigns} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} onReady={markReady} onFailure={giveUp} bubbles={bubbles} />
+            <OfficeWorld agents={people} states={states} simulation={simulation} team={team} selectedId={follow} onSelect={pick} onMenu={setClick} board={wallBoard} projects={projectWall} work={work} scope={scope} onServers={openServers} equipment={equipment} signs={deskSigns} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} onReady={markReady} onFailure={giveUp} bubbles={bubbles} onBubble={openLogOf} />
           ) : (
             <Empty className="h-full">
               <EmptyHeader>

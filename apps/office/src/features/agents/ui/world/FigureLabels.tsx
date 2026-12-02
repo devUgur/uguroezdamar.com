@@ -22,6 +22,8 @@ interface LabelProps {
   bubbles: readonly ShownBubble[] | undefined;
   /** Names by person, for whoever a bubble is said to. */
   names: Readonly<Record<string, string>>;
+  /** A double click on a bubble. */
+  onOpen?: (personId: string) => void;
   /** Only the bubbles: the names are switched off. */
   nameless: boolean;
   /** The project of the ticket at hand. */
@@ -33,7 +35,7 @@ interface LabelProps {
 const NONE: readonly ShownBubble[] = [];
 
 /** Agents on a pause show only their name, so work stands out. */
-const Label = memo(function Label({ agent, state, simulation, selected, elements, bubbles, names, nameless, projectId, elsewhere }: LabelProps) {
+const Label = memo(function Label({ agent, state, simulation, selected, elements, bubbles, names, onOpen, nameless, projectId, elsewhere }: LabelProps) {
   const caption = useCaption(simulation, agent.id);
   const activity = state?.activity ?? "idle";
   const detailed = activity !== "idle" || caption === "handoff" || caption === "toMeeting" || selected;
@@ -45,7 +47,7 @@ const Label = memo(function Label({ agent, state, simulation, selected, elements
       }}
       className={cn("invisible absolute left-0 top-0 flex flex-col items-center gap-1 whitespace-nowrap will-change-transform select-none", detailed && "z-10", elsewhere && !selected && "opacity-45")}
     >
-      {bubbles ? <SpeechBubbles bubbles={bubbles} speaker={agent} names={names} /> : null}
+      {bubbles ? <SpeechBubbles bubbles={bubbles} speaker={agent} names={names} onOpen={onOpen} /> : null}
       {!bubbles && state?.bubble ? <div className="max-w-56 truncate rounded-md border border-border bg-card px-2 py-1 text-xs shadow-sm">{state.bubble}</div> : null}
       {activity === "waiting" ? <span className="text-xl font-bold leading-none text-primary">!</span> : null}
       <div className={cn("rounded px-1.5 py-0.5 text-center", nameless && "hidden", detailed ? "bg-background/90 text-xs shadow-sm" : "bg-background/60 text-[0.6875rem]")}>
@@ -70,10 +72,12 @@ interface FigureLabelsProps {
   /** The project everybody works in, by person. */
   work: Readonly<Record<string, string | null>>;
   scope: OfficeScope;
+  /** A double click on somebody's bubble: their history is asked for. */
+  onBubble?: (personId: string) => void;
 }
 
 /** Name, state and speech bubble of every figure as ordinary DOM above the 3D canvas; the scene moves them. */
-export function FigureLabels({ agents, states, simulation, selectedId, elements, mode, bubbles, work, scope }: FigureLabelsProps) {
+export function FigureLabels({ agents, states, simulation, selectedId, elements, mode, bubbles, work, scope, onBubble }: FigureLabelsProps) {
   const named = (id: string) => mode === "all" || (mode === "work" && (id === selectedId || (states[id]?.activity ?? "idle") !== "idle"));
   // Whoever speaks is shown, also when names are off: then only the bubbles.
   const shown = agents.filter(({ id }) => named(id) || bubbles?.[id]?.length);
@@ -91,6 +95,7 @@ export function FigureLabels({ agents, states, simulation, selectedId, elements,
           elements={elements}
           bubbles={bubbles ? (bubbles[agent.id] ?? NONE) : undefined}
           names={names}
+          onOpen={onBubble}
           nameless={!named(agent.id)}
           projectId={work[agent.id] ?? null}
           elsewhere={Boolean(scope && work[agent.id] && work[agent.id] !== scope && (states[agent.id]?.activity ?? "idle") !== "idle")}
