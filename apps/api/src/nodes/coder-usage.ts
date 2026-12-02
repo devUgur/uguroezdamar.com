@@ -1,6 +1,7 @@
 import type { Env } from "../env.ts";
 import { DEFAULT_MODEL_CONFIG, DEFAULT_PAID_PRICE } from "../models/config.ts";
 import { costOf, effectivePrice } from "../models/pricing.ts";
+import { quotaUnits, recordQuotaUse } from "../usage/coder-quota.ts";
 import { recordModelCall } from "../usage/ledger.ts";
 import { type CoderAccount, type CoderItem, DEFAULT_ACCOUNT_LABEL, type NodeCoder, safeAccounts } from "./port.ts";
 
@@ -36,7 +37,7 @@ export async function coderAccount(env: Env, tenantId: string, nodeId: string, c
 }
 
 /** One model turn of a CLI as a ledger row. */
-export function recordCoderUsage(
+export async function recordCoderUsage(
   env: Env,
   run: { tenantId: string; runId: string; projectId?: string; threadId?: string; taskId?: string },
   worker: CoderWorker,
@@ -49,6 +50,8 @@ export function recordCoderUsage(
   const known = listed && listed.inputUsdPerM !== undefined && listed.outputUsdPerM !== undefined;
   // An unknown model on a paid key counts with the high default, as in the cloud: an unknown price never hides cost.
   const price = billed ? effectivePrice(known ? { ...listed, inputUsdPerM: listed.inputUsdPerM!, outputUsdPerM: listed.outputUsdPerM! } : DEFAULT_PAID_PRICE, usage.inputTokens) : undefined;
+  // A plan's turn also counts against its five-hour window and week (ADR 0059, Z1).
+  if (!billed) await recordQuotaUse(env, run.tenantId, worker.coder, worker.account?.label ?? DEFAULT_ACCOUNT_LABEL, quotaUnits(model, usage), usage.inputTokens + usage.outputTokens);
   return recordModelCall(env, {
     ...run,
     agentId: "developer",

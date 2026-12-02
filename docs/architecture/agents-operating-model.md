@@ -34,6 +34,7 @@ Als Daten in `workflow/planning.ts` und `workflow/delivery.ts`, ausgeführt von 
 - Coding-CLIs: Claude Code, Codex, GitHub Copilot (ADR 0052). Die Klassifizierung des Tickets (ADR 0043) wählt die Stufe: T0/T1 klein (Haiku), T2/T3 Standard (Sonnet), T4 groß (Opus); nach einer QA-Rückweisung eine Stufe höher.
 - Der Ort folgt der Einstellung des Projekts (`nodes/placement.ts`, ADR 0055): `local-first` (Standard), `local-only`, `cloud-only`. Lokal umgesetzt wird erst ab Autonomie „Ausgewogen“.
 - Ein Rechner arbeitet an einem Auftrag zur Zeit.
+- Meldet ein Abo „Limit“, pausiert es bis zum Reset, den das CLI nennt, auf jedem Rechner mit demselben Konto. Ohne genannte Zeit pausiert es geschätzt 15 bis 90 Minuten. Die Plattform zählt je Abo das 5-Stunden-Fenster und die Woche und lernt die Decke aus den Treffern (ADR 0059, Z1; *Einstellungen → Aktivität*).
 
 ## Branches, Merge und Rechte
 

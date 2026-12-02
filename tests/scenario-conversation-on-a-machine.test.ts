@@ -316,7 +316,8 @@ describe("a conversation with the developer of a machine", () => {
     await localAskFinished(h.env, "owner", DESKTOP, { id: h.dispatched[0]!.job.id, ok: false, text: "usage limit reached", discarded: 0, durationMs: 900, reason: "limit" });
     expect(await h.env.CONFIG.get(coderOutKey(DESKTOP, "claude"))).toBe("limit");
     await h.runtime(threadId).alarm();
-    expect(await lastMessage(h, threadId)).toBe("Aus der Cloud beantwortet: Das Kontingent von Claude Code ist aufgebraucht.\n\nAntwort des Cloud-Entwicklers.");
+    // Without a time from the CLI the pause is a guess, and the sentence says so (ADR 0059, Z1).
+    expect(await lastMessage(h, threadId)).toMatch(/^Aus der Cloud beantwortet: Das Kontingent von Claude Code ist aufgebraucht\. Es pausiert bis etwa .+ und wird dann neu versucht\.\n\nAntwort des Cloud-Entwicklers\.$/);
     expect((await runsOf(h, threadId)).at(-1)).toMatchObject({ seat_id: null, status: "done" });
     // The paused CLI is not tried again with the next message.
     await say(h, threadId, "Zweite Frage");

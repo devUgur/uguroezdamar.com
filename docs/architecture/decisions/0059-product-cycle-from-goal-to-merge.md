@@ -225,7 +225,7 @@ Senkrecht geschnitten, jeder Schritt mit Szenario-Test (simulierter Rechner, sim
 
 | Schritt | Inhalt | Abnahme auf dev | Hängt ab von |
 | --- | --- | --- | --- |
-| **Z1 Kontingent sehen** | Rollende 5-h- und 7-Tage-Summen je Konto, Kalibrierung an Treffern, Pause bis `resets_at`, Anzeige unter *Verbrauch & Limits* | Je Konto Auslastung und Reset-Zeit; nach einem Treffer pausiert das CLI bis zum Reset | – |
+| **Z1 Kontingent sehen** (gebaut 02.12.2026, Stand unten) | 5-h-Fenster und Woche je Konto, Kalibrierung an Treffern, Pause bis zum Reset, Anzeige unter *Einstellungen → Aktivität* | Je Konto Auslastung und Reset-Zeit; nach einem Treffer pausiert das CLI bis zum Reset | – |
 | **Z2 Klassen und Wochenplan** | Prioritätsklassen P0–P3 im Verteiler, Reserve, Betriebsfenster, Kostenleiter | Bei hoher Auslastung startet ein Ticket, ein Rückblick wartet, und die Oberfläche sagt warum | Z1 |
 | **Z3 Ziel und Bestandsaufnahme** | Ablauf `onboarding`, Vorlage `PRODUCT.md` je Profil, `goal_sha`, Pull Request | Ein vorhandenes Repository verbinden: Bestandsaufnahme lesen, Rückfragen beantworten, PR mit `PRODUCT.md` | – |
 | **Z4 Rückblick und Plan-Patch** | Ablauf `review`, Schema für Plan-Patches, Auslöser Sprintende und geänderte `PRODUCT.md` | Sprint endet → Patch-Vorschlag mit Begründung → Freigabe → nächster Sprint | Z3 |
@@ -234,6 +234,19 @@ Senkrecht geschnitten, jeder Schritt mit Szenario-Test (simulierter Rechner, sim
 | **Z7 Aktuell bleiben** | Renovate-Vorlage, Prüfung des Modellkatalogs, Ablauf `radar` | Ein Radar-Lauf liefert ADR-Kandidaten mit Quellen ins Backlog | Z2, Z3 |
 
 Z1 und Z3 sind unabhängig und können nebeneinander laufen. Z1 zuerst, weil jeder spätere Ablauf Kontingent braucht und sonst blind läuft.
+
+### Stand Z1 (02.12.2026)
+
+| Teil | Stand |
+| --- | --- |
+| Zählen | gebaut: Jede Modellrunde eines Abos zählt als API-Gegenwert in Dollar (`usage/coder-quota.ts`), je Konto und Stunde (`coder_usage_hourly`) und im laufenden 5-Stunden-Fenster (`coder_quota`, Migration 0053). Das Fenster beginnt mit dem ersten Lauf nach dem letzten Reset; die Woche läuft rollend oder ab dem bekannten Reset |
+| Reset aus den Worten des CLI | gebaut: `usage/limit-notice.ts` liest Fenster und Reset-Zeit aus der Meldung des CLI: Epoch, Uhrzeit mit Zeitzone, Datum oder Wochentag, „Try again in …“. Unbekannte Formen ergeben nichts, kein Raten |
+| Decke lernen | gebaut: Bei jedem Treffer wird der Stand des betroffenen Fensters zur Decke, spätere Treffer verschieben sie um 30 % |
+| Pause | gebaut (`nodes/coder-pause.ts`): bis zum genannten Reset, auf jedem Rechner mit demselben Abo-Konto. Ohne Zeit eine Schätzung, 15 bis 90 Minuten. Anmeldefehler und Rate-Limits eines API-Schlüssels bleiben bei 30 Minuten auf diesem Rechner. Der Satz im Gespräch nennt die Zeit und ob sie geschätzt ist |
+| API | gebaut: `GET /api/usage/quota` |
+| Anzeige | gebaut: Block „Kontingent der Abos“ unter *Einstellungen → Aktivität*, je Konto beide Fenster, Decke, Reset (gemessen oder geschätzt) und Pause |
+| Beweis | `tests/coder-quota.test.ts` (Meldungen, Fenster, zwei Rechner auf einem Konto, SQLite und Postgres), `tests/office-plan-quota.test.tsx` |
+| Offen | Messfühler aus der Statuszeile (Abschnitt 4, Punkt 3); Abnahme auf dev mit einem echten Treffer. Die Anzeige ist nicht im Browser gesehen, weil die Seite die Anmeldung des Owners braucht |
 
 ## Entscheidungen des Owners
 

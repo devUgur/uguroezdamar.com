@@ -15,6 +15,7 @@ import { finishRun, recordToolCall, startRun } from "../usage/ledger.ts";
 import { blockersOf, nodeSeat, type SeatBlocker } from "../work/seats.ts";
 import { resumeWaitingSteps, stepFinished, stepLost } from "../workflow/engine.ts";
 import { coderModel } from "./coder-models.ts";
+import { pauseCoder, pauseText } from "./coder-pause.ts";
 import { coderAccount, type CoderWorker, recordCoderUsage } from "./coder-usage.ts";
 import { digest, type SourceGrant, sourceGrantKey } from "./executor.ts";
 import { type ChangedFile, CODER_LABELS, coderItems, coderTier, type ImplementJob, type ImplementResult, isNodeCoder, type NodeCoder, type NodeJobKind, coderOutKey, nodeSessionName, pickCoder, safeCoders, safeJobs } from "./port.ts";
@@ -27,8 +28,6 @@ import { type ChangedFile, CODER_LABELS, coderItems, coderTier, type ImplementJo
  */
 const IMPLEMENT_SECONDS = 25 * 60;
 const MAX_FILES = 40;
-/** How long a CLI without quota or sign-in is left out on its node. */
-const CODER_OUT_SECONDS = 30 * 60;
 const pendingKey = (jobId: string) => `node-impl:${jobId}`;
 /** The one job a node works on (an implementation or a question), so the platform can tell at once when the node no longer has it. */
 export const openJobKey = (nodeId: string) => `node-impl-open:${nodeId}`;
@@ -400,8 +399,8 @@ async function deliver(env: Env, tenantId: string, nodeId: string, result: Imple
   // CLI, on another machine or in the cloud, under the rule of a lost job (once by itself, then Ugur decides).
   if (!result.ok && result.reason) {
     const label = CODER_LABELS[coderOf(pending)];
-    const cause = result.reason === "limit" ? `Das Kontingent von ${label} ist aufgebraucht.` : `${label} ist auf diesem Rechner nicht mehr angemeldet.`;
-    await env.CONFIG.put(coderOutKey(nodeId, coderOf(pending)), result.reason, { expirationTtl: CODER_OUT_SECONDS });
+    const pause = await pauseCoder(env, tenantId, nodeId, coderOf(pending), result.reason, result.summary);
+    const cause = result.reason === "limit" ? `Das Kontingent von ${label} ist aufgebraucht. ${pauseText(pause)}` : `${label} ist auf diesem Rechner nicht mehr angemeldet.`;
     await finishRun(env, tenantId, pending.runId, "failed", { outcome: `${cause} ${result.summary}`.slice(0, 500) });
     await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "local_implementation", data: { phase: "lost", jobId: result.id, nodeId, coder: coderOf(pending), reason: cause } });
     await stepLost(env, { tenantId, threadId: pending.threadId, cause });

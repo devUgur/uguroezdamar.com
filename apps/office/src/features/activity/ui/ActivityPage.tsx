@@ -7,6 +7,7 @@ import { Block, Dot, listBox, Nothing, Notice, Page, Table, textLink } from "@/s
 import { accountUse, seatName, span } from "../accounts";
 import type { AccountUse, Activity, ActivityRun, ActivitySeat } from "../types";
 import { LiveRefresh } from "./LiveRefresh";
+import { PlanQuotaBlock } from "./PlanQuotaBlock";
 
 const TONE: Record<ReadyState, "good" | "quiet" | "bad"> = { ready: "good", working: "good", waiting: "bad", blocked: "bad", offline: "quiet" };
 const STATUS: Record<string, string> = { running: "läuft", done: "fertig", failed: "fehlgeschlagen", stopped: "gestoppt", step_limit: "Schrittlimit" };
@@ -150,6 +151,8 @@ export function ActivityPage({ activity }: { activity: Activity }) {
           <Nothing>Kein Arbeitsplatz gefunden.</Nothing>
         )}
       </Block>
+
+      <PlanQuotaBlock quota={activity.quota} />
 
       <Block
         title="Konten heute"

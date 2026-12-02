@@ -59,8 +59,34 @@ export interface AccountUse {
   activeMs: number;
 }
 
+/** One window of a plan account (GET /api/usage/quota, ADR 0059 Z1). Units are dollars at the API list price. */
+export interface PlanWindow {
+  units: number;
+  /** Learned from the plan's earlier "limit"; null until the first. */
+  ceiling: number | null;
+  usedPercent: number | null;
+  startedAt: number | null;
+  resetsAt: number | null;
+  /** The reset time came from the CLI, not from the platform's own first run. */
+  resetKnown: boolean;
+}
+
+/** A plan account with its five-hour window and week, as far as the platform's own runs show it. */
+export interface PlanQuota {
+  coder: string;
+  account: string;
+  session: PlanWindow;
+  week: PlanWindow;
+  hits: number;
+  lastHitAt: number | null;
+  lastHitWindow: "session" | "week" | null;
+  pausedUntil: number | null;
+}
+
 export interface Activity {
   seats: ActivitySeat[];
+  /** The plans' windows; empty before the first run on a plan. */
+  quota: PlanQuota[];
   /** Runs since midnight (UTC), newest first. */
   today: ActivityRun[];
   /** The newest runs of the last week. */

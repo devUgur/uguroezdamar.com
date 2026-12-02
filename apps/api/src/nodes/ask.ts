@@ -14,9 +14,10 @@ import { nodeSeat } from "../work/seats.ts";
 import { digest, type SourceGrant, sourceGrantKey } from "./executor.ts";
 import { findLocalSeat, IMPLEMENT_PHASES, type ImplementPhase, machineFree, type NoLocalSeat, openJobKey } from "./implement.ts";
 import { coderModel } from "./coder-models.ts";
+import { pauseCoder, pauseText } from "./coder-pause.ts";
 import { coderAccount, type CoderWorker, recordCoderUsage } from "./coder-usage.ts";
 import { machinePlanRules, PLAN_SECONDS, PLAN_TIER } from "./plan.ts";
-import { type AskJob, type AskResult, CODER_LABELS, coderItems, coderOutKey, type NodeCoder, nodeSessionName } from "./port.ts";
+import { type AskJob, type AskResult, CODER_LABELS, coderItems, type NodeCoder, nodeSessionName } from "./port.ts";
 
 /**
  * A conversation with the developer of a machine, answered on that machine (ADR 0055). The owner's message goes to the
@@ -32,8 +33,6 @@ export const ASK_SECONDS = 10 * 60;
 const ASK_TIER = "standard" as const;
 /** How long after the limit the conversation still waits for the node's own timeout answer. */
 export const ASK_GRACE_SECONDS = 45;
-/** How long a CLI without quota or sign-in is left out on its node; the same as for a ticket. */
-const CODER_OUT_SECONDS = 30 * 60;
 const pendingKey = (jobId: string) => `node-ask:${jobId}`;
 
 interface PendingAsk {
@@ -256,8 +255,8 @@ export async function localAskFinished(env: Env, tenantId: string, nodeId: strin
 
   if (!result.ok) {
     // No quota or no sign-in: the CLI is left out for a while, as after a ticket, so the next message does not try it again.
-    if (result.reason) await env.CONFIG.put(coderOutKey(nodeId, pending.coder), result.reason, { expirationTtl: CODER_OUT_SECONDS });
-    const cause = result.reason === "limit" ? `Das Kontingent von ${label} ist aufgebraucht.` : result.reason === "auth" ? `${label} ist auf dem Rechner nicht mehr angemeldet.` : `${label} hat auf dem Rechner nicht geantwortet.`;
+    const pause = result.reason ? await pauseCoder(env, tenantId, nodeId, pending.coder, result.reason, result.text) : null;
+    const cause = result.reason === "limit" && pause ? `Das Kontingent von ${label} ist aufgebraucht. ${pauseText(pause)}` : result.reason === "auth" ? `${label} ist auf dem Rechner nicht mehr angemeldet.` : `${label} hat auf dem Rechner nicht geantwortet.`;
     await emit(env, { ...base, type: "local_ask", data: { phase: "failed", jobId: result.id, nodeId, coder: pending.coder, reason: cause, detail: result.text.slice(-500) } });
     await thread.machineAnswer({ jobId: result.id, ok: false, text: cause });
     await machineFree(env, tenantId);
