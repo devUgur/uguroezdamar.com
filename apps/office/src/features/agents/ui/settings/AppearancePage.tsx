@@ -3,7 +3,8 @@
 import { ExternalLinkIcon, LogOutIcon, MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
 import { Button, ToggleGroup, ToggleGroupItem, useThemeChoice } from "@ugur/ui";
 import { Block, listBox, Page } from "@/src/ui/parts";
-import { speakersOf, TEXT_SIZES, withSpeakers, type Speakers, type StagePrefs } from "../hud/stagePrefs";
+import { NAME_TAG_CHOICES } from "../hud/nameTags";
+import { NAME_TAGS, speakersOf, TEXT_SIZES, withSpeakers, type Speakers, type StagePrefs } from "../hud/stagePrefs";
 import { useStagePrefs } from "../hud/useStagePrefs";
 
 interface AppearancePageProps {
@@ -16,7 +17,7 @@ interface ChoiceProps {
   label: string;
   hint?: string;
   value: string | undefined;
-  options: { value: string; label: string; icon?: typeof SunIcon }[];
+  options: readonly { value: string; label: string; icon?: typeof SunIcon }[];
   onChange: (value: string) => void;
 }
 
@@ -76,14 +77,21 @@ export function AppearancePage({ email, owner, portalUrl }: AppearancePageProps)
             onChange={(mode) => setPrefs({ mode: mode as StagePrefs["mode"] })}
           />
           <Choice
-            label="Namen über den Figuren"
-            value={prefs?.labels}
+            label="Namensschilder"
+            hint="Bei „Auswahl“ trägt nur ein Schild, wen du anklickst oder mit der Maus berührst."
+            value={prefs?.names}
+            options={NAME_TAG_CHOICES}
+            onChange={(names) => setPrefs({ names: NAME_TAGS.find((tags) => tags === names) ?? "selected" })}
+          />
+          <Choice
+            label="Kamera folgt der Auswahl"
+            hint="Beim Anklicken fährt die Kamera zur Figur und bleibt bei ihr."
+            value={prefs ? (prefs.cameraFollow ? "on" : "off") : undefined}
             options={[
-              { value: "all", label: "Alle" },
-              { value: "work", label: "Wer arbeitet" },
-              { value: "none", label: "Keine" },
+              { value: "on", label: "An" },
+              { value: "off", label: "Aus" },
             ]}
-            onChange={(labels) => setPrefs({ labels: labels as StagePrefs["labels"] })}
+            onChange={(follow) => setPrefs({ cameraFollow: follow === "on" })}
           />
           <Choice
             label="Bildschärfe"

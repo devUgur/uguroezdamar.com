@@ -135,7 +135,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
     },
     [],
   );
-  const { team: crew, pick, act: actOn } = useOfficeActions({ people, states, seats: board.seats, absent, tickets, selectedId, simulation, camera, select, show, showTickets });
+  const { team: crew, pick, act: actOn } = useOfficeActions({ people, states, seats: board.seats, absent, tickets, selectedId, simulation, camera, follow: prefs?.cameraFollow ?? true, select, show, showTickets });
   const openSeat = useCallback((id: string) => show({ kind: "seat", id }, "work"), [show]);
   const deskSigns = useMemo(() => ({ byOwner: signs, onOpen: openSeat }), [signs, openSeat]);
   const follow = selected && !absent.includes(selected.id) ? selected.id : null;

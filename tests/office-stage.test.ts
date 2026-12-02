@@ -3,6 +3,7 @@ import { activeChoices, filterTasks, NO_FILTER, NOBODY, quickCounts, toggled } f
 import { faceSide, shortestTurn } from "../apps/office/src/features/agents/ui/world/framing.ts";
 import { currentTickets } from "../apps/office/src/features/agents/ui/board/tickets.ts";
 import { DEFAULT_PREFS, parsePrefs } from "../apps/office/src/features/agents/ui/hud/stagePrefs.ts";
+import { wearsName } from "../apps/office/src/features/agents/ui/world/labels.ts";
 
 const task = (id: string, change: object = {}) => ({ id, title: `Ticket ${id}`, description: null, status: "ready", priority: "normal", agent: null, ...change }) as never;
 const ids = (tasks: { id: string }[]) => tasks.map((entry) => entry.id);
@@ -79,9 +80,36 @@ describe("how somebody likes to see the office", () => {
     expect(parsePrefs(JSON.stringify({ inspectorWidth: 512.6 })).inspectorWidth).toBe(513);
   });
 
+  it("starts with name tags only for the selection and a camera that follows", () => {
+    expect(DEFAULT_PREFS.names).toBe("selected");
+    expect(DEFAULT_PREFS.cameraFollow).toBe(true);
+    // What the older field stored, also unchosen, is not taken over: everybody starts once with the quiet default.
+    expect(parsePrefs(JSON.stringify({ labels: "all" })).names).toBe("selected");
+    expect(parsePrefs(JSON.stringify({ names: "work", cameraFollow: false }))).toMatchObject({ names: "work", cameraFollow: false });
+    expect(parsePrefs(JSON.stringify({ names: "loud", cameraFollow: "no" }))).toMatchObject({ names: "selected", cameraFollow: true });
+  });
+
   it("keeps a known text size and falls back to normal", () => {
     expect(DEFAULT_PREFS.textSize).toBe("normal");
     expect(parsePrefs(JSON.stringify({ textSize: "compact" })).textSize).toBe("compact");
     expect(parsePrefs(JSON.stringify({ textSize: "huge" })).textSize).toBe("normal");
+  });
+});
+
+describe("who wears a name tag", () => {
+  const base = { selected: false, hovered: false, busy: false };
+  it("shows only the selection and the pointer by default", () => {
+    expect(wearsName({ mode: "selected", ...base })).toBe(false);
+    expect(wearsName({ mode: "selected", ...base, busy: true })).toBe(false);
+    expect(wearsName({ mode: "selected", ...base, selected: true })).toBe(true);
+    expect(wearsName({ mode: "selected", ...base, hovered: true })).toBe(true);
+  });
+
+  it("adds who is busy, or names everybody, or nobody", () => {
+    expect(wearsName({ mode: "work", ...base, busy: true })).toBe(true);
+    expect(wearsName({ mode: "work", ...base })).toBe(false);
+    expect(wearsName({ mode: "work", ...base, hovered: true })).toBe(true);
+    expect(wearsName({ mode: "all", ...base })).toBe(true);
+    expect(wearsName({ mode: "none", ...base, selected: true, hovered: true, busy: true })).toBe(false);
   });
 });

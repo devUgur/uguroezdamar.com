@@ -102,6 +102,9 @@ interface OfficeWorldProps {
 export const OfficeWorld = memo(function OfficeWorld({ agents, states, simulation, team, selectedId, onSelect, onMenu, board, projects, signs, onServers, equipment, camera, insets, prefs, canDraw, onReady, onFailure, bubbles, onBubble, work, scope }: OfficeWorldProps) {
   const [ready, setReady] = useState(false);
   const labels = useRef<LabelElements>(new Map());
+  // Who is under the pointer: their name tag shows. Leaving one figure for another must not clear the other one.
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const hover = useCallback((id: string, over: boolean) => setHoveredId((current) => (over ? id : current === id ? null : current)), []);
   const keys = useMemo(() => cameraKeys(camera), [camera]);
   const markReady = useCallback(() => {
     setReady(true);
@@ -126,9 +129,9 @@ export const OfficeWorld = memo(function OfficeWorld({ agents, states, simulatio
       className="relative h-full w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
     >
       <SceneBoundary onError={onFailure}>
-        <OfficeScene team={team} simulation={simulation} selectedId={selectedId} onSelect={onSelect} onMenu={onMenu} labels={labels} camera={camera} insets={insets} quality={prefs.quality} onReady={markReady} board={board} projects={projects} signs={signs} onServers={onServers} equipment={equipment} />
+        <OfficeScene team={team} simulation={simulation} selectedId={selectedId} onSelect={onSelect} onMenu={onMenu} onHover={hover} follow={prefs.cameraFollow} labels={labels} camera={camera} insets={insets} quality={prefs.quality} onReady={markReady} board={board} projects={projects} signs={signs} onServers={onServers} equipment={equipment} />
       </SceneBoundary>
-      <FigureLabels agents={agents} states={states} simulation={simulation} selectedId={selectedId} elements={labels} mode={prefs.labels} bubbles={bubbles} work={work} scope={scope} onBubble={onBubble} />
+      <FigureLabels agents={agents} states={states} simulation={simulation} selectedId={selectedId} hoveredId={hoveredId} elements={labels} mode={prefs.names} bubbles={bubbles} work={work} scope={scope} onBubble={onBubble} />
       {/* The same office, drawn at once: it is there before the scene is, and gives way to it. */}
       {fading ? (
         <div className={cn("absolute inset-0 z-20 bg-muted pt-16 pb-16 transition-opacity duration-500", FREE, ready && "pointer-events-none opacity-0")}>

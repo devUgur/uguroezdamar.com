@@ -9,7 +9,8 @@ import { SpeechBubbles } from "../bubbles/SpeechBubbles";
 import { ProjectName } from "../projects/marks";
 import type { AgentLiveState } from "../office/agentState";
 import { CAPTION_LABEL } from "./captions";
-import type { LabelElements } from "./labels";
+import type { NameTags } from "../hud/stagePrefs";
+import { wearsName, type LabelElements } from "./labels";
 import { useCaption } from "./useOfficeSimulation";
 
 interface LabelProps {
@@ -17,6 +18,8 @@ interface LabelProps {
   state: AgentLiveState | undefined;
   simulation: OfficeSimulation;
   selected: boolean;
+  /** Under the pointer: named like whoever is selected. */
+  hovered: boolean;
   elements: RefObject<LabelElements>;
   /** Rising speech bubbles; undefined while they are switched off, and the short bubble of the state is shown. */
   bubbles: readonly ShownBubble[] | undefined;
@@ -35,10 +38,10 @@ interface LabelProps {
 const NONE: readonly ShownBubble[] = [];
 
 /** Agents on a pause show only their name, so work stands out. */
-const Label = memo(function Label({ agent, state, simulation, selected, elements, bubbles, names, onOpen, nameless, projectId, elsewhere }: LabelProps) {
+const Label = memo(function Label({ agent, state, simulation, selected, hovered, elements, bubbles, names, onOpen, nameless, projectId, elsewhere }: LabelProps) {
   const caption = useCaption(simulation, agent.id);
   const activity = state?.activity ?? "idle";
-  const detailed = activity !== "idle" || caption === "handoff" || caption === "toMeeting" || selected;
+  const detailed = activity !== "idle" || caption === "handoff" || caption === "toMeeting" || selected || hovered;
   return (
     <div
       ref={(element) => {
@@ -64,9 +67,11 @@ interface FigureLabelsProps {
   states: Record<string, AgentLiveState>;
   simulation: OfficeSimulation;
   selectedId: string | null;
+  /** The figure under the pointer, or null. */
+  hoveredId: string | null;
   elements: RefObject<LabelElements>;
-  /** Everybody, only who works or waits, or nobody. */
-  mode: "all" | "work" | "none";
+  /** Who wears a name tag (Settings → Darstellung). */
+  mode: NameTags;
   /** Speech bubbles by person; null while they are switched off. */
   bubbles: Readonly<Record<string, readonly ShownBubble[]>> | null;
   /** The project everybody works in, by person. */
@@ -77,10 +82,10 @@ interface FigureLabelsProps {
 }
 
 /** Name, state and speech bubble of every figure as ordinary DOM above the 3D canvas; the scene moves them. */
-export function FigureLabels({ agents, states, simulation, selectedId, elements, mode, bubbles, work, scope, onBubble }: FigureLabelsProps) {
-  const named = (id: string) => mode === "all" || (mode === "work" && (id === selectedId || (states[id]?.activity ?? "idle") !== "idle"));
-  // Whoever speaks is shown, also when names are off: then only the bubbles.
-  const shown = agents.filter(({ id }) => named(id) || bubbles?.[id]?.length);
+export function FigureLabels({ agents, states, simulation, selectedId, hoveredId, elements, mode, bubbles, work, scope, onBubble }: FigureLabelsProps) {
+  const named = (id: string) => wearsName({ mode, selected: id === selectedId, hovered: id === hoveredId, busy: (states[id]?.activity ?? "idle") !== "idle" });
+  // Whoever speaks or waits for the owner is shown also without a name: then only the bubbles or the "!".
+  const shown = agents.filter(({ id }) => named(id) || bubbles?.[id]?.length || states[id]?.activity === "waiting");
   // A developer at a seat is also found by his role, which is how the API names him.
   const names = useMemo(() => Object.fromEntries(agents.flatMap(({ id, name }) => [[id.split("@")[0] ?? id, name], [id, name]])), [agents]);
   return (
@@ -92,6 +97,7 @@ export function FigureLabels({ agents, states, simulation, selectedId, elements,
           state={states[agent.id]}
           simulation={simulation}
           selected={selectedId === agent.id}
+          hovered={hoveredId === agent.id}
           elements={elements}
           bubbles={bubbles ? (bubbles[agent.id] ?? NONE) : undefined}
           names={names}

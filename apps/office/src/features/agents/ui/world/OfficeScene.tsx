@@ -32,6 +32,10 @@ export interface OfficeSceneProps {
   selectedId: string | null;
   onSelect: (id: string) => void;
   onMenu: (click: FigureClick) => void;
+  /** The pointer came onto a figure or left it. */
+  onHover?: (id: string, over: boolean) => void;
+  /** Clicking somebody flies the camera to them and stays with them (Settings → Darstellung). */
+  follow: boolean;
   /** The labels above the canvas, moved by the scene. */
   labels: RefObject<LabelElements>;
   camera: RefObject<CameraApi | null>;
@@ -90,7 +94,7 @@ function Clock({ simulation, reducedMotion, onReady }: { simulation: OfficeSimul
  * The office in 3D. It renders when the team, the selection or the theme changes; everything that moves reads the
  * simulation in its own frame callback, without React.
  */
-function OfficeScene({ team, simulation, selectedId, onSelect, onMenu, labels, camera, insets, quality: wanted, onReady, board, projects, signs, onServers, equipment }: OfficeSceneProps) {
+function OfficeScene({ team, simulation, selectedId, onSelect, onMenu, onHover, follow, labels, camera, insets, quality: wanted, onReady, board, projects, signs, onServers, equipment }: OfficeSceneProps) {
   const colors = useWorldColors();
   const quality = useQuality(wanted);
   const reducedMotion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches, []);
@@ -113,7 +117,7 @@ function OfficeScene({ team, simulation, selectedId, onSelect, onMenu, labels, c
       <color attach="background" args={[colors.world.ground.getStyle()]} />
       {wanted === "auto" ? <PerformanceMonitor ms={300} iterations={8} threshold={0.75} bounds={quality.bounds} onDecline={quality.decline} onIncline={quality.incline} /> : null}
       <Clock simulation={simulation} reducedMotion={reducedMotion} onReady={onReady} />
-      <CameraRig simulation={simulation} followId={selectedId} reducedMotion={reducedMotion} api={camera} insets={insets} />
+      <CameraRig simulation={simulation} followId={selectedId} follow={follow} reducedMotion={reducedMotion} api={camera} insets={insets} />
       <Lights plan={plan} dark={colors.dark} />
       <Ground plan={plan} colors={colors} onPlace={flyTo} />
       <Building plan={plan} colors={colors} />
@@ -123,7 +127,7 @@ function OfficeScene({ team, simulation, selectedId, onSelect, onMenu, labels, c
       <Fixtures simulation={simulation} colors={colors} board={board} projects={projects} signs={signs} equipment={equipment} onServers={onServers} />
       <FigureShadows ids={ids} simulation={simulation} color={colors.world.ink} />
       {team.map(({ id, role }) => (
-        <Figure key={id} id={id} role={role} simulation={simulation} colors={colors} selected={selectedId === id} registry={figures} onSelect={onSelect} onMenu={onMenu} />
+        <Figure key={id} id={id} role={role} simulation={simulation} colors={colors} selected={selectedId === id} registry={figures} onSelect={onSelect} onMenu={onMenu} onHover={onHover} />
       ))}
       <LabelProjector figures={figures} labels={labels} simulation={simulation} />
     </Canvas>

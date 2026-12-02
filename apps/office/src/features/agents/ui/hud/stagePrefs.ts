@@ -3,7 +3,11 @@ import { BUBBLE_KINDS, type BubbleKind } from "../bubbles/bubbles";
 /** How somebody likes to see the office. It stays in this browser; nothing of it belongs to the work. */
 export interface StagePrefs {
   mode: "3d" | "2d";
-  labels: "all" | "work" | "none";
+  /**
+   * Name tags over the figures. Stored as "names": the older "labels" said "all" for everybody who never chose, so
+   * everybody starts once with the quiet default.
+   */
+  names: NameTags;
   quality: "auto" | "high" | "low";
   inspectorOpen: boolean;
   /** Width of the inspector in pixels. */
@@ -23,9 +27,15 @@ export interface StagePrefs {
   bubbleLong: boolean;
   /** The run of whoever is selected, live over the input, while the inspector is closed. */
   stream: boolean;
+  /** Clicking somebody flies the camera to them and stays with them. */
+  cameraFollow: boolean;
   /** All text of the office a step smaller or larger; small steps, so nothing breaks. */
   textSize: TextSize;
 }
+
+/** Who wears a name tag: whoever is selected or under the pointer, also who works or waits, everybody, nobody. */
+export const NAME_TAGS = ["selected", "work", "all", "none"] as const;
+export type NameTags = (typeof NAME_TAGS)[number];
 
 export const TEXT_SIZES = ["compact", "normal", "large"] as const;
 export type TextSize = (typeof TEXT_SIZES)[number];
@@ -42,7 +52,7 @@ export function withSpeakers(speakers: Speakers): Partial<StagePrefs> {
   return { bubbles: speakers === "all", bubbleOnlySelected: false, bubbleSelected: speakers === "selected" };
 }
 
-export const DEFAULT_PREFS: StagePrefs = { mode: "3d", labels: "all", quality: "auto", inspectorOpen: true, inspectorWidth: 384, bubbles: false, bubbleKinds: [...BUBBLE_KINDS], bubbleMuted: [], bubbleOnlySelected: false, bubbleSelected: true, bubbleWriting: true, bubbleLong: false, stream: true, textSize: "normal" };
+export const DEFAULT_PREFS: StagePrefs = { mode: "3d", names: "selected", quality: "auto", inspectorOpen: true, inspectorWidth: 384, bubbles: false, bubbleKinds: [...BUBBLE_KINDS], bubbleMuted: [], bubbleOnlySelected: false, bubbleSelected: true, bubbleWriting: true, bubbleLong: false, stream: true, cameraFollow: true, textSize: "normal" };
 
 /** An agent, or the developer of one seat ("developer@node:…"). */
 const AGENT_ID = /^[A-Za-z0-9-]{1,60}(?:@[A-Za-z0-9:-]{1,70})?$/;
@@ -62,7 +72,7 @@ export function parsePrefs(stored: string | null): StagePrefs {
   }
   return {
     mode: oneOf(value.mode, ["3d", "2d"], DEFAULT_PREFS.mode),
-    labels: oneOf(value.labels, ["all", "work", "none"], DEFAULT_PREFS.labels),
+    names: oneOf(value.names, NAME_TAGS, DEFAULT_PREFS.names),
     quality: oneOf(value.quality, ["auto", "high", "low"], DEFAULT_PREFS.quality),
     inspectorOpen: typeof value.inspectorOpen === "boolean" ? value.inspectorOpen : DEFAULT_PREFS.inspectorOpen,
     inspectorWidth: typeof value.inspectorWidth === "number" && value.inspectorWidth >= 300 && value.inspectorWidth <= 1200 ? Math.round(value.inspectorWidth) : DEFAULT_PREFS.inspectorWidth,
@@ -74,6 +84,7 @@ export function parsePrefs(stored: string | null): StagePrefs {
     bubbleWriting: value.bubbleWriting !== false,
     bubbleLong: value.bubbleLong === true,
     stream: value.stream !== false,
+    cameraFollow: value.cameraFollow !== false,
     textSize: oneOf(value.textSize, TEXT_SIZES, DEFAULT_PREFS.textSize),
   };
 }
