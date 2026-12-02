@@ -37,3 +37,12 @@ Bis dahin gab es zwei Lücken:
 - Ohne offene Verbindung zum Rechner gehen Protokolleinträge dieser Zeit verloren; das Ergebnis des Auftrags kommt weiter über die Ausgangsliste des Nodes an.
 - Ein Rechner braucht den neuen Stand der CLI (`pnpm ugur node start` aus einem aktuellen Checkout), damit er streamt. Ein alter Node arbeitet unverändert weiter, nur ohne Protokoll.
 - Das Coder-Image bleibt gleich; `--include-partial-messages` braucht Claude Code ab 1.0.x, das Image hat 2.1.332.
+
+## Nachtrag (03.12.2026): Browser verbinden sich mit dem Hub ihres Mandanten
+
+Punkt 8 schickte den Live-Text schon an `hubObjectName(tenantId)`. Ticket und Verbindung (`POST /api/live-ticket`, `GET /api/live`) gingen aber weiter an den Hub `main`: Browser eines anderen Mandanten hätten nichts live gesehen. Auf dem Node-Host lieferte `HUB.get()` für jeden Namen denselben Hub, also hätte jeder Browser die Ereignisse aller Mandanten bekommen. Heute ist jeder Aufruf der Owner (`authorize`), die Lücke war deshalb nur angelegt.
+
+- Das Ticket nennt seinen Mandanten: `<tenant>~<secret>` (`apps/api/src/live/ticket.ts`). `/api/live` hat weiter keine Anmeldung, fragt aber den Hub dieses Mandanten. Nur dieser Hub kennt das Geheimnis und löst es einmal ein; ein fremder Mandant im Ticket führt zu einem Hub, der es nie ausgegeben hat.
+- Der Node-Host hält wie Cloudflare einen Hub je Name (`liveHub(name)`), samt eigener Zeile in `live_presence`.
+- Office und Portal reichen das Ticket unverändert weiter und bleiben, wie sie sind. Tickets leben 60 Sekunden; ein Deploy unterbricht höchstens eine Verbindung, die sich gerade aufbaut.
+- Belegt in `tests/api-live-ticket.test.ts`.

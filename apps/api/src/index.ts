@@ -22,7 +22,8 @@ import { ACTIVITY_EVENT_TYPES, activityOfEvent, beginsActivity, storedPhaseOf } 
 import { organizationCatalog } from "./organization/catalog.ts";
 import { handleOrganizationManagement } from "./organization/manage.ts";
 import { SubrequestBudget } from "./runtime/budget.ts";
-import { officeObjectName, threadObjectName } from "./tenancy.ts";
+import { hubObjectName, officeObjectName, threadObjectName } from "./tenancy.ts";
+import { liveTicket, readLiveTicket } from "./live/ticket.ts";
 import { toolByName } from "./tools/registry.ts";
 import { handleRegression } from "./evaluation/regression.ts";
 import { handleMemory } from "./knowledge/memory.ts";
@@ -390,8 +391,14 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   const method = request.method;
 
   if (path === "/api/health") return json({ ok: true, env: env.API_ENV || "production" });
-  // The hub checks the one-time ticket itself; browsers cannot send headers on a WebSocket.
-  if (path === "/api/live") return env.HUB.get("main").fetch(request);
+  // Browsers cannot send headers on a WebSocket: the ticket names its tenant's hub, and that hub checks the secret.
+  if (path === "/api/live") {
+    const ticket = readLiveTicket(url.searchParams.get("ticket"));
+    if (!ticket) return new Response("Ticket ungültig oder abgelaufen", { status: 401 });
+    const forwarded = new URL(request.url);
+    forwarded.searchParams.set("ticket", ticket.secret);
+    return env.HUB.get(ticket.hub).fetch(new Request(forwarded, request));
+  }
 
   // GitHub sends the browser here after the app was installed (the app's Setup URL). No service token: the
   // signed, single-use state names the tenant, and GitHub itself is asked about the installation.
@@ -463,7 +470,9 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   }
 
   if (path === "/api/live-ticket" && method === "POST") {
-    return json({ ticket: await env.HUB.get("main").issueTicket() });
+    // The tenant's own hub, the one emit() and the delta buffer send to (ADR 0049).
+    const secret = await env.HUB.get(hubObjectName(caller.tenantId)).issueTicket();
+    return json({ ticket: liveTicket(caller.tenantId, secret) });
   }
   const nodeLinks = await handleNodeLinks(request, env, caller, path);
   if (nodeLinks) return nodeLinks;
