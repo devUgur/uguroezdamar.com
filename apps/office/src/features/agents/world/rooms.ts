@@ -1,11 +1,11 @@
 import { armchair, barTable, beanbag, bookshelf, catBasket, coffeeBar, coffeeTable, fireplace, floorLamp, fridge, guestChair, kicker, plant, rug, sofa } from "./furniture/rest";
 import type { Furniture } from "./furniture/furniture";
-import { archiveShelf, controlConsole, desk, deviceCabinet, forumTable, serverRack, testBench } from "./furniture/work";
+import { archiveShelf, controlConsole, desk, deviceCabinet, forumTable, modelCore, serverRack, testBench } from "./furniture/work";
 import type { WallStyle } from "./furniture/walls";
 import { rotate, type Vec2 } from "./geometry";
 import { APOTHEM, type Direction } from "./hex";
 
-export type RoomKind = "forum" | "command" | "planning" | "dev" | "qa" | "server" | "lounge" | "archive";
+export type RoomKind = "forum" | "command" | "planning" | "dev" | "qa" | "server" | "lounge" | "archive" | "models";
 
 export interface PlacedPiece {
   piece: Furniture;
@@ -31,9 +31,9 @@ export interface RoomBlueprint {
   ring?: boolean;
   /**
    * What the room keeps for the company's connections. When it is full, the next room of its kind is built behind it,
-   * outward: racks hold services (MCP tool servers and devices), binders the repositories.
+   * outward: racks hold services (MCP tool servers and devices), binders the repositories, cores the model providers.
    */
-  holds?: "rack" | "binder";
+  holds?: "rack" | "binder" | "core";
   furnish: (fit: RoomFit) => PlacedPiece[];
 }
 
@@ -42,7 +42,7 @@ export interface RoomFit {
   desks: number;
   /** The first room of its kind; the rooms behind it are annexes. */
   first: boolean;
-  /** Another room of its kind follows behind: the middle of the back wall is its door. */
+  /** Another room stands behind this one: the middle of the back wall is its door. */
   through: boolean;
 }
 
@@ -88,12 +88,13 @@ export const ROOMS: Record<RoomKind, RoomBlueprint> = {
     capacity: 1,
     floor: "planks",
     walls: { back: "window", left: "gallery", right: "shelves" },
-    // The only desk that faces the room: whoever leads sees everybody come in.
-    furnish: ({ desks }) => [
+    // The only desk that faces the room: whoever leads sees everybody come in. With the model room behind it, the desk
+    // moves aside and leaves the door free.
+    furnish: ({ desks, through }) => [
       { piece: rug(1.7), at: { x: 0, z: -1.5 } },
-      ...(desks ? [{ piece: desk(1.8), at: { x: 0, z: -2.05 }, yaw: Math.PI }] : []),
+      ...(desks ? [{ piece: desk(1.8), at: { x: through ? -1 : 0, z: -2.05 }, yaw: Math.PI }] : []),
       against("right", bookshelf({ rows: 2 }), 0.32),
-      { piece: guestChair(), at: { x: -0.85, z: -0.35 }, yaw: Math.PI - 0.45 },
+      { piece: guestChair(), at: { x: through ? -1.5 : -0.85, z: -0.35 }, yaw: Math.PI - 0.45 },
       against("left", floorLamp(), 0.5, -1.1),
       against("left", plant(1), 0.55, 0.9),
       ...corners(plant(0.8), plant(1.1)),
@@ -203,6 +204,24 @@ export const ROOMS: Record<RoomKind, RoomBlueprint> = {
       ...corners(plant(0.9), plant(0.75)),
     ],
   },
+  models: {
+    label: "Modelle",
+    // Behind the lead's office: what the company thinks with. Only built once a provider has a key.
+    direction: "west",
+    ring: false,
+    holds: "core",
+    capacity: 0,
+    floor: "tiles",
+    walls: { back: "brick", left: "window", right: "brick" },
+    // A case per provider along the walls, the most used beside the door; the middle stays free to walk round.
+    furnish: ({ through }) => [
+      { piece: rug(1.5), at: { x: 0, z: -0.6 } },
+      ...(through ? [-1.35, 1.35] : [-1.35, 0, 1.35]).map((along) => against("back", modelCore(), 0.55, along)),
+      ...(["left", "right"] as const).flatMap((wall) => [-0.95, 0.95].map((along) => against(wall, modelCore(), 0.55, along))),
+      { piece: armchair(), at: { x: 0, z: 0.1 }, yaw: Math.PI },
+      ...corners(plant(0.9), floorLamp()),
+    ],
+  },
 };
 
 /** The forum and the ring in the order work flows through it: idea, plan, code, operation, check, rest. */
@@ -221,6 +240,7 @@ export const ROOM_DUTIES: Record<RoomKind, string> = {
   qa: "QA-Reviewer: unabhängige Prüfung jedes Pull Requests",
   lounge: "Wer gerade nichts zu tun hat",
   archive: "Projekte und ihre Repositories: ein Ordner je Repository",
+  models: "Die Modellanbieter, mit denen die Agenten denken: ein Kern je Anbieter",
 };
 
 const ROOM_OF_ROLE: Record<string, RoomKind> = {

@@ -20,6 +20,7 @@ const TINT: Record<RoomKind, string> = {
   qa: "bg-room-qa/25",
   lounge: "bg-room-lounge/25",
   archive: "bg-room-archive/25",
+  models: "bg-room-models/25",
 };
 
 const MARK: Record<AgentActivity, string> = { idle: "bg-muted-foreground", working: "bg-room-dev", waiting: "bg-room-planning", error: "bg-destructive" };

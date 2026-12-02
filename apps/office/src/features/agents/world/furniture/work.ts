@@ -80,6 +80,24 @@ export function serverRack(): Furniture {
   });
 }
 
+/**
+ * A model provider's place: a plinth under a glass case. The core inside is a fixture, so the world can light it in
+ * the provider's color and let it pulse with its use; a case without provider stays dark.
+ */
+export function modelCore(): Furniture {
+  return furniture({
+    parts: [
+      hexagon("woodDark", 0.3, 0.08, [0, 0.04, 0], 0.28),
+      cylinder("metal", 0.17, 0.66, [0, 0.41, 0], 0.15),
+      hexagon("wood", 0.27, 0.05, [0, 0.765, 0]),
+      cylinder("glass", 0.21, 0.62, [0, 1.1, 0]),
+      hexagon("metal", 0.23, 0.035, [0, 1.43, 0]),
+    ],
+    footprints: [{ at: { x: 0, z: 0 }, width: 0.62, depth: 0.62 }],
+    fixtures: [{ kind: "core", at: { x: 0, z: 0 }, y: 0.79 }],
+  });
+}
+
 const SHELF_ROWS = 3;
 const SHELF_BINDERS = 8;
 const BINDER_STEP = 0.205;

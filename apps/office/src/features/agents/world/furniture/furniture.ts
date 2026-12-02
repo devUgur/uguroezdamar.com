@@ -24,7 +24,7 @@ export interface Footprint {
 }
 
 /** Parts that move or change; each kind has one component in the scene (ui/world/fixtures). */
-export type FixtureKind = "laptop" | "board" | "projects" | "rack" | "binder" | "coffee" | "cat" | "fire" | "sign";
+export type FixtureKind = "laptop" | "board" | "projects" | "rack" | "binder" | "core" | "coffee" | "cat" | "fire" | "sign";
 
 export interface FixtureSpec {
   kind: FixtureKind;

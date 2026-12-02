@@ -158,7 +158,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
   const act = useEvent((action: PlaceAction) => {
     if (action === "board") openBoard();
     else if (action === "projects") openProjects();
-    else if (action === "machines" || action === "tools" || action === "data") router.push(`/settings/${action}`);
+    else if (action === "machines" || action === "tools" || action === "models" || action === "data") router.push(`/settings/${action}`);
     else show({ kind: action });
   });
 

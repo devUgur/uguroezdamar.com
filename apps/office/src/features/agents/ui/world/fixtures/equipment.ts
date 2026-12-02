@@ -13,5 +13,7 @@ export interface OfficeEquipment {
   repositories: readonly OfficeLink[];
   /** One rack each in the server room: tool servers first, then devices. */
   services: readonly OfficeLink[];
+  /** One core each in the model room, the most used first. */
+  models: readonly OfficeLink[];
   onOpen: (click: LinkClick) => void;
 }

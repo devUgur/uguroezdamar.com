@@ -147,13 +147,18 @@ const BOARD: OfficeBoard = {
   ],
 };
 
-/** Tool servers and devices for the yards around the building. */
+/** Tool servers and devices for the server room, model providers for the model room. */
 const OUTSIDE: OfficeOutside = {
   tools: [
     { id: "mcp-1", label: "Neon", url: "https://mcp.neon.tech/mcp", enabled: true, mode: "read", agents: [], tools: [1, 2, 3], lastError: null },
     { id: "mcp-2", label: "Cloudflare Docs", url: "https://docs.mcp.cloudflare.com/mcp", enabled: true, mode: "ask", agents: ["developer"], tools: [1], lastError: "401 Unauthorized" },
   ],
   devices: [{ id: "d1", name: "Claude Desktop", createdAt: (NOW - 86_400) * 1000, lastUsedAt: Date.now() - 60_000 }],
+  providers: [
+    { id: "anthropic", label: "Anthropic (Claude)", keySource: "tenant", models: 4, trainsOnData: false, calls: 1240, costUsd: 18.4, balance: null, problem: null },
+    { id: "workers-ai", label: "Workers AI", keySource: "builtin", models: 6, trainsOnData: false, calls: 310, costUsd: 0.4, balance: null, problem: null },
+    { id: "openai", label: "OpenAI", keySource: "tenant", models: 3, trainsOnData: false, calls: 0, costUsd: 0, balance: { amount: 0, currency: "USD" }, problem: "kein Guthaben mehr" },
+  ],
 };
 
 const ROOM: OfficeRoom = {

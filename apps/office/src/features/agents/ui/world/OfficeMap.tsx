@@ -32,6 +32,7 @@ const ROOM_FILL: Record<RoomKind, string> = {
   qa: "fill-room-qa/15 stroke-room-qa",
   lounge: "fill-room-lounge/15 stroke-room-lounge",
   archive: "fill-room-archive/15 stroke-room-archive",
+  models: "fill-room-models/15 stroke-room-models",
 };
 
 const degrees = (yaw: number) => (-yaw * 180) / Math.PI;

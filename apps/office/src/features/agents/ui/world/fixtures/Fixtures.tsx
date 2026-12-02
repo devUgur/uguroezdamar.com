@@ -6,6 +6,7 @@ import type { WorldColors } from "../palette";
 import { Binder } from "./Binder";
 import { Board, type OfficeWallBoard } from "./Board";
 import { Cat, CoffeeSteam, Fire } from "./cosy";
+import { Core } from "./Core";
 import { DeskDevice } from "./DeskDevice";
 import type { OfficeEquipment } from "./equipment";
 import { ProjectWall, type OfficeProjectWall } from "./ProjectWall";
@@ -18,7 +19,7 @@ export interface FixturesProps {
   board: OfficeWallBoard;
   projects: OfficeProjectWall;
   signs: OfficeSigns;
-  /** Repositories in the archive, services in the server room. */
+  /** Repositories in the archive, services in the server room, model providers in the model room. */
   equipment: OfficeEquipment;
   /** A click on a free rack. */
   onServers?: () => void;
@@ -35,6 +36,8 @@ export const Fixtures = memo(function Fixtures({ simulation, colors, board, proj
       }
       case "rack":
         return <Rack key={fixture.id} {...shared} link={fixture.slot === undefined ? undefined : equipment.services[fixture.slot]} onOpen={equipment.onOpen} onFree={onServers} />;
+      case "core":
+        return <Core key={fixture.id} {...shared} link={fixture.slot === undefined ? undefined : equipment.models[fixture.slot]} onOpen={equipment.onOpen} />;
       case "binder": {
         const link = fixture.slot === undefined ? undefined : equipment.repositories[fixture.slot];
         return link ? <Binder key={fixture.id} fixture={fixture} link={link} colors={colors} onOpen={equipment.onOpen} /> : null;

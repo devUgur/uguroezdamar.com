@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Button, ThemeToggle, TooltipProvider } from "@ugur/ui";
-import { linksOf, type OfficeOutside } from "../../links";
+import { equipmentOf, linksOf, type OfficeOutside } from "../../links";
 import { TASK_STATUSES, type AgentSummary } from "../../types";
 import { countByStatus } from "../board/board";
 import { bubblesByPerson } from "../bubbles/bubbles";
@@ -42,10 +42,11 @@ const ACTIVITIES = Object.keys(ACTIVITY_LABEL) as AgentActivity[];
 const NO_SIGNS = { byOwner: {}, onOpen: () => undefined };
 const NO_WORK = {};
 const COUNTS = countByStatus([]);
-/** Services for the racks of the server room: enough for an annex. */
+/** Services for the racks of the server room and providers for the model room: enough for an annex each. */
 const SAMPLE_OUTSIDE: OfficeOutside = {
   tools: ["Neon", "GitHub", "Linear", "Sentry", "Cloudflare"].map((label, index) => ({ id: `t${index}`, label, url: `https://mcp.${label.toLowerCase()}.example/mcp`, enabled: index !== 3, mode: "read" as const, agents: [], tools: [], lastError: index === 4 ? "401" : null })),
   devices: [{ id: "d1", name: "Claude Desktop", createdAt: 0, lastUsedAt: null }],
+  providers: ["Anthropic", "OpenAI", "Workers AI", "Modal", "Mistral", "Groq", "OpenRouter", "DeepSeek"].map((label, index) => ({ id: `m${index}`, label, keySource: "tenant" as const, models: 3, trainsOnData: index === 7, calls: (8 - index) * 50 * (index % 3), costUsd: index, balance: null, problem: index === 5 ? "kein Guthaben mehr" : null })),
 };
 
 function everybody(activity: AgentActivity, agents: AgentSummary[], since = 0): Record<string, AgentLiveState> {
@@ -74,7 +75,7 @@ export function WorldLab() {
     });
     return { ...links, onOpen: () => undefined };
   }, [projects]);
-  const { simulation, team } = useOfficeSimulation(agents, states, undefined, { services: SAMPLE_OUTSIDE.tools.length + SAMPLE_OUTSIDE.devices.length, repositories: projects.projects.length });
+  const { simulation, team } = useOfficeSimulation(agents, states, undefined, equipmentOf(projects.projects, SAMPLE_OUTSIDE));
   const select = useCallback((id: string) => setSelectedId((current) => (current === id ? null : id)), []);
   const bubbleFilter = useMemo(() => bubbleFilterOf(prefs), [prefs]);
   const speech = useSpeechBubbles(bubbleFilter, selectedId);

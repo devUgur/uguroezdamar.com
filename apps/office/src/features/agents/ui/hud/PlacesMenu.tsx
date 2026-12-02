@@ -2,7 +2,7 @@
 
 import { memo, useState, type RefObject } from "react";
 import { cn } from "@ugur/core";
-import { ChartColumnIcon, ChevronUpIcon, DatabaseIcon, FolderGit2Icon, HouseIcon, MapPinIcon, NavigationIcon, PlugIcon, ServerIcon, ShieldCheckIcon, SquareKanbanIcon, type LucideIcon } from "lucide-react";
+import { BrainIcon, ChartColumnIcon, ChevronUpIcon, DatabaseIcon, FolderGit2Icon, HouseIcon, MapPinIcon, NavigationIcon, PlugIcon, ServerIcon, ShieldCheckIcon, SquareKanbanIcon, type LucideIcon } from "lucide-react";
 import {
   Button,
   DropdownMenu,
@@ -25,7 +25,7 @@ import type { CameraApi } from "../world/CameraRig";
 import { AgentAvatar } from "./AgentAvatar";
 
 /** What one can do in a room besides looking at it. */
-export type PlaceAction = "board" | "projects" | "usage" | "approvals" | "machines" | "tools" | "data";
+export type PlaceAction = "board" | "projects" | "usage" | "approvals" | "machines" | "tools" | "models" | "data";
 
 interface PlacesMenuProps {
   simulation: OfficeSimulation;
@@ -45,6 +45,7 @@ const DOT: Record<RoomKind, string> = {
   qa: "bg-room-qa",
   lounge: "bg-room-lounge",
   archive: "bg-room-archive",
+  models: "bg-room-models",
 };
 
 const ACTIONS: Partial<Record<RoomKind, { action: PlaceAction; label: string; icon: LucideIcon }[]>> = {
@@ -60,6 +61,7 @@ const ACTIONS: Partial<Record<RoomKind, { action: PlaceAction; label: string; ic
     { action: "usage", label: "Verbrauch", icon: ChartColumnIcon },
   ],
   archive: [{ action: "projects", label: "Projekte", icon: FolderGit2Icon }],
+  models: [{ action: "models", label: "Modelle", icon: BrainIcon }],
 };
 
 /** The rooms: each opens what is there, who is there, and flies to it. */

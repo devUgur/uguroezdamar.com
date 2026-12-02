@@ -1,12 +1,14 @@
-import type { ProjectTone } from "./ui/projects/tones";
+import { PROJECT_TONES, type ProjectTone } from "./ui/projects/tones";
+import { hash } from "./world/random";
 import type { ThreadProject } from "./types";
 
 /**
  * What the company is connected to besides its workplaces, as things one can see and click in the rooms:
  * repositories stand as binders in the archive, tool servers (MCP) and devices that use the office as an MCP server
- * each have a rack in the server room. Machines and the cloud are no connection here: they are the desks.
+ * each have a rack in the server room, the model providers the agents think with glow as cores behind the lead's
+ * office. Machines and the cloud are no connection here: they are the desks.
  */
-export type LinkKind = "repository" | "tool" | "device";
+export type LinkKind = "repository" | "tool" | "device" | "model";
 
 /** How a connection is doing, in the colors of the desk signs. */
 export type LinkState = "working" | "ready" | "attention" | "offline";
@@ -45,18 +47,36 @@ export interface OutsideDevice {
   lastUsedAt: number | null;
 }
 
+/** A model provider with a key (GET /api/models, /api/providers/credentials and the use of the last 30 days). */
+export interface OutsideProvider {
+  id: string;
+  label: string;
+  /** Where its key comes from: stored by the owner, from the environment, or built in. */
+  keySource: "tenant" | "environment" | "builtin" | "none";
+  models: number;
+  trainsOnData: boolean;
+  /** Last 30 days. */
+  calls: number;
+  costUsd: number;
+  balance: { amount: number; currency: string } | null;
+  /** The provider refuses calls (no balance left) or the stored key failed. */
+  problem: string | null;
+}
+
 /** What only the settings know: loaded once per visit, beside room and board. */
 export interface OfficeOutside {
   tools: OutsideTool[];
   devices: OutsideDevice[];
+  providers: OutsideProvider[];
 }
 
-export const NO_OUTSIDE: OfficeOutside = { tools: [], devices: [] };
+export const NO_OUTSIDE: OfficeOutside = { tools: [], devices: [], providers: [] };
 
 export const LINK_KIND_LABEL: Record<LinkKind, string> = {
   repository: "Repository",
   tool: "Werkzeug-Server (MCP)",
   device: "MCP-Gerät",
+  model: "Modellanbieter",
 };
 
 export const LINK_STATE_LABEL: Record<LinkState, string> = {
@@ -136,6 +156,41 @@ function deviceLink(device: OutsideDevice, now: number): OfficeLink {
   };
 }
 
+const KEY_SOURCE: Record<OutsideProvider["keySource"], string> = {
+  tenant: "eigener Schlüssel",
+  environment: "Schlüssel der API",
+  builtin: "eingebaut",
+  none: "kein Schlüssel",
+};
+
+const money = (amount: number, currency = "USD") => amount.toLocaleString("de-DE", { style: "currency", currency, maximumFractionDigits: 2 });
+
+/** The provider's color: one of the project colors, fixed by its id. */
+export function providerTone(id: string): ProjectTone {
+  return PROJECT_TONES[Math.floor(hash(`provider:${id}`) * PROJECT_TONES.length)] ?? 1;
+}
+
+function modelLink(provider: OutsideProvider): OfficeLink {
+  return {
+    id: `model:${provider.id}`,
+    kind: "model",
+    name: provider.label,
+    detail: provider.calls ? `${provider.calls.toLocaleString("de-DE")} Aufrufe in 30 Tagen` : "in 30 Tagen nicht benutzt",
+    // Use over 30 days says nothing about now: a provider is ready, its core pulses with the agents' work.
+    state: provider.problem ? "attention" : "ready",
+    tone: providerTone(provider.id),
+    facts: [
+      { label: "Schlüssel", value: KEY_SOURCE[provider.keySource] },
+      { label: "Modelle", value: String(provider.models) },
+      { label: "30 Tage", value: `${money(provider.costUsd)} · ${provider.calls.toLocaleString("de-DE")} Aufrufe` },
+      ...(provider.balance ? [{ label: "Guthaben", value: money(provider.balance.amount, provider.balance.currency) }] : []),
+      { label: "Trainiert mit Daten", value: provider.trainsOnData ? "ja" : "nein" },
+      ...(provider.problem ? [{ label: "Problem", value: provider.problem }] : []),
+    ],
+    href: "/settings/models",
+  };
+}
+
 export interface LinkSources {
   projects: readonly ThreadProject[];
   loads: Readonly<Record<string, ProjectLoad>>;
@@ -144,10 +199,11 @@ export interface LinkSources {
   now: number;
 }
 
-/** The connections by where they stand: binders in the archive, racks in the server room, each in a fixed order. */
+/** The connections by where they stand: binders in the archive, racks in the server room, cores in the model room. */
 export interface OfficeLinks {
   repositories: OfficeLink[];
   services: OfficeLink[];
+  models: OfficeLink[];
 }
 
 const byName = <T extends { name: string }>(list: readonly T[]) => [...list].sort((a, b) => a.name.localeCompare(b.name, "de"));
@@ -157,10 +213,12 @@ export function linksOf({ projects, loads, tones, outside, now }: LinkSources): 
   return {
     repositories: byName(projects).map((project) => projectLink(project, loads[project.id], tones[project.id])),
     services: [...[...outside.tools].sort((a, b) => a.label.localeCompare(b.label, "de")).map(toolLink), ...byName(outside.devices).map((device) => deviceLink(device, now))],
+    // The most used first: they get the cores beside the door.
+    models: [...outside.providers].sort((a, b) => b.calls - a.calls || a.label.localeCompare(b.label, "de")).map(modelLink),
   };
 }
 
 /** How much room the building has to make: known before the board loads, so the rooms stand from the start. */
-export function equipmentOf(projects: readonly unknown[], outside: OfficeOutside): { services: number; repositories: number } {
-  return { services: outside.tools.length + outside.devices.length, repositories: projects.length };
+export function equipmentOf(projects: readonly unknown[], outside: OfficeOutside): { services: number; repositories: number; models: number } {
+  return { services: outside.tools.length + outside.devices.length, repositories: projects.length, models: outside.providers.length };
 }

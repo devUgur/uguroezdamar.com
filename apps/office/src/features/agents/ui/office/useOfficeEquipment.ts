@@ -26,14 +26,14 @@ export function useOfficeEquipment({ plan, projects, loads, tones, outside, came
   const [click, setClick] = useState<LinkClick | null>(null);
   const links = useMemo(() => linksOf({ projects, loads, tones, outside, now }), [projects, loads, tones, outside, now]);
   const equipment: OfficeEquipment = useMemo(() => ({ ...links, onOpen: setClick }), [links]);
-  const link = useMemo(() => (click ? ([...links.repositories, ...links.services].find((entry) => entry.id === click.id) ?? null) : null), [click, links]);
+  const link = useMemo(() => (click ? ([...links.repositories, ...links.services, ...links.models].find((entry) => entry.id === click.id) ?? null) : null), [click, links]);
 
   const act = useCallback(
     (action: LinkAction) => {
       if (!link) return;
       if (action === "fly") {
-        const kind = link.kind === "repository" ? "binder" : "rack";
-        const slot = (link.kind === "repository" ? links.repositories : links.services).indexOf(link);
+        const [kind, list] = link.kind === "repository" ? (["binder", links.repositories] as const) : link.kind === "model" ? (["core", links.models] as const) : (["rack", links.services] as const);
+        const slot = list.indexOf(link);
         const place = plan.fixtures.find((fixture) => fixture.kind === kind && fixture.slot === slot);
         if (place) camera.current?.flyTo(place);
       } else router.push(link.href);

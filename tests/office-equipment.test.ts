@@ -13,9 +13,24 @@ const project = (id: string, name: string): ThreadProject => ({ id, name, repo: 
 const OUTSIDE: OfficeOutside = {
   tools: [{ id: "neon", label: "Neon", url: "https://mcp.neon.tech/mcp", enabled: true, mode: "read", agents: [], tools: [1, 2], lastError: null }],
   devices: [{ id: "d1", name: "Claude Desktop", createdAt: 0, lastUsedAt: 1_000 }],
+  providers: [
+    { id: "workers-ai", label: "Workers AI", keySource: "builtin", models: 6, trainsOnData: false, calls: 10, costUsd: 0, balance: null, problem: null },
+    { id: "anthropic", label: "Anthropic", keySource: "tenant", models: 4, trainsOnData: false, calls: 900, costUsd: 12.5, balance: null, problem: null },
+    { id: "openai", label: "OpenAI", keySource: "tenant", models: 3, trainsOnData: false, calls: 0, costUsd: 0, balance: null, problem: "kein Guthaben mehr" },
+  ],
 };
 
-const slotsOf = (plan: Floorplan, kind: "rack" | "binder") =>
+/** Whether a point lies inside a piece of furniture. */
+const blocked = (plan: Floorplan, point: { x: number; z: number }) =>
+  plan.obstacles.some((box) => {
+    const dx = point.x - box.x;
+    const dz = point.z - box.z;
+    const lx = dx * Math.cos(box.yaw) - dz * Math.sin(box.yaw);
+    const lz = dx * Math.sin(box.yaw) + dz * Math.cos(box.yaw);
+    return Math.abs(lx) < box.width / 2 && Math.abs(lz) < box.depth / 2;
+  });
+
+const slotsOf = (plan: Floorplan, kind: "rack" | "binder" | "core") =>
   plan.fixtures
     .filter((fixture) => fixture.kind === kind)
     .map((fixture) => fixture.slot)
@@ -24,9 +39,16 @@ const slotsOf = (plan: Floorplan, kind: "rack" | "binder") =>
 describe("connections of the company", () => {
   const links = linksOf({ projects: [project("b", "Beta"), project("a", "Alpha")], loads: { a: { open: 3, running: 1 } }, tones: { a: 2 }, outside: OUTSIDE, now: 2_000 });
 
-  it("splits repositories from services, machines are no connection", () => {
+  it("splits repositories, services and model providers, machines are no connection", () => {
     expect(links.repositories.map((link) => link.id)).toEqual(["repository:a", "repository:b"]);
     expect(links.services.map((link) => `${link.kind}:${link.id}`)).toEqual(["tool:tool:neon", "device:device:d1"]);
+    expect(links.models.map((link) => link.id)).toEqual(["model:anthropic", "model:workers-ai", "model:openai"]);
+  });
+
+  it("shows a provider as ready, one without balance as needing the owner, each in a fixed color", () => {
+    expect(links.models.map((link) => link.state)).toEqual(["ready", "ready", "attention"]);
+    expect(links.models[0]).toMatchObject({ kind: "model", href: "/settings/models" });
+    expect(links.models[0]?.tone).toBe(linksOf({ projects: [], loads: {}, tones: {}, outside: OUTSIDE, now: 0 }).models[0]?.tone);
   });
 
   it("says how each is doing and where it is managed", () => {
@@ -42,38 +64,56 @@ describe("connections of the company", () => {
   });
 
   it("counts what the rooms have to hold", () => {
-    expect(equipmentOf([project("a", "A")], OUTSIDE)).toEqual({ services: 2, repositories: 1 });
+    expect(equipmentOf([project("a", "A")], OUTSIDE)).toEqual({ services: 2, repositories: 1, models: 3 });
   });
 });
 
 describe("equipment in the rooms", () => {
   it("opens the archive only when there are repositories", () => {
-    expect(buildFloorplan(TEAM).rooms.some((room) => room.kind === "archive")).toBe(false);
-    const plan = buildFloorplan(TEAM, { services: 0, repositories: 3 });
+    expect(buildFloorplan(TEAM).rooms.some((room) => room.kind === "archive" || room.kind === "models")).toBe(false);
+    const plan = buildFloorplan(TEAM, { services: 0, repositories: 3, models: 0 });
     expect(plan.rooms.filter((room) => room.kind === "archive")).toHaveLength(1);
     expect(slotsOf(plan, "binder").slice(0, 3)).toEqual([0, 1, 2]);
   });
 
   it("gives every service a rack and adds a server room when one is full", () => {
     for (const services of [0, 3, 8, 20]) {
-      const plan = buildFloorplan(TEAM, { services, repositories: 0 });
+      const plan = buildFloorplan(TEAM, { services, repositories: 0, models: 0 });
       const racks = slotsOf(plan, "rack");
       expect(racks.length, `${services}`).toBeGreaterThanOrEqual(services);
       expect(racks).toEqual(racks.map((_, index) => index));
     }
-    expect(buildFloorplan(TEAM, { services: 20, repositories: 0 }).rooms.filter((room) => room.kind === "server").length).toBeGreaterThan(1);
+    expect(buildFloorplan(TEAM, { services: 20, repositories: 0, models: 0 }).rooms.filter((room) => room.kind === "server").length).toBeGreaterThan(1);
   });
 
   it("numbers binders across archive rooms and keeps every room on the floor", () => {
-    const plan = buildFloorplan(TEAM, { services: 12, repositories: 60 });
-    const binders = slotsOf(plan, "binder");
-    expect(binders.length).toBeGreaterThanOrEqual(60);
-    expect(binders).toEqual(binders.map((_, index) => index));
-    for (const fixture of plan.fixtures.filter((entry) => entry.kind === "binder" || entry.kind === "rack")) {
+    const plan = buildFloorplan(TEAM, { services: 12, repositories: 60, models: 9 });
+    for (const [kind, wanted] of [["binder", 60], ["core", 9]] as const) {
+      const slots = slotsOf(plan, kind);
+      expect(slots.length).toBeGreaterThanOrEqual(wanted);
+      expect(slots).toEqual(slots.map((_, index) => index));
+    }
+    expect(plan.rooms.filter((room) => room.kind === "models").map((room) => room.label)).toEqual(["Modelle", "Modelle 2"]);
+    for (const fixture of plan.fixtures.filter((entry) => entry.kind === "binder" || entry.kind === "rack" || entry.kind === "core")) {
       const room = plan.rooms.find((entry) => entry.id === fixture.roomId);
       expect(room && insideHex(fixture, room.center) > 0, fixture.id).toBe(true);
     }
     expect(new Set(plan.rooms.map((room) => `${room.hex.q},${room.hex.r}`)).size).toBe(plan.rooms.length);
+  });
+
+  it("keeps every door free, also where a room grows behind another", () => {
+    for (const lead of [[], [agent("chef", "ceo")]]) {
+      const plan = buildFloorplan([...TEAM.slice(1), ...lead], { services: 12, repositories: 30, models: 9 });
+      for (const door of plan.doorways) {
+        const normal = { x: Math.sin(door.yaw), z: Math.cos(door.yaw) };
+        for (let across = -0.4; across <= 0.4; across += 0.2) {
+          for (let through = -1; through <= 1; through += 0.1) {
+            const point = { x: door.x + normal.x * through + normal.z * across, z: door.z + normal.z * through - normal.x * across };
+            expect(blocked(plan, point), `${door.kinds.join("→")} at ${point.x.toFixed(2)},${point.z.toFixed(2)}`).toBe(false);
+          }
+        }
+      }
+    }
   });
 });
 

@@ -50,9 +50,14 @@ export interface Equipment {
   services: number;
   /** Projects: one binder each. */
   repositories: number;
+  /** Model providers with a key: one core each. */
+  models: number;
 }
 
-export const NO_EQUIPMENT: Equipment = { services: 0, repositories: 0 };
+export const NO_EQUIPMENT: Equipment = { services: 0, repositories: 0, models: 0 };
+
+/** What the building counts per kind of holder. */
+const HELD: Record<NonNullable<(typeof ROOMS)[RoomKind]["holds"]>, keyof Equipment> = { rack: "services", binder: "repositories", core: "models" };
 
 /** No kind grows beyond this many rooms; what does not fit stays unshown. */
 const MAX_ROOMS = 6;
@@ -145,7 +150,7 @@ function roomsOf(kind: RoomKind, occupants: Map<RoomKind, WorldAgent[]>, equipme
   const least = ring ? 1 : 0;
   if (kind === "dev") return Math.max(least, Math.ceil(people / capacity));
   if (!holds) return least;
-  const wanted = holds === "rack" ? equipment.services : equipment.repositories;
+  const wanted = equipment[HELD[holds]];
   if (!wanted) return least;
   let count = Math.max(1, least);
   while (count < MAX_ROOMS && capacityOf(kind, count, Math.min(people, capacity)) < wanted) count += 1;
@@ -217,6 +222,16 @@ function layWalls(rooms: Room[]): { walls: Wall[]; doorways: Doorway[] } {
  * The whole office from the list of agents: rooms in the honeycomb, their furniture in world coordinates, everything a
  * figure can use and everything it has to walk around. Pure data, the same in every browser.
  */
+/** Whether the next cell outward along the room's direction holds a room: then the middle of its back wall is a door. */
+function hasRoomBehind(rooms: Room[], room: Room): boolean {
+  const direction = ROOMS[room.kind].direction;
+  if (!direction) return false;
+  // Every room lies on the axis of its direction, so the cell behind it is one more step along that axis.
+  const step = DIRECTIONS[direction];
+  const behind = hexKey({ q: room.hex.q + step.q, r: room.hex.r + step.r });
+  return rooms.some((other) => hexKey(other.hex) === behind);
+}
+
 export function buildFloorplan(agents: WorldAgent[], equipment: Equipment = NO_EQUIPMENT): Floorplan {
   const occupants = assignRooms(agents);
   const rooms = layRooms(occupants, equipment);
@@ -228,9 +243,8 @@ export function buildFloorplan(agents: WorldAgent[], equipment: Equipment = NO_E
     const { capacity, furnish } = ROOMS[room.kind];
     const own = occupants.get(room.kind)?.splice(0, capacity) ?? [];
     const waiting = [...own];
-    const kin = rooms.filter((other) => other.kind === room.kind);
-    const order = kin.indexOf(room);
-    furnish({ desks: own.length, first: order === 0, through: order < kin.length - 1 }).forEach((placed, index) => {
+    const order = rooms.filter((other) => other.kind === room.kind).indexOf(room);
+    furnish({ desks: own.length, first: order === 0, through: hasRoomBehind(rooms, room) }).forEach((placed, index) => {
       const pose = place(room.pose, { ...placed.at, yaw: placed.yaw ?? 0 });
       const group = `${room.id}/${index}`;
       const ownerId = placed.piece.stations.some((station) => station.kind === "desk") ? waiting.shift()?.id : undefined;
@@ -238,7 +252,7 @@ export function buildFloorplan(agents: WorldAgent[], equipment: Equipment = NO_E
       plan.obstacles.push(...placed.piece.footprints.map((print) => ({ ...place(pose, { ...print.at, yaw: print.yaw ?? 0 }), width: print.width, depth: print.depth })));
       plan.fixtures.push(
         ...placed.piece.fixtures.map((fixture, part) => {
-          const counted = fixture.kind === "rack" || fixture.kind === "binder";
+          const counted = fixture.kind === "rack" || fixture.kind === "binder" || fixture.kind === "core";
           const slot = counted ? (slots.get(fixture.kind) ?? 0) : undefined;
           if (slot !== undefined) slots.set(fixture.kind, slot + 1);
           return { id: `${group}/f${part}`, kind: fixture.kind, roomId: room.id, y: fixture.y, ownerId, slot, ...place(pose, { ...fixture.at, yaw: fixture.yaw ?? 0 }) };

@@ -22,9 +22,9 @@ export function useOfficeSimulation(agents: AgentSummary[], states: Record<strin
   const key = JSON.stringify(agents.map(({ id, role, desk }) => ({ id, role, desk })));
   const team = useMemo(() => JSON.parse(key) as Member[], [key]);
   // Rooms are built anew only when the number of racks or binders changes, not with every state of a service.
-  const { services, repositories } = equipment;
+  const { services, repositories, models } = equipment;
   const latest = useRef(states);
-  const simulation = useMemo(() => new OfficeSimulation(team, latest.current, Date.now(), { services, repositories }), [team, services, repositories]);
+  const simulation = useMemo(() => new OfficeSimulation(team, latest.current, Date.now(), { services, repositories, models }), [team, services, repositories, models]);
 
   useEffect(() => {
     latest.current = states;
