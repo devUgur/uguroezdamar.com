@@ -5,6 +5,7 @@ import { ToolInputError } from "./port.ts";
 import { z } from "zod";
 import { defineTool, repoInput, text } from "../core/tool.ts";
 import { actorNode, recordEdges } from "../knowledge/graph.ts";
+import { taskBaseSha } from "../work/base.ts";
 
 const API = "https://api.github.com";
 const MAX_FILE_CHARS = 60_000;
@@ -260,7 +261,8 @@ const commitFiles = defineTool({
     try {
       headSha = (await gh<{ object: { sha: string } }>(context, `/repos/${context.repo}/git/ref/heads/${branch}`)).object.sha;
     } catch {
-      headSha = (await gh<{ object: { sha: string } }>(context, `/repos/${context.repo}/git/ref/heads/${base}`)).object.sha;
+      // A new branch starts at the head of the target branch; a task of the regression collection at its fixed commit.
+      headSha = (await taskBaseSha(context.env, context.tenantId, context.taskId)) ?? (await gh<{ object: { sha: string } }>(context, `/repos/${context.repo}/git/ref/heads/${base}`)).object.sha;
       await gh(context, `/repos/${context.repo}/git/refs`, {
         method: "POST",
         body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: headSha }),

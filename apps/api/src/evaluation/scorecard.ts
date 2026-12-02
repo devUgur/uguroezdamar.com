@@ -165,7 +165,10 @@ interface Row {
   verdict: string | null;
 }
 
-/** The finished and failed steps of the last days, each with the model that wrote last in its conversation. */
+/**
+ * The finished and failed steps of the last days, each with the model that wrote last in its conversation. Real work
+ * only: rounds of the regression collection have their own view (evaluation/regression.ts).
+ */
 export async function loadScorecard(env: Env, tenantId: string, days = 30): Promise<Scorecard> {
   const span = Math.min(Math.max(Math.round(days) || 30, 1), 365);
   const { results } = await env.DB.prepare(
@@ -179,7 +182,7 @@ export async function loadScorecard(env: Env, tenantId: string, days = 30): Prom
        JOIN workflow_runs r ON r.tenant_id = s.tenant_id AND r.id = s.run_id
        LEFT JOIN tasks t ON t.tenant_id = s.tenant_id AND t.id = r.task_id
        LEFT JOIN task_reviews tr ON tr.tenant_id = s.tenant_id AND tr.thread_id = s.thread_id
-      WHERE s.tenant_id = ? AND s.started_at > unixepoch() - ? * 86400 AND s.status IN ('done', 'failed', 'running')
+      WHERE s.tenant_id = ? AND s.started_at > unixepoch() - ? * 86400 AND s.status IN ('done', 'failed', 'running') AND t.eval_round_id IS NULL
       ORDER BY s.started_at LIMIT 2000`,
   ).bind(tenantId, span).all<Row>();
   return scorecard(

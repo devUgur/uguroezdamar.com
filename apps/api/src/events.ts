@@ -40,6 +40,8 @@ export type EventType =
   | "project_note_changed"
   /** The owner connected, changed or disconnected a tool server (mcp/servers.ts). */
   | "tool_server_changed"
+  /** A round of the regression collection started or was closed (evaluation/regression.ts). */
+  | "regression_round"
   | "node_pairing_created"
   | "node_registered"
   | "node_revoked"

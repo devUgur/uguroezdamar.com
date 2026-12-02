@@ -12,6 +12,7 @@ import { gh } from "../tools/github.ts";
 import type { ToolContext } from "../tools/port.ts";
 import { toolByName } from "../tools/registry.ts";
 import { finishRun, recordToolCall, startRun } from "../usage/ledger.ts";
+import { taskBaseSha } from "../work/base.ts";
 import { blockersOf, nodeSeat, type SeatBlocker } from "../work/seats.ts";
 import { resumeWaitingSteps, stepFinished, stepLost } from "../workflow/engine.ts";
 import { coderModel } from "./coder-models.ts";
@@ -234,7 +235,8 @@ export async function startLocalImplementation(env: Env, input: { tenantId: stri
   const base = project.write_mode === "dev-first" ? "dev" : project.default_branch || "main";
   const sha = await gh<{ object: { sha: string } }>(ctx, `/repos/${project.repo}/git/ref/heads/${branch}`)
     .then((ref) => ref.object.sha)
-    .catch(async () => (await gh<{ object: { sha: string } }>(ctx, `/repos/${project.repo}/git/ref/heads/${base}`)).object.sha);
+    // No branch yet: the head of the target branch, or the fixed commit of a task of the regression collection.
+    .catch(async () => (await taskBaseSha(env, input.tenantId, input.taskId)) ?? (await gh<{ object: { sha: string } }>(ctx, `/repos/${project.repo}/git/ref/heads/${base}`)).object.sha);
 
   const id = crypto.randomUUID();
   const token = [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, "0")).join("");

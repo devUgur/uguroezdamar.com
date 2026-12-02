@@ -113,7 +113,7 @@ CREATE TABLE tasks (
   status TEXT NOT NULL DEFAULT 'open',
   created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
   updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
-, description TEXT, acceptance_criteria TEXT, priority TEXT NOT NULL DEFAULT 'normal', story_points DOUBLE PRECISION, created_by TEXT, completion_note TEXT, completed_by TEXT, completed_at BIGINT, tenant_id TEXT NOT NULL DEFAULT 'owner', sprint_id TEXT REFERENCES sprints(id), github_issue_number BIGINT, github_issue_url TEXT, github_issue_state TEXT, github_issue_updated_at BIGINT, kind TEXT NOT NULL DEFAULT 'task' CHECK (kind IN ('initiative', 'epic', 'story', 'task')), role TEXT, task_type TEXT NOT NULL DEFAULT 'implementation', complexity TEXT NOT NULL DEFAULT 'standard', risk TEXT NOT NULL DEFAULT 'low', uncertainty TEXT NOT NULL DEFAULT 'low', required_skills TEXT NOT NULL DEFAULT '[]', capabilities TEXT NOT NULL DEFAULT '[]', context_scope TEXT NOT NULL DEFAULT '[]', model_tier TEXT NOT NULL DEFAULT 'T2', reasoning TEXT NOT NULL DEFAULT 'medium', execution_mode TEXT NOT NULL DEFAULT 'cloud', review_level TEXT NOT NULL DEFAULT 'standard', max_input_tokens BIGINT, max_output_tokens BIGINT, max_cost_usd DOUBLE PRECISION, planned_confidence DOUBLE PRECISION NOT NULL DEFAULT 0.5, classification_version BIGINT NOT NULL DEFAULT 1, manual_override BIGINT NOT NULL DEFAULT 0, effective_alias TEXT NOT NULL DEFAULT 'coder', escalated BIGINT NOT NULL DEFAULT 0, escalated_at BIGINT, seat_id TEXT, areas TEXT,
+, description TEXT, acceptance_criteria TEXT, priority TEXT NOT NULL DEFAULT 'normal', story_points DOUBLE PRECISION, created_by TEXT, completion_note TEXT, completed_by TEXT, completed_at BIGINT, tenant_id TEXT NOT NULL DEFAULT 'owner', sprint_id TEXT REFERENCES sprints(id), github_issue_number BIGINT, github_issue_url TEXT, github_issue_state TEXT, github_issue_updated_at BIGINT, kind TEXT NOT NULL DEFAULT 'task' CHECK (kind IN ('initiative', 'epic', 'story', 'task')), role TEXT, task_type TEXT NOT NULL DEFAULT 'implementation', complexity TEXT NOT NULL DEFAULT 'standard', risk TEXT NOT NULL DEFAULT 'low', uncertainty TEXT NOT NULL DEFAULT 'low', required_skills TEXT NOT NULL DEFAULT '[]', capabilities TEXT NOT NULL DEFAULT '[]', context_scope TEXT NOT NULL DEFAULT '[]', model_tier TEXT NOT NULL DEFAULT 'T2', reasoning TEXT NOT NULL DEFAULT 'medium', execution_mode TEXT NOT NULL DEFAULT 'cloud', review_level TEXT NOT NULL DEFAULT 'standard', max_input_tokens BIGINT, max_output_tokens BIGINT, max_cost_usd DOUBLE PRECISION, planned_confidence DOUBLE PRECISION NOT NULL DEFAULT 0.5, classification_version BIGINT NOT NULL DEFAULT 1, manual_override BIGINT NOT NULL DEFAULT 0, effective_alias TEXT NOT NULL DEFAULT 'coder', escalated BIGINT NOT NULL DEFAULT 0, escalated_at BIGINT, seat_id TEXT, areas TEXT, base_sha TEXT, eval_round_id TEXT,
   rowid BIGINT GENERATED ALWAYS AS IDENTITY
 );
 
@@ -155,6 +155,41 @@ CREATE TABLE coder_usage_hourly (
   units DOUBLE PRECISION NOT NULL DEFAULT 0,
   tokens BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (tenant_id, coder, account, hour)
+);
+
+CREATE TABLE eval_cases (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  acceptance TEXT NOT NULL DEFAULT '',
+  base_sha TEXT NOT NULL,
+  source_task_id TEXT,
+  note TEXT,
+  active BIGINT NOT NULL DEFAULT 1,
+  created_by TEXT NOT NULL,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
+);
+
+CREATE TABLE eval_round_cases (
+  tenant_id TEXT NOT NULL,
+  round_id TEXT NOT NULL,
+  case_id TEXT NOT NULL,
+  task_id TEXT NOT NULL,
+  position BIGINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (tenant_id, round_id, case_id)
+);
+
+CREATE TABLE eval_rounds (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  label TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'closed')),
+  created_by TEXT NOT NULL,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  closed_at BIGINT
 );
 
 CREATE TABLE events (
@@ -761,6 +796,7 @@ CREATE TABLE working_memory_versions (
   PRIMARY KEY (tenant_id, agent_id, project_id, version)
 );
 
+CREATE INDEX eval_cases_project ON eval_cases (tenant_id, project_id, created_at);
 CREATE INDEX idx_agents_definition_active ON agents(definition_id, active);
 CREATE INDEX idx_approvals_status ON approvals(status, created_at);
 CREATE INDEX idx_approvals_tenant ON approvals(tenant_id, status);

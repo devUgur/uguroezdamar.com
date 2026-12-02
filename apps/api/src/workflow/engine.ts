@@ -13,6 +13,7 @@ import { latestReview, scoreStep } from "./scorers.ts";
 import { flowOf, nextStep, stepLabel } from "./flows.ts";
 import { pullRequestBranch } from "./branch.ts";
 import { closeSupersededPull, type Completion, completeWithoutOwner, type MergeConflict } from "./complete.ts";
+import { isRegressionTask } from "../work/base.ts";
 import { CHANGE_REQUEST_LENGTH, REVISION_NOTE } from "./planning.ts";
 import type { WorkflowPort } from "./port.ts";
 import { type MachineProgress, machineProgress } from "./progress.ts";
@@ -439,6 +440,11 @@ export async function cancelWorkflow(env: Env, caller: Caller, taskId: string): 
  * the run's note, so Ugur sees why it waits for him.
  */
 async function finishWithoutOwner(env: Env, run: WorkflowRunRow): Promise<"merged" | "reworking" | "waiting"> {
+  // A ticket of the regression collection is measured, not delivered: it is never merged, at any autonomy.
+  if (await isRegressionTask(env, run.tenant_id, run.task_id)) {
+    await workflowRuns(env.DB).setNote(run, "Aufgabe der Regressionssammlung: geprüft, wird nie gemergt.", false);
+    return "waiting";
+  }
   let completion: Completion;
   try {
     completion = await completeWithoutOwner(env, run, await pullRequestBranch(env, run));
@@ -648,6 +654,8 @@ async function continueSprintOf(env: Env, tenantId: string, taskId: string): Pro
   if (task?.sprint_id) await continueSprint(env, tenantId, task.sprint_id);
   // A ticket left the team: a sprint of another project that waited for a free place may go on.
   await continueSprints(env, tenantId);
+  // And so may a round of the regression collection (loaded here, because that module starts deliveries itself).
+  await (await import("../evaluation/regression.ts")).continueRounds(env, tenantId);
 }
 
 /**

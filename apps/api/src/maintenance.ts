@@ -10,6 +10,9 @@ export async function runMaintenance(env: Env): Promise<{ staleSteps: number; st
   // Steps that wait for a machine start when one reports in; this catches what no event announced (ADR 0055).
   const resumedSteps = await resumeWaitingSteps(env);
   // Sprints that waited for a free place or a new day's budget go on here.
-  const startedTickets = await continueSprints(env);
+  // So do rounds of the regression collection whose tickets waited for room.
+  // Loaded here, not at the top: that module starts deliveries itself and would close an import circle.
+  const { continueRounds } = await import("./evaluation/regression.ts");
+  const startedTickets = (await continueSprints(env)) + (await continueRounds(env));
   return { staleSteps, startedTickets, resumedSteps };
 }
