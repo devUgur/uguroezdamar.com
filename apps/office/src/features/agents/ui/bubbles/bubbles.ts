@@ -1,9 +1,10 @@
 import type { AgentEvent } from "../../types";
 
 /**
- * Speech bubbles over the figures, in the manner of a hotel game: what an agent says or does appears over its head in
- * short bubbles, one after another in a steady beat. Each new one pushes the older ones up; they stay to be read and
- * leave at the top. Only the events decide what is shown; nothing here talks to the API.
+ * Speech bubbles over the figures, in the manner of a hotel game: what an agent says or does appears over its head as
+ * one slim line, one after another in a steady beat. A line stays where it appeared for a while and then moves up row
+ * by row, pushed by the next one or by itself, until it leaves at the top. Only the events decide what is shown;
+ * nothing here talks to the API.
  */
 export const BUBBLE_KINDS = ["speech", "action", "order", "status"] as const;
 export type BubbleKind = (typeof BUBBLE_KINDS)[number];
@@ -39,9 +40,11 @@ export interface Bubble {
 export interface ShownBubble extends Bubble {
   /** When it appeared (ms). */
   bornAt: number;
-  /** When it is gone (ms); missing: it stays (being written, or waiting for an answer). */
+  /** How many rows it has moved up since; missing: it stays just over the head (being written, or waiting). */
+  row?: number;
+  /** When it is gone (ms), once it is on its way out. */
   leaveAt?: number;
-  /** On its way out: the last BUBBLE_EXIT_MS of its time. */
+  /** On its way out at the top, for BUBBLE_EXIT_MS. */
   leaving?: boolean;
   /** Still being written: it stays and grows until the sentence is stored. */
   writing?: boolean;
@@ -54,26 +57,28 @@ export interface AgentBubbles {
   queue: Bubble[];
   /** When the last bubble appeared: the next waits for the beat. */
   lastAt: number;
+  /** When the rows last moved up. */
+  movedAt?: number;
 }
 
 export type BubbleState = Readonly<Record<string, AgentBubbles>>;
 
-/** How long something said stays over a head: a room one can read like a chat, not a flicker. */
-export const BUBBLE_LIFE_MS = 30_000;
-/** What an agent does (a tool at work) is a glimpse and makes room sooner. */
-export const ACTION_LIFE_MS = 12_000;
+/** How long the newest line stays just over the head before it starts to move up by itself. */
+export const BUBBLE_HOLD_MS = 10_000;
+/** The beat of moving up with nothing new: one row at a time. */
+export const BUBBLE_RISE_MS = 4_000;
 /** Must match the animation `bubble-out` in app/globals.css. */
 export const BUBBLE_EXIT_MS = 900;
 /** The beat: one bubble after the other, so a long text becomes a sequence one can read. */
-export const BUBBLE_STEP_MS = 1_500;
+export const BUBBLE_STEP_MS = 2_200;
 /** With much waiting the beat is faster, so the bubbles do not fall behind what happens. */
-export const BUBBLE_FAST_STEP_MS = 700;
-/** Over one head at a time; the oldest leaves at the top when a new one comes. */
-export const MAX_SHOWN = 5;
+export const BUBBLE_FAST_STEP_MS = 1_000;
+/** The rows over one head; whatever moves beyond the last leaves. */
+export const MAX_SHOWN = 6;
 /** What waits beyond this is old news: the oldest waiting bubble is dropped. */
 export const MAX_QUEUED = 14;
-/** One bubble holds a thought, not a page: longer text is said in several. */
-export const BUBBLE_CHARS = 110;
+/** One bubble is a line, two at most (the width is in SpeechBubbles.tsx): longer text is said in several. */
+export const BUBBLE_CHARS = 130;
 /** How many bubbles one text becomes at most; the transcript has the rest. */
 export const BUBBLE_PARTS = 6;
 export const BUBBLE_LONG_PARTS = 14;
@@ -254,30 +259,31 @@ export function bubblesOf(event: AgentEvent, nextId: () => number, speaker = eve
 
 /** Adds a bubble to its agent's queue; the same words twice in a row are said once. */
 export function enqueue(state: BubbleState, bubble: Bubble): BubbleState {
-  const current = state[bubble.agentId] ?? { shown: [], queue: [], lastAt: 0 };
+  const current: AgentBubbles = state[bubble.agentId] ?? { shown: [], queue: [], lastAt: 0, movedAt: 0 };
   const last = current.queue.at(-1) ?? current.shown.at(-1);
   if (last?.text === bubble.text) return state;
   const queue = [...current.queue, bubble].slice(-MAX_QUEUED);
   return { ...state, [bubble.agentId]: { ...current, queue } };
 }
 
-const lifeOf = (bubble: Bubble) => (bubble.kind === "action" ? ACTION_LIFE_MS : BUBBLE_LIFE_MS);
 const stays = (bubble: ShownBubble, now: number) => bubble.leaveAt === undefined || now < bubble.leaveAt;
-const leavesNow = (bubble: ShownBubble, now: number) => !bubble.leaving && bubble.leaveAt !== undefined && now >= bubble.leaveAt - BUBBLE_EXIT_MS;
 
-/**
- * `bubble` joins what is shown. Nothing leaves before what is above it, so the stack only ever loses its top; what no
- * longer fits leaves now.
- */
+/** Everything moves up a row; what moves beyond the last row is on its way out. */
+function rise(shown: readonly ShownBubble[], now: number): ShownBubble[] {
+  return shown.map((bubble) => {
+    const row = (bubble.row ?? 0) + 1;
+    return row >= MAX_SHOWN && !bubble.leaving ? { ...bubble, row, leaving: true, leaveAt: now + BUBBLE_EXIT_MS } : { ...bubble, row };
+  });
+}
+
+/** `bubble` appears just over the head and pushes everything else up a row. */
 function show(shown: readonly ShownBubble[], bubble: Bubble, now: number): ShownBubble[] {
-  const before = shown.at(-1)?.leaveAt ?? 0;
-  const next: ShownBubble[] = [...shown, { ...bubble, bornAt: now, leaveAt: Math.max(now + lifeOf(bubble), before + BUBBLE_EXIT_MS / 3) }];
-  const extra = next.length - MAX_SHOWN;
-  return next.map((entry, index) => (index < extra && (entry.leaveAt ?? 0) > now + BUBBLE_EXIT_MS ? { ...entry, leaveAt: now + BUBBLE_EXIT_MS, leaving: true } : entry));
+  return [...rise(shown, now), { ...bubble, bornAt: now, row: 0 }];
 }
 
 /**
- * The state at `now`: bubbles past their time leave, and every agent whose last bubble is old enough says its next.
+ * The state at `now`: every agent whose last bubble is old enough says its next, which pushes the others up; with
+ * nothing new the rows move up by themselves, first after a while and then in a beat, and what is past the top leaves.
  * Returns the same object when nothing changed, so React does not draw again.
  */
 export function advance(state: BubbleState, now: number): BubbleState {
@@ -285,22 +291,25 @@ export function advance(state: BubbleState, now: number): BubbleState {
   const next: Record<string, AgentBubbles> = {};
   for (const [agentId, entry] of Object.entries(state)) {
     let { shown, queue, lastAt } = entry;
+    let movedAt = entry.movedAt ?? 0;
     if (!shown.every((bubble) => stays(bubble, now))) shown = shown.filter((bubble) => stays(bubble, now));
-    if (shown.some((bubble) => leavesNow(bubble, now))) shown = shown.map((bubble) => (leavesNow(bubble, now) ? { ...bubble, leaving: true } : bubble));
     // What was read while it was written is there at once; everything else keeps the beat.
     while (queue[0]?.settled) {
       shown = show(shown, queue[0], now);
       queue = queue.slice(1);
-      lastAt = now;
+      lastAt = movedAt = now;
     }
     const [first, ...rest] = queue;
     if (first && now - lastAt >= (queue.length > 3 ? BUBBLE_FAST_STEP_MS : BUBBLE_STEP_MS)) {
       shown = show(shown, first, now);
       queue = rest;
-      lastAt = now;
+      lastAt = movedAt = now;
+    } else if (!first && shown.length && now - movedAt >= (shown.at(-1)?.row ? BUBBLE_RISE_MS : BUBBLE_HOLD_MS)) {
+      shown = rise(shown, now);
+      movedAt = now;
     }
     if (shown !== entry.shown || queue !== entry.queue) changed = true;
-    if (shown.length || queue.length) next[agentId] = shown === entry.shown && queue === entry.queue ? entry : { shown, queue, lastAt };
+    if (shown.length || queue.length) next[agentId] = shown === entry.shown && queue === entry.queue ? entry : { shown, queue, lastAt, movedAt };
     else changed = true;
   }
   return changed ? next : state;

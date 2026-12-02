@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   advance,
   argumentHint,
-  ACTION_LIFE_MS,
   BUBBLE_CHARS,
   BUBBLE_EXIT_MS,
-  BUBBLE_LIFE_MS,
+  BUBBLE_HOLD_MS,
+  BUBBLE_RISE_MS,
   BUBBLE_STEP_MS,
   bubbleOfEvent,
   bubblesOf,
@@ -93,38 +93,47 @@ describe("speech bubbles from events", () => {
 });
 
 describe("bubbles one after another", () => {
-  it("shows one bubble per step, drops old ones and keeps the newest few", () => {
+  it("shows one bubble per beat, each pushing the others up a row", () => {
     let state: BubbleState = {};
     for (let id = 1; id <= 3; id += 1) state = enqueue(state, bubble(id));
     state = advance(state, 10_000);
-    expect(state.chef?.shown.map((entry) => entry.id)).toEqual([1]);
+    expect(state.chef?.shown.map((entry) => [entry.id, entry.row])).toEqual([[1, 0]]);
     expect(advance(state, 10_000 + BUBBLE_STEP_MS - 1)).toBe(state);
     state = advance(state, 10_000 + BUBBLE_STEP_MS);
-    expect(state.chef?.shown.map((entry) => entry.id)).toEqual([1, 2]);
     state = advance(state, 10_000 + 2 * BUBBLE_STEP_MS);
-    expect(state.chef?.shown.map((entry) => entry.id)).toEqual([1, 2, 3]);
-    // They stay to be read, are on their way out for a moment, and leave from the top.
-    state = advance(state, 10_000 + BUBBLE_LIFE_MS - BUBBLE_EXIT_MS);
-    expect(state.chef?.shown.map((entry) => [entry.id, entry.leaving ?? false])).toEqual([[1, true], [2, false], [3, false]]);
-    state = advance(state, 10_000 + BUBBLE_LIFE_MS);
-    expect(state.chef?.shown.map((entry) => entry.id)).toEqual([2, 3]);
-    state = advance(state, 10_000 + 3 * BUBBLE_LIFE_MS);
-    expect(state).toEqual({});
+    expect(state.chef?.shown.map((entry) => [entry.id, entry.row])).toEqual([[1, 2], [2, 1], [3, 0]]);
   });
 
-  it("lets nothing leave before what is above it, and shows at once what was read while written", () => {
-    let state: BubbleState = enqueue({}, bubble(1));
-    state = advance(state, 10_000);
-    state = enqueue(state, { ...bubble(2, "Read · a.ts"), kind: "action", tone: "tool" });
-    state = advance(state, 10_000 + BUBBLE_STEP_MS);
-    const [speech, action] = state.chef?.shown ?? [];
-    expect(ACTION_LIFE_MS).toBeLessThan(BUBBLE_LIFE_MS);
-    expect(action?.leaveAt).toBeGreaterThan(speech?.leaveAt ?? 0);
+  it("stays for a while, then moves up row by row by itself and leaves at the top", () => {
+    let state: BubbleState = advance(enqueue({}, bubble(1)), 10_000);
+    // It stays where it appeared for a while.
+    expect(advance(state, 10_000 + BUBBLE_HOLD_MS - 1)).toBe(state);
+    state = advance(state, 10_000 + BUBBLE_HOLD_MS);
+    expect(state.chef?.shown[0]?.row).toBe(1);
+    // From then on in a beat.
+    let now = 10_000 + BUBBLE_HOLD_MS;
+    expect(advance(state, now + BUBBLE_RISE_MS - 1)).toBe(state);
+    for (let row = 2; row < MAX_SHOWN; row += 1) {
+      state = advance(state, (now += BUBBLE_RISE_MS));
+      expect(state.chef?.shown[0]).toMatchObject({ row });
+      expect(state.chef?.shown[0]?.leaving).toBeUndefined();
+    }
+    // Past the last row it is on its way out, and gone a moment later.
+    state = advance(state, (now += BUBBLE_RISE_MS));
+    expect(state.chef?.shown[0]).toMatchObject({ row: MAX_SHOWN, leaving: true });
+    expect(advance(state, now + BUBBLE_EXIT_MS)).toEqual({});
+  });
+
+  it("keeps the room a line gained when the next one comes, and shows at once what was read while written", () => {
+    let state: BubbleState = advance(enqueue({}, bubble(1)), 10_000);
+    state = advance(state, 10_000 + BUBBLE_HOLD_MS);
+    state = advance(enqueue(state, bubble(2)), 10_000 + BUBBLE_HOLD_MS + BUBBLE_STEP_MS);
+    expect(state.chef?.shown.map((entry) => [entry.id, entry.row])).toEqual([[1, 2], [2, 0]]);
 
     let read: BubbleState = {};
     for (let id = 1; id <= 3; id += 1) read = enqueue(read, { ...bubble(id), settled: true });
     read = advance(read, 2_000);
-    expect(read.chef?.shown.map((entry) => entry.id)).toEqual([1, 2, 3]);
+    expect(read.chef?.shown.map((entry) => [entry.id, entry.row])).toEqual([[1, 2], [2, 1], [3, 0]]);
     expect(read.chef?.queue).toEqual([]);
   });
 
@@ -135,13 +144,14 @@ describe("bubbles one after another", () => {
     expect(enqueue(state, bubble(99, `Satz ${MAX_QUEUED + 3}`))).toBe(state);
   });
 
-  it("never shows more than a few over one head", () => {
+  it("never shows more rows than fit over one head", () => {
     let state: BubbleState = {};
     for (let id = 1; id <= MAX_SHOWN + 1; id += 1) state = enqueue(state, bubble(id));
-    for (let step = 0; step <= MAX_SHOWN; step += 1) state = advance(state, 1_000 + step * BUBBLE_STEP_MS);
+    let now = 1_000;
+    for (let step = 0; step <= MAX_SHOWN; step += 1) state = advance(state, (now += BUBBLE_STEP_MS));
     // The one too many is on its way out and gone a moment later.
     expect(state.chef?.shown.map((entry) => entry.leaving ?? false)).toEqual([true, ...Array.from({ length: MAX_SHOWN }, () => false)]);
-    state = advance(state, 1_000 + MAX_SHOWN * BUBBLE_STEP_MS + BUBBLE_EXIT_MS);
+    state = advance(state, now + BUBBLE_EXIT_MS);
     expect(state.chef?.shown).toHaveLength(MAX_SHOWN);
   });
 
@@ -176,9 +186,9 @@ describe("bubbles one after another", () => {
     const writing = { chef: { text: "Ich lese gerade", at: 1 } };
     expect(bubblesByPerson(state, filter, null, writing).chef?.map((entry) => [entry.text, entry.writing ?? false])).toEqual([["Satz 1", false], ["Ich lese gerade", true]]);
     expect(bubblesByPerson(state, { ...filter, writing: false }, null, writing).chef).toHaveLength(1);
-    const long = bubblesByPerson({}, filter, null, { chef: { text: "Ein ganzer Satz steht schon da. ".repeat(12) + "Und der letzte wächst", at: 1 } }).chef ?? [];
+    const long = bubblesByPerson({}, filter, null, { chef: { text: "Ein ganzer Satz steht schon da. ".repeat(40) + "Und der letzte wächst", at: 1 } }).chef ?? [];
     expect(long).toHaveLength(MAX_SHOWN);
-    expect(long.map((entry) => entry.writing)).toEqual([false, false, false, false, true]);
+    expect(long.map((entry) => entry.writing)).toEqual([...Array.from({ length: MAX_SHOWN - 1 }, () => false), true]);
     expect(long.at(-1)?.text.endsWith("Und der letzte wächst")).toBe(true);
     const asked = withAsks({ chef: [{ ...bubble(1), bornAt: 1, kind: "status" }] }, { chef: [{ id: "a", action: "x", summary: "PR öffnen", projectId: "p" }], reviewer: [] });
     expect(asked.chef).toMatchObject([{ text: "Wartet auf deine Freigabe: PR öffnen", sticky: true, projectId: "p" }]);
