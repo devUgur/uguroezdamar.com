@@ -40,7 +40,33 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push
+      - name: Build
+        # Into the runner, not into the registry: the image is started here before anyone can pull it. Starting it from
+        # the registry meant pulling eleven layers right after pushing them, and one dropped connection failed the job.
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deployments/docker/Dockerfile
+          target: api
+          load: true
+          tags: uguroezdamar-api:smoke
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Smoke-start the image
+        # The image must start with a valid cloud configuration and answer its health check; data stays in the job.
+        run: |
+          docker network create smoke
+          docker run -d --name pg --network smoke -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=agents postgres:17
+          for i in $(seq 1 30); do docker exec pg pg_isready -U postgres && break; sleep 1; done
+          docker run -d --name api --network smoke -p 3103:3103 \
+            -e NODE_HOST_DATABASE_URL=postgres://postgres@pg:5432/agents \
+            -e API_SERVICE_TOKEN="$(openssl rand -hex 24)" -e PROVIDER_KEYS_SECRET="$(openssl rand -hex 32)" \
+            uguroezdamar-api:smoke
+          for i in $(seq 1 30); do curl -fsS http://localhost:3103/api/health && exit 0; sleep 2; done
+          docker logs api
+          exit 1
+      - name: Push
+        # Only an image that started is published. Every layer comes from the cache of the build above.
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -54,17 +80,3 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max
-      - name: Smoke-start the image
-        # The image must start with a valid cloud configuration and answer its health check; data stays in the job.
-        run: |
-          docker network create smoke
-          docker run -d --name pg --network smoke -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=agents postgres:17
-          for i in $(seq 1 30); do docker exec pg pg_isready -U postgres && break; sleep 1; done
-          docker run -d --name api --network smoke -p 3103:3103 \
-            -e NODE_HOST_DATABASE_URL=postgres://postgres@pg:5432/agents \
-            -e API_SERVICE_TOKEN="$(openssl rand -hex 24)" -e PROVIDER_KEYS_SECRET="$(openssl rand -hex 32)" \
-            "${{ steps.name.outputs.image }}:${{ github.ref_name }}-${{ github.sha }}"
-          for i in $(seq 1 30); do curl -fsS http://localhost:3103/api/health && exit 0; sleep 2; done
-          docker logs api
-          exit 1
