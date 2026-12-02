@@ -187,3 +187,46 @@ export async function moveTaskToSprint(_: ActionState | null, form: FormData): P
     return sprintId ? "Aufgabe eingeplant." : "Aufgabe zurück im Backlog.";
   });
 }
+
+/**
+ * The goal of the project as PRODUCT.md (ADR 0059, Z3): the planner reads the repository and drafts it, Ugur answers,
+ * sends it back or approves it; on approval the platform opens a pull request with the file.
+ */
+export async function startGoal(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction(null, async ({ actor }) => {
+    await agentsApi(`/api/projects/${projectId(form)}/goal`, actor, { method: "POST", body: { note: field(form, "note") } });
+    revalidatePath("/settings/projects", "layout");
+    return "Der Planer liest das Repository und schreibt den Entwurf. Das dauert einige Minuten.";
+  });
+}
+
+export async function reviseGoal(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction(null, async ({ actor }) => {
+    await agentsApi(`/api/projects/${projectId(form)}/goal/revise`, actor, { method: "POST", body: { changes: field(form, "changes") } });
+    revalidatePath("/settings/projects", "layout");
+    return "Zurück an den Planer. Er schreibt den Entwurf mit deinen Änderungen neu.";
+  });
+}
+
+export async function approveGoal(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction("github:write", async ({ actor, scopes }) => {
+    const result = await agentsApi<{ pullRequest: string }>(`/api/projects/${projectId(form)}/goal/approve`, actor, { method: "POST", scopes });
+    revalidatePath("/settings/projects", "layout");
+    return `Freigegeben. Der Pull Request mit der PRODUCT.md ist offen: ${result.pullRequest}`;
+  });
+}
+
+/** Answers to the questions the planner asked about the goal; with the last one its step runs again. */
+export async function answerGoal(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction(null, async ({ actor }) => {
+    const initiativeId = field(form, "initiativeId");
+    if (!isAgentsApiId(initiativeId)) throw new Error("Ungültiger Entwurf.");
+    const answers = [...form.entries()]
+      .filter(([name, value]) => name.startsWith("answer:") && typeof value === "string" && value.trim())
+      .map(([name, value]) => ({ id: name.slice("answer:".length), answer: String(value) }));
+    if (!answers.length) return "Keine Antwort eingetragen.";
+    await agentsApi(`/api/initiatives/${initiativeId}/answers`, actor, { method: "POST", body: { answers } });
+    revalidatePath("/settings/projects", "layout");
+    return "Antworten gespeichert.";
+  });
+}

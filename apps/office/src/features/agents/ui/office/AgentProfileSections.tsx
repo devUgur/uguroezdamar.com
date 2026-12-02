@@ -4,7 +4,7 @@ import type { AgentProfile } from "../../types";
 import { mono, Section, usd } from "./ConfigParts";
 import { MemoryEditor } from "./MemoryEditor";
 
-const FLOW: Record<string, string> = { planning: "Planung", delivery: "Lieferung" };
+const FLOW: Record<string, string> = { planning: "Planung", onboarding: "Ziel", delivery: "Lieferung" };
 const KIND: Record<string, string> = { chat: "Gespräch", task: "Ticket", review: "Prüfung" };
 const STATUS: Record<string, string> = { done: "fertig", failed: "fehlgeschlagen", stopped: "gestoppt", running: "läuft", step_limit: "Schrittgrenze" };
 

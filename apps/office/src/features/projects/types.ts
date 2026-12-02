@@ -143,3 +143,30 @@ export interface GithubApp {
   error: string | null;
   legacyToken: boolean;
 }
+
+/** The approved goal of a project (agent API: GET /api/projects/:id/goal, ADR 0059 Z3); the text is PRODUCT.md in the repository. */
+export interface ProjectGoal {
+  sha: string;
+  commit: string | null;
+  prUrl: string | null;
+  /** When the owner approved it (s). */
+  at: number | null;
+}
+
+export interface GoalDraft {
+  initiativeId: string;
+  status: "running" | "waiting_owner" | "awaiting_acceptance" | "done" | "cancelled";
+  note: string | null;
+  threadId: string | null;
+  version: number | null;
+  assessment: string | null;
+  product: string | null;
+  problems: string[];
+  openQuestions: { id: string; question: string; proposal: string | null }[];
+  updatedAt: number;
+}
+
+export interface GoalView {
+  goal: ProjectGoal | null;
+  draft: GoalDraft | null;
+}

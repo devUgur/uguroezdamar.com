@@ -4,7 +4,7 @@ import { agentsApi } from "@/src/adapters/agents-api";
 import { requireSession } from "@/src/adapters/session";
 import { reason } from "@/src/adapters/viewer";
 import { PROJECT_ID } from "@/src/lib/action";
-import type { Connections, GithubApp, GithubRepository, KnowledgeHit, KnowledgeStatus, Part, Project, ProjectPreviews, ProjectTask, Sprint, WorkingMemoryEntry } from "./types";
+import type { Connections, GithubApp, GithubRepository, GoalView, KnowledgeHit, KnowledgeStatus, Part, Project, ProjectPreviews, ProjectTask, Sprint, WorkingMemoryEntry } from "./types";
 
 /** A part that fails is reported in its place; the rest of the page still works. */
 const part = <T>(load: Promise<T>): Promise<Part<T>> =>
@@ -47,6 +47,8 @@ export interface ProjectDetail {
   memory: WorkingMemoryEntry[];
   /** Notes of the project that every agent working there reads; newest first. */
   notes: ProjectNote[];
+  /** The goal and its draft; null when the API could not say. */
+  goal: GoalView | null;
   query: string;
   hits: KnowledgeHit[];
   canManage: boolean;
@@ -57,11 +59,11 @@ export interface ProjectDetail {
 export async function getProject(id: string, search: string): Promise<ProjectDetail> {
   const { email, canManage } = await requireSession("/settings/projects");
   const query = search.trim().slice(0, 300);
-  const empty: ProjectDetail = { project: null, sprints: [], tasks: [], previews: { available: false, previews: [] }, knowledge: null, memory: [], notes: [], query, hits: [], canManage, error: null };
+  const empty: ProjectDetail = { project: null, sprints: [], tasks: [], previews: { available: false, previews: [] }, knowledge: null, memory: [], notes: [], goal: null, query, hits: [], canManage, error: null };
   if (!PROJECT_ID.test(id)) return empty;
   const path = `/api/projects/${id}`;
   try {
-    const [projects, sprints, tasks, previews, knowledge, memory, notes, hits] = await Promise.all([
+    const [projects, sprints, tasks, previews, knowledge, memory, notes, goal, hits] = await Promise.all([
       agentsApi<Project[]>("/api/projects", email),
       agentsApi<Sprint[]>(`${path}/sprints`, email).catch(() => []),
       agentsApi<ProjectTask[]>(`/api/tasks?project=${id}`, email),
@@ -69,9 +71,10 @@ export async function getProject(id: string, search: string): Promise<ProjectDet
       agentsApi<KnowledgeStatus>(`${path}/knowledge`, email).catch(() => null),
       agentsApi<WorkingMemoryEntry[]>(`${path}/memory`, email).catch(() => []),
       agentsApi<ProjectNote[]>(`${path}/notes`, email, { quiet: true }).catch(() => []),
+      agentsApi<GoalView>(`${path}/goal`, email).catch(() => null),
       query ? agentsApi<KnowledgeHit[]>(`${path}/knowledge/search?q=${encodeURIComponent(query)}`, email).catch(() => []) : [],
     ]);
-    return { ...empty, project: projects.find((project) => project.id === id) ?? null, sprints, tasks, previews, knowledge, memory, notes, hits };
+    return { ...empty, project: projects.find((project) => project.id === id) ?? null, sprints, tasks, previews, knowledge, memory, notes, goal, hits };
   } catch (error) {
     return { ...empty, error: reason(error) };
   }
