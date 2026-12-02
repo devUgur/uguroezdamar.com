@@ -13,7 +13,7 @@ import { latestReview, scoreStep } from "./scorers.ts";
 import { flowOf, nextStep, stepLabel } from "./flows.ts";
 import { pullRequestBranch } from "./branch.ts";
 import { closeSupersededPull, type Completion, completeWithoutOwner, type MergeConflict } from "./complete.ts";
-import { CHANGE_REQUEST_LENGTH, conceptVerdict, MAX_CONCEPT_REWORK, REVISION_NOTE } from "./planning.ts";
+import { CHANGE_REQUEST_LENGTH, REVISION_NOTE } from "./planning.ts";
 import type { WorkflowPort } from "./port.ts";
 import { type MachineProgress, machineProgress } from "./progress.ts";
 import { startStep, type WorkflowRunRow } from "./steps.ts";
@@ -301,17 +301,6 @@ async function advance(env: Env, run: WorkflowRunRow, finished: string, output: 
       note = `QA hat Nacharbeit verlangt. Befund: ${review.summary ?? ""}\n${review.findings ?? ""}`.slice(0, 4_000);
     } else if (review?.verdict !== "pass") {
       await waitForOwner(env, run, `QA braucht deine Einschätzung: ${review?.summary ?? "kein Ergebnis"}`);
-      return;
-    }
-  }
-  if (run.kind === "planning" && finished === "review") {
-    const verdict = conceptVerdict(output);
-    if (verdict.verdict === "changes_requested" && run.rework < MAX_CONCEPT_REWORK) {
-      await workflowRuns(env.DB).addRework(run);
-      next = "architecture";
-      note = `Die Konzeptprüfung verlangt Nacharbeit:\n${verdict.summary}`.slice(0, 4_000);
-    } else if (verdict.verdict !== "pass") {
-      await waitForOwner(env, run, `Die Konzeptprüfung braucht deine Entscheidung: ${verdict.summary}`);
       return;
     }
   }

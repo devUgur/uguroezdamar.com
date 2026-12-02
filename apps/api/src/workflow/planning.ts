@@ -46,17 +46,3 @@ export const CHANGE_REQUEST_LENGTH = { min: 10, max: 4_000 } as const;
 export const PLANNING_RULE =
   "Arbeite gründlich, aber ohne Fülltext. Schreibe dein Ergebnis vollständig in deine Antwort (es wird als Artefakt gespeichert) und schließe mit „Übergabe:“ in drei bis sechs Stichpunkten. Ändere keinen Code. Jedes Repository braucht ein Prüfskript, das code_verify ausführt (package.json mit „check“ und den dafür nötigen devDependencies). Es gehört immer zum Ticket, das es als Erstes braucht, ebenso Korrekturen, die die Prüfung grün machen; beides ist nie ein Verstoß gegen den Umfang.";
 
-/** The planning review may send the architecture back this often. */
-export const MAX_CONCEPT_REWORK = 1;
-
-/** The reviewer answers with JSON ({"verdict": …}); anything else counts as needing Ugur. */
-export function conceptVerdict(output: string): { verdict: "pass" | "changes_requested" | "needs_human"; summary: string } {
-  const match = output.match(/\{[\s\S]*"verdict"[\s\S]*\}/);
-  try {
-    const parsed = JSON.parse(match?.[0] ?? "") as { verdict?: string; summary?: string; findings?: string[] };
-    const verdict = parsed.verdict === "pass" || parsed.verdict === "changes_requested" ? parsed.verdict : "needs_human";
-    return { verdict, summary: [parsed.summary, ...(parsed.findings ?? [])].filter(Boolean).join("\n") };
-  } catch {
-    return { verdict: "needs_human", summary: "Die Konzeptprüfung hat kein lesbares Urteil geliefert." };
-  }
-}
