@@ -111,16 +111,20 @@ Bewusst nicht: A2A, Graphdatenbank, weitere Rollen, Tausch der Workflow-Maschine
 
 Belegt durch `tests/api-quality.test.ts`. Zahlen von dev habe ich nicht gesehen.
 
-### Schritt 1, zweiter Teil: Regressionssammlung zum Wiederholen (offen, braucht eine Entscheidung)
+### Schritt 1, zweiter Teil: Regressionssammlung zum Wiederholen (gebaut 02.12.2026)
 
-Eine Aufgabe lässt sich nur wiederholen, wenn sie jedes Mal vom selben Stand beginnt. Heute startet eine Umsetzung vom aktuellen Zielbranch, und ein bestandenes Ticket wird gemergt; dieselbe Aufgabe ein zweites Mal wäre dann schon erledigt. Nötig sind deshalb:
+`apps/api/src/evaluation/regression.ts`, Migration 0053, auf der Seite *Einstellungen → Qualität*.
 
-1. Ein eigenes Repository nur für diese Aufgaben, dessen Pull Requests nie gemergt werden, und ein Projekt dafür mit eigenem Budget. Das legt der Owner an.
-2. Ein fester Ausgangsstand je Aufgabe (Commit), von dem der Arbeitszweig abzweigt. Das ist eine Änderung am Start der Umsetzung (`nodes/implement.ts` und der Weg in der Cloud).
-3. Eine Aufgabe als Datei im Repository der Plattform (Titel, Beschreibung, Abnahmekriterien, Ausgangsstand, erwartetes Ergebnis), entnommen aus „Was nicht durchging“.
-4. Eine Runde: alle Aufgaben als Tickets starten, Ergebnis je Runde aus derselben Auswertung, nebeneinander je Modell und Stand der Prompts.
+- **Aufgabe:** Titel, Beschreibung, Abnahmekriterien, das Projekt, in dem sie läuft, und der Commit, bei dem ihre Arbeit beginnt. Sie wird mit einem Klick aus „Was nicht durchging“ übernommen oder von Hand angelegt. Ohne Abnahmekriterien wird sie abgelehnt: Die QA könnte nur an den Owner übergeben, die Aufgabe mäße nichts. Ohne Angabe eines Commits gilt der, den ein Rechner für das ursprüngliche Ticket festgehalten hat, sonst der Stand des Zielbranchs von jetzt.
+- **Runde:** Jede aktive Aufgabe eines Projekts wird ein gewöhnliches Ticket und läuft durch die gewöhnliche Lieferung: dieselben Rollen, dieselbe Policy, dieselben Rechner und Limits wie echte Arbeit, denn das wird gemessen. Was nicht sofort Platz hat, wartet und startet, wenn ein Ticket endet oder der Wartungslauf kommt. Eine Runde je Projekt zur Zeit; sie startet nur auf Befehl des Owners.
+- **Fester Ausgangsstand:** Ein solches Ticket trägt `tasks.base_sha`. Der Arbeitszweig beginnt dort statt am Kopf des Zielbranchs, in der Cloud (`repo_commit_files`) und auf den Rechnern (`nodes/implement.ts`). Der Branch ist je Runde und Aufgabe eigen, damit keine Runde die Arbeit einer früheren findet.
+- **Nie gemergt:** `tasks.eval_round_id` sperrt den Merge bei jeder Autonomie, auch den vom Owner ausgelösten. Abschließen einer Runde bricht ab, was noch läuft, schließt ihre Pull Requests, entfernt ihre Branches und nimmt die Tickets von der Tafel; die Ergebnisse bleiben.
+- **Ergebnis:** je Aufgabe, was aus der ersten Umsetzung wurde (im ersten Anlauf bestanden, zurückgegeben, an den Owner, gescheitert), ob die QA am Ende durchließ, Durchgänge, Modell, Ort, Kosten, Dauer; je Runde die beiden Anteile und die Kosten. Kein Modell bewertet. Die Zahlen echter Arbeit (*Qualität*, oben) enthalten keine Runden.
+- **Wo laufen lassen:** in jedem registrierten Projekt. Am saubersten in einem eigenen Repository, an dem sonst nicht gearbeitet wird: Eine Runde öffnet Pull Requests und löst dort CI aus. In einem Arbeits-Repository funktioniert es ebenfalls, weil jede Aufgabe ihren eigenen Ausgangsstand hat.
 
-Eine Runde kostet echtes Geld oder Kontingent des Abos; deshalb nur auf Befehl, nie von selbst.
+Belegt durch `tests/api-regression.test.ts`. **Nicht belegt:** eine echte Runde auf dev; sie kostet Geld oder Kontingent des Abos und ist deshalb dem Owner überlassen.
+
+Grenzen: Der Pull Request eines solchen Tickets zielt auf den Zielbranch von heute. Ist der weitergewandert, zeigt der Pull Request auch die Differenz dazu; die Prüfung der QA läuft auf dem Kopf des Arbeitszweigs und ist davon nicht betroffen. Der Entwickler in der Cloud wählt seinen Branch selbst und bekommt den Namen als Anweisung; hält er sich nicht daran, räumt das Abschließen den tatsächlich benutzten Branch trotzdem weg.
 
 ### Schritt 2: Aufräumen (gebaut 02.12.2026)
 
