@@ -1,4 +1,4 @@
-import { ActivityIcon, ChartColumnIcon, CpuIcon, DatabaseIcon, FolderGit2Icon, LayoutDashboardIcon, MonitorIcon, PaletteIcon, ShieldCheckIcon, UsersIcon, type LucideIcon } from "lucide-react";
+import { ActivityIcon, BadgeCheckIcon, ChartColumnIcon, CpuIcon, DatabaseIcon, FolderGit2Icon, LayoutDashboardIcon, MonitorIcon, PaletteIcon, ShieldCheckIcon, UsersIcon, type LucideIcon } from "lucide-react";
 
 export interface SettingsSection {
   path: string;
@@ -27,6 +27,7 @@ export const SETTINGS: SettingsGroup[] = [
       { path: "/settings/projects", label: "Projekte", hint: "Repositories, die GitHub-Verbindung, Sprints und Wissen je Projekt", icon: FolderGit2Icon },
       { path: "/settings/organization", label: "Team", hint: "Mitarbeiter, ihre Rollen und was jede Rolle tut", icon: UsersIcon },
       { path: "/settings/autonomy", label: "Berechtigungen", hint: "Was ohne dich laufen darf, je Projekt und je Mitarbeiter", icon: ShieldCheckIcon },
+      { path: "/settings/quality", label: "Qualität", hint: "Was aus der Arbeit wurde: je Mitarbeiter und Modell, und was nicht durchging", icon: BadgeCheckIcon },
     ],
   },
   {

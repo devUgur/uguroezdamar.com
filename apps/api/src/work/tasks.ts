@@ -1,3 +1,4 @@
+import { loadScorecard } from "../evaluation/scorecard.ts";
 import { scoreSummary } from "../workflow/scorers.ts";
 import { deliveryFacts, factsText } from "../workflow/facts.ts";
 import { threadObjectName } from "../tenancy.ts";
@@ -337,6 +338,11 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
   if (path === "/api/deliveries" && request.method === "GET") return json(await listDeliveries(env, caller.tenantId));
   // How well each role does its workflow steps (ADR 0056, E1): mean score per agent and scorer over the last 30 days.
   if (path === "/api/workflow-scores" && request.method === "GET") return json({ scores: await scoreSummary(env.DB, caller.tenantId) });
+  // What became of the work (evaluation/scorecard.ts): implementations by role, model and place, the QA's decisions, and what did not pass.
+  if (path === "/api/quality" && request.method === "GET") {
+    const days = Number(new URL(request.url).searchParams.get("days") ?? 30);
+    return json({ ...(await loadScorecard(env, caller.tenantId, days)), scores: await scoreSummary(env.DB, caller.tenantId, Math.min(Math.max(Math.round(days) || 30, 1), 365)) });
+  }
   const delivery = path.match(/^\/api\/tasks\/([0-9a-f-]{36})\/delivery(?:\/(retry|cancel|complete))?$/);
   if (delivery && request.method === "POST") {
     try {
