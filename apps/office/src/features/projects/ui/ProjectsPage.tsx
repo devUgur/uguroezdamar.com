@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { LockIcon } from "lucide-react";
+import { cn } from "@ugur/core";
 import { Badge, Button } from "@ugur/ui";
 import { ActionForm, Submit } from "@/src/ui/ActionForm";
-import { Block, listBox, Nothing, Notice, Page } from "@/src/ui/parts";
+import { EnvironmentDot } from "@/src/ui/environment";
+import { Block, listBox, Nothing, Notice, Page, textLink } from "@/src/ui/parts";
 import { registerProject, unregisterProject } from "../actions";
 import type { Projects } from "../queries";
-import type { Project } from "../types";
+import type { EnvironmentOverview, Project } from "../types";
 import { GithubPanel } from "./GithubPanel";
 import { RepositoryList } from "./RepositoryList";
 
@@ -18,7 +20,26 @@ interface ProjectsPageProps {
 
 const WRITES: Record<Project["writeMode"], string> = { "dev-first": "agent/-Branches, Pull Requests nach dev, Release per Pull Request", "pr-only": "nur agent/-Branches und Pull Requests" };
 
-function ProjectRow({ project, canManage }: { project: Project; canManage: boolean }) {
+/** Dev and production of the project's first app, each a link to the running app (ADR 0063, E2). */
+function StageLinks({ overview }: { overview: EnvironmentOverview | undefined }) {
+  const stages = [
+    { label: "Dev", cell: overview?.dev },
+    { label: "Prod", cell: overview?.production },
+  ].filter((stage) => stage.cell?.url);
+  if (!stages.length) return null;
+  return (
+    <span className="flex items-center gap-3 text-xs" aria-label={`Umgebungen von ${overview?.app}`}>
+      {stages.map(({ label, cell }) => (
+        <a key={label} href={cell?.url ?? undefined} target="_blank" rel="noreferrer" title={`${overview?.app} · ${cell?.url}`} className={cn("inline-flex items-center gap-1.5", textLink)}>
+          <EnvironmentDot state={cell?.state} />
+          {label}
+        </a>
+      ))}
+    </span>
+  );
+}
+
+function ProjectRow({ project, overview, canManage }: { project: Project; overview: EnvironmentOverview | undefined; canManage: boolean }) {
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
       <div className="min-w-0 flex-1 basis-60">
@@ -33,6 +54,7 @@ function ProjectRow({ project, canManage }: { project: Project; canManage: boole
           <span className="font-mono">{project.repo ?? "ohne Repository"}</span> · {WRITES[project.writeMode]} · Ziel {project.defaultBranch}
         </p>
       </div>
+      <StageLinks overview={overview} />
       <Button asChild variant="outline" size="sm">
         <Link href={`/settings/projects/${project.id}`}>Öffnen</Link>
       </Button>
@@ -49,7 +71,7 @@ function ProjectRow({ project, canManage }: { project: Project; canManage: boole
 
 /** /settings/projects: which repositories the agents may work on, and how they reach GitHub. */
 export function ProjectsPage({ data, notice, error }: ProjectsPageProps) {
-  const { projects, repositories, app, canManage } = data;
+  const { projects, repositories, app, environments, canManage } = data;
   return (
     <Page title="Projekte" intro="Schreiben dürfen die Agenten nur in registrierten Projekten, auf eigenen Branches und nach den Berechtigungen des Projekts. In Projekten mit strenger Datenrichtlinie antworten nur Anbieter ohne Datenauswertung.">
       {notice ? <Notice>{notice}</Notice> : null}
@@ -59,7 +81,7 @@ export function ProjectsPage({ data, notice, error }: ProjectsPageProps) {
         {projects.value?.length ? (
           <ul className={listBox}>
             {projects.value.map((project) => (
-              <ProjectRow key={project.id} project={project} canManage={canManage} />
+              <ProjectRow key={project.id} project={project} overview={environments.find((entry) => entry.projectId === project.id)} canManage={canManage} />
             ))}
           </ul>
         ) : projects.value ? (

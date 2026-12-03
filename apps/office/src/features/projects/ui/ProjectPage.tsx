@@ -5,6 +5,7 @@ import { ActionForm, Submit } from "@/src/ui/ActionForm";
 import { Block, listBox, Nothing, Notice, Page } from "@/src/ui/parts";
 import { startProjectChat } from "../actions";
 import type { ProjectDetail } from "../queries";
+import { Environments } from "./Environments";
 import { Knowledge } from "./Knowledge";
 import { ModelPolicy } from "./ModelPolicy";
 import { NewSprint } from "./NewSprint";
@@ -15,7 +16,7 @@ import { ProjectProfile } from "./ProjectProfile";
 import { SprintBox } from "./SprintBox";
 import { TaskLine } from "./TaskLine";
 
-/** /settings/projects/[id]: one project with its data policy, planning, knowledge and previews. */
+/** /settings/projects/[id]: one project with its data policy, planning, knowledge and environments. */
 export function ProjectPage({ data }: { data: ProjectDetail }) {
   const { project, sprints, tasks, previews, canManage, error } = data;
   const open = sprints.filter((sprint) => sprint.status !== "done");
@@ -104,25 +105,11 @@ export function ProjectPage({ data }: { data: ProjectDetail }) {
           <Block title="Wissen & Gedächtnis" hint="Was die Agenten über dieses Projekt wissen: Dokumentation, Entscheidungen, erledigte Aufgaben.">
             <Knowledge projectId={project.id} data={data} />
           </Block>
-          <Block title="Previews">
-            {previews.previews.length ? (
-              <ul className={listBox}>
-                {previews.previews.map((preview) => (
-                  <li key={preview.alias} className="flex flex-wrap items-baseline justify-between gap-2 px-4 py-2.5 text-sm">
-                    <span>{preview.ref}</span>
-                    {preview.status === "ready" ? (
-                      <a href={preview.url} target="_blank" rel="noreferrer" className="font-mono text-xs break-all underline-offset-4 hover:underline">
-                        {preview.url}
-                      </a>
-                    ) : (
-                      <span className="text-xs text-destructive">Upload fehlgeschlagen</span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <Nothing>{previews.available ? "Noch keine Preview. DevOps schlägt sie vor, du gibst sie frei." : "Previews sind noch nicht eingerichtet (ADR 0036)."}</Nothing>
-            )}
+          <Block
+            title="Umgebungen"
+            hint="Je App Produktion, Dev und die Vorschauen offener Pull Requests, mit dem laufenden Stand und den Tickets, die er brachte. Ausgeliefert wird in der CI des Repositories."
+          >
+            <Environments data={data.environments} previews={previews} />
           </Block>
           {done.length ? (
             <details className="rounded-lg border border-border/60 bg-card/60">

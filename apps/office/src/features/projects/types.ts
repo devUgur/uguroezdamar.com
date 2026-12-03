@@ -103,6 +103,51 @@ export interface ProjectPreviews {
   previews: Preview[];
 }
 
+/** One environment of an app: production, dev or a pull request's preview (GET /api/projects/:id/environments, ADR 0063). */
+export interface EnvironmentSlot {
+  slot: string;
+  stage: "production" | "dev" | "preview";
+  /** GitHub's name of the environment. */
+  environment: string;
+  url: string | null;
+  state: "pending" | "active" | "failed" | "inactive";
+  sha: string | null;
+  ref: string | null;
+  updatedAt: number;
+  pull: { number: number; title: string | null; state: string | null; url: string | null } | null;
+  deployment: { id: number; state: string | null; url: string | null; logUrl: string | null; creator: string | null; createdAt: number | null } | null;
+  /** Tickets the newest deployment brought (R8). */
+  tickets: { id: string; key: string | null; title: string }[];
+}
+
+export interface ProjectApp {
+  id: string;
+  kind: string | null;
+  target: string | null;
+  path: string | null;
+  health: string | null;
+  preview: boolean;
+  /** manifest: from .github/platform.json; observed: from the names of GitHub's environments. */
+  source: "manifest" | "observed";
+  environments: EnvironmentSlot[];
+}
+
+export interface ProjectEnvironments {
+  repo: string | null;
+  manifest: { path: string; state: "present" | "absent" | "invalid" | "unread"; ref: string | null; error: string | null; readAt: number | null };
+  apps: ProjectApp[];
+}
+
+/** Per project the first app's production and dev, and how many previews are open (GET /api/environments). */
+export interface EnvironmentOverview {
+  projectId: string;
+  app: string;
+  apps: number;
+  production: { url: string | null; state: string | null } | null;
+  dev: { url: string | null; state: string | null } | null;
+  previews: number;
+}
+
 /** Knowledge index of a project (agent API: GET /api/projects/:id/knowledge). */
 export interface KnowledgeStatus {
   sources: number;

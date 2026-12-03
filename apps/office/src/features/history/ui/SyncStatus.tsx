@@ -1,5 +1,5 @@
 import { Dot } from "@/src/ui/parts";
-import { ago, short } from "../time";
+import { ago, short } from "@/src/lib/time";
 import type { HistoryHealth, RefsView } from "../types";
 
 /**

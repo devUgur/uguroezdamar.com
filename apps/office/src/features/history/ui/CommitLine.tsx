@@ -1,6 +1,6 @@
 import { cn } from "@ugur/core";
 import type { GraphRow } from "../graph-layout";
-import { ago, short, when } from "../time";
+import { ago, short, when } from "@/src/lib/time";
 import type { HistoryCommit } from "../types";
 import { GraphCell } from "./GraphCell";
 import { CiDot, RefMark, TicketChip } from "./marks";

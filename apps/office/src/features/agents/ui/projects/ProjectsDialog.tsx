@@ -1,13 +1,14 @@
 "use client";
 
-import { memo, useDeferredValue, useState, type ReactNode } from "react";
+import { memo, useDeferredValue, useEffect, useState, type ReactNode } from "react";
 import { cn } from "@ugur/core";
 import { FolderGit2Icon, LayoutGridIcon, LayersIcon, PlugZapIcon, SearchIcon } from "lucide-react";
 import { Button, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle, Input, ToggleGroup, ToggleGroupItem } from "@ugur/ui";
 import { segmentCount, segmentItem, segmentTrack } from "@/src/ui/segmented";
 import type { WindowControl } from "@/src/ui/window/control";
 import { StageWindow } from "@/src/ui/window/StageWindow";
-import type { AgentSummary, OfficeScope } from "../../types";
+import { loadEnvironmentOverview } from "../../actions";
+import type { AgentSummary, EnvironmentOverview, OfficeScope } from "../../types";
 import { QUICK_LOOK } from "../board/quick";
 import { ProjectCard, type ProjectAction } from "./ProjectCard";
 import type { ProjectState } from "./summary";
@@ -37,6 +38,19 @@ interface ProjectsDialogProps {
 export const ProjectsDialog = memo(function ProjectsDialog({ control, container, states, scope, people, connect, onScope, onAction }: ProjectsDialogProps) {
   const [chosen, setChosen] = useState<"overview" | "connect" | null>(null);
   const [quick, setQuick] = useState<Quick>("all");
+  const [environments, setEnvironments] = useState<EnvironmentOverview[]>([]);
+  const open = control.state === "open";
+  // The links of the cards, read each time the window opens: deployments happen outside the office (ADR 0063).
+  useEffect(() => {
+    if (!open) return;
+    let current = true;
+    void loadEnvironmentOverview().then((list) => {
+      if (current) setEnvironments(list);
+    });
+    return () => {
+      current = false;
+    };
+  }, [open]);
   const [text, setText] = useState("");
   const wanted = useDeferredValue(text).trim().toLocaleLowerCase("de");
   const tab = chosen ?? (states.length ? "overview" : "connect");
@@ -103,6 +117,7 @@ export const ProjectsDialog = memo(function ProjectsDialog({ control, container,
                     state={state}
                     active={state.project.id === scope}
                     people={people.filter((person) => state.people.includes(person.id))}
+                    environments={environments.find((entry) => entry.projectId === state.project.id)}
                     onChoose={() => onScope(state.project.id)}
                     onAction={(action) => onAction(state.project.id, action)}
                   />

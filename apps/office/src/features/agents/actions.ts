@@ -5,7 +5,7 @@ import { AgentsApiError, agentsApi, agentsApiOrigin, isAgentsApiId } from "@/src
 import { getCurrentSession } from "@/src/adapters/session";
 import { fetchOfficeBoard } from "./queries";
 import { addressOf } from "./person";
-import type { AgentConfig, AgentEvent, AgentMemory, AgentSettings, AgentSettingsForm, AgentSummary, ChatView, ModelCatalog, AutonomyLevel, ModelChoice, NewTask, OfficeBoard, OfficePlan, OfficeSnapshot, SentTo, TaskPatch, Thread, ThreadDetail } from "./types";
+import type { AgentConfig, AgentEvent, AgentMemory, AgentSettings, AgentSettingsForm, AgentSummary, ChatView, EnvironmentOverview, ModelCatalog, AutonomyLevel, ModelChoice, NewTask, OfficeBoard, OfficePlan, OfficeSnapshot, SentTo, TaskEnvironments, TaskPatch, Thread, ThreadDetail } from "./types";
 
 export interface ActionResult {
   ok: boolean;
@@ -587,6 +587,25 @@ export async function skipReview(initiativeId: string): Promise<ActionResult> {
     return { ok: true };
   } catch (error) {
     return failure(error);
+  }
+}
+
+/** Dev and production links of every project, for the project cards (ADR 0063, E2); empty when the API cannot say. */
+export async function loadEnvironmentOverview(): Promise<EnvironmentOverview[]> {
+  try {
+    return (await agentsApi<{ projects: EnvironmentOverview[] }>("/api/environments", await actor(), { quiet: true })).projects;
+  } catch {
+    return [];
+  }
+}
+
+/** Where a ticket's work is deployed (R8); null when the API cannot say. */
+export async function loadTaskEnvironments(taskId: string): Promise<TaskEnvironments | null> {
+  if (!isAgentsApiId(taskId)) return null;
+  try {
+    return await agentsApi<TaskEnvironments>(`/api/tasks/${taskId}/environments`, await actor(), { quiet: true });
+  } catch {
+    return null;
   }
 }
 

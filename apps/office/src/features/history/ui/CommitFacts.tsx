@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { ExternalLinkIcon } from "lucide-react";
 import { CopyBlock } from "@/src/ui/CopyBlock";
-import { short, when } from "../time";
+import { short, when } from "@/src/lib/time";
 import type { CommitDetail, HistoryCommit } from "../types";
 import { ciLabel, CiDot, RefMark, TICKET_STATUS, TicketChip } from "./marks";
 

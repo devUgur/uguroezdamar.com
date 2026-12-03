@@ -8,6 +8,7 @@ import type { AgentSummary, OfficeDelivery, OfficeTask, TaskPatch } from "../../
 import { AcceptancePanel } from "./AcceptancePanel";
 import { DeliveryProgress } from "./DeliveryProgress";
 import { STATUS_LABEL } from "./board";
+import { TaskEnvironments } from "./TaskEnvironments";
 import { PRIORITIES, PRIORITY_LABEL } from "./filter";
 import { MOVES } from "./transitions";
 
@@ -61,6 +62,7 @@ export function TaskDetail({ task, agents, delivery, onChanged }: TaskDetailProp
         <h3 className="font-sans text-sm font-medium">Abnahmekriterien</h3>
         <p className="whitespace-pre-line text-sm">{task.acceptanceCriteria ?? "Keine. Ohne Kriterien kann QA nicht bestehen."}</p>
       </section>
+      <TaskEnvironments taskId={task.id} version={task.updatedAt} />
       {task.latestReview ? (
         <p className="text-sm">
           QA: {task.latestReview.verdict ? VERDICT[task.latestReview.verdict] : task.latestReview.status === "running" ? "läuft" : task.latestReview.status}

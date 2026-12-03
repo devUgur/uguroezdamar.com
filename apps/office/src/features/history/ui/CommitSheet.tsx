@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ExternalLinkIcon } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, Spinner } from "@ugur/ui";
 import { loadCommit } from "../actions";
-import { short } from "../time";
+import { short } from "@/src/lib/time";
 import type { CommitDetail, HistoryCommit } from "../types";
 import { CommitFacts } from "./CommitFacts";
 import { FileList } from "./FileList";

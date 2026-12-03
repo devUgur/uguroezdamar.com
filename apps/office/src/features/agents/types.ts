@@ -279,6 +279,21 @@ export type OfficeScope = string | null;
 export const TASK_STATUSES = ["backlog", "ready", "in_progress", "review", "qa", "blocked", "done"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
+/** Per project the first app's dev and production, and its open previews (GET /api/environments, ADR 0063). */
+export interface EnvironmentOverview {
+  projectId: string;
+  app: string;
+  apps: number;
+  production: { url: string | null; state: string | null } | null;
+  dev: { url: string | null; state: string | null } | null;
+  previews: number;
+}
+
+/** Where a ticket's work runs: per app since when on dev and in production (GET /api/tasks/:id/environments, R8). */
+export interface TaskEnvironments {
+  apps: { projectId: string; app: string; dev: { since: number; sha: string | null } | null; production: { since: number; sha: string | null } | null }[];
+}
+
 /** A work item as the office board shows it (agent API: GET /api/tasks). */
 export interface OfficeTask {
   id: string;
