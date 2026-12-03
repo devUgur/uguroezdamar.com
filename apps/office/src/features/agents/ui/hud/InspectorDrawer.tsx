@@ -45,8 +45,18 @@ export function InspectorDrawer({ container, open, onOpenChange, children }: Ins
       >
         <DrawerTitle className="sr-only">Inspector</DrawerTitle>
         <DrawerDescription className="sr-only">Überblick und Details zur Auswahl im Büro. Nach oben ziehen für mehr, nach unten zum Schließen.</DrawerDescription>
-        {/* Only as high as what shows of it: at half height the end of a chat, its composer, stays in sight. */}
-        <div className={cn("min-h-0 transition-[height] duration-300 ease-out motion-reduce:transition-none", low ? "h-[calc(47dvh-2.5rem)]" : "flex-1")}>{children}</div>
+        {/*
+         * Only as high as what shows of it: at half height the end of a chat, its composer, stays in sight.
+         * The drawer is dragged by its grip, not by its text: vaul captures the pointer on every press inside it, and a
+         * captured pointer selects nothing; and with a mouse vaul's own style makes the whole drawer unselectable. Its text
+         * can be selected and copied again.
+         */}
+        <div
+          onPointerDown={(event) => event.stopPropagation()}
+          className={cn("min-h-0 select-text transition-[height] duration-300 ease-out motion-reduce:transition-none", low ? "h-[calc(47dvh-2.5rem)]" : "flex-1")}
+        >
+          {children}
+        </div>
       </DrawerContent>
     </Drawer>
   );

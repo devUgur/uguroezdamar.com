@@ -66,7 +66,10 @@ function StageDialog({ open, onOpenChange, container, title, description, toolba
           className={cn(surface, drawerFrame)}
         >
           <Header title={<DrawerTitle className={titleClass}>{title}</DrawerTitle>} description={<DrawerDescription className="sr-only">{description}</DrawerDescription>} toolbar={toolbar} close={<DrawerClose asChild>{closeButton}</DrawerClose>} narrow />
-          {body}
+          {/* Dragged by its grip and header, not by its text: vaul captures the pointer on every press, and a captured pointer selects nothing; with a mouse its style makes the drawer unselectable. */}
+          <div className="flex min-h-0 flex-1 select-text flex-col" onPointerDown={(event) => event.stopPropagation()}>
+            {children}
+          </div>
         </DrawerContent>
       </Drawer>
     )
