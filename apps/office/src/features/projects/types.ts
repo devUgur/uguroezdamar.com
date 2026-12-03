@@ -4,7 +4,12 @@ export interface Project {
   /** Short key of the project (ADR 0062), e.g. UGR; its tickets read UGR-42. Null until the API gave it one. */
   key: string | null;
   name: string;
+  /** What the project is, in a sentence or two; null until the owner writes one. */
+  summary: string | null;
+  /** The primary repository: the one agents write to (ADR 0064). Its further ones are in `repositories`. */
   repo: string | null;
+  /** Every repository of the project, the primary one first (ADR 0064). */
+  repositories: ProjectRepository[];
   domain: string | null;
   status: string;
   visibility: "public" | "private";
@@ -22,6 +27,21 @@ export interface Project {
   profile: ProfileId | null;
   stage: ProjectStage | null;
   versioning: "semver" | "continuous" | null;
+}
+
+/** What a repository is for within its project (apps/api/src/projects/repositories.ts, REPOSITORY_ROLES). */
+export const ROLE_LABELS = { web: "Web", api: "API", mobile: "Mobile", infra: "Infrastruktur", docs: "Doku", library: "Bibliothek", other: "Sonstiges" } as const;
+export type RepositoryRole = keyof typeof ROLE_LABELS;
+
+/** A repository of a project (GET /api/projects/:id). Only the primary one is writable for agents until P2. */
+export interface ProjectRepository {
+  id: string;
+  repo: string;
+  role: RepositoryRole | null;
+  primary: boolean;
+  visibility: "public" | "private";
+  defaultBranch: string;
+  createdAt: number;
 }
 
 /** The profiles of the agent API (apps/api/src/profiles/catalog.ts); a test keeps both lists equal. */

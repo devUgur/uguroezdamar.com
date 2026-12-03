@@ -30,6 +30,7 @@ export function Knowledge({ projectId, data }: { projectId: string; data: Pick<P
         ) : null}
       </Box>
       <Form action={`/settings/projects/${projectId}`} scroll={false} role="search" className="flex gap-2">
+        <input type="hidden" name="tab" value="knowledge" />
         <Input name="q" defaultValue={query} placeholder="Im Wissen suchen" aria-label="Im Wissen suchen" className="h-9" />
         <Button type="submit" variant="outline" size="sm" className="h-9">
           Suchen
