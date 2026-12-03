@@ -1,0 +1,37 @@
+{
+  "source": "api-dev, github_inbox 5ba25f1a-ef3c-11f1-8267-616ca0b26525 (2026-12-03T17:09:58.000Z)",
+  "event": "push",
+  "payload": {
+    "installation": {
+      "id": 187250255
+    },
+    "repository": {
+      "full_name": "devUgur/uguroezdamar.com"
+    },
+    "sender": {
+      "login": "devUgur"
+    },
+    "ref": "refs/heads/dev",
+    "before": "0e850a8fdb90bcf3341dd95a3ea3712120a70703",
+    "after": "a7f5864770d13d63a16739b9606cb0960d944325",
+    "deleted": false,
+    "forced": false,
+    "pusher": {
+      "name": "devUgur"
+    },
+    "commits": [
+      {
+        "id": "a7f5864770d13d63a16739b9606cb0960d944325",
+        "timestamp": "2026-12-03T18:09:46+01:00",
+        "message": "Nachverfolgung H2: Grenzen von D1 ueberall, Tickets je Stapel, echte Fixtures\n\n- platform/limits.ts: 100 Werte je Anweisung, 1.000 Abfragen je Aufruf;\n  der Postgres-Adapter weist wie SQLite mehr als 100 Werte ab\n- Harness zaehlt Abfragen wie D1 und haelt jede Anfrage an 1.000\n- mirror.ts loest Tickets je Stapel auf: Push mit 250 Commits 280 -> 32\n  Abfragen, 2.000 Commits einlesen 2.926 -> 155\n- gemergter PR liest bis zu 250 Commits ueber drei Seiten\n- tests/fixtures/github: PR #60 und Check-Suites aus der echten API;\n  GET /api/github/inbox/:delivery zeigt dem Owner eine Zustellung\n\nCo-Authored-By: Claude Opus 5.5",
+        "author": {
+          "name": "ugurdev",
+          "username": "devUgur"
+        },
+        "added": [],
+        "modified": [],
+        "removed": []
+      }
+    ]
+  }
+}

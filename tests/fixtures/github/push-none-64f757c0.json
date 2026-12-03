@@ -1,0 +1,37 @@
+{
+  "source": "api-dev, github_inbox 64f757c0-ef3a-11f1-9a7b-05d7b9247d10 (2026-12-03T16:55:52.000Z)",
+  "event": "push",
+  "payload": {
+    "installation": {
+      "id": 187250255
+    },
+    "repository": {
+      "full_name": "devUgur/mein-neues-projekt"
+    },
+    "sender": {
+      "login": "uguroezdamar-agents-dev[bot]"
+    },
+    "ref": "refs/heads/agent/MNP-17-entwurf-veralteten-readme-platzhalter-hi",
+    "before": "a6225ad0b24477ddf94560f0157820276fa0eb69",
+    "after": "e991ca78c130889a6bf2cfca40bdf89e0d916e74",
+    "deleted": false,
+    "forced": false,
+    "pusher": {
+      "name": "uguroezdamar-agents-dev[bot]"
+    },
+    "commits": [
+      {
+        "id": "e991ca78c130889a6bf2cfca40bdf89e0d916e74",
+        "timestamp": "2026-12-03T16:55:49Z",
+        "message": "Entwurf: veralteten README-Platzhalter-Hinweis korrigieren\n\nRefs: MNP-17",
+        "author": {
+          "name": "uguroezdamar-agents-dev[bot]",
+          "username": "uguroezdamar-agents-dev[bot]"
+        },
+        "added": [],
+        "modified": [],
+        "removed": []
+      }
+    ]
+  }
+}

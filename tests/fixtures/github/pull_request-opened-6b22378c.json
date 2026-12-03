@@ -1,0 +1,41 @@
+{
+  "source": "api-dev, github_inbox 6b22378c-ef3a-11f1-83c0-a195f5fbfd3a (2026-12-03T16:56:04.000Z)",
+  "event": "pull_request",
+  "payload": {
+    "action": "opened",
+    "installation": {
+      "id": 187250255
+    },
+    "repository": {
+      "full_name": "devUgur/mein-neues-projekt"
+    },
+    "sender": {
+      "login": "uguroezdamar-agents-dev[bot]"
+    },
+    "pull_request": {
+      "number": 25,
+      "state": "open",
+      "draft": false,
+      "merged": false,
+      "merged_at": null,
+      "closed_at": null,
+      "created_at": "2026-12-03T16:56:00Z",
+      "updated_at": "2026-12-03T16:56:00Z",
+      "merge_commit_sha": null,
+      "html_url": "https://github.com/devUgur/mein-neues-projekt/pull/25",
+      "title": "Entwurf: veralteten README-Platzhalter-Hinweis korrigieren",
+      "body": "Der Hinweis zum README-Platzhalter ist korrigiert. `npm run check` ist grün, aber der Ticket-Branch, der Commit und der Pull Request existieren nicht, weil das Arbeitsverzeichnis kein Git-Repository ist und du Commit und Push ausdrücklich der Plattform überlassen hast.\n\n**Änderung:** In `docs/design/startseite-fuer-das-projekt.md` (Zeile 26) ist der Absatz „Hinweis: `README.md` enthält derzeit einen Platzhalter …“ ersetzt durch:\n\n> `README.md` enthält diese zwei Sätze wörtlich, ebenso die Beschreibung in `index.html`.\n\nSonst habe ich nichts im Dokument geändert. `index.html` und `README.md` habe ich nicht angefasst.\n\n**Abnahmekriterien:**\n- **Hinweis entfernt bzw. korrigiert:** erfüllt. Der Absatz sagt jetzt, dass README.md die zwei Sätze wörtlich trägt. Das stimmt: README.md Zeile 3 und index.html Zeile 93 enthalten denselben Text.\n- **Keine Aussage mehr, die README oder index.html widerspricht:** erfüllt. Ich habe das Dokument gegen README.md und index.html geprüft. Aufbau, Links, Tokenwerte, Layoutwerte, Fokusregel und die Beschreibung von `npm run check` stimmen mit den Dateien überein. Die Kontrastwerte stehen in keiner der beiden Dateien, daher konnte ich sie nicht gegenprüfen.\n- **Nichts sonst geändert, index.html und README.md unverändert:** erfüllt. Weil kein Git vorhanden ist, habe ich das nicht per Diff belegt, sondern über den Verlauf meiner Änderungen: Es wurde nur die eine Zeile in der Entwurfsdatei bearbeitet.\n- **`npm run check` grün:** erfüllt. Nach `npm ci` lief `markdownlint-cli2` über 3 Dateien ohne Fehler, danach `html-validate index.html` ohne Ausgabe (Exit 0). `npm ci` meldete eine Audit-Warnung, die ich nicht behoben habe, weil sie außerhalb des Tickets liegt.\n\n**Entscheidungen:**\n- Ich habe den Absatz umformuliert statt zu löschen, damit die Übereinstimmung mit README und index.html dokumentiert bleibt.\n- Ich habe bewusst nur den Widerspruch korrigiert und keine anderen Abschnitte angefasst, weil das Ticket „sonst nichts ändern“ verlangt. Der Entwurf-Text im Ticket hat keinen Einfluss auf die Repo-Datei, außer dass er dieselben Fakten beschreibt.\n\n**Offene Punkte:**\n- Es gibt kein Git-Repository, also keinen Branch `agent/MNP-17-…`, keinen Commit und keinen Pull Request. Die Plattform muss die Änderung auf den Ticket-Branch committen und den PR öffnen. Die Werkzeuge `code_verify`, `repo_commit_files` und `repo_open_pull_request` sind hier nicht verfügbar, daher konnte ich die Prüfung „passed“ nicht von der Plattform bestätigen lassen.\n- Das Ticket ist nicht als erledigt markiert. Die Abnahme ist erst vollständig, wenn `code_verify` auf dem Commit grün meldet.\n- Die Kontrastangaben im Dokument (z. B. `--farbe-link` hell 6,4:1 gegenüber 6,6:1 im Entwurf) weichen vom Entwurf ab. Das betrifft laut Ticket nicht die Abnahme, sollte aber bei Gelegenheit geprüft werden.\n\nLokal umgesetzt (Claude Code auf dem Node des Owners), Prüfung auf dem Node: passed.\n\n---\nErstellt vom developer-Agenten der Plattform.",
+      "user": {
+        "login": "uguroezdamar-agents-dev[bot]"
+      },
+      "merged_by": null,
+      "head": {
+        "ref": "agent/MNP-17-entwurf-veralteten-readme-platzhalter-hi",
+        "sha": "e991ca78c130889a6bf2cfca40bdf89e0d916e74"
+      },
+      "base": {
+        "ref": "main"
+      }
+    }
+  }
+}

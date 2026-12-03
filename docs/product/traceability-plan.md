@@ -476,7 +476,7 @@ Die erste Abnahme auf dev (UGR-4) lief erst nach zwei Korrekturen durch. Beide F
 | PR-Commits | Ein gemergter Pull Request liest bis zu drei Seiten (GitHub liefert höchstens 250) |
 | Fixtures | `tests/fixtures/github/`: PR #60 und die Check-Suites eines Commits auf dev aus der echten API, gekürzt wie im Eingang, ohne Adressen. `tests/github-fixtures.test.ts` spielt sie ab; Suites ohne Lauf von claude, cursor und northflank halten den Abschluss nicht auf. Neu: `GET /api/github/inbox/:delivery` zeigt dem Owner eine gespeicherte Zustellung samt Payload |
 | Beweis | `tests/git-limits.test.ts` und `tests/github-fixtures.test.ts` auf SQLite und Postgres |
-| Offen | Zustellungen `push` und `check_suite` aus dem Eingang von api-dev als weitere Fixtures, sobald dieser Stand dort läuft |
+| Auf dev | Nach dem Deploy: der Eingang auf api-dev zeigt 50 verarbeitete und 11 übergangene Zustellungen, keine gescheiterte oder tote (H1 bestätigt). Vier davon sind jetzt Fixtures: ein Push auf `dev` mit seiner Check-Suite, ein Push und ein PR eines Agenten in `mein-neues-projekt` (`MNP-17`), der im Test das Ticket über R1 und R2 bis *Prüfung* bewegt |
 
 ### 14.4 Was gleich bleibt
 
