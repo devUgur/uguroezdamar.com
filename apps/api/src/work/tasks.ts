@@ -1,5 +1,6 @@
 import { loadScorecard } from "../evaluation/scorecard.ts";
 import { scoreSummary } from "../workflow/scorers.ts";
+import { BUILDERS } from "../workflow/flows.ts";
 import { deliveryFacts, factsText } from "../workflow/facts.ts";
 import { threadObjectName } from "../tenancy.ts";
 import type { Caller } from "../auth.ts";
@@ -465,6 +466,8 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
   const points = input.storyPoints === undefined ? existing.story_points : input.storyPoints === null || input.storyPoints === "" ? null : Number(input.storyPoints);
   if (points !== null && (!Number.isFinite(points) || points < 0.5 || points > 100)) return json({ error: "Story Points müssen zwischen 0,5 und 100 liegen." }, 400);
   const agentId = input.agentId === undefined ? existing.agent_id : input.agentId as string | null;
+  // Assigning a role that builds makes it the ticket's role: the team's code step goes to it (O3).
+  const role = agentId && input.agentId !== undefined && (BUILDERS as readonly string[]).includes(agentId) ? agentId : (existing.role ?? null);
   if (input.sprintId !== undefined) {
     if (input.sprintId !== null && (typeof input.sprintId !== "string" || !(await sprintBelongsTo(env, caller.tenantId, input.sprintId, existing.project_id)))) {
       return json({ error: "Sprint gehört nicht zu diesem Projekt oder ist abgeschlossen." }, 400);
@@ -482,7 +485,7 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
   // Status and fields in one go: a change of status through transitionTask (ADR 0062, N2), with its line in the log.
   const nextStatus = (input.status === undefined ? existing.status : input.status) as TaskStatus;
   const fields = {
-    sql: `title = ?, description = ?, acceptance_criteria = ?, priority = ?, story_points = ?, agent_id = ?,
+    sql: `title = ?, description = ?, acceptance_criteria = ?, priority = ?, story_points = ?, agent_id = ?, role = ?,
        task_type = COALESCE(?, task_type),
        complexity = COALESCE(?, complexity),
        risk = COALESCE(?, risk),
@@ -508,6 +511,7 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
       input.priority === undefined ? existing.priority : input.priority,
       points,
       agentId,
+      role,
       intelligenceUpdate?.taskType ?? null,
       intelligenceUpdate?.complexity ?? null,
       intelligenceUpdate?.risk ?? null,

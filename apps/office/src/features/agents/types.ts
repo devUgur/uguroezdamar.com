@@ -291,6 +291,8 @@ export interface OfficeTask {
   /** Seconds since the epoch (D1 unixepoch). */
   updatedAt: number;
   agent: { id: string; name: string } | null;
+  /** The role the ticket belongs to (planner or Ugur); the team's code step goes to it (O3). Missing in old answers. */
+  role?: string | null;
   description: string | null;
   acceptanceCriteria: string | null;
   completionNote: string | null;

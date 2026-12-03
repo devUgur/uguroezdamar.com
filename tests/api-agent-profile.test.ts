@@ -25,8 +25,12 @@ describe("the profile of an employee", () => {
     const developer = await profileOf(h, "developer");
     expect(developer.workflows.map((flow) => flow.kind)).toEqual(["delivery", "quick"]);
     expect(developer.workflows[0]!.steps.map((step) => [step.id, step.mine])).toEqual([["implement", true], ["qa", false]]);
+    // DevOps builds its own tickets (O3): the code step of both ticket flows is its too.
+    const devops = await profileOf(h, "devops");
+    expect(devops.workflows.map((flow) => flow.kind)).toEqual(["delivery", "quick"]);
+    expect(devops.workflows[0]!.steps.map((step) => [step.id, step.agentId, step.mine])).toEqual([["implement", "devops", true], ["qa", "reviewer", false]]);
     // A role without a step of its own says so by an empty list, not by an error.
-    expect((await profileOf(h, "devops")).workflows).toEqual([]);
+    expect((await profileOf(h, "tech-lead")).workflows).toEqual([]);
   });
 
   it("shows what it remembers per project and its latest runs, and nothing of another employee", async () => {

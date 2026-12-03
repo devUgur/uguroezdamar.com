@@ -1,6 +1,6 @@
 import type { Env } from "../env.ts";
 import { SKILLS } from "../skills/catalog.ts";
-import { FLOWS } from "../workflow/flows.ts";
+import { FLOWS, stepAgent } from "../workflow/flows.ts";
 
 /**
  * What an employee can do and has done, for the profile in the Office: the skills that apply to the role, the
@@ -61,9 +61,10 @@ export async function agentProfile(env: Env, tenantId: string, agentId: string):
       profiles: [...(skill.profiles ?? [])],
       rules: [...skill.rules],
     })),
+    // A code step belongs to every role that builds tickets (O3): it goes to the ticket's role.
     workflows: Object.entries(FLOWS)
-      .filter(([, steps]) => steps.some((step) => step.agentId === agentId))
-      .map(([kind, steps]) => ({ kind, steps: steps.map((step) => ({ id: step.id, label: step.label, agentId: step.agentId, mine: step.agentId === agentId })) })),
+      .filter(([, steps]) => steps.some((step) => step.agentId === agentId || stepAgent(step, agentId) === agentId))
+      .map(([kind, steps]) => ({ kind, steps: steps.map((step) => ({ id: step.id, label: step.label, agentId: stepAgent(step, agentId), mine: stepAgent(step, agentId) === agentId })) })),
     memory: {
       working: working.results.map((row) => ({ projectId: row.project_id, project: row.project, content: row.content, version: Number(row.version), updatedAt: Number(row.updated_at) })),
       shared: shared.results.map((row) => ({ projectId: row.project_id, project: row.project, notes: Number(row.notes) })),

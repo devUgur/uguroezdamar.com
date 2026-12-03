@@ -16,12 +16,12 @@ export type Placed =
   | { where: "cloud"; /** Why not a machine; null when the project asked for the cloud or there is no machine at all. */ reason: string | null }
   | { where: "wait"; reason: string };
 
-export async function placeImplementation(env: Env, tenantId: string, projectId: string, taskSeat: string | null): Promise<Placed> {
+export async function placeImplementation(env: Env, tenantId: string, projectId: string, taskSeat: string | null, agentId = "developer"): Promise<Placed> {
   const project = await env.DB.prepare("SELECT placement FROM projects WHERE tenant_id = ? AND id = ?").bind(tenantId, projectId).first<{ placement: string | null }>();
   const placement = effectivePlacement(project?.placement);
   if (placement === "cloud-only") return { where: "cloud", reason: null };
   const mustBeLocal = placement === "local-only" || Boolean(taskSeat);
-  const seat = await findLocalSeat(env, tenantId, projectId, { seatId: taskSeat, kind: "implement" });
+  const seat = await findLocalSeat(env, tenantId, projectId, { seatId: taskSeat, kind: "implement", agentId });
   if (!("reason" in seat)) return { where: "local", seat, mustBeLocal };
   // A machine could do it, but its plan is held back (ADR 0059, Z2): saving the plan means waiting for it, not paying the API.
   if (seat.throttled) return { where: "wait", reason: seat.reason };

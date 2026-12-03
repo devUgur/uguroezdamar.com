@@ -97,6 +97,17 @@ export function flowOf(kind: string): StepDefinition[] {
   return flowDefinition(kind).steps;
 }
 
+/**
+ * The roles that build a ticket (orchestration plan O3, decided 03.12.2026): the code step goes to the ticket's role
+ * when it is one of them, otherwise to the step's role. The designer joins with O4; the reviewer stays for all.
+ */
+export const BUILDERS = ["developer", "devops"] as const;
+
+/** Who does this step of this ticket: the ticket's role for a code step, the step's role for every other. */
+export function stepAgent(definition: Pick<StepDefinition, "agentId" | "produces">, ticketRole: string | null | undefined): string {
+  return definition.produces === "code" && ticketRole && (BUILDERS as readonly string[]).includes(ticketRole) ? ticketRole : definition.agentId;
+}
+
 export function stepDefinition(kind: string, step: string): StepDefinition {
   const definition = flowOf(kind).find((entry) => entry.id === step);
   if (!definition) throw new Error(`Unbekannter Schritt "${step}" im Ablauf "${kind}".`);

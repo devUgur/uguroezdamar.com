@@ -269,7 +269,7 @@ Jeder Schritt ist für sich lieferbar und ändert nur, was er nennt.
 | --- | --- | --- | --- |
 | **O1** | **Bausteine als Daten** | Ablaufdefinitionen als Dateien. Die Engine liest Rolle, Eingänge, Ergebnis, Tor und Parallelität statt Namen. Die vier heutigen Abläufe werden ohne Verhaltensänderung umgeschrieben; die bestehenden Workflow-Tests sind der Beweis | – |
 | **O2** | **Assistent und `delegate`** | Chef → Assistent (Name, nur lesen und delegieren, Schreibwerkzeuge an Entwickler und DevOps); `delegate` in Gesprächen für alle Rollen, Delegation als Gespräch für Rollen ohne Ablauf; Rückmeldungen mit Auswahl und Glocke; Ablauf „Schnellauftrag“; sichtbare Übergabe im Gespräch und in der Welt. Ersetzt K5. Entschieden am 03.12.2026, siehe 4.1 und 4.2; gebaut, siehe 5b | O1 |
-| **O3** | **Rolle je Ticket** | `tasks.role` wird zur Zuweisung: DevOps-Tickets an DevOps, Design-Tickets an den Designer, Rest an den Entwickler. Der Reviewer bleibt für alle | O1 |
+| **O3** | **Rolle je Ticket** | `tasks.role` wird zur Zuweisung: DevOps-Tickets an DevOps, Design-Tickets an den Designer, Rest an den Entwickler. Der Reviewer bleibt für alle. Gebaut, siehe 5c (der Designer folgt mit O4) | O1 |
 | **O4** | **Designer** | Rolle, Artefaktart `design`, Vorschau im Office, Baustein „Entwurf“ zuschaltbar | O1, O3 |
 | **O5** | **Planung in Bausteinen** | Recherche, Entwurf und Architektur als eigene, zuschaltbare Bausteine; Tech Lead im Ablauf; Plan in Wellen | O1, O4 |
 | **O6** | **Oberes Ende** | Meilensteine in `PRODUCT.md`, Ziel → Vorhaben, nächstes Vorhaben nach dem Rückblick (K8), Bericht beim fertigen Meilenstein | O5 |
@@ -370,6 +370,19 @@ Die Auswahlen `conversation`, `retry`, `cancel`, `team` und `approve_plan` setzt
 
 **Tests:** `tests/delegation.test.ts`, `tests/quick-job.test.ts`.
 
+## 5c. Stand O3 (03.12.2026)
+
+**Wer baut.** Der Code-Schritt von Team-Lieferung und Schnellauftrag geht an die Rolle des Tickets, wenn sie baut (`BUILDERS` in `workflow/flows.ts`: Entwickler und DevOps); sonst an den Entwickler. Alle anderen Schritte bleiben bei der Rolle ihres Bausteins, die Prüfung also beim Reviewer. Nacharbeit nach der Prüfung geht wieder an die Rolle des Tickets.
+
+**Woher die Rolle kommt.**
+- Der Planer setzt sie je Ticket (`developer` oder `devops`).
+- Wählt Ugur im Ticket unter „Zuständig“ Entwickler oder DevOps, wird das auch die Rolle des Tickets. Ohne Zuständigen zeigt das Ticket seine geplante Rolle als „DevOps (geplant)“.
+- `delegate` an DevOps mit `ticket` oder `quick` legt ein DevOps-Ticket an oder übernimmt eines und startet den Ablauf; ohne beides bekommt DevOps ein Gespräch.
+
+**DevOps baut** wie der Entwickler: `repo_commit_files` und `repo_open_pull_request`, Modell `coder`, Tagesbudget 1 $ (Migration `0064`, nur wo Ugur nichts geändert hat). Auf einem Rechner arbeitet das CLI im Namen der Rolle des Tickets: Autonomie, Freigaben und Ereignisse laufen unter DevOps (`nodes/implement.ts`).
+
+**Tests:** `tests/ticket-role.test.ts`.
+
 ## 6. Entscheidungen des Owners
 
 | # | Frage | Vorschlag oder Entscheidung |
@@ -379,6 +392,9 @@ Die Auswahlen `conversation`, `retry`, `cancel`, `team` und `approve_plan` setzt
 | OR6 | Wie erfährt Ugur, was aus delegierter Arbeit wird? | **Entschieden 03.12.2026:** Rückmeldungen ohne Modell im Ursprungsgespräch, zu fünf Momenten, mit Auswahl; dazu die Glocke |
 | OR7 | Wie laufen kleine Änderungen? | **Entschieden 03.12.2026:** Schnellauftrag, siehe 4.2 |
 | OR8 | Wer darf wohin delegieren? | **Entschieden 03.12.2026:** jede Rolle in Gesprächen, höchstens drei Stufen, ohne Schleifen, sichtbar, ohne Freigabe |
+| OR9 | Wie setzt DevOps seine Tickets um? | **Entschieden 03.12.2026:** wie der Entwickler, mit Commit und Pull Request auf `agent/…`; geschützte Dateien nur mit Ugurs Freigabe |
+| OR10 | Welches Modell nutzt DevOps? | **Entschieden 03.12.2026:** `coder` wie der Entwickler |
+| OR11 | Wer setzt einen Schnellauftrag auf einem DevOps-Ticket um? | **Entschieden 03.12.2026:** die Rolle des Tickets, also DevOps |
 | OR3 | Wireframes als HTML mit Projekt-Tokens oder als Bilder? | HTML zuerst: versionierbar, im Office sofort sichtbar, kein Bildmodell nötig |
 | OR4 | Woher kommen installierbare Skills? | Zuerst nur eigener Katalog und Git-URL mit festem Commit, keine offene Registry |
 | OR5 | Kurzform ohne Recherche, Entwurf und Architektur: Wer entscheidet? | Der Product Owner beim Wählen des Vorhabens, sichtbar im Plan; Ugur kann es in der Auswahl ändern |

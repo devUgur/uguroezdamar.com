@@ -6,7 +6,7 @@ Kurz: Ein Wunsch geht an den Assistenten. Er liest, fragt nach und gibt die Arbe
 
 ## Rollen
 
-Definiert in `apps/api/src/agents/registry.ts` (Vertrag `core/agent.ts`, ADR 0056). Nur vier Rollen haben einen Schritt in einem Ablauf.
+Definiert in `apps/api/src/agents/registry.ts` (Vertrag `core/agent.ts`, ADR 0056). Fünf Rollen haben einen Schritt in einem Ablauf; DevOps nur bei DevOps-Tickets.
 
 | Rolle | Rollenprofil | Arbeitet in | Modell-Alias | Schreibt |
 | --- | --- | --- | --- | --- |
@@ -14,7 +14,8 @@ Definiert in `apps/api/src/agents/registry.ts` (Vertrag `core/agent.ts`, ADR 005
 | Product Owner (Planer) | `product-analyst` | Planung, Schritt „Planung“ | lokal Opus über das Abo, sonst `planner-strong` | den ganzen Plan mit `plan_submit` oder als Block vom Rechner |
 | Entwickler | `coding-agent` | Ticket, Schritt „Umsetzung“ | `coder`, oder lokal das Coding-CLI des Abos | Branch `agent/…`, Commit, PR |
 | QA-Reviewer | `qa-reviewer` | Ticket, Schritt „QA“ | `chef-smart` | nichts, liest und prüft mit `code_verify` |
-| Tech Lead, Scrum Master, DevOps | eigene | in keinem Ablauf (seit 29.11.2026); Arbeit kommt als Gespräch über `delegate` | | DevOps: `project_register`, `repo_create` |
+| DevOps | `devops-release` | Ticket, Schritt „Umsetzung“ bei DevOps-Tickets (O3); sonst Gespräch über `delegate` | `coder` | Branch `agent/…`, Commit, PR; `project_register`, `repo_create` |
+| Tech Lead, Scrum Master | eigene | in keinem Ablauf (seit 29.11.2026); Arbeit kommt als Gespräch über `delegate` | | |
 | Plattform (kein Agent) | | Issues, Verteilung, Merge, Sprintwechsel | kein Modell | |
 
 Modell-Aliase stehen in `models/config.ts`: `planner-strong` ist Claude Opus mit Rückfall auf Sonnet, `chef-smart` und `coder` sind Claude Sonnet über die API mit Rückfall auf Gemini und Workers AI, `worker-cheap` ist Claude Haiku.
@@ -26,7 +27,7 @@ Als Daten in `workflow/planning.ts`, `workflow/onboarding.ts`, `workflow/review.
 1. **Planung:** Eingang (Chef, höchstens fünf Rückfragen mit `ask_owner`) → Planung (Planer: Anforderungen, Architektur-Skizze, dann der ganze Plan mit Epics, Tickets, Bereichen und Sprints in einem Aufruf von `plan_submit`, ADR 0058). Jeder Schritt wird als Artefakt in `planning_artifacts` gespeichert, nicht im Repository.
 2. **Ziel:** Auf der Projektseite erarbeitet der Planer aus dem Repository eine Bestandsaufnahme und den Entwurf der `PRODUCT.md` (Zweck, Nutzer, Erfolgskriterien, Nicht-Ziele, Leitplanken, Technik, Meilensteine; ADR 0059, Z3), zuerst auf einem Rechner. Der Owner gibt ihn frei oder verlangt Änderungen; mit der Freigabe öffnet die Plattform einen Pull Request mit der Datei. Jede spätere Planung plant gegen sie.
 3. **Freigabe:** Der Owner gibt den Plan frei oder schickt Änderungswünsche; dann plant der Planer neu. Nach der Freigabe legt die Plattform bis zu 20 GitHub-Issues an und startet den ersten Sprint.
-4. **Ticket:** Umsetzung (Entwickler) → QA (Reviewer, bis zu zwei Nacharbeitsrunden) → Abnahme.
+4. **Ticket:** Umsetzung (Rolle des Tickets: DevOps bei DevOps-Tickets, sonst Entwickler) → QA (Reviewer, bis zu zwei Nacharbeitsrunden) → Abnahme.
    **Schnellauftrag:** nur Umsetzung (Entwickler) → Abnahme. Tor ist ein Pull Request mit grüner Prüfung. Mehr als drei geänderte Dateien oder eine geschützte halten ihn an; auf dein Wort geht er als Team-Ticket zum Reviewer weiter.
 5. **Rückblick:** Endet ein Sprint eines freigegebenen Plans, gleicht der Planer ab, was geliefert ist, und antwortet mit einem Patch gegen den Plan (Tickets hinzu, verschieben, streichen, neue Epics und Sprints), nicht mit einem neuen Plan (ADR 0059, Z4). Ändert der Patch nichts, startet der nächste Sprint von selbst; sonst gibt der Owner ihn frei, verlangt Änderungen oder macht ohne Änderung weiter. Eine geänderte `PRODUCT.md` im Zielbranch liest der nächste Rückblick.
 

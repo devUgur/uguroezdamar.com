@@ -88,9 +88,9 @@ describe("delivery team", () => {
     }
   });
 
-  it("keeps writing with the developer only; the Assistent reads and hands work on (orchestration plan O2)", () => {
+  it("keeps writing with the roles that build tickets; the Assistent reads and hands work on (orchestration plan O2, O3)", () => {
     const writes = (id: string) => AGENTS[id]!.tools.includes("repo_commit_files");
-    expect(team.filter(writes)).toEqual(["developer"]);
+    expect(team.filter(writes)).toEqual(["developer", "devops"]);
     const has = (id: string, tool: string) => AGENTS[id]!.tools.includes(tool);
     expect(["repo_open_pull_request", "project_register", "repo_create", "preview_deploy", "code_verify"].filter((tool) => has("chef", tool))).toEqual([]);
     expect(["project_register", "repo_create", "preview_deploy"].every((tool) => has("devops", tool))).toBe(true);

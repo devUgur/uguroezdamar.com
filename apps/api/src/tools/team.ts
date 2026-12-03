@@ -185,7 +185,7 @@ const offerChoices = defineTool({
 const delegateTool = defineTool({
   name: DELEGATE,
   description:
-    "Gibt Arbeit an eine Rolle, ohne zu warten: product-owner plant, developer baut (quick = kleiner Auftrag ohne Review, sonst Team-Ticket), reviewer prüft ein Ticket, jede andere Rolle bekommt ein Gespräch. Die Plattform meldet hier, was daraus wird.",
+    "Gibt Arbeit an eine Rolle, ohne zu warten: product-owner plant; developer baut (quick = klein ohne Review, sonst Team-Ticket); devops baut CI/Deploy ebenso, nur mit ticket oder quick; reviewer prüft ein Ticket; sonst ein Gespräch. Die Plattform meldet, was daraus wird.",
   input: z.object({
     role: z.string().max(40).describe("product-owner, developer, reviewer, tech-lead, scrum-master, devops"),
     task: z.string().min(10).max(4_000).describe("der Auftrag, vollständig"),

@@ -54,7 +54,7 @@ const WAITING: Record<string, string> = { planning: "Planung", delivery: "Liefer
 interface Rows {
   projects: { id: string; name: string; goal_at: number | null }[];
   counts: { project_id: string; status: string; n: number }[];
-  tasks: { id: string; project_id: string; title: string; status: string; sprint_id: string | null }[];
+  tasks: { id: string; project_id: string; title: string; status: string; sprint_id: string | null; role: string | null }[];
   questions: { initiative_id: string; project_id: string; title: string; n: number }[];
   workflows: { task_id: string; project_id: string; title: string; kind: string; status: string }[];
   approvals: { project_id: string; n: number }[];
@@ -69,7 +69,7 @@ async function read(env: Env, tenantId: string, projectId: string): Promise<Rows
     env.DB.prepare(`SELECT project_id, status, COUNT(*) AS n FROM tasks WHERE tenant_id = ? AND kind IN ('task', 'story') AND status <> 'done' AND ${scoped("project_id")} GROUP BY project_id, status`)
       .bind(...bind).all<Rows["counts"][number]>(),
     env.DB.prepare(
-      `SELECT id, project_id, title, status, sprint_id FROM tasks WHERE tenant_id = ? AND kind IN ('task', 'story') AND status IN ('ready', 'blocked') AND ${scoped("project_id")}
+      `SELECT id, project_id, title, status, sprint_id, role FROM tasks WHERE tenant_id = ? AND kind IN ('task', 'story') AND status IN ('ready', 'blocked') AND ${scoped("project_id")}
         ORDER BY CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, created_at LIMIT 60`,
     ).bind(...bind).all<Rows["tasks"][number]>(),
     env.DB.prepare(
@@ -135,7 +135,7 @@ export function nextSteps(project: { id: string; name: string; autonomy: string;
   const busy = (counts.in_progress ?? 0) + (counts.review ?? 0) + (counts.qa ?? 0) > 0;
   if (!active && planned) steps.push({ kind: "start_sprint", label: `Sprint „${planned.goal ?? planned.name}“ ${at} starten`, detail: "Der nächste geplante Sprint; seine Tickets laufen dann nacheinander oder nebeneinander los.", projectId: project.id, targetId: planned.id, on: "sprint" });
   const ready = mine(rows.tasks).find((task) => task.status === "ready" && (!task.sprint_id || task.sprint_id === active?.id));
-  if (ready && !busy) steps.push({ kind: "start_task", label: `Ticket „${ready.title}“ starten`, detail: "Das Team liefert es: Entwickler setzt um, Reviewer prüft; auf deinem Rechner, sonst in der Cloud.", projectId: project.id, targetId: ready.id, on: "ticket" });
+  if (ready && !busy) steps.push({ kind: "start_task", label: `Ticket „${ready.title}“ starten`, detail: `Das Team liefert es: ${ready.role === "devops" ? "DevOps" : "Entwickler"} setzt um, Reviewer prüft; auf deinem Rechner, sonst in der Cloud.`, projectId: project.id, targetId: ready.id, on: "ticket" });
   if (!project.hasGoal) steps.push({ kind: "goal", label: `Ziel (PRODUCT.md) für „${project.name}“ erarbeiten`, detail: "Der Product Owner schreibt Ziel und Bestandsaufnahme; du gibst es per Pull Request frei. Danach plant das Team darauf.", projectId: project.id });
   if (project.autonomy === "manual") steps.push({ kind: "autonomy", label: `Autonomie ${at} heben (steht auf Manuell, alles wartet auf dich)`, detail: "Bei „Hoch“ arbeiten die Agenten bis zum Pull Request ohne dich; Release und CI fragen weiter.", projectId: project.id });
   if (!busy && !active && !planned && !ready) steps.push({ kind: "plan", label: `Neues Vorhaben für „${project.name}“ planen`, detail: "Nichts läuft und nichts ist geplant; du beschreibst den Wunsch, das Team plant Sprints und Tickets.", projectId: project.id });

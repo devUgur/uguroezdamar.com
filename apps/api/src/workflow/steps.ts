@@ -15,7 +15,7 @@ import { loadTask, startTaskReview } from "../work/tasks.ts";
 import { transitionTask } from "../work/transition.ts";
 import { pullRequestBranch } from "./branch.ts";
 import { HANDOFF_RULE } from "./delivery.ts";
-import { FLOW_DEFINITIONS, flowDefinition, stepDefinition, stepLabel } from "./flows.ts";
+import { FLOW_DEFINITIONS, flowDefinition, stepAgent, stepDefinition, stepLabel } from "./flows.ts";
 import { productTemplate } from "./onboarding.ts";
 import { reviewBrief } from "./review-brief.ts";
 import { goalLine, projectGoal, projectName } from "../projects/goal-state.ts";
@@ -88,23 +88,25 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
   const definition = stepDefinition(run.kind, step);
   const task = await loadTask(env, caller.tenantId, run.task_id);
   if (!task) throw new Error("Aufgabe nicht gefunden.");
+  // A code step goes to the ticket's role: DevOps tickets to DevOps, the rest to the developer (O3).
+  const agentId = stepAgent(definition, task.role);
   // A paused agent takes no step; the run then waits for Ugur with this reason.
-  const agent = await env.DB.prepare("SELECT active FROM agents WHERE id = ?").bind(definition.agentId).first<{ active: number }>();
-  if (agent && !agent.active) throw new Error(`${AGENTS[definition.agentId]?.name ?? definition.agentId} ist pausiert.`);
+  const agent = await env.DB.prepare("SELECT active FROM agents WHERE id = ?").bind(agentId).first<{ active: number }>();
+  if (agent && !agent.active) throw new Error(`${AGENTS[agentId]?.name ?? agentId} ist pausiert.`);
   // Where the implementation runs is decided before anything is recorded: a step that has to wait for a machine is not
   // started at all (SeatWait; the engine parks it and starts it again when a machine is free).
-  const place = definition.produces === "code" && task.project_id ? await placeImplementation(env, caller.tenantId, task.project_id, task.seat_id ?? null) : null;
+  const place = definition.produces === "code" && task.project_id ? await placeImplementation(env, caller.tenantId, task.project_id, task.seat_id ?? null, agentId) : null;
   if (place?.where === "wait") throw new SeatWait(place.reason);
   const threadId = crypto.randomUUID();
   // The step is recorded before its agent starts, so even a very fast run finds it when it ends.
   await env.DB.prepare("INSERT INTO workflow_steps (id, tenant_id, run_id, step, agent_id, thread_id, attempt, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'running')")
-    .bind(crypto.randomUUID(), caller.tenantId, run.id, step, definition.agentId, threadId, attempt)
+    .bind(crypto.randomUUID(), caller.tenantId, run.id, step, agentId, threadId, attempt)
     .run();
   await workflowRuns(env.DB).moveTo({ tenant_id: caller.tenantId, id: run.id }, step, null);
 
   try {
     if (definition.produces === "verdict") {
-      await transitionTask(env, { tenantId: caller.tenantId, taskId: task.id, from: ["in_progress"], to: "review", source: "workflow", actor: definition.agentId, reason: `${stepLabel(run.kind, step)} beginnt` });
+      await transitionTask(env, { tenantId: caller.tenantId, taskId: task.id, from: ["in_progress"], to: "review", source: "workflow", actor: agentId, reason: `${stepLabel(run.kind, step)} beginnt` });
       const reviewable = await loadTask(env, caller.tenantId, task.id);
       if (!reviewable) throw new Error("Aufgabe nicht gefunden.");
       const response = await startTaskReview(env, caller, reviewable, threadId);
@@ -113,8 +115,8 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
       const projectId = task.project_id ?? "uguroezdamar";
       await env.DB.batch([
         env.DB.prepare("INSERT INTO threads (id, tenant_id, agent_id, project_id, task_id, title, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)")
-          .bind(threadId, caller.tenantId, definition.agentId, projectId, task.id, `${definition.label}: ${task.title}`.slice(0, 120), caller.actor),
-        env.DB.prepare("/* tenant:parent */ UPDATE tasks SET agent_id = ?, updated_at = unixepoch() WHERE id = ? AND kind <> 'initiative'").bind(definition.agentId, task.id),
+          .bind(threadId, caller.tenantId, agentId, projectId, task.id, `${definition.label}: ${task.title}`.slice(0, 120), caller.actor),
+        env.DB.prepare("/* tenant:parent */ UPDATE tasks SET agent_id = ?, updated_at = unixepoch() WHERE id = ? AND kind <> 'initiative'").bind(agentId, task.id),
       ]);
       // A new pass of the planning step starts from an empty draft, so no ticket or sprint exists twice.
       const discarded = definition.redrafts ? await discardDraft(env, caller.tenantId, task.id) : null;
@@ -130,7 +132,7 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
       // What the team delivered in its last sprints (ADR 0058, B4): the planner sizes the sprints to it.
       const capacity = task.project_id && definition.reads.includes("capacity") ? capacityLine(await sprintCapacity(env, caller.tenantId, task.project_id)) : "";
       // The skills of this role, step and profile (ADR 0058, B6); nothing else of the catalog reaches the prompt.
-      const skills = skillsFor({ role: definition.agentId, step, profile: settings?.profile ?? null });
+      const skills = skillsFor({ role: agentId, step, profile: settings?.profile ?? null });
       // The project's approved goal (ADR 0059, Z3): planning measures the wish against PRODUCT.md.
       const goal = task.project_id && definition.reads.includes("goal") ? goalLine(await projectGoal(env, caller.tenantId, task.project_id)) : "";
       // A review (ADR 0059, Z4) reads the plan as it is now and the last sprint's report, and only its own round of talk.
@@ -164,7 +166,7 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
           ].filter(Boolean).join("\n\n");
       // The developer on the owner's machine when the project allows it and one is free (ADR 0055); else the cloud developer.
       const local = place?.where === "local" && task.project_id
-        ? await startLocalImplementation(env, { tenantId: caller.tenantId, projectId: task.project_id, taskId: task.id, threadId, title: task.title, prompt, branch: options.branch ?? (await pullRequestBranch(env, run)), seat: place.seat }).catch((error: unknown) => {
+        ? await startLocalImplementation(env, { agentId, tenantId: caller.tenantId, projectId: task.project_id, taskId: task.id, threadId, title: task.title, prompt, branch: options.branch ?? (await pullRequestBranch(env, run)), seat: place.seat }).catch((error: unknown) => {
             console.error("local implementation not started", error instanceof Error ? error.message : error);
             return false;
           })
@@ -177,12 +179,12 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
       }
       // No silent fallback: the step's conversation says why the cloud implements a ticket that could run on a machine.
       if (cloudReason) {
-        await emit(env, { tenantId: caller.tenantId, agentId: definition.agentId, threadId, taskId: task.id, projectId, type: "implementation_placed", data: { where: "cloud", reason: cloudReason } });
+        await emit(env, { tenantId: caller.tenantId, agentId, threadId, taskId: task.id, projectId, type: "implementation_placed", data: { where: "cloud", reason: cloudReason } });
       }
       const accepted = local ? { accepted: true as const, message: undefined } : await env.AGENTS.get(threadObjectName(caller.tenantId, threadId)).chat({
         tenantId: caller.tenantId,
         threadId,
-        agentId: definition.agentId,
+        agentId,
         projectId,
         taskId: task.id,
         text: prompt.slice(0, 40_000),
@@ -202,8 +204,8 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
     .bind(caller.tenantId, run.id)
     .first<{ agent_id: string }>();
   await emit(env, {
-    tenantId: caller.tenantId, agentId: definition.agentId, threadId, taskId: task.id, projectId: task.project_id ?? undefined,
-    type: "agent_handoff", data: { phase: "workflow", workflowRunId: run.id, step, from: previous?.agent_id ?? null, to: definition.agentId, attempt },
+    tenantId: caller.tenantId, agentId, threadId, taskId: task.id, projectId: task.project_id ?? undefined,
+    type: "agent_handoff", data: { phase: "workflow", workflowRunId: run.id, step, from: previous?.agent_id ?? null, to: agentId, attempt },
   });
   return threadId;
 }

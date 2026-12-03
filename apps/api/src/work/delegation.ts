@@ -82,13 +82,14 @@ async function startFlow(env: Env, caller: Caller, from: DelegateFrom, input: De
     if (!response.ok || !body.threadId) return { error: body.error ?? "Die Prüfung konnte nicht starten." };
     return { kind: "review", taskId: task.id, threadId: body.threadId, runId: null };
   }
-  // The developer: an existing ready ticket, or a new one from the task.
+  // A role that builds (O3): an existing ready ticket, now its role's, or a new one from the task.
   let taskId = input.ticket ?? "";
   if (taskId) {
     const task = await loadTask(env, from.tenantId, taskId);
     if (!task || task.project_id !== from.projectId) return { error: "Ticket nicht gefunden in diesem Projekt." };
+    await env.DB.prepare("UPDATE tasks SET role = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(input.role, from.tenantId, taskId).run();
   } else {
-    const created = await createTask(env, caller, { projectId: from.projectId, title: title(input.task), description: input.task });
+    const created = await createTask(env, caller, { projectId: from.projectId, title: title(input.task), description: input.task, role: input.role });
     if ("error" in created) return created;
     taskId = created.task.id;
     await transitionTask(env, { tenantId: from.tenantId, taskId, from: ["backlog"], to: "ready", source: "workflow", actor: caller.actor, reason: "Weitergabe" });
@@ -126,7 +127,8 @@ export async function delegate(env: Env, from: DelegateFrom, input: DelegateInpu
   if (!AGENTS[input.role]) return { error: `Die Rolle „${input.role}“ gibt es nicht.` };
   const active = await env.DB.prepare("SELECT 1 FROM agents WHERE id = ? AND active = 1").bind(input.role).first();
   if (!active) return { error: `${roleName(input.role)} ist nicht aktiv.` };
-  const flow = ["product-owner", "developer", "reviewer"].includes(input.role);
+  // DevOps builds with a ticket or as a quick job (O3); without either it gets a conversation, like a question.
+  const flow = ["product-owner", "developer", "reviewer"].includes(input.role) || (input.role === "devops" && Boolean(input.ticket || input.quick));
   if (flow && !from.projectId) return { error: `${roleName(input.role)} arbeitet in einem Projekt; dieses Gespräch hat keins.` };
   const origin = { ...from, threadId: from.threadId };
   const { depth, chain } = await placeOf(env, origin);

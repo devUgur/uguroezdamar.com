@@ -40,6 +40,10 @@ export function TaskDetail({ task, agents, delivery, onChanged }: TaskDetailProp
     });
   }
   const patch = (change: TaskPatch, success: string) => run(() => updateTask(task.id, change), success);
+  // Without an assignment the ticket shows the role it was planned for: the team's code step goes to it (O3).
+  const planned = task.agent ? null : (agents.find((agent) => agent.id === task.role) ?? null);
+  const assigned = task.agent ?? planned;
+  // „Allein mit“ needs an assignment; a planned role alone goes with the team.
   const agentName = task.agent?.name ?? "Team";
   const noteValid = note.trim().length >= COMPLETION_NOTE.min && note.trim().length <= COMPLETION_NOTE.max;
 
@@ -60,9 +64,9 @@ export function TaskDetail({ task, agents, delivery, onChanged }: TaskDetailProp
       <div className="grid grid-cols-2 gap-3">
         <Field>
           <FieldLabel htmlFor="task-agent">Zuständig</FieldLabel>
-          <Select value={task.agent?.id ?? UNASSIGNED} onValueChange={(value) => patch({ agentId: value === UNASSIGNED ? null : value }, "Zuständigkeit gespeichert.")} disabled={pending || task.status === "in_progress"}>
+          <Select value={assigned?.id ?? UNASSIGNED} onValueChange={(value) => patch({ agentId: value === UNASSIGNED ? null : value }, "Zuständigkeit gespeichert.")} disabled={pending || task.status === "in_progress"}>
             <SelectTrigger id="task-agent" className="h-9 w-full rounded-md px-3">
-              <SelectValue>{task.agent?.name ?? "niemand"}</SelectValue>
+              <SelectValue>{task.agent?.name ?? (planned ? `${planned.name} (geplant)` : "niemand")}</SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
