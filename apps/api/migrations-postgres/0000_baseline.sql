@@ -493,6 +493,30 @@ CREATE TABLE model_calls (
   ts BIGINT NOT NULL
 , planned_tier TEXT, effective_alias TEXT, escalated BIGINT NOT NULL DEFAULT 0, cache_read_usd_per_m DOUBLE PRECISION, cache_write_usd_per_m DOUBLE PRECISION, price_tier TEXT, uncached_usd DOUBLE PRECISION NOT NULL DEFAULT 0);
 
+CREATE TABLE model_stats (
+  tenant_id TEXT NOT NULL REFERENCES tenants(id),
+  provider_id TEXT NOT NULL,
+  model TEXT NOT NULL,
+  ok DOUBLE PRECISION NOT NULL DEFAULT 0,
+  failed DOUBLE PRECISION NOT NULL DEFAULT 0,
+  bad_output DOUBLE PRECISION NOT NULL DEFAULT 0,
+  
+  latency_ms BIGINT,
+  first_token_ms BIGINT,
+  
+  streak BIGINT NOT NULL DEFAULT 0,
+  
+  cooldown_until BIGINT,
+  last_status BIGINT,
+  last_error TEXT,
+  
+  context_limit BIGINT,
+  no_tools BIGINT NOT NULL DEFAULT 0,
+  calls BIGINT NOT NULL DEFAULT 0,
+  updated_at BIGINT NOT NULL,
+  PRIMARY KEY (tenant_id, provider_id, model)
+);
+
 CREATE TABLE node_enrollment_attempts (
   ip_hash TEXT PRIMARY KEY,
   window_start BIGINT NOT NULL,
@@ -703,7 +727,7 @@ CREATE TABLE provider_credentials (
   last_error TEXT,
   created_by TEXT,
   created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
-  updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)), free_tier BIGINT,
   PRIMARY KEY (tenant_id, provider_id)
 );
 
@@ -856,6 +880,21 @@ CREATE TABLE tenant_model_defaults (
   updated_by TEXT,
   updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
   PRIMARY KEY (tenant_id, alias)
+);
+
+CREATE TABLE tenant_routing (
+  tenant_id TEXT PRIMARY KEY REFERENCES tenants(id),
+  
+  mode TEXT NOT NULL DEFAULT 'manual',
+  
+  priority TEXT NOT NULL DEFAULT 'balanced',
+  
+  paid_fallback BIGINT NOT NULL DEFAULT 0,
+  max_attempts BIGINT NOT NULL DEFAULT 6,
+  
+  explore BIGINT NOT NULL DEFAULT 1,
+  updated_by TEXT,
+  updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
 );
 
 CREATE TABLE thread_messages (
