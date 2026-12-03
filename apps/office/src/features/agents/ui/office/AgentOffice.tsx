@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@ugur/core";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle, StageBackdrop } from "@ugur/ui";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle, StageBackdrop, useIsMobile } from "@ugur/ui";
 import { useStage } from "@/src/ui/stage";
 import { equipmentOf, type OfficeOutside } from "../../links";
 import type { OfficeBoard, OfficeRoom } from "../../types";
@@ -47,6 +47,7 @@ import { LivePanel } from "../stream/LivePanel";
 import { seatOf } from "./seats";
 import { useEvent } from "./useEvent";
 import { useCompanion } from "./useCompanion";
+import { useDesk } from "./useDesk";
 import { useOfficeActions } from "./useOfficeActions";
 import { useOfficeData } from "./useOfficeData";
 import { useOfficeScope } from "./useOfficeScope";
@@ -90,8 +91,10 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
   const [canDraw, giveUp] = useCanDraw();
   const [worldReady, setWorldReady] = useState(false);
   const markReady = useCallback(() => setWorldReady(true), []);
-  // A menu lies over the world; the world goes on beneath it.
-  const covered = view !== "world" || !active;
+  // Windows lie over the world, side by side; on a phone one menu at a time. The world goes on beneath them.
+  const phone = useIsMobile();
+  const desk = useDesk({ windowed: !phone, active, view });
+  const covered = desk.visible || !active;
   const desktop = useDesktop();
   // The developer behind the seats is no figure, but the author of tickets: his face is needed too.
   const everybody = useMemo(() => [...people, ...agents.filter((agent) => !people.includes(agent))], [people, agents]);
@@ -180,9 +183,6 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
     setScope(next);
     setView("world");
   });
-  const toggleBoard = useEvent((next: boolean) => setView(next ? "board" : "world"));
-  const toggleProjects = useEvent((next: boolean) => setView(next ? "projects" : "world"));
-  const toggleChats = useEvent((next: boolean) => setView(next ? "chats" : "world"));
   const seeAll = useEvent(() => {
     select(null);
     camera.current?.overview();
@@ -262,9 +262,9 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
               scope={here}
               live={status}
               waiting={waiting.length}
-              view={view}
+              windows={desk.docks}
               inspectorOpen={open}
-              onView={setView}
+              onWindow={desk.dock}
               onInspector={() => setOpen(!open)}
               onWaiting={() => {
                 const only = waiting.length === 1 ? waiting[0]?.target : undefined;
@@ -305,13 +305,13 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
               </div>
             )}
           </div>
-          <StageBackdrop open={view !== "world"} onClose={() => setView("world")} />
+          {/* Only the phone's drawer darkens the world; windows lie on it as on a desktop. */}
+          <StageBackdrop open={phone && view !== "world"} onClose={() => setView("world")} />
         </div>
         <FigureMenu click={click} facts={crew.find(({ person }) => person.id === click?.id) ?? null} onAction={actOnFigure} onClose={closeFigure} />
         <LinkMenu {...linkMenu} />
         <BoardDialog
-          open={view === "board"}
-          onOpenChange={toggleBoard}
+          control={desk.controls.board}
           container={stage}
           title={title}
           tasks={tasks}
@@ -325,8 +325,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
           onSelect={show}
         />
         <ChatsDialog
-          open={view === "chats"}
-          onOpenChange={toggleChats}
+          control={desk.controls.chats}
           container={stage}
           title={title}
           scope={scope}
@@ -334,8 +333,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
           onThread={setThread}
         />
         <ProjectsDialog
-          open={view === "projects"}
-          onOpenChange={toggleProjects}
+          control={desk.controls.projects}
           container={stage}
           states={projectList}
           scope={scope}

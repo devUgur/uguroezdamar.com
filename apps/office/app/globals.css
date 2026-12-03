@@ -52,6 +52,11 @@
 	--color-room-archive: hsl(var(--room-archive));
 	--color-room-models: hsl(var(--room-models));
 
+	/* The three lights of a window: close, minimize, fill the stage (ui/window/TrafficLights.tsx). */
+	--color-window-close: hsl(var(--window-close));
+	--color-window-minimize: hsl(var(--window-minimize));
+	--color-window-zoom: hsl(var(--window-zoom));
+
 	--color-background: hsl(var(--background));
 	--color-foreground: hsl(var(--foreground));
 	--color-surface: hsl(var(--surface));
@@ -223,6 +228,9 @@
 	--room-lounge: 346 46% 58%;
 	--room-archive: 28 46% 46%;
 	--room-models: 182 48% 40%;
+	--window-close: 4 82% 62%;
+	--window-minimize: 40 92% 56%;
+	--window-zoom: 134 48% 46%;
 	--skin-porcelain: 24 66% 84%;
 	--skin-peach: 24 62% 76%;
 	--skin-honey: 26 50% 63%;
@@ -338,6 +346,9 @@
 	--room-lounge: 346 44% 56%;
 	--room-archive: 28 44% 54%;
 	--room-models: 182 44% 52%;
+	--window-close: 4 74% 60%;
+	--window-minimize: 40 80% 54%;
+	--window-zoom: 134 40% 46%;
 	--skin-porcelain: 24 46% 76%;
 	--skin-peach: 24 44% 68%;
 	--skin-honey: 26 38% 56%;

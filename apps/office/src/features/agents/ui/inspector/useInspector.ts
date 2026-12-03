@@ -15,7 +15,8 @@ export function setView(next: MainView): void {
   changeAddress((query) => {
     if (next === "world") query.delete("view");
     else query.set("view", next);
-    if (next !== "chats") query.delete("thread");
+    // Another window leaves the chats open beside it, with their conversation.
+    if (next === "world") query.delete("thread");
   }, { leave: true });
 }
 

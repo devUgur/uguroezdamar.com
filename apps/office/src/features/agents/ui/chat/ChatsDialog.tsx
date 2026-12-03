@@ -3,8 +3,9 @@
 import { memo, useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { cn } from "@ugur/core";
 import { MessagesSquareIcon, PlusIcon } from "lucide-react";
-import { Button, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, StageDialog, toast } from "@ugur/ui";
-import { menuDrawer, menuFrame } from "@/src/ui/menuFrame";
+import { Button, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, toast } from "@ugur/ui";
+import type { WindowControl } from "@/src/ui/window/control";
+import { StageWindow } from "@/src/ui/window/StageWindow";
 import { selectField } from "@/src/ui/parts";
 import { useProjectNames } from "../projects/marks";
 import { loadThreads, startThread } from "../../actions";
@@ -17,8 +18,7 @@ const ALL = "*";
 const NONE = "-";
 
 interface ChatsDialogProps {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  control: WindowControl;
   /** The stage beside the inspector. */
   container: HTMLElement | null;
   title: string;
@@ -30,9 +30,9 @@ interface ChatsDialogProps {
 
 /**
  * All conversations over the world: the list, and beside it the one that is open. Nothing here leaves the office.
- * Where the frame is narrow the conversation takes all of it, and the list comes as a sheet from the left.
+ * Where the window is narrow the conversation takes all of it, and the list comes as a sheet from the left.
  */
-export const ChatsDialog = memo(function ChatsDialog({ open, onOpenChange, container, title, scope, threadId, onThread }: ChatsDialogProps) {
+export const ChatsDialog = memo(function ChatsDialog({ control, container, title, scope, threadId, onThread }: ChatsDialogProps) {
   const [threads, setThreads] = useState<Thread[] | null>(null);
   const [starting, start] = useTransition();
   /** What was already seen; it lives as long as the office does. */
@@ -45,6 +45,8 @@ export const ChatsDialog = memo(function ChatsDialog({ open, onOpenChange, conta
   const [bar, setBar] = useState<HTMLDivElement | null>(null);
   /** Titles as the conversations themselves last said them; a new chat gets its title after the first answer. */
   const [titles, setTitles] = useState<Record<string, string>>({});
+  // Minimized it keeps what it has; it loads anew each time it opens.
+  const open = control.state !== "closed";
 
   const reload = useCallback(() => {
     loadThreads().then(setThreads, () => toast.error("Die Chats ließen sich nicht laden."));
@@ -87,14 +89,14 @@ export const ChatsDialog = memo(function ChatsDialog({ open, onOpenChange, conta
   const panel = <ThreadPanel threads={threads} shown={shown} scope={scope} picked={picked} onPick={setPicked} current={current} starting={starting} onSelect={select} onStart={begin} />;
 
   return (
-    <StageDialog
-      open={open}
-      onOpenChange={onOpenChange}
+    <StageWindow
+      id="chats"
+      control={control}
       container={container}
+      icon={MessagesSquareIcon}
       title={heading}
+      subtitle={title}
       description={`Chats · ${title}: alle Gespräche mit dem Team`}
-      className={menuFrame}
-      drawerClassName={menuDrawer}
       toolbar={
         <div className="flex items-center gap-0.5">
           <div ref={setBar} className="contents" />
@@ -153,7 +155,7 @@ export const ChatsDialog = memo(function ChatsDialog({ open, onOpenChange, conta
           </Empty>
         )}
       </div>
-    </StageDialog>
+    </StageWindow>
   );
 });
 

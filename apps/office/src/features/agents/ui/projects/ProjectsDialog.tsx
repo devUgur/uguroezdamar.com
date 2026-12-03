@@ -1,10 +1,14 @@
 "use client";
 
 import { memo, useDeferredValue, useState, type ReactNode } from "react";
-import { LayersIcon, SearchIcon } from "lucide-react";
-import { Button, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle, Input, StageDialog, ToggleGroup, ToggleGroupItem } from "@ugur/ui";
-import { menuDrawer, menuFrame } from "@/src/ui/menuFrame";
+import { cn } from "@ugur/core";
+import { FolderGit2Icon, LayoutGridIcon, LayersIcon, PlugZapIcon, SearchIcon } from "lucide-react";
+import { Button, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle, Input, ToggleGroup, ToggleGroupItem } from "@ugur/ui";
+import { segmentCount, segmentItem, segmentTrack } from "@/src/ui/segmented";
+import type { WindowControl } from "@/src/ui/window/control";
+import { StageWindow } from "@/src/ui/window/StageWindow";
 import type { AgentSummary, OfficeScope } from "../../types";
+import { QUICK_LOOK } from "../board/quick";
 import { ProjectCard, type ProjectAction } from "./ProjectCard";
 import type { ProjectState } from "./summary";
 
@@ -17,8 +21,7 @@ const QUICK = {
 type Quick = keyof typeof QUICK;
 
 interface ProjectsDialogProps {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  control: WindowControl;
   /** The stage beside the inspector. */
   container: HTMLElement | null;
   states: ProjectState[];
@@ -31,7 +34,7 @@ interface ProjectsDialogProps {
 }
 
 /** All repositories over the world, as the board lies over it: what each one does, and the way to connect more. */
-export const ProjectsDialog = memo(function ProjectsDialog({ open, onOpenChange, container, states, scope, people, connect, onScope, onAction }: ProjectsDialogProps) {
+export const ProjectsDialog = memo(function ProjectsDialog({ control, container, states, scope, people, connect, onScope, onAction }: ProjectsDialogProps) {
   const [chosen, setChosen] = useState<"overview" | "connect" | null>(null);
   const [quick, setQuick] = useState<Quick>("all");
   const [text, setText] = useState("");
@@ -40,22 +43,24 @@ export const ProjectsDialog = memo(function ProjectsDialog({ open, onOpenChange,
   const visible = states.filter((state) => QUICK[quick].matches(state) && `${state.project.name} ${state.project.repo ?? ""}`.toLocaleLowerCase("de").includes(wanted));
 
   return (
-    <StageDialog
-      open={open}
-      onOpenChange={onOpenChange}
+    <StageWindow
+      id="projects"
+      control={control}
       container={container}
+      icon={FolderGit2Icon}
       title="Projekte"
       description="Alle Repositories, an denen das Team arbeitet"
-      className={menuFrame}
-      drawerClassName={menuDrawer}
       toolbar={
         connect ? (
-          <ToggleGroup type="single" variant="outline" size="sm" value={tab} onValueChange={(value) => value && setChosen(value === "connect" ? "connect" : "overview")} aria-label="Ansicht">
-            <ToggleGroupItem value="overview" className="px-3">
-              Übersicht
+          <ToggleGroup type="single" size="sm" value={tab} onValueChange={(value) => value && setChosen(value === "connect" ? "connect" : "overview")} aria-label="Ansicht" className={segmentTrack}>
+            <ToggleGroupItem value="overview" aria-label="Übersicht" title="Übersicht" className={segmentItem}>
+              <LayoutGridIcon />
+              <span className="hidden @xl:inline">Übersicht</span>
+              <span className={segmentCount}>{states.length}</span>
             </ToggleGroupItem>
-            <ToggleGroupItem value="connect" className="px-3">
-              Verbinden
+            <ToggleGroupItem value="connect" aria-label="Repository verbinden" title="Repository verbinden" className={segmentItem}>
+              <PlugZapIcon />
+              <span className="hidden @xl:inline">Verbinden</span>
             </ToggleGroupItem>
           </ToggleGroup>
         ) : null
@@ -69,15 +74,17 @@ export const ProjectsDialog = memo(function ProjectsDialog({ open, onOpenChange,
             <ToggleGroup type="single" size="sm" value={quick} onValueChange={(value) => value && setQuick(value as Quick)} aria-label="Schnellfilter" className="max-w-full overflow-x-auto">
               {Object.entries(QUICK).map(([value, { label, matches }]) => {
                 const count = states.filter(matches).length;
+                const { icon: Icon, tone } = QUICK_LOOK[value as Quick];
                 return (
                   <ToggleGroupItem key={value} value={value} disabled={value !== "all" && value !== quick && !count} className="gap-1.5 rounded-md px-2.5">
+                    <Icon aria-hidden className={cn(count > 0 && tone)} />
                     {label}
                     <span className="font-mono text-xs text-muted-foreground">{count}</span>
                   </ToggleGroupItem>
                 );
               })}
             </ToggleGroup>
-            <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2 @3xl:flex-none">
+            <div className="ml-auto flex flex-1 items-center justify-end gap-2 @3xl:flex-none">
               <div className="relative min-w-24 flex-1 @3xl:w-48 @3xl:flex-none">
                 <SearchIcon aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input type="search" value={text} onChange={(event) => setText(event.target.value)} placeholder="Suchen …" aria-label="Projekte durchsuchen" className="h-8 pl-8" />
@@ -127,6 +134,6 @@ export const ProjectsDialog = memo(function ProjectsDialog({ open, onOpenChange,
           )}
         </>
       )}
-    </StageDialog>
+    </StageWindow>
   );
 });
