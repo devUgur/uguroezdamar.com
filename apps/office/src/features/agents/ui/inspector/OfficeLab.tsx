@@ -48,6 +48,7 @@ const step = (name: string, status: string, agentId: string, summary: string | n
 const delivery = (taskId: string, status: OfficeDelivery["status"], note: string | null, steps: OfficeDelivery["steps"]): OfficeDelivery => ({ id: `run-${taskId}`, taskId, status, step: steps.at(-1)?.step ?? "implement", rework: 0, note, steps });
 
 const BOARD: OfficeBoard = {
+  answers: [],
   tasks: [
     task("t1", "Abschnitt „Entwicklung“ in der README ergänzen", "in_progress", "developer"),
     task("t2", "Prüfskript für Markdown anlegen", "qa", "reviewer"),

@@ -12,6 +12,7 @@ import { type DeliveryFacts, deliveryFacts, factsText } from "./facts.ts";
 import { latestReview, scoreStep } from "./scorers.ts";
 import { codeStep, flowDefinition, flowOf, nextStep, onTicket, producedBy, stepLabel, TICKET_FLOWS, TICKET_FLOWS_SQL, type WorkflowKind, verdictStep, writesArtifacts } from "./flows.ts";
 import { PROTECTED_PATHS } from "../approvals.ts";
+import { reportFlow } from "../work/delegation-report.ts";
 import { patchIn, REVIEW_STEP } from "./review.ts";
 import { type AppliedPatch, applyPatch, patchProblems } from "../work/plan-patch.ts";
 import { planOf } from "../work/plan.ts";
@@ -46,6 +47,8 @@ function openRun(env: Env, tenantId: string, taskId: string): Promise<WorkflowRu
 
 async function changed(env: Env, run: WorkflowRunRow, status: string, step: string, note?: string) {
   await emit(env, { tenantId: run.tenant_id, taskId: run.task_id, projectId: run.project_id ?? undefined, type: "workflow_updated", data: { workflowRunId: run.id, kind: run.kind, status, step, note } });
+  // Delegated work says in the conversation it came from what it does (orchestration plan O2); a failed note stops nothing.
+  await reportFlow(env, run, status, step, note).catch((error: unknown) => console.error("delegation report failed", error instanceof Error ? error.message : error));
 }
 
 /** For flows that finish outside the engine (projects/goal.ts): the office hears about it like any other change. */

@@ -48,7 +48,22 @@ export interface ChatMessage {
 }
 
 /** What a next step does (apps/api/src/work/situation.ts). */
-export type NextKind = "answer_questions" | "accept" | "approvals" | "unblock" | "start_sprint" | "start_task" | "goal" | "autonomy" | "plan";
+export type NextKind =
+  | "answer_questions"
+  | "accept"
+  | "approvals"
+  | "unblock"
+  | "start_sprint"
+  | "start_task"
+  | "goal"
+  | "autonomy"
+  | "plan"
+  // Only in the platform's own notes about handed-on work (orchestration plan O2), never offered by an agent.
+  | "conversation"
+  | "retry"
+  | "cancel"
+  | "team"
+  | "approve_plan";
 
 export interface NextOption {
   label: string;
@@ -479,4 +494,16 @@ export interface OfficeBoard {
   initiatives: OfficeInitiative[];
   /** The workplaces; empty when they could not be read, then the office shows the one developer. */
   seats: Seat[];
+  /** Answers of handed-on conversations Ugur has not read yet (orchestration plan O2). */
+  answers: UnreadAnswer[];
+}
+
+/** A conversation an agent handed on has answered; it waits in the conversation it came from. */
+export interface UnreadAnswer {
+  id: string;
+  fromThread: string;
+  toAgent: string;
+  brief: string;
+  projectId: string | null;
+  at: number;
 }

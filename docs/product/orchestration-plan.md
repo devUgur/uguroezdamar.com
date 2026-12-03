@@ -268,7 +268,7 @@ Jeder Schritt ist für sich lieferbar und ändert nur, was er nennt.
 | # | Schritt | Inhalt | Abhängig von |
 | --- | --- | --- | --- |
 | **O1** | **Bausteine als Daten** | Ablaufdefinitionen als Dateien. Die Engine liest Rolle, Eingänge, Ergebnis, Tor und Parallelität statt Namen. Die vier heutigen Abläufe werden ohne Verhaltensänderung umgeschrieben; die bestehenden Workflow-Tests sind der Beweis | – |
-| **O2** | **Assistent und `delegate`** | Chef → Assistent (Name, nur lesen und delegieren, Schreibwerkzeuge an Entwickler und DevOps); `delegate` in Gesprächen für alle Rollen, Delegation als Gespräch für Rollen ohne Ablauf; Rückmeldungen mit Auswahl und Glocke; Ablauf „Schnellauftrag“; sichtbare Übergabe im Gespräch und in der Welt. Ersetzt K5. Entschieden am 03.12.2026, siehe 4.1 und 4.2 | O1 |
+| **O2** | **Assistent und `delegate`** | Chef → Assistent (Name, nur lesen und delegieren, Schreibwerkzeuge an Entwickler und DevOps); `delegate` in Gesprächen für alle Rollen, Delegation als Gespräch für Rollen ohne Ablauf; Rückmeldungen mit Auswahl und Glocke; Ablauf „Schnellauftrag“; sichtbare Übergabe im Gespräch und in der Welt. Ersetzt K5. Entschieden am 03.12.2026, siehe 4.1 und 4.2; gebaut, siehe 5b | O1 |
 | **O3** | **Rolle je Ticket** | `tasks.role` wird zur Zuweisung: DevOps-Tickets an DevOps, Design-Tickets an den Designer, Rest an den Entwickler. Der Reviewer bleibt für alle | O1 |
 | **O4** | **Designer** | Rolle, Artefaktart `design`, Vorschau im Office, Baustein „Entwurf“ zuschaltbar | O1, O3 |
 | **O5** | **Planung in Bausteinen** | Recherche, Entwurf und Architektur als eigene, zuschaltbare Bausteine; Tech Lead im Ablauf; Plan in Wellen | O1, O4 |
@@ -336,6 +336,39 @@ Darunter steht die Anweisung.
 - **Parallelität:** Eigenschaft und Engine kommen mit O8, sobald ein Ablauf sie braucht.
 - **Endpunkte, die zu genau einem Ablauf gehören,** prüfen weiter dessen Namen: Plan freigeben, Rückblick annehmen, Ticket abnehmen. Ebenso die Stellen, die einen bestimmten Ablauf starten, etwa der Rückblick nach dem Sprint.
 - **Planungsschritt:** Er schreibt seine Anweisung weiter in einer Zeile, damit der Prompt wörtlich gleich bleibt.
+
+## 5b. Stand O2 (03.12.2026)
+
+**Assistent.** Der Chef heißt im Büro „Assistent“; die interne ID bleibt `chef` (Migration `0061`). Er liest, nutzt Lagebild und Auswahl, fragt nach und gibt weiter. Schreibwerkzeuge haben nur noch Entwickler und DevOps. Ein Ticket ohne zugewiesenen Agenten startet die Team-Lieferung. Kein Agent committet direkt auf `dev`.
+
+**Schnellauftrag.** Ablauf `quick` unter `definitions/flows/quick/` mit `max-files: 3`. Die Engine prüft Dateizahl und geschützte Dateien nach dem Code-Schritt. Ist der Pull Request zu groß, wartet sie mit `TOO_BIG` auf Ugur; `POST /api/tasks/:id/delivery/team` führt ihn als Team-Ticket zum Reviewer weiter, ohne neu zu bauen.
+
+**`delegate`.** Das Werkzeug steht in jedem Gespräch, nicht im Plangespräch und nicht in einem Schritt (`work/delegation.ts`):
+
+| Rolle | `delegate` startet |
+| --- | --- |
+| Product Owner | Vorhaben mit Planung |
+| Entwickler | Schnellauftrag (`quick: true`) oder Team-Ticket, aus einem bereiten oder einem neuen Ticket |
+| Reviewer | Prüfung eines Tickets im Review |
+| alle anderen, auch DevOps | ein Gespräch mit dem Auftrag |
+
+Jede Übergabe steht in der Tabelle `delegations` (Migration `0060`) mit Stufe und Kette. Die Plattform lehnt ab: an sich selbst, mehr als drei Stufen, zurück an eine Rolle der Kette. In der Welt sagt die Figur „Übernimm bitte: …“ (`agent_handoff`, Phase `delegation`).
+
+**Rückmeldungen** (`work/delegation-report.ts`). Die Plattform schreibt sie ohne Modell in das Gespräch, aus dem delegiert wurde, über `AgentRuntimePort.notice`. Läuft dort gerade ein Lauf, wartet die Meldung und folgt seiner Antwort. Jeder Moment wird einmal gesagt (`last_moment`).
+
+| Moment | Woher | Auswahl |
+| --- | --- | --- |
+| Übernommen | nach der Übergabe | Verlauf ansehen |
+| Rückfragen, Freigabe | Ablauf wartet | Beantworten · Freigaben öffnen |
+| Wartet auf dich | Plan oder Ticket fertig | Plan ansehen · Freigeben · Ändern lassen, oder Abnehmen |
+| Hängt | Ablauf hängt, Schnellauftrag zu groß | Erneut versuchen · Ansehen · Abbrechen, oder Als Team-Ticket weiter |
+| Fertig | Ablauf fertig, Gespräch antwortet | nächster Schritt aus dem Lagebild, Gespräch öffnen |
+
+Die Auswahlen `conversation`, `retry`, `cancel`, `team` und `approve_plan` setzt nur die Plattform (`PLATFORM_KINDS`); ein Agent kann sie nicht anbieten.
+
+**Glocke.** Antworten delegierter Gespräche zählen in „Wartet auf dich“, bis Ugur das Gespräch öffnet, aus dem delegiert wurde (`GET /api/delegations/unread`). Delegierte Abläufe stehen dort ohnehin, mit ihren Freigaben, Plänen und Tickets.
+
+**Tests:** `tests/delegation.test.ts`, `tests/quick-job.test.ts`.
 
 ## 6. Entscheidungen des Owners
 

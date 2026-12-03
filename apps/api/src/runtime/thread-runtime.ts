@@ -23,7 +23,7 @@ import { DeltaBuffer } from "./delta-buffer.ts";
 import { finishTaskRun } from "./task-outcome.ts";
 import { SUMMARY, ThreadMemory } from "./thread-memory.ts";
 import { runAgentLoop, type LoopEvent } from "./loop.ts";
-import type { Accepted, AgentRuntimePort, AgentStatus, ChatInput, MachineAnswer, ResumeInput } from "./port.ts";
+import type { Accepted, AgentRuntimePort, AgentStatus, ChatInput, MachineAnswer, NoticeInput, ResumeInput } from "./port.ts";
 import { abandonLocalAsk, startLocalAsk } from "../nodes/ask.ts";
 import { fileMachinePlan, planDraftEmpty } from "../nodes/plan.ts";
 import { producedBy } from "../workflow/flows.ts";
@@ -34,8 +34,9 @@ import { nodeSeat } from "../work/seats.ts";
 import { projectMemories } from "../tools/workspace.ts";
 import type { ToolContext } from "../tools/port.ts";
 import { toolsByName } from "../tools/registry.ts";
-import { conversationRule, SITUATION, TEAM_STATUS } from "../tools/team.ts";
+import { conversationRule, DELEGATE, SITUATION, TEAM_STATUS } from "../tools/team.ts";
 import { CHOICES_TOOL, optionsFromSituation, type NextOption } from "../work/choices.ts";
+import { reportConversation } from "../work/delegation-report.ts";
 import type { NextStep } from "../work/situation.ts";
 import { PLAN_REVISE, planConversationTools } from "../tools/work.ts";
 import { planConversation } from "../work/plan.ts";
@@ -88,6 +89,8 @@ export const cloudNotice = (reason: string) => `Aus der Cloud beantwortet: ${rea
 
 const RUN = "run";
 const INBOX = "inbox";
+/** Notes of the platform that came while a run was going (orchestration plan O2); they follow its answer. */
+const NOTICES = "notices";
 /** Private repositories whose content entered this thread (legacy: true); see ToolContext.markPrivate. */
 type PrivateMark = boolean | string[];
 /** Set once private repository content entered this thread; see ToolContext.markPrivate. */
@@ -127,6 +130,43 @@ export class ThreadRuntime implements AgentRuntimePort {
       data: { text: input.text },
     });
     return this.enqueue(input.tenantId, input.threadId, input.agentId, input.projectId, input.text, input.taskId);
+  }
+
+  /**
+   * What delegated work did, said by the platform without a model (orchestration plan O2). A note never cuts into a
+   * run: while one is going it waits and follows the run's answer, so a tool call and its result stay together.
+   */
+  async notice(input: NoticeInput): Promise<void> {
+    try {
+      if (await this.activeRun()) {
+        const waiting = (await this.state.get<NoticeInput[]>(NOTICES)) ?? [];
+        await this.state.put(NOTICES, [...waiting, input].slice(-10));
+        return;
+      }
+      await this.writeNotice(input);
+    } finally {
+      await this.live.flush();
+    }
+  }
+
+  private async writeNotice(input: NoticeInput): Promise<void> {
+    await this.append({ role: "assistant", content: input.text });
+    await emit(this.env, {
+      tenantId: input.tenantId,
+      threadId: input.threadId,
+      agentId: input.agentId,
+      projectId: input.projectId,
+      type: "message",
+      data: { text: input.text, notice: true, ...(input.next.length ? { next: input.next } : {}) },
+    });
+  }
+
+  /** The notes that waited for the run that just ended. */
+  private async flushNotices(): Promise<void> {
+    const waiting = (await this.state.get<NoticeInput[]>(NOTICES)) ?? [];
+    if (!waiting.length) return;
+    await this.state.delete(NOTICES);
+    for (const input of waiting) await this.writeNotice(input);
   }
 
   /** Called after Ugur decided on an approval: the agent learns the outcome and carries on. */
@@ -257,6 +297,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       if (run.runId) await finishRun(this.env, run.tenantId, run.runId, "done", { steps: 1, stages: 1, outcome: text });
       await this.state.delete(RUN);
       await this.scheduler.cancel();
+      await this.ended(run, "done", text);
       // A step's run ends its step, as a cloud run does in stageAlarm.
       if (run.taskId && !((await this.state.get<string[]>(INBOX)) ?? []).length) await finishTaskRun(this.env, rest, "done", text);
       await this.startQueued(base);
@@ -272,6 +313,17 @@ export class ThreadRuntime implements AgentRuntimePort {
     const now = Date.now();
     await this.state.put<RunState>(RUN, { ...run, placed: true, cloudReason: reason, touchedAt: now });
     await this.scheduler.wakeAt(now);
+  }
+
+  /**
+   * After a run: the notes that waited for it, and, when this conversation is delegated work, its report to the
+   * conversation it came from. A report that fails does not fail the run.
+   */
+  private async ended(run: RunState, outcome: "done" | "failed", reply: string): Promise<void> {
+    await this.flushNotices();
+    await reportConversation(this.env, { tenantId: run.tenantId ?? OWNER_TENANT, threadId: run.threadId, outcome, reply }).catch((error: unknown) => {
+      console.error("delegation report failed", error instanceof Error ? error.message : error);
+    });
   }
 
   /** Something arrived while a run was finishing: start the next one right away. */
@@ -407,6 +459,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       const hasQueuedMessage = ((await this.state.get<string[]>(INBOX)) ?? []).length > 0;
       if (run.taskId && !hasQueuedMessage) await finishTaskRun(this.env, run, outcome.kind === "done" ? "done" : "failed", outcome.reply);
       await this.state.delete(RUN);
+      await this.ended(run, outcome.kind === "done" ? "done" : "failed", outcome.reply);
       await this.startQueued(base);
     } catch (error) {
       // No rethrow: a retried alarm would repeat side effects. Report and end the run.
@@ -415,6 +468,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       if (run.runId) await finishRun(this.env, run.tenantId, run.runId, "failed", { steps: run.steps, stages: run.stages + 1, outcome: message });
       if (run.taskId) await finishTaskRun(this.env, run, "failed", message).catch(() => undefined);
       await emit(this.env, { ...base, type: "error", data: { message } }).catch(() => undefined);
+      await this.ended(run, "failed", message).catch(() => undefined);
     }
   }
 
@@ -645,7 +699,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       // conversation about a plan the planner reads and sends the plan back; it does not write the draft itself. The
       // developer of a machine can also file what the owner wants built: the ticket then belongs to that machine (tools/work.ts).
       tools: [
-        ...toolsByName(planTalk ? planConversationTools(definition.tools) : run.taskId ? definition.tools : [...new Set([...definition.tools, TEAM_STATUS, SITUATION, ...(planTalk ? [] : [CHOICES_TOOL]), ...(seat ? ["task_create"] : [])])]),
+        ...toolsByName(planTalk ? planConversationTools(definition.tools) : run.taskId ? definition.tools : [...new Set([...definition.tools, TEAM_STATUS, SITUATION, ...(planTalk ? [] : [CHOICES_TOOL, DELEGATE]), ...(seat ? ["task_create"] : [])])]),
         // The conversation about a plan only reads and sends the plan back; it gets no tools from outside.
         ...(planTalk ? [] : serverTools),
       ],
@@ -749,7 +803,7 @@ export class ThreadRuntime implements AgentRuntimePort {
 }
 
 /** The keyed values a thread keeps besides its messages; moved along when a thread changes host (R6a). */
-export const THREAD_VALUES = [RUN, INBOX, SUMMARY, PRIVATE_THREAD] as const;
+export const THREAD_VALUES = [RUN, INBOX, SUMMARY, PRIVATE_THREAD, NOTICES] as const;
 
 /** The window the portal shows: the last messages, never opening with tool results whose call fell outside it. */
 function visibleWindow(messages: ChatMessage[]): ChatMessage[] {

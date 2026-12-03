@@ -80,6 +80,12 @@ describe("what waits for Ugur", () => {
   it("keeps to the scope", () => {
     expect(needsOwner(board, "b").map((item) => item.key)).toEqual(["approval:p2", "task:t2"]);
   });
+
+  it("rings for an answer of handed-on work and leads into the conversation it came from (orchestration plan O2)", () => {
+    const answers = [{ id: "d1", fromThread: "th-1", toAgent: "tech-lead", brief: "Volltextsuche prüfen", projectId: "a", at: 0 }];
+    expect(needsOwner({ ...board, answers }, null).at(-1)).toEqual({ key: "answer:d1", title: "Volltextsuche prüfen", reason: "Antwort im Gespräch", target: { kind: "thread", id: "th-1" } });
+    expect(needsOwner({ ...board, answers }, "b").some((item) => item.key === "answer:d1")).toBe(false);
+  });
 });
 
 describe("what runs right now", () => {

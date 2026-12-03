@@ -48,6 +48,7 @@ import { HandoffError, issueHandoff, redeemHandoff } from "./handoff.ts";
 import { handlePolicies } from "./policy/routes.ts";
 import { handleInitiatives } from "./work/initiatives.ts";
 import { situationOf } from "./work/situation.ts";
+import { answersSeen, unreadAnswers } from "./work/delegation-report.ts";
 import { handleMcp } from "./mcp/server.ts";
 import { handleToolServers, serverToolByName } from "./mcp/servers.ts";
 import { createMcpToken, listMcpDevices, revokeMcpToken } from "./mcp/tokens.ts";
@@ -297,6 +298,8 @@ async function handleThreads(request: Request, env: Env, caller: Caller, path: s
     const events = await recentEvents(env, { tenantId: caller.tenantId, threadId, limit: 200 });
     // The conversation is what the model reads; when and by whom each answer was written is in the event log (origin.ts).
     const answers = await answersOf(env, caller.tenantId, threadId);
+    // Opening the conversation reads the answers of the work it handed on (orchestration plan O2): off the bell.
+    await answersSeen(env, caller.tenantId, threadId).catch((error: unknown) => console.error("answers seen failed", error instanceof Error ? error.message : error));
     const { results: projects } = await env.DB.prepare("SELECT id, name, repo, visibility, model_policy FROM projects WHERE tenant_id = ? AND status = 'active' ORDER BY name")
       .bind(caller.tenantId)
       .all();
@@ -524,6 +527,11 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   if (path === "/api/situation" && request.method === "GET") {
     const project = url.searchParams.get("project")?.trim().slice(0, 100) ?? "";
     return json(await situationOf(env, caller.tenantId, project));
+  }
+
+  // Answers of delegated conversations Ugur has not read yet, for the bell (orchestration plan O2).
+  if (path === "/api/delegations/unread" && request.method === "GET") {
+    return json(await unreadAnswers(env, caller.tenantId));
   }
 
   const sprints = await handleSprints(request, env, caller, path);

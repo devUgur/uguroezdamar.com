@@ -1,8 +1,8 @@
 # So arbeiten die Agenten
 
-> Stand: 01.12.2026, dev. Beschreibt den Ist-Zustand aus dem Code. Das Zielbild und jeder gebaute Baustein stehen in [ADR 0058](decisions/0058-agent-operating-model.md).
+> Stand: 03.12.2026, dev. Beschreibt den Ist-Zustand aus dem Code. Das Zielbild und jeder gebaute Baustein stehen in [ADR 0058](decisions/0058-agent-operating-model.md).
 
-Kurz: Ein Wunsch geht an den Chef. Größeres plant der Planer in einem Lauf zu Epics, Tickets und Sprints. Nach deiner Freigabe setzt je Arbeitsplatz ein Entwickler ein Ticket um, der QA-Reviewer prüft, und du (oder ab „Maximal“ die Plattform) mergst.
+Kurz: Ein Wunsch geht an den Assistenten. Er liest, fragt nach und gibt die Arbeit mit `delegate` an die Rolle, der sie gehört ([Orchestrierungsplan](../product/orchestration-plan.md), O2). Kleines baut der Entwickler allein als Schnellauftrag. Größeres plant der Planer in einem Lauf zu Epics, Tickets und Sprints. Nach deiner Freigabe setzt je Arbeitsplatz ein Entwickler ein Ticket um, der QA-Reviewer prüft, und du (oder ab „Maximal“ die Plattform) mergst.
 
 ## Rollen
 
@@ -10,11 +10,11 @@ Definiert in `apps/api/src/agents/registry.ts` (Vertrag `core/agent.ts`, ADR 005
 
 | Rolle | Rollenprofil | Arbeitet in | Modell-Alias | Schreibt |
 | --- | --- | --- | --- | --- |
-| Chef | `chief` | Gespräch mit dem Owner; Planung, Schritt „Eingang“ | `chef-smart` | Commits und PRs nach Freigabe, `initiative_start`, `repo_create` |
+| Assistent (id `chef`) | `chief` | Gespräch mit dem Owner; Planung, Schritt „Eingang“ | `chef-smart` | nichts im Repository; `initiative_start`, `delegate` |
 | Product Owner (Planer) | `product-analyst` | Planung, Schritt „Planung“ | lokal Opus über das Abo, sonst `planner-strong` | den ganzen Plan mit `plan_submit` oder als Block vom Rechner |
 | Entwickler | `coding-agent` | Ticket, Schritt „Umsetzung“ | `coder`, oder lokal das Coding-CLI des Abos | Branch `agent/…`, Commit, PR |
 | QA-Reviewer | `qa-reviewer` | Ticket, Schritt „QA“ | `chef-smart` | nichts, liest und prüft mit `code_verify` |
-| Tech Lead, Scrum Master, DevOps | eigene | in keinem Ablauf (seit 29.11.2026) | | |
+| Tech Lead, Scrum Master, DevOps | eigene | in keinem Ablauf (seit 29.11.2026); Arbeit kommt als Gespräch über `delegate` | | DevOps: `project_register`, `repo_create` |
 | Plattform (kein Agent) | | Issues, Verteilung, Merge, Sprintwechsel | kein Modell | |
 
 Modell-Aliase stehen in `models/config.ts`: `planner-strong` ist Claude Opus mit Rückfall auf Sonnet, `chef-smart` und `coder` sind Claude Sonnet über die API mit Rückfall auf Gemini und Workers AI, `worker-cheap` ist Claude Haiku.
@@ -27,6 +27,7 @@ Als Daten in `workflow/planning.ts`, `workflow/onboarding.ts`, `workflow/review.
 2. **Ziel:** Auf der Projektseite erarbeitet der Planer aus dem Repository eine Bestandsaufnahme und den Entwurf der `PRODUCT.md` (Zweck, Nutzer, Erfolgskriterien, Nicht-Ziele, Leitplanken, Technik, Meilensteine; ADR 0059, Z3), zuerst auf einem Rechner. Der Owner gibt ihn frei oder verlangt Änderungen; mit der Freigabe öffnet die Plattform einen Pull Request mit der Datei. Jede spätere Planung plant gegen sie.
 3. **Freigabe:** Der Owner gibt den Plan frei oder schickt Änderungswünsche; dann plant der Planer neu. Nach der Freigabe legt die Plattform bis zu 20 GitHub-Issues an und startet den ersten Sprint.
 4. **Ticket:** Umsetzung (Entwickler) → QA (Reviewer, bis zu zwei Nacharbeitsrunden) → Abnahme.
+   **Schnellauftrag:** nur Umsetzung (Entwickler) → Abnahme. Tor ist ein Pull Request mit grüner Prüfung. Mehr als drei geänderte Dateien oder eine geschützte halten ihn an; auf dein Wort geht er als Team-Ticket zum Reviewer weiter.
 5. **Rückblick:** Endet ein Sprint eines freigegebenen Plans, gleicht der Planer ab, was geliefert ist, und antwortet mit einem Patch gegen den Plan (Tickets hinzu, verschieben, streichen, neue Epics und Sprints), nicht mit einem neuen Plan (ADR 0059, Z4). Ändert der Patch nichts, startet der nächste Sprint von selbst; sonst gibt der Owner ihn frei, verlangt Änderungen oder macht ohne Änderung weiter. Eine geänderte `PRODUCT.md` im Zielbranch liest der nächste Rückblick.
 
 ## Lokale Rechner
@@ -48,12 +49,12 @@ Die Autonomiestufe des Projekts entscheidet je Aktionsklasse (`policy/catalog.ts
 | Lesen, Tickets anlegen | frei | frei | frei | frei |
 | Commit auf `agent/…`, Preview | Freigabe | frei | frei | frei |
 | Pull Request öffnen | Freigabe | Freigabe | frei | frei |
-| Commit direkt auf `dev`, Abhängigkeiten | Freigabe | Freigabe | Freigabe | frei |
+| Abhängigkeiten | Freigabe | Freigabe | Freigabe | frei |
 | Merge nach grüner QA | Owner | Owner | Owner | Plattform (Squash) |
 | CI, Deploy, Anmeldung, Release-PR nach `main`, neue Repositories | immer Freigabe | | | |
 
 - Tickets entstehen auf `agent/<kurzer-name>`; der PR zielt auf `dev`, sonst auf den Standardbranch.
-- Der Chef ändert kleine Dinge nach Freigabe direkt auf `dev`, größere auf `agent/…`.
+- Kein Agent committet direkt auf `dev` oder den Standardbranch; Kleines geht als Schnellauftrag über `agent/…` und einen PR.
 - Die Plattform mergt nie im Repository der Plattform, nie bei geschützten Dateien und nur den geprüften Head-Commit (`workflow/complete.ts`).
 - Menschen und Owner-Sitzungen arbeiten nach `AGENTS.md` direkt auf `dev`; die Branch-Regel oben gilt für die Agenten der Plattform.
 
@@ -84,7 +85,7 @@ Die Rolle bestimmt den Raum (`apps/office/src/features/agents/world/rooms.ts`); 
 
 | Raum | Zuständig | Schritte |
 | --- | --- | --- |
-| Leitung | Chef | Gespräche, Eingang, Rückfragen |
+| Leitung | Assistent | Gespräche, Eingang, Rückfragen |
 | Planung | Planer, Scrum Master | Planung, Sprints |
 | Entwicklung | Entwickler, Tech Lead; jede Rolle ohne eigenen Raum | Umsetzung |
 | Prüfstand | QA-Reviewer | QA |

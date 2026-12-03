@@ -31,6 +31,7 @@ export const DATA_TABLES: readonly DataTable[] = [
   table("Arbeit", "approvals", "Freigaben", "created_at"),
   table("Arbeit", "planning_artifacts", "Planungsdokumente", "created_at"),
   table("Arbeit", "owner_questions", "Fragen an dich", "created_at"),
+  table("Arbeit", "delegations", "Weitergegebene Arbeit", "created_at"),
   table("Gespräche", "threads", "Gespräche", "updated_at"),
   table("Gespräche", "thread_messages", "Nachrichten", "ts"),
   table("Gespräche", "thread_values", "Laufzeitwerte", "thread_key"),

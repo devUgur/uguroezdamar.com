@@ -4,7 +4,7 @@ import { cache } from "react";
 import { AgentsApiError, agentsApi, agentsApiOrigin, isAgentsApiId } from "@/src/adapters/agents-api";
 import { requireSession } from "@/src/adapters/session";
 import { NO_OUTSIDE, type OfficeOutside, type OutsideDevice, type OutsideProvider, type OutsideTool } from "./links";
-import type { AgentSummary, Approval, CatalogProvider, ModelCatalog, OfficeBoard, OfficeRoom, OfficeDelivery, OfficeInitiative, OfficeSnapshot, OfficeTask, PolicyCatalog, Seat, Thread, ThreadDetail, ThreadProject } from "./types";
+import type { AgentSummary, Approval, CatalogProvider, ModelCatalog, OfficeBoard, OfficeRoom, OfficeDelivery, OfficeInitiative, OfficeSnapshot, OfficeTask, PolicyCatalog, Seat, Thread, ThreadDetail, ThreadProject, UnreadAnswer } from "./types";
 
 /** Every chat read runs as the signed-in admin; without a session the portal login takes over. */
 export async function requireActor(): Promise<string> {
@@ -77,7 +77,7 @@ export async function loadOfficeRoom(): Promise<OfficeRoom> {
 
 /** All tasks, open approvals and today's usage; shared by the page and the background refresh (actions.ts). */
 export async function fetchOfficeBoard(actor: string): Promise<OfficeBoard> {
-  const [tasks, approvals, usage, policies, deliveries, initiatives, seats] = await Promise.all([
+  const [tasks, approvals, usage, policies, deliveries, initiatives, seats, answers] = await Promise.all([
     orFallback("tasks", agentsApi<OfficeTask[]>("/api/tasks", actor, { quiet: true }), []),
     orFallback("approvals", agentsApi<Approval[]>("/api/approvals", actor, { quiet: true }), []),
     orFallback(
@@ -93,8 +93,9 @@ export async function fetchOfficeBoard(actor: string): Promise<OfficeBoard> {
       agentsApi<{ seats: Seat[] }>("/api/seats", actor, { quiet: true }).then((answer) => answer.seats),
       [],
     ),
+    orFallback("answers", agentsApi<UnreadAnswer[]>("/api/delegations/unread", actor, { quiet: true }), []),
   ]);
-  return { tasks, approvals, usage, policies, deliveries, initiatives, seats };
+  return { tasks, approvals, usage, policies, deliveries, initiatives, seats, answers };
 }
 
 export async function loadOfficeBoard(): Promise<OfficeBoard> {

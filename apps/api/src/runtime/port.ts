@@ -1,4 +1,5 @@
 import type { ChatMessage } from "../models/port.ts";
+import type { NextOption } from "../work/choices.ts";
 
 /**
  * AgentRuntimePort: how the API talks to an agent. Today one Durable Object per chat thread
@@ -51,8 +52,20 @@ export interface MachineAnswer {
   text: string;
 }
 
+/** A note of the platform in a conversation (orchestration plan O2): written without a model, with a choice under it. */
+export interface NoticeInput {
+  tenantId: string;
+  threadId: string;
+  agentId: string;
+  projectId: string;
+  text: string;
+  next: NextOption[];
+}
+
 export interface AgentRuntimePort {
   chat(input: ChatInput): Promise<Accepted>;
+  /** Says what delegated work did; while the conversation's own run is going, after it. */
+  notice(input: NoticeInput): Promise<void>;
   /** The machine that answers this conversation's turn is done, or lost it; then the cloud answers (ADR 0055). */
   machineAnswer(input: MachineAnswer): Promise<void>;
   resume(input: ResumeInput): Promise<Accepted>;

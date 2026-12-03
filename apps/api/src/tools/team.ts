@@ -6,6 +6,7 @@ import type { Tool } from "./port.ts";
 import { situationOf } from "../work/situation.ts";
 import { CHOICES_TOOL, resolveAction, MAX_OPTIONS, MIN_OPTIONS, normalizeOptions, QUESTION_CHARS } from "../work/choices.ts";
 import { NEXT_KINDS } from "../work/situation.ts";
+import { delegate } from "../work/delegation.ts";
 
 /**
  * Who works on what right now (ADR 0051). A conversation with an agent is its own thread and knows nothing of the run
@@ -15,6 +16,8 @@ import { NEXT_KINDS } from "../work/situation.ts";
 export const TEAM_STATUS = "team_status";
 /** What is due now (flow-plan.md, K3); like team_status only in conversations. */
 export const SITUATION = "situation";
+/** Hands work to another role (orchestration plan O2); only in conversations, never in a step of a flow. */
+export const DELEGATE = "delegate";
 
 const LAST_EVENTS = 6;
 const STEP_TEXT = 160;
@@ -179,7 +182,24 @@ const offerChoices = defineTool({
   },
 });
 
-export const teamTools: Tool[] = [teamStatus, situation, offerChoices];
+const delegateTool = defineTool({
+  name: DELEGATE,
+  description:
+    "Gibt Arbeit an eine Rolle, ohne zu warten: product-owner plant, developer baut (quick = kleiner Auftrag ohne Review, sonst Team-Ticket), reviewer prüft ein Ticket, jede andere Rolle bekommt ein Gespräch. Die Plattform meldet hier, was daraus wird.",
+  input: z.object({
+    role: z.string().max(40).describe("product-owner, developer, reviewer, tech-lead, scrum-master, devops"),
+    task: z.string().min(10).max(4_000).describe("der Auftrag, vollständig"),
+    ticket: z.string().max(64).optional().describe("Ticket-ID"),
+    quick: z.boolean().optional(),
+  }),
+  async run(args, context) {
+    const done = await delegate(context.env, { tenantId: context.tenantId, agentId: context.agentId, threadId: context.threadId, projectId: context.projectId, taskId: context.taskId }, args);
+    if ("error" in done) return { error: done.error };
+    return { ok: true, to: done.to, kind: done.kind, note: "Läuft. Sag Ugur kurz, wer es macht; biete nicht an, dasselbe noch einmal zu starten." };
+  },
+});
+
+export const teamTools: Tool[] = [teamStatus, situation, offerChoices, delegateTool];
 
 /** What a conversation adds to an agent's prompt; a run on a ticket does not get it. */
 export function conversationRule(seat: { name: string; online: boolean; cloudReason?: string } | null): string {
@@ -188,6 +208,7 @@ export function conversationRule(seat: { name: string; online: boolean; cloudRea
     "Dies ist ein Gespräch mit Ugur, kein Ticket: Antworte ihm direkt in normalem Text, auch wenn dein Auftrag oben ein festes Ausgabeformat nennt.",
     `Fragt er, was du oder jemand im Team gerade tut oder warum etwas wartet, rufe ${TEAM_STATUS} auf; du selbst weißt von deinen Läufen an Tickets sonst nichts.`,
     `Fragt er, was als Nächstes zu tun ist, oder weiß er nicht weiter, rufe ${SITUATION} auf und schlage aus dessen „next“ konkrete Schritte vor; der erste ist die Empfehlung der Plattform. Sag nie, es gebe nichts zu tun, ohne ${SITUATION} gelesen zu haben.`,
+    `Gehört die Arbeit einer anderen Rolle (bauen, planen, prüfen, Repositories, Previews), gib sie mit ${DELEGATE} weiter, statt sie zu beschreiben.`,
     `Lässt deine Antwort eine Entscheidung offen, beende sie nicht mit einer offenen Frage: Schreib die Antwort kurz und rufe im selben Zug ${CHOICES_TOOL} mit den Schritten auf, die es wirklich gibt (2 bis 5), den empfohlenen markiert, je Schritt ein Satz warum, und wo die Plattform es kann mit action. Ugur klickt einen an oder schreibt selbst.`,
     ...(seat
       ? [

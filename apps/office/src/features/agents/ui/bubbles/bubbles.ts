@@ -216,6 +216,8 @@ function handoff(data: Record<string, unknown>): Draft[] {
   if (data.phase === "failed" || typeof data.to !== "string") return [];
   if (data.from === OWNER) return [{ kind: "order", tone: "order", text: "Übernimm das bitte." }];
   if (typeof data.from !== "string" || data.from === data.to) return [];
+  // Work one agent hands on to another from a conversation (orchestration plan O2): said with what it is.
+  if (data.phase === "delegation" && typeof data.brief === "string" && data.brief) return [{ kind: "speech", tone: "speech", text: `Übernimm bitte: ${data.brief}`, to: data.to }];
   const step = STEP_LABEL[String(data.step)];
   return [{ kind: "speech", tone: "speech", text: step ? `Du bist dran: ${step}.` : "Du bist dran.", to: data.to }];
 }

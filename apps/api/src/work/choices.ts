@@ -22,8 +22,16 @@ export interface NextOption {
 export const TARGET_KINDS = ["initiative", "ticket", "goal", "sprint"] as const;
 export type TargetKind = (typeof TARGET_KINDS)[number];
 
+/**
+ * What only the platform offers, in its notes about delegated work (orchestration plan O2), never an agent: open the
+ * conversation of the role that works on it, run the waiting step again, stop it, hand a quick job to the team,
+ * approve a plan.
+ */
+export const PLATFORM_KINDS = ["conversation", "retry", "cancel", "team", "approve_plan"] as const;
+export type PlatformKind = (typeof PLATFORM_KINDS)[number];
+
 export interface NextAction {
-  kind: NextKind;
+  kind: NextKind | PlatformKind;
   projectId: string;
   targetId?: string;
   /** Set by the platform, never by the agent: what targetId names. */
@@ -69,7 +77,7 @@ export function optionsFromSituation(steps: readonly NextStep[]): NextOption[] {
 }
 
 /** What each kind acts on; kinds missing here act on the project alone. */
-const TARGETS: Partial<Record<NextKind, readonly TargetKind[]>> = {
+const TARGETS: Partial<Record<NextAction["kind"], readonly TargetKind[]>> = {
   answer_questions: ["initiative", "goal"],
   accept: ["initiative", "ticket", "goal"],
   unblock: ["ticket"],
@@ -114,9 +122,9 @@ export function storedOptions(value: unknown): NextOption[] | undefined {
     const { label, detail, recommended, action } = entry as Record<string, unknown>;
     if (typeof label !== "string" || !label) return [];
     const target = action && typeof action === "object" ? (action as Record<string, unknown>) : null;
-    const valid = target && NEXT_KINDS.includes(target.kind as NextKind) && typeof target.projectId === "string";
+    const valid = target && (NEXT_KINDS.includes(target.kind as NextKind) || PLATFORM_KINDS.includes(target.kind as PlatformKind)) && typeof target.projectId === "string";
     const on = valid && TARGET_KINDS.includes(target.on as TargetKind) ? { on: target.on as TargetKind } : {};
-    const read: NextAction | null = valid ? { kind: target.kind as NextKind, projectId: target.projectId as string, ...(typeof target.targetId === "string" ? { targetId: target.targetId } : {}), ...on } : null;
+    const read: NextAction | null = valid ? { kind: target.kind as NextAction["kind"], projectId: target.projectId as string, ...(typeof target.targetId === "string" ? { targetId: target.targetId } : {}), ...on } : null;
     return [
       {
         label,

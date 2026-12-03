@@ -12,6 +12,7 @@ import { bubblesByPerson, withAsks } from "../bubbles/bubbles";
 import { bubbleFilterOf } from "../bubbles/filter";
 import { useSpeechBubbles } from "../bubbles/useSpeechBubbles";
 import { ChatsDialog } from "../chat/ChatsDialog";
+import { openThread } from "../chat/ThreadLink";
 import { Portraits } from "../hud/AgentAvatar";
 import { NO_FILTER } from "../board/filter";
 import { CameraDock } from "../hud/CameraDock";
@@ -265,7 +266,11 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
               inspectorOpen={open}
               onView={setView}
               onInspector={() => setOpen(!open)}
-              onWaiting={() => show(waiting.length === 1 ? (waiting[0]?.target ?? null) : null)}
+              onWaiting={() => {
+                const only = waiting.length === 1 ? waiting[0]?.target : undefined;
+                if (only?.kind === "thread") openThread(only.id);
+                else show(only ?? null);
+              }}
             >
               <TeamMenu team={crew} scope={scope} simulation={simulation} onPick={pick} onAction={actOn} onOverview={seeAll} />
               {prefs ? <ViewMenu prefs={prefs} canDraw={canDraw !== false} camera={camera} agents={people} onChange={setPrefs} /> : null}

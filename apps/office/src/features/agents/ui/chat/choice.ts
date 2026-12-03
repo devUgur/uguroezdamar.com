@@ -1,3 +1,4 @@
+import { chatHref } from "@/src/lib/place";
 import type { NextKind, NextOption } from "../../types";
 
 /**
@@ -8,7 +9,7 @@ import type { NextKind, NextOption } from "../../types";
 export type Effect = { kind: "run"; text: string } | { kind: "open"; text: string } | { kind: "say"; text: string };
 
 /** Started by the platform at once: nothing is left to decide. */
-export const RUNS: readonly NextKind[] = ["start_task", "start_sprint", "goal"];
+export const RUNS: readonly NextKind[] = ["start_task", "start_sprint", "goal", "retry", "cancel", "team", "approve_plan"];
 
 const OPENS: Record<Exclude<NextKind, (typeof RUNS)[number]>, string> = {
   answer_questions: "öffnet die Rückfragen",
@@ -17,6 +18,7 @@ const OPENS: Record<Exclude<NextKind, (typeof RUNS)[number]>, string> = {
   unblock: "öffnet das Ticket",
   autonomy: "öffnet die Autonomie",
   plan: "öffnet „Neues Vorhaben“",
+  conversation: "öffnet das Gespräch",
 };
 
 export function effectOf(option: NextOption, recipient: string): Effect {
@@ -52,6 +54,8 @@ export function placeOf(action: NonNullable<NextOption["action"]>): string | nul
       return `/settings/autonomy?project=${projectId}`;
     case "plan":
       return office("initiative:new");
+    case "conversation":
+      return target ? chatHref(target, action.projectId || null) : null;
     default:
       return null;
   }

@@ -157,6 +157,26 @@ CREATE TABLE coder_usage_hourly (
   PRIMARY KEY (tenant_id, coder, account, hour)
 );
 
+CREATE TABLE delegations (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL DEFAULT 'owner',
+  project_id TEXT,
+  from_thread TEXT NOT NULL,
+  from_agent TEXT NOT NULL,
+  to_agent TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('conversation', 'planning', 'delivery', 'quick', 'review')),
+  brief TEXT NOT NULL,
+  thread_id TEXT,
+  task_id TEXT,
+  workflow_run_id TEXT,
+  depth BIGINT NOT NULL DEFAULT 1,
+  chain TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'waiting', 'answered', 'done', 'cancelled')),
+  last_moment TEXT,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
+);
+
 CREATE TABLE eval_cases (
   id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL,
@@ -814,6 +834,9 @@ CREATE TABLE working_memory_versions (
   PRIMARY KEY (tenant_id, agent_id, project_id, version)
 );
 
+CREATE INDEX delegations_from ON delegations (tenant_id, from_thread, status);
+CREATE INDEX delegations_task ON delegations (tenant_id, task_id);
+CREATE INDEX delegations_thread ON delegations (tenant_id, thread_id);
 CREATE INDEX eval_cases_project ON eval_cases (tenant_id, project_id, created_at);
 CREATE INDEX idx_agents_definition_active ON agents(definition_id, active);
 CREATE INDEX idx_approvals_status ON approvals(status, created_at);
@@ -897,7 +920,7 @@ INSERT INTO agent_definitions (id, role_id, runtime_key, version) OVERRIDING SYS
 INSERT INTO agent_definitions (id, role_id, runtime_key, version) OVERRIDING SYSTEM VALUE VALUES ('devops-v1', 'devops-release', 'devops', 1);
 INSERT INTO agent_definitions (id, role_id, runtime_key, version) OVERRIDING SYSTEM VALUE VALUES ('scrum-master-v1', 'scrum-master', 'scrum-master', 1);
 INSERT INTO tenants (id, name, status, plan, limits) OVERRIDING SYSTEM VALUE VALUES ('owner', 'Owner', 'active', 'owner', NULL);
-INSERT INTO agents (id, name, role, model_alias, tools, daily_budget_usd, desk_x, desk_y, avatar, active, definition_id, version, last_mutation_id) OVERRIDING SYSTEM VALUE VALUES ('chef', 'Chef-Agent', 'chief', 'chef-smart', '[]', 1, 1, 1, NULL, 1, 'chef-v1', 1, NULL);
+INSERT INTO agents (id, name, role, model_alias, tools, daily_budget_usd, desk_x, desk_y, avatar, active, definition_id, version, last_mutation_id) OVERRIDING SYSTEM VALUE VALUES ('chef', 'Assistent', 'chief', 'chef-smart', '[]', 1, 1, 1, NULL, 1, 'chef-v1', 1, NULL);
 INSERT INTO agents (id, name, role, model_alias, tools, daily_budget_usd, desk_x, desk_y, avatar, active, definition_id, version, last_mutation_id) OVERRIDING SYSTEM VALUE VALUES ('reviewer', 'QA-Reviewer', 'qa-reviewer', 'chef-smart', '[]', 0.5, 4, 1, NULL, 1, 'qa-reviewer-v1', 1, NULL);
 INSERT INTO agents (id, name, role, model_alias, tools, daily_budget_usd, desk_x, desk_y, avatar, active, definition_id, version, last_mutation_id) OVERRIDING SYSTEM VALUE VALUES ('product-owner', 'Product Owner', 'product-analyst', 'chef-smart', '[]', 0.5, 2, 1, NULL, 1, 'product-owner-v1', 1, NULL);
 INSERT INTO agents (id, name, role, model_alias, tools, daily_budget_usd, desk_x, desk_y, avatar, active, definition_id, version, last_mutation_id) OVERRIDING SYSTEM VALUE VALUES ('tech-lead', 'Tech Lead', 'tech-lead', 'chef-smart', '[]', 0.5, 3, 1, NULL, 1, 'tech-lead-v1', 1, NULL);

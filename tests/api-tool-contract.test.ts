@@ -15,7 +15,9 @@ import { ToolInputError, type ToolContext } from "../apps/api/src/tools/port.ts"
 // +kind and options in ask_owner (Projektfabrik F1, 03.12.2026): Ugur answers with one click: 12,969.
 // +situation and offer_choices (flow plan K3/K4, 03.12.2026), only in conversations, never in ticket runs; the choice
 // comes in the same model round as the answer instead of a second one: 14,384.
-const SPEC_BUDGET_CHARS = 14_400;
+// +delegate (orchestration plan O2, 03.12.2026), only in conversations: the Assistent hands work on instead of writing
+// it himself, and lost his writing tools for it: 15,054.
+const SPEC_BUDGET_CHARS = 15_100;
 
 describe("tool contract", () => {
   it("every registered tool is defined with a schema and a unique name", () => {

@@ -346,7 +346,9 @@ export async function updateTask(taskId: string, patch: TaskPatch): Promise<Acti
  * delivery or a sprint.
  * Everything else is sent to the agent as Ugur's message; null means "not one of these".
  */
-export async function runNextStep(action: { kind: string; projectId: string; targetId?: string }): Promise<ActionResult | null> {
+export async function runNextStep(action: { kind: string; projectId: string; targetId?: string; on?: string }): Promise<ActionResult | null> {
+  const platform = await runPlatformStep(action);
+  if (platform) return platform;
   if (action.kind === "goal") {
     // The goal workflow (ADR 0059, Z3): the product owner drafts PRODUCT.md with an inventory; Ugur approves it by PR.
     if (!isProjectId(action.projectId)) return { ok: false, error: "Ungültiges Projekt." };
@@ -364,6 +366,26 @@ export async function runNextStep(action: { kind: string; projectId: string; tar
   if (action.kind === "start_task") return startDelivery(id);
   try {
     await agentsApi(`/api/sprints/${id}`, await actor(), { method: "PATCH", body: { status: "active" } });
+    return { ok: true };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/**
+ * The steps of the platform's notes about handed-on work (orchestration plan O2): a ticket's step runs again, the
+ * quick job goes on as a team ticket, the work is cancelled, or the plan is approved. Null for every other kind.
+ */
+async function runPlatformStep(action: { kind: string; targetId?: string; on?: string }): Promise<ActionResult | null> {
+  const id = action.targetId ?? "";
+  if (action.kind === "retry") return retryDelivery(id);
+  if (action.kind === "team") return deliveryCall(id, "/team");
+  if (action.kind === "approve_plan") return approveInitiative(id);
+  if (action.kind !== "cancel") return null;
+  if (action.on === "ticket") return cancelDelivery(id);
+  try {
+    if (!TASK_ID.test(id)) return { ok: false, error: "Ungültiges Vorhaben." };
+    await agentsApi(`/api/initiatives/${id}/cancel`, await actor(), { method: "POST" });
     return { ok: true };
   } catch (error) {
     return failure(error);
@@ -447,7 +469,7 @@ export async function cancelDelivery(taskId: string): Promise<ActionResult> {
   return deliveryCall(taskId, "/cancel");
 }
 
-async function deliveryCall(taskId: string, suffix: "" | "/retry" | "/cancel"): Promise<ActionResult> {
+async function deliveryCall(taskId: string, suffix: "" | "/retry" | "/cancel" | "/team"): Promise<ActionResult> {
   try {
     if (!TASK_ID.test(taskId)) return { ok: false, error: "Ungültige Aufgabe." };
     await agentsApi(`/api/tasks/${taskId}/delivery${suffix}`, await actor(), { method: "POST" });

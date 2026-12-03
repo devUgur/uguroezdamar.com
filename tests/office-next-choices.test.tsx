@@ -38,6 +38,9 @@ describe("the choice card", () => {
     expect(at("answer_questions", "goal")).toBe("/settings/projects/shop");
     expect(at("accept", "ticket")).toBe("/?project=shop&view=board&select=task:t-1");
     expect(at("unblock")).toBe("/?project=shop&view=board&select=task:t-1");
+    // The platform's notes about handed-on work (orchestration plan O2): the conversation opens, the rest runs.
+    expect(at("conversation")).toBe("/?project=shop&view=chats&thread=t-1");
+    for (const kind of ["retry", "cancel", "team", "approve_plan"] as const) expect(effectOf({ label: kind, action: { kind, projectId: "shop", targetId: "t-1" } }, "x").kind).toBe("run");
     expect(at("approvals")).toBe("/?project=shop&select=approvals");
     expect(at("plan")).toBe("/?project=shop&select=initiative:new");
     expect(at("autonomy")).toBe("/settings/autonomy?project=shop");

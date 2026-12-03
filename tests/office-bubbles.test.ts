@@ -98,6 +98,8 @@ describe("speech bubbles from events", () => {
     expect(bubblesOfEvent("agent_handoff", order)).toMatchObject([{ kind: "order", tone: "order" }]);
     expect(handoffSpeaker(order)).toBe("developer");
     expect(bubblesOfEvent("agent_handoff", { ...order, phase: "failed" })).toEqual([]);
+    // Handed on from a conversation (orchestration plan O2): said with what it is.
+    expect(bubblesOfEvent("agent_handoff", { phase: "delegation", from: "chef", to: "developer", brief: "Tippfehler im Footer" })).toEqual([{ kind: "speech", tone: "speech", text: "Übernimm bitte: Tippfehler im Footer", to: "developer" }]);
     expect(bubblesOfEvent("agent_handoff", { phase: "workflow", step: "intake", from: null, to: "chef" })).toEqual([]);
     const asked = bubblesOfEvent("tool_call", { tool: "ask_owner", args: JSON.stringify({ questions: [{ question: "Mit Login?" }, { question: "Auch mobil?", why: "Aufwand" }] }) });
     expect(asked).toEqual([
