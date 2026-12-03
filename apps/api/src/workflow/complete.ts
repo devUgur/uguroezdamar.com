@@ -4,6 +4,7 @@ import { emit } from "../events.ts";
 import { githubToken } from "../github/credentials.ts";
 import { AUTOMATIONS, reaches } from "../policy/catalog.ts";
 import { loadProjectPolicy } from "../policy/engine.ts";
+import { onTicket } from "./flows.ts";
 import type { WorkflowRunRow } from "./steps.ts";
 
 /**
@@ -42,7 +43,7 @@ async function github<T>(token: string, path: string, init: RequestInit = {}): P
 
 /** Whether this run may finish without Ugur, and the pull request it would merge. */
 export async function completeWithoutOwner(env: Env, run: WorkflowRunRow, branch: string | null): Promise<Completion> {
-  if (run.kind !== "delivery" || !run.project_id) return { merged: false, reason: "kein Ticket eines Projekts" };
+  if (!onTicket(run.kind) || !run.project_id) return { merged: false, reason: "kein Ticket eines Projekts" };
   const policy = await loadProjectPolicy(env.DB, run.tenant_id, run.project_id);
   if (!reaches(policy.level, AUTOMATIONS.merge.from)) return { merged: false, reason: `Autonomie „${policy.level}“: die Abnahme bleibt bei Ugur` };
   const project = await env.DB.prepare("SELECT id, repo, default_branch, write_mode FROM projects WHERE tenant_id = ? AND id = ? AND status = 'active'")

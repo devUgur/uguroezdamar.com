@@ -1,6 +1,6 @@
 # Orchestrierung: ein Assistent, Rollen als Spezialisten, Abläufe aus festen Bausteinen
 
-- **Stand:** 03.12.2026, Plan; nichts davon gebaut außer dem, was Abschnitt 2 als vorhanden nennt
+- **Stand:** 03.12.2026; O1 gebaut (Abschnitt 5a), O2 bis O9 offen
 - **Anlass:** Wunsch des Owners vom 03.12.2026 (Abschnitt 1), Untersuchung aller Abläufe in `apps/api` am selben Tag
 - **Baut auf:** [Flow-Plan](flow-plan.md) K1–K4 (gebaut), ADR 0059 (Ziel, Vorhaben, Sprints), [So arbeiten die Agenten](../architecture/agents-operating-model.md)
 - **Ersetzt:** K5 im Flow-Plan geht in O2 auf; K7 und K8 bleiben dort und werden hier eingeordnet
@@ -251,6 +251,57 @@ Jeder Schritt ist für sich lieferbar und ändert nur, was er nennt.
 4. O6 schließt die Kette nach oben.
 5. O7 ist unabhängig und kann parallel laufen.
 6. O8 und O9 kommen, wenn die Kette steht und ein Projekt sie wirklich auslastet.
+
+## 5a. Stand O1 (03.12.2026)
+
+Die vier Abläufe liegen als Dateien unter `apps/api/definitions/flows/<ablauf>/`. `pnpm --filter @ugur/api definitions` übersetzt sie wie Rollen und Skills nach `src/definitions.generated.ts`.
+
+**`FLOW.md` beschreibt den Ablauf:**
+
+| Feld | Bedeutung |
+| --- | --- |
+| `order` | Platz in der Kette |
+| `on` | `ticket` oder `initiative` |
+| `finish` | was nach dem letzten Schritt geschieht: `owner` (Ugur nimmt ab), `autonomy` (Merge nach Autonomie, sonst Ugur), `empty-patch` (ein leerer Rückblick lässt den Plan weiterlaufen) |
+| `subject`, `draft`, `changes` | Wörter für Prompt und Meldungen |
+
+Der Text darunter sagt der Rolle, was zu tun ist, wenn Ugur das Ergebnis zurückschickt.
+
+**Je Schritt `<n>-<name>.md`:**
+
+| Feld | Bedeutung |
+| --- | --- |
+| `role` | wer den Schritt ausführt |
+| `produces` | das Ergebnis, siehe unten |
+| `reads` | `goal`, `capacity`, `product-template`, `own-round`, `sprint-report` |
+| `brief` | welcher Teil des Projektprofils |
+| `redrafts` | `true`, wenn jeder Durchgang den Plan neu schreibt |
+
+Darunter steht die Anweisung.
+
+**Was die Engine aus `produces` macht:**
+
+| `produces` | Was die Engine tut |
+| --- | --- |
+| `code` | Rechner oder Cloud. Pull Request und grüne Prüfung sind das Tor; nächste Runde auf demselben Branch |
+| `verdict` | unabhängige Prüfung. Nacharbeit geht an den `code`-Schritt |
+| `notes`, `plan`, `goal`, `patch` | Artefakt für Ugur. Offene Rückfragen halten den Ablauf an. `plan`, `goal` und `patch` dürfen auf einem Rechner laufen |
+
+**Verhalten unverändert.** Die bestehenden Workflow-Tests laufen ohne Änderung, auf SQLite und auf Postgres. Ausnahme ist nur eine Anzeige: Das Profil eines Mitarbeiters listet seine Abläufe jetzt in der Reihenfolge der Kette (Ziel, Planung, Rückblick) statt in der Reihenfolge, in der der Code sie aufzählte.
+
+**Was die Prüfung abfängt.** Der Compiler lehnt eine Ablaufdatei ab, wenn:
+- die Rolle unbekannt ist;
+- ein Ergebnis nicht zum Ablauf passt (Code in einer Planung, ein Plan an einem Ticket);
+- ein Urteil ohne vorangehenden Code-Schritt steht;
+- die Nummerierung Lücken hat;
+- Eingänge unbekannt sind.
+
+`tests/workflow-blocks.test.ts` prüft das. Derselbe Test stellt sicher, dass `engine.ts`, `steps.ts` und `scorers.ts` keinen Schritt mehr beim Namen vergleichen. Die alte Engine hatte 13 solche Stellen.
+
+**Noch nicht in O1:**
+- **Parallelität:** Eigenschaft und Engine kommen mit O8, sobald ein Ablauf sie braucht.
+- **Endpunkte, die zu genau einem Ablauf gehören,** prüfen weiter dessen Namen: Plan freigeben, Rückblick annehmen, Ticket abnehmen. Ebenso die Stellen, die einen bestimmten Ablauf starten, etwa der Rückblick nach dem Sprint.
+- **Planungsschritt:** Er schreibt seine Anweisung weiter in einer Zeile, damit der Prompt wörtlich gleich bleibt.
 
 ## 6. Entscheidungen des Owners
 

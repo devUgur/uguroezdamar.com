@@ -1,13 +1,12 @@
 import { STAGE_LABELS } from "../core/profile.ts";
 import { isProfileId, isStage, PROFILES, type ProjectProfile } from "../profiles/catalog.ts";
-import type { StepDefinition } from "./delivery.ts";
-import { PLANNER } from "./planning.ts";
 
 /**
  * The goal of a project (ADR 0059, Z3): one step reads the repository once and writes both the assessment and a draft of
  * PRODUCT.md, the file in the project's repository that every later plan is measured against. The owner approves the
  * draft or asks for changes; on approval the platform commits it on a branch of its own and opens a pull request
- * (projects/goal.ts). Assessment and draft in one step, because each of them would read the same repository.
+ * (projects/goal.ts). Assessment and draft in one step, because each of them would read the same repository. The step
+ * is `definitions/flows/onboarding/` (orchestration plan O1); its instruction names PRODUCT_FILE and PRODUCT_CHARS.
  */
 export const GOAL_STEP = "goal";
 export const PRODUCT_FILE = "PRODUCT.md";
@@ -16,26 +15,6 @@ export const PRODUCT_CHARS = 12_000;
 
 /** The headings a PRODUCT.md needs; the platform reads success criteria and milestones from them later (Z4, Z5). */
 export const PRODUCT_SECTIONS = ["Zweck", "Nutzer", "Erfolgskriterien", "Nicht-Ziele", "Leitplanken", "Technik", "Meilensteine"] as const;
-
-export const ONBOARDING: StepDefinition[] = [
-  {
-    id: GOAL_STEP,
-    agentId: PLANNER,
-    label: "Ziel und Bestandsaufnahme",
-    instruction: [
-      "Erarbeite das Ziel des Projekts als PRODUCT.md, als Product Owner, der das Repository zum ersten Mal gründlich liest.",
-      "1. Bestandsaufnahme aus dem Repository (README, AGENTS.md, gültige ADRs, Manifeste, Tests, CI): was es heute kann, Technik und Versionen, Tests und CI, Abhängigkeiten mit erkennbarem Rückstand, Risiken, Abstand zum Profil. Nur, was du nachgelesen hast; nenne Dateien mit Pfad.",
-      `2. Entwurf der ${PRODUCT_FILE} nach der Vorlage unten. Gibt es die Datei schon, ist sie die Grundlage: übernimm, was stimmt, und schlage Änderungen vor. Erfolgskriterien sind messbar, Meilensteine haben Ergebnis, Abnahmekriterien und Appetit (wie viel Aufwand es höchstens wert ist).`,
-      "Was du nicht begründet annehmen kannst, schreibst du unter „Offene Fragen“ in den Entwurf, je mit deinem Vorschlag; Ugur beantwortet sie mit seinen Änderungswünschen. ask_owner nur, wenn ohne Antwort gar kein Entwurf möglich ist.",
-      `Ändere keinen Code und lege keine Tickets oder Pläne an (kein plan_submit, kein task_create). Die Plattform legt die Datei nach Ugurs Freigabe per Pull Request an.`,
-      `Antwort: zuerst die Bestandsaufnahme (höchstens 4.000 Zeichen), dann „Übergabe:“ in drei bis sechs Stichpunkten, am Ende genau ein Block \`\`\`product mit dem vollständigen Inhalt der ${PRODUCT_FILE} (höchstens ${PRODUCT_CHARS.toLocaleString("de-DE")} Zeichen), danach nichts mehr.`,
-    ].join("\n"),
-  },
-];
-
-/** What the planner is told when Ugur sends the draft back. */
-export const GOAL_REVISION_NOTE =
-  "Ugur hat den Entwurf der PRODUCT.md gelesen und verlangt Änderungen oder beantwortet offene Fragen (siehe „Ugurs Änderungswünsche“). Dein voriger Entwurf steht oben als Artefakt. Schreibe die Datei vollständig neu: Übernimm, was er nicht beanstandet hat, und ändere, was er verlangt. Die Bestandsaufnahme wiederholst du nur, wo sich etwas geändert hat. Beginne mit dem, was sich gegenüber dem vorigen Entwurf geändert hat.";
 
 /**
  * The skeleton of a PRODUCT.md for this kind of project: the profile's open questions are the hints of the sections

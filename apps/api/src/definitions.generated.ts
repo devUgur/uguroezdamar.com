@@ -15,6 +15,29 @@ export interface RoleFile {
   body: string;
 }
 
+export interface FlowStepFile {
+  id: string;
+  label: string;
+  role: string;
+  produces: "code" | "verdict" | "notes" | "plan" | "goal" | "patch";
+  brief: "intake" | "plan" | "implement" | null;
+  reads: ("goal" | "capacity" | "product-template" | "own-round" | "sprint-report")[];
+  redrafts: boolean;
+  instruction: string;
+}
+
+export interface FlowFile {
+  id: string;
+  label: string;
+  on: "ticket" | "initiative";
+  subject: string | null;
+  finish: "owner" | "autonomy" | "empty-patch";
+  draft: string | null;
+  changes: string | null;
+  revision: string | null;
+  steps: FlowStepFile[];
+}
+
 export interface SkillFile {
   id: string;
   description: string;
@@ -311,6 +334,129 @@ export const SKILL_FILES: SkillFile[] = [
       "Sicherheit: Eingaben validiert, keine Secrets im Diff, Berechtigungen serverseitig geprüft.",
       "Umfang: Änderungen außerhalb der Bereiche des Tickets sind ein Befund, außer Prüfskript und Korrekturen, die die Prüfung grün machen.",
       "Tests: Neue Logik hat einen Test, der ohne die Änderung fehlschlagen würde."
+    ]
+  }
+];
+
+export const FLOW_FILES: FlowFile[] = [
+  {
+    "id": "onboarding",
+    "label": "Ziel",
+    "on": "initiative",
+    "subject": "Ziel des Projekts, Vorhaben",
+    "finish": "owner",
+    "draft": "Entwurf",
+    "changes": null,
+    "revision": "Ugur hat den Entwurf der PRODUCT.md gelesen und verlangt Änderungen oder beantwortet offene Fragen (siehe „Ugurs Änderungswünsche“). Dein voriger Entwurf steht oben als Artefakt. Schreibe die Datei vollständig neu: Übernimm, was er nicht beanstandet hat, und ändere, was er verlangt. Die Bestandsaufnahme wiederholst du nur, wo sich etwas geändert hat. Beginne mit dem, was sich gegenüber dem vorigen Entwurf geändert hat.",
+    "steps": [
+      {
+        "id": "goal",
+        "label": "Ziel und Bestandsaufnahme",
+        "role": "product-owner",
+        "produces": "goal",
+        "brief": "plan",
+        "reads": [
+          "product-template"
+        ],
+        "redrafts": false,
+        "instruction": "Erarbeite das Ziel des Projekts als PRODUCT.md, als Product Owner, der das Repository zum ersten Mal gründlich liest.\n1. Bestandsaufnahme aus dem Repository (README, AGENTS.md, gültige ADRs, Manifeste, Tests, CI): was es heute kann, Technik und Versionen, Tests und CI, Abhängigkeiten mit erkennbarem Rückstand, Risiken, Abstand zum Profil. Nur, was du nachgelesen hast; nenne Dateien mit Pfad.\n2. Entwurf der PRODUCT.md nach der Vorlage unten. Gibt es die Datei schon, ist sie die Grundlage: übernimm, was stimmt, und schlage Änderungen vor. Erfolgskriterien sind messbar, Meilensteine haben Ergebnis, Abnahmekriterien und Appetit (wie viel Aufwand es höchstens wert ist).\nWas du nicht begründet annehmen kannst, schreibst du unter „Offene Fragen“ in den Entwurf, je mit deinem Vorschlag; Ugur beantwortet sie mit seinen Änderungswünschen. ask_owner nur, wenn ohne Antwort gar kein Entwurf möglich ist.\nÄndere keinen Code und lege keine Tickets oder Pläne an (kein plan_submit, kein task_create). Die Plattform legt die Datei nach Ugurs Freigabe per Pull Request an.\nAntwort: zuerst die Bestandsaufnahme (höchstens 4.000 Zeichen), dann „Übergabe:“ in drei bis sechs Stichpunkten, am Ende genau ein Block ```product mit dem vollständigen Inhalt der PRODUCT.md (höchstens 12.000 Zeichen), danach nichts mehr."
+      }
+    ]
+  },
+  {
+    "id": "planning",
+    "label": "Planung",
+    "on": "initiative",
+    "subject": "Planung des Vorhabens",
+    "finish": "owner",
+    "draft": "Plan",
+    "changes": "zum Plan",
+    "revision": "Ugur hat den Plan gelesen und verlangt Änderungen (siehe „Ugurs Änderungswünsche zum Plan“). Dein voriger Plan steht oben als Artefakt. Plane vollständig neu: Übernimm, was er nicht beanstandet hat, und ändere, was er verlangt. Beginne deine Zusammenfassung damit, was sich gegenüber dem vorigen Plan geändert hat.",
+    "steps": [
+      {
+        "id": "intake",
+        "label": "Eingang",
+        "role": "chef",
+        "produces": "notes",
+        "brief": "intake",
+        "reads": [
+          "goal"
+        ],
+        "redrafts": false,
+        "instruction": "Verstehe den Wunsch im Zusammenhang des Projekts (AGENTS.md, Wissen, bestehende ADRs). Fasse Ziel, Umfang, Annahmen und Erfolgsmaß zusammen. Fehlt etwas, ohne das keine sinnvolle Planung möglich ist, frage mit ask_owner (höchstens fünf Fragen, wo möglich Ja/Nein oder Auswahl, je mit Begründung und deiner Empfehlung)."
+      },
+      {
+        "id": "plan",
+        "label": "Planung",
+        "role": "product-owner",
+        "produces": "plan",
+        "brief": "plan",
+        "reads": [
+          "goal",
+          "capacity"
+        ],
+        "redrafts": true,
+        "instruction": "Plane das Vorhaben vollständig in einem Zug, als Product Owner, Tech Lead und Scrum Master zugleich. 1. Anforderungen: Ziel, Nicht-Ziele, Nutzer, wichtigste Abläufe, fachliche Regeln, Annahmen, Risiken. 2. Architektur-Skizze passend zum Repository (AGENTS.md, gültige ADRs): Komponenten, Datenmodell, Schnittstellen, Teststrategie, Risiken; nur so tief, wie die Tickets es brauchen. 3. Backlog und Sprints mit genau einem Aufruf von plan_submit (ADR 0058): Epics je Teilziel, darunter Stories oder Tasks mit eigenem Schlüssel, Beschreibung (Ziel, Kontext, Umfang und Nicht-Umfang, Testanforderung), Abnahmekriterien (eine je Eintrag), Story Points (höchstens 5; Größeres zerlegst du), Abhängigkeiten als Schlüssel und Bereiche (Pfade, die das Ticket ändert). Danach die Sprints in Reihenfolge, je mit einem Satz als Ziel, das Ugur danach prüfen kann. Modellklasse und Prüftiefe leitet die Plattform aus Titel, Beschreibung und Kriterien ab; schreib deshalb in die Beschreibung, was ein Ticket schwierig oder riskant macht. Ein Ticket passt in einen Pull Request. Was voneinander abhängt, liegt im selben oder in einem früheren Sprint. Was nebeneinander laufen kann, weil es einander nicht braucht und andere Bereiche ändert, steht im selben Sprint. Lieber mehrere kleine Sprints als ein großer; die Größe richtet sich nach der Definition of Ready und der Phase des Projekts. Meldet plan_submit Probleme, ist nichts angelegt: behebe sie und sende den ganzen Plan erneut. Frage mit ask_owner nur, was du nicht begründet annehmen kannst (höchstens fünf Fragen, wo möglich Ja/Nein oder Auswahl mit deiner Empfehlung). Schließe mit einer Zusammenfassung für Ugur: Ziel, Architektur in wenigen Sätzen, die Sprints mit Ziel und Tickets, Risiken und was er entscheiden sollte."
+      }
+    ]
+  },
+  {
+    "id": "delivery",
+    "label": "Umsetzung im Team",
+    "on": "ticket",
+    "subject": null,
+    "finish": "autonomy",
+    "draft": null,
+    "changes": null,
+    "revision": null,
+    "steps": [
+      {
+        "id": "implement",
+        "label": "Umsetzung",
+        "role": "developer",
+        "produces": "code",
+        "brief": "implement",
+        "reads": [],
+        "redrafts": false,
+        "instruction": "Setze das Ticket um. Lies zuerst AGENTS.md und die betroffenen Stellen und plane kurz: Dateien, Tests, Reihenfolge. Arbeite auf einem Branch agent/<kurzer-name>, committe die vollständigen Dateien, prüfe mit code_verify und behebe Fehler, bis die Prüfung grün ist. Öffne danach mit repo_open_pull_request einen Pull Request (das Werkzeug wählt den Zielbranch des Projekts: dev oder den Standardbranch) und nenne Branch, Commit und PR-Nummer. Gibt es für das Ticket schon einen PR, arbeite auf dessen Branch weiter statt einen zweiten zu öffnen. Fertig bist du erst, wenn code_verify auf dem letzten Commit „passed“ meldet. Meldet es no_check, fehlt ein Prüfskript: lege es in diesem Ticket an (package.json mit „check“), verschiebe es nicht. Erfülle jedes Abnahmekriterium und sag bei jedem, wie es erfüllt ist."
+      },
+      {
+        "id": "qa",
+        "label": "QA",
+        "role": "reviewer",
+        "produces": "verdict",
+        "brief": null,
+        "reads": [],
+        "redrafts": false,
+        "instruction": "Unabhängige Prüfung gegen die Abnahmekriterien."
+      }
+    ]
+  },
+  {
+    "id": "review",
+    "label": "Rückblick",
+    "on": "initiative",
+    "subject": "Rückblick auf das Vorhaben",
+    "finish": "empty-patch",
+    "draft": "Plan",
+    "changes": null,
+    "revision": "Ugur hat deinen Rückblick gelesen und verlangt Änderungen (siehe „Ugurs Änderungswünsche“). Dein voriger Rückblick steht oben als Artefakt. Schreibe den Patch vollständig neu gegen den Plan, wie er jetzt ist: Übernimm, was er nicht beanstandet hat, und ändere, was er verlangt.",
+    "steps": [
+      {
+        "id": "review",
+        "label": "Rückblick",
+        "role": "product-owner",
+        "produces": "patch",
+        "brief": "plan",
+        "reads": [
+          "goal",
+          "capacity",
+          "own-round",
+          "sprint-report"
+        ],
+        "redrafts": false,
+        "instruction": "Ein Sprint dieses Vorhabens ist fertig. Gleiche den Plan mit dem ab, was geliefert ist, und ändere nur, was sich zeigt: Plane nicht neu.\nPrüfe: Sind die Abnahmekriterien der fertigen Tickets im Code erfüllt? Fehlt etwas für das Ziel des Vorhabens oder einen Meilenstein der PRODUCT.md? Passt der nächste Sprint noch zur Kapazität und zu dem, was jetzt im Repository steht? Ist ein geplantes Ticket überflüssig geworden?\nAntworte mit einer kurzen Begründung (höchstens 2.000 Zeichen) und „Übergabe:“, dann genau einem Block ```patch mit einer Zeile kompaktem JSON, danach nichts mehr.\nForm: {\"ops\":[…]}, jede Operation eine von: {\"op\":\"add\",\"key\",\"epic\",\"sprint\",\"title\",\"kind\":\"story|task\",\"description\",\"acceptanceCriteria\":[\"…\"],\"points\":0.5-5,\"priority\"?,\"dependsOn\"?:[\"…\"],\"areas\":[\"pfad/\"]} · {\"op\":\"move\",\"ticket\",\"sprint\"} · {\"op\":\"drop\",\"ticket\",\"reason\"} · {\"op\":\"epic\",\"key\",\"title\",\"goal\"} · {\"op\":\"sprint\",\"key\",\"name\",\"goal\"} (neuer Sprint am Ende).\nBestehendes nennst du mit dem Verweis in eckigen Klammern aus dem Plan, Neues mit einem eigenen Schlüssel (höchstens 24 Zeichen). Begonnene Tickets und Sprints bleiben, wie sie sind; Tickets kommen nur in geplante Sprints. Ein Ticket passt in einen Pull Request.\nIst nichts zu ändern, ist der Block {\"ops\":[]}: Dann startet der nächste Sprint ohne Ugur. Ändere keinen Code und lege nichts mit Werkzeugen an; die Plattform wendet den Patch nach Ugurs Freigabe an."
+      }
     ]
   }
 ];

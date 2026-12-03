@@ -26,8 +26,9 @@ import { runAgentLoop, type LoopEvent } from "./loop.ts";
 import type { Accepted, AgentRuntimePort, AgentStatus, ChatInput, MachineAnswer, ResumeInput } from "./port.ts";
 import { abandonLocalAsk, startLocalAsk } from "../nodes/ask.ts";
 import { fileMachinePlan, planDraftEmpty } from "../nodes/plan.ts";
-import { GOAL_STEP, goalIn } from "../workflow/onboarding.ts";
-import { patchIn, REVIEW_STEP } from "../workflow/review.ts";
+import { producedBy } from "../workflow/flows.ts";
+import { goalIn } from "../workflow/onboarding.ts";
+import { patchIn } from "../workflow/review.ts";
 import { PLANNER } from "../workflow/planning.ts";
 import { nodeSeat } from "../work/seats.ts";
 import { projectMemories } from "../tools/workspace.ts";
@@ -38,6 +39,9 @@ import { CHOICES_TOOL, optionsFromSituation, type NextOption } from "../work/cho
 import type { NextStep } from "../work/situation.ts";
 import { PLAN_REVISE, planConversationTools } from "../tools/work.ts";
 import { planConversation } from "../work/plan.ts";
+
+/** What a planner step on a machine writes, by what the step produces (orchestration plan O1); other steps stay in the cloud. */
+const MACHINE_PURPOSE: Record<string, "plan" | "goal" | "review"> = { plan: "plan", goal: "goal", patch: "review" };
 
 export type { ChatInput, ResumeInput } from "./port.ts";
 /** Kept here for callers from before the split (ADR 0056, A4). */
@@ -330,7 +334,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       "SELECT s.step, r.kind FROM workflow_steps s JOIN workflow_runs r ON r.id = s.run_id WHERE s.tenant_id = ? AND s.thread_id = ? AND s.status = 'running'",
     ).bind(run.tenantId, run.threadId).first<{ step: string; kind: string }>();
     // A plan (only a fresh draft) or a project's goal; every other step stays in the cloud.
-    const purpose = step?.kind === "planning" && step.step === "plan" ? "plan" : step?.kind === "onboarding" && step.step === GOAL_STEP ? "goal" : step?.kind === "review" && step.step === REVIEW_STEP ? "review" : null;
+    const purpose = step ? MACHINE_PURPOSE[producedBy(step.kind, step.step) ?? ""] ?? null : null;
     if (!purpose || (purpose === "plan" && !(await planDraftEmpty(this.env, run.tenantId, run.taskId)))) return false;
     const from = run.historyFrom ?? 0;
     const prompt = (await this.state.messages.recent(HISTORY_LIMIT))

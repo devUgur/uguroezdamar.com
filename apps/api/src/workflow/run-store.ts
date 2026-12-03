@@ -87,12 +87,12 @@ export class WorkflowRuns {
     return row?.n ?? 0;
   }
 
-  /** Implementation rounds in a row, counted since the last QA: a QA round resets the count. */
-  async roundsSinceQa(run: RunKey): Promise<number> {
+  /** Rounds of a step in a row, counted since the last round of `reset` (the code since the last verdict). */
+  async roundsSince(run: RunKey, step: string, reset: string | null): Promise<number> {
     const row = await this.db.prepare(
-      `SELECT COUNT(*) AS n FROM workflow_steps WHERE tenant_id = ? AND run_id = ? AND step = 'implement'
-         AND rowid > COALESCE((SELECT MAX(rowid) FROM workflow_steps WHERE tenant_id = ? AND run_id = ? AND step = 'qa'), 0)`,
-    ).bind(run.tenant_id, run.id, run.tenant_id, run.id).first<{ n: number }>();
+      `SELECT COUNT(*) AS n FROM workflow_steps WHERE tenant_id = ? AND run_id = ? AND step = ?
+         AND rowid > COALESCE((SELECT MAX(rowid) FROM workflow_steps WHERE tenant_id = ? AND run_id = ? AND step = ?), 0)`,
+    ).bind(run.tenant_id, run.id, step, run.tenant_id, run.id, reset ?? "").first<{ n: number }>();
     return row?.n ?? 0;
   }
 }

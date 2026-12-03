@@ -14,9 +14,8 @@ import { CHANGE_REQUEST, discardDraft } from "../work/plan.ts";
 import { loadTask, startTaskReview } from "../work/tasks.ts";
 import { pullRequestBranch } from "./branch.ts";
 import { HANDOFF_RULE } from "./delivery.ts";
-import { stepDefinition, stepLabel, writesArtifacts } from "./flows.ts";
+import { FLOW_DEFINITIONS, flowDefinition, stepDefinition, stepLabel } from "./flows.ts";
 import { productTemplate } from "./onboarding.ts";
-import { REVIEW_STEP } from "./review.ts";
 import { reviewBrief } from "./review-brief.ts";
 import { goalLine, projectGoal, projectName } from "../projects/goal-state.ts";
 import { PLANNING_RULE } from "./planning.ts";
@@ -72,7 +71,8 @@ async function planningContext(env: Env, tenantId: string, initiativeId: string,
   for (const row of artifacts.results) parts.push(`## Artefakt ${stepLabel(kind, row.kind)}\n${row.content.slice(0, 6_000)}`);
   // After the plan they refer to; all rounds, so a later one does not undo what an earlier one asked for.
   if (requests.results.length) {
-    parts.push(`Ugurs Änderungswünsche${kind === "planning" ? " zum Plan" : ""} (alle Runden; bei Widerspruch gilt die letzte):\n${requests.results.map((row) => `${row.version}. ${row.content}`).join("\n")}`);
+    const changes = FLOW_DEFINITIONS[kind]?.changes;
+    parts.push(`Ugurs Änderungswünsche${changes ? ` ${changes}` : ""} (alle Runden; bei Widerspruch gilt die letzte):\n${requests.results.map((row) => `${row.version}. ${row.content}`).join("\n")}`);
   }
   return parts.join("\n\n");
 }
@@ -83,6 +83,7 @@ async function planningContext(env: Env, tenantId: string, initiativeId: string,
  * Returns the thread of the step, or throws when the agent did not take the work.
  */
 export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, step: string, note = "", attempt = 1, options: { branch?: string } = {}): Promise<string> {
+  const flow = flowDefinition(run.kind);
   const definition = stepDefinition(run.kind, step);
   const task = await loadTask(env, caller.tenantId, run.task_id);
   if (!task) throw new Error("Aufgabe nicht gefunden.");
@@ -91,7 +92,7 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
   if (agent && !agent.active) throw new Error(`${AGENTS[definition.agentId]?.name ?? definition.agentId} ist pausiert.`);
   // Where the implementation runs is decided before anything is recorded: a step that has to wait for a machine is not
   // started at all (SeatWait; the engine parks it and starts it again when a machine is free).
-  const place = run.kind === "delivery" && step === "implement" && task.project_id ? await placeImplementation(env, caller.tenantId, task.project_id, task.seat_id ?? null) : null;
+  const place = definition.produces === "code" && task.project_id ? await placeImplementation(env, caller.tenantId, task.project_id, task.seat_id ?? null) : null;
   if (place?.where === "wait") throw new SeatWait(place.reason);
   const threadId = crypto.randomUUID();
   // The step is recorded before its agent starts, so even a very fast run finds it when it ends.
@@ -101,7 +102,7 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
   await workflowRuns(env.DB).moveTo({ tenant_id: caller.tenantId, id: run.id }, step, null);
 
   try {
-    if (run.kind === "delivery" && step === "qa") {
+    if (definition.produces === "verdict") {
       await env.DB.prepare("/* tenant:parent */ UPDATE tasks SET status = 'review', updated_at = unixepoch() WHERE id = ? AND status = 'in_progress'").bind(task.id).run();
       const reviewable = await loadTask(env, caller.tenantId, task.id);
       if (!reviewable) throw new Error("Aufgabe nicht gefunden.");
@@ -115,7 +116,7 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
         env.DB.prepare("/* tenant:parent */ UPDATE tasks SET agent_id = ?, updated_at = unixepoch() WHERE id = ? AND kind <> 'initiative'").bind(definition.agentId, task.id),
       ]);
       // A new pass of the planning step starts from an empty draft, so no ticket or sprint exists twice.
-      const discarded = run.kind === "planning" && definition.redrafts ? await discardDraft(env, caller.tenantId, task.id) : null;
+      const discarded = definition.redrafts ? await discardDraft(env, caller.tenantId, task.id) : null;
       const hints = [
         note,
         discarded?.tickets || discarded?.sprints
@@ -124,26 +125,25 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
       ].filter(Boolean);
       // What kind of project this is (ADR 0058, B1): the planner plans with it, the developer builds to its Definition of Done.
       const settings = task.project_id ? await projectProfile(env, caller.tenantId, task.project_id) : null;
-      const audience = step === "intake" || step === "plan" || step === "implement" ? step : run.kind === "onboarding" || run.kind === "review" ? "plan" : null;
-      const profile = settings && audience ? profileBrief(settings, audience) : "";
+      const profile = settings && definition.brief ? profileBrief(settings, definition.brief) : "";
       // What the team delivered in its last sprints (ADR 0058, B4): the planner sizes the sprints to it.
-      const capacity = task.project_id && (step === "plan" || step === REVIEW_STEP) ? capacityLine(await sprintCapacity(env, caller.tenantId, task.project_id)) : "";
+      const capacity = task.project_id && definition.reads.includes("capacity") ? capacityLine(await sprintCapacity(env, caller.tenantId, task.project_id)) : "";
       // The skills of this role, step and profile (ADR 0058, B6); nothing else of the catalog reaches the prompt.
       const skills = skillsFor({ role: definition.agentId, step, profile: settings?.profile ?? null });
       // The project's approved goal (ADR 0059, Z3): planning measures the wish against PRODUCT.md.
-      const goal = task.project_id && (run.kind === "planning" || run.kind === "review") ? goalLine(await projectGoal(env, caller.tenantId, task.project_id)) : "";
+      const goal = task.project_id && definition.reads.includes("goal") ? goalLine(await projectGoal(env, caller.tenantId, task.project_id)) : "";
       // A review (ADR 0059, Z4) reads the plan as it is now and the last sprint's report, and only its own round of talk.
-      const review = run.kind === "review";
-      const since = review ? ((await env.DB.prepare("SELECT created_at FROM workflow_runs WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, run.id).first<{ created_at: number }>())?.created_at ?? 0) : 0;
-      const prompt = writesArtifacts(run.kind)
+      const ownRound = definition.reads.includes("own-round");
+      const since = ownRound ? ((await env.DB.prepare("SELECT created_at FROM workflow_runs WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, run.id).first<{ created_at: number }>())?.created_at ?? 0) : 0;
+      const prompt = flow.on === "initiative"
         ? [
-            run.kind === "onboarding" ? `Ziel des Projekts, Vorhaben ${task.id}: ${task.title}` : review ? `Rückblick auf das Vorhaben ${task.id}: ${task.title}` : `Planung des Vorhabens ${task.id}: ${task.title}`,
+            `${flow.subject} ${task.id}: ${task.title}`,
             `Ugurs Wunsch (in seinen Worten):\n${task.description ?? task.title}`,
-            await planningContext(env, caller.tenantId, task.id, run.kind, review ? { since, only: REVIEW_STEP } : {}),
-            review ? await reviewBrief(env, caller.tenantId, task.id, task.project_id) : "",
+            await planningContext(env, caller.tenantId, task.id, run.kind, ownRound ? { since, only: step } : {}),
+            definition.reads.includes("sprint-report") ? await reviewBrief(env, caller.tenantId, task.id, task.project_id) : "",
             goal,
             profile,
-            run.kind === "onboarding" && settings ? `Vorlage der PRODUCT.md:\n\n${productTemplate({ ...settings, name: await projectName(env, caller.tenantId, task.project_id) })}` : "",
+            definition.reads.includes("product-template") && settings ? `Vorlage der PRODUCT.md:\n\n${productTemplate({ ...settings, name: await projectName(env, caller.tenantId, task.project_id) })}` : "",
             capacity,
             skills,
             hints.length ? `Hinweis für diesen Durchgang:\n${hints.join("\n")}` : "",
@@ -151,7 +151,7 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
             PLANNING_RULE,
           ].filter(Boolean).join("\n\n")
         : [
-            `Ablauf „Umsetzung im Team“, Schritt „${definition.label}“ für Aufgabe ${task.id}: ${task.title}`,
+            `Ablauf „${flow.label}“, Schritt „${definition.label}“ für Aufgabe ${task.id}: ${task.title}`,
             task.description ? `Beschreibung:\n${task.description}` : "",
             task.acceptance_criteria ? `Abnahmekriterien:\n${task.acceptance_criteria}` : "Abnahmekriterien: noch keine.",
             profile,
