@@ -1,0 +1,50 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { cn } from "@ugur/core";
+import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "@ugur/ui";
+
+/** Half the screen: the world stays to be seen and touched above it. */
+const LOW = 0.55;
+const HIGH = 1;
+const SNAPS = [LOW, HIGH];
+
+interface InspectorDrawerProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  children: ReactNode;
+}
+
+/**
+ * The inspector where there is no room beside the world: a card from below that one drags between half and almost the
+ * whole height, and down to put it away. At half height the world above it stays usable; only the full height dims it.
+ */
+export function InspectorDrawer({ open, onOpenChange, children }: InspectorDrawerProps) {
+  const [snap, setSnap] = useState<number | string | null>(LOW);
+  const low = snap !== HIGH;
+  return (
+    <Drawer
+      open={open}
+      onOpenChange={(next) => {
+        // Every time it comes, it comes to half height.
+        if (next) setSnap(LOW);
+        onOpenChange(next);
+      }}
+      snapPoints={SNAPS}
+      activeSnapPoint={snap}
+      setActiveSnapPoint={setSnap}
+      fadeFromIndex={1}
+      modal={false}
+    >
+      <DrawerContent
+        aria-label="Inspector"
+        className="h-[calc(92dvh-0.5rem)] gap-1 overflow-hidden border border-border shadow-lg data-[vaul-drawer-direction=bottom]:inset-x-2 data-[vaul-drawer-direction=bottom]:bottom-2 data-[vaul-drawer-direction=bottom]:mx-auto data-[vaul-drawer-direction=bottom]:mt-0 data-[vaul-drawer-direction=bottom]:max-h-none data-[vaul-drawer-direction=bottom]:max-w-2xl data-[vaul-drawer-direction=bottom]:rounded-2xl data-[vaul-drawer-direction=bottom]:border"
+      >
+        <DrawerTitle className="sr-only">Inspector</DrawerTitle>
+        <DrawerDescription className="sr-only">Überblick und Details zur Auswahl im Büro. Nach oben ziehen für mehr, nach unten zum Schließen.</DrawerDescription>
+        {/* Only as high as what shows of it: at half height the end of a chat, its composer, stays in sight. */}
+        <div className={cn("min-h-0 transition-[height] duration-300 ease-out motion-reduce:transition-none", low ? "h-[calc(47dvh-2.5rem)]" : "flex-1")}>{children}</div>
+      </DrawerContent>
+    </Drawer>
+  );
+}

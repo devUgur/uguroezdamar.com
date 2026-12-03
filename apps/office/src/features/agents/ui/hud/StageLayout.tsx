@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { cn } from "@ugur/core";
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup, Sheet, SheetContent, SheetDescription, SheetTitle, type PanelHandle } from "@ugur/ui";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup, type PanelHandle } from "@ugur/ui";
 import { FrameProvider } from "../inspector/frame";
+import { InspectorDrawer } from "./InspectorDrawer";
 
 /** Below this width the inspector is closed, not narrow. */
 const SMALLEST = 300;
@@ -31,7 +32,7 @@ interface StageLayoutProps {
 /**
  * The world is as wide as the window and is never resized: it reaches under the sidebar, and bar, board and inspector
  * are layers over it. The inspector is a panel one can drag, close and open again; where there is no room for it, it is
- * a sheet from below.
+ * a drawer from below that one pulls up and down.
  */
 export function StageLayout({ desktop, open, onOpenChange, onCover, world, children, inspector, ...panel }: StageLayoutProps) {
   const stage = useRef<HTMLDivElement>(null);
@@ -52,7 +53,7 @@ export function StageLayout({ desktop, open, onOpenChange, onCover, world, child
     observer.observe(element);
     return () => observer.disconnect();
   }, [cover]);
-  const frame = useMemo(() => ({ onClose: () => onOpenChange(false) }), [onOpenChange]);
+  const frame = useMemo(() => ({ onClose: () => onOpenChange(false), edge: desktop === false ? ("bottom" as const) : ("side" as const) }), [onOpenChange, desktop]);
   const framed = <FrameProvider value={frame}>{inspector}</FrameProvider>;
   return (
     <div ref={stage} className="relative h-full min-h-0 w-full overflow-hidden">
@@ -61,13 +62,9 @@ export function StageLayout({ desktop, open, onOpenChange, onCover, world, child
       {desktop === false ? (
         <>
           <div className="pointer-events-none absolute inset-0">{children}</div>
-          <Sheet open={open} onOpenChange={onOpenChange}>
-            <SheetContent side="bottom" showCloseButton={false} className="h-[86dvh] gap-0 overflow-hidden rounded-t-xl p-0">
-              <SheetTitle className="sr-only">Inspector</SheetTitle>
-              <SheetDescription className="sr-only">Überblick und Details zur Auswahl im Büro</SheetDescription>
-              {framed}
-            </SheetContent>
-          </Sheet>
+          <InspectorDrawer open={open} onOpenChange={onOpenChange}>
+            {framed}
+          </InspectorDrawer>
         </>
       ) : null}
       {desktop ? (

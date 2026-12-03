@@ -2,12 +2,14 @@
 
 import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
 import { cn } from "@ugur/core";
-import { ArrowLeftIcon, ChevronRightIcon, PanelRightCloseIcon } from "lucide-react";
+import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, PanelRightCloseIcon } from "lucide-react";
 import { Button, Tooltip, TooltipContent, TooltipTrigger } from "@ugur/ui";
 
 /** What the frame around a view offers: to put the inspector away. */
 export interface FrameControls {
   onClose: () => void;
+  /** Where the inspector sits: beside the world, or as a drawer from below. */
+  edge: "side" | "bottom";
 }
 
 const Frame = createContext<FrameControls | null>(null);
@@ -89,7 +91,7 @@ export function Panel({ title, kicker, subtitle, media, onBack, header, tabs, na
             {actions}
             {frame ? (
               <HeaderButton label="Inspector ausblenden" onClick={frame.onClose}>
-                <PanelRightCloseIcon />
+                {frame.edge === "bottom" ? <ChevronDownIcon /> : <PanelRightCloseIcon />}
               </HeaderButton>
             ) : null}
           </div>

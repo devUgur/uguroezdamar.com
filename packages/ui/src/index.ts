@@ -40,6 +40,16 @@ export {
   SheetTitle,
   SheetTrigger,
 } from "./primitives/Sheet";
+export {
+  Drawer,
+  DrawerClose,
+  DrawerContent,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerTitle,
+  DrawerTrigger,
+} from "./primitives/drawer";
 export { Container } from "./primitives/Container";
 export { ScrollProgress } from "./layout/ScrollProgress";
 export { Section } from "./primitives/Section";
