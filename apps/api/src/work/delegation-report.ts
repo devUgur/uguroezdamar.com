@@ -38,6 +38,18 @@ const cut = (text: string, length: number) => {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > length ? `${flat.slice(0, length - 1)}…` : flat;
 };
+/**
+ * The start of an answer as it was written: lists and paragraphs keep their lines. It ends at a line where one is
+ * near the limit, so a list item is not cut in the middle.
+ */
+export const excerpt = (text: string, length: number) => {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n").map((line) => line.replace(/[ \t]+/g, " ").trimEnd());
+  const kept = lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  if (kept.length <= length) return kept;
+  const head = kept.slice(0, length - 1);
+  const end = head.lastIndexOf("\n");
+  return `${end > length / 2 ? head.slice(0, end).trimEnd() : head.trimEnd()}\n…`;
+};
 const quoted = (row: DelegationRow) => `„${cut(row.brief, BRIEF_SHOWN)}“`;
 
 /** One or more options, the first recommended; unlike an agent's choice a note may have a single way on. */
@@ -199,7 +211,7 @@ export async function reportConversation(env: Env, input: { tenantId: string; th
     return;
   }
   // Answered: the bell shows it until Ugur opens the conversation it came from (answersSeen).
-  await say(env, row, "done", "done", "answered", `${to} antwortet auf ${quoted(row)}:\n\n${cut(input.reply, ANSWER_SHOWN)}`, choice([open, ...(await nextOfProject(env, row))]));
+  await say(env, row, "done", "done", "answered", `${to} antwortet auf ${quoted(row)}:\n\n${excerpt(input.reply, ANSWER_SHOWN)}`, choice([open, ...(await nextOfProject(env, row))]));
 }
 
 /** Ugur opened the conversation: what was answered there no longer waits for him. */

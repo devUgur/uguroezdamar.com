@@ -3,6 +3,7 @@ import { stepFinished } from "../apps/api/src/workflow/engine.ts";
 import { ThreadRuntime } from "../apps/api/src/runtime/thread-runtime.ts";
 import { actorThread } from "../apps/api/src/runtime/thread-store.ts";
 import { delegate, MAX_DEPTH, refusal } from "../apps/api/src/work/delegation.ts";
+import { excerpt } from "../apps/api/src/work/delegation-report.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 import { memoryActorState } from "./_helpers/memory-actor.ts";
 
@@ -69,6 +70,12 @@ describe("handing work on (orchestration plan O2)", () => {
     expect(refusal("chef", "developer", 4, ["chef", "tech-lead", "devops"])).toMatch(/Höchstens 3 Stufen/);
     expect(refusal("devops", "chef", 3, ["chef", "tech-lead"])).toMatch(/Schleife/);
     expect(refusal("chef", "developer", 1, [])).toBeNull();
+  });
+
+  it("reports an answer with its lines, cut at a line near the limit", () => {
+    expect(excerpt("1. Ja\r\n\r\n\r\n- Punkt   eins\n- Punkt zwei  ", 100)).toBe("1. Ja\n\n- Punkt eins\n- Punkt zwei");
+    expect(excerpt(`Kopf\n${"a".repeat(40)}\n${"b".repeat(40)}`, 60)).toBe(`Kopf\n${"a".repeat(40)}\n…`);
+    expect(excerpt("x".repeat(80), 20)).toBe(`${"x".repeat(19)}\n…`);
   });
 
   it("happens only in a conversation, to a role that exists, and for flows in a project", async () => {
