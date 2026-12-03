@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../apps/api/src/env.ts";
 // The engine first: it loads the tools before the work modules, as the API's entry does.
 import { stepFinished } from "../apps/api/src/workflow/engine.ts";
-import { designBranch, designFiles, designIn, designSlug, designSummary } from "../apps/api/src/workflow/design.ts";
+import { designBranch, designFiles, designIn, designSlug, designSummary, machineDesignRules } from "../apps/api/src/workflow/design.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
 /**
@@ -44,6 +44,13 @@ describe("a design answer", () => {
     expect(designIn("Nur Text ohne Bildschirme, aber lang genug, um als Text zu gelten, und doch kein Entwurf.").problems.join(" ")).toMatch(/Kein Wireframe/);
     expect(designIn(DESIGN.replace("<h1>Gebucht</h1>", "<script>alert(1)</script>")).problems.join(" ")).toMatch(/Skript/);
     expect(designIn(DESIGN.replace("```html start", "```html Start Seite")).problems.join(" ")).toMatch(/kein gültiger Name/);
+  });
+
+  it("is drawn on a machine without the platform's tools, within the node's answer limit", () => {
+    const rules = machineDesignRules("Laptop");
+    expect(rules).toContain("kein ask_owner, kein project_profile");
+    expect(rules).toContain("22.000 Zeichen");
+    expect(rules.length).toBeLessThan(1_500);
   });
 
   it("becomes a file with links to its wireframes beside it", () => {

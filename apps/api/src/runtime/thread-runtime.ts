@@ -24,7 +24,8 @@ import { finishTaskRun } from "./task-outcome.ts";
 import { SUMMARY, ThreadMemory } from "./thread-memory.ts";
 import { runAgentLoop, type LoopEvent } from "./loop.ts";
 import type { Accepted, AgentRuntimePort, AgentStatus, ChatInput, MachineAnswer, NoticeInput, ResumeInput } from "./port.ts";
-import { abandonLocalAsk, startLocalAsk } from "../nodes/ask.ts";
+import { abandonLocalAsk, type MachinePurpose, startLocalAsk } from "../nodes/ask.ts";
+import { DESIGNER } from "../workflow/design.ts";
 import { fileMachinePlan, planDraftEmpty } from "../nodes/plan.ts";
 import { producedBy } from "../workflow/flows.ts";
 import { goalIn } from "../workflow/onboarding.ts";
@@ -42,7 +43,9 @@ import { PLAN_REVISE, planConversationTools } from "../tools/work.ts";
 import { planConversation } from "../work/plan.ts";
 
 /** What a planner step on a machine writes, by what the step produces (orchestration plan O1); other steps stay in the cloud. */
-const MACHINE_PURPOSE: Record<string, "plan" | "goal" | "review"> = { plan: "plan", goal: "goal", patch: "review" };
+const MACHINE_PURPOSE: Record<string, MachinePurpose> = { plan: "plan", goal: "goal", patch: "review", design: "design" };
+/** Who may hand a step to a machine: the planner its plan, goal and review; the Designer its design (O4). */
+const MACHINE_AGENT: Record<MachinePurpose, string> = { plan: PLANNER, goal: PLANNER, review: PLANNER, design: DESIGNER };
 
 export type { ChatInput, ResumeInput } from "./port.ts";
 /** Kept here for callers from before the split (ADR 0056, A4). */
@@ -79,7 +82,7 @@ interface RunState {
   /** The run was offered to the machine of its conversation (ADR 0055); a later stage does not offer it again. */
   placed?: boolean;
   /** The question a machine answers for this run. While it is set no stage runs: the run waits for machineAnswer(). */
-  machine?: { jobId: string; nodeId: string; deadline: number; purpose?: "plan" | "goal" | "review" };
+  machine?: { jobId: string; nodeId: string; deadline: number; purpose?: MachinePurpose };
   /** Why the cloud answers a conversation that belongs to a machine; the answer opens with it. */
   cloudReason?: string;
 }
@@ -381,13 +384,13 @@ export class ThreadRuntime implements AgentRuntimePort {
    * started: the cloud planner runs as before, without a word in the plan.
    */
   private async planOnMachine(run: RunState): Promise<boolean> {
-    if (run.agentId !== PLANNER || !run.taskId || !run.projectId) return false;
+    if (!run.taskId || !run.projectId || (run.agentId !== PLANNER && run.agentId !== DESIGNER)) return false;
     const step = await this.env.DB.prepare(
       "SELECT s.step, r.kind FROM workflow_steps s JOIN workflow_runs r ON r.id = s.run_id WHERE s.tenant_id = ? AND s.thread_id = ? AND s.status = 'running'",
     ).bind(run.tenantId, run.threadId).first<{ step: string; kind: string }>();
     // A plan (only a fresh draft) or a project's goal; every other step stays in the cloud.
     const purpose = step ? MACHINE_PURPOSE[producedBy(step.kind, step.step) ?? ""] ?? null : null;
-    if (!purpose || (purpose === "plan" && !(await planDraftEmpty(this.env, run.tenantId, run.taskId)))) return false;
+    if (!purpose || MACHINE_AGENT[purpose] !== run.agentId || (purpose === "plan" && !(await planDraftEmpty(this.env, run.tenantId, run.taskId)))) return false;
     const from = run.historyFrom ?? 0;
     const prompt = (await this.state.messages.recent(HISTORY_LIMIT))
       .filter((message) => message.id >= from && message.role === "user" && message.content)

@@ -564,6 +564,33 @@ describe("the planning step of an initiative (ADR 0058, B3)", () => {
     expect((await runsOf(h, threadId))[0]).toMatchObject({ seat_id: SEAT, status: "done", cost_usd: 0 });
   });
 
+  it("lets the Designer draw on a machine too, and holds the flow at the design for Ugur (O4)", async () => {
+    const h = setup();
+    await office(h);
+    const created = await h.request("/api/initiatives", { method: "POST", body: { projectId: "mnp", title: "Startseite", brief: "Eine Startseite, die das Projekt in zwei Sätzen erklärt.", design: true } });
+    const initiativeId = (created.body as { initiativeId: string }).initiativeId;
+    const step = () => h.db.prepare("SELECT thread_id, step, agent_id FROM workflow_steps WHERE status = 'running' ORDER BY started_at DESC, rowid DESC").first<{ thread_id: string; step: string; agent_id: string }>();
+    await stepFinished(h.env, { tenantId: "owner", threadId: (await step())!.thread_id, outcome: "done", output: "Ziel klar.\nÜbergabe:\n- klar" });
+    const design = (await step())!;
+    expect(design).toMatchObject({ step: "design", agent_id: "designer" });
+    await h.runtime(design.thread_id).alarm();
+
+    expect(h.dispatched).toHaveLength(1);
+    const job = h.dispatched[0]!.job as AskJob;
+    expect(job).toMatchObject({ kind: "ask", tier: "large" });
+    expect(job.prompt).toContain("Du entwirfst auf dem Rechner");
+    expect(job.prompt).toContain("kein ask_owner");
+    expect(model.calls).toHaveLength(0);
+
+    const screen = "<!doctype html>\n<html lang=\"de\"><body><h1>Start</h1></body></html>";
+    const drawn = `# Entwurf: Startseite\nBesucher verstehen das Projekt in zwei Sätzen, ohne zu scrollen. Ein Bildschirm genügt.\n\n\`\`\`html start\n${screen}\n\`\`\`\n\nÜbergabe:\n- ein Bildschirm`;
+    expect(await localAskFinished(h.env, "owner", DESKTOP, answer(job.id, drawn))).toBe(true);
+    expect(model.calls).toHaveLength(0);
+    expect(await h.db.prepare("SELECT status, step FROM workflow_runs WHERE task_id = ?").bind(initiativeId).first()).toEqual({ status: "awaiting_acceptance", step: "design" });
+    const [initiative] = (await h.request("/api/initiatives?project=mnp")).body as { design: { screens: { name: string }[] } }[];
+    expect(initiative!.design.screens.map((entry) => entry.name)).toEqual(["start"]);
+  });
+
   it("goes to the cloud planner when the machine's plan cannot be filed", async () => {
     const h = setup();
     const { threadId } = await planning(h);

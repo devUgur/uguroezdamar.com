@@ -18,6 +18,7 @@ import { pauseCoder, pauseText } from "./coder-pause.ts";
 import { coderAccount, type CoderWorker, recordCoderLimit, recordCoderUsage } from "./coder-usage.ts";
 import { machineGoalRules } from "../workflow/onboarding.ts";
 import { machineReviewRules } from "../workflow/review.ts";
+import { machineDesignRules } from "../workflow/design.ts";
 import { machinePlanRules, PLAN_SECONDS, PLAN_TIER } from "./plan.ts";
 import { type AskJob, type AskResult, CODER_LABELS, coderItems, type NodeCoder, nodeSessionName } from "./port.ts";
 
@@ -49,12 +50,23 @@ interface PendingAsk {
   repo: string;
   /**
    * "plan": the planning step of an initiative, answered with a plan block (nodes/plan.ts); "goal": a project's goal,
-   * answered with a PRODUCT.md block (workflow/onboarding.ts); "review": a patch against a plan (workflow/review.ts).
-   * No ticket is filed from any of them.
+   * answered with a PRODUCT.md block (workflow/onboarding.ts); "review": a patch against a plan (workflow/review.ts);
+   * "design": wireframes before the plan (workflow/design.ts). No ticket is filed from any of them.
    */
-  purpose?: "plan" | "goal" | "review";
+  purpose?: MachinePurpose;
   /** The agent whose turn the machine takes; the developer unless it plans. */
   agentId?: string;
+}
+
+/** What a step offered to a machine writes. */
+export type MachinePurpose = "plan" | "goal" | "review" | "design";
+
+/** The rules a machine gets on top of the step's prompt, by what the step writes. */
+function machineRules(purpose: MachinePurpose, machine: string): string {
+  if (purpose === "goal") return machineGoalRules(machine);
+  if (purpose === "review") return machineReviewRules(machine);
+  if (purpose === "design") return machineDesignRules(machine);
+  return machinePlanRules(machine);
 }
 
 /** A planning step offered to a machine: its full prompt and the agent whose step it is. */
@@ -62,7 +74,7 @@ export interface PlanAsk {
   prompt: string;
   agentId: string;
   /** What the step writes; a plan when not given. */
-  purpose?: "plan" | "goal" | "review";
+  purpose?: MachinePurpose;
 }
 
 export interface AskTurn {
@@ -175,7 +187,7 @@ export async function startLocalAsk(
     tier,
     ...(model ? { model } : {}),
     prompt: plan
-      ? `${plan.purpose === "goal" ? machineGoalRules(seat.name) : plan.purpose === "review" ? machineReviewRules(seat.name) : machinePlanRules(seat.name)}\n\n${plan.prompt}`.slice(0, 60_000)
+      ? `${machineRules(plan.purpose ?? "plan", seat.name)}\n\n${plan.prompt}`.slice(0, 60_000)
       : askPrompt({ machine: seat.name, project: project.name, repo: project.repo, branch, summary: input.summary, history: input.history, messages: input.messages }),
     maxSeconds: seconds,
     source: { path: `/api/nodes/jobs/${id}/source`, token },

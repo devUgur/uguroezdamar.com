@@ -387,6 +387,8 @@ Die Auswahlen `conversation`, `retry`, `cancel`, `team` und `approve_plan` setzt
 
 **Die Rolle.** `definitions/agents/designer/AGENT.md`: Modell `planner-strong`, Werkzeuge zum Lesen und `ask_owner`, schreibt nichts ins Repository. Skills `wireframes` und `interface-states` (Barrierefreiheit, Formulare, leere, ladende und fehlerhafte Zustände). Platz in der Planung (Migration `0065`, Tisch 4/2), eigene Figur.
 
+**Wo er zeichnet.** Wie der Plan geht der Entwurf zuerst an einen Rechner des Projekts (`planOnMachine`, Zweck `design`, `machineDesignRules`): Ugurs Abo und dessen stärkstes Modell zeichnen, ohne Werkzeuge der Plattform; offene Fragen stehen im Text. Nur ohne freien Rechner zeichnet die Cloud. Ein Projektprofil setzt der Designer nicht (Brief `implement`, ohne `project_profile`). Anlass war der erste Durchlauf auf dev am 03.12.2026: api-dev hat keinen Schlüssel für Claude oder Gemini, der Designer fiel auf Llama 3.3 zurück, scheiterte an den Werkzeugen und setzte nebenbei das Profil des Übungsprojekts.
+
 **Der Baustein.** Die Planung hat drei Schritte: Eingang → Entwurf → Planung (`definitions/flows/planning/2-design.md`). Zwei neue Felder eines Schritts im Ablauf-Compiler:
 - `when: design`: Der Schritt läuft nur, wenn das Vorhaben einen Entwurf will (`workflow/design.ts`, `designWanted`): Ugurs Wahl (`tasks.design`), sonst das Projektprofil (`design` in `profiles/catalog.ts`: an für Web-App, Mobile-App, Spiel und Website).
 - `gate: owner`: Nach dem Schritt hält der Ablauf (`awaiting_acceptance` auf diesem Schritt), bis Ugur freigibt oder Änderungen verlangt.

@@ -3,7 +3,7 @@ name: designer
 title: Designer
 description: Entwirft vor der Planung die Oberfläche eines Vorhabens: Bildschirme als HTML-Wireframes mit den Tokens des Projekts, Zustände und Abläufe.
 model: planner-strong
-tools: repo_list_files, repo_read_file, repo_search_code, knowledge_search, graph_neighbors, projects_list, tasks_list, project_profile, ask_owner, memory_update, memory_save
+tools: repo_list_files, repo_read_file, repo_search_code, knowledge_search, graph_neighbors, projects_list, tasks_list, ask_owner, memory_update, memory_save
 rules: delivery
 notes: Notizen:
 ---

@@ -3,7 +3,7 @@ name: design
 label: Entwurf
 role: designer
 produces: design
-brief: plan
+brief: implement
 reads: goal
 gate: owner
 when: design

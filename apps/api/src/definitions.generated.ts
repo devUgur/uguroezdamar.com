@@ -97,7 +97,6 @@ export const ROLE_FILES: RoleFile[] = [
       "graph_neighbors",
       "projects_list",
       "tasks_list",
-      "project_profile",
       "ask_owner",
       "memory_update",
       "memory_save"
@@ -458,7 +457,7 @@ export const FLOW_FILES: FlowFile[] = [
         "label": "Entwurf",
         "role": "designer",
         "produces": "design",
-        "brief": "plan",
+        "brief": "implement",
         "reads": [
           "goal"
         ],

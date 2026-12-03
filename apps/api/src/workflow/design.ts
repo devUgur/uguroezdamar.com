@@ -146,5 +146,17 @@ export async function publishDesign(env: Env, caller: Caller, run: WorkflowRunRo
   return { path, pullRequest: pull.url };
 }
 
+/**
+ * What the CLI is told on top of the design step's own prompt (ADR 0058, B3, like the plan): the owner's subscription
+ * draws the design. Its answer comes back as text and is cut to its last 24,000 characters, so the wireframes stay lean.
+ */
+export function machineDesignRules(machine: string): string {
+  return [
+    `Du entwirfst auf dem Rechner „${machine}“ in einem frischen Checkout des Projekts. Lies AGENTS.md, PRODUCT.md (das Ziel, falls vorhanden), die Gestaltung des Projekts (Tokens, bestehende Bildschirme) und gültige ADRs, bevor du zeichnest. Ändere keine Dateien; was du änderst, wird verworfen.`,
+    "Du hast hier keine Werkzeuge der Plattform: kein ask_owner, kein project_profile, kein memory_save. Was du nicht begründet annehmen kannst, nimmst du mit deiner Empfehlung an und nennst es im Text unter „Offene Fragen“; Ugur sieht den Entwurf vor der Freigabe.",
+    `Antwort samt Wireframes höchstens 22.000 Zeichen, höchstens ${MAX_SCREENS} Bildschirme: Wireframes zeigen Aufbau, Inhalte und Zustände, kein fertiges Design. Nach dem letzten Block nur noch die Übergabe.`,
+  ].join("\n");
+}
+
 /** The design cannot be published as it is; Ugur asks for changes. */
 export class DesignRefused extends Error {}
