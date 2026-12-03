@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "@ugur/core";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup, type PanelHandle } from "@ugur/ui";
 import { FrameProvider } from "../inspector/frame";
@@ -36,6 +36,7 @@ interface StageLayoutProps {
  */
 export function StageLayout({ desktop, open, onOpenChange, onCover, world, children, inspector, ...panel }: StageLayoutProps) {
   const stage = useRef<HTMLDivElement>(null);
+  const [stageElement, setStageElement] = useState<HTMLDivElement | null>(null);
   const ground = useRef<HTMLDivElement>(null);
   const cover = useCallback(
     (next: { left?: number; right?: number }) => {
@@ -53,6 +54,7 @@ export function StageLayout({ desktop, open, onOpenChange, onCover, world, child
     observer.observe(element);
     return () => observer.disconnect();
   }, [cover]);
+  useEffect(() => setStageElement(stage.current), []);
   const frame = useMemo(() => ({ onClose: () => onOpenChange(false), edge: desktop === false ? ("bottom" as const) : ("side" as const) }), [onOpenChange, desktop]);
   const framed = <FrameProvider value={frame}>{inspector}</FrameProvider>;
   return (
@@ -62,7 +64,7 @@ export function StageLayout({ desktop, open, onOpenChange, onCover, world, child
       {desktop === false ? (
         <>
           <div className="pointer-events-none absolute inset-0">{children}</div>
-          <InspectorDrawer open={open} onOpenChange={onOpenChange}>
+          <InspectorDrawer container={stageElement} open={open} onOpenChange={onOpenChange}>
             {framed}
           </InspectorDrawer>
         </>
