@@ -3,7 +3,7 @@
 import { memo, useDeferredValue, useMemo, useState } from "react";
 import { Columns3Icon, ListIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { Button, Input, StageDialog, ToggleGroup, ToggleGroupItem, useIsMobile } from "@ugur/ui";
-import { menuFrame } from "@/src/ui/menuFrame";
+import { menuDrawer, menuFrame } from "@/src/ui/menuFrame";
 import type { AgentSummary, OfficeDelivery, OfficeTask, ThreadProject } from "../../types";
 import type { Selection } from "../inspector/selection";
 import { ActiveFilters, BoardFilterMenu } from "./BoardFilterMenu";
@@ -42,6 +42,7 @@ export const BoardDialog = memo(function BoardDialog({ open, onOpenChange, conta
       title={`Tafel · ${title}`}
       description="Alle Aufgaben des Bereichs nach Status"
       className={menuFrame}
+      drawerClassName={menuDrawer}
       toolbar={
         <Button type="button" size="sm" onClick={() => onSelect({ kind: "new-task" })}>
           <PlusIcon data-icon="inline-start" />

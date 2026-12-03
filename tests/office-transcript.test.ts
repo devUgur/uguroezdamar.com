@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildTranscript, compactTokens } from "../apps/office/src/features/agents/ui/transcript/transcript.ts";
+import { summarize, workOfAnswers } from "../apps/office/src/features/agents/ui/transcript/turns.ts";
 import type { AgentEvent } from "../apps/office/src/features/agents/types.ts";
 
 /** ADR 0049: the Office reads a thread's events as one transcript, for cloud runs and the coder on a node alike. */
@@ -56,5 +57,38 @@ describe("the transcript of a thread", () => {
     expect(compactTokens(1_250)).toBe("1,3k");
     expect(compactTokens(48_000)).toBe("48k");
     expect(compactTokens(2_400_000)).toBe("2,4 Mio.");
+  });
+});
+
+describe("the work behind each answer", () => {
+  it("folds the steps of a run under the answer they led to, keyed by when it was written", () => {
+    const { entries } = buildTranscript([
+      event("user_message", { text: "Lies die README" }),
+      event("thinking", { step: 1 }),
+      event("model_result", { step: 1, model: "m" }, { tokensIn: 100, tokensOut: 10 }),
+      event("tool_call", { step: 1, tool: "repo_read_file", callId: "c1", args: "{}" }),
+      event("tool_result", { step: 1, tool: "repo_read_file", callId: "c1", ok: false, preview: "fehlt" }),
+      event("message", { text: "Die README fehlt." }),
+      event("user_message", { text: "Dann leg sie an" }),
+      event("thinking", { step: 1 }),
+      event("model_result", { step: 1, model: "m" }, { tokensIn: 50, tokensOut: 5 }),
+    ]);
+    const answer = entries.find((entry) => entry.kind === "text" && entry.final);
+    const { byAnswer, trailing } = workOfAnswers(entries);
+    const work = byAnswer.get(answer?.kind === "text" ? (answer.at ?? -1) : -1) ?? [];
+    expect(work.map((entry) => entry.kind)).toEqual(["step", "tool"]);
+    expect(summarize(work)).toMatchObject({ steps: 1, tools: 1, failed: 1, tokens: 110 });
+    expect(trailing.map((entry) => entry.kind)).toEqual(["step"]);
+  });
+
+  it("keeps a run that ended without an answer in front of the next one, marked", () => {
+    const { entries } = buildTranscript([
+      event("user_message", { text: "A" }),
+      event("thinking", { step: 1 }),
+      event("user_message", { text: "B" }),
+      event("message", { text: "Antwort auf B" }),
+    ]);
+    const [work] = [...workOfAnswers(entries).byAnswer.values()];
+    expect(work?.map((entry) => entry.kind)).toEqual(["step", "note"]);
   });
 });

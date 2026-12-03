@@ -120,6 +120,14 @@
 	}
 }
 
+/* The stage's one measure: every layer over the world keeps the same distance to its edge (the bar, the menus, the
+   drawers, the row at the bottom), and a menu begins below the bar at that same distance. */
+:root {
+	--stage-edge: 0.75rem;
+	--stage-bar: 2.75rem;
+	--stage-top: calc(var(--stage-edge) * 2 + var(--stage-bar));
+}
+
 /* LIGHT MODE */
 :root {
 	--background: 40 29% 94%; /* #F4F1EB */

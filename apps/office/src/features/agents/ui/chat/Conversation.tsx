@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState, useTransition } from "react";
-import { ArchiveIcon } from "lucide-react";
 import { Button, Skeleton, toast } from "@ugur/ui";
 import { archiveThread, loadChat } from "../../actions";
 import type { ChatView } from "../../types";
@@ -13,10 +12,12 @@ interface ConversationProps {
   known: ChatView | null;
   onLoaded: (view: ChatView) => void;
   onArchived: () => void;
+  /** The bar of the chats menu, where its controls go. */
+  bar: HTMLElement | null;
 }
 
 /** One conversation, loaded in place. Mounted anew for each thread. */
-export function Conversation({ threadId, known, onLoaded, onArchived }: ConversationProps) {
+export function Conversation({ threadId, known, onLoaded, onArchived, bar }: ConversationProps) {
   const [view, setView] = useState(known);
   const [failed, setFailed] = useState(false);
   const [archiving, startArchive] = useTransition();
@@ -59,24 +60,14 @@ export function Conversation({ threadId, known, onLoaded, onArchived }: Conversa
       catalog={view.catalog}
       liveOrigin={view.liveOrigin}
       onRefresh={() => void load()}
-      headerActions={
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Archivieren"
-          title="Archivieren"
-          disabled={archiving}
-          onClick={() =>
-            startArchive(async () => {
-              const result = await archiveThread(threadId);
-              if (result.ok) onArchived();
-              else toast.error(result.error ?? "Archivieren fehlgeschlagen.");
-            })
-          }
-        >
-          <ArchiveIcon />
-        </Button>
+      bar={bar}
+      archiving={archiving}
+      onArchive={() =>
+        startArchive(async () => {
+          const result = await archiveThread(threadId);
+          if (result.ok) onArchived();
+          else toast.error(result.error ?? "Archivieren fehlgeschlagen.");
+        })
       }
     />
   );

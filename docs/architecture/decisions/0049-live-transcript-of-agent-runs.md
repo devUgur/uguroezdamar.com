@@ -46,3 +46,13 @@ Punkt 8 schickte den Live-Text schon an `hubObjectName(tenantId)`. Ticket und Ve
 - Der Node-Host hält wie Cloudflare einen Hub je Name (`liveHub(name)`), samt eigener Zeile in `live_presence`.
 - Office und Portal reichen das Ticket unverändert weiter und bleiben, wie sie sind. Tickets leben 60 Sekunden; ein Deploy unterbricht höchstens eine Verbindung, die sich gerade aufbaut.
 - Belegt in `tests/api-live-ticket.test.ts`.
+
+## Nachtrag (03.12.2026): Ein Gespräch, die Schritte unter jeder Antwort
+
+Punkt 7 gab jedem Gespräch zwei Ansichten, **Chat** und **Protokoll**, umgeschaltet im Kopf. Der Owner fand das doppelt: Wer liest, will das Gespräch, und wer wissen will, wie eine Antwort entstand, will das an dieser Antwort sehen. Punkt 7 gilt deshalb so:
+
+- **Eine Ansicht.** Über jeder Antwort steht eingeklappt, was zu ihr führte: „Arbeitsschritte · 3 Schritte · 2 Werkzeuge · 66k Tokens“. Aufgeklappt ist das das Protokoll dieser Strecke, Schritt für Schritt wie bisher. Zugeordnet wird über den Zeitpunkt der Antwort: Das Ereignis `message` und die gespeicherte Nachricht tragen dasselbe `at` (`withOrigins` in `apps/api/src/origin.ts`, `workOfAnswers` in `apps/office/.../ui/transcript/turns.ts`).
+- Ein Lauf, der ohne Antwort endete, steht vor der nächsten Antwort, markiert mit „ohne Antwort beendet“. Was nach der letzten Antwort kommt (ein Lauf, ein Coder auf dem Rechner, ein Fehler), steht am Ende. **Gespräche eines Tickets** öffnen diese Schritte von selbst und zeigen sie live; der Live-Text kommt darunter.
+- Ältere Schritte lädt „Ältere Arbeitsschritte laden“ oben im Gespräch nach. Ältere Antworten, deren Schritte nicht geladen sind, zeigen wie bisher die Werkzeugnamen als stille Zeile.
+- **Der Kopf ist eine Zeile.** Im Chats-Menü stehen Titel, Verbrauch, ein Menü (Projekt wechseln, Archivieren) und Schließen in der Leiste des Menüs selbst; das Gespräch hat keinen zweiten Kopf. „live“ steht nur noch da, wenn die Verbindung fehlt, denn die Leiste des Büros zeigt sie schon. Im Inspector entfällt der Umschalter neben der Eingabe.
+- Der Aktivitätsstrom zeigt weiter die Schritte eines Laufs als Liste (`RunTranscript`), mit denselben Einträgen (`WorkEntry`).

@@ -48,7 +48,7 @@ function Hint({ label, children }: { label: string; children: ReactNode }) {
 /** The one bar of the office, over the world: where one is, whom and what to look at, and what waits. What it names depends on its own width, not on that of the window. */
 export function TopBar({ scope, live, waiting, view, inspectorOpen, onView, onInspector, onWaiting, children }: TopBarProps) {
   return (
-    <header className="@container pointer-events-auto flex h-11 min-w-0 items-center gap-1 rounded-xl border border-border bg-background/95 px-1.5 shadow-sm">
+    <header className="@container pointer-events-auto flex h-(--stage-bar) min-w-0 items-center gap-1 rounded-xl border border-border bg-background/95 px-1.5 shadow-sm">
       <Hint label="Seitenleiste (Strg B)">
         <SidebarTrigger />
       </Hint>

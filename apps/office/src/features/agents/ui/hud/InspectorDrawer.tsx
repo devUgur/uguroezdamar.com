@@ -41,7 +41,7 @@ export function InspectorDrawer({ container, open, onOpenChange, children }: Ins
     >
       <DrawerContent
         aria-label="Inspector"
-        className="absolute h-[calc(92dvh-0.5rem)] gap-1 overflow-hidden border border-border shadow-lg data-[vaul-drawer-direction=bottom]:inset-x-2 data-[vaul-drawer-direction=bottom]:bottom-2 data-[vaul-drawer-direction=bottom]:mx-auto data-[vaul-drawer-direction=bottom]:mt-0 data-[vaul-drawer-direction=bottom]:max-h-none data-[vaul-drawer-direction=bottom]:max-w-2xl data-[vaul-drawer-direction=bottom]:rounded-2xl data-[vaul-drawer-direction=bottom]:border"
+        className="absolute h-[calc(92dvh-var(--stage-edge))] gap-1 overflow-hidden border border-border shadow-lg data-[vaul-drawer-direction=bottom]:inset-x-(--stage-edge) data-[vaul-drawer-direction=bottom]:bottom-(--stage-edge) data-[vaul-drawer-direction=bottom]:mx-auto data-[vaul-drawer-direction=bottom]:mt-0 data-[vaul-drawer-direction=bottom]:max-h-none data-[vaul-drawer-direction=bottom]:max-w-2xl data-[vaul-drawer-direction=bottom]:rounded-2xl data-[vaul-drawer-direction=bottom]:border"
       >
         <DrawerTitle className="sr-only">Inspector</DrawerTitle>
         <DrawerDescription className="sr-only">Überblick und Details zur Auswahl im Büro. Nach oben ziehen für mehr, nach unten zum Schließen.</DrawerDescription>

@@ -3,7 +3,7 @@
 import { memo, useDeferredValue, useState, type ReactNode } from "react";
 import { LayersIcon, SearchIcon } from "lucide-react";
 import { Button, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle, Input, StageDialog, ToggleGroup, ToggleGroupItem } from "@ugur/ui";
-import { menuFrame } from "@/src/ui/menuFrame";
+import { menuDrawer, menuFrame } from "@/src/ui/menuFrame";
 import type { AgentSummary, OfficeScope } from "../../types";
 import { ProjectCard, type ProjectAction } from "./ProjectCard";
 import type { ProjectState } from "./summary";
@@ -47,6 +47,7 @@ export const ProjectsDialog = memo(function ProjectsDialog({ open, onOpenChange,
       title="Projekte"
       description="Alle Repositories, an denen das Team arbeitet"
       className={menuFrame}
+      drawerClassName={menuDrawer}
       toolbar={
         connect ? (
           <ToggleGroup type="single" variant="outline" size="sm" value={tab} onValueChange={(value) => value && setChosen(value === "connect" ? "connect" : "overview")} aria-label="Ansicht">

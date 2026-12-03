@@ -18,8 +18,10 @@ interface StageDialogProps {
   description: string
   /** Beside the title: tools of the dialog. */
   toolbar?: React.ReactNode
-  /** Where the dialog lies in its region. On a phone it comes from below and places itself. */
+  /** Where the dialog lies in its region. */
   className?: string
+  /** Where it lies on a phone, where it is a drawer from below: its insets, with the drawer's data-[vaul-drawer-direction=bottom] prefix. */
+  drawerClassName?: string
   children: React.ReactNode
 }
 
@@ -35,7 +37,7 @@ const drawerFrame =
  * button and a click beside it close it; it takes the focus and gives it back. On a phone it is a drawer from below
  * that one drags down to close.
  */
-function StageDialog({ open, onOpenChange, container, title, description, toolbar, className, children }: StageDialogProps) {
+function StageDialog({ open, onOpenChange, container, title, description, toolbar, className, drawerClassName, children }: StageDialogProps) {
   const content = React.useRef<HTMLDivElement>(null)
   const before = React.useRef<Element | null>(null)
   const phone = useIsMobile()
@@ -63,7 +65,7 @@ function StageDialog({ open, onOpenChange, container, title, description, toolba
           onInteractOutside={(event) => event.preventDefault()}
           onOpenAutoFocus={onOpenAutoFocus}
           onCloseAutoFocus={onCloseAutoFocus}
-          className={cn(surface, drawerFrame)}
+          className={cn(surface, drawerFrame, drawerClassName)}
         >
           <Header title={<DrawerTitle className={titleClass}>{title}</DrawerTitle>} description={<DrawerDescription className="sr-only">{description}</DrawerDescription>} toolbar={toolbar} close={<DrawerClose asChild>{closeButton}</DrawerClose>} narrow />
           {/* Dragged by its grip and header, not by its text: vaul captures the pointer on every press, and a captured pointer selects nothing; with a mouse its style makes the drawer unselectable. */}
@@ -119,7 +121,8 @@ function Header({ title, description, toolbar, close, narrow = false }: { title:
         narrow ? "grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-2 pt-1" : "flex flex-wrap"
       )}
     >
-      <div className="mr-auto flex min-w-0 items-baseline gap-2">
+      {/* In the grid no auto margin: it would size the title to its full length and lay it over the tools. */}
+      <div className={cn("flex min-w-0 items-baseline gap-2", !narrow && "mr-auto")}>
         {title}
         {description}
       </div>

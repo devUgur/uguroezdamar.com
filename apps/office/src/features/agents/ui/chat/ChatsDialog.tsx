@@ -4,7 +4,7 @@ import { memo, useCallback, useEffect, useRef, useState, useTransition } from "r
 import { cn } from "@ugur/core";
 import { MessagesSquareIcon, PlusIcon } from "lucide-react";
 import { Button, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, StageDialog, toast } from "@ugur/ui";
-import { menuFrame } from "@/src/ui/menuFrame";
+import { menuDrawer, menuFrame } from "@/src/ui/menuFrame";
 import { selectField } from "@/src/ui/parts";
 import { useProjectNames } from "../projects/marks";
 import { loadThreads, startThread } from "../../actions";
@@ -41,6 +41,10 @@ export const ChatsDialog = memo(function ChatsDialog({ open, onOpenChange, conta
   const [listOpen, setListOpen] = useState(false);
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
   const listButton = useRef<HTMLButtonElement>(null);
+  /** Where the open conversation puts its controls: the menu's own bar, so there is one row above it and not two. */
+  const [bar, setBar] = useState<HTMLDivElement | null>(null);
+  /** Titles as the conversations themselves last said them; a new chat gets its title after the first answer. */
+  const [titles, setTitles] = useState<Record<string, string>>({});
 
   const reload = useCallback(() => {
     loadThreads().then(setThreads, () => toast.error("Die Chats ließen sich nicht laden."));
@@ -49,13 +53,18 @@ export const ChatsDialog = memo(function ChatsDialog({ open, onOpenChange, conta
     if (open) reload();
     else setListOpen(false);
   }, [open, reload]);
-  const keep = useCallback((view: ChatView) => void seen.current.set(view.detail.thread.id, view), []);
+  const keep = useCallback((view: ChatView) => {
+    const { id, title } = view.detail.thread;
+    seen.current.set(id, view);
+    if (title) setTitles((known) => (known[id] === title ? known : { ...known, [id]: title }));
+  }, []);
 
   // On the company level the owner picks the project himself; inside a project the office has picked it already.
   const [picked, setPicked] = useState<string>(ALL);
   const filter = scope ?? (picked === ALL ? null : picked);
   const shown = threads && filter ? threads.filter((thread) => (filter === NONE ? !thread.projectId : thread.projectId === filter)) : threads;
   const current = threadId ?? shown?.[0]?.id ?? null;
+  const heading = current ? (titles[current] ?? threads?.find((thread) => thread.id === current)?.title ?? "Neuer Chat") : "Chats";
 
   function select(id: string) {
     setListOpen(false);
@@ -82,15 +91,17 @@ export const ChatsDialog = memo(function ChatsDialog({ open, onOpenChange, conta
       open={open}
       onOpenChange={onOpenChange}
       container={container}
-      title={`Chats · ${title}`}
-      description="Alle Gespräche mit dem Team"
+      title={heading}
+      description={`Chats · ${title}: alle Gespräche mit dem Team`}
       className={menuFrame}
+      drawerClassName={menuDrawer}
       toolbar={
-        <Button ref={listButton} type="button" variant="outline" size="sm" className="@3xl:hidden" aria-expanded={listOpen} onClick={() => setListOpen(true)}>
-          <MessagesSquareIcon data-icon="inline-start" />
-          Alle Chats
-          {threads ? <span className="text-muted-foreground tabular-nums">{shown?.length ?? 0}</span> : null}
-        </Button>
+        <div className="flex items-center gap-0.5">
+          <div ref={setBar} className="contents" />
+          <Button ref={listButton} type="button" variant="ghost" size="icon-sm" className="@3xl:hidden" aria-label={`Alle Chats${shown ? ` (${shown.length})` : ""}`} title="Alle Chats" aria-expanded={listOpen} onClick={() => setListOpen(true)}>
+            <MessagesSquareIcon />
+          </Button>
+        </div>
       }
     >
       <div ref={setFrame} className="relative flex min-h-0 flex-1">
@@ -119,6 +130,7 @@ export const ChatsDialog = memo(function ChatsDialog({ open, onOpenChange, conta
               threadId={current}
               known={seen.current.get(current) ?? null}
               onLoaded={keep}
+              bar={bar}
               onArchived={() => {
                 seen.current.delete(current);
                 onThread(null);

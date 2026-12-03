@@ -257,7 +257,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
         }
       >
         <div ref={setStage} className="@container/stage absolute inset-0 overflow-hidden">
-          <div className="relative z-10 p-3">
+          <div className="relative z-10 p-(--stage-edge)">
             <TopBar
               scope={here}
               live={status}
@@ -289,7 +289,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
           <div
             inert={docked}
             className={cn(
-              "absolute inset-x-3 bottom-3 grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-2 transition-[opacity,translate] duration-300 ease-out motion-reduce:transition-none @5xl/stage:grid-cols-[1fr_minmax(0,42rem)_1fr]",
+              "absolute inset-x-(--stage-edge) bottom-(--stage-edge) grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-2 transition-[opacity,translate] duration-300 ease-out motion-reduce:transition-none @5xl/stage:grid-cols-[1fr_minmax(0,42rem)_1fr]",
               docked && "pointer-events-none translate-y-4 opacity-0",
             )}
           >
