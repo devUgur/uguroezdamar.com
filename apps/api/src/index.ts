@@ -46,6 +46,7 @@ import { handleTasks } from "./work/tasks.ts";
 import { HandoffError, issueHandoff, redeemHandoff } from "./handoff.ts";
 import { handlePolicies } from "./policy/routes.ts";
 import { handleInitiatives } from "./work/initiatives.ts";
+import { situationOf } from "./work/situation.ts";
 import { handleMcp } from "./mcp/server.ts";
 import { handleToolServers, serverToolByName } from "./mcp/servers.ts";
 import { createMcpToken, listMcpDevices, revokeMcpToken } from "./mcp/tokens.ts";
@@ -517,6 +518,12 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
 
   const initiatives = await handleInitiatives(request, env, caller, path);
   if (initiatives) return initiatives;
+
+  // What is due now, per project and for the firm (flow-plan.md, K3); computed without a model.
+  if (path === "/api/situation" && request.method === "GET") {
+    const project = url.searchParams.get("project")?.trim().slice(0, 100) ?? "";
+    return json(await situationOf(env, caller.tenantId, project));
+  }
 
   const sprints = await handleSprints(request, env, caller, path);
   if (sprints) return sprints;

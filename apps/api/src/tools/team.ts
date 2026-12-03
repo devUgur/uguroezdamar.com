@@ -3,6 +3,7 @@ import type { Env } from "../env.ts";
 import { z } from "zod";
 import { defineTool } from "../core/tool.ts";
 import type { Tool } from "./port.ts";
+import { situationOf } from "../work/situation.ts";
 
 /**
  * Who works on what right now (ADR 0051). A conversation with an agent is its own thread and knows nothing of the run
@@ -10,6 +11,8 @@ import type { Tool } from "./port.ts";
  * conversations (runtime/thread-runtime.ts), so runs on tickets pay no tokens for it.
  */
 export const TEAM_STATUS = "team_status";
+/** What is due now (flow-plan.md, K3); like team_status only in conversations. */
+export const SITUATION = "situation";
 
 const LAST_EVENTS = 6;
 const STEP_TEXT = 160;
@@ -126,7 +129,17 @@ const teamStatus = defineTool({
   },
 });
 
-export const teamTools: Tool[] = [teamStatus];
+const situation = defineTool({
+  name: SITUATION,
+  description:
+    "Was jetzt dran ist: je Projekt offene Rückfragen, Abnahmen, Freigaben, blockierte und bereite Tickets, Sprints, fehlendes Ziel, Autonomie; dazu die wichtigsten nächsten Schritte in der empfohlenen Reihenfolge. Ohne Projekt im Gespräch für alle Projekte. Für Fragen wie „Was sollen wir jetzt machen?“ und bevor du sagst, es gebe nichts zu tun.",
+  input: z.object({ project: z.string().max(100).optional().describe("Projekt-ID; leer = das Projekt des Gesprächs, auf Firmenebene alle") }),
+  async run(args, context) {
+    return situationOf(context.env, context.tenantId, args.project?.trim() || context.projectId || "");
+  },
+});
+
+export const teamTools: Tool[] = [teamStatus, situation];
 
 /** What a conversation adds to an agent's prompt; a run on a ticket does not get it. */
 export function conversationRule(seat: { name: string; online: boolean; cloudReason?: string } | null): string {
@@ -134,6 +147,7 @@ export function conversationRule(seat: { name: string; online: boolean; cloudRea
     "",
     "Dies ist ein Gespräch mit Ugur, kein Ticket: Antworte ihm direkt in normalem Text, auch wenn dein Auftrag oben ein festes Ausgabeformat nennt.",
     `Fragt er, was du oder jemand im Team gerade tut oder warum etwas wartet, rufe ${TEAM_STATUS} auf; du selbst weißt von deinen Läufen an Tickets sonst nichts.`,
+    `Fragt er, was als Nächstes zu tun ist, oder weiß er nicht weiter, rufe ${SITUATION} auf und schlage aus dessen „next“ konkrete Schritte vor; der erste ist die Empfehlung der Plattform. Sag nie, es gebe nichts zu tun, ohne ${SITUATION} gelesen zu haben.`,
     ...(seat
       ? [
           `Du bist „Developer · ${seat.name}“, der Entwickler am Rechner „${seat.name}“ (gerade ${seat.online ? "online" : "offline"}). Antworte als dieser Entwickler, nicht als der Entwickler in der Cloud; der ist ein eigener Kollege.`,
