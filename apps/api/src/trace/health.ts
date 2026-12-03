@@ -7,8 +7,9 @@ import { ruleProject } from "./policy.ts";
 /**
  * How the tracing of one project stands (ADR 0062, H4; plan 14.3): the latest webhook, the integration branch's head at
  * GitHub and in the mirror, the inbox's failed and dead deliveries of its repository, the closings that wait on CI and
- * the catch-up's last error. The API decides what is wrong, so the CLI, the deploy's smoke and the office (N6) show
- * the same: `problems` make it unhealthy, `warnings` only need a look.
+ * the catch-up's last error, and whether the manifest of the environments reads (ADR 0063). The API decides what is
+ * wrong, so the CLI, the deploy's smoke and the office (N6) show the same: `problems` make it unhealthy, `warnings`
+ * only need a look.
  *
  * The inbox belongs to the platform and knows repositories, not tenants: every tenant with the repository sees how
  * many of its deliveries failed, only the platform's owner sees their errors and ids (to retry or dismiss them).
@@ -23,6 +24,8 @@ export interface GitHealth {
   inbox: { failed: number; dead: number; lastError: string | null; deliveries: { id: string; event: string; state: string; error: string | null; at: number }[] };
   closings: { waiting: number; failed: number; oldestAge: number | null; items: { key: string | null; title: string; rule: string; ciSha: string | null; state: string; age: number }[] };
   sync: { done: boolean; commits: number; error: string | null; at: number } | null;
+  /** The manifest's last reading and the newest deployment the mirror has (ADR 0063, E1). */
+  environments: { manifest: string | null; error: string | null; lastDeploymentAt: number | null };
 }
 
 /** A closing that waited this long without CI deserves a look; the cron asks after five minutes (H3). */
@@ -38,7 +41,7 @@ export async function gitHealth(env: Env, tenantId: string, projectId: string): 
   const now = Math.floor(Date.now() / 1000);
 
   const owner = tenantId === OWNER_TENANT;
-  const [key, webhook, inbox, troubled, mirror, sync, counts, items] = await Promise.all([
+  const [key, webhook, inbox, troubled, mirror, sync, counts, items, manifest, deployment] = await Promise.all([
     env.DB.prepare("SELECT key FROM projects WHERE tenant_id = ? AND id = ?").bind(tenantId, projectId).first<{ key: string | null }>(),
     // The inbox belongs to the platform; a project sees the deliveries of its own repository only.
     env.DB.prepare("/* tenant:platform */ SELECT event, received_at FROM github_inbox WHERE repo = ? ORDER BY received_at DESC LIMIT 1").bind(repo).first<{ event: string; received_at: number }>(),
@@ -55,6 +58,8 @@ export async function gitHealth(env: Env, tenantId: string, projectId: string): 
       `SELECT r.rule, r.ci_sha, r.state, r.created_at, t.number, t.title FROM trace_rules r JOIN tasks t ON t.tenant_id = r.tenant_id AND t.id = r.task_id
         WHERE r.tenant_id = ? AND r.project_id = ? AND r.state IN ('pending', 'failed') ORDER BY r.created_at LIMIT 20`,
     ).bind(tenantId, projectId).all<{ rule: string; ci_sha: string | null; state: string; created_at: number; number: number | null; title: string }>(),
+    env.DB.prepare("SELECT state, error FROM project_manifests WHERE tenant_id = ? AND project_id = ?").bind(tenantId, projectId).first<{ state: string; error: string | null }>(),
+    env.DB.prepare("SELECT MAX(updated_at) AS at FROM deployments WHERE tenant_id = ? AND project_id = ?").bind(tenantId, projectId).first<{ at: number | null }>(),
   ]);
 
   let github: string | null = null;
@@ -91,6 +96,7 @@ export async function gitHealth(env: Env, tenantId: string, projectId: string): 
       items: items.results.map((row) => ({ key: taskKey(key?.key, row.number), title: row.title, rule: row.rule, ciSha: row.ci_sha, state: row.state, age: now - row.created_at })),
     },
     sync: sync ? { done: Boolean(sync.done), commits: sync.commits, error: sync.error, at: sync.updated_at } : null,
+    environments: { manifest: manifest?.state ?? null, error: manifest?.error ?? null, lastDeploymentAt: deployment?.at === null || deployment?.at === undefined ? null : Number(deployment.at) },
   };
 
   if (health.inbox.dead) health.problems.push(`${health.inbox.dead} Zustellung(en) von GitHub aufgegeben (dead)`);
@@ -102,6 +108,7 @@ export async function gitHealth(env: Env, tenantId: string, projectId: string): 
     health.warnings.push(`Ein Abschluss wartet seit ${Math.round(health.closings.oldestAge / 60)} Minuten auf CI`);
   }
   if (health.sync?.error) health.warnings.push(`Einlesen: ${health.sync.error}`);
+  if (health.environments.manifest === "invalid") health.warnings.push(`.github/platform.json fehlerhaft: ${health.environments.error ?? "unbekannt"}`);
   if (!health.webhook.lastAt) health.warnings.push("Noch kein Webhook von GitHub angekommen");
   health.ok = health.problems.length === 0;
   return health;

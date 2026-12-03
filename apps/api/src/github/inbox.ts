@@ -1,6 +1,7 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { OWNER_TENANT } from "../tenancy.ts";
+import { MANIFEST_PATH } from "../environments/manifest.ts";
 import { withoutAddresses } from "../trace/refs.ts";
 import { type DeliveryPayload, handleEvent } from "./events/index.ts";
 
@@ -37,7 +38,8 @@ const pick = (value: unknown, keys: readonly string[]): Json => {
 const login = (value: unknown) => (value && typeof value === "object" ? pick(value, ["login"]) : value);
 
 /**
- * The payload as stored: only what the handlers read. No diffs, no file lists beyond PRODUCT.md, no e-mail addresses
+ * The payload as stored: only what the handlers read. No diffs, no file lists beyond PRODUCT.md and the platform
+ * manifest, no e-mail addresses
  * (NV7): commit authors keep name and login, messages and pull request texts lose addresses as the mirror does.
  */
 export function trimPayload(event: string, payload: Json): Json {
@@ -55,7 +57,7 @@ export function trimPayload(event: string, payload: Json): Json {
       ...(payload.pusher ? { pusher: pick(payload.pusher, ["name"]) } : {}),
       commits: commits.map((entry) => {
         const commit = object(entry);
-        const files = (list: unknown) => (Array.isArray(list) ? list.filter((path) => path === "PRODUCT.md") : []);
+        const files = (list: unknown) => (Array.isArray(list) ? list.filter((path) => path === "PRODUCT.md" || path === MANIFEST_PATH) : []);
         return {
           ...pick(commit, ["id", "timestamp"]),
           message: typeof commit.message === "string" ? withoutAddresses(commit.message).slice(0, MAX_MESSAGE) : undefined,
@@ -83,6 +85,20 @@ export function trimPayload(event: string, payload: Json): Json {
     };
   }
   if (event === "check_suite") return { ...base, check_suite: pick(payload.check_suite, ["head_sha", "status", "conclusion", "latest_check_runs_count"]) };
+  if (event === "deployment" || event === "deployment_status") {
+    const deployment = object(payload.deployment);
+    const pr = object(deployment.payload).pr;
+    return {
+      ...base,
+      deployment: {
+        ...pick(deployment, ["id", "sha", "ref", "environment", "created_at", "updated_at"]),
+        // Of the deployment's own payload only the pull request it names (E4); the rest is the workflow's business.
+        ...(Number.isInteger(pr) ? { payload: { pr } } : {}),
+        creator: login(deployment.creator),
+      },
+      ...(event === "deployment_status" ? { deployment_status: pick(payload.deployment_status, ["state", "environment_url", "log_url", "target_url", "created_at"]) } : {}),
+    };
+  }
   // The issue's text becomes the ticket's description (ADR 0032), so it is kept as written.
   if (event === "issues") return { ...base, issue: pick(payload.issue, ["number", "title", "body", "state", "html_url", "updated_at"]) };
   return base;

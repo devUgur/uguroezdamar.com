@@ -15,6 +15,11 @@ export function fakeGithub(repo: string) {
   const rulesets = new Map<string, unknown[]>();
   /** Changed files of a commit, as GET /repos/{r}/commits/{sha} lists them. */
   const files = new Map<string, { filename: string; status: string; additions: number; deletions: number; patch?: string; previous_filename?: string }[]>();
+  /** Deployments, newest last as they were created, with their statuses newest first (ADR 0063). */
+  const deployments: { id: number; sha: string; ref: string; environment: string; payload?: unknown; creator: { login: string }; created_at: string }[] = [];
+  const deploymentStatuses = new Map<number, { state: string; environment_url?: string; log_url?: string; target_url?: string; created_at: string }[]>();
+  /** Files written by a commit, by "<path>@<sha>" (null: deleted), as GET /repos/{r}/contents/{path}?ref= reads them. */
+  const contents = new Map<string, string | null>();
   let clock = Date.parse("2026-11-01T10:00:00Z");
   const calls: string[] = [];
   /** Paths containing one of these answer 502, as GitHub does when it has trouble. */
@@ -84,9 +89,33 @@ export function fakeGithub(repo: string) {
       const deletions = list.reduce((sum, file) => sum + file.deletions, 0);
       return json({ ...asApi(id), html_url: `https://github.com/${repo}/commit/${id}`, stats: { additions, deletions, total: additions + deletions }, files: list });
     }
+    if (url.pathname === `${base}/deployments`) return json([...deployments].reverse().slice(0, Number(url.searchParams.get("per_page") ?? 30)));
+    const rest = url.pathname.startsWith(`${base}/`) ? url.pathname.slice(base.length) : "";
+    const deploymentStatus = /^\/deployments\/(\d+)\/statuses$/.exec(rest);
+    if (deploymentStatus) return json((deploymentStatuses.get(Number(deploymentStatus[1])) ?? []).slice(0, Number(url.searchParams.get("per_page") ?? 30)));
+    const compare = /^\/compare\/([0-9a-f]{40})\.\.\.([0-9a-f]{40})$/.exec(rest);
+    if (compare) {
+      const before = new Set(reachable(compare[1] ?? ""));
+      const ahead = reachable(compare[2] ?? "").filter((id) => !before.has(id)).reverse();
+      const behind = [...before].some((id) => !reachable(compare[2] ?? "").includes(id));
+      const per = Number(url.searchParams.get("per_page") ?? 250);
+      const page = Number(url.searchParams.get("page") ?? 1);
+      const status = ahead.length ? (behind ? "diverged" : "ahead") : behind ? "behind" : "identical";
+      return json({ status, ahead_by: ahead.length, commits: ahead.slice((page - 1) * per, page * per).map(asApi) });
+    }
+    const content = /^\/contents\/(.+)$/.exec(rest);
+    if (content) {
+      // A file as of a branch or commit: the newest commit behind it that wrote it (null: deleted).
+      const ref = url.searchParams.get("ref") ?? "main";
+      const path = decodeURIComponent(content[1] ?? "");
+      const writer = reachable(branches.get(ref) ?? ref).find((id) => contents.has(`${path}@${id}`));
+      const text = writer ? contents.get(`${path}@${writer}`) : null;
+      // GitHub breaks the Base64 into lines of 60 characters.
+      return typeof text === "string" ? json({ type: "file", encoding: "base64", content: Buffer.from(text).toString("base64").replace(/(.{60})/g, "$1\n") }) : json({ message: "Not Found" }, 404);
+    }
     const rules = new RegExp(`^${base}/rules/branches/(.+)$`).exec(url.pathname);
     if (rules) return json(rulesets.get(decodeURIComponent(rules[1] ?? "")) ?? []);
     return json({ message: "Not Found" }, 404);
   }));
-  return { sha, commit, put, branches, pullCommits, suites, runs, statuses, protection, rulesets, files, calls, failing, asApi };
+  return { sha, commit, put, branches, pullCommits, suites, runs, statuses, protection, rulesets, files, calls, failing, asApi, deployments, deploymentStatuses, contents };
 }

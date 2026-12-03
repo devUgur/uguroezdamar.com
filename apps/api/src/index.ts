@@ -47,6 +47,7 @@ import { listPreviews } from "./workstation/previews.ts";
 import { handleSprints } from "./work/sprints.ts";
 import { handleTasks } from "./work/tasks.ts";
 import { ensureProjectKeys, handleKeys } from "./trace/keys.ts";
+import { handleEnvironments, platformSchema } from "./environments/routes.ts";
 import { handleGit } from "./trace/routes.ts";
 import { HandoffError, issueHandoff, redeemHandoff } from "./handoff.ts";
 import { handlePolicies } from "./policy/routes.ts";
@@ -561,6 +562,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   if (keys) return keys;
   const git = await handleGit(request, env, caller, path, new URL(request.url));
   if (git) return git;
+  const environments = await handleEnvironments(request, env, caller, path);
+  if (environments) return environments;
   const tasks = await handleTasks(request, env, caller, path);
   if (tasks) return tasks;
 
@@ -760,6 +763,8 @@ export default {
     await loadGithubApp(env);
     const url = new URL(request.url);
     if (url.pathname === "/webhooks/github") return handleGithubWebhook(request, env, background);
+    // The manifest's schema is public, so editors can check .github/platform.json (ADR 0063).
+    if (url.pathname === "/schemas/platform.json" && request.method === "GET") return platformSchema();
     if (!url.pathname.startsWith("/api/")) return json({ service: "uguroezdamar-api", env: env.API_ENV || "production" });
     try {
       return await handleApi(request, env, url);

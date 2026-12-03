@@ -1,5 +1,7 @@
 import type { Env } from "../../env.ts";
 import { emit } from "../../events.ts";
+import { MANIFEST_PATH } from "../../environments/manifest.ts";
+import { manifestAfterPush } from "../../environments/sync.ts";
 import { TraceGithubError, repoReader } from "../../trace/github.ts";
 import { ruleProject } from "../../trace/policy.ts";
 import { applyPushRules } from "../../trace/rules.ts";
@@ -59,7 +61,8 @@ export async function onPush(env: Env, payload: PushPayload, installationId: num
   if (!projects.length) return { status: 202, body: { ok: true, ignored: "push_untracked_repository" } };
   const branch = ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : null;
   // ADR 0059, Z4: a change of the goal is marked; the next review of the plan reads the new PRODUCT.md.
-  const goalTouched = (payload.commits ?? []).some((commit) => [...(commit.added ?? []), ...(commit.modified ?? []), ...(commit.removed ?? [])].includes("PRODUCT.md"));
+  const touched = (path: string) => (payload.commits ?? []).some((commit) => [...(commit.added ?? []), ...(commit.modified ?? []), ...(commit.removed ?? [])].includes(path));
+  const goalTouched = touched("PRODUCT.md");
 
   let reindexed = 0;
   let mirrored = 0;
@@ -91,6 +94,13 @@ export async function onPush(env: Env, payload: PushPayload, installationId: num
     }
     const target = integrationBranch(project);
     if (branch !== target || payload.deleted) continue;
+    // ADR 0063, E1: the manifest of the integration branch says which apps the project delivers.
+    try {
+      await manifestAfterPush(env, { tenantId: project.tenant_id, projectId: project.id, repo: project.repo, integration: target }, (payload.after ?? "").toLowerCase(), touched(MANIFEST_PATH), () =>
+        repoReader(env, project.tenant_id, project.repo, 2));
+    } catch (error) {
+      failures.push(`${project.id}: ${error instanceof Error ? error.message : String(error)}`);
+    }
     if (goalTouched) await env.DB.prepare("UPDATE projects SET goal_changed_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(project.tenant_id, project.id).run();
     await env.INDEXER.get(`${project.tenant_id}:${project.id}`)
       .start({ tenantId: project.tenant_id, projectId: project.id, repo: project.repo, ref: target })

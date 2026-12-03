@@ -1,5 +1,6 @@
 import type { Env } from "../env.ts";
 import { loadGithubApp } from "../github/app-store.ts";
+import { syncEnvironments } from "../environments/sync.ts";
 import { githubMode } from "../github/credentials.ts";
 import { encodePath, type GithubCommit, type RepoReader, repoReader, TraceGithubError } from "./github.ts";
 import { fromGithubCommit, type MirrorProject, newCommitsBehind, recordCommits, setRef, tenantKeys } from "./mirror.ts";
@@ -8,14 +9,15 @@ import { fromGithubCommit, type MirrorProject, newCommitsBehind, recordCommits, 
  * Fills the Git mirror where no webhook did (ADR 0062, N3): the catch-up reads the history of the integration and
  * default branch page by page, at most 2,000 commits or twelve months (NV8), and goes on where it stopped; the
  * reconciliation compares GitHub's branch heads with the mirror and fetches what a lost webhook left out. Both run in
- * the cron and on the owner's "Neu einlesen", always within a budget of requests.
+ * the cron and on the owner's "Neu einlesen", always within a budget of requests. The same reader then takes the
+ * manifest and the deployments along (environments/sync.ts, ADR 0063).
  */
 export const HISTORY_LIMIT = 2_000;
 const HISTORY_DAYS = 365;
 const PAGE = 100;
 /** Requests a project may spend in one cron tick, and all projects together. */
-const CRON_BUDGET_PER_PROJECT = 6;
-const CRON_BUDGET = 40;
+const CRON_BUDGET_PER_PROJECT = 8;
+const CRON_BUDGET = 48;
 
 interface ProjectRow {
   id: string;
@@ -34,6 +36,8 @@ export interface SyncReport {
   commits: number;
   /** Per branch of the catch-up: how far it got. */
   history: { ref: string; commits: number; done: boolean; error: string | null }[];
+  /** The manifest when it was read again, and the deployments taken over (ADR 0063, E1). */
+  environments: { manifest: string | null; deployments: number; error: string | null } | null;
   error: string | null;
 }
 
@@ -106,7 +110,7 @@ export async function syncProject(env: Env, tenantId: string, projectId: string,
     .bind(tenantId, projectId).first<ProjectRow>();
   if (!project?.repo) return null;
   const mirror: MirrorProject = { tenantId, projectId, repo: project.repo };
-  const report: SyncReport = { projectId, changed: 0, removed: 0, commits: 0, history: [], error: null };
+  const report: SyncReport = { projectId, changed: 0, removed: 0, commits: 0, history: [], environments: null, error: null };
   let reader: RepoReader;
   try {
     reader = await repoReader(env, tenantId, project.repo, budget);
@@ -124,6 +128,8 @@ export async function syncProject(env: Env, tenantId: string, projectId: string,
     if (!(error instanceof TraceGithubError)) throw error;
     report.error = error.message;
   }
+  // Before the old history: what is deployed now matters more than last year's commits.
+  report.environments = await syncEnvironments(env, { tenantId, projectId, repo: project.repo, integration: branches[0] ?? "main" }, reader);
   for (const ref of branches) {
     if (reader.left() <= 0) break;
     report.history.push(await catchUp(env, mirror, reader, ref, keys));

@@ -177,6 +177,50 @@ CREATE TABLE delegations (
   updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
 );
 
+CREATE TABLE deployments (
+  tenant_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  id BIGINT NOT NULL,
+  environment TEXT NOT NULL,
+  app TEXT,
+  slot TEXT,
+  stage TEXT,
+  sha TEXT NOT NULL,
+  ref TEXT,
+  
+  
+  pull_number BIGINT,
+  integration_head BIGINT NOT NULL DEFAULT 0,
+  state TEXT NOT NULL CHECK (state IN ('queued', 'pending', 'in_progress', 'success', 'failure', 'error', 'inactive')),
+  url TEXT,
+  log_url TEXT,
+  creator_login TEXT,
+  created_at BIGINT NOT NULL,
+  updated_at BIGINT NOT NULL,
+  
+  linked_at BIGINT,
+  PRIMARY KEY (tenant_id, project_id, id)
+);
+
+CREATE TABLE environments (
+  tenant_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  app TEXT NOT NULL,
+  slot TEXT NOT NULL,
+  stage TEXT NOT NULL CHECK (stage IN ('production', 'dev', 'preview')),
+  
+  environment TEXT NOT NULL,
+  
+  url TEXT,
+  ref TEXT,
+  pull_number BIGINT,
+  state TEXT NOT NULL CHECK (state IN ('pending', 'active', 'failed', 'inactive')),
+  deployment_id BIGINT,
+  sha TEXT,
+  updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  PRIMARY KEY (tenant_id, project_id, app, slot)
+);
+
 CREATE TABLE eval_cases (
   id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL,
@@ -579,12 +623,44 @@ CREATE TABLE previews (
   PRIMARY KEY (tenant_id, project_id, alias)
 );
 
+CREATE TABLE project_apps (
+  tenant_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  app TEXT NOT NULL,
+  path TEXT,
+  kind TEXT,
+  target TEXT,
+  
+  production_url TEXT,
+  dev_url TEXT,
+  account TEXT,
+  
+  vercel_project TEXT,
+  preview BIGINT NOT NULL DEFAULT 0,
+  health TEXT,
+  source TEXT NOT NULL CHECK (source IN ('manifest', 'observed')),
+  position BIGINT NOT NULL DEFAULT 0,
+  updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  PRIMARY KEY (tenant_id, project_id, app)
+);
+
 CREATE TABLE project_key_aliases (
   tenant_id TEXT NOT NULL,
   key TEXT NOT NULL,
   project_id TEXT NOT NULL REFERENCES projects(id),
   created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
   PRIMARY KEY (tenant_id, key)
+);
+
+CREATE TABLE project_manifests (
+  tenant_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('present', 'absent', 'invalid')),
+  ref TEXT NOT NULL,
+  head_sha TEXT,
+  error TEXT,
+  read_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  PRIMARY KEY (tenant_id, project_id)
 );
 
 CREATE TABLE project_policies (
@@ -969,6 +1045,7 @@ CREATE INDEX github_inbox_received ON github_inbox (received_at);
 CREATE INDEX idx_agents_definition_active ON agents(definition_id, active);
 CREATE INDEX idx_approvals_status ON approvals(status, created_at);
 CREATE INDEX idx_approvals_tenant ON approvals(tenant_id, status);
+CREATE INDEX idx_deployments_environment ON deployments (tenant_id, project_id, environment, id);
 CREATE INDEX idx_events_tenant ON events(tenant_id, id);
 CREATE INDEX idx_events_tenant_agent ON events(tenant_id, agent_id, id);
 CREATE INDEX idx_events_tenant_project ON events(tenant_id, project_id, id);
