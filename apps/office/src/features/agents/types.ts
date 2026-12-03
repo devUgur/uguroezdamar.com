@@ -118,6 +118,8 @@ export interface ThreadProject {
   visibility: "public" | "private";
   /** strict: only providers without data evaluation may see this project (ADR 0033). */
   modelPolicy?: "strict" | "open";
+  /** What kind of project it is (ADR 0058, B1): decides whether a new initiative is designed first (O4). */
+  profile?: string | null;
 }
 
 export interface ThreadDetail {
@@ -393,6 +395,25 @@ export interface OfficeInitiative {
   review?: OfficeDelivery | null;
   /** The review's patch while it waits for Ugur, checked against the plan as it is now. */
   patch?: ReviewPatch | null;
+  /** The design before the plan (orchestration plan O4); missing from an API before it. */
+  design?: OfficeDesign;
+}
+
+/** An initiative's design (agent API: GET /api/initiatives, O4): whether it gets one, and the newest draft. */
+export interface OfficeDesign {
+  wanted: boolean;
+  /** Ugur chose it for this initiative; false when the project's profile decided. */
+  chosen: boolean;
+  version: number | null;
+  /** The Designer's text in Markdown, the wireframes named in it. */
+  text: string | null;
+  /** One HTML document per screen, shown in a sandbox without scripts. */
+  screens: { name: string; html: string }[];
+  /** Why it cannot be approved as it is; empty when it can. */
+  problems: string[];
+  /** Where it lies in the repository once approved, and its pull request. */
+  path: string;
+  pullRequest: string | null;
 }
 
 /** A review's patch in Ugur's words (agent API: GET /api/initiatives, ADR 0059, Z4). */

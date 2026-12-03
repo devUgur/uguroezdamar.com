@@ -3,8 +3,17 @@ import type { OfficeInitiative } from "../../types";
 /** Labels of the planning steps (apps/api/src/workflow/planning.ts). */
 export const PLANNING_STEPS = [
   { step: "intake", label: "Eingang" },
+  { step: "design", label: "Entwurf" },
   { step: "plan", label: "Planung" },
 ];
+
+/** The kinds of projects whose initiatives are designed before the plan (profiles/catalog.ts `design`, O4). */
+export const DESIGN_PROFILES: readonly string[] = ["web-app", "mobile-app", "game", "website"];
+
+/** The planning holds at the design until Ugur approves it or asks for changes. */
+export function waitsForDesign(initiative: OfficeInitiative): boolean {
+  return initiative.planning?.status === "awaiting_acceptance" && initiative.planning.step === "design";
+}
 
 /** The review after a sprint (apps/api/src/workflow/review.ts, ADR 0059, Z4). */
 export const REVIEW_STEPS = [{ step: "review", label: "Rückblick" }];
@@ -20,6 +29,7 @@ export function phaseOf(initiative: OfficeInitiative): { text: string; needsOwne
   }
   const openQuestions = initiative.questions.filter((question) => !question.answer).length;
   if (planning.status === "waiting_owner") return { text: openQuestions === 1 ? "1 Rückfrage an dich" : openQuestions ? `${openQuestions} Rückfragen an dich` : "wartet auf dich", needsOwner: true };
+  if (waitsForDesign(initiative)) return { text: "Entwurf zur Freigabe", needsOwner: true };
   if (planning.status === "awaiting_acceptance") return { text: "Planung zur Freigabe", needsOwner: true };
   if (planning.status === "done") return { text: "freigegeben, Sprint läuft", needsOwner: false };
   if (planning.status === "cancelled") return { text: "abgebrochen", needsOwner: false };

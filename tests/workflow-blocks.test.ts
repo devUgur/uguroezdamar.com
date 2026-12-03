@@ -30,7 +30,7 @@ describe("flows as building blocks (orchestration plan O1)", () => {
     expect(Object.keys(FLOW_DEFINITIONS)).toEqual(["onboarding", "planning", "delivery", "review", "quick"]);
     expect([codeStep("delivery"), verdictStep("delivery"), onTicket("delivery"), writesArtifacts("delivery")]).toEqual(["implement", "qa", true, false]);
     expect([codeStep("planning"), onTicket("planning"), writesArtifacts("planning")]).toEqual([null, false, true]);
-    expect(FLOW_DEFINITIONS.planning!.steps.map((entry) => entry.produces)).toEqual(["notes", "plan"]);
+    expect(FLOW_DEFINITIONS.planning!.steps.map((entry) => entry.produces)).toEqual(["notes", "design", "plan"]);
     expect(FLOW_DEFINITIONS.review!.finish).toBe("empty-patch");
     expect(FLOW_DEFINITIONS.delivery!.finish).toBe("autonomy");
     // Steps of earlier versions have no block: their old runs are left alone.

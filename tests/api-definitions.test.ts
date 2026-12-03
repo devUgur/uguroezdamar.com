@@ -19,7 +19,7 @@ describe("roles and skills as files", () => {
   });
 
   it("give every role a name, a model, tools that exist and a prompt without a leftover placeholder", () => {
-    expect(ROLE_FILES.map((file) => file.id)).toEqual(["chef", "developer", "devops", "product-owner", "reviewer", "scrum-master", "tech-lead"]);
+    expect(ROLE_FILES.map((file) => file.id)).toEqual(["chef", "designer", "developer", "devops", "product-owner", "reviewer", "scrum-master", "tech-lead"]);
     for (const agent of Object.values(AGENTS)) {
       expect(agent.name && agent.summary && agent.modelAlias).toBeTruthy();
       for (const tool of agent.tools) expect(TOOL_NAMES, `${agent.id}: ${tool}`).toContain(tool);
@@ -54,7 +54,8 @@ describe("roles and skills as files", () => {
   });
 
   it("keep the skills bound to the roles, steps and profiles their files name", () => {
-    expect(SKILL_FILES.map((file) => file.id)).toEqual(["architecture-sketch", "backlog-slicing", "game-planning", "git-workflow", "release-tickets", "review-checklist"]);
+    expect(SKILL_FILES.map((file) => file.id)).toEqual(["architecture-sketch", "backlog-slicing", "game-planning", "git-workflow", "interface-states", "release-tickets", "review-checklist", "wireframes"]);
+    expect(skillsFor({ role: "designer", step: "design" })).toContain("### wireframes");
     expect(skillsFor({ role: "developer", step: "implement" })).toContain("### git-workflow");
     expect(skillsFor({ role: "product-owner", step: "plan", profile: "game" })).toContain("### game-planning");
     expect(skillsFor({ role: "product-owner", step: "plan", profile: "library" })).not.toContain("### game-planning");

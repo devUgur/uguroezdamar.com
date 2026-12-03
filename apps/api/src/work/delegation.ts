@@ -27,6 +27,8 @@ export interface DelegateInput {
   ticket?: string;
   /** For the developer: a small job alone, without review. */
   quick?: boolean;
+  /** For the product owner: whether the Designer draws it first; left out, the project's profile decides (O4). */
+  design?: boolean;
 }
 
 export interface DelegateFrom {
@@ -69,7 +71,7 @@ export function refusal(from: string, to: string, depth: number, chain: readonly
 
 async function startFlow(env: Env, caller: Caller, from: DelegateFrom, input: DelegateInput): Promise<{ kind: DelegationRow["kind"]; taskId: string; threadId: string | null; runId: string | null } | { error: string }> {
   if (input.role === "product-owner") {
-    const created = await createInitiative(env, caller, { projectId: from.projectId, title: title(input.task), brief: input.task });
+    const created = await createInitiative(env, caller, { projectId: from.projectId, title: title(input.task), brief: input.task, design: input.design ?? null });
     if ("error" in created) return created;
     const run = await env.DB.prepare("SELECT id FROM workflow_runs WHERE tenant_id = ? AND task_id = ? ORDER BY created_at DESC LIMIT 1").bind(from.tenantId, created.initiativeId).first<{ id: string }>();
     return { kind: "planning", taskId: created.initiativeId, threadId: null, runId: run?.id ?? null };

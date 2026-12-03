@@ -35,6 +35,7 @@ const TEAM = [
   sample("developer", "Entwickler", "coding-agent", 1, 2),
   sample("devops", "DevOps", "devops-release", 2, 2),
   sample("scrum-master", "Scrum Master", "scrum-master", 3, 2),
+  sample("designer", "Designer", "designer", 4, 2),
 ];
 const EXTRA = [1, 2, 3, 4].map((number) => sample(`dev-${number}`, `Entwickler ${number + 1}`, "coding-agent", number, 3));
 

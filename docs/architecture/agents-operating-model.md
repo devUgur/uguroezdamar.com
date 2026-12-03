@@ -6,7 +6,7 @@ Kurz: Ein Wunsch geht an den Assistenten. Er liest, fragt nach und gibt die Arbe
 
 ## Rollen
 
-Definiert in `apps/api/src/agents/registry.ts` (Vertrag `core/agent.ts`, ADR 0056). Fünf Rollen haben einen Schritt in einem Ablauf; DevOps nur bei DevOps-Tickets.
+Definiert in `apps/api/src/agents/registry.ts` (Vertrag `core/agent.ts`, ADR 0056). Sechs Rollen haben einen Schritt in einem Ablauf; DevOps nur bei DevOps-Tickets, der Designer nur bei Vorhaben mit Entwurf.
 
 | Rolle | Rollenprofil | Arbeitet in | Modell-Alias | Schreibt |
 | --- | --- | --- | --- | --- |
@@ -14,6 +14,7 @@ Definiert in `apps/api/src/agents/registry.ts` (Vertrag `core/agent.ts`, ADR 005
 | Product Owner (Planer) | `product-analyst` | Planung, Schritt „Planung“ | lokal Opus über das Abo, sonst `planner-strong` | den ganzen Plan mit `plan_submit` oder als Block vom Rechner |
 | Entwickler | `coding-agent` | Ticket, Schritt „Umsetzung“ | `coder`, oder lokal das Coding-CLI des Abos | Branch `agent/…`, Commit, PR |
 | QA-Reviewer | `qa-reviewer` | Ticket, Schritt „QA“ | `chef-smart` | nichts, liest und prüft mit `code_verify` |
+| Designer | `designer` | Planung, Schritt „Entwurf“, wenn das Vorhaben einen will (O4) | `planner-strong` | nichts im Repository; der freigegebene Entwurf kommt von der Plattform als PR nach `docs/design/` |
 | DevOps | `devops-release` | Ticket, Schritt „Umsetzung“ bei DevOps-Tickets (O3); sonst Gespräch über `delegate` | `coder` | Branch `agent/…`, Commit, PR; `project_register`, `repo_create` |
 | Tech Lead, Scrum Master | eigene | in keinem Ablauf (seit 29.11.2026); Arbeit kommt als Gespräch über `delegate` | | |
 | Plattform (kein Agent) | | Issues, Verteilung, Merge, Sprintwechsel | kein Modell | |
@@ -24,7 +25,7 @@ Modell-Aliase stehen in `models/config.ts`: `planner-strong` ist Claude Opus mit
 
 Als Daten in `workflow/planning.ts`, `workflow/onboarding.ts`, `workflow/review.ts` und `workflow/delivery.ts`, ausgeführt von `workflow/engine.ts` (ADR 0041).
 
-1. **Planung:** Eingang (Chef, höchstens fünf Rückfragen mit `ask_owner`) → Planung (Planer: Anforderungen, Architektur-Skizze, dann der ganze Plan mit Epics, Tickets, Bereichen und Sprints in einem Aufruf von `plan_submit`, ADR 0058). Jeder Schritt wird als Artefakt in `planning_artifacts` gespeichert, nicht im Repository.
+1. **Planung:** Eingang (Assistent, höchstens fünf Rückfragen mit `ask_owner`) → Entwurf (Designer, nur mit Entwurf: Text und HTML-Wireframes; der Ablauf hält, bis du ihn freigibst oder Änderungen verlangst, dann öffnet die Plattform einen Pull Request mit `docs/design/`) → Planung (Planer: Anforderungen, Architektur-Skizze, dann der ganze Plan mit Epics, Tickets, Bereichen und Sprints in einem Aufruf von `plan_submit`, ADR 0058). Jeder Schritt wird als Artefakt in `planning_artifacts` gespeichert, nicht im Repository.
 2. **Ziel:** Auf der Projektseite erarbeitet der Planer aus dem Repository eine Bestandsaufnahme und den Entwurf der `PRODUCT.md` (Zweck, Nutzer, Erfolgskriterien, Nicht-Ziele, Leitplanken, Technik, Meilensteine; ADR 0059, Z3), zuerst auf einem Rechner. Der Owner gibt ihn frei oder verlangt Änderungen; mit der Freigabe öffnet die Plattform einen Pull Request mit der Datei. Jede spätere Planung plant gegen sie.
 3. **Freigabe:** Der Owner gibt den Plan frei oder schickt Änderungswünsche; dann plant der Planer neu. Nach der Freigabe legt die Plattform bis zu 20 GitHub-Issues an und startet den ersten Sprint.
 4. **Ticket:** Umsetzung (Rolle des Tickets: DevOps bei DevOps-Tickets, sonst Entwickler) → QA (Reviewer, bis zu zwei Nacharbeitsrunden) → Abnahme.
@@ -87,7 +88,7 @@ Die Rolle bestimmt den Raum (`apps/office/src/features/agents/world/rooms.ts`); 
 | Raum | Zuständig | Schritte |
 | --- | --- | --- |
 | Leitung | Assistent | Gespräche, Eingang, Rückfragen |
-| Planung | Planer, Scrum Master | Planung, Sprints |
+| Planung | Planer, Scrum Master, Designer | Entwurf, Planung, Sprints |
 | Entwicklung | Entwickler, Tech Lead; jede Rolle ohne eigenen Raum | Umsetzung |
 | Prüfstand | QA-Reviewer | QA |
 | Serverraum | DevOps; die Plattform | Verteilen, Merge, Issues |

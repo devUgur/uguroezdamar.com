@@ -1,6 +1,8 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
-import { approvePlanning, approveReview, cancelWorkflow, listWorkflows, publishBacklog, retryWorkflow, revisePlanning, skipReview, startPlanning, WorkflowError } from "../workflow/engine.ts";
+import { approveGate, approvePlanning, approveReview, atGate, cancelWorkflow, listWorkflows, publishBacklog, retryWorkflow, revisePlanning, skipReview, startPlanning, WorkflowError } from "../workflow/engine.ts";
+import { designIn, designSlug, DESIGN_DIR, profileWantsDesign } from "../workflow/design.ts";
+import { producedBy } from "../workflow/flows.ts";
 import { REVIEW_STEP, patchIn } from "../workflow/review.ts";
 import { patchLines, patchProblems } from "./plan-patch.ts";
 import { PLANNER } from "../workflow/planning.ts";
@@ -17,11 +19,18 @@ function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 }
 
-export async function createInitiative(env: Env, caller: Caller, input: { projectId: string; title: string; brief: string }): Promise<{ initiativeId: string } | { error: string }> {
+/**
+ * Starts an initiative and its planning. `design`: true or false is Ugur's choice whether the Designer draws it first
+ * (orchestration plan O4); left out, the project's profile decides.
+ */
+export async function createInitiative(env: Env, caller: Caller, input: { projectId: string; title: string; brief: string; design?: boolean | null }): Promise<{ initiativeId: string } | { error: string }> {
   const brief = input.brief.trim();
   if (brief.length < 20) return { error: "Beschreibe das Vorhaben in ein paar Sätzen (mindestens 20 Zeichen)." };
   const created = await createTask(env, caller, { kind: "initiative", projectId: input.projectId, title: input.title, description: brief.slice(0, 10_000), priority: "normal" });
   if ("error" in created) return created;
+  if (typeof input.design === "boolean") {
+    await env.DB.prepare("UPDATE tasks SET design = ? WHERE tenant_id = ? AND id = ?").bind(input.design ? 1 : 0, caller.tenantId, created.task.id).run();
+  }
   try {
     await startPlanning(env, caller, created.task.id);
   } catch (error) {
@@ -53,13 +62,45 @@ interface InitiativeRow {
   description: string | null;
   created_by: string | null;
   created_at: number;
+  design: number | null;
+  design_pr: string | null;
+  profile: string | null;
+}
+
+/** The design of an initiative as the office shows it (O4): whether it gets one, and the newest draft with its screens. */
+export interface DesignView {
+  wanted: boolean;
+  /** Ugur chose it for this initiative; false when the project's profile decided. */
+  chosen: boolean;
+  version: number | null;
+  text: string | null;
+  screens: { name: string; html: string }[];
+  problems: string[];
+  /** Where it lies once approved, and its pull request. */
+  path: string;
+  pullRequest: string | null;
+}
+
+function designView(row: InitiativeRow, artifact: { version: number; content: string } | undefined): DesignView {
+  const draft = artifact ? designIn(artifact.content) : null;
+  return {
+    wanted: row.design !== null ? row.design === 1 : profileWantsDesign(row.profile),
+    chosen: row.design !== null,
+    version: artifact?.version ?? null,
+    text: draft?.text ?? null,
+    screens: draft?.screens ?? [],
+    problems: draft?.problems ?? [],
+    path: `${DESIGN_DIR}/${designSlug(row.title, row.id)}.md`,
+    pullRequest: row.design_pr,
+  };
 }
 
 export async function handleInitiatives(request: Request, env: Env, caller: Caller, path: string): Promise<Response | null> {
   if (path === "/api/initiatives" && request.method === "POST") {
-    const input = (await request.json().catch(() => ({}))) as { projectId?: unknown; title?: unknown; brief?: unknown };
+    const input = (await request.json().catch(() => ({}))) as { projectId?: unknown; title?: unknown; brief?: unknown; design?: unknown };
     if (typeof input.projectId !== "string" || typeof input.title !== "string" || typeof input.brief !== "string") return json({ error: "projectId, title und brief sind nötig." }, 400);
-    const result = await createInitiative(env, caller, { projectId: input.projectId, title: input.title, brief: input.brief });
+    if (input.design !== undefined && input.design !== null && typeof input.design !== "boolean") return json({ error: "design ist true, false oder fehlt (dann entscheidet das Projektprofil)." }, 400);
+    const result = await createInitiative(env, caller, { projectId: input.projectId, title: input.title, brief: input.brief, design: input.design ?? null });
     return "error" in result ? json({ error: result.error }, 400) : json(result, 202);
   }
 
@@ -67,9 +108,11 @@ export async function handleInitiatives(request: Request, env: Env, caller: Call
     const projectId = new URL(request.url).searchParams.get("project");
     const [initiatives, workflows, reviews, questions, artifacts, counts] = await Promise.all([
       // The goal of a project is no initiative to plan; it has its own place on the project page (projects/goal.ts).
-      env.DB.prepare(`SELECT id, project_id, title, description, created_by, created_at FROM tasks t WHERE tenant_id = ? AND kind = 'initiative' AND (? IS NULL OR project_id = ?)
+      env.DB.prepare(`SELECT t.id, t.project_id, t.title, t.description, t.created_by, t.created_at, t.design, t.design_pr, p.profile FROM tasks t
+          LEFT JOIN projects p ON p.tenant_id = t.tenant_id AND p.id = t.project_id
+        WHERE t.tenant_id = ? AND t.kind = 'initiative' AND (? IS NULL OR t.project_id = ?)
           AND NOT EXISTS (SELECT 1 FROM workflow_runs r WHERE r.tenant_id = t.tenant_id AND r.task_id = t.id AND r.kind = 'onboarding')
-        ORDER BY created_at DESC LIMIT 50`)
+        ORDER BY t.created_at DESC LIMIT 50`)
         .bind(caller.tenantId, projectId, projectId).all<InitiativeRow>(),
       listWorkflows(env, caller.tenantId, "planning"),
       listWorkflows(env, caller.tenantId, "review"),
@@ -103,6 +146,7 @@ export async function handleInitiatives(request: Request, env: Env, caller: Call
       planning: workflows.find((workflow) => workflow.taskId === row.id) ?? null,
       review: reviews.find((workflow) => workflow.taskId === row.id) ?? null,
       patch: patches.get(row.id) ?? null,
+      design: designView(row, artifacts.results.find((artifact) => artifact.initiative_id === row.id && producedBy("planning", artifact.kind) === "design")),
       questions: questions.results
         .filter((question) => question.initiative_id === row.id)
         .map((question) => ({
@@ -191,7 +235,15 @@ export async function handleInitiatives(request: Request, env: Env, caller: Call
       });
       return json({ ok: true, open: open?.n ?? 0 });
     }
-    if (match[2] === "approve") return json(await approvePlanning(env, caller, initiativeId));
+    if (match[2] === "approve") {
+      // Before the plan, the design waits for its own approval (O4); the same button approves what waits.
+      if (await atGate(env, caller.tenantId, initiativeId)) {
+        // The approved design goes to GitHub as a pull request, like the goal: only who may write there approves it.
+        if (!caller.scopes.includes("github:write")) return json({ error: "Nur der Owner gibt den Entwurf frei." }, 403);
+        return json(await approveGate(env, caller, initiativeId));
+      }
+      return json(await approvePlanning(env, caller, initiativeId));
+    }
     // Tickets still without an issue get one, e.g. after GitHub refused the first time (durchstich D2).
     if (match[2] === "publish") {
       if (!caller.scopes.includes("github:write")) return json({ error: "Nur der Owner darf Tickets nach GitHub übertragen." }, 403);

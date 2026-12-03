@@ -480,10 +480,12 @@ async function deliveryCall(taskId: string, suffix: "" | "/retry" | "/cancel" | 
 }
 
 /** Ugur describes a wish; the team plans it (ADR 0041). */
-export async function createInitiative(input: { projectId: string; title: string; brief: string }): Promise<ActionResult> {
+/** `design`: Ugur's choice whether the Designer draws it first (O4); left out, the project's profile decides. */
+export async function createInitiative(input: { projectId: string; title: string; brief: string; design?: boolean }): Promise<ActionResult> {
   try {
     if (!isProjectId(input.projectId)) return { ok: false, error: "Ungültiges Projekt." };
-    await agentsApi("/api/initiatives", await actor(), { method: "POST", body: { projectId: input.projectId, title: input.title.trim().slice(0, 200), brief: input.brief.trim().slice(0, 10_000) } });
+    const design = typeof input.design === "boolean" ? { design: input.design } : {};
+    await agentsApi("/api/initiatives", await actor(), { method: "POST", body: { projectId: input.projectId, title: input.title.trim().slice(0, 200), brief: input.brief.trim().slice(0, 10_000), ...design } });
     return { ok: true };
   } catch (error) {
     return failure(error);
@@ -534,11 +536,15 @@ export async function reviseInitiative(initiativeId: string, changes: string): P
   }
 }
 
-/** Approves the plan: the first sprint becomes active, the team starts on it, and the later sprints follow by themselves. */
+/**
+ * Approves what waits: the design (O4), which goes to GitHub as a pull request, or the plan, whose first sprint becomes
+ * active and whose later sprints follow by themselves.
+ */
 export async function approveInitiative(initiativeId: string): Promise<ActionResult> {
   try {
     if (!TASK_ID.test(initiativeId)) return { ok: false, error: "Ungültiges Vorhaben." };
-    await agentsApi(`/api/initiatives/${initiativeId}/approve`, await actor(), { method: "POST" });
+    const access = await organizationAccess();
+    await agentsApi(`/api/initiatives/${initiativeId}/approve`, access.actor, { method: "POST", scopes: access.canManage ? ["github:write"] : [] });
     return { ok: true };
   } catch (error) {
     return failure(error);

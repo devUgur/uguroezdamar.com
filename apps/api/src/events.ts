@@ -34,6 +34,8 @@ export type EventType =
   /** The Git mirror changed: a push, a pull request, a CI state or a catch-up (trace/, ADR 0062, N3). */
   | "git_updated"
   | "project_goal_approved"
+  /** Ugur approved an initiative's design; the platform opened its pull request (orchestration plan O4). */
+  | "initiative_design_approved"
   | "policy_allowed"
   | "workflow_updated"
   | "workflow_step_timeout"

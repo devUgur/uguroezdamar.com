@@ -27,6 +27,7 @@ export const PROFILES = {
     ready: ["betroffene Seiten oder Endpunkte genannt"],
     done: ["Oberfläche auf schmalem und breitem Bildschirm geprüft", "keine Secrets im Code"],
     defaultVersioning: "continuous",
+    design: true,
   }),
   "mobile-app": defineProfile({
     id: "mobile-app",
@@ -37,6 +38,7 @@ export const PROFILES = {
     ready: ["betroffene Bildschirme genannt"],
     done: ["auf dem kleinsten unterstützten Bildschirm geprüft"],
     defaultVersioning: "semver",
+    design: true,
   }),
   game: defineProfile({
     id: "game",
@@ -47,6 +49,7 @@ export const PROFILES = {
     ready: ["betroffene Szene oder Mechanik genannt"],
     done: ["im Spiel ausprobiert, mit Schritten zum Nachspielen im PR", "Bildrate auf dem Zielgerät nicht schlechter"],
     defaultVersioning: "semver",
+    design: true,
   }),
   library: defineProfile({
     id: "library",
@@ -57,6 +60,7 @@ export const PROFILES = {
     ready: ["Änderung der öffentlichen Schnittstelle benannt oder ausgeschlossen"],
     done: ["öffentliche Schnittstelle getestet und dokumentiert", "Bruch der Schnittstelle nur mit Major-Version"],
     defaultVersioning: "semver",
+    design: false,
   }),
   service: defineProfile({
     id: "service",
@@ -67,6 +71,7 @@ export const PROFILES = {
     ready: ["Vertrag des Endpunkts (Ein- und Ausgabe) genannt"],
     done: ["Eingaben validiert, Fehler mit Ursache geloggt", "Vertragsänderung dokumentiert"],
     defaultVersioning: "continuous",
+    design: false,
   }),
   website: defineProfile({
     id: "website",
@@ -77,6 +82,7 @@ export const PROFILES = {
     ready: ["betroffene Seiten und Inhalte genannt"],
     done: ["keine erfundenen Inhalte", "Seite auf schmalem und breitem Bildschirm geprüft"],
     defaultVersioning: "continuous",
+    design: true,
   }),
 } as const satisfies Record<string, ProfileDefinition>;
 

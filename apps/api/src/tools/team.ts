@@ -185,12 +185,13 @@ const offerChoices = defineTool({
 const delegateTool = defineTool({
   name: DELEGATE,
   description:
-    "Gibt Arbeit an eine Rolle, ohne zu warten: product-owner plant; developer baut (quick = klein ohne Review, sonst Team-Ticket); devops baut CI/Deploy ebenso, nur mit ticket oder quick; reviewer prüft ein Ticket; sonst ein Gespräch. Die Plattform meldet, was daraus wird.",
+    "Gibt Arbeit an eine Rolle, ohne zu warten: product-owner plant (design = mit Entwurf, fehlt: nach Projektprofil); developer baut (quick = klein ohne Review, sonst Team-Ticket); devops ebenso, nur mit ticket oder quick; reviewer prüft ein Ticket; sonst ein Gespräch.",
   input: z.object({
     role: z.string().max(40).describe("product-owner, developer, reviewer, tech-lead, scrum-master, devops"),
     task: z.string().min(10).max(4_000).describe("der Auftrag, vollständig"),
     ticket: z.string().max(64).optional().describe("Ticket-ID"),
     quick: z.boolean().optional(),
+    design: z.boolean().optional(),
   }),
   async run(args, context) {
     const done = await delegate(context.env, { tenantId: context.tenantId, agentId: context.agentId, threadId: context.threadId, projectId: context.projectId, taskId: context.taskId }, args);

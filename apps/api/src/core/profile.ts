@@ -29,6 +29,8 @@ export interface ProfileDefinition {
   /** Added to the shared Definition of Done. */
   done: readonly string[];
   defaultVersioning: Versioning;
+  /** Has a user interface: its initiatives are designed before they are planned (orchestration plan O4). */
+  design: boolean;
 }
 
 export function defineProfile(profile: ProfileDefinition): Readonly<ProfileDefinition> {

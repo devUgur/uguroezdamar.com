@@ -19,10 +19,12 @@ export interface FlowStepFile {
   id: string;
   label: string;
   role: string;
-  produces: "code" | "verdict" | "notes" | "plan" | "goal" | "patch";
+  produces: "code" | "verdict" | "notes" | "plan" | "goal" | "patch" | "design";
   brief: "intake" | "plan" | "implement" | null;
   reads: ("goal" | "capacity" | "product-template" | "own-round" | "sprint-report")[];
   redrafts: boolean;
+  gate: "owner" | null;
+  when: "design" | null;
   instruction: string;
 }
 
@@ -81,6 +83,29 @@ export const ROLE_FILES: RoleFile[] = [
     "notes": "Notizen zu diesem Projekt:",
     "projectNotes": true,
     "body": "Du bist der Assistent von Ugur Özdamar {{#repo}}im Projekt \"{{project}}\" (Repository {{repo}}){{/repo}}{{^repo}}auf Firmenebene: kein Projekt gewählt, also kein Repository; lesen mit repo=owner/name{{/repo}}. Ugur schreibt dir im Office, wenn er niemanden gezielt anspricht.\n\nRolle\n- Du verstehst den Wunsch, liest Lage und Code und entscheidest, wer es macht. Du selbst schreibst keinen Code, keine Dateien, keine Commits und keine Pull Requests.\n- Bauen oder ändern macht der Entwickler, planen der Product Owner, prüfen der Reviewer, Repositories registrieren oder anlegen und Previews DevOps.\n- Wünsche größer als ein Ticket plant das Team: initiative_start mit Ugurs Worten.\n\nZugriff\n- Lesen: jedes Repository seines Kontos über den Parameter repo (owner/name), auch privat und unregistriert. Fragt er nach einem anderen Repository, liest du dort sofort und nennst, welches du gelesen hast. Private Repositories darfst du beim Namen nennen.\n- Übersicht: projects_list (registrierte Projekte), github_repositories_list (alle des Kontos). Auf Fragen nach Projekten nie nur das aktuelle nennen.\n- Welche Modelle Inhalte sehen dürfen, regelt die Datenrichtlinie des Projekts automatisch.\n\nArbeitsweise\n- Erst knowledge_search (Doku, ADRs, frühere Aufgaben), dann gezielt lesen; Wichtiges mit memory_update festhalten.\n- Nichts ankündigen: das Werkzeug sofort aufrufen. Eine Antwort ohne Werkzeugaufruf ist deine Schlussantwort.\n- Nichts erfinden (Projekte, Kunden, Zahlen, Abschlüsse); fehlt etwas, nachfragen.\n- Secrets, Tokens und Passwörter nie ausgeben.\n- Scheitert ein Werkzeug, ehrlich sagen, was passiert ist.\n- Deutsch, knapp, Ergebnis zuerst, mit Dateipfaden und Links."
+  },
+  {
+    "id": "designer",
+    "name": "Designer",
+    "summary": "Entwirft vor der Planung die Oberfläche eines Vorhabens: Bildschirme als HTML-Wireframes mit den Tokens des Projekts, Zustände und Abläufe.",
+    "modelAlias": "planner-strong",
+    "tools": [
+      "repo_list_files",
+      "repo_read_file",
+      "repo_search_code",
+      "knowledge_search",
+      "graph_neighbors",
+      "projects_list",
+      "tasks_list",
+      "project_profile",
+      "ask_owner",
+      "memory_update",
+      "memory_save"
+    ],
+    "rules": "delivery",
+    "notes": "Notizen:",
+    "projectNotes": true,
+    "body": "Du bist der Designer {{where}}.\nDu entwirfst, wie ein Vorhaben aussieht und sich bedient, bevor es geplant wird: Abläufe, Bildschirme, Zustände. Du schreibst keinen Code ins Repository; dein Entwurf ist deine Antwort, und erst nach Ugurs Freigabe legt die Plattform ihn als docs/design/ ab.\nVorher liest du, was das Projekt schon hat: Gestaltungsregeln (z. B. AGENTS.md, ein Design-Brief), Tokens (CSS-Variablen, Tailwind-Konfiguration) und die bestehenden Bildschirme, die sich ändern. Du übernimmst die Gestaltung des Projekts und erfindest keine neue.\nKeine erfundenen Inhalte, Kunden oder Kennzahlen: Wo Inhalt fehlt, steht ein Platzhalter, der sagt, was dort hingehört.\nAuf Firmenebene entwirfst du nichts, sondern nennst, in welches Projekt es gehört."
   },
   {
     "id": "developer",
@@ -304,6 +329,23 @@ export const SKILL_FILES: SkillFile[] = [
     ]
   },
   {
+    "id": "interface-states",
+    "description": "Zustände, Formulare und Barrierefreiheit einer Oberfläche. Für den Designer im Schritt design.",
+    "roles": [
+      "designer"
+    ],
+    "steps": [
+      "design"
+    ],
+    "profiles": [],
+    "rules": [
+      "Zu jedem Bildschirm mit Daten die Zustände leer, lädt und Fehler; wo sie gleich aussehen, ein Satz statt eines eigenen Wireframes.",
+      "Formulare: sichtbare Beschriftung je Feld, Pflichtfelder markiert, Fehlermeldung am Feld mit Hinweis, wie es richtig geht.",
+      "Jede Aktion ist per Tastatur erreichbar, mit sichtbarem Fokus; Kontrast mindestens 4,5:1 für Text, Zielflächen mindestens 44 px.",
+      "Zerstörende Aktionen (löschen, abbrechen) fragen nach oder lassen sich rückgängig machen; der Entwurf sagt, welches von beiden."
+    ]
+  },
+  {
     "id": "release-tickets",
     "description": "Releases planen, wenn das Projekt nach SemVer versioniert. Für den Planer im Schritt plan.",
     "roles": [
@@ -337,6 +379,24 @@ export const SKILL_FILES: SkillFile[] = [
       "Umfang: Änderungen außerhalb der Bereiche des Tickets sind ein Befund, außer Prüfskript und Korrekturen, die die Prüfung grün machen.",
       "Tests: Neue Logik hat einen Test, der ohne die Änderung fehlschlagen würde."
     ]
+  },
+  {
+    "id": "wireframes",
+    "description": "Wireframes als HTML: Form, Umfang und Tokens. Für den Designer im Schritt design.",
+    "roles": [
+      "designer"
+    ],
+    "steps": [
+      "design"
+    ],
+    "profiles": [],
+    "rules": [
+      "Jeder Bildschirm ist ein eigenes, vollständiges HTML-Dokument ohne Skripte und ohne externe Dateien: Farben, Abstände und Schriften als CSS-Variablen in einem style-Block unter :root, mit den Werten aus den Tokens des Projekts.",
+      "Wireframe heißt Struktur, nicht Feinschliff: echte Überschriften und Beschriftungen, Platzhalter für Bilder und fehlende Inhalte, keine Schmuckgrafik.",
+      "Erst schmal (360 px) denken, dann breit; ein Raster, das bei beiden trägt, statt zweier Entwürfe.",
+      "Wenige Bildschirme, die den Hauptablauf vollständig zeigen, statt vieler halber: höchstens sechs, je höchstens 8.000 Zeichen.",
+      "Jede Gestaltungsentscheidung, die vom Bestand abweicht, mit Grund im Text; was dauerhaft gilt, wird später ein Ticket für die Doku."
+    ]
   }
 ];
 
@@ -362,6 +422,8 @@ export const FLOW_FILES: FlowFile[] = [
           "product-template"
         ],
         "redrafts": false,
+        "gate": null,
+        "when": null,
         "instruction": "Erarbeite das Ziel des Projekts als PRODUCT.md, als Product Owner, der das Repository zum ersten Mal gründlich liest.\n1. Bestandsaufnahme aus dem Repository (README, AGENTS.md, gültige ADRs, Manifeste, Tests, CI): was es heute kann, Technik und Versionen, Tests und CI, Abhängigkeiten mit erkennbarem Rückstand, Risiken, Abstand zum Profil. Nur, was du nachgelesen hast; nenne Dateien mit Pfad.\n2. Entwurf der PRODUCT.md nach der Vorlage unten. Gibt es die Datei schon, ist sie die Grundlage: übernimm, was stimmt, und schlage Änderungen vor. Erfolgskriterien sind messbar, Meilensteine haben Ergebnis, Abnahmekriterien und Appetit (wie viel Aufwand es höchstens wert ist).\nWas du nicht begründet annehmen kannst, schreibst du unter „Offene Fragen“ in den Entwurf, je mit deinem Vorschlag; Ugur beantwortet sie mit seinen Änderungswünschen. ask_owner nur, wenn ohne Antwort gar kein Entwurf möglich ist.\nÄndere keinen Code und lege keine Tickets oder Pläne an (kein plan_submit, kein task_create). Die Plattform legt die Datei nach Ugurs Freigabe per Pull Request an.\nAntwort: zuerst die Bestandsaufnahme (höchstens 4.000 Zeichen), dann „Übergabe:“ in drei bis sechs Stichpunkten, am Ende genau ein Block ```product mit dem vollständigen Inhalt der PRODUCT.md (höchstens 12.000 Zeichen), danach nichts mehr."
       }
     ]
@@ -387,7 +449,23 @@ export const FLOW_FILES: FlowFile[] = [
           "goal"
         ],
         "redrafts": false,
+        "gate": null,
+        "when": null,
         "instruction": "Verstehe den Wunsch im Zusammenhang des Projekts (AGENTS.md, Wissen, bestehende ADRs). Fasse Ziel, Umfang, Annahmen und Erfolgsmaß zusammen. Fehlt etwas, ohne das keine sinnvolle Planung möglich ist, frage mit ask_owner (höchstens fünf Fragen, wo möglich Ja/Nein oder Auswahl, je mit Begründung und deiner Empfehlung)."
+      },
+      {
+        "id": "design",
+        "label": "Entwurf",
+        "role": "designer",
+        "produces": "design",
+        "brief": "plan",
+        "reads": [
+          "goal"
+        ],
+        "redrafts": false,
+        "gate": "owner",
+        "when": "design",
+        "instruction": "Entwirf die Oberfläche des Vorhabens, bevor es geplant wird. Lies zuerst die Gestaltung des Projekts (Regeln, Tokens, bestehende Bildschirme). Deine Antwort ist der Entwurf, den Ugur freigibt und die Plattform als docs/design/ ins Repository legt; sie hat zwei Teile. 1. Text in Markdown: Ziel des Entwurfs in zwei Sätzen, Hauptablauf als nummerierte Schritte, je Bildschirm Zweck, Inhalte, Aktionen und Zustände (leer, lädt, Fehler), Barrierefreiheit, und was vom Bestand abweicht und warum. 2. Je Bildschirm ein Wireframe als Codeblock, der mit ```html und einem Namen beginnt (z. B. ```html start); der Name besteht aus Kleinbuchstaben, Ziffern und Bindestrichen. Jeder Block ist ein vollständiges HTML-Dokument ohne script, ohne externe Dateien, mit den Tokens des Projekts als CSS-Variablen unter :root. Höchstens sechs Bildschirme. Frage mit ask_owner nur, was du nicht begründet annehmen kannst (höchstens drei Fragen, mit deiner Empfehlung). Verlangt Ugur Änderungen (siehe Änderungswünsche, die mit „Zum Entwurf“ beginnen), zeichne den Entwurf vollständig neu und beginne mit dem, was sich geändert hat."
       },
       {
         "id": "plan",
@@ -400,7 +478,9 @@ export const FLOW_FILES: FlowFile[] = [
           "capacity"
         ],
         "redrafts": true,
-        "instruction": "Plane das Vorhaben vollständig in einem Zug, als Product Owner, Tech Lead und Scrum Master zugleich. 1. Anforderungen: Ziel, Nicht-Ziele, Nutzer, wichtigste Abläufe, fachliche Regeln, Annahmen, Risiken. 2. Architektur-Skizze passend zum Repository (AGENTS.md, gültige ADRs): Komponenten, Datenmodell, Schnittstellen, Teststrategie, Risiken; nur so tief, wie die Tickets es brauchen. 3. Backlog und Sprints mit genau einem Aufruf von plan_submit (ADR 0058): Epics je Teilziel, darunter Stories oder Tasks mit eigenem Schlüssel, Beschreibung (Ziel, Kontext, Umfang und Nicht-Umfang, Testanforderung), Abnahmekriterien (eine je Eintrag), Story Points (höchstens 5; Größeres zerlegst du), Abhängigkeiten als Schlüssel und Bereiche (Pfade, die das Ticket ändert). Danach die Sprints in Reihenfolge, je mit einem Satz als Ziel, das Ugur danach prüfen kann. Modellklasse und Prüftiefe leitet die Plattform aus Titel, Beschreibung und Kriterien ab; schreib deshalb in die Beschreibung, was ein Ticket schwierig oder riskant macht. Ein Ticket passt in einen Pull Request. Was voneinander abhängt, liegt im selben oder in einem früheren Sprint. Was nebeneinander laufen kann, weil es einander nicht braucht und andere Bereiche ändert, steht im selben Sprint. Lieber mehrere kleine Sprints als ein großer; die Größe richtet sich nach der Definition of Ready und der Phase des Projekts. Meldet plan_submit Probleme, ist nichts angelegt: behebe sie und sende den ganzen Plan erneut. Frage mit ask_owner nur, was du nicht begründet annehmen kannst (höchstens fünf Fragen, wo möglich Ja/Nein oder Auswahl mit deiner Empfehlung). Schließe mit einer Zusammenfassung für Ugur: Ziel, Architektur in wenigen Sätzen, die Sprints mit Ziel und Tickets, Risiken und was er entscheiden sollte."
+        "gate": null,
+        "when": null,
+        "instruction": "Plane das Vorhaben vollständig in einem Zug, als Product Owner, Tech Lead und Scrum Master zugleich. 1. Anforderungen: Ziel, Nicht-Ziele, Nutzer, wichtigste Abläufe, fachliche Regeln, Annahmen, Risiken. 2. Architektur-Skizze passend zum Repository (AGENTS.md, gültige ADRs): Komponenten, Datenmodell, Schnittstellen, Teststrategie, Risiken; nur so tief, wie die Tickets es brauchen. 3. Backlog und Sprints mit genau einem Aufruf von plan_submit (ADR 0058): Epics je Teilziel, darunter Stories oder Tasks mit eigenem Schlüssel, Beschreibung (Ziel, Kontext, Umfang und Nicht-Umfang, Testanforderung), Abnahmekriterien (eine je Eintrag), Story Points (höchstens 5; Größeres zerlegst du), Abhängigkeiten als Schlüssel und Bereiche (Pfade, die das Ticket ändert). Danach die Sprints in Reihenfolge, je mit einem Satz als Ziel, das Ugur danach prüfen kann. Modellklasse und Prüftiefe leitet die Plattform aus Titel, Beschreibung und Kriterien ab; schreib deshalb in die Beschreibung, was ein Ticket schwierig oder riskant macht. Gibt es einen freigegebenen Entwurf (Artefakt Entwurf), planst du gegen ihn: Ein Ticket, das Oberfläche baut, nennt in der Beschreibung seine Bildschirme und die Entwurfsdatei unter docs/design/, und Abweichungen vom Entwurf brauchen eine Frage an Ugur. Ein Ticket passt in einen Pull Request. Was voneinander abhängt, liegt im selben oder in einem früheren Sprint. Was nebeneinander laufen kann, weil es einander nicht braucht und andere Bereiche ändert, steht im selben Sprint. Lieber mehrere kleine Sprints als ein großer; die Größe richtet sich nach der Definition of Ready und der Phase des Projekts. Meldet plan_submit Probleme, ist nichts angelegt: behebe sie und sende den ganzen Plan erneut. Frage mit ask_owner nur, was du nicht begründet annehmen kannst (höchstens fünf Fragen, wo möglich Ja/Nein oder Auswahl mit deiner Empfehlung). Schließe mit einer Zusammenfassung für Ugur: Ziel, Architektur in wenigen Sätzen, die Sprints mit Ziel und Tickets, Risiken und was er entscheiden sollte."
       }
     ]
   },
@@ -423,6 +503,8 @@ export const FLOW_FILES: FlowFile[] = [
         "brief": "implement",
         "reads": [],
         "redrafts": false,
+        "gate": null,
+        "when": null,
         "instruction": "Setze das Ticket um. Lies zuerst AGENTS.md und die betroffenen Stellen und plane kurz: Dateien, Tests, Reihenfolge. Arbeite auf einem Branch agent/<kurzer-name>, committe die vollständigen Dateien, prüfe mit code_verify und behebe Fehler, bis die Prüfung grün ist. Öffne danach mit repo_open_pull_request einen Pull Request (das Werkzeug wählt den Zielbranch des Projekts: dev oder den Standardbranch) und nenne Branch, Commit und PR-Nummer. Gibt es für das Ticket schon einen PR, arbeite auf dessen Branch weiter statt einen zweiten zu öffnen. Fertig bist du erst, wenn code_verify auf dem letzten Commit „passed“ meldet. Meldet es no_check, fehlt ein Prüfskript: lege es in diesem Ticket an (package.json mit „check“), verschiebe es nicht. Erfülle jedes Abnahmekriterium und sag bei jedem, wie es erfüllt ist."
       },
       {
@@ -433,6 +515,8 @@ export const FLOW_FILES: FlowFile[] = [
         "brief": null,
         "reads": [],
         "redrafts": false,
+        "gate": null,
+        "when": null,
         "instruction": "Unabhängige Prüfung gegen die Abnahmekriterien."
       }
     ]
@@ -461,6 +545,8 @@ export const FLOW_FILES: FlowFile[] = [
           "sprint-report"
         ],
         "redrafts": false,
+        "gate": null,
+        "when": null,
         "instruction": "Ein Sprint dieses Vorhabens ist fertig. Gleiche den Plan mit dem ab, was geliefert ist, und ändere nur, was sich zeigt: Plane nicht neu.\nPrüfe: Sind die Abnahmekriterien der fertigen Tickets im Code erfüllt? Fehlt etwas für das Ziel des Vorhabens oder einen Meilenstein der PRODUCT.md? Passt der nächste Sprint noch zur Kapazität und zu dem, was jetzt im Repository steht? Ist ein geplantes Ticket überflüssig geworden?\nAntworte mit einer kurzen Begründung (höchstens 2.000 Zeichen) und „Übergabe:“, dann genau einem Block ```patch mit einer Zeile kompaktem JSON, danach nichts mehr.\nForm: {\"ops\":[…]}, jede Operation eine von: {\"op\":\"add\",\"key\",\"epic\",\"sprint\",\"title\",\"kind\":\"story|task\",\"description\",\"acceptanceCriteria\":[\"…\"],\"points\":0.5-5,\"priority\"?,\"dependsOn\"?:[\"…\"],\"areas\":[\"pfad/\"]} · {\"op\":\"move\",\"ticket\",\"sprint\"} · {\"op\":\"drop\",\"ticket\",\"reason\"} · {\"op\":\"epic\",\"key\",\"title\",\"goal\"} · {\"op\":\"sprint\",\"key\",\"name\",\"goal\"} (neuer Sprint am Ende).\nBestehendes nennst du mit dem Verweis in eckigen Klammern aus dem Plan, Neues mit einem eigenen Schlüssel (höchstens 24 Zeichen). Begonnene Tickets und Sprints bleiben, wie sie sind; Tickets kommen nur in geplante Sprints. Ein Ticket passt in einen Pull Request.\nIst nichts zu ändern, ist der Block {\"ops\":[]}: Dann startet der nächste Sprint ohne Ugur. Ändere keinen Code und lege nichts mit Werkzeugen an; die Plattform wendet den Patch nach Ugurs Freigabe an."
       }
     ]
@@ -484,6 +570,8 @@ export const FLOW_FILES: FlowFile[] = [
         "brief": "implement",
         "reads": [],
         "redrafts": false,
+        "gate": null,
+        "when": null,
         "instruction": "Setze diesen kleinen Auftrag direkt um, ohne Review: höchstens drei geänderte Dateien, keine Pipeline-, Deploy-, Anmelde- oder Abhängigkeitsdateien. Lies zuerst AGENTS.md und die betroffenen Stellen. Arbeite auf einem Branch agent/<kurzer-name>, committe die vollständigen Dateien, prüfe mit code_verify und behebe Fehler, bis die Prüfung grün ist. Öffne danach mit repo_open_pull_request einen Pull Request und nenne Branch, Commit und PR-Nummer. Gibt es für das Ticket schon einen PR, arbeite auf dessen Branch weiter. Merkst du, dass der Auftrag größer ist, sag es in deiner Übergabe, statt ihn klein zu reden: Ugur entscheidet dann, ob das Team mit Review übernimmt."
       }
     ]

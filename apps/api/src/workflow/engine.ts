@@ -11,7 +11,8 @@ import { transitionStatements, transitionTask } from "../work/transition.ts";
 import { handoffOf, MAX_REWORK, VERIFY_CONVENTION } from "./delivery.ts";
 import { type DeliveryFacts, deliveryFacts, factsText } from "./facts.ts";
 import { latestReview, scoreStep } from "./scorers.ts";
-import { codeStep, flowDefinition, flowOf, nextStep, onTicket, producedBy, stepLabel, TICKET_FLOWS, TICKET_FLOWS_SQL, type WorkflowKind, verdictStep, writesArtifacts } from "./flows.ts";
+import { codeStep, findStep, flowDefinition, flowOf, nextStep, onTicket, producedBy, stepLabel, TICKET_FLOWS, TICKET_FLOWS_SQL, type WorkflowKind, verdictStep, writesArtifacts } from "./flows.ts";
+import { DesignRefused, designWanted, publishDesign } from "./design.ts";
 import { PROTECTED_PATHS } from "../approvals.ts";
 import { reportFlow } from "../work/delegation-report.ts";
 import { patchIn, REVIEW_STEP } from "./review.ts";
@@ -67,6 +68,27 @@ async function waitForOwner(env: Env, run: WorkflowRunRow, note: string, blockTa
 }
 
 const attemptsOf = (env: Env, run: WorkflowRunRow, step: string) => workflowRuns(env.DB).attempts(run, step);
+
+/**
+ * The step itself or, when it runs only on a condition that does not hold, the next one that runs: a design step only
+ * for an initiative that wants a design (orchestration plan O4). Undefined after the last step.
+ */
+async function runnable(env: Env, run: WorkflowRunRow, step: string | undefined): Promise<string | undefined> {
+  let candidate = step;
+  while (candidate && findStep(run.kind, candidate)?.when === "design" && !(await designWanted(env, run.tenant_id, run.task_id))) candidate = nextStep(run.kind, candidate);
+  return candidate;
+}
+
+/** Whether the open run of this task holds at a gate (the design waits for Ugur, O4). */
+export async function atGate(env: Env, tenantId: string, taskId: string): Promise<boolean> {
+  const run = await openRun(env, tenantId, taskId);
+  return Boolean(run && waitsAtGate(run));
+}
+
+/** A run that holds after a gated step for Ugur's approval of its result; the flow has steps after it. */
+export function waitsAtGate(run: Pick<WorkflowRunRow, "kind" | "step" | "status">): boolean {
+  return run.status === "awaiting_acceptance" && findStep(run.kind, run.step)?.gate === "owner" && Boolean(nextStep(run.kind, run.step));
+}
 const roundsSinceQa = (env: Env, run: WorkflowRunRow) => workflowRuns(env.DB).roundsSince(run, codeStep(run.kind) ?? "", verdictStep(run.kind));
 
 /**
@@ -122,8 +144,9 @@ export async function resumeWaitingSteps(env: Env, tenantId?: string): Promise<n
 
 async function begin(env: Env, caller: Caller, kind: WorkflowKind, task: { id: string; project_id: string | null }): Promise<{ workflowRunId: string; threadId: string | null }> {
   const id = crypto.randomUUID();
-  const first = flowOf(kind)[0]!.id;
-  const run: WorkflowRunRow = { id, tenant_id: caller.tenantId, task_id: task.id, project_id: task.project_id, status: "running", kind, step: first, rework: 0 };
+  const draft: WorkflowRunRow = { id, tenant_id: caller.tenantId, task_id: task.id, project_id: task.project_id, status: "running", kind, step: flowOf(kind)[0]!.id, rework: 0 };
+  const first = (await runnable(env, draft, draft.step)) ?? draft.step;
+  const run: WorkflowRunRow = { ...draft, step: first };
   await workflowRuns(env.DB).create(run, caller.actor);
   try {
     const threadId = await startOrWait(env, caller, run, first);
@@ -266,6 +289,12 @@ export async function stepFinished(env: Env, input: { tenantId: string; threadId
       await waitForOwner(env, run, `${open.n} Rückfrage(n) an dich. Mit deinen Antworten läuft „${stepLabel(run.kind, step.step)}“ erneut.`);
       return true;
     }
+    // A gated step holds the flow until Ugur approves its result or asks for changes (O4: the design before the plan).
+    if (findStep(run.kind, step.step)?.gate === "owner" && (await runnable(env, run, nextStep(run.kind, step.step)))) {
+      await workflowRuns(env.DB).setStatus(run, "awaiting_acceptance", `${stepLabel(run.kind, step.step)} wartet auf deine Freigabe`);
+      await changed(env, run, "awaiting_acceptance", step.step);
+      return true;
+    }
   }
   await advance(env, run, step.step, input.output);
   return true;
@@ -329,10 +358,10 @@ async function pullRequestOpened(env: Env, run: WorkflowRunRow): Promise<boolean
   return Boolean(found);
 }
 
-async function advance(env: Env, run: WorkflowRunRow, finished: string, output: string): Promise<void> {
+async function advance(env: Env, run: WorkflowRunRow, finished: string, output: string, hint = ""): Promise<void> {
   const caller = workflowCaller(run.tenant_id);
-  let next = nextStep(run.kind, finished);
-  let note = "";
+  let next = await runnable(env, run, nextStep(run.kind, finished));
+  let note = hint;
   const produced = producedBy(run.kind, finished);
   const code = codeStep(run.kind);
   // A verdict needs something to check: code is done only with a pull request and a real, green run.
@@ -598,6 +627,7 @@ export async function deliveryAccepted(env: Env, tenantId: string, taskId: strin
 export async function approvePlanning(env: Env, caller: Caller, initiativeId: string): Promise<{ sprintId: string | null; started: string | null; issues: { synced: number; failed: number } }> {
   const run = await openRun(env, caller.tenantId, initiativeId);
   if (!run || run.kind !== "planning" || run.status !== "awaiting_acceptance") throw new WorkflowError("Die Planung ist noch nicht zur Freigabe bereit.");
+  if (waitsAtGate(run)) throw new WorkflowError(`Erst den ${stepLabel(run.kind, run.step)} freigeben; danach wird geplant.`);
   const sprint = await env.DB.prepare(
     `SELECT s.id FROM sprints s WHERE s.tenant_id = ? AND s.status = 'planned' AND EXISTS (
        SELECT 1 FROM tasks t WHERE t.tenant_id = s.tenant_id AND t.sprint_id = s.id AND (t.parent_id = ? OR t.parent_id IN (SELECT id FROM tasks WHERE tenant_id = s.tenant_id AND parent_id = ?)))
@@ -612,6 +642,31 @@ export async function approvePlanning(env: Env, caller: Caller, initiativeId: st
   return { sprintId: sprint?.id ?? null, started, issues };
 }
 
+const GATE_REVISION = "Ugur hat deinen Entwurf gelesen und verlangt Änderungen (siehe Änderungswünsche, die mit „Zum Entwurf“ beginnen; bei Widerspruch gilt der letzte). Dein voriger Entwurf steht oben als Artefakt. Zeichne ihn vollständig neu: Übernimm, was er nicht beanstandet hat, und ändere, was er verlangt. Beginne mit dem, was sich geändert hat.";
+
+/**
+ * Ugur approves the result of a gated step (orchestration plan O4: the design). The platform commits it as
+ * docs/design/ in a pull request, and the flow goes on to the plan, which is told where the design lies. When GitHub
+ * refuses, the run waits at the gate again and Ugur may approve once more.
+ */
+export async function approveGate(env: Env, caller: Caller, initiativeId: string): Promise<{ path: string; pullRequest: string | null }> {
+  const run = await openRun(env, caller.tenantId, initiativeId);
+  if (!run || !waitsAtGate(run)) throw new WorkflowError("Kein Entwurf wartet auf deine Freigabe.");
+  if (!(await workflowRuns(env.DB).claim(run, "awaiting_acceptance", "running"))) throw new WorkflowError("Der Entwurf wurde gerade geändert. Bitte neu laden.");
+  let published: { path: string; pullRequest: string | null };
+  try {
+    published = await publishDesign(env, caller, run, run.step);
+  } catch (error) {
+    await workflowRuns(env.DB).setStatus(run, "awaiting_acceptance", `${stepLabel(run.kind, run.step)} wartet auf deine Freigabe`);
+    if (error instanceof DesignRefused) throw new WorkflowError(error.message, 409);
+    throw new WorkflowError(`GitHub hat den Entwurf nicht angenommen: ${error instanceof Error ? error.message : String(error)}. Er bleibt; versuche die Freigabe erneut.`, 502);
+  }
+  await changed(env, run, "running", run.step, `${stepLabel(run.kind, run.step)} freigegeben`);
+  const where = published.pullRequest ? `${published.path} (Pull Request ${published.pullRequest}, noch nicht gemergt)` : `${published.path} (das Projekt hat kein Repository: nur hier als Artefakt)`;
+  await advance(env, run, run.step, "", `Ugur hat den Entwurf freigegeben. Er liegt in ${where}. Plane gegen ihn und nenne die Datei in den Tickets, die Oberfläche bauen.`);
+  return published;
+}
+
 /**
  * Ugur read the plan and wants it changed (ADR 0054, Nachtrag 1): his words are kept beside the artifacts, and the
  * planning step runs again with them. That pass starts from an empty draft (steps.ts), so nothing exists twice. He
@@ -624,16 +679,18 @@ export async function revisePlanning(env: Env, caller: Caller, initiativeId: str
   if (text.length < CHANGE_REQUEST_LENGTH.min || text.length > CHANGE_REQUEST_LENGTH.max) {
     throw new WorkflowError(`Beschreibe, was sich am ${flowDefinition(run.kind).draft ?? "Plan"} ändern soll (${CHANGE_REQUEST_LENGTH.min} bis ${CHANGE_REQUEST_LENGTH.max.toLocaleString("de-DE")} Zeichen).`, 400);
   }
+  const gated = waitsAtGate(run);
   // Claimed first: of two requests at once only one starts a new pass.
   if (!(await workflowRuns(env.DB).claim(run, "awaiting_acceptance", "running"))) throw new WorkflowError("Die Planung wurde gerade geändert. Bitte neu laden.");
   await env.DB.prepare(
     `INSERT INTO planning_artifacts (tenant_id, initiative_id, kind, version, content, agent_id, thread_id)
      VALUES (?, ?, ?, COALESCE((SELECT MAX(version) FROM planning_artifacts WHERE tenant_id = ? AND initiative_id = ? AND kind = ?), 0) + 1, ?, NULL, NULL)`,
-  ).bind(caller.tenantId, initiativeId, CHANGE_REQUEST, caller.tenantId, initiativeId, CHANGE_REQUEST, text).run();
+  ).bind(caller.tenantId, initiativeId, CHANGE_REQUEST, caller.tenantId, initiativeId, CHANGE_REQUEST, gated ? `Zum ${stepLabel(run.kind, run.step)}: ${text}` : text).run();
   const round = await env.DB.prepare("SELECT MAX(version) AS n FROM planning_artifacts WHERE tenant_id = ? AND initiative_id = ? AND kind = ?").bind(caller.tenantId, initiativeId, CHANGE_REQUEST).first<{ n: number }>();
-  const step = flowOf(run.kind).find((entry) => entry.redrafts)?.id ?? run.step;
+  // At a gate the gated step draws anew (its instruction says how); otherwise the step that redrafts the plan.
+  const step = gated ? run.step : (flowOf(run.kind).find((entry) => entry.redrafts)?.id ?? run.step);
   try {
-    const threadId = await startStep(env, caller, run, step, flowDefinition(run.kind).revision ?? "", (await attemptsOf(env, run, step)) + 1);
+    const threadId = await startStep(env, caller, run, step, gated ? GATE_REVISION : (flowDefinition(run.kind).revision ?? ""), (await attemptsOf(env, run, step)) + 1);
     await changed(env, run, "running", step, "Änderungen verlangt");
     return { threadId, round: Number(round?.n ?? 1) };
   } catch (error) {

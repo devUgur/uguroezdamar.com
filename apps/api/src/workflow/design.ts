@@ -1,0 +1,150 @@
+import type { Caller } from "../auth.ts";
+import type { Env } from "../env.ts";
+import { emit } from "../events.ts";
+import { isProfileId, PROFILES } from "../profiles/catalog.ts";
+import { SubrequestBudget } from "../runtime/budget.ts";
+import type { ToolContext } from "../tools/port.ts";
+import { toolByName } from "../tools/registry.ts";
+import type { WorkflowRunRow } from "./steps.ts";
+
+/**
+ * The design of an initiative (orchestration plan O4, decided 03.12.2026). Before an initiative with a user interface
+ * is planned, the Designer answers with a text and one HTML wireframe per screen. Ugur approves it on its own, before
+ * the plan; the platform then commits it as docs/design/<slug>.md with the wireframes beside it and opens a pull
+ * request, as it does for PRODUCT.md. Whether an initiative gets the step follows the project's profile, unless Ugur
+ * chose otherwise for this initiative (tasks.design).
+ */
+
+/** The role that draws the design; the commit and the pull request carry its name. */
+export const DESIGNER = "designer";
+export const DESIGN_DIR = "docs/design";
+export const MAX_SCREENS = 6;
+const SCREEN_CHARS = 12_000;
+const TEXT_CHARS = 12_000;
+
+export interface DesignScreen {
+  name: string;
+  html: string;
+}
+
+export interface DesignDraft {
+  /** The text in Markdown, without the wireframes. */
+  text: string;
+  screens: DesignScreen[];
+  /** Why the draft cannot be approved as it is; empty when it can. */
+  problems: string[];
+}
+
+const SCREEN_BLOCK = /```html([^\r\n`]*)\r?\n([\s\S]*?)\r?\n```/g;
+const SCREEN_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+/** Reads the Designer's answer: the text, and every ```html <name> block as a screen. */
+export function designIn(answer: string): DesignDraft {
+  const screens: DesignScreen[] = [];
+  const problems: string[] = [];
+  for (const match of answer.matchAll(SCREEN_BLOCK)) {
+    const name = (match[1] ?? "").trim();
+    const html = (match[2] ?? "").trim();
+    if (!SCREEN_NAME.test(name)) problems.push(name ? `„${name.slice(0, 40)}“ ist kein gültiger Name (Kleinbuchstaben, Ziffern, Bindestriche).` : "Ein Wireframe hat keinen Namen (```html <name>).");
+    else if (screens.some((screen) => screen.name === name)) problems.push(`Den Bildschirm „${name}“ gibt es zweimal.`);
+    else screens.push({ name, html });
+  }
+  const text = answer.replace(SCREEN_BLOCK, (_, name: string) => `[Wireframe: ${name.trim()}]`).trim();
+  if (!screens.length) problems.push("Kein Wireframe: Je Bildschirm gehört ein Block ```html <name> in die Antwort.");
+  if (screens.length > MAX_SCREENS) problems.push(`Mehr als ${MAX_SCREENS} Bildschirme.`);
+  if (text.length < 80) problems.push("Der Text zum Entwurf fehlt oder ist zu kurz.");
+  if (text.length > TEXT_CHARS) problems.push(`Der Text ist länger als ${TEXT_CHARS.toLocaleString("de-DE")} Zeichen.`);
+  for (const screen of screens) {
+    if (screen.html.length > SCREEN_CHARS) problems.push(`„${screen.name}“ ist länger als ${SCREEN_CHARS.toLocaleString("de-DE")} Zeichen.`);
+    if (/<script\b/i.test(screen.html)) problems.push(`„${screen.name}“ enthält ein Skript; Wireframes sind reines HTML und CSS.`);
+    if (!/<html[\s>]/i.test(screen.html)) problems.push(`„${screen.name}“ ist kein vollständiges HTML-Dokument.`);
+  }
+  return { text, screens, problems };
+}
+
+/** The design as later steps read it: the text, each wireframe named but not repeated. */
+export function designSummary(answer: string): string {
+  return answer.replace(SCREEN_BLOCK, (_, name: string) => `[Wireframe: ${name.trim()}]`).trim();
+}
+
+/** Whether this initiative is designed before it is planned: Ugur's choice, else its project's profile. */
+export async function designWanted(env: Env, tenantId: string, initiativeId: string): Promise<boolean> {
+  const row = await env.DB.prepare("SELECT t.design, p.profile FROM tasks t LEFT JOIN projects p ON p.tenant_id = t.tenant_id AND p.id = t.project_id WHERE t.tenant_id = ? AND t.id = ?")
+    .bind(tenantId, initiativeId)
+    .first<{ design: number | null; profile: string | null }>();
+  if (!row) return false;
+  if (row.design !== null) return row.design === 1;
+  return profileWantsDesign(row.profile);
+}
+
+export function profileWantsDesign(profile: string | null | undefined): boolean {
+  return isProfileId(profile) ? PROFILES[profile].design : false;
+}
+
+/** A file name from the initiative's title: lowercase, umlauts written out, dashes; at most 48 characters. */
+export function designSlug(title: string, initiativeId: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
+    .normalize("NFKD").replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48)
+    .replace(/-+$/g, "");
+  return slug || `vorhaben-${initiativeId.slice(0, 8)}`;
+}
+
+/** The branch of an approved design: one per initiative, so a second approval reuses its pull request. */
+export function designBranch(initiativeId: string): string {
+  return `agent/entwurf-${initiativeId.slice(0, 8)}`;
+}
+
+/** The files of an approved design: the text with links to its wireframes, and the wireframes beside it. */
+export function designFiles(slug: string, title: string, draft: DesignDraft): { path: string; content: string }[] {
+  const links = draft.screens.map((screen) => `- [${screen.name}](${slug}/${screen.name}.html)`).join("\n");
+  const text = draft.text.replace(/\[Wireframe: ([a-z0-9-]+)\]/g, (_, name: string) => `[Wireframe: ${name}](${slug}/${name}.html)`);
+  const head = /^# \S/m.test(text) ? "" : `# Entwurf: ${title}\n\n`;
+  return [
+    { path: `${DESIGN_DIR}/${slug}.md`, content: `${head}${text}\n\n## Wireframes\n\n${links}\n` },
+    ...draft.screens.map((screen) => ({ path: `${DESIGN_DIR}/${slug}/${screen.name}.html`, content: `${screen.html}\n` })),
+  ];
+}
+
+export interface PublishedDesign {
+  path: string;
+  pullRequest: string | null;
+}
+
+/**
+ * Commits the approved design on its own branch and opens a pull request. Without a repository the design stays an
+ * artifact and the plan goes on. Repeating it after a failure is harmless: the same files make no second commit, and
+ * the open pull request is reused.
+ */
+export async function publishDesign(env: Env, caller: Caller, run: WorkflowRunRow, step: string): Promise<PublishedDesign> {
+  const [task, artifact] = await Promise.all([
+    env.DB.prepare("SELECT t.title, p.repo FROM tasks t LEFT JOIN projects p ON p.tenant_id = t.tenant_id AND p.id = t.project_id WHERE t.tenant_id = ? AND t.id = ?")
+      .bind(run.tenant_id, run.task_id).first<{ title: string; repo: string | null }>(),
+    env.DB.prepare("SELECT version, content, thread_id FROM planning_artifacts WHERE tenant_id = ? AND initiative_id = ? AND kind = ? ORDER BY version DESC LIMIT 1")
+      .bind(run.tenant_id, run.task_id, step).first<{ version: number; content: string; thread_id: string | null }>(),
+  ]);
+  const draft = designIn(artifact?.content ?? "");
+  if (!task || !artifact || draft.problems.length) throw new DesignRefused(`Der Entwurf ist so nicht verwendbar: ${draft.problems.join(" ") || "kein Entwurf"} Verlange Änderungen.`);
+  const slug = designSlug(task.title, run.task_id);
+  const path = `${DESIGN_DIR}/${slug}.md`;
+  if (!task.repo) return { path, pullRequest: null };
+
+  const context: ToolContext = { env, tenantId: run.tenant_id, agentId: DESIGNER, threadId: artifact.thread_id ?? run.task_id, projectId: run.project_id ?? "uguroezdamar", taskId: run.task_id, repo: task.repo, budget: new SubrequestBudget() };
+  const branch = designBranch(run.task_id);
+  await toolByName("repo_commit_files")!.run({ branch, message: `${path}: Entwurf „${task.title}“`.slice(0, 200), files: designFiles(slug, task.title, draft) }, context);
+  const pull = (await toolByName("repo_open_pull_request")!.run({
+    branch,
+    title: `Entwurf: ${task.title}`.slice(0, 200),
+    body: `Von Ugur freigegebener Entwurf (Fassung ${artifact.version}) mit ${draft.screens.length} Wireframe(s). Gegen ${path} planen und bauen die Rollen dieses Vorhaben.`,
+  }, context)) as { url: string };
+  await env.DB.prepare("UPDATE tasks SET design_pr = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(pull.url, run.tenant_id, run.task_id).run();
+  await emit(env, { tenantId: run.tenant_id, taskId: run.task_id, projectId: run.project_id ?? undefined, type: "initiative_design_approved", data: { path, pullRequest: pull.url, by: caller.actor } });
+  return { path, pullRequest: pull.url };
+}
+
+/** The design cannot be published as it is; Ugur asks for changes. */
+export class DesignRefused extends Error {}

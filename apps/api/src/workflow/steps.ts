@@ -15,8 +15,9 @@ import { loadTask, startTaskReview } from "../work/tasks.ts";
 import { transitionTask } from "../work/transition.ts";
 import { pullRequestBranch } from "./branch.ts";
 import { HANDOFF_RULE } from "./delivery.ts";
-import { codeStep, FLOW_DEFINITIONS, flowDefinition, stepAgent, stepDefinition, stepLabel } from "./flows.ts";
+import { codeStep, FLOW_DEFINITIONS, flowDefinition, producedBy, stepAgent, stepDefinition, stepLabel } from "./flows.ts";
 import { ticketBranch, ticketOf } from "../trace/convention.ts";
+import { designSummary } from "./design.ts";
 import { productTemplate } from "./onboarding.ts";
 import { reviewBrief } from "./review-brief.ts";
 import { goalLine, projectGoal, projectName } from "../projects/goal-state.ts";
@@ -52,7 +53,7 @@ async function handoffs(env: Env, tenantId: string, run: WorkflowRunRow): Promis
  * in the plan, not just the handoffs. A review reads only what belongs to it: its own earlier pass and the change
  * requests since it began, not the planning that came before (`since`, `only`).
  */
-async function planningContext(env: Env, tenantId: string, initiativeId: string, kind: string, scope: { since?: number; only?: string } = {}): Promise<string> {
+async function planningContext(env: Env, tenantId: string, initiativeId: string, kind: string, scope: { since?: number; only?: string; self?: string } = {}): Promise<string> {
   const since = scope.since ?? 0;
   const only = scope.only ?? null;
   const [artifacts, answers, requests] = await Promise.all([
@@ -70,7 +71,12 @@ async function planningContext(env: Env, tenantId: string, initiativeId: string,
   const parts: string[] = [];
   if (answers.results.length) parts.push(`Ugurs Antworten:\n${answers.results.map((row) => `- ${row.question}\n  → ${row.answer}`).join("\n")}`);
   // Each artifact keeps its end in view; the whole context stays within the prompt limit.
-  for (const row of artifacts.results) parts.push(`## Artefakt ${stepLabel(kind, row.kind)}\n${row.content.slice(0, 6_000)}`);
+  // A design is read without its wireframes (O4); only the Designer, drawing anew, sees its own whole.
+  for (const row of artifacts.results) {
+    const design = producedBy(kind, row.kind) === "design";
+    const own = design && row.kind === scope.self;
+    parts.push(`## Artefakt ${stepLabel(kind, row.kind)}\n${(design && !own ? designSummary(row.content) : row.content).slice(0, own ? 24_000 : 6_000)}`);
+  }
   // After the plan they refer to; all rounds, so a later one does not undo what an earlier one asked for.
   if (requests.results.length) {
     const changes = FLOW_DEFINITIONS[kind]?.changes;
@@ -148,7 +154,7 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
         ? [
             `${flow.subject} ${task.id}: ${task.title}`,
             `Ugurs Wunsch (in seinen Worten):\n${task.description ?? task.title}`,
-            await planningContext(env, caller.tenantId, task.id, run.kind, ownRound ? { since, only: step } : {}),
+            await planningContext(env, caller.tenantId, task.id, run.kind, ownRound ? { since, only: step } : { self: step }),
             definition.reads.includes("sprint-report") ? await reviewBrief(env, caller.tenantId, task.id, task.project_id) : "",
             goal,
             profile,

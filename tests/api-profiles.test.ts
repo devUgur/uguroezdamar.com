@@ -3,6 +3,7 @@ import { PROJECT_STAGES } from "../apps/api/src/core/profile.ts";
 import { PROFILE_IDS, PROFILES, profileBrief } from "../apps/api/src/profiles/catalog.ts";
 import { checkProfileChange } from "../apps/api/src/profiles/change.ts";
 import { PROFILE_LABELS, STAGE_LABELS as OFFICE_STAGES } from "../apps/office/src/features/projects/types.ts";
+import { DESIGN_PROFILES } from "../apps/office/src/features/agents/ui/initiatives/phase.ts";
 import { STAGE_LABELS } from "../apps/api/src/core/profile.ts";
 
 describe("project profiles (ADR 0058, B1)", () => {
@@ -52,6 +53,8 @@ describe("project profiles (ADR 0058, B1)", () => {
   it("offers the Office the same profiles and stages as the API", () => {
     expect(PROFILE_LABELS).toEqual(Object.fromEntries(PROFILE_IDS.map((id) => [id, PROFILES[id].label])));
     expect(OFFICE_STAGES).toEqual(STAGE_LABELS);
+    // Whether a new initiative is designed first (O4): the Office's default is the API's.
+    expect(DESIGN_PROFILES).toEqual(PROFILE_IDS.filter((id) => PROFILES[id].design));
   });
 
   it("checks a change: known values, null clears, unknown is refused", () => {

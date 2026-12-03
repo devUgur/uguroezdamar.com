@@ -270,7 +270,7 @@ Jeder Schritt ist für sich lieferbar und ändert nur, was er nennt.
 | **O1** | **Bausteine als Daten** | Ablaufdefinitionen als Dateien. Die Engine liest Rolle, Eingänge, Ergebnis, Tor und Parallelität statt Namen. Die vier heutigen Abläufe werden ohne Verhaltensänderung umgeschrieben; die bestehenden Workflow-Tests sind der Beweis | – |
 | **O2** | **Assistent und `delegate`** | Chef → Assistent (Name, nur lesen und delegieren, Schreibwerkzeuge an Entwickler und DevOps); `delegate` in Gesprächen für alle Rollen, Delegation als Gespräch für Rollen ohne Ablauf; Rückmeldungen mit Auswahl und Glocke; Ablauf „Schnellauftrag“; sichtbare Übergabe im Gespräch und in der Welt. Ersetzt K5. Entschieden am 03.12.2026, siehe 4.1 und 4.2; gebaut, siehe 5b | O1 |
 | **O3** | **Rolle je Ticket** | `tasks.role` wird zur Zuweisung: DevOps-Tickets an DevOps, Design-Tickets an den Designer, Rest an den Entwickler. Der Reviewer bleibt für alle. Gebaut, siehe 5c (der Designer folgt mit O4) | O1 |
-| **O4** | **Designer** | Rolle, Artefaktart `design`, Vorschau im Office, Baustein „Entwurf“ zuschaltbar | O1, O3 |
+| **O4** | **Designer** | Rolle, Artefaktart `design`, Vorschau im Office, Baustein „Entwurf“ zuschaltbar. Gebaut, siehe 5d | O1, O3 |
 | **O5** | **Planung in Bausteinen** | Recherche, Entwurf und Architektur als eigene, zuschaltbare Bausteine; Tech Lead im Ablauf; Plan in Wellen | O1, O4 |
 | **O6** | **Oberes Ende** | Meilensteine in `PRODUCT.md`, Ziel → Vorhaben, nächstes Vorhaben nach dem Rückblick (K8), Bericht beim fertigen Meilenstein | O5 |
 | **O7** | **Skills installieren** | Tabelle, Office-Ansicht, Kurzzeilen plus `skill_read`, Skills in Gesprächen, Vorschlag durch Agenten als Auswahl | – |
@@ -383,6 +383,27 @@ Die Auswahlen `conversation`, `retry`, `cancel`, `team` und `approve_plan` setzt
 
 **Tests:** `tests/ticket-role.test.ts`.
 
+## 5d. Stand O4 (03.12.2026)
+
+**Die Rolle.** `definitions/agents/designer/AGENT.md`: Modell `planner-strong`, Werkzeuge zum Lesen und `ask_owner`, schreibt nichts ins Repository. Skills `wireframes` und `interface-states` (Barrierefreiheit, Formulare, leere, ladende und fehlerhafte Zustände). Platz in der Planung (Migration `0065`, Tisch 4/2), eigene Figur.
+
+**Der Baustein.** Die Planung hat drei Schritte: Eingang → Entwurf → Planung (`definitions/flows/planning/2-design.md`). Zwei neue Felder eines Schritts im Ablauf-Compiler:
+- `when: design`: Der Schritt läuft nur, wenn das Vorhaben einen Entwurf will (`workflow/design.ts`, `designWanted`): Ugurs Wahl (`tasks.design`), sonst das Projektprofil (`design` in `profiles/catalog.ts`: an für Web-App, Mobile-App, Spiel und Website).
+- `gate: owner`: Nach dem Schritt hält der Ablauf (`awaiting_acceptance` auf diesem Schritt), bis Ugur freigibt oder Änderungen verlangt.
+
+**Das Ergebnis.** Die Antwort des Designers ist Text in Markdown und je Bildschirm ein Block ` ```html <name> ` mit einem vollständigen HTML-Dokument, die Tokens des Projekts als CSS-Variablen. Die Plattform liest und prüft ihn (`designIn`: höchstens sechs Bildschirme, kein Skript, gültige Namen). Die Planung liest den Entwurf ohne die Wireframes.
+
+**Freigabe.** Dieselben Knöpfe wie beim Plan (`/api/initiatives/:id/approve` und `/revise`) wirken am Tor auf den Entwurf:
+- Freigeben (nur mit `github:write`): Commit von `docs/design/<titel>.md` und `docs/design/<titel>/<name>.html` auf `agent/entwurf-<id>`, Pull Request, `tasks.design_pr`; dann startet die Planung mit dem Pfad als Hinweis. Ohne Repository bleibt der Entwurf ein Artefakt.
+- Ändern lassen: Der Wunsch wird als „Zum Entwurf: …“ gespeichert, der Designer zeichnet neu. Den Plan freizugeben lehnt die Plattform ab, solange der Entwurf wartet.
+- Im Ursprungsgespräch meldet sich der Entwurf mit „Entwurf ansehen“, „Freigeben“ und „Ändern lassen“.
+
+**Im Office.** Die Vorhaben-Ansicht zeigt Text und Wireframes in einer Sandbox ohne Skripte (`iframe sandbox=""`), schmal oder breit, und am Tor die Entscheidung. „Neues Vorhaben“ hat den Schalter „Mit Entwurf“, vorbelegt nach dem Profil des Projekts. `delegate` an den Product Owner nimmt `design` an; `delegate` an den Designer selbst bleibt ein Gespräch, denn ein Entwurf gehört zu einem Vorhaben.
+
+**Noch nicht:** Der Reviewer prüft nicht ausdrücklich gegen den Entwurf; der Planer nennt die Datei in den Tickets, die Oberfläche bauen. Design-Tickets an den Designer (O3) folgen, wenn der Designer selbst baut.
+
+**Tests:** `tests/design-step.test.ts`, `tests/office-design.test.tsx`.
+
 ## 6. Entscheidungen des Owners
 
 | # | Frage | Vorschlag oder Entscheidung |
@@ -395,7 +416,10 @@ Die Auswahlen `conversation`, `retry`, `cancel`, `team` und `approve_plan` setzt
 | OR9 | Wie setzt DevOps seine Tickets um? | **Entschieden 03.12.2026:** wie der Entwickler, mit Commit und Pull Request auf `agent/…`; geschützte Dateien nur mit Ugurs Freigabe |
 | OR10 | Welches Modell nutzt DevOps? | **Entschieden 03.12.2026:** `coder` wie der Entwickler |
 | OR11 | Wer setzt einen Schnellauftrag auf einem DevOps-Ticket um? | **Entschieden 03.12.2026:** die Rolle des Tickets, also DevOps |
-| OR3 | Wireframes als HTML mit Projekt-Tokens oder als Bilder? | HTML zuerst: versionierbar, im Office sofort sichtbar, kein Bildmodell nötig |
+| OR3 | Wireframes als HTML mit Projekt-Tokens oder als Bilder? | **Entschieden 03.12.2026:** HTML mit den Tokens des Projekts, im Office in einer Sandbox ohne Skripte |
+| OR12 | Wann entwirft der Designer? | **Entschieden 03.12.2026:** nach Projektprofil (an für Web-App, Mobile-App, Spiel, Website); Ugur kann es je Vorhaben umschalten, der Assistent beim Weitergeben |
+| OR13 | Wie gibt Ugur den Entwurf frei? | **Entschieden 03.12.2026:** eigene Freigabe vor dem Plan; erst danach plant der Planer gegen ihn |
+| OR14 | Wo liegt der freigegebene Entwurf? | **Entschieden 03.12.2026:** Pull Request mit `docs/design/<vorhaben>.md` und den Wireframes, wie die `PRODUCT.md` beim Ziel |
 | OR4 | Woher kommen installierbare Skills? | Zuerst nur eigener Katalog und Git-URL mit festem Commit, keine offene Registry |
 | OR5 | Kurzform ohne Recherche, Entwurf und Architektur: Wer entscheidet? | Der Product Owner beim Wählen des Vorhabens, sichtbar im Plan; Ugur kann es in der Auswahl ändern |
 

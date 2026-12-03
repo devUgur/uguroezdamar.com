@@ -85,7 +85,7 @@ describe("what became of an implementation", () => {
 describe("what the audit found dead or misleading", () => {
   it("has no workflow step that is handled but never reached", () => {
     // The engine handled a planning step "review" that no flow has; the steps a flow names are all there are.
-    expect(FLOWS.planning.map((entry) => entry.id)).toEqual(["intake", "plan"]);
+    expect(FLOWS.planning.map((entry) => entry.id)).toEqual(["intake", "design", "plan"]);
     expect(FLOWS.delivery.map((entry) => entry.id)).toEqual(["implement", "qa"]);
   });
 

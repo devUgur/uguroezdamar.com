@@ -62,12 +62,16 @@ const allowed = (fields: Record<string, string>, keys: readonly string[], file: 
   for (const key of Object.keys(fields)) if (!keys.includes(key)) throw new Error(`${file}: unbekanntes Feld „${key}“ (erlaubt: ${keys.join(", ")}).`);
 };
 /** What a step hands on; the engine acts on this, never on a step's name (orchestration plan O1). */
-export const PRODUCES = ["code", "verdict", "notes", "plan", "goal", "patch"] as const;
+export const PRODUCES = ["code", "verdict", "notes", "plan", "goal", "patch", "design"] as const;
 /** What a step reads besides the task: the project's goal, the team's capacity, the PRODUCT.md template, only its own round, the last sprint's report. */
 export const READS = ["goal", "capacity", "product-template", "own-round", "sprint-report"] as const;
 export const BRIEFS = ["intake", "plan", "implement"] as const;
 export const FINISHES = ["owner", "autonomy", "empty-patch"] as const;
-const ARTIFACTS: readonly string[] = ["notes", "plan", "goal", "patch"];
+const ARTIFACTS: readonly string[] = ["notes", "plan", "goal", "patch", "design"];
+/** A step after which the flow holds until Ugur approves its result (orchestration plan O4: the design). */
+export const GATES = ["owner"] as const;
+/** A step that runs only when the initiative asks for it: "design" when it has a user interface (O4). */
+export const WHENS = ["design"] as const;
 
 function oneOf<T extends string>(value: string, options: readonly T[], what: string, file: string): T {
   if (!(options as readonly string[]).includes(value)) throw new Error(`${file}: ${what} „${value}“ gibt es nicht (erlaubt: ${options.join(", ")}).`);
@@ -92,7 +96,7 @@ export function readFlows(roleIds: readonly string[], root = join(ROOT, "flows")
       const order = name.match(/^(\d+)-([a-z][a-z-]*)\.md$/);
       if (!order || Number(order[1]) !== index + 1) throw new Error(`${stepFile}: Schritte heißen <n>-<name>.md, n von 1 an ohne Lücke.`);
       const parsed = parseDefinition(readFileSync(join(dir, name), "utf8"), stepFile);
-      allowed(parsed.fields, ["name", "label", "role", "produces", "brief", "reads", "redrafts"], stepFile);
+      allowed(parsed.fields, ["name", "label", "role", "produces", "brief", "reads", "redrafts", "gate", "when"], stepFile);
       if (need(parsed.fields, "name", stepFile) !== order[2]) throw new Error(`${stepFile}: name muss der Dateiname ohne Nummer sein (${order[2]}).`);
       const role = oneOf(need(parsed.fields, "role", stepFile), roleIds, "Rolle", stepFile);
       const produces = oneOf(need(parsed.fields, "produces", stepFile), PRODUCES, "Ergebnis", stepFile);
@@ -107,6 +111,8 @@ export function readFlows(roleIds: readonly string[], root = join(ROOT, "flows")
         brief: parsed.fields.brief ? oneOf(parsed.fields.brief, BRIEFS, "brief", stepFile) : null,
         reads: list(parsed.fields.reads).map((entry) => oneOf(entry, READS, "Eingang", stepFile)),
         redrafts: parsed.fields.redrafts === "true",
+        gate: parsed.fields.gate ? oneOf(parsed.fields.gate, GATES, "gate", stepFile) : null,
+        when: parsed.fields.when ? oneOf(parsed.fields.when, WHENS, "when", stepFile) : null,
         instruction: parsed.body,
       };
     });
@@ -206,6 +212,8 @@ export function buildDefinitions(): string {
     `  brief: ${BRIEFS.map((entry) => JSON.stringify(entry)).join(" | ")} | null;`,
     `  reads: (${READS.map((entry) => JSON.stringify(entry)).join(" | ")})[];`,
     "  redrafts: boolean;",
+    `  gate: ${GATES.map((entry) => JSON.stringify(entry)).join(" | ")} | null;`,
+    `  when: ${WHENS.map((entry) => JSON.stringify(entry)).join(" | ")} | null;`,
     "  instruction: string;",
     "}",
     "",

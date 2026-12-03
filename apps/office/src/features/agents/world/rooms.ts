@@ -252,6 +252,7 @@ const ROOM_OF_ROLE: Record<string, RoomKind> = {
   ceo: "command",
   "product-analyst": "planning",
   "scrum-master": "planning",
+  designer: "planning",
   "tech-lead": "dev",
   "coding-agent": "dev",
   "qa-reviewer": "qa",

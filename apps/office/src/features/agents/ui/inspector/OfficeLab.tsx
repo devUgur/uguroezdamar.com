@@ -7,6 +7,7 @@ import { ChatRoom } from "../chat/ChatRoom";
 import { AgentOffice } from "../office/AgentOffice";
 import { OfficeShell } from "../shell/OfficeShell";
 import { Panel } from "./frame";
+import { LAB_DESIGN_INITIATIVE } from "./lab-design";
 
 const THREAD = "00000000-0000-4000-8000-000000000000";
 const NOW = 1_796_050_000;
@@ -18,6 +19,7 @@ const AGENTS = [
   agent("product-owner", "Product Owner", "product-analyst", 2, "Plant Vorhaben: Anforderungen, Tickets, Sprint."),
   agent("developer", "Entwickler", "coding-agent", 3, "Setzt zugewiesene Aufgaben um: Branch, Commit, Pull Request."),
   agent("reviewer", "QA-Reviewer", "qa-reviewer", 4, "Prüft Aufgaben unabhängig anhand der Abnahmekriterien."),
+  agent("designer", "Designer", "designer", 5, "Entwirft die Oberfläche eines Vorhabens vor der Planung."),
 ];
 
 const PROJECTS = [
@@ -146,6 +148,7 @@ const BOARD: OfficeBoard = {
       artifacts: [{ kind: "intake", version: 1, content: "Ziel: Wer das Projekt öffnet, versteht es in einer Minute.\n\nOffen: Auslöser der Prüfung.", agentId: "chef", createdAt: NOW }],
       backlog: { epic: 2, task: 4 },
     },
+    LAB_DESIGN_INITIATIVE,
   ],
 };
 

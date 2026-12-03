@@ -1,4 +1,5 @@
 import { AGENTS } from "../agents/registry.ts";
+import { findStep } from "../workflow/flows.ts";
 import type { Env } from "../env.ts";
 import { threadObjectName } from "../tenancy.ts";
 import type { NextAction, NextOption } from "./choices.ts";
@@ -174,6 +175,15 @@ async function reportFlowRow(env: Env, row: DelegationRow, run: { id: string; ta
       ticket ? act("Erneut versuchen", { kind: "retry", ...target, on: "ticket" }) : null,
       ticket ? act("Ansehen", { kind: "unblock", ...target, on: "ticket" }) : await watch(env, row, "Ansehen"),
       act("Abbrechen", { kind: "cancel", ...target, on }),
+    ]));
+    return;
+  }
+  // The design waits for its own approval before the plan (O4): the same buttons, about the design.
+  if (status === "awaiting_acceptance" && findStep(run.kind, step)?.gate === "owner" && run.kind === "planning") {
+    await say(env, row, "waiting", `gate:${step}`, "waiting", `Der Entwurf zu ${title} ist fertig und wartet auf dich.`, choice([
+      act("Entwurf ansehen", { kind: "accept", ...target, on }),
+      act("Freigeben", { kind: "approve_plan", ...target }, "Der Entwurf kommt als Pull Request ins Repository, dann wird geplant."),
+      { label: "Ändern lassen", detail: "Schreib, was sich am Entwurf ändern soll." },
     ]));
     return;
   }

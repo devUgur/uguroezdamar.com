@@ -8,7 +8,9 @@ import type { AgentSummary, OfficeInitiative, OfficePlan } from "../../types";
 import { DeliveryProgress } from "../board/DeliveryProgress";
 import { openThread } from "../chat/ThreadLink";
 import { InitiativePlan } from "./InitiativePlan";
-import { PLANNING_STEPS, REVIEW_STEPS } from "./phase";
+import { DesignDecision } from "./DesignDecision";
+import { DesignPreview } from "./DesignPreview";
+import { PLANNING_STEPS, REVIEW_STEPS, waitsForDesign } from "./phase";
 import { planKey } from "./plan";
 import { PlanDecision } from "./PlanDecision";
 import { ReviewDecision } from "./ReviewDecision";
@@ -33,6 +35,9 @@ export function InitiativeDetail({ initiative, agents, onChanged }: InitiativeDe
   const shown = initiative.artifacts.find((entry) => entry.kind === artifact) ?? null;
   const review = initiative.review ?? null;
   const reviewOpen = review?.status === "awaiting_acceptance" || review?.status === "waiting_owner";
+  // Before the plan the design waits for its own approval (O4).
+  const design = initiative.design ?? null;
+  const atDesign = waitsForDesign(initiative);
   const [plan, setPlan] = useState<OfficePlan | null>(null);
   // The plan is read when the detail opens and again whenever the planning moved on.
   const key = planKey(initiative);
@@ -137,7 +142,17 @@ export function InitiativeDetail({ initiative, agents, onChanged }: InitiativeDe
 
         {plan ? <InitiativePlan plan={plan} approved={initiative.planning?.status === "done"} /> : null}
 
-        {initiative.planning?.status === "awaiting_acceptance" ? (
+        {atDesign && design ? (
+          <>
+            <DesignPreview design={design} />
+            <DesignDecision
+              design={design}
+              pending={pending}
+              onApprove={() => act(() => approveInitiative(initiative.id), "Entwurf freigegeben, der Pull Request ist offen und der Planer plant.")}
+              onRevise={(changes) => act(() => reviseInitiative(initiative.id, changes), "Änderungen gesendet, der Designer zeichnet neu.")}
+            />
+          </>
+        ) : initiative.planning?.status === "awaiting_acceptance" ? (
           <PlanDecision
             plan={plan}
             pending={pending}
@@ -176,7 +191,9 @@ export function InitiativeDetail({ initiative, agents, onChanged }: InitiativeDe
             </button>
           ))}
         </nav>
-        {shown ? (
+        {shown?.kind === "design" && design ? (
+          atDesign ? <p className="text-sm text-muted-foreground">Der Entwurf steht oben zur Freigabe.</p> : <DesignPreview design={design} />
+        ) : shown ? (
           <article className="whitespace-pre-line break-words rounded-lg border border-border bg-card p-4 text-sm leading-relaxed">{shown.content}</article>
         ) : (
           <p className="text-sm text-muted-foreground">Noch keine Ergebnisse. Das erste Artefakt erscheint, sobald der Eingang fertig ist.</p>

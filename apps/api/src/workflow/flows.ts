@@ -24,6 +24,10 @@ export interface StepDefinition {
   brief: FlowStepFile["brief"];
   /** What the step reads besides the task. */
   reads: FlowStepFile["reads"];
+  /** "owner": the flow holds after this step until Ugur approves its result or asks for changes (O4). */
+  gate?: NonNullable<FlowStepFile["gate"]>;
+  /** "design": the step runs only for an initiative with a user interface (O4). */
+  when?: NonNullable<FlowStepFile["when"]>;
 }
 
 export interface FlowDefinition {
@@ -55,6 +59,8 @@ const toStep = (step: FlowStepFile): StepDefinition => ({
   produces: step.produces,
   brief: step.brief,
   reads: step.reads,
+  ...(step.gate ? { gate: step.gate } : {}),
+  ...(step.when ? { when: step.when } : {}),
 });
 
 export const FLOW_DEFINITIONS: Readonly<Record<string, FlowDefinition>> = Object.fromEntries(
