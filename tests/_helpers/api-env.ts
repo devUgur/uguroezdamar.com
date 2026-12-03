@@ -45,6 +45,7 @@ export function apiHarness(extra: Record<string, unknown> = {}) {
     ...extra,
   } as unknown as Env;
 
+  const background: Promise<unknown>[] = [];
   async function request(path: string, init: { method?: string; body?: unknown; headers?: Record<string, string>; auth?: boolean; raw?: string } = {}) {
     const response = await api.fetch(
       new Request(`https://api.test${path}`, {
@@ -58,7 +59,7 @@ export function apiHarness(extra: Record<string, unknown> = {}) {
         body: init.raw ?? (init.body === undefined ? undefined : JSON.stringify(init.body)),
       }),
       env,
-      {} as ExecutionContext,
+      { waitUntil: (task: Promise<unknown>) => void background.push(task) },
     );
     const text = await response.text();
     let body: unknown = text;
@@ -66,6 +67,14 @@ export function apiHarness(extra: Record<string, unknown> = {}) {
       body = JSON.parse(text);
     } catch {
       // Redirects and empty answers have no JSON body.
+    }
+    // Work after the answer (the GitHub inbox, H1) finishes before the test goes on, as the Worker's waitUntil would.
+    await Promise.all(background.splice(0));
+    // A webhook answers "queued"; the test sees what its processing stored as well (state, result, error).
+    const queued = body as { queued?: boolean; delivery?: string } | null;
+    if (path === "/webhooks/github" && queued?.queued && queued.delivery) {
+      const stored = await port.prepare("SELECT state, result, last_error FROM github_inbox WHERE delivery_id = ?").bind(queued.delivery).first<{ state: string; result: string | null; last_error: string | null }>();
+      body = { ...queued, state: stored?.state, ...(stored?.result ? (JSON.parse(stored.result) as object) : {}), ...(stored?.last_error ? { error: stored.last_error } : {}) };
     }
     return { status: response.status, body: body as never, location: response.headers.get("location") };
   }

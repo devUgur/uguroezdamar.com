@@ -90,6 +90,7 @@ export const DATA_TABLES: readonly DataTable[] = [
   table("Zugänge", "github_app", "GitHub App", "created_at", false),
   table("Zugänge", "github_user_tokens", "GitHub-Anmeldung", "updated_at"),
   table("Zugänge", "tenant_installations", "GitHub-Installationen", "created_at"),
+  table("Zugänge", "github_inbox", "GitHub-Eingang (Webhooks)", "received_at", false),
 ];
 
 /** The words a column name is made of; `tokens_in` counts tokens and is no token. */

@@ -315,6 +315,23 @@ CREATE TABLE github_app (
   created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
 );
 
+CREATE TABLE github_inbox (
+  delivery_id TEXT PRIMARY KEY,
+  event TEXT NOT NULL,
+  action TEXT,
+  installation_id BIGINT,
+  repo TEXT,
+  payload TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'received' CHECK (state IN ('received', 'processing', 'processed', 'ignored', 'failed', 'dead')),
+  attempts BIGINT NOT NULL DEFAULT 0,
+  last_error TEXT,
+  result TEXT,
+  received_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  started_at BIGINT,
+  next_attempt_at BIGINT,
+  finished_at BIGINT
+);
+
 CREATE TABLE github_user_tokens (
   tenant_id TEXT PRIMARY KEY,
   login TEXT NOT NULL,
@@ -947,6 +964,8 @@ CREATE INDEX delegations_task ON delegations (tenant_id, task_id);
 CREATE INDEX delegations_thread ON delegations (tenant_id, thread_id);
 CREATE INDEX eval_cases_project ON eval_cases (tenant_id, project_id, created_at);
 CREATE INDEX git_commits_time ON git_commits (tenant_id, project_id, committed_at);
+CREATE INDEX github_inbox_due ON github_inbox (state, next_attempt_at);
+CREATE INDEX github_inbox_received ON github_inbox (received_at);
 CREATE INDEX idx_agents_definition_active ON agents(definition_id, active);
 CREATE INDEX idx_approvals_status ON approvals(status, created_at);
 CREATE INDEX idx_approvals_tenant ON approvals(tenant_id, status);

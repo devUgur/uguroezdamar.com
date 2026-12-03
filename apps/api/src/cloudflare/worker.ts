@@ -15,8 +15,8 @@ export { NodeSession } from "./node-session-object.ts";
 export { GitGateway, PreviewGateway, RegistryGateway } from "./gateways.ts";
 
 export default {
-  fetch(request: Request, bindings: CloudflareBindings): Promise<Response> {
-    return api.fetch(request, platformFrom(bindings));
+  fetch(request: Request, bindings: CloudflareBindings, ctx: ExecutionContext): Promise<Response> {
+    return api.fetch(request, platformFrom(bindings), ctx);
   },
   /** Cron (wrangler.jsonc "triggers"): closes workflow steps that stopped reporting. */
   scheduled(_controller: ScheduledController, bindings: CloudflareBindings, ctx: ExecutionContext): void {

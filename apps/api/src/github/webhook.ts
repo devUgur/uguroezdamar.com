@@ -1,19 +1,15 @@
 import type { Env } from "../env.ts";
-import { onCheckSuite, type CheckSuitePayload } from "./events/check-suite.ts";
-import { ISSUE_ACTIONS, onIssue, type IssuePayload } from "./events/issues.ts";
-import { onPullRequest, PULL_REQUEST_ACTIONS, type PullRequestPayload } from "./events/pull-request.ts";
-import { onPush, type PushPayload } from "./events/push.ts";
-import type { EventResult } from "./events/projects.ts";
+import type { BackgroundPort } from "../platform/ports.ts";
+import { processDelivery, receive } from "./inbox.ts";
 
 /**
  * GitHub webhook receiver (ADR 0032). The one thing it must never do is trust a request that is not
  * from GitHub: the signature (HMAC-SHA256 over the raw body with the shared secret) is checked first, in
- * constant time, and a missing secret rejects everything. Deliveries are deduplicated by their id, because
- * GitHub redelivers. It keeps the installation records current and hands each repository event to its handler in
- * events/ (issues, push, pull_request, check_suite; ADR 0062, N3), which check the tenant through projectsForRepo.
+ * constant time, and a missing secret rejects everything. Then the delivery goes into the inbox (github/inbox.ts,
+ * ADR 0062, H1) and GitHub gets its answer at once; the work (events/index.ts) runs afterwards, and a failure is
+ * tried again by the cron instead of being lost. A delivery seen before is not processed twice.
  */
 const encoder = new TextEncoder();
-const DELIVERY_TTL_SECONDS = 86_400;
 
 function hex(bytes: ArrayBuffer): string {
   return [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -30,14 +26,7 @@ export async function validSignature(secret: string, body: string, signature: st
   return crypto.subtle.timingSafeEqual(a, b);
 }
 
-interface InstallationPayload {
-  action?: string;
-  installation?: { id?: number; repository_selection?: string };
-}
-
-const STATUS_OF_ACTION: Record<string, string> = { deleted: "deleted", suspend: "suspended", unsuspend: "active" };
-
-export async function handleGithubWebhook(request: Request, env: Env): Promise<Response> {
+export async function handleGithubWebhook(request: Request, env: Env, background?: BackgroundPort): Promise<Response> {
   const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   if (request.method !== "POST") return reply(405, { error: "POST erwartet" });
   if (!env.AGENT_GH_WEBHOOK_SECRET) return reply(503, { error: "Webhook ist nicht eingerichtet" });
@@ -46,59 +35,25 @@ export async function handleGithubWebhook(request: Request, env: Env): Promise<R
   if (!(await validSignature(env.AGENT_GH_WEBHOOK_SECRET, body, request.headers.get("x-hub-signature-256")))) {
     return reply(401, { error: "Signatur ungültig" });
   }
-
-  const delivery = request.headers.get("x-github-delivery") ?? "";
-  if (delivery) {
-    if (await env.CONFIG.get(`github:delivery:${delivery}`)) return reply(200, { ok: true, duplicate: true });
-  }
-  const markDelivery = () => delivery ? env.CONFIG.put(`github:delivery:${delivery}`, "1", { expirationTtl: DELIVERY_TTL_SECONDS }) : Promise.resolve();
-
-  const event = request.headers.get("x-github-event");
-  let payload: InstallationPayload = {};
+  let payload: Record<string, unknown>;
   try {
-    payload = JSON.parse(body) as InstallationPayload;
+    const parsed: unknown = JSON.parse(body);
+    if (!parsed || typeof parsed !== "object") throw new Error("not an object");
+    payload = parsed as Record<string, unknown>;
   } catch {
     return reply(400, { error: "Kein gültiges JSON" });
   }
-  const id = payload.installation?.id;
+  const event = request.headers.get("x-github-event") ?? "unknown";
+  if (event === "ping") return reply(200, { ok: true });
 
-  if (event === "ping") {
-    await markDelivery();
-    return reply(200, { ok: true });
-  }
+  // GitHub always sends a delivery id; without one the delivery is still kept, only not guarded against a repeat.
+  const delivery = (request.headers.get("x-github-delivery") ?? "").slice(0, 80) || crypto.randomUUID();
+  const received = await receive(env, delivery, event, payload);
+  // Done before: a repeat changes nothing. Failed before: GitHub's "Redeliver" processes it again now.
+  if (received.state !== "new" && received.state !== "failed" && received.state !== "received") return reply(200, { ok: true, duplicate: true, delivery, state: received.state });
 
-  if ((event === "installation" || event === "installation_repositories") && typeof id === "number") {
-    const status = event === "installation" ? STATUS_OF_ACTION[payload.action ?? ""] : undefined;
-    const selection = payload.installation?.repository_selection;
-    // Installation ids are the primary key across all tenants; the record carries its tenant, so no tenant filter here.
-    await env.DB.prepare(
-      `/* tenant:platform */ UPDATE tenant_installations SET status = COALESCE(?, status), selection = COALESCE(?, selection) WHERE installation_id = ?`,
-    )
-      .bind(status ?? null, selection ?? null, id)
-      .run();
-    // A removed or suspended installation loses its access at once; others re-read the list and mint a new token.
-    await Promise.all([env.CONFIG.delete("github:installations"), env.CONFIG.delete(`github:token:${id}`)]);
-    await markDelivery();
-    return reply(202, { ok: true, event, action: payload.action ?? null });
-  }
-
-  const handled = await dispatch(env, event, payload, id);
-  if (handled) {
-    await markDelivery();
-    return reply(handled.status, handled.body);
-  }
-
-  await markDelivery();
-  // Other events and actions are accepted and ignored until something consumes them.
-  return reply(202, { ok: true, ignored: event ?? null });
-}
-
-/** The handler of a repository event, or null for one nothing consumes. */
-function dispatch(env: Env, event: string | null, payload: InstallationPayload, installationId: number | undefined): Promise<EventResult> | null {
-  const action = payload.action ?? "";
-  if (event === "issues" && ISSUE_ACTIONS.includes(action)) return onIssue(env, payload as IssuePayload, installationId);
-  if (event === "push") return onPush(env, payload as PushPayload, installationId);
-  if (event === "pull_request" && PULL_REQUEST_ACTIONS.includes(action)) return onPullRequest(env, payload as PullRequestPayload, installationId);
-  if (event === "check_suite") return onCheckSuite(env, payload as CheckSuitePayload, installationId);
-  return null;
+  const work = processDelivery(env, delivery).catch((error: unknown) => console.error("[github] delivery not processed", delivery, error instanceof Error ? error.message : error));
+  if (background?.waitUntil) background.waitUntil(work);
+  else void work;
+  return reply(202, { ok: true, delivery, queued: true });
 }

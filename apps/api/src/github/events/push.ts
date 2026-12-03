@@ -62,6 +62,7 @@ export async function onPush(env: Env, payload: PushPayload, installationId: num
 
   let reindexed = 0;
   let mirrored = 0;
+  const failures: string[] = [];
   for (const project of projects) {
     try {
       const result = await mirrorPush(env, project, payload);
@@ -83,8 +84,9 @@ export async function onPush(env: Env, payload: PushPayload, installationId: num
         });
       }
     } catch (error) {
-      // The mirror must never cost the rest of the push; the reconciliation in the cron catches up.
-      console.error("[git] push not mirrored or its rules failed", project.id, error instanceof Error ? error.message : error);
+      // One project's failure must not cost the others or the index below; it is reported at the end, so the inbox
+      // tries the delivery again (H1). Mirror and rules are idempotent, the projects that worked change nothing twice.
+      failures.push(`${project.id}: ${error instanceof Error ? error.message : String(error)}`);
     }
     const target = integrationBranch(project);
     if (branch !== target || payload.deleted) continue;
@@ -94,5 +96,6 @@ export async function onPush(env: Env, payload: PushPayload, installationId: num
       .catch(() => undefined);
     reindexed += 1;
   }
+  if (failures.length) throw new Error(`Push nicht vollständig verarbeitet: ${failures.join("; ")}`);
   return { status: 202, body: { ok: true, event: "push", mirrored, reindexed } };
 }

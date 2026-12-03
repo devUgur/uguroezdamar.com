@@ -1,6 +1,6 @@
 # ADR 0062: Projektkürzel, Ticketschlüssel und Nachverfolgung in Git
 
-- **Status:** angenommen mit den Empfehlungen zu NV1 bis NV10 (Owner, 03.12.2026); N1 bis N5 gebaut. Entscheidungen NV1 bis NV10 im [Plan](../../product/traceability-plan.md), Abschnitt 12
+- **Status:** angenommen mit den Empfehlungen zu NV1 bis NV10 (Owner, 03.12.2026); N1 bis N5 und H1 gebaut. Entscheidungen NV1 bis NV13 im [Plan](../../product/traceability-plan.md), Abschnitt 12
 - **Datum:** 03.12.2026
 - **Beteiligte:** Projektverantwortlicher
 - **Ergänzt:** [ADR 0026](0026-agent-work-management.md) (Aufgabenfluss), [ADR 0046](0046-one-github-app-from-a-manifest.md) (GitHub App), [ADR 0059](0059-product-cycle-from-goal-to-merge.md) (Produktzyklus)

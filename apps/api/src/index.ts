@@ -15,6 +15,8 @@ import { resumeWaitingSteps } from "./workflow/engine.ts";
 import { GithubAccessError } from "./github/app.ts";
 import { completeConnect, startConnect } from "./github/connect.ts";
 import { githubStatus } from "./github/credentials.ts";
+import { handleInbox } from "./github/inbox.ts";
+import type { BackgroundPort } from "./platform/ports.ts";
 import { handleGithubWebhook } from "./github/webhook.ts";
 import { listRepositories, ProjectError, registerProject, unregisterProject } from "./projects/repositories.ts";
 import { handlePortfolioProjects } from "./projects/portfolio.ts";
@@ -460,6 +462,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   }
   const githubApp = await handleGithubAppRoutes(request, env, caller, path, url.origin);
   if (githubApp) return githubApp;
+  const inbox = await handleInbox(request, env, caller, path, url);
+  if (inbox) return inbox;
 
   // Sign-in handoff portal → office (ADR 0039): issued for the signed-in person, redeemed once by the office server.
   if (path === "/api/auth/handoff" && method === "POST") {
@@ -729,13 +733,17 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   return json({ error: "Nicht gefunden" }, 404);
 }
 
-/** The API on any host: Cloudflare (cloudflare/worker.ts) passes the platform it built from its bindings. */
+/**
+ * The API on any host: Cloudflare (cloudflare/worker.ts) passes the platform it built from its bindings and the means
+ * to keep work running after the response (the GitHub inbox, H1). A host without one runs that work detached, as a
+ * Node process keeps it alive anyway.
+ */
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, background?: BackgroundPort): Promise<Response> {
     // The GitHub App lives in the database (ADR 0046); loaded once a minute into this Env.
     await loadGithubApp(env);
     const url = new URL(request.url);
-    if (url.pathname === "/webhooks/github") return handleGithubWebhook(request, env);
+    if (url.pathname === "/webhooks/github") return handleGithubWebhook(request, env, background);
     if (!url.pathname.startsWith("/api/")) return json({ service: "uguroezdamar-api", env: env.API_ENV || "production" });
     try {
       return await handleApi(request, env, url);

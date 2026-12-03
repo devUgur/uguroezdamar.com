@@ -31,7 +31,7 @@ Geprüft im Code am 03.12.2026:
 | Ticket | UUID, Art `initiative`/`epic`/`story`/`task`, `parent_id`, Status `backlog` … `done`. Keine Nummer je Projekt | `work/tasks.ts:31-46`, Migration `0026` |
 | Statusübergänge | Von Hand geprüft im PATCH (`TRANSITIONS`). Automatische Übergänge stehen als rohes SQL an acht Stellen | `workflow/engine.ts` (5×), `workflow/steps.ts:106`, `runtime/task-outcome.ts:122,153`, `work/tasks.ts:651-683`, `workflow/complete.ts:122` |
 | GitHub App | Ein Manifest, Rechte `contents`, `pull_requests`, `issues`, `workflows` schreibend, `checks`, `actions`, `statuses` lesend. Ereignisse `issues`, `pull_request`, `check_suite`. **`push` fehlt im Manifest**, obwohl der Webhook ihn verarbeitet | `github/manifest.ts:8-19` |
-| Webhook | Signatur in konstanter Zeit, Duplikate über KV (24 h). `issues` spiegelt Titel und Text, `push` auf den Zielbranch startet den Indexer und markiert eine geänderte `PRODUCT.md`. **`pull_request` und `check_suite` werden angenommen und verworfen** | `github/webhook.ts:55-178` |
+| Webhook | Signatur in konstanter Zeit, Duplikate über KV (24 h; seit H1 über `github_inbox`). `issues` spiegelt Titel und Text, `push` auf den Zielbranch startet den Indexer und markiert eine geänderte `PRODUCT.md`. **`pull_request` und `check_suite` werden angenommen und verworfen** | `github/webhook.ts:55-178` |
 | Issue-Sync | D1 führt. Ein Ticket ↔ ein Issue, Marker `<!-- ugur-task:<id> -->` im Text. GitHub darf weder QA überspringen noch `done` setzen | `github/issues.ts:28`, [ADR 0035](../architecture/decisions/0035-github-issue-and-project-sync.md) |
 | Branch und Commit der Agenten | Branch `agent/<slug(titel)>-<taskId[0..6]>`, Commit-Text = Ticket-Titel, Squash-Merge ab Autonomie „Maximal“, danach Issue schließen und Ticket `done` | `nodes/implement.ts:267,465`, `workflow/complete.ts` |
 | Gespeicherte Git-Daten | Nur Kanten im Wissensgraphen (`committed`, `opened`, `touches`), `previews.commit_sha`, Ereignis `code_verified`. Check-Runs werden live gelesen, nicht gespeichert | `tools/github.ts:303-324`, `tools/verify.ts:91` |
@@ -453,6 +453,18 @@ Die erste Abnahme auf dev (UGR-4) lief erst nach zwei Korrekturen durch. Beide F
    - `pnpm ugur smoke` prüft nach jedem Deploy auf dev, dass der Spiegel den Kopf von `dev` hat und kein Eingang `dead` ist.
    - N6 zeigt denselben Zustand im *Verlauf* als kleine Statuszeile.
 7. **Schnitt im Code:** `trace/policy.ts` (Richtlinie), `trace/rules.ts` (Regeln), `trace/settle.ts` (CI-Stand und Fangnetz), `github/inbox.ts` (Eingang, Wiederholung). Routen enthalten keine Logik.
+
+### Stand H1 (03.12.2026)
+
+| Teil | Stand |
+| --- | --- |
+| Eingang | gebaut: Migration `0067_github_inbox.sql`, `github/inbox.ts`. Jede signierte Zustellung außer `ping` wird gekürzt gespeichert (`trimPayload`: nur gelesene Felder, Dateilisten nur `PRODUCT.md`, keine Adressen; Commit-Autoren ohne E-Mail, ihr Hash fehlt deshalb im Notweg ohne GitHub). `delivery_id` ist der Duplikatschutz; der Marker im KV entfällt |
+| Antwort | `github/webhook.ts`: Signatur, sichern, sofort `202 {queued}`; die Verarbeitung läuft über den neuen `BackgroundPort` (`platform/ports.ts`) nach der Antwort, im Worker über den Kontext der Anfrage, im Node-Host losgelöst. Verteilt wird in `github/events/index.ts` (`handleEvent`), Installationen eingeschlossen |
+| Fehler | Push- und PR-Handler sammeln die Fehler je Projekt und werfen am Ende; die anderen Projekte und der Indexer laufen weiter. Ein Wurf setzt `failed` mit Fehlertext |
+| Wiederholung | Im Cron (`retryInbox`): `failed` nach 1, 5, 15 und 60 Minuten, nach dem fünften Versuch `dead`; ein Lauf, der länger als 2 Minuten in `processing` steht, gilt als abgebrochen. Erledigte Zustellungen werden nach 14 Tagen gelöscht, tote bleiben. „Redeliver“ auf GitHub verarbeitet eine gescheiterte Zustellung sofort neu, eine erledigte nie doppelt |
+| Owner | `GET /api/github/inbox?state=…` (Zähler und letzte 100) und `POST /api/github/inbox/:delivery/retry`, nur der Owner der Plattform (`github:write`): Zustellungen tragen beim Eingang noch keinen Mandanten |
+| Beweis | `tests/github-inbox.test.ts` auf SQLite und Postgres: Netz weg → `failed` → nach 61 Sekunden im Cron verarbeitet, das Ticket bewegt sich trotzdem; Wartezeiten 60/300/900/3600 und `dead`; Owner-Wiederholung; Redeliver; abgebrochener Lauf; Aufräumen; gekürzte Daten ohne Adressen. Die übrigen Webhook-Tests laufen unverändert durch den Eingang (der Harness wartet die Arbeit nach der Antwort ab) |
+| Offen | Auf dev beobachten: `GET /api/github/inbox` zeigt nach dem nächsten Push `processed`. Sichtbar für den Owner ohne Hilfsskript erst mit H4 (`pnpm ugur trace status`) |
 
 ### 14.4 Was gleich bleibt
 

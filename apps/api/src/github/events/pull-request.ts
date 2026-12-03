@@ -25,6 +25,7 @@ export async function onPullRequest(env: Env, payload: PullRequestPayload, insta
   const projects = await projectsForRepo(env, repo, installationId);
   if (!projects.length) return { status: 202, body: { ok: true, ignored: "pull_request_untracked_repository" } };
   const merged = payload.action === "closed" && Boolean(pull.merged || pull.merged_at);
+  const failures: string[] = [];
   for (const project of projects) {
     const mirror = { tenantId: project.tenant_id, projectId: project.id, repo: project.repo };
     try {
@@ -62,8 +63,10 @@ export async function onPullRequest(env: Env, payload: PullRequestPayload, insta
         });
       }
     } catch (error) {
-      console.error("[git] pull request not mirrored", project.id, error instanceof Error ? error.message : error);
+      // Reported at the end, so the inbox tries the delivery again (H1); the other projects still get theirs.
+      failures.push(`${project.id}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
+  if (failures.length) throw new Error(`Pull Request nicht vollständig verarbeitet: ${failures.join("; ")}`);
   return { status: 202, body: { ok: true, event: "pull_request", number: pull.number } };
 }
