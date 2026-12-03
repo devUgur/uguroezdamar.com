@@ -183,7 +183,7 @@ export async function describeAgent(env: Env, tenantId: string, agentId: string)
     guardrails: {
       workBranch: WORK_BRANCH,
       agentBranchPrefix: BRANCH_PREFIX,
-      neverWritesTo: "main",
+      neverWritesTo: "dev, main (nur per Pull Request)",
       protectedPaths: PROTECTED_PATHS.map(({ label, reason }) => ({ path: label, reason })),
     },
     credentials: CREDENTIALS.map((entry) => ({ ...entry, set: Boolean(secret(env, entry.name)) })),

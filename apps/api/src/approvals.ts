@@ -46,12 +46,12 @@ export function describeApproval(tool: string, args: Record<string, unknown>, ta
   if (tool === "repo_commit_files") {
     const files = (Array.isArray(args.files) ? args.files : []) as FileArg[];
     const paths = files.map((file) => (typeof file.path === "string" ? file.path : "?"));
-    const branch = typeof args.branch === "string" && args.branch ? args.branch : "dev";
+    const branch = typeof args.branch === "string" && args.branch ? args.branch : "?";
     const list = files
       .map((file, index) => `${file.delete === true ? "löschen" : "schreiben"} ${paths[index]}`)
       .join(", ");
     const warnings = protectedReasons(paths).map((reason) => `Sicherheitsrelevant – ${reason}`);
-    if (branch === "dev") warnings.push("Commit auf dev wird automatisch in die Dev-Umgebung ausgeliefert (api-dev, Portal-Preview).");
+    if (!branch.startsWith("agent/")) warnings.push(`Agenten committen nur auf agent/…; ein Commit auf ${branch} wird abgelehnt.`);
     return {
       summary: `Commit auf ${branch}: „${String(args.message ?? "")}“ – ${list || "keine Dateien"}`,
       risk: protectedReasons(paths).length ? "security" : null,

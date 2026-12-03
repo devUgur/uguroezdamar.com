@@ -207,12 +207,14 @@ describe("write rules per project", () => {
     }
   });
 
-  it("lets a dev-first project write to dev but never to its default branch", async () => {
+  it("lets a dev-first project commit to agent branches only, and release dev only by pull request", async () => {
     const context = contextFor({ write_mode: "dev-first" });
-    await expect(commit?.run(args("main"), context)).rejects.toThrow(/nie auf main/);
-    // The branch gate passes for dev: the next thing that fails is the (stubbed) network, not the rule.
+    for (const branch of ["main", "dev"]) await expect(commit?.run(args(branch), context)).rejects.toThrow(/nie direkt auf dev oder main/);
+    // The branch gate passes for agent/… commits and for the release pull request from dev: next fails the (stubbed) network.
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("network reached"); }));
-    await expect(commit?.run(args("dev"), context)).rejects.toThrow(/network reached/);
+    await expect(commit?.run(args("agent/x"), context)).rejects.toThrow(/network reached/);
+    const pull = githubTools.find((tool) => tool.spec.name === "repo_open_pull_request");
+    await expect(pull?.run({ branch: "dev", title: "Release", body: "b" }, context)).rejects.toThrow(/network reached/);
   });
 
   it("treats a repository without a registered project like the strictest case", async () => {
@@ -317,7 +319,7 @@ describe("reading other repositories of the account", () => {
     const calls = stubGithub(() => ({ object: { sha: "abc" } }));
     const { context } = contextFor();
     const commit = githubTools.find((tool) => tool.spec.name === "repo_commit_files");
-    await commit?.run({ repo: "devUgur/notes", branch: "dev", message: "m", files: [{ path: "a.txt", content: "x" }] }, context).catch(() => undefined);
+    await commit?.run({ repo: "devUgur/notes", branch: "agent/x", message: "m", files: [{ path: "a.txt", content: "x" }] }, context).catch(() => undefined);
     expect(calls.length).toBeGreaterThan(0);
     expect(calls.every((url) => url.includes("/repos/devUgur/main/"))).toBe(true);
   });

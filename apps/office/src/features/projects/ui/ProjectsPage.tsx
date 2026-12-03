@@ -16,7 +16,7 @@ interface ProjectsPageProps {
   error?: string;
 }
 
-const WRITES: Record<Project["writeMode"], string> = { "dev-first": "schreibt auf dev, Release per Pull Request", "pr-only": "nur agent/-Branches und Pull Requests" };
+const WRITES: Record<Project["writeMode"], string> = { "dev-first": "agent/-Branches, Pull Requests nach dev, Release per Pull Request", "pr-only": "nur agent/-Branches und Pull Requests" };
 
 function ProjectRow({ project, canManage }: { project: Project; canManage: boolean }) {
   return (

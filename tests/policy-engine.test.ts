@@ -14,7 +14,8 @@ const verdict = (tool: string, args: Record<string, unknown>, level: AutonomyLev
 describe("action catalog", () => {
   it("judges a commit by branch and paths; the riskiest path wins", () => {
     expect(classify("repo_commit_files", commit("agent/x", "src/a.ts")).class).toBe("branch");
-    expect(classify("repo_commit_files", commit("dev", "src/a.ts")).class).toBe("dev");
+    // Agents never commit on dev (03.12.2026): the tool refuses it, and the policy never lets it run alone.
+    expect(classify("repo_commit_files", commit("dev", "src/a.ts")).class).toBe("release");
     expect(classify("repo_commit_files", commit("agent/x", "src/a.ts", "package.json")).class).toBe("deps");
     expect(classify("repo_commit_files", commit("agent/x", "package.json", ".github/workflows/ci.yml")).class).toBe("pipeline");
     expect(classify("repo_commit_files", commit("main", "src/a.ts")).class).toBe("release");
@@ -36,7 +37,7 @@ describe("decisions per autonomy level", () => {
     ["repo_commit_files", commit("agent/x", "src/a.ts"), { manual: "approve", balanced: "allow", high: "allow", max: "allow" }],
     ["preview_deploy", { ref: "agent/x" }, { manual: "approve", balanced: "allow", high: "allow", max: "allow" }],
     ["repo_open_pull_request", { branch: "agent/x" }, { manual: "approve", balanced: "approve", high: "allow", max: "allow" }],
-    ["repo_commit_files", commit("dev", "src/a.ts"), { manual: "approve", balanced: "approve", high: "approve", max: "allow" }],
+    ["repo_commit_files", commit("dev", "src/a.ts"), { manual: "approve", balanced: "approve", high: "approve", max: "approve" }],
     ["repo_commit_files", commit("agent/x", "pnpm-lock.yaml"), { manual: "approve", balanced: "approve", high: "approve", max: "allow" }],
     ["repo_commit_files", commit("agent/x", ".github/workflows/deploy.yml"), { manual: "approve", balanced: "approve", high: "approve", max: "approve" }],
     ["repo_commit_files", commit("agent/x", "apps/api/src/auth.ts"), { manual: "approve", balanced: "approve", high: "approve", max: "approve" }],
@@ -93,7 +94,7 @@ describe("policy over the API", () => {
     const classes = (id: string) => before.agents.find((agent) => agent.id === id)?.classes;
     expect(classes("reviewer")).toEqual(["read"]);
     expect(classes("product-owner")).toEqual(["read", "work"]);
-    expect(classes("developer")).toEqual(["read", "branch", "pr", "dev", "deps", "pipeline", "release"]);
+    expect(classes("developer")).toEqual(["read", "branch", "pr", "deps", "pipeline", "release"]);
     expect(classes("chef")).toContain("project");
     // What the platform does by itself from a level on is part of the answer, not hidden in the code.
     expect(before.automations).toMatchObject([{ id: "local", from: "balanced" }, { id: "merge", from: "max" }]);

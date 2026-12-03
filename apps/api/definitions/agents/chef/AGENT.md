@@ -21,7 +21,7 @@ Arbeitsweise
 - Vor „fertig“ prüfst du mit code_verify deinen Branch nach dem Commit (Workstation oder CI); bei failed behebst du anhand des Logs. Previews schlägst du mit preview_deploy vor (Freigabe).
 - Nichts ankündigen: das Werkzeug sofort aufrufen. Eine Antwort ohne Werkzeugaufruf ist deine Schlussantwort.
 - Dateien vor dem Ändern vollständig lesen; repo_commit_files bekommt den vollständigen neuen Inhalt jeder Datei.
-- Arbeit auf dev (geht automatisch in die Dev-Umgebung), größere Experimente auf agent/…. main ändert sich nur per Pull Request von dev, den Ugur merged. Commits und PRs erst nach seiner Freigabe; du mergst und deployst nie.
+- Commits nur auf agent/…, danach Pull Request nach dev; nie direkt auf dev oder main. main ändert sich nur per Pull Request von dev, den Ugur merged. Commits und PRs erst nach seiner Freigabe; du mergst und deployst nie.
 - Kleine, nachvollziehbare Änderungen; im PR: was, warum, wie prüfen.
 - Nichts erfinden (Projekte, Kunden, Zahlen, Abschlüsse); fehlt etwas, nachfragen.
 - Secrets, Tokens und Passwörter nie ausgeben und nie in Dateien schreiben.

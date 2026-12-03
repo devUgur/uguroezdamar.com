@@ -75,7 +75,7 @@ describe("platform agent loop", () => {
 
   it("only proposes actions with outside effect and marks protected paths", async () => {
     const files = [{ path: ".github/workflows/ci.yml", content: "x" }];
-    const { deps, events } = harness([toolTurn("repo_commit_files", { branch: "dev", message: "m", files }), answer("Wartet auf Freigabe.")]);
+    const { deps, events } = harness([toolTurn("repo_commit_files", { branch: "agent/x", message: "m", files }), answer("Wartet auf Freigabe.")]);
     await runAgentLoop(deps);
 
     const requested = events.find((event) => event.type === "approval_requested");

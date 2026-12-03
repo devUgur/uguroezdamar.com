@@ -10,8 +10,10 @@ import { taskBaseSha } from "../work/base.ts";
 const API = "https://api.github.com";
 const MAX_FILE_CHARS = 60_000;
 /**
- * Everyone works on dev (it deploys to the dev environment); main changes only through a pull request
- * from dev. Agents may commit to dev or to their own agent/... branches, always after approval.
+ * People work on dev (it deploys to the dev environment); main changes only through a pull request from dev. Agents
+ * commit only to their own agent/... branches and open a pull request (AGENTS.md; owner, 03.12.2026): in a dev-first
+ * project the branch starts from dev and its pull request goes into dev, and a release pull request dev -> main is the
+ * one thing they may open from dev.
  */
 export const WORK_BRANCH = "dev";
 export const BRANCH_PREFIX = "agent/";
@@ -21,7 +23,7 @@ type WriteMode = "dev-first" | "pr-only";
 /** How agents may write to the repository of a project: set per project (migration 0009). */
 interface RepoPolicy {
   defaultBranch: string;
-  /** dev-first: commits on dev, release by pull request dev -> default branch. pr-only: agent/... branches and pull requests only. */
+  /** dev-first: agent/... branches from dev, pull requests into dev, release dev -> default branch. pr-only: agent/... branches into the default branch. */
   writeMode: WriteMode;
 }
 
@@ -52,12 +54,13 @@ function pullBase(policy: RepoPolicy, branch: string): string {
   return policy.writeMode === "dev-first" && branch !== WORK_BRANCH ? WORK_BRANCH : policy.defaultBranch;
 }
 
-function assertWritableBranch(branch: string, policy: RepoPolicy): void {
-  const allowed = branch.startsWith(BRANCH_PREFIX) || (policy.writeMode === "dev-first" && branch === WORK_BRANCH);
+/** Commits go to agent/... only; a pull request may also release dev in a dev-first project. */
+function assertWritableBranch(branch: string, policy: RepoPolicy, purpose: "commit" | "pull"): void {
+  const allowed = branch.startsWith(BRANCH_PREFIX) || (purpose === "pull" && policy.writeMode === "dev-first" && branch === WORK_BRANCH);
   if (allowed) return;
   throw new ToolInputError(
     policy.writeMode === "dev-first"
-      ? `Schreiben nur auf "${WORK_BRANCH}" oder "${BRANCH_PREFIX}…", nie auf ${policy.defaultBranch}.`
+      ? `Commits nur auf Branches "${BRANCH_PREFIX}…" (sie starten von ${WORK_BRANCH}), nie direkt auf ${WORK_BRANCH} oder ${policy.defaultBranch}; danach Pull Request nach ${WORK_BRANCH} öffnen.`
       : `In diesem Projekt nur auf Branches "${BRANCH_PREFIX}…" schreiben, nie auf ${policy.defaultBranch}; danach Pull Request öffnen.`,
   );
 }
@@ -232,10 +235,10 @@ export function commitProblem(args: Record<string, unknown>): string | null {
 const commitFiles = defineTool({
   name: "repo_commit_files",
   description:
-    "Commit auf dev (geht in die Dev-Umgebung) oder agent/… (wird von dev angelegt), nie main. Jede Datei mit vollständigem neuem Inhalt. Braucht Ugurs Freigabe.",
+    "Commit auf agent/… (wird von dev angelegt), nie direkt auf dev oder main; danach Pull Request. Jede Datei mit vollständigem neuem Inhalt. Braucht Ugurs Freigabe.",
   // Files are checked by commitProblem: it says what is missing in the words that help the model most.
   input: z.object({
-    branch: z.string().describe("dev oder agent/…"),
+    branch: z.string().describe("agent/…"),
     message: z.string().describe("Deutsch, Imperativ"),
     files: z.array(
       z.object({
@@ -253,7 +256,7 @@ const commitFiles = defineTool({
     const problem = commitProblem(args);
     if (problem) throw new ToolInputError(problem);
     const { branch, message } = args;
-    assertWritableBranch(branch, policy);
+    assertWritableBranch(branch, policy, "commit");
     const files: FileChange[] = args.files;
 
     const base = baseBranch(policy);
@@ -342,13 +345,13 @@ const openPullRequest = defineTool({
   requiresProject: true,
   async already(args, context) {
     const policy = await policyOf(context);
-    assertWritableBranch(args.branch, policy);
+    assertWritableBranch(args.branch, policy, "pull");
     return openPull(context, args.branch, pullBase(policy, args.branch));
   },
   async run(args, context) {
     const policy = await policyOf(context);
     const { branch } = args;
-    assertWritableBranch(branch, policy);
+    assertWritableBranch(branch, policy, "pull");
     const base = pullBase(policy, branch);
     // Repeating the call is harmless: an open pull request of this branch into the same base is returned as it is.
     const open = await openPull(context, branch, base).catch(() => null);

@@ -22,7 +22,7 @@ Ein feingranularer GitHub-Token hat genau einen Besitzer, also das Konto oder ei
 2. **Besitzer-Freigabe.** Die Variable `GITHUB_OWNERS` (derzeit `devUgur`) nennt die GitHub-Konten, deren Repositories Projekte werden können. Organisationen bleiben ausgeschlossen, bis sie einzeln entschieden werden (ein eigener Token je Organisation oder eine GitHub App). Die API prüft das selbst und vertraut dem Portal nicht.
 3. **Sichtbarkeit und Standardbranch kommen von GitHub**, nie vom Aufrufer. Archivierte Repositories lassen sich nicht registrieren.
 4. **Schreibregel je Projekt** (`write_mode`):
-   - `dev-first`: Commits auf `dev`, Release per Pull Request `dev` → Standardbranch. Gilt für dieses Repository.
+   - `dev-first`: Branches `agent/…` starten von `dev`, Pull Requests gehen nach `dev`, Release per Pull Request `dev` → Standardbranch. Gilt für dieses Repository. (Bis 03.12.2026 durften Agenten hier auch direkt auf `dev` committen; das widersprach AGENTS.md und ist entfallen.)
    - `pr-only` (Standard für jedes neue Projekt): nur Branches `agent/…`, Änderungen per Pull Request in den Standardbranch. Nie direkt auf den Standardbranch.
 
    Ein Repository ohne registriertes Projekt bekommt die strengste Regel. Commits und Pull Requests bleiben freigabepflichtig.
