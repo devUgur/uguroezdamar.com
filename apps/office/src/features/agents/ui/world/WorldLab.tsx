@@ -28,7 +28,7 @@ function sample(id: string, name: string, role: string, x: number, y: number): A
 
 /** The team as the migrations of the API seed it. */
 const TEAM = [
-  sample("chef", "Chef-Agent", "ceo", 1, 1),
+  sample("chef", "Assistent", "ceo", 1, 1),
   sample("product-owner", "Product Owner", "product-analyst", 2, 1),
   sample("tech-lead", "Tech Lead", "tech-lead", 3, 1),
   sample("reviewer", "QA-Reviewer", "qa-reviewer", 4, 1),

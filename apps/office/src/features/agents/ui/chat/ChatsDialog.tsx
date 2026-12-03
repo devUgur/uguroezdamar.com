@@ -117,7 +117,7 @@ export const ChatsDialog = memo(function ChatsDialog({ open, onOpenChange, conta
           <Empty className="flex-1">
             <EmptyHeader>
               <EmptyTitle>Noch kein Gespräch</EmptyTitle>
-              <EmptyDescription>Ein neuer Chat beginnt mit dem Chef-Agenten. Was nach außen wirkt, tut er erst nach deiner Freigabe.</EmptyDescription>
+              <EmptyDescription>Ein neuer Chat beginnt mit dem Assistenten. Er gibt die Arbeit an die passende Rolle; was nach außen wirkt, geschieht erst nach deiner Freigabe.</EmptyDescription>
             </EmptyHeader>
           </Empty>
         )}

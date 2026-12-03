@@ -49,9 +49,10 @@ export async function updateWorkTask(formData: FormData): Promise<void> {
 export async function startWorkTask(formData: FormData): Promise<void> {
   const id = String(formData.get("id") ?? "");
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Ungültige Aufgaben-ID.");
-  const result = await agentsApi<{ threadId: string }>(`/api/tasks/${id}/run`, await actor(), { method: "POST" });
+  // Without an assigned agent the team takes it; its first step may wait for a machine and has no conversation yet.
+  const result = await agentsApi<{ threadId: string | null }>(`/api/tasks/${id}/run`, await actor(), { method: "POST" });
   revalidatePath("/work");
-  redirect(officeUrl(`/chat/${result.threadId}`));
+  redirect(result.threadId ? officeUrl(`/chat/${result.threadId}`) : "/work");
 }
 
 export async function startWorkReview(formData: FormData): Promise<void> {

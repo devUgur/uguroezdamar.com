@@ -31,7 +31,7 @@ export function PreviewSection({ previews }: { previews: ProjectPreviews }) {
       ) : (
         <p className="text-sm text-muted-foreground">
           {previews.available
-            ? "Noch keine Preview. Der Chef-Agent schlägt sie für einen Branch oder Pull Request vor (preview_deploy); du gibst sie frei."
+            ? "Noch keine Preview. DevOps schlägt sie für einen Branch oder Pull Request vor (preview_deploy); du gibst sie frei."
             : "Previews sind noch nicht eingerichtet: Workstations und Preview-Token der Agenten-API fehlen (ADR 0036)."}
         </p>
       )}

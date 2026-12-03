@@ -62,7 +62,7 @@ export const MCP_TOOLS = [
   tool({
     name: "initiative_start",
     title: "Vorhaben starten",
-    description: `Startet ein Vorhaben: Der Chef nimmt den Wunsch auf, der Planer plant Epics, Tickets und Sprints. Der Wunsch in Ugurs Worten, mit Ziel und was schon feststeht; Projekttypen: ${PROFILE_IDS.join(", ")}.`,
+    description: `Startet ein Vorhaben: Der Assistent nimmt den Wunsch auf, der Planer plant Epics, Tickets und Sprints. Der Wunsch in Ugurs Worten, mit Ziel und was schon feststeht; Projekttypen: ${PROFILE_IDS.join(", ")}.`,
     input: z.object({ projectId: z.string().min(1).max(60), title: z.string().trim().min(3).max(200), brief: z.string().trim().min(10).max(20_000) }),
     readOnly: false,
     run: (args, env, caller) => initiatives(env, caller, "/api/initiatives", { method: "POST", body: args }),

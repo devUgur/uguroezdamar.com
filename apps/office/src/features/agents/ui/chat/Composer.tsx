@@ -18,7 +18,7 @@ interface ComposerProps {
 }
 
 /** One box for text and tools. Enter sends, Shift+Enter breaks the line; during a run a message joins it at the next step. */
-export function Composer({ running, recipient = "Chef-Agent", tools, footer, onSend, onStop }: ComposerProps) {
+export function Composer({ running, recipient = "Assistent", tools, footer, onSend, onStop }: ComposerProps) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
 

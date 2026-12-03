@@ -84,7 +84,7 @@ export function SendToWorkForm({ scope, projects, initiatives, onSent }: SendToW
           ) : null}
           <FieldDescription>
             {busy.size ? "Ausgegraut: Dort plant das Team schon oder wartet auf dich. " : ""}
-            Je Projekt läuft eine Planung (Chef, dann Planer). {picked.length > 1 ? `${picked.length} Projekte sind ${picked.length} Planungen; sie teilen sich Budget und Kontingent.` : ""}
+            Je Projekt läuft eine Planung (Assistent, dann Planer). {picked.length > 1 ? `${picked.length} Projekte sind ${picked.length} Planungen; sie teilen sich Budget und Kontingent.` : ""}
           </FieldDescription>
         </Field>
         <Field>

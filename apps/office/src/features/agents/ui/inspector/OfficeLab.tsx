@@ -14,7 +14,7 @@ const NOW = 1_796_050_000;
 const agent = (id: string, name: string, role: string, x: number, summary: string): AgentSummary => ({ id, name, role, summary, modelAlias: "", dailyBudgetUsd: 1, desk: { x, y: 1 }, lastEvent: null, lastEventAt: NOW * 1000, lastThreadId: null });
 
 const AGENTS = [
-  agent("chef", "Chef-Agent", "ceo", 1, "Nimmt Wünsche an, stellt Rückfragen und berichtet."),
+  agent("chef", "Assistent", "ceo", 1, "Nimmt Wünsche an, gibt sie weiter und berichtet."),
   agent("product-owner", "Product Owner", "product-analyst", 2, "Plant Vorhaben: Anforderungen, Tickets, Sprint."),
   agent("developer", "Entwickler", "coding-agent", 3, "Setzt zugewiesene Aufgaben um: Branch, Commit, Pull Request."),
   agent("reviewer", "QA-Reviewer", "qa-reviewer", 4, "Prüft Aufgaben unabhängig anhand der Abnahmekriterien."),
@@ -27,6 +27,7 @@ const PROJECTS = [
 
 const task = (id: string, title: string, status: TaskStatus, agentId: string | null, projectId = "beispiel-a"): OfficeTask => ({
   id,
+  key: null,
   projectId,
   title,
   status,

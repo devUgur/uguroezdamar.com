@@ -4,7 +4,7 @@ import type { Catalog } from "../types";
 
 const ROLES: Record<string, string> = {
   "planner-strong": "Planer (stärkstes Modell)",
-  "chef-smart": "Chef-Agent und QA-Reviewer",
+  "chef-smart": "Assistent und QA-Reviewer",
   coder: "Entwickler-Rollen",
   talk: "Gespräche, erste Antwort (günstig)",
   "worker-cheap": "Hilfsaufgaben (günstig)",

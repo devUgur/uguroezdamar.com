@@ -381,7 +381,7 @@ describe("recipients of the central input", () => {
     value = toggleRecipient(value, "reviewer", team);
     expect(value).toEqual(["chef", "developer", "reviewer"]);
     expect(runsFor(value, team)).toBe(3);
-    expect(recipientLabel("all", team)).toBe("Alle über den Chef");
+    expect(recipientLabel("all", team)).toBe("Alle über den Assistenten");
     expect(runsFor("all", team)).toBe(1);
     expect(toggleRecipient("all", "reviewer", team)).toEqual(["reviewer"]);
     expect(toggleRecipient(["chef"], "chef", team)).toEqual([]);

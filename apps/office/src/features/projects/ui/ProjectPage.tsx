@@ -113,7 +113,7 @@ export function ProjectPage({ data }: { data: ProjectDetail }) {
                 ))}
               </ul>
             ) : (
-              <Nothing>{previews.available ? "Noch keine Preview. Der Chef-Agent schlägt sie vor, du gibst sie frei." : "Previews sind noch nicht eingerichtet (ADR 0036)."}</Nothing>
+              <Nothing>{previews.available ? "Noch keine Preview. DevOps schlägt sie vor, du gibst sie frei." : "Previews sind noch nicht eingerichtet (ADR 0036)."}</Nothing>
             )}
           </Block>
           {done.length ? (

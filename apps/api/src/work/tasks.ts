@@ -656,9 +656,21 @@ export async function startTaskReview(env: Env, caller: Caller, task: TaskRow, r
   }
 }
 
+/**
+ * Starts a ready task. Without an assigned agent the team takes it (delivery: developer, then reviewer); the Assistent
+ * writes nothing itself (orchestration plan O2, 03.12.2026). With one, that agent works on it in a conversation.
+ */
 async function startTaskRun(env: Env, caller: Caller, task: TaskRow): Promise<Response> {
   if (task.status !== "ready") return json({ error: "Nur bereite Aufgaben können gestartet werden." }, 409);
-  const agentId = task.agent_id ?? "chef";
+  if (!task.agent_id) {
+    try {
+      return json({ taskId: task.id, ...(await startDelivery(env, caller, task.id)) }, 202);
+    } catch (error) {
+      if (error instanceof WorkflowError) return json({ error: error.message }, error.status);
+      throw error;
+    }
+  }
+  const agentId = task.agent_id;
   const definition = AGENTS[agentId];
   if (!definition) return json({ error: "Der zugewiesene Agent ist nicht ausführbar." }, 409);
   const active = await env.DB.prepare("SELECT 1 FROM agents WHERE id = ? AND active = 1").bind(agentId).first();

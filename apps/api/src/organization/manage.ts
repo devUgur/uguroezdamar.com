@@ -164,7 +164,7 @@ async function updateInstance(env: Env, caller: Caller, id: string, request: Req
   if (!name || typeof active !== "boolean" || !validDesk(deskX) || !validDesk(deskY)) {
     return json({ error: "Name, Aktivstatus und Desk-Koordinaten müssen gültig sein (X/Y jeweils 0 bis 40)." }, 400);
   }
-  if (id === "chef" && !active) return json({ error: "Der einzige ausführbare Umsetzungsagent kann nicht deaktiviert werden." }, 409);
+  if (id === "chef" && !active) return json({ error: "Der Assistent nimmt alle Gespräche ohne Empfänger an und kann nicht deaktiviert werden." }, 409);
   if (existing.active === 1 && !active) {
     const busy = await env.DB.prepare(
       `/* tenant:platform */ SELECT 1 FROM tasks WHERE agent_id = ? AND status IN ('in_progress', 'review', 'qa')

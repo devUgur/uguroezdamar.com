@@ -370,12 +370,12 @@ export async function runNextStep(action: { kind: string; projectId: string; tar
   }
 }
 
-/** Starts a ready task with its assigned agent (default: chef); the run gets a conversation of its own. */
+/** Starts a ready task with its assigned agent, or the team without one (O2); a waiting first step has no conversation yet. */
 export async function startTask(taskId: string): Promise<ActionResult & { threadId?: string }> {
   try {
     if (!TASK_ID.test(taskId)) return { ok: false, error: "Ungültige Aufgabe." };
-    const result = await agentsApi<{ threadId: string }>(`/api/tasks/${taskId}/run`, await actor(), { method: "POST" });
-    return { ok: true, threadId: result.threadId };
+    const result = await agentsApi<{ threadId: string | null }>(`/api/tasks/${taskId}/run`, await actor(), { method: "POST" });
+    return { ok: true, ...(result.threadId ? { threadId: result.threadId } : {}) };
   } catch (error) {
     return failure(error);
   }
@@ -433,7 +433,7 @@ export async function setAgentLimit(agentId: string, projectId: string | null, l
   }
 }
 
-/** The team takes a ready task: Chef, Product Owner, Tech Lead, developer, QA, report (ADR 0040, P3). */
+/** The team takes a ready task: developer, then QA reviewer, then Ugur's acceptance (ADR 0040, P3). */
 export async function startDelivery(taskId: string): Promise<ActionResult> {
   return deliveryCall(taskId, "");
 }

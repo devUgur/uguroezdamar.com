@@ -40,7 +40,7 @@ export function TaskDetail({ task, agents, delivery, onChanged }: TaskDetailProp
     });
   }
   const patch = (change: TaskPatch, success: string) => run(() => updateTask(task.id, change), success);
-  const agentName = task.agent?.name ?? "Chef-Agent";
+  const agentName = task.agent?.name ?? "Team";
   const noteValid = note.trim().length >= COMPLETION_NOTE.min && note.trim().length <= COMPLETION_NOTE.max;
 
   return (

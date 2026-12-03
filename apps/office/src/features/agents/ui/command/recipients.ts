@@ -34,9 +34,9 @@ export function toggleRecipient(recipients: Recipients, id: string, agents: read
   return recipientIds(next, agents);
 }
 
-/** In a word or two, for the button: "Alle über den Chef", "Chef-Agent", "Chef-Agent +2". */
+/** In a word or two, for the button: "Alle über den Assistenten", "Assistent", "Assistent +2". */
 export function recipientLabel(recipients: Recipients, agents: readonly Named[]): string {
-  if (recipients === "all") return "Alle über den Chef";
+  if (recipients === "all") return "Alle über den Assistenten";
   const names = agents.filter((agent) => recipients.includes(agent.id)).map((agent) => agent.name);
   if (!names.length) return "Niemand";
   return names.length === 1 ? (names[0] ?? "") : `${names[0]} +${names.length - 1}`;

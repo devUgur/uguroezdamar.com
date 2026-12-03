@@ -119,7 +119,7 @@ export const CommandBar = memo(function CommandBar({ agents, absent, states, sco
     ? note
     : answering
     ? `Antwort an ${answering.to} …`
-    : recipients === "all" ? "An das Team: der Chef verteilt …" : runs > 1 ? `An ${runs} Agenten, ${runs} Läufe parallel …` : `Nachricht an ${names(ids) || "…"} …`;
+    : recipients === "all" ? "An das Team: der Assistent verteilt …" : runs > 1 ? `An ${runs} Agenten, ${runs} Läufe parallel …` : `Nachricht an ${names(ids) || "…"} …`;
   return (
     <form
       aria-label={answering ? `Antwort an ${answering.to}` : "Nachricht an die Agenten"}

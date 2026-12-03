@@ -236,7 +236,7 @@ export const ROOM_KINDS = Object.keys(ROOMS) as RoomKind[];
  */
 export const ROOM_DUTIES: Record<RoomKind, string> = {
   forum: "Besprechungen mit dir und Übergaben zwischen den Rollen",
-  command: "Chef: Gespräche, Eingang neuer Vorhaben, Rückfragen",
+  command: "Assistent: Gespräche, Eingang neuer Vorhaben, Rückfragen",
   planning: "Planer: Anforderungen, Backlog und Sprints",
   dev: "Entwickler je Arbeitsplatz: Umsetzung der Tickets",
   server: "Plattform: Verteilen, Merge, Issues; DevOps. Ein Stecker je Werkzeug-Server (MCP), ein Funkstecker je MCP-Gerät",

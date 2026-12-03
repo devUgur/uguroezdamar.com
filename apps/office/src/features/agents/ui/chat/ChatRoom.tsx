@@ -149,7 +149,7 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
           ) : (
             <>
               <MessageList messages={messages} compact={compact} />
-              <LatestChoice messages={messages} busy={run.running || pending.length > 0} recipient={recipient ?? "Chef-Agent"} onSend={send} onDone={onRefresh} />
+              <LatestChoice messages={messages} busy={run.running || pending.length > 0} recipient={recipient ?? "Assistent"} onSend={send} onDone={onRefresh} />
               {failure && !run.running && !pending.length ? <RunFailureNotice failure={failure} /> : null}
               <RunActivity pending={pending.map((item) => item.text)} lines={lines} running={run.running} status={run.status} compact={compact} />
             </>

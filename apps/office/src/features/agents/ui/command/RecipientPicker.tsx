@@ -39,7 +39,7 @@ export function RecipientPicker({ agents, absent, states, value, onChange }: Rec
           <UsersIcon />
           <span className="grid min-w-0 leading-tight">
             <span>Ganzes Team</span>
-            <span className="text-xs text-muted-foreground">Der Chef verteilt: ein Lauf statt {agents.length}</span>
+            <span className="text-xs text-muted-foreground">Der Assistent verteilt: ein Lauf statt {agents.length}</span>
           </span>
         </DropdownMenuCheckboxItem>
         <DropdownMenuSeparator />

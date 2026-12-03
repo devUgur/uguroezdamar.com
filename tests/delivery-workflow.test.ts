@@ -44,6 +44,15 @@ const finish = (threadId: string, output = "Erledigt.\nÜbergabe:\n- Punkt") => 
   stepFinished(env, { tenantId: "owner", threadId, outcome: "done", output });
 
 describe("delivery workflow", () => {
+  it("gives a ticket without an assigned agent to the team, not to the Assistent (orchestration plan O2)", async () => {
+    const { request, db } = setup();
+    const taskId = await readyTask(request);
+    const started = await request(`/api/tasks/${taskId}/run`, { method: "POST" });
+    expect(started.status).toBe(202);
+    expect(started.body).toMatchObject({ taskId, workflowRunId: expect.any(String) });
+    expect(await openStep(db)).toMatchObject({ step: "implement", agent_id: "developer" });
+  });
+
   it("runs a task through the team, waits for approvals, reworks after QA and ends with Ugur's acceptance", async () => {
     const { request, env, db, chats } = setup();
     const taskId = await readyTask(request);

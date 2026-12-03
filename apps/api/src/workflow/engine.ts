@@ -129,7 +129,7 @@ async function begin(env: Env, caller: Caller, kind: WorkflowKind, task: { id: s
   }
 }
 
-/** Starts the team on a ready task: Chef → Product Owner → Tech Lead → Developer → QA → report → Ugur's acceptance. */
+/** Starts the team on a ready task: developer → QA reviewer → Ugur's acceptance or a merge by autonomy. */
 export async function startDelivery(env: Env, caller: Caller, taskId: string): Promise<{ workflowRunId: string; threadId: string | null }> {
   const task = await loadTask(env, caller.tenantId, taskId);
   if (!task) throw new WorkflowError("Aufgabe nicht gefunden.", 404);
