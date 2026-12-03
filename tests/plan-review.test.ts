@@ -101,7 +101,7 @@ async function reviewing(h: ReturnType<typeof setup>) {
   await continueSprint(h.env as Env, "owner", approved.sprintId);
   const sprints = () => h.db.prepare("SELECT name, status FROM sprints ORDER BY created_at, rowid").all<{ name: string; status: string }>().then((rows) => rows.results);
   const finish = async (output: string) => stepFinished(h.env as Env, { tenantId: "owner", threadId: (await step())!.thread_id, outcome: "done", output });
-  const initiative = async () => ((await h.request("/api/initiatives?project=uguroezdamar")).body as { id: string; review: { status: string } | null; patch: { lines: string[]; problems: string[]; reasons: string } | null }[]).find((entry) => entry.id === initiativeId)!;
+  const initiative = async () => ((await h.request("/api/initiatives?project=uguroezdamar")).body as { id: string; review: { status: string } | null; patch: { lines: string[]; problems: string[]; reasons: string } | null; sprint: string | null }[]).find((entry) => entry.id === initiativeId)!;
   return { initiativeId, step, sprints, finish, initiative };
 }
 
@@ -111,6 +111,7 @@ describe("the review after a sprint", () => {
     const { step, sprints, finish, initiative } = await reviewing(h);
     expect(await step()).toMatchObject({ kind: "review", step: "review" });
     expect(await sprints()).toEqual([{ name: "Sprint 1", status: "done" }, { name: "Sprint 2", status: "planned" }]);
+    expect((await initiative()).sprint).toBe("planned");
     const prompt = h.chats.at(-1)!;
     expect(prompt).toContain("Rückblick auf das Vorhaben");
     expect(prompt).toMatch(/\[[0-9a-f]{8}\] Sprint 2 \(planned\)/);
@@ -121,6 +122,7 @@ describe("the review after a sprint", () => {
     await finish(answer({ ops: [] }));
     expect((await initiative()).review?.status).toBe("done");
     expect(await sprints()).toEqual([{ name: "Sprint 1", status: "done" }, { name: "Sprint 2", status: "active" }]);
+    expect((await initiative()).sprint).toBe("active");
   });
 
   it("waits for Ugur with a change, applies it on approval and starts the next sprint", async () => {

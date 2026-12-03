@@ -397,6 +397,8 @@ export interface OfficeInitiative {
   patch?: ReviewPatch | null;
   /** The design before the plan (orchestration plan O4); missing from an API before it. */
   design?: OfficeDesign;
+  /** Where the plan's sprints stand: one running, the next one waiting, or all finished; missing from an older API. */
+  sprint?: "active" | "planned" | "done" | null;
 }
 
 /** An initiative's design (agent API: GET /api/initiatives, O4): whether it gets one, and the newest draft. */

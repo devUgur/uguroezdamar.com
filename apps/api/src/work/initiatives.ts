@@ -65,6 +65,7 @@ interface InitiativeRow {
   design: number | null;
   design_pr: string | null;
   profile: string | null;
+  sprint: "active" | "planned" | "done" | null;
 }
 
 /** The design of an initiative as the office shows it (O4): whether it gets one, and the newest draft with its screens. */
@@ -108,7 +109,15 @@ export async function handleInitiatives(request: Request, env: Env, caller: Call
     const projectId = new URL(request.url).searchParams.get("project");
     const [initiatives, workflows, reviews, questions, artifacts, counts] = await Promise.all([
       // The goal of a project is no initiative to plan; it has its own place on the project page (projects/goal.ts).
-      env.DB.prepare(`SELECT t.id, t.project_id, t.title, t.description, t.created_by, t.created_at, t.design, t.design_pr, p.profile FROM tasks t
+      // Where the plan's sprints stand: a planned sprint waits while another sprint of the project runs (engine.ts, startSprint).
+      env.DB.prepare(`SELECT t.id, t.project_id, t.title, t.description, t.created_by, t.created_at, t.design, t.design_pr, p.profile,
+          (SELECT CASE WHEN SUM(CASE WHEN s.status = 'active' THEN 1 ELSE 0 END) > 0 THEN 'active'
+                       WHEN SUM(CASE WHEN s.status = 'planned' THEN 1 ELSE 0 END) > 0 THEN 'planned'
+                       WHEN COUNT(*) > 0 THEN 'done' END
+             FROM sprints s WHERE s.tenant_id = t.tenant_id AND EXISTS (
+               SELECT 1 FROM tasks k WHERE k.tenant_id = s.tenant_id AND k.sprint_id = s.id
+                 AND (k.parent_id = t.id OR k.parent_id IN (SELECT e.id FROM tasks e WHERE e.tenant_id = t.tenant_id AND e.parent_id = t.id)))) AS sprint
+        FROM tasks t
           LEFT JOIN projects p ON p.tenant_id = t.tenant_id AND p.id = t.project_id
         WHERE t.tenant_id = ? AND t.kind = 'initiative' AND (? IS NULL OR t.project_id = ?)
           AND NOT EXISTS (SELECT 1 FROM workflow_runs r WHERE r.tenant_id = t.tenant_id AND r.task_id = t.id AND r.kind = 'onboarding')
@@ -146,6 +155,7 @@ export async function handleInitiatives(request: Request, env: Env, caller: Call
       planning: workflows.find((workflow) => workflow.taskId === row.id) ?? null,
       review: reviews.find((workflow) => workflow.taskId === row.id) ?? null,
       patch: patches.get(row.id) ?? null,
+      sprint: row.sprint ?? null,
       design: designView(row, artifacts.results.find((artifact) => artifact.initiative_id === row.id && producedBy("planning", artifact.kind) === "design")),
       questions: questions.results
         .filter((question) => question.initiative_id === row.id)

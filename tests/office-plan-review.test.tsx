@@ -42,6 +42,11 @@ describe("the review after a sprint in the Office", () => {
     expect(phaseOf(initiative(run("awaiting_acceptance")))).toEqual({ text: "Rückblick wartet auf dich", needsOwner: true });
     expect(phaseOf(initiative(run("running")))).toEqual({ text: "Team prüft den Sprint", needsOwner: false });
     expect(phaseOf(initiative(run("done")))).toEqual({ text: "freigegeben, Sprint läuft", needsOwner: false });
+    // One sprint at a time in a project: the plan's sprint waits while another one runs.
+    const sprint = (state: OfficeInitiative["sprint"]) => ({ ...initiative(null), sprint: state }) as OfficeInitiative;
+    expect(phaseOf(sprint("planned")).text).toBe("freigegeben, wartet auf den laufenden Sprint");
+    expect(phaseOf(sprint("active")).text).toBe("freigegeben, Sprint läuft");
+    expect(phaseOf(sprint("done")).text).toBe("freigegeben, alle Sprints fertig");
     expect(planKey(initiative(run("running")))).not.toBe(planKey(initiative(run("done"))));
   });
 });
