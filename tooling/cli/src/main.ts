@@ -63,6 +63,7 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
   node coder name <cli>      Name the account behind a sign-in, as the Office shows it (e.g. "Max privat")
   node coder list            AI CLIs on this machine and which of them this workplace may use
   node coder test <cli>      Ask the CLI one question in its container with the stored sign-in
+  node coder test <cli> --record   Also print which kinds of lines and fields the CLI sends (no text, no sign-in)
   node coder logout <cli>    Delete the stored sign-in from this machine (revoke it at the provider yourself)
   node inspect               Read-only snapshot of local CPU, memory, Docker, GPU and loopback model services
                              (node join and node start are older names of node up; node connect <id> and node pair
@@ -113,6 +114,7 @@ const { values, positionals } = parseArgs({
     commit: { type: "string" },
     apply: { type: "boolean", default: false },
     "api-key": { type: "boolean", default: false },
+    record: { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false },
   },
 });
@@ -170,7 +172,7 @@ async function main(): Promise<number> {
     case "node connect":
       return connectNode(stage, positionals[2] ?? "");
     case "node coder":
-      return nodeCoder(stage, positionals[2] ?? "list", positionals[3], positionals[4], { apiKey: values["api-key"] });
+      return nodeCoder(stage, positionals[2] ?? "list", positionals[3], positionals[4], { apiKey: values["api-key"], record: values.record });
     // The names from before the second CLI (ADR 0052).
     case "node coder-token":
       return nodeCoder(stage, "login", "claude", positionals[2]);

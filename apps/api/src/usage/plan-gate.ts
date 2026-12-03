@@ -42,7 +42,8 @@ export interface GateQuota {
   week: { units: number; ceiling: number | null; startedAt: number | null; resetsAt: number | null; resetKnown: boolean };
 }
 
-export type GateWhy = "hours" | "session" | "week";
+/** `warning`: the plan itself said it is close to its limit (ADR 0061, R1). */
+export type GateWhy = "hours" | "session" | "week" | "warning";
 export type Gate = { ok: true } | { ok: false; why: GateWhy; /** When it is likely to open again; null when unknown. */ until: number | null };
 
 /** The hour of the day in a zone. */
@@ -107,6 +108,7 @@ export function gateText(gate: Exclude<Gate, { ok: true }>, klass: QuotaClass, p
     const end = (policy.windowStartHour + policy.windowHours) % 24;
     return `${what} über das Abo „${account}“ starten nur zwischen ${policy.windowStartHour} und ${end} Uhr; es wartet${until}.`;
   }
+  if (gate.why === "warning") return `Das Abo „${account}“ meldet, dass es bald an seine Grenze kommt; ${what} warten${until}.`;
   if (gate.why === "session") return `Das 5-Stunden-Fenster des Abos „${account}“ ist für ${what} voll (ab ${SESSION_LIMITS[klass]} %); es wartet${until}.`;
   return `Das Abo „${account}“ hat diese Woche seinen Anteil für ${what} verbraucht (${policy.reservePercent} % bleiben dir); es wartet${until}.`;
 }

@@ -143,7 +143,7 @@ CREATE TABLE coder_quota (
   last_hit_at BIGINT,
   last_hit_window TEXT CHECK (last_hit_window IN ('session', 'week')),
   paused_until BIGINT,
-  updated_at BIGINT NOT NULL,
+  updated_at BIGINT NOT NULL, session_measured DOUBLE PRECISION, session_measured_at BIGINT, week_measured DOUBLE PRECISION, week_measured_at BIGINT, limit_status TEXT CHECK (limit_status IN ('allowed', 'warning', 'rejected')), limit_percent DOUBLE PRECISION, limit_resets_at BIGINT, limit_at BIGINT,
   PRIMARY KEY (tenant_id, coder, account)
 );
 

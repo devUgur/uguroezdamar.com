@@ -2,7 +2,7 @@ import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { type CoderQuotaView, quotaOverview } from "./coder-quota.ts";
-import { CLASS_LABELS, DEFAULT_PLAN_POLICY, type Gate, gateText, planGate, type PlanPolicy, QUOTA_CLASSES, type QuotaClass } from "./plan-gate.ts";
+import { CLASS_LABELS, DEFAULT_PLAN_POLICY, type Gate, type GateQuota, gateText, planGate, type PlanPolicy, QUOTA_CLASSES, type QuotaClass, withinHours } from "./plan-gate.ts";
 
 /**
  * The owner's policy for the plans (ADR 0059, Z2), stored per tenant (`plan_policy`), and the read side that tells for
@@ -34,9 +34,30 @@ export interface QuotaWithGates extends CoderQuotaView {
   gates: ClassGate[];
 }
 
+/**
+ * The quota as the gate reads it: a measured share of a window stands in as units of a ceiling of 100 (ADR 0061, R1).
+ * A report that names no window counts for the session, whose thresholds are the stricter ones.
+ */
+export function gateQuota(quota: CoderQuotaView): GateQuota {
+  const sessionShare = quota.session.measured ? quota.session.usedPercent : quota.limit?.usedPercent ?? null;
+  return {
+    session: sessionShare !== null ? { units: sessionShare, ceiling: 100, resetsAt: quota.session.resetsAt ?? quota.limit?.resetsAt ?? null } : quota.session,
+    week: quota.week.measured && quota.week.usedPercent !== null ? { ...quota.week, units: quota.week.usedPercent, ceiling: 100 } : quota.week,
+  };
+}
+
+/** Classes that wait as soon as the plan warns; conversations and tickets go on until the thresholds. */
+const HELD_BY_WARNING: ReadonlySet<QuotaClass> = new Set(["P2", "P3"]);
+
 export function gatesOf(quota: CoderQuotaView, policy: PlanPolicy, now: number): ClassGate[] {
+  const read = gateQuota(quota);
   return QUOTA_CLASSES.map((klass) => {
-    const gate: Gate = quota.pausedUntil ? { ok: false, why: "session", until: quota.pausedUntil } : planGate(klass, quota, policy, now);
+    const warned = quota.limit?.status === "warning" && HELD_BY_WARNING.has(klass);
+    const gate: Gate = quota.pausedUntil
+      ? { ok: false, why: "session", until: quota.pausedUntil }
+      : warned && withinHours(policy, now).ok
+        ? { ok: false, why: "warning", until: quota.limit?.resetsAt ?? null }
+        : planGate(klass, read, policy, now);
     if (gate.ok) return { klass, label: CLASS_LABELS[klass], ok: true, until: null, text: null };
     // A paused plan takes nothing, not even a conversation: the plan itself said no.
     const text = quota.pausedUntil ? `Das Abo „${quota.account}“ hat „Limit“ gemeldet und pausiert.` : gateText(gate, klass, policy, quota.account);

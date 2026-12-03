@@ -35,6 +35,16 @@ describe("the plans' quota on the activity page", () => {
     expect(html).toContain("pausiert bis Mi., 15:00");
   });
 
+  it("shows a window the plan reported itself, and a warning (ADR 0061, R1)", () => {
+    const session = { ...quota().session, usedPercent: 62, measured: true };
+    const html = renderToStaticMarkup(<PlanQuotaBlock quota={[quota({ session, limit: { status: "warning", usedPercent: 62, resetsAt: RESET, at: RESET - 3_600_000 } })]} policy={null} />);
+    expect(html).toContain("62 %");
+    expect(html).toContain("vom Abo gemeldet · Reset Mi., 15:00");
+    expect(html).toContain("Abo warnt: bald an der Grenze");
+    // The estimate of that window is not shown beside the measurement.
+    expect(html).not.toContain("≈ 3,60 $");
+  });
+
   it("says when no plan has run yet", () => {
     expect(renderToStaticMarkup(<PlanQuotaBlock quota={[]} policy={null} />)).toContain("Noch kein Lauf über ein Abo.");
   });

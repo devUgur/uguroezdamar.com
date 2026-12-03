@@ -15,7 +15,7 @@ import { digest, type SourceGrant, sourceGrantKey } from "./executor.ts";
 import { findLocalSeat, IMPLEMENT_PHASES, type ImplementPhase, machineFree, type NoLocalSeat, openJobKey } from "./implement.ts";
 import { coderModel } from "./coder-models.ts";
 import { pauseCoder, pauseText } from "./coder-pause.ts";
-import { coderAccount, type CoderWorker, recordCoderUsage } from "./coder-usage.ts";
+import { coderAccount, type CoderWorker, recordCoderLimit, recordCoderUsage } from "./coder-usage.ts";
 import { machineGoalRules } from "../workflow/onboarding.ts";
 import { machineReviewRules } from "../workflow/review.ts";
 import { machinePlanRules, PLAN_SECONDS, PLAN_TIER } from "./plan.ts";
@@ -307,7 +307,12 @@ export async function localAskTranscript(env: Env, tenantId: string, nodeId: str
   if (!items.length) return false;
   const { pending } = open;
   const live = batchedLive(env);
+  const worker = { coder: pending.coder, model: pending.model, account: pending.account };
   for (const item of items) {
+    if (item.kind === "limit") {
+      await recordCoderLimit(env, tenantId, worker, item);
+      continue;
+    }
     await emit(live.env, {
       tenantId,
       agentId: pending.agentId ?? "developer",
@@ -317,7 +322,7 @@ export async function localAskTranscript(env: Env, tenantId: string, nodeId: str
       data: { ...item, jobId: open.id, nodeId, coder: pending.coder },
       ...(item.kind === "usage" ? { tokensIn: item.tokensIn, tokensOut: item.tokensOut } : {}),
     });
-    if (item.kind === "usage" && pending.runId) await recordCoderUsage(env, pending, { coder: pending.coder, model: pending.model, account: pending.account }, item);
+    if (item.kind === "usage" && pending.runId) await recordCoderUsage(env, pending, worker, item);
   }
   await live.flush();
   return true;

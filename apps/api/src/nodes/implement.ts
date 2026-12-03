@@ -19,7 +19,7 @@ import { coderModel } from "./coder-models.ts";
 import { pauseCoder, pauseText } from "./coder-pause.ts";
 import { gateText, planGate, type PlanPolicy, type QuotaClass } from "../usage/plan-gate.ts";
 import { quotaView, type QuotaWithGates } from "../usage/plan-policy.ts";
-import { coderAccount, type CoderWorker, recordCoderUsage } from "./coder-usage.ts";
+import { coderAccount, type CoderWorker, recordCoderLimit, recordCoderUsage } from "./coder-usage.ts";
 import { digest, type SourceGrant, sourceGrantKey } from "./executor.ts";
 import { type ChangedFile, type CoderAccount, CODER_LABELS, coderItems, coderTier, DEFAULT_ACCOUNT_LABEL, type ImplementJob, type ImplementResult, isNodeCoder, type NodeCoder, type NodeJobKind, coderOutKey, nodeSessionName, pickCoder, safeAccounts, safeCoders, safeJobs } from "./port.ts";
 
@@ -517,7 +517,12 @@ export async function localImplementationTranscript(env: Env, tenantId: string, 
   if (!items.length) return false;
   const { pending } = open;
   const live = batchedLive(env);
+  const worker = { coder: coderOf(pending), model: pending.model, account: pending.account };
   for (const item of items) {
+    if (item.kind === "limit") {
+      await recordCoderLimit(env, tenantId, worker, item);
+      continue;
+    }
     await emit(live.env, {
       tenantId,
       agentId: "developer",
@@ -528,7 +533,7 @@ export async function localImplementationTranscript(env: Env, tenantId: string, 
       data: { ...item, jobId: open.id, nodeId, coder: coderOf(pending) },
       ...(item.kind === "usage" ? { tokensIn: item.tokensIn, tokensOut: item.tokensOut } : {}),
     });
-    if (item.kind === "usage") await recordCoderUsage(env, pending, { coder: coderOf(pending), model: pending.model, account: pending.account }, item);
+    if (item.kind === "usage") await recordCoderUsage(env, pending, worker, item);
   }
   await live.flush();
   return true;

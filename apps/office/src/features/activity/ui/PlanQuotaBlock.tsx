@@ -14,8 +14,9 @@ function reset(window: PlanWindow): string | null {
   return window.resetKnown ? `Reset ${clock(window.resetsAt)}` : `Reset spätestens ${clock(window.resetsAt)} (geschätzt)`;
 }
 
-/** One window: how much the platform's runs used and, once learned, of how much. */
+/** One window: the plan's own share once it reported one, else how much the platform's runs used of a learned ceiling. */
 function WindowLine({ label, window, hits }: { label: string; window: PlanWindow; hits: number }) {
+  if (window.measured && window.usedPercent !== null) return <MeasuredLine label={label} window={window} percent={window.usedPercent} />;
   const used = `≈ ${usd(window.units)}`;
   const of = window.ceiling === null ? null : `von ≈ ${usd(window.ceiling)}`;
   return (
@@ -32,6 +33,24 @@ function WindowLine({ label, window, hits }: { label: string; window: PlanWindow
     </div>
   );
 }
+
+/** A window as the plan reported it: includes what the owner used elsewhere on the same plan. */
+function MeasuredLine({ label, window, percent }: { label: string; window: PlanWindow; percent: number }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <p className="flex items-baseline justify-between gap-3 text-sm">
+        {label}
+        <span className="font-mono text-xs tabular-nums text-muted-foreground">{percent} %</span>
+      </p>
+      <Meter label={`${label}: ${percent} %`} share={percent / 100} warn={percent >= WARN_PERCENT} />
+      <p className="text-xs tabular-nums text-muted-foreground">
+        vom Abo gemeldet{reset(window) ? ` · ${reset(window)}` : ""}
+      </p>
+    </div>
+  );
+}
+
+const REPORT_WORDS: Record<"warning" | "rejected", string> = { warning: "Abo warnt: bald an der Grenze", rejected: "Abo meldet: Grenze erreicht" };
 
 /** Which classes of work the plan takes now, and the first reason one waits (ADR 0059, Z2). */
 function Gates({ gates }: { gates: PlanGate[] }) {
@@ -59,6 +78,7 @@ function AccountQuota({ quota }: { quota: PlanQuota }) {
         <p className="min-w-0 flex-1 basis-40 truncate text-sm font-medium">
           {coderName(quota.coder)} · {quota.account}
         </p>
+        {quota.limit && quota.limit.status !== "allowed" ? <Badge variant="outline">{REPORT_WORDS[quota.limit.status]}</Badge> : null}
         {quota.pausedUntil ? <Badge variant="outline">pausiert bis {clock(quota.pausedUntil)}</Badge> : null}
       </div>
       <div className="grid gap-4 @2xl:grid-cols-2">
@@ -88,7 +108,7 @@ export function PlanQuotaBlock({ quota, policy }: { quota: PlanQuota[]; policy: 
   return (
     <Block
       title="Kontingent der Abos"
-      hint="Was die Läufe der Plattform vom 5-Stunden-Fenster und von der Woche jedes Abos verbraucht haben, gemessen als API-Gegenwert. Die Decke lernt die Plattform, sobald ein Abo „Limit“ meldet. Dein eigener Chat mit demselben Abo zählt mit, ist hier aber nicht zu sehen: Die Werte sind eine Untergrenze. Wartet eine Arbeit auf das Abo, geht sie nicht teuer in die Cloud."
+      hint="Wie voll das 5-Stunden-Fenster und die Woche jedes Abos sind. „Vom Abo gemeldet“ heißt: Claude Code hat den Stand bei einem Lauf mitgeschickt, dein eigener Chat mit demselben Abo ist darin enthalten. Sonst schätzt die Plattform aus ihren eigenen Läufen (API-Gegenwert) und lernt die Decke, sobald ein Abo „Limit“ meldet; das ist eine Untergrenze. Wartet eine Arbeit auf das Abo, geht sie nicht teuer in die Cloud."
     >
       {policy ? <PolicyLine policy={policy} /> : null}
       {quota.length ? (

@@ -68,5 +68,6 @@ export const claude: CoderAdapter = {
     "claude", "-p", "--model", model && MODEL.test(model) ? model : MODELS[tier], "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--dangerously-skip-permissions", "--max-turns", "80", "--no-session-persistence",
   ],
   reader: () => new CoderStream(),
+  status: ["claude", "auth", "status"],
   failure: commonFailure,
 };

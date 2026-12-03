@@ -16,7 +16,59 @@ export type CoderItem =
   | { kind: "tool_call"; step: number; callId: string; tool: string; args: string }
   | { kind: "tool_result"; step: number; callId: string; ok: boolean; preview: string }
   | { kind: "usage"; step: number; model?: string; tokensIn: number; tokensOut: number; cacheReadTokens: number }
-  | { kind: "result"; step: number; ok: boolean; turns: number; durationMs: number; tokensIn: number; tokensOut: number; notionalUsd: number };
+  | { kind: "result"; step: number; ok: boolean; turns: number; durationMs: number; tokensIn: number; tokensOut: number; notionalUsd: number }
+  | ({ kind: "limit"; step: number } & PlanLimit);
+
+/**
+ * What the plan said about its limit on one model turn (`rate_limit_event`, ADR 0061, R1): measured by the provider, so
+ * it includes what the owner used elsewhere on the same plan. `window` is null when the CLI does not name one.
+ */
+export interface PlanLimit {
+  status: "allowed" | "warning" | "rejected";
+  window: "session" | "week" | null;
+  /** 0 to 100; null when the event carries none. */
+  usedPercent: number | null;
+  /** Epoch milliseconds; null when unknown. */
+  resetsAt: number | null;
+}
+
+const LIMIT_STATUS: Record<string, PlanLimit["status"]> = { allowed: "allowed", allowed_warning: "warning", rejected: "rejected" };
+
+/**
+ * The plan's limit in a `rate_limit_info` object (Agent SDK: `status`, `utilization`, `resetsAt`; the CLI may add
+ * `rateLimitType`). Null for anything else. `utilization` is taken as a fraction up to 1, as percent above: the
+ * recording of `node coder test --record` decides which the CLI sends.
+ */
+export function planLimit(info: unknown): PlanLimit | null {
+  if (!info || typeof info !== "object") return null;
+  const raw = info as { status?: unknown; utilization?: unknown; resetsAt?: unknown; rateLimitType?: unknown };
+  const status = typeof raw.status === "string" ? LIMIT_STATUS[raw.status] : undefined;
+  if (!status) return null;
+  const kind = typeof raw.rateLimitType === "string" ? raw.rateLimitType : "";
+  const window = kind === "five_hour" ? "session" : kind === "seven_day" ? "week" : null;
+  const used = typeof raw.utilization === "number" && Number.isFinite(raw.utilization) && raw.utilization >= 0 ? (raw.utilization <= 1 ? raw.utilization * 100 : raw.utilization) : null;
+  const reset = typeof raw.resetsAt === "number" && Number.isFinite(raw.resetsAt) && raw.resetsAt > 0 ? (raw.resetsAt < 1e12 ? raw.resetsAt * 1000 : raw.resetsAt) : null;
+  return { status, window, usedPercent: used === null ? null : Math.min(100, Math.round(used * 10) / 10), resetsAt: reset === null ? null : Math.round(reset) };
+}
+
+/** Names whose short string values are safe to show: kinds, states, models and sources, never text of a run or a person. */
+const SHOWN = new Set(["type", "subtype", "status", "rateLimitType", "overageStatus", "subscriptionType", "authMethod", "apiKeySource", "apiProvider", "tokenSource", "model", "errorCode", "kind", "severity", "loginMethod", "rateLimitTier", "organizationType", "billingType"]);
+
+/**
+ * The shape of one JSON value for `node coder test --record`: every key, numbers and booleans as they are, strings only
+ * for the names above and only when they look like an identifier. No text, no address, no token leaves this way.
+ */
+export function shapeOf(value: unknown, depth = 0): string {
+  if (value === null || typeof value === "number" || typeof value === "boolean") return String(value);
+  if (typeof value === "string") return `"…${value.length}"`;
+  if (Array.isArray(value)) return `[${value.length}]`;
+  if (typeof value !== "object") return typeof value;
+  if (depth >= 3) return "{…}";
+  const parts = Object.entries(value as Record<string, unknown>).map(([key, entry]) =>
+    typeof entry === "string" && SHOWN.has(key) && /^[A-Za-z0-9_.:-]{1,60}$/.test(entry) ? `${key}=${entry}` : `${key}:${shapeOf(entry, depth + 1)}`,
+  );
+  return `{${parts.join(" ")}}`;
+}
 
 export interface CoderLine {
   items: CoderItem[];
@@ -108,6 +160,10 @@ export class CoderStream {
       return { items: [] };
     }
     const items: CoderItem[] = [];
+    if (message.type === "rate_limit_event") {
+      const limit = planLimit(message.rate_limit_info);
+      return { items: limit ? [{ kind: "limit", step: this.step, ...limit }] : [] };
+    }
     if (message.type === "stream_event") {
       const event = message.event as { type?: string; delta?: { type?: string; text?: string } } | undefined;
       if (event?.type === "content_block_delta" && event.delta?.type === "text_delta" && typeof event.delta.text === "string") {

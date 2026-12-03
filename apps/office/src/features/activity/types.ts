@@ -64,11 +64,22 @@ export interface PlanWindow {
   units: number;
   /** Learned from the plan's earlier "limit"; null until the first. */
   ceiling: number | null;
+  /** The plan's own share when measured, else the estimate against the learned ceiling. */
   usedPercent: number | null;
+  /** usedPercent is what the plan reported (ADR 0061, R1); missing from an API before it. */
+  measured?: boolean;
   startedAt: number | null;
   resetsAt: number | null;
   /** The reset time came from the CLI, not from the platform's own first run. */
   resetKnown: boolean;
+}
+
+/** The plan's latest report about its limit (ADR 0061, R1). */
+export interface PlanReport {
+  status: "allowed" | "warning" | "rejected";
+  usedPercent: number | null;
+  resetsAt: number | null;
+  at: number;
 }
 
 /** A plan account with its five-hour window and week, as far as the platform's own runs show it. */
@@ -83,6 +94,8 @@ export interface PlanQuota {
   pausedUntil: number | null;
   /** Which classes of work the plan takes now (ADR 0059, Z2); missing from an API before it. */
   gates?: PlanGate[];
+  /** Null while no report holds; missing from an API before ADR 0061, R1. */
+  limit?: PlanReport | null;
 }
 
 export interface PlanGate {
