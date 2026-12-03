@@ -115,7 +115,7 @@ Tafel (`TaskCard`, `TaskLine`), Ticketdetail, Vorhaben und Plan, Chat (ein `UGR-
 
 ## 6. Git-Spiegel und Regeln (Bausteine C und D)
 
-### 6.1 Datenmodell (D1-Migration `0059_traceability.sql`, Postgres-Schema nachgezogen)
+### 6.1 Datenmodell (D1-Migrationen `0059_project_keys.sql`, `0062_task_transitions.sql`, `0063_git_mirror.sql`, `0066_trace_rules.sql`; Postgres-Schema nachgezogen)
 
 | Tabelle | Inhalt | Schlüssel |
 | --- | --- | --- |
@@ -137,12 +137,12 @@ Tafel (`TaskCard`, `TaskLine`), Ticketdetail, Vorhaben und Plan, Chat (ein `UGR-
 
 | Weg | Auslöser | Was passiert |
 | --- | --- | --- |
-| Webhook `push` | jeder Push | Commits aus dem Payload speichern; bei Überlauf, Force-Push oder fehlendem Vorgänger die Compare-API (`before...after`). Ref setzen, Bezüge parsen, Regeln anwenden, Live-Ereignis `git_pushed` |
+| Webhook `push` | jeder Push | Commits hinter dem neuen Kopf über die REST-Commit-Liste laden, bis bekannte Geschichte erreicht ist (gebaut statt Compare-API: deckt Force-Push und neue Branches ohne Sonderfall ab). Ohne Antwort von GitHub die Commits des Payloads ohne Eltern. Ref setzen, Bezüge parsen, Regeln nur mit den Commits des Payloads, Live-Ereignis `git_updated` |
 | Webhook `create`/`delete` | Branch oder Tag angelegt oder gelöscht | `git_refs` pflegen |
 | Webhook `pull_request` | `opened`, `edited`, `reopened`, `ready_for_review`, `converted_to_draft`, `synchronize`, `closed` | PR speichern. Beim Merge die Commits des PR laden (`/pulls/{n}/commits`) und verknüpfen, weil ein Squash-Merge sie aus dem Branch entfernt. Regeln anwenden |
 | Webhook `check_suite` | `completed` | CI-Zustand des Commits aus allen Suites (`/commits/{sha}/check-suites`), offene `pending`-Übergänge auflösen |
 | Webhook `deployment_status` | Deployment fertig oder fehlgeschlagen | `deployments` pflegen. Vercel meldet seine Deployments schon an GitHub; die eigenen Workflows bekommen `environment:` (N6) |
-| Nachladen | Repository verbunden oder Knopf *Neu einlesen* | GraphQL-`history` des Integrations- und Standardbranchs und offener PR-Köpfe, 100 je Seite, bis 2.000 Commits oder 12 Monate (NV8). In Abschnitten über `git_sync_state`, fortgesetzt im Cron |
+| Nachladen | Repository verbunden oder Knopf *Neu einlesen* | REST-Commit-Liste des Integrations- und Standardbranchs, 100 je Seite, bis 2.000 Commits oder 12 Monate (NV8). In Abschnitten über `git_sync_state`, fortgesetzt im Cron. GraphQL bleibt eine Option, falls das Ratenlimit drückt |
 | Abgleich | Cron alle 15 Minuten (vorhanden) | `GET /repos/{r}/branches` gegen `git_refs`. Abweichungen über die Compare-API nachholen. Ein Request je Projekt. Fängt verlorene Webhooks und Repositories ohne App-Ereignisse |
 
 **Aufbau im Code:**
@@ -284,6 +284,10 @@ Senkrecht geschnitten: Jeder Schritt enthält Daten, API, Oberfläche und Szenar
 | **N3 Git-Spiegel** | Tabellen, Webhook je Ereignis, Manifest, Nachladen, Abgleich im Cron, Parser, `work_links` | Push auf dev → Commit mit Ticketbezug in Sekunden über die API; ein Repository einlesen | N1 (für Bezüge) |
 | **N4 Konvention der Agenten** | Branch `agent/UGR-42-…`, Trailer, PR-Titel und -Text, Trailer im CLI, Hook und `pnpm ugur ticket`, Autolinks | Ein Agenten-Ticket erzeugt Branch, Commit und PR mit Schlüssel; auf GitHub ist `UGR-42` ein Link | N1 |
 | **N5 Regeln** | R1 bis R9, `trace_policy`, `pending` bis CI grün, Nachtrag zu ADR 0035 | Commit „Closes UGR-42“ auf dev → CI grün → Ticket `done` mit Beleg. PR auf GitHub von Hand gemergt → Ticket `done` | N2, N3 |
+| **H1 Zuverlässige Webhooks** | Eingang `github_inbox`, sofort 202, Verarbeitung danach, Wiederholung im Cron, tote Zustellungen sichtbar; Duplikatschutz in D1 statt KV (Abschnitt 14) | Ein absichtlich scheiternder Webhook steht als `failed`, wird nach der Korrektur im Cron verarbeitet, und das Ticket schließt trotzdem | N5 |
+| **H2 Grenzen und Mengen** | D1-Grenzen in beiden Test-Adaptern, Abfragezähler als Wächter, Tickets je Stapel in einer Abfrage, PR-Commits mit Seiten, echte GitHub-Payloads als Fixtures | 2.000 Commits einlesen bleibt unter den Grenzen von D1; die Fixture-Tests spielen echte Zustellungen ab | H1 |
+| **H3 CI-Stand** | Wartende Regel fragt sofort einmal nach, Pflicht-Checks des Branchschutzes (`trace_policy.checks`), Fangnetz im Cron nach 5 statt 20 Minuten | „Closes UGR-…“ auf dev → Ticket `done` spätestens eine Minute nach grüner CI | H1 |
+| **H4 Gesundheit** | `GET /api/projects/:id/git/health`, `pnpm ugur trace status` und `trace sync`, Prüfung in `pnpm ugur smoke` nach jedem Deploy | `pnpm ugur trace status` zeigt je Projekt Rückstand, letzten Webhook, Fehler und wartende Abschlüsse; ein verlorener Webhook fällt dort auf | H1 |
 | **N6 Verlauf im Office** | Layout, Fensterung, Detail-Drawer, Diff, Vergleich, Filter, Live | Projekt → *Verlauf*: Graph wie in VS Code, Klick auf einen Commit zeigt Ticket, PR, CI, Dateien und Diff | N3 |
 | **N7 Entwicklung am Ticket und Deployments** | Block *Entwicklung*, Symbole auf der Tafel, `environment:` in den Workflows, `deployment_status`, R8 | Ticket zeigt Branch, Commits, PR, CI und „dev ✓ seit …, Produktion –“ | N3, N5 |
 | **N8 Pipeline und Kennzahlen** | Check „Nachverfolgung“, Release-Notizen, Skill `release`, DORA-Werte auf *Qualität* | PR ohne Schlüssel zeigt den Hinweis; der PR `dev` → `main` listet seine Tickets; *Qualität* zeigt die vier Werte | N5, N7 |
@@ -394,9 +398,65 @@ Senkrecht geschnitten: Jeder Schritt enthält Daten, API, Oberfläche und Szenar
 | NV8 | Tiefe beim ersten Einlesen | 2.000 Commits oder 12 Monate je Branch; mehr auf Knopfdruck |
 | NV9 | Issue-Titel auf GitHub mit Schlüssel (`UGR-42: Titel`)? | Ja; die Suche auf GitHub findet Tickets dann über den Schlüssel |
 | NV10 | Neue Bibliotheken für Liste und Hervorhebung? | Fensterung selbst bauen. Syntax-Hervorhebung erst nach N6 entscheiden, dann serverseitig (Shiki in Server Components, kein Client-JavaScript) |
+| NV11 | Eingang der Webhooks in D1 oder in Cloudflare Queues? | D1 (`github_inbox`) mit Wiederholung im Cron: läuft im Node-Host gleich, keine neue Infrastruktur, Zustand abfragbar. Queues erst, wenn die Menge es verlangt |
+| NV12 | Welche CI entscheidet über einen Abschluss? | Die Pflicht-Checks des Branchschutzes, wenn gesetzt; sonst alle Suites mit mindestens einem Lauf |
+| NV13 | Wie lange bleiben Zustellungen im Eingang? | 14 Tage, gekürzt auf die gebrauchten Felder; `dead` bis zur Erledigung |
 
 ## 13. Verwandte Dokumente
 
 - [ADR 0062](../architecture/decisions/0062-project-keys-and-git-traceability.md): die Entscheidung zu diesem Plan
 - [ADR 0026](../architecture/decisions/0026-agent-work-management.md) (Aufgabenfluss), [ADR 0035](../architecture/decisions/0035-github-issue-and-project-sync.md) (Issues), [ADR 0041](../architecture/decisions/0041-initiatives-and-planning-lifecycle.md) (Vorhaben), [ADR 0046](../architecture/decisions/0046-one-github-app-from-a-manifest.md) (GitHub App), [ADR 0059](../architecture/decisions/0059-product-cycle-from-goal-to-merge.md) (Produktzyklus, Tagestakt)
 - [Masterplan Office](office-master-plan.md), [Projektfabrik](projektfabrik-plan.md): Neue Fabrikprojekte bekommen Kürzel, Autolinks und Umgebungen gleich beim Anlegen
+
+## 14. Härtung nach der Abnahme von N5 (03.12.2026)
+
+Die erste Abnahme auf dev (UGR-4) lief erst nach zwei Korrekturen durch. Beide Fehler hatten die Tests nicht gefunden. Bevor das Office den Verlauf zeigt (N6), wird das Fundament so gebaut, dass ein Fehler auffällt, wiederholt wird und nichts verloren geht.
+
+### 14.1 Was die Abnahme gezeigt hat
+
+| Befund | Ursache | Folge für den Plan |
+| --- | --- | --- |
+| Einlesen und jeder Push-Webhook scheiterten auf api-dev („too many SQL variables“) | Eine `IN`-Liste mit 102 Werten. D1 bindet höchstens 100; SQLite und PGlite in den Tests kennen keine Grenze | Behoben (`10bd0c2`). Plattformgrenzen gehören in jeden Test-Adapter: SQLite erledigt, PGlite fehlt (H2) |
+| Der Fehler stand nur im Log des Workers; GitHub bekam `202` | `onPush` fängt jeden Fehler und meldet Erfolg. Die Zustellung gilt als erledigt, GitHub stellt nicht von selbst erneut zu | Ein Webhook wird erst gesichert, dann verarbeitet; ein Fehler wird wiederholt und angezeigt (H1) |
+| Der Commit wurde trotz grüner CI nie grün | Apps mit Checks-Recht (claude, cursor, northflank) legen je Commit eine Suite an, die ohne Lauf auf `queued` bleibt | Behoben (`8d4efd0`): Suites ohne Lauf zählen nicht. Echte Payloads als Fixtures (H2) |
+| Der Abschluss wartet 20 bis 35 Minuten auf den Cron | Kam `check_suite` vor dem Push an oder ging verloren, weiß die wartende Regel nichts von der grünen CI | Beim Anlegen einmal bei GitHub nachfragen; Fangnetz enger (H3) |
+| Die Abnahme brauchte ein Hilfsskript mit dem Service-Token | Der Zustand der Nachverfolgung ist nirgends zu sehen, weder im Office noch in der CLI | Gesundheit über API, CLI und Smoke-Test (H4), vor der Oberfläche |
+
+### 14.2 Weitere Schwächen aus der Durchsicht des Codes
+
+- **Synchron im Webhook:** Ein Push lädt Geschichte nach, mit mehreren Anfragen an GitHub und vielen Datenbankabfragen, bevor die Antwort geht. GitHub wartet höchstens 10 Sekunden und wertet längere Antworten als Fehlschlag.
+- **Duplikatschutz im KV:** KV ist nur letztlich konsistent (bis etwa 60 Sekunden). Zwei schnelle Zustellungen können beide durchlaufen. Spiegel und Regeln sind idempotent, aber die Arbeit fällt doppelt an.
+- **N+1 beim Verknüpfen:** `ticketsOf` fragt je Bezug einzeln. Beim Einlesen von hunderten Commits kommen hunderte Abfragen zusammen; D1 erlaubt je Aufruf eines Workers nur eine begrenzte Zahl (1.000 im bezahlten Plan, 50 im freien).
+- **PR-Commits ohne Seiten:** `/pulls/{n}/commits` liest nur die erste Seite (100). GitHub liefert bis zu 250.
+- **Alle Suites entscheiden:** Eine rote Vorschau von Vercel hält einen Abschluss auf, auch wenn die Pflicht-Checks des Branchs grün sind.
+- **Doku-Drift:** Abschnitt 6.1 und 6.2 beschrieben Compare-API, GraphQL und eine einzige Migration. Korrigiert mit diesem Abschnitt.
+- **`rules.ts` trägt drei Aufgaben** (Richtlinie, Regeln, Fangnetz im Cron) und wächst mit H3. Es wird geteilt.
+
+### 14.3 Zielbild
+
+1. **Eingang statt Direktverarbeitung (Transactional Inbox):**
+   - Signatur prüfen, dann die Zustellung in `github_inbox` schreiben: `delivery_id` als Primärschlüssel (ersetzt den Duplikatschutz im KV), Ereignis, Aktion, Installation, gekürzter Payload, Zustand `received` | `processed` | `failed` | `dead`, Versuche, letzter Fehler, Zeitstempel.
+   - Sofort `202`. Die Verarbeitung läuft danach im selben Aufruf (`waitUntil` im Worker, im Node-Host gleich), ohne Cloudflare-Queues: nur über `SqlPort`, also auf beiden Hosts gleich (ADR 0040, 0045).
+   - Handler werfen statt zu schlucken. Ein Fehler setzt `failed`; der Cron wiederholt nach 1, 5, 15 und 60 Minuten, danach `dead`. `received` älter als 2 Minuten (Aufruf abgebrochen) gilt als `failed`.
+   - Der Payload wird vor dem Speichern auf die gebrauchten Felder gekürzt: keine Diffs, keine Adressen (NV7). Aufbewahrung 14 Tage.
+   - Eine Wiederholung verarbeitet die Zustellung so wie beim ersten Mal; Regeln sind schon idempotent.
+2. **Grenzen der Plattform im Test:** höchstens 100 gebundene Werte auch im PGlite-Adapter. Ein Zähler je Aufruf: Szenario-Tests prüfen, dass ein Push und ein Einlese-Abschnitt unter einer festen Zahl von Abfragen bleiben.
+3. **Mengen statt Einzelabfragen:** Tickets eines Stapels in einer Abfrage auflösen (in Stücken unter der Grenze), Commits und Links in Stapeln schreiben.
+4. **Echte Payloads als Fixtures:** `tests/fixtures/github/` mit gekürzten Zustellungen von api-dev (push, pull_request, check_suite mit Suite ohne Lauf, Vercel). Die Szenario-Tests spielen sie ab statt handgebauter Objekte.
+5. **CI-Stand:**
+   - Eine neue wartende Regel fragt den Stand der Suites sofort einmal bei GitHub nach.
+   - `trace_policy.checks`: `required` nimmt nur die Pflicht-Checks des Branchschutzes des Integrationsbranchs, `all` alle Suites mit Lauf. Vorgabe: `required`, wenn der Branch Pflicht-Checks hat, sonst `all`.
+   - Das Fangnetz im Cron greift nach 5 statt 20 Minuten.
+6. **Gesundheit:**
+   - `GET /api/projects/:id/git/health`: letzter Webhook, Kopf des Integrationsbranchs bei GitHub und im Spiegel, Eingänge `failed` und `dead`, wartende Abschlüsse mit Alter, letzter Fehler des Einlesens.
+   - `pnpm ugur trace status [--stage]` zeigt das je Projekt; `pnpm ugur trace sync <projekt>` liest neu ein. Das Hilfsskript der Abnahme entfällt.
+   - `pnpm ugur smoke` prüft nach jedem Deploy auf dev, dass der Spiegel den Kopf von `dev` hat und kein Eingang `dead` ist.
+   - N6 zeigt denselben Zustand im *Verlauf* als kleine Statuszeile.
+7. **Schnitt im Code:** `trace/policy.ts` (Richtlinie), `trace/rules.ts` (Regeln), `trace/settle.ts` (CI-Stand und Fangnetz), `github/inbox.ts` (Eingang, Wiederholung). Routen enthalten keine Logik.
+
+### 14.4 Was gleich bleibt
+
+- Die Regeln R1 bis R7, ihre Leitplanken und die Richtlinie aus N5.
+- Webhooks zuerst, Uhren als Fangnetz; Nachladen bewegt keine Tickets.
+- N6 bis N8 wie geplant, nach H1 bis H4.
+
