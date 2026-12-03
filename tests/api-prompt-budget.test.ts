@@ -24,9 +24,9 @@ describe("prompt budget", () => {
     expect(fixedPart("reviewer").size).toBeLessThan(5_450);
   });
 
-  it("keeps every working rule of the chef", () => {
+  it("keeps every working rule of the Assistent, who reads and hands work on (orchestration plan O2)", () => {
     const { prompt } = fixedPart("chef");
-    for (const rule of ["AGENTS.md", "Freigabe", "mergst und deployst nie", "main ändert sich nur per Pull Request", "Secrets", "Nichts erfinden", "vollständigen neuen Inhalt", "projects_list", "github_repositories_list", "project_register", "repo_create", "ehrlich"]) {
+    for (const rule of ["keine Commits und keine Pull Requests", "Entwickler", "DevOps", "initiative_start", "Secrets", "Nichts erfinden", "projects_list", "github_repositories_list", "ehrlich"]) {
       expect(prompt).toContain(rule);
     }
   });

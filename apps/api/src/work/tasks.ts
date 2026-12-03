@@ -10,7 +10,7 @@ import { AGENTS } from "../agents/registry.ts";
 import { sprintBelongsTo } from "./sprints.ts";
 import { syncTaskIssue } from "../github/issues.ts";
 import { GithubAccessError } from "../github/app.ts";
-import { cancelDelivery, completeDelivery, deliveryAccepted, listDeliveries, resumeWaitingSteps, retryDelivery, startDelivery, WorkflowError } from "../workflow/engine.ts";
+import { cancelDelivery, completeDelivery, deliveryAccepted, escalateToTeam, listDeliveries, resumeWaitingSteps, retryDelivery, startDelivery, WorkflowError } from "../workflow/engine.ts";
 import { seatExists } from "./seats.ts";
 import { profileBrief } from "../profiles/catalog.ts";
 import { projectProfile } from "../projects/policy.ts";
@@ -367,7 +367,8 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
     const days = Number(new URL(request.url).searchParams.get("days") ?? 30);
     return json({ ...(await loadScorecard(env, caller.tenantId, days)), scores: await scoreSummary(env.DB, caller.tenantId, Math.min(Math.max(Math.round(days) || 30, 1), 365)) });
   }
-  const delivery = path.match(/^\/api\/tasks\/([0-9a-f-]{36})\/delivery(?:\/(retry|cancel|complete))?$/);
+  // `quick` starts the small job of the developer alone, `team` hands one that grew too big to the team (O2).
+  const delivery = path.match(/^\/api\/tasks\/([0-9a-f-]{36})\/delivery(?:\/(retry|cancel|complete|quick|team))?$/);
   if (delivery && request.method === "POST") {
     try {
       const taskId = delivery[1] ?? "";
@@ -378,7 +379,8 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
       }
       if (delivery[2] === "retry") await retryDelivery(env, caller, taskId);
       else if (delivery[2] === "cancel") await cancelDelivery(env, caller, taskId);
-      else return json(await startDelivery(env, caller, taskId), 202);
+      else if (delivery[2] === "team") await escalateToTeam(env, caller, taskId);
+      else return json(await startDelivery(env, caller, taskId, delivery[2] === "quick" ? "quick" : "delivery"), 202);
       return json({ ok: true });
     } catch (error) {
       if (error instanceof WorkflowError) return json({ error: error.message }, error.status);

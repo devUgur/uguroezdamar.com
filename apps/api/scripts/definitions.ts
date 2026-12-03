@@ -81,7 +81,7 @@ export function readFlows(roleIds: readonly string[], root = join(ROOT, "flows")
     const dir = join(root, id);
     const file = `flows/${id}/FLOW.md`;
     const { fields, body } = parseDefinition(readFileSync(join(dir, "FLOW.md"), "utf8"), file);
-    allowed(fields, ["name", "order", "label", "on", "subject", "finish", "draft", "changes"], file);
+    allowed(fields, ["name", "order", "label", "on", "subject", "finish", "draft", "changes", "max-files"], file);
     const order = Number(need(fields, "order", file));
     if (!Number.isInteger(order) || order < 1) throw new Error(`${file}: order ist der Platz in der Kette, eine ganze Zahl ab 1.`);
     if (need(fields, "name", file) !== id) throw new Error(`${file}: name muss der Ordner sein (${id}).`);
@@ -117,6 +117,10 @@ export function readFlows(roleIds: readonly string[], root = join(ROOT, "flows")
     if (verdict >= 0 && !steps.slice(0, verdict).some((step) => step.produces === "code")) throw new Error(`flows/${id}: vor einem Urteil (verdict) steht ein Schritt mit Ergebnis code.`);
     const subject = fields.subject ?? null;
     if (on === "initiative" && !subject) throw new Error(`${file}: „subject“ fehlt im Kopf.`);
+    // A small job (orchestration plan O2): after a green run the platform counts the changed files of the pull request.
+    const maxFiles = fields["max-files"] === undefined ? null : Number(fields["max-files"]);
+    if (maxFiles !== null && (!Number.isInteger(maxFiles) || maxFiles < 1 || maxFiles > 20)) throw new Error(`${file}: max-files ist eine ganze Zahl von 1 bis 20.`);
+    if (maxFiles !== null && !steps.some((step) => step.produces === "code")) throw new Error(`${file}: max-files braucht einen Schritt mit Ergebnis code.`);
     return {
       id,
       order,
@@ -126,6 +130,7 @@ export function readFlows(roleIds: readonly string[], root = join(ROOT, "flows")
       finish: oneOf(need(fields, "finish", file), FINISHES, "finish", file),
       draft: fields.draft ?? null,
       changes: fields.changes ?? null,
+      maxFiles,
       revision: body || null,
       steps,
     };
@@ -212,6 +217,8 @@ export function buildDefinitions(): string {
     `  finish: ${FINISHES.map((entry) => JSON.stringify(entry)).join(" | ")};`,
     "  draft: string | null;",
     "  changes: string | null;",
+    "  /** At most this many changed files and no protected ones; more waits for Ugur. */",
+    "  maxFiles: number | null;",
     "  revision: string | null;",
     "  steps: FlowStepFile[];",
     "}",

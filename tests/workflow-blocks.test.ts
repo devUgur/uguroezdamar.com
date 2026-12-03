@@ -27,7 +27,7 @@ const ROLES = ["developer", "reviewer", "product-owner"];
 
 describe("flows as building blocks (orchestration plan O1)", () => {
   it("reads the four flows from their files, with what each step produces", () => {
-    expect(Object.keys(FLOW_DEFINITIONS)).toEqual(["onboarding", "planning", "delivery", "review"]);
+    expect(Object.keys(FLOW_DEFINITIONS)).toEqual(["onboarding", "planning", "delivery", "review", "quick"]);
     expect([codeStep("delivery"), verdictStep("delivery"), onTicket("delivery"), writesArtifacts("delivery")]).toEqual(["implement", "qa", true, false]);
     expect([codeStep("planning"), onTicket("planning"), writesArtifacts("planning")]).toEqual([null, false, true]);
     expect(FLOW_DEFINITIONS.planning!.steps.map((entry) => entry.produces)).toEqual(["notes", "plan"]);

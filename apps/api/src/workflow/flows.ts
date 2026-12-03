@@ -41,6 +41,8 @@ export interface FlowDefinition {
   changes: string | null;
   /** What the redrafting step is told when Ugur sends the result back. */
   revision: string | null;
+  /** A small job: at most this many changed files and no protected ones, otherwise it waits for Ugur (O2). */
+  maxFiles: number | null;
   steps: StepDefinition[];
 }
 
@@ -58,7 +60,7 @@ const toStep = (step: FlowStepFile): StepDefinition => ({
 export const FLOW_DEFINITIONS: Readonly<Record<string, FlowDefinition>> = Object.fromEntries(
   FLOW_FILES.map((flow) => [
     flow.id,
-    { kind: flow.id, label: flow.label, on: flow.on, subject: flow.subject, finish: flow.finish, draft: flow.draft, changes: flow.changes, revision: flow.revision, steps: flow.steps.map(toStep) },
+    { kind: flow.id, label: flow.label, on: flow.on, subject: flow.subject, finish: flow.finish, draft: flow.draft, changes: flow.changes, revision: flow.revision, maxFiles: flow.maxFiles, steps: flow.steps.map(toStep) },
   ]),
 );
 
@@ -81,6 +83,15 @@ export function writesArtifacts(kind: string): boolean {
 export function onTicket(kind: string): boolean {
   return FLOW_DEFINITIONS[kind]?.on === "ticket";
 }
+
+/** The flows on a ticket (team delivery, quick job), in the order of the chain. */
+export const TICKET_FLOWS: readonly string[] = Object.values(FLOW_DEFINITIONS).filter((flow) => flow.on === "ticket").map((flow) => flow.kind);
+
+/**
+ * The same as an SQL list, for `kind IN (…)`. Built from the compiled definitions, whose names the compiler allows only
+ * as folder names of lowercase letters and dashes; nothing a caller sends ends up here.
+ */
+export const TICKET_FLOWS_SQL = `(${TICKET_FLOWS.map((kind) => `'${kind.replace(/[^a-z-]/g, "")}'`).join(", ")})`;
 
 export function flowOf(kind: string): StepDefinition[] {
   return flowDefinition(kind).steps;

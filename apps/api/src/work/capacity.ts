@@ -1,4 +1,5 @@
 import type { Env } from "../env.ts";
+import { TICKET_FLOWS_SQL } from "../workflow/flows.ts";
 
 /**
  * Sprint capacity from what the team really delivered (ADR 0058, B4): the mean of the last three finished sprints of a
@@ -31,7 +32,7 @@ export async function writeSprintReport(env: Env, tenantId: string, sprintId: st
             COUNT(t.id) AS planned, SUM(CASE WHEN t.status = 'done' THEN 1 ELSE 0 END) AS done,
             COALESCE(SUM(t.story_points), 0) AS points, COALESCE(SUM(CASE WHEN t.status = 'done' THEN t.story_points ELSE 0 END), 0) AS points_done,
             (SELECT COALESCE(SUM(r.rework), 0) FROM workflow_runs r JOIN tasks x ON x.tenant_id = r.tenant_id AND x.id = r.task_id
-              WHERE r.tenant_id = s.tenant_id AND r.kind = 'delivery' AND x.sprint_id = s.id) AS rework
+              WHERE r.tenant_id = s.tenant_id AND r.kind IN ${TICKET_FLOWS_SQL} AND x.sprint_id = s.id) AS rework
        FROM sprints s LEFT JOIN tasks t ON t.tenant_id = s.tenant_id AND t.sprint_id = s.id AND t.kind IN ('story', 'task')
       WHERE s.tenant_id = ? AND s.id = ?
       GROUP BY s.id`,

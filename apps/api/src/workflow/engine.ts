@@ -10,7 +10,8 @@ import { loadTask } from "../work/tasks.ts";
 import { handoffOf, MAX_REWORK, VERIFY_CONVENTION } from "./delivery.ts";
 import { type DeliveryFacts, deliveryFacts, factsText } from "./facts.ts";
 import { latestReview, scoreStep } from "./scorers.ts";
-import { codeStep, flowDefinition, flowOf, nextStep, onTicket, producedBy, stepLabel, type WorkflowKind, verdictStep, writesArtifacts } from "./flows.ts";
+import { codeStep, flowDefinition, flowOf, nextStep, onTicket, producedBy, stepLabel, TICKET_FLOWS, TICKET_FLOWS_SQL, type WorkflowKind, verdictStep, writesArtifacts } from "./flows.ts";
+import { PROTECTED_PATHS } from "../approvals.ts";
 import { patchIn, REVIEW_STEP } from "./review.ts";
 import { type AppliedPatch, applyPatch, patchProblems } from "../work/plan-patch.ts";
 import { planOf } from "../work/plan.ts";
@@ -129,8 +130,12 @@ async function begin(env: Env, caller: Caller, kind: WorkflowKind, task: { id: s
   }
 }
 
-/** Starts the team on a ready task: developer → QA reviewer → Ugur's acceptance or a merge by autonomy. */
-export async function startDelivery(env: Env, caller: Caller, taskId: string): Promise<{ workflowRunId: string; threadId: string | null }> {
+/**
+ * Starts the team on a ready task: developer → QA reviewer → Ugur's acceptance or a merge by autonomy. With
+ * `kind = "quick"` the developer alone does a small job, and Ugur accepts it (orchestration plan O2).
+ */
+export async function startDelivery(env: Env, caller: Caller, taskId: string, kind: WorkflowKind = "delivery"): Promise<{ workflowRunId: string; threadId: string | null }> {
+  if (!onTicket(kind)) throw new WorkflowError(`„${kind}“ ist kein Ablauf für ein Ticket.`);
   const task = await loadTask(env, caller.tenantId, taskId);
   if (!task) throw new WorkflowError("Aufgabe nicht gefunden.", 404);
   if (task.status !== "ready") throw new WorkflowError("Nur Aufgaben auf „Ready“ kann das Team übernehmen.");
@@ -144,7 +149,35 @@ export async function startDelivery(env: Env, caller: Caller, taskId: string): P
   if (overlap) throw new WorkflowError(overlap, 409);
   const claim = await env.DB.prepare("/* tenant:parent */ UPDATE tasks SET status = 'in_progress', updated_at = unixepoch() WHERE id = ? AND status = 'ready'").bind(taskId).run();
   if (!claim.meta.changes) throw new WorkflowError("Aufgabe wurde gerade geändert. Bitte neu laden.");
-  return begin(env, caller, "delivery", task);
+  return begin(env, caller, kind, task);
+}
+
+/** How a quick job that grew too big waits for Ugur; the office offers to hand it to the team. */
+export const TOO_BIG = "Größer als ein Schnellauftrag";
+
+/** Why the pull request of a small job is too big for it, or null: too many files, or a protected one. */
+export function tooBig(files: readonly string[], maxFiles: number): string | null {
+  const guarded = files.filter((path) => PROTECTED_PATHS.some((entry) => entry.pattern.test(path.replace(/^\/+/, ""))));
+  if (guarded.length) return `${TOO_BIG}: geschützte Dateien (${guarded.slice(0, 3).join(", ")}). Als Team-Ticket mit Review weiter?`;
+  if (files.length > maxFiles) return `${TOO_BIG}: ${files.length} geänderte Dateien, erlaubt sind ${maxFiles}. Als Team-Ticket mit Review weiter?`;
+  return null;
+}
+
+/**
+ * Ugur hands a quick job that grew too big to the team: the same run goes on as a delivery, its pull request goes to
+ * the reviewer next. Nothing is implemented twice.
+ */
+export async function escalateToTeam(env: Env, caller: Caller, taskId: string): Promise<void> {
+  const run = await openRun(env, caller.tenantId, taskId);
+  if (!run || !flowDefinition(run.kind).maxFiles || run.status !== "waiting_owner") throw new WorkflowError("Kein Schnellauftrag wartet hier auf dich.");
+  const code = codeStep("delivery");
+  if (!code || codeStep(run.kind) !== code) throw new WorkflowError("Der Schnellauftrag passt nicht zur Team-Lieferung.");
+  const claimed = await env.DB.prepare("UPDATE workflow_runs SET kind = 'delivery', status = 'running', note = NULL, updated_at = unixepoch() WHERE tenant_id = ? AND id = ? AND status = 'waiting_owner'")
+    .bind(caller.tenantId, run.id).run();
+  if (!claimed.meta.changes) throw new WorkflowError("Der Ablauf wurde gerade geändert. Bitte neu laden.");
+  const team: WorkflowRunRow = { ...run, kind: "delivery", status: "running" };
+  await changed(env, team, "running", run.step, "als Team-Ticket mit Review weiter");
+  await advance(env, team, code, "Ugur hat den Schnellauftrag an das Team gegeben: Der Pull Request geht in die Prüfung.");
 }
 
 /** Starts the planning of an initiative (ADR 0041): from Ugur's wish to concept, backlog and a proposed sprint. */
@@ -308,6 +341,16 @@ async function advance(env: Env, run: WorkflowRunRow, finished: string, output: 
       }
       next = finished;
       note = `Die Umsetzung ist noch nicht fertig: ${gap}`;
+    }
+    // A small job stays small (orchestration plan O2): a bigger pull request waits for Ugur instead of skipping review.
+    const limit = flowDefinition(run.kind).maxFiles;
+    if (!gap && limit && run.project_id) {
+      const facts = await deliveryFacts(env.DB, run.tenant_id, run.project_id, run.task_id).catch(() => null);
+      const reason = facts ? tooBig(facts.files, limit) : null;
+      if (reason) {
+        await waitForOwner(env, run, reason);
+        return;
+      }
     }
   }
   if (produced === "verdict" && code) {
@@ -527,7 +570,7 @@ async function reworkAfterConflict(env: Env, run: WorkflowRunRow, conflict: Merg
 /** A ticket already waiting for acceptance gets the same chance, e.g. after the autonomy was raised. */
 export async function completeDelivery(env: Env, caller: Caller, taskId: string): Promise<{ merged: boolean; note: string | null }> {
   const run = await openRun(env, caller.tenantId, taskId);
-  if (!run || run.kind !== "delivery" || run.status !== "awaiting_acceptance") throw new WorkflowError("Dieses Ticket wartet nicht auf eine Abnahme.");
+  if (!run || !onTicket(run.kind) || run.status !== "awaiting_acceptance") throw new WorkflowError("Dieses Ticket wartet nicht auf eine Abnahme.");
   const merged = (await finishWithoutOwner(env, run)) === "merged";
   return { merged, note: await workflowRuns(env.DB).note(run) };
 }
@@ -788,10 +831,10 @@ export async function continueSprints(env: Env, tenantId?: string): Promise<numb
       WHERE s.status = 'active' AND (? = '' OR s.tenant_id = ?)
         AND EXISTS (SELECT 1 FROM tasks t WHERE t.tenant_id = s.tenant_id AND t.sprint_id = s.id AND t.status = 'ready' AND t.kind IN ('story', 'task'))
         AND NOT EXISTS (SELECT 1 FROM workflow_runs r JOIN tasks t ON t.id = r.task_id AND t.tenant_id = r.tenant_id
-                         WHERE r.tenant_id = s.tenant_id AND r.kind = 'delivery' AND r.status = 'waiting_owner' AND t.sprint_id = s.id)
+                         WHERE r.tenant_id = s.tenant_id AND r.kind IN ${TICKET_FLOWS_SQL} AND r.status = 'waiting_owner' AND t.sprint_id = s.id)
       -- Fair share across projects (ADR 0058, B5): the project with the fewest tickets at work goes first, so with three
       -- projects none waits behind another's whole sprint; then the older sprint.
-      ORDER BY (SELECT COUNT(*) FROM workflow_runs w WHERE w.tenant_id = s.tenant_id AND w.project_id = s.project_id AND w.kind = 'delivery' AND w.status = 'running'),
+      ORDER BY (SELECT COUNT(*) FROM workflow_runs w WHERE w.tenant_id = s.tenant_id AND w.project_id = s.project_id AND w.kind IN ${TICKET_FLOWS_SQL} AND w.status = 'running'),
                s.starts_at, s.created_at LIMIT 10`,
   ).bind(tenantId ?? "", tenantId ?? "").all<{ id: string; tenant_id: string }>();
   let started = 0;
@@ -817,7 +860,7 @@ export async function continueSprint(env: Env, tenantId: string, sprintId: strin
   const sprint = await env.DB.prepare("SELECT status FROM sprints WHERE tenant_id = ? AND id = ?").bind(tenantId, sprintId).first<{ status: string }>();
   if (sprint?.status !== "active") return null;
   const waiting = await env.DB.prepare(
-    "SELECT 1 FROM workflow_runs r JOIN tasks t ON t.id = r.task_id AND t.tenant_id = r.tenant_id WHERE r.tenant_id = ? AND r.kind = 'delivery' AND r.status = 'waiting_owner' AND t.sprint_id = ?",
+    `SELECT 1 FROM workflow_runs r JOIN tasks t ON t.id = r.task_id AND t.tenant_id = r.tenant_id WHERE r.tenant_id = ? AND r.kind IN ${TICKET_FLOWS_SQL} AND r.status = 'waiting_owner' AND t.sprint_id = ?`,
   ).bind(tenantId, sprintId).first();
   if (waiting) return null;
   const { results } = await env.DB.prepare(
@@ -865,24 +908,26 @@ export interface WorkflowView {
 }
 
 /** Open workflows of a kind and those finished in the last two weeks, with their steps. */
-export async function listWorkflows(env: Env, tenantId: string, kind: WorkflowKind): Promise<WorkflowView[]> {
+export async function listWorkflows(env: Env, tenantId: string, kind: WorkflowKind | readonly WorkflowKind[]): Promise<WorkflowView[]> {
+  const kinds = typeof kind === "string" ? [kind] : [...kind];
+  const among = `(${kinds.map(() => "?").join(", ")})`;
   const [runs, steps, progress, scores] = await Promise.all([
     env.DB.prepare(
       `SELECT id, task_id, kind, status, step, rework, note, updated_at FROM workflow_runs
-        WHERE tenant_id = ? AND kind = ? AND (status IN ${OPEN} OR updated_at > unixepoch() - 14 * 86400) ORDER BY updated_at DESC LIMIT 100`,
-    ).bind(tenantId, kind).all<{ id: string; task_id: string; kind: string; status: string; step: string; rework: number; note: string | null; updated_at: number }>(),
+        WHERE tenant_id = ? AND kind IN ${among} AND (status IN ${OPEN} OR updated_at > unixepoch() - 14 * 86400) ORDER BY updated_at DESC LIMIT 100`,
+    ).bind(tenantId, ...kinds).all<{ id: string; task_id: string; kind: string; status: string; step: string; rework: number; note: string | null; updated_at: number }>(),
     env.DB.prepare(
       `SELECT s.id, s.run_id, s.step, s.agent_id, s.thread_id, s.attempt, s.status, s.summary, s.started_at FROM workflow_steps s
          JOIN workflow_runs r ON r.id = s.run_id AND r.tenant_id = s.tenant_id
-        WHERE s.tenant_id = ? AND r.kind = ? AND (r.status IN ${OPEN} OR r.updated_at > unixepoch() - 14 * 86400) ORDER BY s.started_at, s.rowid`,
-    ).bind(tenantId, kind).all<{ id: string; run_id: string; step: string; agent_id: string; thread_id: string; attempt: number; status: string; summary: string | null; started_at: number }>(),
+        WHERE s.tenant_id = ? AND r.kind IN ${among} AND (r.status IN ${OPEN} OR r.updated_at > unixepoch() - 14 * 86400) ORDER BY s.started_at, s.rowid`,
+    ).bind(tenantId, ...kinds).all<{ id: string; run_id: string; step: string; agent_id: string; thread_id: string; attempt: number; status: string; summary: string | null; started_at: number }>(),
     // Machines only implement tickets; a planning step has no progress of theirs.
-    onTicket(kind) ? machineProgress(env, tenantId) : new Map<string, MachineProgress>(),
+    kinds.some(onTicket) ? machineProgress(env, tenantId) : new Map<string, MachineProgress>(),
     env.DB.prepare(
       `SELECT sc.step_id, sc.scorer, sc.score, sc.reason FROM step_scores sc
          JOIN workflow_runs r ON r.id = sc.run_id AND r.tenant_id = sc.tenant_id
-        WHERE sc.tenant_id = ? AND r.kind = ? AND (r.status IN ${OPEN} OR r.updated_at > unixepoch() - 14 * 86400) ORDER BY sc.scorer`,
-    ).bind(tenantId, kind).all<{ step_id: string; scorer: string; score: number; reason: string | null }>(),
+        WHERE sc.tenant_id = ? AND r.kind IN ${among} AND (r.status IN ${OPEN} OR r.updated_at > unixepoch() - 14 * 86400) ORDER BY sc.scorer`,
+    ).bind(tenantId, ...kinds).all<{ step_id: string; scorer: string; score: number; reason: string | null }>(),
   ]);
   const scoresOf = (stepId: string) => scores.results.filter((row) => row.step_id === stepId).map((row) => ({ scorer: row.scorer, score: Number(row.score), reason: row.reason }));
   return runs.results.map((run) => ({
@@ -901,7 +946,8 @@ export async function listWorkflows(env: Env, tenantId: string, kind: WorkflowKi
 }
 
 export type DeliveryView = WorkflowView;
-export const listDeliveries = (env: Env, tenantId: string) => listWorkflows(env, tenantId, "delivery");
+/** Every flow on a ticket: the team's delivery and the quick job (O2). */
+export const listDeliveries = (env: Env, tenantId: string) => listWorkflows(env, tenantId, TICKET_FLOWS);
 export const retryDelivery = (env: Env, caller: Caller, taskId: string) => retryWorkflow(env, caller, taskId);
 export const cancelDelivery = cancelWorkflow;
 

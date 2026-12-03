@@ -34,6 +34,8 @@ export interface FlowFile {
   finish: "owner" | "autonomy" | "empty-patch";
   draft: string | null;
   changes: string | null;
+  /** At most this many changed files and no protected ones; more waits for Ugur. */
+  maxFiles: number | null;
   revision: string | null;
   steps: FlowStepFile[];
 }
@@ -345,6 +347,7 @@ export const FLOW_FILES: FlowFile[] = [
     "finish": "owner",
     "draft": "Entwurf",
     "changes": null,
+    "maxFiles": null,
     "revision": "Ugur hat den Entwurf der PRODUCT.md gelesen und verlangt Änderungen oder beantwortet offene Fragen (siehe „Ugurs Änderungswünsche“). Dein voriger Entwurf steht oben als Artefakt. Schreibe die Datei vollständig neu: Übernimm, was er nicht beanstandet hat, und ändere, was er verlangt. Die Bestandsaufnahme wiederholst du nur, wo sich etwas geändert hat. Beginne mit dem, was sich gegenüber dem vorigen Entwurf geändert hat.",
     "steps": [
       {
@@ -369,6 +372,7 @@ export const FLOW_FILES: FlowFile[] = [
     "finish": "owner",
     "draft": "Plan",
     "changes": "zum Plan",
+    "maxFiles": null,
     "revision": "Ugur hat den Plan gelesen und verlangt Änderungen (siehe „Ugurs Änderungswünsche zum Plan“). Dein voriger Plan steht oben als Artefakt. Plane vollständig neu: Übernimm, was er nicht beanstandet hat, und ändere, was er verlangt. Beginne deine Zusammenfassung damit, was sich gegenüber dem vorigen Plan geändert hat.",
     "steps": [
       {
@@ -406,6 +410,7 @@ export const FLOW_FILES: FlowFile[] = [
     "finish": "autonomy",
     "draft": null,
     "changes": null,
+    "maxFiles": null,
     "revision": null,
     "steps": [
       {
@@ -438,6 +443,7 @@ export const FLOW_FILES: FlowFile[] = [
     "finish": "empty-patch",
     "draft": "Plan",
     "changes": null,
+    "maxFiles": null,
     "revision": "Ugur hat deinen Rückblick gelesen und verlangt Änderungen (siehe „Ugurs Änderungswünsche“). Dein voriger Rückblick steht oben als Artefakt. Schreibe den Patch vollständig neu gegen den Plan, wie er jetzt ist: Übernimm, was er nicht beanstandet hat, und ändere, was er verlangt.",
     "steps": [
       {
@@ -454,6 +460,29 @@ export const FLOW_FILES: FlowFile[] = [
         ],
         "redrafts": false,
         "instruction": "Ein Sprint dieses Vorhabens ist fertig. Gleiche den Plan mit dem ab, was geliefert ist, und ändere nur, was sich zeigt: Plane nicht neu.\nPrüfe: Sind die Abnahmekriterien der fertigen Tickets im Code erfüllt? Fehlt etwas für das Ziel des Vorhabens oder einen Meilenstein der PRODUCT.md? Passt der nächste Sprint noch zur Kapazität und zu dem, was jetzt im Repository steht? Ist ein geplantes Ticket überflüssig geworden?\nAntworte mit einer kurzen Begründung (höchstens 2.000 Zeichen) und „Übergabe:“, dann genau einem Block ```patch mit einer Zeile kompaktem JSON, danach nichts mehr.\nForm: {\"ops\":[…]}, jede Operation eine von: {\"op\":\"add\",\"key\",\"epic\",\"sprint\",\"title\",\"kind\":\"story|task\",\"description\",\"acceptanceCriteria\":[\"…\"],\"points\":0.5-5,\"priority\"?,\"dependsOn\"?:[\"…\"],\"areas\":[\"pfad/\"]} · {\"op\":\"move\",\"ticket\",\"sprint\"} · {\"op\":\"drop\",\"ticket\",\"reason\"} · {\"op\":\"epic\",\"key\",\"title\",\"goal\"} · {\"op\":\"sprint\",\"key\",\"name\",\"goal\"} (neuer Sprint am Ende).\nBestehendes nennst du mit dem Verweis in eckigen Klammern aus dem Plan, Neues mit einem eigenen Schlüssel (höchstens 24 Zeichen). Begonnene Tickets und Sprints bleiben, wie sie sind; Tickets kommen nur in geplante Sprints. Ein Ticket passt in einen Pull Request.\nIst nichts zu ändern, ist der Block {\"ops\":[]}: Dann startet der nächste Sprint ohne Ugur. Ändere keinen Code und lege nichts mit Werkzeugen an; die Plattform wendet den Patch nach Ugurs Freigabe an."
+      }
+    ]
+  },
+  {
+    "id": "quick",
+    "label": "Schnellauftrag",
+    "on": "ticket",
+    "subject": null,
+    "finish": "owner",
+    "draft": null,
+    "changes": null,
+    "maxFiles": 3,
+    "revision": null,
+    "steps": [
+      {
+        "id": "implement",
+        "label": "Umsetzung",
+        "role": "developer",
+        "produces": "code",
+        "brief": "implement",
+        "reads": [],
+        "redrafts": false,
+        "instruction": "Setze diesen kleinen Auftrag direkt um, ohne Review: höchstens drei geänderte Dateien, keine Pipeline-, Deploy-, Anmelde- oder Abhängigkeitsdateien. Lies zuerst AGENTS.md und die betroffenen Stellen. Arbeite auf einem Branch agent/<kurzer-name>, committe die vollständigen Dateien, prüfe mit code_verify und behebe Fehler, bis die Prüfung grün ist. Öffne danach mit repo_open_pull_request einen Pull Request und nenne Branch, Commit und PR-Nummer. Gibt es für das Ticket schon einen PR, arbeite auf dessen Branch weiter. Merkst du, dass der Auftrag größer ist, sag es in deiner Übergabe, statt ihn klein zu reden: Ugur entscheidet dann, ob das Team mit Review übernimmt."
       }
     ]
   }

@@ -5,6 +5,7 @@ import { spentToday, type SpentToday } from "../usage/daily.ts";
 import { agentBudgets } from "../usage/summary.ts";
 import { runtimeLimits } from "../usage/runtime-limits.ts";
 import { overlappingAreas } from "../workflow/plan-draft.ts";
+import { TICKET_FLOWS_SQL } from "../workflow/flows.ts";
 
 /**
  * The owner's limits (office master plan, phase 1). Money: per day for the whole tenant and per project, and per
@@ -99,7 +100,7 @@ export async function capacityBlock(env: Env, tenantId: string, projectId: strin
     if (own?.max_parallel == null) limits.projectParallel = PARALLEL_WITH_AREAS;
   }
   const row = await env.DB.prepare(
-    "SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN project_id = ? THEN 1 ELSE 0 END), 0) AS project FROM workflow_runs WHERE tenant_id = ? AND kind = 'delivery' AND status = 'running'",
+    `SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN project_id = ? THEN 1 ELSE 0 END), 0) AS project FROM workflow_runs WHERE tenant_id = ? AND kind IN ${TICKET_FLOWS_SQL} AND status = 'running'`,
   ).bind(projectId ?? "", tenantId).first<{ total: number; project: number }>();
   const total = Number(row?.total ?? 0);
   if (total >= limits.tenantParallel) return `Es laufen schon ${total} Tickets gleichzeitig (Obergrenze ${limits.tenantParallel}).`;
@@ -116,7 +117,7 @@ export async function areaConflict(env: Env, tenantId: string, projectId: string
   if (!projectId) return null;
   const { results } = await env.DB.prepare(
     `SELECT t.title, t.areas FROM workflow_runs r JOIN tasks t ON t.tenant_id = r.tenant_id AND t.id = r.task_id
-      WHERE r.tenant_id = ? AND r.project_id = ? AND r.kind = 'delivery' AND r.status = 'running'`,
+      WHERE r.tenant_id = ? AND r.project_id = ? AND r.kind IN ${TICKET_FLOWS_SQL} AND r.status = 'running'`,
   ).bind(tenantId, projectId).all<{ title: string; areas: string | null }>();
   for (const running of results) {
     const theirs = parseAreas(running.areas);
@@ -153,7 +154,7 @@ async function limitsView(env: Env, tenantId: string) {
   const [rows, day, running, agents] = await Promise.all([
     env.DB.prepare("SELECT scope, scope_id, daily_usd, ticket_usd, max_parallel, version FROM work_limits WHERE tenant_id = ? ORDER BY scope DESC, scope_id").bind(tenantId).all<LimitRow>(),
     spentToday(env, tenantId),
-    env.DB.prepare("SELECT COUNT(*) AS n FROM workflow_runs WHERE tenant_id = ? AND kind = 'delivery' AND status = 'running'").bind(tenantId).first<{ n: number }>(),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM workflow_runs WHERE tenant_id = ? AND kind IN ${TICKET_FLOWS_SQL} AND status = 'running'`).bind(tenantId).first<{ n: number }>(),
     agentBudgets(env, tenantId),
   ]);
   const tenant = rows.results.find((row) => row.scope === "tenant");

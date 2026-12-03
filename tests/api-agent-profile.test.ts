@@ -23,7 +23,7 @@ describe("the profile of an employee", () => {
     expect(planner.workflows[1]!.steps.filter((step) => step.mine).map((step) => step.id)).toEqual(["plan"]);
 
     const developer = await profileOf(h, "developer");
-    expect(developer.workflows.map((flow) => flow.kind)).toEqual(["delivery"]);
+    expect(developer.workflows.map((flow) => flow.kind)).toEqual(["delivery", "quick"]);
     expect(developer.workflows[0]!.steps.map((step) => [step.id, step.mine])).toEqual([["implement", true], ["qa", false]]);
     // A role without a step of its own says so by an empty list, not by an error.
     expect((await profileOf(h, "devops")).workflows).toEqual([]);

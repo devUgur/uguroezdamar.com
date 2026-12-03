@@ -1,6 +1,7 @@
 import type { Env } from "../env.ts";
 import type { TargetKind } from "./choices.ts";
 import { listProjectPolicies } from "../policy/engine.ts";
+import { onTicket } from "../workflow/flows.ts";
 
 /**
  * The situation (flow-plan.md, K3): what is due in each project and in the firm, computed by the platform from its own
@@ -47,8 +48,8 @@ export interface Situation {
 }
 
 const MAX_NEXT = 5;
-const ACCEPT: Record<string, string> = { planning: "Plan freigeben", delivery: "Ticket abnehmen", review: "Rückblick annehmen", onboarding: "Ziel freigeben" };
-const WAITING: Record<string, string> = { planning: "Planung", delivery: "Lieferung", review: "Rückblick", onboarding: "Ziel" };
+const ACCEPT: Record<string, string> = { planning: "Plan freigeben", delivery: "Ticket abnehmen", quick: "Schnellauftrag abnehmen", review: "Rückblick annehmen", onboarding: "Ziel freigeben" };
+const WAITING: Record<string, string> = { planning: "Planung", delivery: "Lieferung", quick: "Schnellauftrag", review: "Rückblick", onboarding: "Ziel" };
 
 interface Rows {
   projects: { id: string; name: string; goal_at: number | null }[];
@@ -120,7 +121,7 @@ export function nextSteps(project: { id: string; name: string; autonomy: string;
   for (const workflow of flows.filter((flow) => !asked.has(flow.task_id))) {
     const label = workflow.status === "awaiting_acceptance" ? `${ACCEPT[workflow.kind] ?? "Abnehmen"}: „${workflow.title}“` : `${WAITING[workflow.kind] ?? "Ablauf"} „${workflow.title}“ wartet auf dich`;
     const detail = workflow.status === "awaiting_acceptance" ? "Fertig und wartet auf dein Okay; danach geht es von selbst weiter." : "Hängt an einer Entscheidung oder einem Fehler; du siehst, woran.";
-    const on: TargetKind = workflow.kind === "delivery" ? "ticket" : workflow.kind === "onboarding" ? "goal" : "initiative";
+    const on: TargetKind = onTicket(workflow.kind) ? "ticket" : workflow.kind === "onboarding" ? "goal" : "initiative";
     steps.push({ kind: "accept", label, detail, projectId: project.id, targetId: workflow.task_id, on });
   }
   const approvals = mine(rows.approvals)[0]?.n ?? 0;
