@@ -1,6 +1,6 @@
 # ADR 0036: Isolierte Workstations auf Cloudflare Containers und Previews je Repository
 
-- Status: accepted (Code und Regeln); Aktivierung der Container im Cloudflare-Konto ist eine eigene Owner-Entscheidung
+- Status: accepted (Code und Regeln); Aktivierung der Container im Cloudflare-Konto ist eine eigene Owner-Entscheidung. Abschnitt 4 (Previews) wird durch [ADR 0063](0063-environments-and-urls-per-project.md) ersetzt, wirksam mit Schritt E8
 - Datum: 2026-11-26
 - Beteiligte: Projektverantwortlicher
 - Ergänzt: [ADR 0024](0024-agent-platform-on-cloudflare.md), [ADR 0029](0029-projects-as-repository-access.md), [ADR 0031](0031-github-app-access.md), [ADR 0032](0032-multi-tenant-github-connect.md)

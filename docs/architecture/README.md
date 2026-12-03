@@ -25,7 +25,7 @@ Die Agenten-Runtime wird nach [ADR 0045](decisions/0045-agent-runtime-independen
 
 Projektkürzel, Ticketnummern und die Nachverfolgung von Commits, Pull Requests, CI und Deployments je Ticket stehen in [ADR 0062](decisions/0062-project-keys-and-git-traceability.md), umgesetzt nach dem Plan [Nachverfolgbarkeit](../product/traceability-plan.md). Git-Daten sind ein Spiegel in D1, Statusübergänge laufen durch eine Funktion, und ein Merge mit grüner CI schließt ein Ticket.
 
-Umgebungen und URLs je Projekt (App × Stufe, gespiegelt aus GitHub-Deployments, deployt durch einen wiederverwendbaren Workflow, Dev und Vorschau hinter Access) schlägt [ADR 0063](decisions/0063-environments-and-urls-per-project.md) vor, umgesetzt nach dem Plan [Umgebungen je Projekt](../product/environments-plan.md).
+Umgebungen und URLs je Projekt (App × Stufe, gespiegelt aus GitHub-Deployments, deployt durch einen wiederverwendbaren Workflow, Dev und Vorschau hinter Access) legt [ADR 0063](decisions/0063-environments-and-urls-per-project.md) fest (angenommen 03.12.2026), umgesetzt nach dem Plan [Umgebungen je Projekt](../product/environments-plan.md).
 
 Wie die Agenten heute arbeiten (Rollen, Abläufe, Branches, Rechte, Rechner, Räume), steht zusammengefasst in [So arbeiten die Agenten](agents-operating-model.md).
 

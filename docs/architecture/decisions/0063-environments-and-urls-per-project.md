@@ -1,10 +1,10 @@
 # ADR 0063: Umgebungen und URLs je Projekt
 
-- **Status:** vorgeschlagen (Entwurf, 03.12.2026). Offene Entscheidungen UV1 bis UV8 im [Plan](../../product/environments-plan.md), Abschnitt 10
+- **Status:** angenommen mit den Empfehlungen zu UV1 bis UV8 (Owner, 03.12.2026); noch nichts gebaut, Beginn nach H2 bis H4 der [Nachverfolgbarkeit](../../product/traceability-plan.md). Entscheidungen UV1 bis UV8 im [Plan](../../product/environments-plan.md), Abschnitt 10
 - **Datum:** 03.12.2026
 - **Beteiligte:** Projektverantwortlicher
 - **Ergänzt:** [ADR 0062](0062-project-keys-and-git-traceability.md) (Deployments im Git-Spiegel, R8), [ADR 0023](0023-cloudflare-dns-and-account-boundaries.md) (Konten und Zonen), [ADR 0024](0024-agent-platform-on-cloudflare.md) (Deploy-Workflow der API)
-- **Ersetzt nach Annahme:** [ADR 0036](0036-isolated-workstations-and-previews.md), Abschnitt 4 (Vorschau per `versions upload` aus der Workstation)
+- **Ersetzt:** [ADR 0036](0036-isolated-workstations-and-previews.md), Abschnitt 4 (Vorschau per `versions upload` aus der Workstation), wirksam mit E8
 - **Umsetzung:** [Umgebungen je Projekt](../../product/environments-plan.md), Schritte E1 bis E8
 
 ## Kontext
@@ -88,6 +88,16 @@ Heute:
   - Eine eigene Zone kostet die Domain.
   - Tiefere Vorschau-Hostnamen auf eigener Domain bräuchten den Advanced Certificate Manager (UV1); `workers.dev`-Vorschauen kosten nichts.
 
-## Nicht entschieden
+## Entschieden am 03.12.2026
 
-UV1 bis UV8 im Plan, Abschnitt 10: Zone, Konten, Pipeline-Ort, Anmeldung bei Access, statische Analyse für private Repositories, Ort der Manifest-Datei, Vorschau je PR oder je Branch, Daten der Vorschauen.
+Der Owner hat die Empfehlungen zu UV1 bis UV8 angenommen (Plan, Abschnitt 10):
+- **UV1:** Eine eigene Zone nur für Dev und Vorschau. Vorschauen laufen vorerst auf `workers.dev`.
+- **UV2:** Dev und Vorschau laufen im Plattformkonto, Produktion im Konto des Produkts.
+- **UV3:** Die Pipeline ist der wiederverwendbare GitHub-Workflow.
+- **UV4:** Access meldet über GitHub an, mit Einmal-PIN als Rückfall; Maschinen nutzen Service-Tokens.
+- **UV5:** Semgrep CE, gitleaks und osv-scanner; CodeQL nur für öffentliche Repositories.
+- **UV6:** Die Manifest-Datei ist `.github/platform.json`.
+- **UV7:** Vorschauen gibt es je PR.
+- **UV8:** Je App gibt es eine gemeinsame Vorschau-Datenbank; Projekte mit Postgres bekommen einen Neon-Branch je PR.
+
+Offen bleibt nur der Name der Zone aus UV1. Der Owner wählt und kauft ihn vor E5; bis dahin läuft Dev der anderen Projekte auf `workers.dev` hinter Access.

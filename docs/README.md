@@ -10,7 +10,7 @@ Diese Dokumentation ist die zentrale, gepflegte Referenz für Architektur, Engin
 | [Masterplan Office](product/office-master-plan.md) | Gültiger Fahrplan für Office, Agenten und Rechner: Stand, Zielbild, Phasen, offene Entscheidungen |
 | [Projektfabrik](product/projektfabrik-plan.md) | Vorschlag: neues Projekt vom Fragebaum über Repository, Umgebungen und Secrets bis zum Abbau automatisch |
 | [Nachverfolgbarkeit](product/traceability-plan.md) | Freigegeben, N1 gebaut: Projektkürzel und Ticketnummern, Commits, PRs, CI und Deployments je Ticket, Commit-Graph im Office, automatische Statusübergänge |
-| [Umgebungen je Projekt](product/environments-plan.md) | Entwurf: je App und Stufe (Produktion, Dev, Vorschau je PR) eine URL, Pipeline mit Sicherheitsprüfungen, Links im Office ([ADR 0063](architecture/decisions/0063-environments-and-urls-per-project.md)) |
+| [Umgebungen je Projekt](product/environments-plan.md) | Freigegeben 03.12.2026, Beginn nach H2 bis H4: je App und Stufe (Produktion, Dev, Vorschau je PR) eine URL, Pipeline mit Sicherheitsprüfungen, Links im Office ([ADR 0063](architecture/decisions/0063-environments-and-urls-per-project.md)) |
 | [Office Brain – Planung](architecture/office-brain/README.md) | Vorschlag für ein modulares Agenten-Office mit Wissensbibliothek und interaktiver Graphansicht |
 | [ADRs](architecture/decisions/) | datierte Architekturentscheidungen und deren Status |
 | [Engineering-Qualität](engineering/quality.md) | Lint, Typecheck, Tests, Guards, CI und Merge-Gates |

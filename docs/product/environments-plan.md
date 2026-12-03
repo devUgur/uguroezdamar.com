@@ -3,11 +3,11 @@
 - **Stand:** 03.12.2026, geprüft gegen den Code auf `dev` (`7c872da`) und die Cloudflare-Dokumentation vom selben Tag
 - **Zweck:** Jedes Projekt, neu oder bestehend, hat je App und Stufe (Produktion, Dev, Vorschau je PR) eine URL. Die Pipeline baut, prüft, deployt und meldet automatisch, mit Sicherheitsprüfungen. Das Office zeigt die Links mit Zustand und Tickets. Das Modell passt für Backend, Fullstack, statische Seiten, Mobile, CLI und Bibliotheken.
 - **Besitzer:** Owner (Ugur)
-- **Entscheidung dazu:** [ADR 0063](../architecture/decisions/0063-environments-and-urls-per-project.md) (Entwurf)
+- **Entscheidung dazu:** [ADR 0063](../architecture/decisions/0063-environments-and-urls-per-project.md) (angenommen 03.12.2026 mit den Empfehlungen zu UV1 bis UV8)
 - **Verhältnis zu anderen Plänen:**
   - **Nachverfolgbarkeit:** Die Deployments aus [N7](traceability-plan.md) gehen in E1 bis E3 auf. Die Härtung H2 bis H4 bleibt davor.
   - **Projektfabrik:** Ihre Bausteine B4 bis B6 ([Projektfabrik](projektfabrik-plan.md)) bekommen hier ihr Modell. Die Fabrik ruft später dieselbe Einrichtung (E6) für neue Projekte auf.
-  - **Masterplan:** Die Schritte E1 bis E8 kommen erst nach Freigabe in die Reihenfolge des [Masterplans](office-master-plan.md).
+  - **Masterplan:** Freigegeben am 03.12.2026. E1 bis E8 folgen im [Masterplan](office-master-plan.md) auf H2 bis H4 der Nachverfolgung.
 
 ## 1. Kurz
 
@@ -258,9 +258,13 @@ Nebeneinander möglich: E2 und E4 nach E1; E5 parallel zu E4. E7 einzeln je Ziel
 | Konten vermischen sich | Konto-Bezug im Manifest gegen einen Katalog der Plattform; Token nur aus dem Infisical-Projekt des Produkts; CLI prüft das Konto vor jedem Schritt wie `pnpm ugur cf whoami` |
 | Statische Analyse auf privaten Repositories kostet bei GitHub | UV5: freie Werkzeuge im Workflow statt GitHub Code Security |
 
-## 10. Offene Entscheidungen
+## 10. Entscheidungen
 
-| Nr. | Frage | Empfehlung |
+Am 03.12.2026 vom Owner angenommen, jeweils wie empfohlen. Offen bleibt nur der Name der Zone aus UV1:
+- Der Owner wählt und kauft die Domain vor E5. Kauf und Zahlung macht der Owner selbst.
+- Bis dahin läuft Dev der anderen Projekte auf `workers.dev` hinter Access.
+
+| Nr. | Frage | Entschieden (wie empfohlen) |
 | --- | --- | --- |
 | UV1 | Unter welcher Domain laufen Dev und Vorschau? | Eine eigene Zone nur für nicht-produktive Umgebungen (z. B. `uguroezdamar.dev`, Name nach Wahl des Owners), damit keine Cookies mit Produktion geteilt werden. Vorschauen vorerst auf `workers.dev` ohne Zusatzkosten; Advanced Certificate Manager erst, wenn eigene Vorschau-Hostnamen nötig sind |
 | UV2 | In welchem Cloudflare-Konto laufen sie? | Dev und Vorschau aller Projekte im Plattformkonto (Workers Paid, Access an einem Ort); Produktion im Konto und in der Zone des Produkts (ADR 0023) |

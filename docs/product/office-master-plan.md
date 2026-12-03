@@ -665,7 +665,7 @@ Am 30.11.2026 arbeiteten drei Sitzungen gleichzeitig im selben Checkout. Ein Com
 - [Im Fluss bleiben](flow-plan.md): Auswahl statt Leerlauf, Lagebild, Chef als Empfang, Autonomie-Vorgabe (K1–K9)
 - [Orchestrierung](orchestration-plan.md): Assistent, Delegation, Bausteine, Designer, Skills, Skalierung (O1–O9)
 - [Nachverfolgbarkeit](traceability-plan.md): Projektkürzel, Ticketnummern, Git-Spiegel, Regeln, Commit-Graph, Pipeline (N1–N8)
-- [Umgebungen je Projekt](environments-plan.md): App × Stufe mit URL, GitHub-Deployments als Spiegel, wiederverwendbarer Deploy-Workflow, Access, Office-Tafel (E1–E8, Entwurf)
+- [Umgebungen je Projekt](environments-plan.md): App × Stufe mit URL, GitHub-Deployments als Spiegel, wiederverwendbarer Deploy-Workflow, Access, Office-Tafel (E1–E8, freigegeben 03.12.2026, nach H2 bis H4)
 - [Durchstich-Plan](durchstich-plan.md) und [Plan für den lokalen Entwickler](local-developer-plan.md): Verlauf und Details zu D0–D5 und L0–L4
 - [Agenten-Firmenplan](agent-company-plan.md), [Office-Brain-Roadmap](../architecture/office-brain/roadmap.md), [Plattform-Migration](../architecture/platform-migration.md): frühere Fahrpläne, als Verlauf
 - [Cloudflare-Verbrauch](../operations/cloudflare-usage.md): Kontingente und Verbrauchsmodell
