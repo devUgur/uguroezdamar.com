@@ -289,7 +289,7 @@ Senkrecht geschnitten: Jeder Schritt enthält Daten, API, Oberfläche und Szenar
 | **H3 CI-Stand** | Wartende Regel fragt sofort einmal nach, Pflicht-Checks des Branchschutzes (`trace_policy.checks`), Fangnetz im Cron nach 5 statt 20 Minuten | „Closes UGR-…“ auf dev → Ticket `done` spätestens eine Minute nach grüner CI | H1 |
 | **H4 Gesundheit** | `GET /api/projects/:id/git/health`, `pnpm ugur trace status` und `trace sync`, Prüfung in `pnpm ugur smoke` nach jedem Deploy | `pnpm ugur trace status` zeigt je Projekt Rückstand, letzten Webhook, Fehler und wartende Abschlüsse; ein verlorener Webhook fällt dort auf | H1 |
 | **N6 Verlauf im Office** | Layout, Fensterung, Detail-Drawer, Diff, Vergleich, Filter, Live | Projekt → *Verlauf*: Graph wie in VS Code, Klick auf einen Commit zeigt Ticket, PR, CI, Dateien und Diff | N3 |
-| **N7 Entwicklung am Ticket und Deployments** | Block *Entwicklung*, Symbole auf der Tafel, `environment:` in den Workflows, `deployment_status`, R8 | Ticket zeigt Branch, Commits, PR, CI und „dev ✓ seit …, Produktion –“ | N3, N5 |
+| **N7 Entwicklung am Ticket und Deployments** | Block *Entwicklung*, Symbole auf der Tafel, `environment:` in den Workflows, `deployment_status`, R8. Vorschlag (Entwurf): Deployments, `environment:` und R8 gehen in E1 bis E3 des Plans [Umgebungen je Projekt](environments-plan.md) auf | Ticket zeigt Branch, Commits, PR, CI und „dev ✓ seit …, Produktion –“ | N3, N5 |
 | **N8 Pipeline und Kennzahlen** | Check „Nachverfolgung“, Release-Notizen, Skill `release`, DORA-Werte auf *Qualität* | PR ohne Schlüssel zeigt den Hinweis; der PR `dev` → `main` listet seine Tickets; *Qualität* zeigt die vier Werte | N5, N7 |
 
 ### Stand N1 (03.12.2026)
