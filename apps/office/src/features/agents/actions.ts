@@ -469,6 +469,22 @@ export async function cancelDelivery(taskId: string): Promise<ActionResult> {
   return deliveryCall(taskId, "/cancel");
 }
 
+/**
+ * Ugur's "okay, weiter" for a ticket whose QA passed: the platform merges its pull request, closes the ticket and the
+ * sprint moves on. Merging is the owner's, so only he may ask for it; the API refuses it otherwise and says why.
+ */
+export async function acceptDelivery(taskId: string): Promise<ActionResult & { merged?: boolean }> {
+  try {
+    if (!TASK_ID.test(taskId)) return { ok: false, error: "Ungültige Aufgabe." };
+    const access = await organizationAccess();
+    if (!access.canManage) return { ok: false, error: "Nur der Owner darf mergen und abschließen." };
+    const result = await agentsApi<{ merged: boolean; note: string | null }>(`/api/tasks/${taskId}/delivery/complete`, access.actor, { method: "POST", scopes: ["github:write"] });
+    return result.merged ? { ok: true, merged: true } : { ok: false, error: result.note ?? "Nicht gemergt." };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
 async function deliveryCall(taskId: string, suffix: "" | "/retry" | "/cancel" | "/team"): Promise<ActionResult> {
   try {
     if (!TASK_ID.test(taskId)) return { ok: false, error: "Ungültige Aufgabe." };

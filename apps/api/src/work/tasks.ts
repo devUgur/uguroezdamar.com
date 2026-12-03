@@ -399,21 +399,20 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
     const next = input.status as TaskStatus;
     if (next === "qa" && next !== existing.status) return json({ error: "QA wird ausschließlich über die unabhängige Reviewer-Übergabe gestartet." }, 409);
     if (next !== existing.status && !TRANSITIONS[existing.status].includes(next)) return json({ error: `Übergang ${existing.status} → ${next} ist nicht erlaubt.` }, 409);
-    if (next === "done") {
-      const completionNote = typeof input.completionNote === "string" ? input.completionNote.trim() : "";
-      if (completionNote.length < 20 || completionNote.length > 2_000) return json({ error: "Für die Owner-Abnahme ist eine Abschlussnotiz von 20 bis 2.000 Zeichen erforderlich." }, 400);
-    }
     if (input.completionNote !== undefined && (typeof input.completionNote !== "string" || input.completionNote.trim().length > 2_000)) {
       return json({ error: "Abschlussnotiz darf höchstens 2.000 Zeichen lang sein." }, 400);
     }
     if (next === "done") {
+      // After a passed QA, "okay" is enough: the note is optional and the platform writes one. Without it, Ugur says why.
       const approved = await env.DB.prepare(
         `/* tenant:parent */ SELECT 1 FROM task_reviews WHERE task_id = ? AND status = 'completed' AND verdict = 'pass'
           AND id = (SELECT id FROM task_reviews WHERE task_id = ? ORDER BY created_at DESC, id DESC LIMIT 1) LIMIT 1`,
       ).bind(id, id).first();
-      if (!approved && (typeof input.completionNote !== "string" || input.completionNote.trim().length < 20)) {
-        return json({ error: "Ohne bestandenes QA-Ergebnis ist eine dokumentierte manuelle Owner-Abnahme erforderlich." }, 409);
+      const note = typeof input.completionNote === "string" ? input.completionNote.trim() : "";
+      if (!approved && note.length < 20) {
+        return json({ error: "Ohne bestandene QA braucht die Abnahme eine Begründung (mindestens 20 Zeichen)." }, 409);
       }
+      if (!note) input.completionNote = `Nach bestandener QA von ${caller.actor} abgenommen.`;
     }
   }
   if (input.priority !== undefined && !PRIORITIES.includes(input.priority as Priority)) return json({ error: "Ungültige Priorität." }, 400);

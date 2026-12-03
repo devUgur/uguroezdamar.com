@@ -43,10 +43,13 @@ async function github<T>(token: string, path: string, init: RequestInit = {}): P
 }
 
 /** Whether this run may finish without Ugur, and the pull request it would merge. */
-export async function completeWithoutOwner(env: Env, run: WorkflowRunRow, branch: string | null): Promise<Completion> {
+export async function completeWithoutOwner(env: Env, run: WorkflowRunRow, branch: string | null, acceptedBy: string | null = null): Promise<Completion> {
   if (!onTicket(run.kind) || !run.project_id) return { merged: false, reason: "kein Ticket eines Projekts" };
-  const policy = await loadProjectPolicy(env.DB, run.tenant_id, run.project_id);
-  if (!reaches(policy.level, AUTOMATIONS.merge.from)) return { merged: false, reason: `Autonomie „${policy.level}“: die Abnahme bleibt bei Ugur` };
+  // Ugur's own acceptance needs no autonomy: he decides himself. Every other check below holds for him too.
+  if (!acceptedBy) {
+    const policy = await loadProjectPolicy(env.DB, run.tenant_id, run.project_id);
+    if (!reaches(policy.level, AUTOMATIONS.merge.from)) return { merged: false, reason: `QA bestanden. Ein Klick auf „Passt – mergen und weiter“ merged den Pull Request; von selbst mergt das Team erst bei Autonomie „max“ (jetzt „${policy.level}“).` };
+  }
   const project = await env.DB.prepare("SELECT id, repo, default_branch, write_mode FROM projects WHERE tenant_id = ? AND id = ? AND status = 'active'")
     .bind(run.tenant_id, run.project_id).first<ProjectRow>();
   if (!project) return { merged: false, reason: "Projekt nicht aktiv" };
@@ -121,9 +124,11 @@ export async function completeWithoutOwner(env: Env, run: WorkflowRunRow, branch
   }
 
   await transitionTask(env, {
-    tenantId: run.tenant_id, taskId: run.task_id, from: "any", to: "done", source: "workflow", actor: "qa", reason: "QA bestanden, gemergt",
+    tenantId: run.tenant_id, taskId: run.task_id, from: "any", to: "done", source: acceptedBy ? "owner" : "workflow", actor: acceptedBy ?? "qa", reason: acceptedBy ? "abgenommen, gemergt" : "QA bestanden, gemergt",
     evidence: `pr:${pull.number} merge:${mergedSha}`,
-    completion: { note: `Von der QA abgenommen (Autonomie max) und als #${pull.number} gemergt (${mergedSha.slice(0, 7)}).`, by: "qa" },
+    completion: acceptedBy
+      ? { note: `Nach bestandener QA von ${acceptedBy} abgenommen und als #${pull.number} gemergt (${mergedSha.slice(0, 7)}).`, by: acceptedBy }
+      : { note: `Von der QA abgenommen (Autonomie max) und als #${pull.number} gemergt (${mergedSha.slice(0, 7)}).`, by: "qa" },
   });
   await emit(env, {
     tenantId: run.tenant_id,

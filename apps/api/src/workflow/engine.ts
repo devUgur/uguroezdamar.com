@@ -544,7 +544,7 @@ export async function cancelWorkflow(env: Env, caller: Caller, taskId: string): 
  * Tries to merge and close a ticket whose QA passed (complete.ts). True when it is done; otherwise the reason stays as
  * the run's note, so Ugur sees why it waits for him.
  */
-async function finishWithoutOwner(env: Env, run: WorkflowRunRow): Promise<"merged" | "reworking" | "waiting"> {
+async function finishWithoutOwner(env: Env, run: WorkflowRunRow, owner: string | null = null): Promise<"merged" | "reworking" | "waiting"> {
   // A ticket of the regression collection is measured, not delivered: it is never merged, at any autonomy.
   if (await isRegressionTask(env, run.tenant_id, run.task_id)) {
     await workflowRuns(env.DB).setNote(run, "Aufgabe der Regressionssammlung: geprüft, wird nie gemergt.", false);
@@ -552,16 +552,16 @@ async function finishWithoutOwner(env: Env, run: WorkflowRunRow): Promise<"merge
   }
   let completion: Completion;
   try {
-    completion = await completeWithoutOwner(env, run, await pullRequestBranch(env, run));
+    completion = await completeWithoutOwner(env, run, await pullRequestBranch(env, run), owner);
   } catch (error) {
     completion = { merged: false, reason: error instanceof Error ? error.message : String(error) };
   }
   if (!completion.merged) {
     if (completion.conflict && run.rework < MAX_REWORK && (await reworkAfterConflict(env, run, completion.conflict))) return "reworking";
-    await workflowRuns(env.DB).setNote(run, `Wartet auf deine Abnahme: ${completion.reason}`, false);
+    await workflowRuns(env.DB).setNote(run, owner ? `Nicht gemergt: ${completion.reason}` : `Wartet auf deine Abnahme: ${completion.reason}`, false);
     return "waiting";
   }
-  await workflowRuns(env.DB).setStatus(run, "done", `Von der QA abgenommen und als #${completion.number} gemergt.`);
+  await workflowRuns(env.DB).setStatus(run, "done", owner ? `Von ${owner} abgenommen und als #${completion.number} gemergt.` : `Von der QA abgenommen und als #${completion.number} gemergt.`);
   await changed(env, run, "done", run.step, `PR #${completion.number} gemergt`);
   await continueSprintOf(env, run.tenant_id, run.task_id);
   return "merged";
@@ -605,7 +605,8 @@ async function reworkAfterConflict(env: Env, run: WorkflowRunRow, conflict: Merg
 export async function completeDelivery(env: Env, caller: Caller, taskId: string): Promise<{ merged: boolean; note: string | null }> {
   const run = await openRun(env, caller.tenantId, taskId);
   if (!run || !onTicket(run.kind) || run.status !== "awaiting_acceptance") throw new WorkflowError("Dieses Ticket wartet nicht auf eine Abnahme.");
-  const merged = (await finishWithoutOwner(env, run)) === "merged";
+  // Ugur accepts: his click replaces the autonomy that would let the team merge alone (complete.ts).
+  const merged = (await finishWithoutOwner(env, run, caller.actor)) === "merged";
   return { merged, note: await workflowRuns(env.DB).note(run) };
 }
 

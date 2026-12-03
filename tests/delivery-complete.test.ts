@@ -65,7 +65,45 @@ describe("finishing a ticket without Ugur", () => {
     expect(h.calls.some((call) => call.url.includes("/merge"))).toBe(false);
     const run = await h.db.prepare("SELECT status, note FROM workflow_runs WHERE task_id = ?").bind(taskId).first<{ status: string; note: string }>();
     expect(run).toMatchObject({ status: "awaiting_acceptance" });
-    expect(run?.note).toContain("Autonomie „high“");
+    expect(run?.note).toContain("Autonomie „max“ (jetzt „high“)");
+    expect(run?.note).toContain("Passt – mergen und weiter");
+  });
+
+  it("merges with Ugur's one click below autonomy max, with every other check still in place (03.12.2026)", async () => {
+    const h = setup("high");
+    const taskId = await qaPassed(h);
+    expect((await h.request(`/api/tasks/${taskId}/delivery/complete`, { method: "POST" })).status).toBe(403);
+    expect(h.calls.some((call) => call.url.includes("/merge"))).toBe(false);
+
+    const accepted = await h.request(`/api/tasks/${taskId}/delivery/complete`, { method: "POST", headers: { "x-portal-scopes": "github:write" } });
+    expect(accepted.body).toMatchObject({ merged: true });
+    expect(JSON.parse(h.calls.find((call) => call.url.endsWith("/pulls/7/merge"))?.body ?? "{}")).toEqual({ merge_method: "squash", sha: HEAD });
+    const task = await h.db.prepare("SELECT status, completed_by, completion_note FROM tasks WHERE id = ?").bind(taskId).first<{ status: string; completed_by: string; completion_note: string }>();
+    expect(task).toMatchObject({ status: "done", completed_by: "test" });
+    expect(task?.completion_note).toContain("Nach bestandener QA von test abgenommen und als #7 gemergt");
+    expect(await h.db.prepare("SELECT status FROM workflow_runs WHERE task_id = ?").bind(taskId).first()).toMatchObject({ status: "done" });
+  });
+
+  it("takes Ugur's plain okay after a passed QA without a note, and asks for a reason only against the QA", async () => {
+    const h = setup("high");
+    const taskId = await qaPassed(h);
+    expect((await h.request(`/api/tasks/${taskId}`, { method: "PATCH", body: { status: "done" } })).status).toBe(200);
+    expect((await h.db.prepare("SELECT completion_note FROM tasks WHERE id = ?").bind(taskId).first<{ completion_note: string }>())?.completion_note).toBe("Nach bestandener QA von test abgenommen.");
+
+    const other = (await h.request("/api/tasks", { method: "POST", body: { title: "Ohne QA", projectId: "mnp" } })).body as { id: string };
+    await h.db.prepare("UPDATE tasks SET status = 'qa' WHERE id = ?").bind(other.id).run();
+    const refused = await h.request(`/api/tasks/${other.id}`, { method: "PATCH", body: { status: "done" } });
+    expect(refused.status).toBe(409);
+    expect((refused.body as { error: string }).error).toContain("braucht die Abnahme eine Begründung");
+    expect((await h.request(`/api/tasks/${other.id}`, { method: "PATCH", body: { status: "done", completionNote: "Von Hand geprüft, passt so." } })).status).toBe(200);
+  });
+
+  it("keeps the protected files with Ugur's click too, and says why it did not merge", async () => {
+    const h = setup("high", undefined, [{ filename: ".github/workflows/lint.yml" }]);
+    const taskId = await qaPassed(h);
+    const accepted = await h.request(`/api/tasks/${taskId}/delivery/complete`, { method: "POST", headers: { "x-portal-scopes": "github:write" } });
+    expect(accepted.body).toMatchObject({ merged: false, note: expect.stringContaining("Nicht gemergt: geschützte Dateien") });
+    expect(h.calls.some((call) => call.url.endsWith("/merge"))).toBe(false);
   });
 
   it.each<[string, unknown, string]>([

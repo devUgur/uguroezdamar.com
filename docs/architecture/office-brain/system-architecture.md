@@ -48,7 +48,7 @@ Die Next.js-Seite ruft Queries und Actions ihres eigenen Features auf. UI-Code g
 4. Der Durable-Object-Thread führt begrenzte Etappen aus. Task-ID, Events, Freigaben und Thread sind verknüpft; Stop oder Fehler blockieren die Aufgabe.
 5. Schreibende/externe Aktionen warten auf Freigabe. Ein erfolgreicher Coding-Lauf verschiebt die Aufgabe nach `review`. Der Owner startet explizit den separaten QA-Reviewer, der PR-Diff und CI read-only prüft.
 6. Reviewer-Ergebnis, Findings und Evidence werden als `task_reviews` gespeichert. Fehlende/abgeschnittene Evidenz wird `needs_human`; konkrete Mängel fordern Änderungen an. Reviewer kann nie `done` setzen.
-7. Der Owner setzt den Task nach Prüfung auf `done` und hinterlegt eine Abschlussnotiz. Bei QA-`pass` bleibt die Owner-Abnahme trotzdem separat.
+7. Der Owner nimmt den Task ab. Nach QA-`pass` ist das ein Klick („Passt – mergen und weiter“): Die Plattform merged den Pull Request, schreibt die Abschlussnotiz und setzt den Task auf `done`. Ohne `pass` begründet der Owner die Abnahme (20–2.000 Zeichen). Bei Autonomie „max“ entfällt der Klick.
 
 Ein Modell darf Vorschläge liefern, aber weder seine eigene Berechtigung erweitern noch die Autorisierung oder den Statusübergang selbst festlegen.
 

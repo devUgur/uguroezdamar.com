@@ -16,6 +16,8 @@ interface DeliveryProgressProps {
   /** The workflow's steps in order; defaults to the delivery workflow. */
   steps?: { step: string; label: string }[];
   title?: string;
+  /** A ticket's acceptance is decided by its own panel (AcceptancePanel): no cancel button beside it. */
+  decidedElsewhere?: boolean;
 }
 
 /** The order of the delivery workflow (apps/api/src/workflow/delivery.ts); steps not reached yet are shown greyed. */
@@ -35,11 +37,11 @@ const STATUS_TEXT: Record<OfficeDelivery["status"], string> = {
 const STEP_STATE: Record<string, string> = { running: "arbeitet", waiting_approval: "wartet auf Freigabe", done: "fertig", failed: "fehlgeschlagen", cancelled: "abgebrochen" };
 
 /** A task's way through the team: every step with its role, state and handoff, and what Ugur can do. */
-export function DeliveryProgress({ delivery, agents, onChanged, steps = DELIVERY_STEPS, title = "Team-Ablauf" }: DeliveryProgressProps) {
+export function DeliveryProgress({ delivery, agents, onChanged, steps = DELIVERY_STEPS, title = "Team-Ablauf", decidedElsewhere = false }: DeliveryProgressProps) {
   const [pending, startTransition] = useTransition();
   const names = new Map(agents.map((agent) => [agent.id, agent.name]));
   const running = runningStep(delivery);
-  const open = delivery.status === "running" || delivery.status === "waiting_owner" || delivery.status === "awaiting_acceptance";
+  const open = delivery.status === "running" || delivery.status === "waiting_owner" || (delivery.status === "awaiting_acceptance" && !decidedElsewhere);
 
   function act(work: () => Promise<{ ok: boolean; error?: string }>, success: string) {
     startTransition(async () => {
