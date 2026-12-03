@@ -95,7 +95,7 @@ export function SettingsFrame({ stage, children }: { stage: string; children: Re
         title="Einstellungen"
         description="Alles, was die Arbeit mit den Agenten bestimmt"
         className={menuFrame}
-        toolbar={<span className="max-w-full truncate rounded-full border border-border/60 px-2 py-0.5 font-mono text-xs text-muted-foreground">{stage}</span>}
+        toolbar={<span className="hidden max-w-full truncate rounded-full border border-border/60 px-2 py-0.5 font-mono text-xs text-muted-foreground @md:inline">{stage}</span>}
       >
         <div className="flex min-h-0 flex-1 flex-col @4xl:flex-row">
           <Menu pathname={pathname} />
