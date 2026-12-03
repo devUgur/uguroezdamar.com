@@ -11,8 +11,11 @@ export function fakeGithub(repo: string) {
   let clock = Date.parse("2026-11-01T10:00:00Z");
   const calls: string[] = [];
   function commit(name: string, message: string, parents: string[] = []) {
+    return put(sha(name), message, parents);
+  }
+  /** A commit with a given SHA, as a recorded delivery names it. */
+  function put(id: string, message: string, parents: string[] = []) {
     clock += 60_000;
-    const id = sha(name);
     commits.set(id, { sha: id, parents, message, at: clock, email: "ugur@example.com", login: "devUgur" });
     return id;
   }
@@ -45,10 +48,15 @@ export function fakeGithub(repo: string) {
     }
     if (url.pathname === `${base}/branches`) return json([...branches].map(([name, head]) => ({ name, commit: { sha: head } })));
     const pull = /\/pulls\/(\d+)\/commits$/.exec(url.pathname);
-    if (pull) return json((pullCommits.get(Number(pull[1])) ?? []).map(asApi));
+    if (pull) {
+      const per = Number(url.searchParams.get("per_page") ?? 30);
+      const page = Number(url.searchParams.get("page") ?? 1);
+      // GitHub lists at most 250 commits of a pull request.
+      return json((pullCommits.get(Number(pull[1])) ?? []).slice(0, 250).slice((page - 1) * per, page * per).map(asApi));
+    }
     const checks = /\/commits\/([0-9a-f]{40})\/check-suites$/.exec(url.pathname);
     if (checks) return json({ check_suites: suites.get(checks[1] ?? "") ?? [] });
     return json({ message: "Not Found" }, 404);
   }));
-  return { sha, commit, branches, pullCommits, suites, calls, asApi };
+  return { sha, commit, put, branches, pullCommits, suites, calls, asApi };
 }

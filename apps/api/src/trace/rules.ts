@@ -4,7 +4,7 @@ import { transitionTask, type TaskStatus } from "../work/transition.ts";
 import { OPEN } from "../workflow/run-store.ts";
 import { type CheckSuite, ciStateOf } from "./ci.ts";
 import { encodePath, repoReader, TraceGithubError } from "./github.ts";
-import { inChunks } from "./mirror.ts";
+import { inChunks } from "../platform/limits.ts";
 import { revertOf } from "./refs.ts";
 
 /**

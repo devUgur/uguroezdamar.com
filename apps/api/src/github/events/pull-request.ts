@@ -12,7 +12,10 @@ export interface PullRequestPayload {
   pull_request?: GithubPull;
 }
 
-export const PULL_REQUEST_ACTIONS = ["opened", "edited", "reopened", "ready_for_review", "converted_to_draft", "synchronize", "closed"];
+/** Pages of a merged pull request's commits: GitHub returns at most 250. */
+const PULL_COMMIT_PAGES = 3;
+
+export const PULL_REQUEST_ACTIONS =["opened", "edited", "reopened", "ready_for_review", "converted_to_draft", "synchronize", "closed"];
 
 /**
  * Mirrors a pull request (ADR 0062, N3) and links it to the tickets of its title, text and branch. On a merge its
@@ -34,9 +37,15 @@ export async function onPullRequest(env: Env, payload: PullRequestPayload, insta
       let commits = 0;
       if (merged) {
         try {
-          const reader = await repoReader(env, project.tenant_id, project.repo, 4);
-          const list = await reader.get<GithubCommit[]>(`/repos/${encodePath(project.repo)}/pulls/${pull.number}/commits?per_page=100`);
-          commits = (await recordCommits(env, mirror, (list ?? []).map(fromGithubCommit), keys)).commits;
+          // GitHub lists at most 250 commits of a pull request, 100 per page (H2).
+          const reader = await repoReader(env, project.tenant_id, project.repo, 2 + PULL_COMMIT_PAGES);
+          const list: GithubCommit[] = [];
+          for (let page = 1; page <= PULL_COMMIT_PAGES; page += 1) {
+            const part = await reader.get<GithubCommit[]>(`/repos/${encodePath(project.repo)}/pulls/${pull.number}/commits?per_page=100&page=${page}`);
+            list.push(...(part ?? []));
+            if (!part || part.length < 100) break;
+          }
+          commits = (await recordCommits(env, mirror, list.map(fromGithubCommit), keys)).commits;
         } catch (error) {
           if (!(error instanceof TraceGithubError)) throw error;
           console.warn("[git] commits of a merged pull request not loaded", project.id, pull.number, error.message);

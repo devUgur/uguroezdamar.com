@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import { SQL_MAX_BINDINGS } from "../platform/limits.ts";
 import type { SqlPort, SqlStatement } from "../platform/ports.ts";
 
 /**
@@ -66,8 +67,8 @@ export interface SqliteSql extends SqlPort {
   prepare(query: string): SqliteStatement;
 }
 
-/** D1's limit of bound values per statement (https://developers.cloudflare.com/d1/platform/limits/). */
-export const D1_MAX_BINDINGS = 100;
+/** D1's limit of bound values per statement, kept on every host (platform/limits.ts). */
+export const D1_MAX_BINDINGS = SQL_MAX_BINDINGS;
 
 export function sqliteSql(db: DatabaseSync): SqliteSql {
   const statement = (sql: string, params: unknown[] = []): SqliteStatement => {

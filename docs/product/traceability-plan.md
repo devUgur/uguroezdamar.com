@@ -466,6 +466,18 @@ Die erste Abnahme auf dev (UGR-4) lief erst nach zwei Korrekturen durch. Beide F
 | Beweis | `tests/github-inbox.test.ts` auf SQLite und Postgres: Netz weg → `failed` → nach 61 Sekunden im Cron verarbeitet, das Ticket bewegt sich trotzdem; Wartezeiten 60/300/900/3600 und `dead`; Owner-Wiederholung; Redeliver; abgebrochener Lauf; Aufräumen; gekürzte Daten ohne Adressen. Die übrigen Webhook-Tests laufen unverändert durch den Eingang (der Harness wartet die Arbeit nach der Antwort ab) |
 | Offen | Auf dev beobachten: `GET /api/github/inbox` zeigt nach dem nächsten Push `processed`. Sichtbar für den Owner ohne Hilfsskript erst mit H4 (`pnpm ugur trace status`) |
 
+### Stand H2 (03.12.2026)
+
+| Teil | Stand |
+| --- | --- |
+| Grenzen | gebaut: `platform/limits.ts` hält die Grenzen von D1 für alle Hosts fest (100 gebundene Werte je Anweisung, 1.000 Abfragen je Aufruf, ein Batch zählt als eine) und bringt `inChunks` mit. Der SQLite- und jetzt auch der Postgres-Adapter weisen mehr als 100 Werte ab, auch auf dem Node-Host: was auf Cloudflare scheitert, scheitert überall |
+| Zähler | `tests/_helpers/count-queries.ts` zählt die Abfragen wie D1. Der Harness hält jede Anfrage samt der Arbeit nach der Antwort an 1.000 und gibt die Zahl zurück (`queries`) |
+| Mengen | `mirror.ts`: die Tickets eines Stapels in einer Abfrage je Projekt und 90 Nummern (`ticketResolver`), Cherry-Picks gesammelt. Ein Push mit 250 Commits, die Tickets nennen: 280 → 32 Abfragen. 2.000 Commits einlesen: 2.926 → 155, vorher das Dreifache dessen, was D1 erlaubt |
+| PR-Commits | Ein gemergter Pull Request liest bis zu drei Seiten (GitHub liefert höchstens 250) |
+| Fixtures | `tests/fixtures/github/`: PR #60 und die Check-Suites eines Commits auf dev aus der echten API, gekürzt wie im Eingang, ohne Adressen. `tests/github-fixtures.test.ts` spielt sie ab; Suites ohne Lauf von claude, cursor und northflank halten den Abschluss nicht auf. Neu: `GET /api/github/inbox/:delivery` zeigt dem Owner eine gespeicherte Zustellung samt Payload |
+| Beweis | `tests/git-limits.test.ts` und `tests/github-fixtures.test.ts` auf SQLite und Postgres |
+| Offen | Zustellungen `push` und `check_suite` aus dem Eingang von api-dev als weitere Fixtures, sobald dieser Stand dort läuft |
+
 ### 14.4 Was gleich bleibt
 
 - Die Regeln R1 bis R7, ihre Leitplanken und die Richtlinie aus N5.

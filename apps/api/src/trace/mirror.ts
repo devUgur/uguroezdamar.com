@@ -1,4 +1,5 @@
 import type { Env } from "../env.ts";
+import { inChunks, placeholdersFor } from "../platform/limits.ts";
 import type { SqlStatement } from "../platform/ports.ts";
 import type { GithubCommit, GithubPull, RepoReader } from "./github.ts";
 import { encodePath } from "./github.ts";
@@ -81,16 +82,37 @@ export async function tenantKeys(env: Env, tenantId: string): Promise<Map<string
   return new Map(results.map((row) => [row.key, row.project_id]));
 }
 
-/** The ticket ids of the references that name an existing ticket. */
-async function ticketsOf(env: Env, tenantId: string, keys: Map<string, string>, refs: TicketRef[]): Promise<{ taskId: string; ref: TicketRef }[]> {
-  const found: { taskId: string; ref: TicketRef }[] = [];
+/**
+ * Looks up the tickets of many references at once (H2): one query per project and part of 90 numbers, not one per
+ * reference. The answer tells for each reference which ticket it names, or null when there is none.
+ */
+async function ticketResolver(env: Env, tenantId: string, keys: Map<string, string>, refs: TicketRef[]): Promise<(ref: TicketRef) => string | null> {
+  const wanted = new Map<string, Set<number>>();
   for (const ref of refs) {
     const projectId = keys.get(ref.key);
-    if (!projectId) continue;
-    const task = await env.DB.prepare("SELECT id FROM tasks WHERE tenant_id = ? AND project_id = ? AND number = ?").bind(tenantId, projectId, ref.number).first<{ id: string }>();
-    if (task) found.push({ taskId: task.id, ref });
+    if (projectId) wanted.set(projectId, (wanted.get(projectId) ?? new Set()).add(ref.number));
   }
-  return found;
+  const ids = new Map<string, string>();
+  for (const [projectId, numbers] of wanted) {
+    for (const part of inChunks([...numbers])) {
+      const { results } = await env.DB.prepare(`SELECT id, number FROM tasks WHERE tenant_id = ? AND project_id = ? AND number IN (${placeholdersFor(part)})`)
+        .bind(tenantId, projectId, ...part).all<{ id: string; number: number }>();
+      for (const row of results) ids.set(`${projectId}#${Number(row.number)}`, row.id);
+    }
+  }
+  return (ref) => {
+    const projectId = keys.get(ref.key);
+    return projectId ? (ids.get(`${projectId}#${ref.number}`) ?? null) : null;
+  };
+}
+
+/** The references that name an existing ticket, with its id. */
+async function ticketsOf(env: Env, tenantId: string, keys: Map<string, string>, refs: TicketRef[]): Promise<{ taskId: string; ref: TicketRef }[]> {
+  const ticketOf = await ticketResolver(env, tenantId, keys, refs);
+  return refs.flatMap((ref) => {
+    const taskId = ticketOf(ref);
+    return taskId ? [{ taskId, ref }] : [];
+  });
 }
 
 function linkStatement(env: Env, project: MirrorProject, taskId: string, kind: "commit" | "branch" | "pull_request", ref: string, action: "ref" | "close", source: string): SqlStatement {
@@ -118,7 +140,10 @@ export async function recordCommits(env: Env, project: MirrorProject, commits: M
   const statements: SqlStatement[] = [];
   const taskIds = new Set<string>();
   const picks: { sha: string; original: string }[] = [];
-  for (const commit of commits) {
+  // All references of the batch first, so their tickets cost one query per project and not one per reference.
+  const parsed = commits.map((commit) => ({ commit, refs: parseRefs(commit.message, keySet, "message") }));
+  const ticketOf = await ticketResolver(env, project.tenantId, known, parsed.flatMap((entry) => entry.refs));
+  for (const { commit, refs } of parsed) {
     const message = withoutAddresses(commit.message).trim();
     const newline = message.indexOf("\n");
     const subject = (newline < 0 ? message : message.slice(0, newline)).trim().slice(0, 300) || "(ohne Betreff)";
@@ -137,8 +162,9 @@ export async function recordCommits(env: Env, project: MirrorProject, commits: M
       commit.authorName?.slice(0, 200) ?? null, commit.authorLogin, await addressHash(project.tenantId, commit.authorEmail), commit.committerLogin,
       commit.authoredAt, commit.committedAt, subject, body, authors.length ? JSON.stringify(authors) : null,
     ));
-    const refs = parseRefs(commit.message, keySet, "message");
-    for (const { taskId, ref } of await ticketsOf(env, project.tenantId, known, refs)) {
+    for (const ref of refs) {
+      const taskId = ticketOf(ref);
+      if (!taskId) continue;
       statements.push(linkStatement(env, project, taskId, "commit", commit.sha, ref.action, ref.source));
       taskIds.add(taskId);
     }
@@ -148,10 +174,14 @@ export async function recordCommits(env: Env, project: MirrorProject, commits: M
   await runAll(env, statements);
   // After the batch, so an original stored in the same push is found too.
   const inherited: SqlStatement[] = [];
+  const originals = new Map<string, { task_id: string; action: "ref" | "close"; source: string }[]>();
+  for (const part of inChunks([...new Set(picks.map((pick) => pick.original))])) {
+    const { results } = await env.DB.prepare(`SELECT ref, task_id, action, source FROM work_links WHERE tenant_id = ? AND kind = 'commit' AND ref IN (${placeholdersFor(part)})`)
+      .bind(project.tenantId, ...part).all<{ ref: string; task_id: string; action: "ref" | "close"; source: string }>();
+    for (const link of results) originals.set(link.ref, [...(originals.get(link.ref) ?? []), link]);
+  }
   for (const pick of picks) {
-    const { results } = await env.DB.prepare("SELECT task_id, action, source FROM work_links WHERE tenant_id = ? AND kind = 'commit' AND ref = ?")
-      .bind(project.tenantId, pick.original).all<{ task_id: string; action: "ref" | "close"; source: string }>();
-    for (const link of results) {
+    for (const link of originals.get(pick.original) ?? []) {
       inherited.push(linkStatement(env, project, link.task_id, "commit", pick.sha, link.action, link.source));
       taskIds.add(link.task_id);
     }
@@ -222,19 +252,12 @@ export async function setCiState(env: Env, project: MirrorProject, sha: string, 
   return result.meta.changes > 0;
 }
 
-/** A list in parts small enough for one statement: D1 binds at most 100 values, a few go to tenant and project. */
-export function inChunks<T>(list: readonly T[], size = 90): T[][] {
-  const parts: T[][] = [];
-  for (let start = 0; start < list.length; start += size) parts.push(list.slice(start, start + size));
-  return parts;
-}
-
 /** Which of these SHAs the mirror already has with their parents. */
 async function knownWithParents(env: Env, project: MirrorProject, shas: string[]): Promise<Set<string>> {
   const known = new Set<string>();
   for (const part of inChunks(shas)) {
     const { results } = await env.DB.prepare(
-      `SELECT sha FROM git_commits WHERE tenant_id = ? AND project_id = ? AND parents IS NOT NULL AND sha IN (${part.map(() => "?").join(", ")})`,
+      `SELECT sha FROM git_commits WHERE tenant_id = ? AND project_id = ? AND parents IS NOT NULL AND sha IN (${placeholdersFor(part)})`,
     ).bind(project.tenantId, project.projectId, ...part).all<{ sha: string }>();
     for (const row of results) known.add(row.sha);
   }

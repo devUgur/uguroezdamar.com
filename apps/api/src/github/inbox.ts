@@ -170,7 +170,8 @@ function json(data: unknown, status = 200): Response {
 }
 
 /**
- * GET /api/github/inbox?state=failed and POST /api/github/inbox/:delivery/retry: the platform's inbox for its owner.
+ * GET /api/github/inbox?state=failed, GET /api/github/inbox/:delivery and POST /api/github/inbox/:delivery/retry: the
+ * platform's inbox for its owner.
  * Deliveries carry no tenant on arrival, so only the platform owner sees them.
  */
 export async function handleInbox(request: Request, env: Env, caller: Caller, path: string, url: URL): Promise<Response | null> {
@@ -186,6 +187,16 @@ export async function handleInbox(request: Request, env: Env, caller: Caller, pa
     ).bind(state, state).all();
     const { results: counts } = await env.DB.prepare("/* tenant:platform */ SELECT state, COUNT(*) AS n FROM github_inbox GROUP BY state").all<{ state: string; n: number }>();
     return json({ counts: Object.fromEntries(counts.map((row) => [row.state, Number(row.n)])), deliveries: results });
+  }
+  // One delivery with its stored payload: already cut down to what the handlers read, without addresses (NV7).
+  const single = path.match(/^\/api\/github\/inbox\/([A-Za-z0-9-]{1,80})$/);
+  if (single && request.method === "GET") {
+    const row = await env.DB.prepare(
+      `/* tenant:platform */ SELECT delivery_id, event, action, repo, state, attempts, last_error, result, payload, received_at, next_attempt_at, finished_at
+         FROM github_inbox WHERE delivery_id = ?`,
+    ).bind(single[1] ?? "").first<Record<string, unknown> & { payload: string }>();
+    if (!row) return json({ error: "Zustellung nicht gefunden" }, 404);
+    return json({ ...row, payload: JSON.parse(row.payload) as unknown });
   }
   const retry = path.match(/^\/api\/github\/inbox\/([A-Za-z0-9-]{1,80})\/retry$/);
   if (retry && request.method === "POST") {

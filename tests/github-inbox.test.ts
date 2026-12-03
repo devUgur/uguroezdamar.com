@@ -87,6 +87,10 @@ describe("the inbox of GitHub's webhooks (ADR 0062, H1)", () => {
     const listed = await h.request("/api/github/inbox?state=dead", { headers: OWNER });
     expect(listed.body).toMatchObject({ counts: { dead: 1 }, deliveries: [expect.objectContaining({ delivery_id: delivery, event: "push", attempts: MAX_ATTEMPTS })] });
     expect((await h.request("/api/github/inbox?state=kaputt", { headers: OWNER })).status).toBe(400);
+    // One delivery with what was stored of it, for the owner only.
+    expect((await h.request(`/api/github/inbox/${delivery}`, { headers: OWNER })).body).toMatchObject({ delivery_id: delivery, state: "dead", payload: { ref: "refs/heads/dev", after: sha } });
+    expect((await h.request(`/api/github/inbox/${delivery}`)).status).toBe(403);
+    expect((await h.request("/api/github/inbox/nope", { headers: OWNER })).status).toBe(404);
 
     const gh = fakeGithub(REPO);
     gh.commit("b", "x");
