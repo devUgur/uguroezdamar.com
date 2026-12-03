@@ -341,7 +341,7 @@ Mastra (Stand der Doku-Übersicht vom 30.11.2026) gliedert in Agents, Tools, Wor
 | Observability | Verbrauchsprotokoll mit Trace | läuft | Infrastruktur nur für heute |
 | Sandbox | Container auf dem Rechner | läuft | Cloud-Variante ruht |
 | Skills | `.claude/skills` für Menschen und CLI | fehlt in der API | Skills je Rolle laden, später |
-| Model Router | `models/router.ts`, 13 Anbieter, Stufen T0–T4 | läuft | lokale Modelle der Rechner sind nicht angebunden |
+| Model Router | `models/router.ts`, 15 Anbieter (mit NVIDIA, Cerebras), Stufen T0–T4, Modi Fest, Auto und Auto-Free mit gelernter Zuverlässigkeit je Modell ([ADR 0066](../architecture/decisions/0066-automatic-and-free-model-routing.md)) | läuft | lokale Modelle der Rechner sind nicht angebunden; Qualitätsurteile der QA fließen noch nicht je Modell zurück |
 
 Für den Code heißt das: `apps/api/src` bekommt dieselben fünf Einstiege wie ein Mastra-Projekt, nämlich `agents/`, `tools/`, `workflows/`, `triggers/` und `seats/`. Jede Definition ist ein Objekt mit Schema, und jede ist im Office anzeigbar. Mehr Umbau ist nicht nötig.
 
