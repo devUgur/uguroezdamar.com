@@ -1,6 +1,6 @@
 # Im Fluss bleiben: Auswahl statt Leerlauf, Rollen, die zusammenarbeiten
 
-- **Stand:** 03.12.2026, geprüft gegen den Code auf `dev` (`ea3d495`)
+- **Stand:** 03.12.2026; K1 bis K4 gebaut (Abschnitt 4a), K5 bis K9 offen
 - **Zweck:** Warum der Owner heute nicht „im Flow“ arbeiten kann, obwohl Rollen, Plätze, Planung und Rückfragen gebaut sind, und in welcher Reihenfolge das behoben wird
 - **Besitzer:** Owner (Ugur)
 - **Verhältnis zum Masterplan:** Vorschlag. Er zieht Teile von Z5 ([ADR 0059](../architecture/decisions/0059-product-cycle-from-goal-to-merge.md)) und F2 der [Projektfabrik](projektfabrik-plan.md) vor und ändert eine Vorgabe aus [ADR 0040](../architecture/decisions/0040-platform-core-and-providers.md) (Autonomie). Das sind die Entscheidungen in Abschnitt 5. Bis dahin gilt die Reihenfolge des [Masterplans](office-master-plan.md).
@@ -76,6 +76,17 @@ Jeder Schritt ist senkrecht geschnitten (Daten, API, Oberfläche, Test) und ende
 | **K9** | **Mehr Entwickler, auch in der Cloud** | Feste Zahl von Cloud-Plätzen je Firma (heute „bewusst noch nicht“, Masterplan Abschnitt 0). Jeder Cloud-Platz ist ein eigener Entwickler mit eigenem Gespräch. Später: Cloud-Rechner nach [R5](../architecture/r5-cloud-host.md) als Platz | Zwei Tickets laufen in der Cloud nebeneinander, wenn kein Rechner frei ist | Entscheidung FL3 |
 
 **Reihenfolge:** K1 und K2 sind klein und sofort spürbar. K3 und K4 sind der Kern: Danach fühlt sich jedes Gespräch wie ein Flow an. K5 und K6 machen die Rollen sichtbar und nehmen die Bremse heraus. K7 und K8 sorgen dafür, dass es nach dem ersten Durchlauf von selbst weitergeht. K9 kommt, wenn ein Engpass an Plätzen wirklich auftritt.
+
+## 4a. Stand K1 bis K4 (03.12.2026)
+
+| Schritt | Gebaut | Beweis | Offen |
+| --- | --- | --- | --- |
+| K1 Herkunft mit Laufzeit | `Origin.runtime` mit Art, Anbieter, Umgebung der API, Datenregion, beim Rechner Name und System aus dem Heartbeat (`capabilities.host`). Jede Plattform setzt `Env.HOST` (`cloudflare/platform.ts`, `node/platform.ts`). Office: „Cloud (Cloudflare) · DeepSeek · …“ in der Zeile, „Laufzeit“ und „Datenregion“ in den Details | `tests/api-origin.test.ts` | Das Cloudflare-Rechenzentrum (Colo) steht nicht darin: Ein Durable Object kennt es nicht ohne zusätzlichen Aufruf. Antworten von vor dem 03.12.2026 haben keine Laufzeit |
+| K2 Reden günstig | Alias `talk` (DeepSeek Flash, Claude Haiku, Gemini Flash Lite, Llama 3.3 70B), unter *Einstellungen → Modelle* als „Gespräche, erste Antwort (günstig)“ wählbar. Die erste Runde eines Gesprächs läuft darauf, solange im Gespräch kein Modell gewählt ist. Will das kleine Modell ein Werkzeug, verwirft die Laufzeit seine Antwort, und das Modell der Rolle macht den Schritt von vorn. Ein gewähltes Modell des Mitarbeiters gilt erst ab dort | `tests/flow-talk-model.test.ts` | Abnahme auf dev: Kosten einer Begrüßung vorher und nachher im Verbrauch |
+| K3 Lagebild | `GET /api/situation[?project=]` und Werkzeug `situation` in jedem Gespräch (`apps/api/src/work/situation.ts`): Rückfragen, Abnahmen, Freigaben, blockierte und bereite Tickets, Sprints, Ziel, Autonomie; `next` in fester Rangfolge, je Projekt einer vorn. Die Gesprächsregel verbietet „nichts zu tun“, ohne das Lagebild gelesen zu haben | `tests/flow-situation.test.ts` | „Jetzt dran“ auf der Tafel; roter CI und fehlende `AGENTS.md` (brauchen GitHub-Aufrufe, folgen mit K7) |
+| K4 Weiter-Karte | Werkzeug `offer_choices` (2–5 Optionen, eine empfohlen) im selben Zug wie die Antwort; die Laufzeit nimmt diesen Zug als Schlussantwort ohne weitere Modellrunde. Ohne Angebot, aber mit gelesenem Lagebild stehen dessen Schritte darunter. Gespeichert als `next` am `message`-Ereignis. Office: Knöpfe A–E unter der neuesten Antwort, Tasten 1–5; „Ticket starten“ und „Sprint starten“ führt das Office selbst aus, alles andere geht als Nachricht an den Agenten | `tests/flow-choices.test.ts`, `tests/office-next-choices.test.tsx` | Abnahme im Browser auf dev. Antworten auf dem Rechner (Coding-CLI, ADR 0055) tragen noch keine Auswahl. Rückfragen, Abnahmen und Freigaben öffnen noch nicht ihre Stelle im Office, sondern gehen als Nachricht |
+
+Nicht geändert: die Autonomie-Vorgabe. Sie bleibt „Manuell“, bis FL1 entschieden ist (K6). Das Lagebild nennt „Autonomie heben“ deshalb als Schritt.
 
 **Beweis je Schritt:** Szenario-Test wie in S1 (simulierter Rechner, simuliertes GitHub), z. B. `tests/scenario-flow-what-next.test.ts`: Projekt mit einem bereiten Sprint und einer offenen Rückfrage, Owner fragt „Was jetzt?“, Antwort trägt eine Weiter-Karte mit „Sprint starten“ als Empfehlung, Klick startet den Sprint.
 
