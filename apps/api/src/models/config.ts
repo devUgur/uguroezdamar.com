@@ -81,6 +81,9 @@ export interface ModelConfig {
   aliases: Record<string, AliasTarget[]>;
 }
 
+/** The alias of a conversation's first, plain-text answer (flow-plan.md, K2). */
+export const TALK_ALIAS = "talk";
+
 export const DEFAULT_MODEL_CONFIG: ModelConfig = {
   providers: {
     // Paid providers. Each is used once a key is set, in the portal (per tenant, encrypted) or as a Worker
@@ -318,6 +321,14 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
     coder: [
       { provider: "anthropic", model: "claude-sonnet-5-5" },
       { provider: "gemini", model: "gemini-flash-latest" },
+      { provider: "gemini", model: "gemini-3.5-flash-lite" },
+      { provider: "workers-ai", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
+    ],
+    // Talking is cheap, working is strong (flow-plan.md, K2): the first step of a conversation, as long as it answers
+    // with text and not with a tool. DeepSeek only where the data policy allows it; private content goes to Haiku.
+    [TALK_ALIAS]: [
+      { provider: "deepseek", model: "deepseek-flash" },
+      { provider: "anthropic", model: "claude-haiku-5-5" },
       { provider: "gemini", model: "gemini-3.5-flash-lite" },
       { provider: "workers-ai", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
     ],

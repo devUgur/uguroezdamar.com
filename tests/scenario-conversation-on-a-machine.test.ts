@@ -28,6 +28,8 @@ vi.mock("../apps/api/src/models/router.ts", async (original) => ({
         return { message: { role: "assistant", content: "Antwort des Cloud-Entwicklers." }, usage: { inputTokens: 100, outputTokens: 20 }, costUsd: 0.002, uncachedUsd: 0.002, target: { provider: "test", model: "cloud-model" }, priceSource: "catalog", keySource: null, attempts: [] };
       },
       offers: () => false,
+      // No talk model in this scenario (flow-plan K2): every answer comes from the role's model.
+      chain: () => [],
       keepsContentPrivate: () => false,
     }),
   },

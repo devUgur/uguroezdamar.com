@@ -15,6 +15,7 @@ import { loadGithubApp } from "../github/app-store.ts";
 import { emit } from "../events.ts";
 import type { ChatMessage } from "../models/port.ts";
 import { ModelRouter, type PinnedModel, type RoutedResult } from "../models/router.ts";
+import { TALK_ALIAS } from "../models/config.ts";
 import { OWNER_TENANT } from "../tenancy.ts";
 import { BudgetExhausted, SubrequestBudget } from "./budget.ts";
 import { HISTORY_LIMIT, STALE_RUN_MS } from "./limits.ts";
@@ -511,6 +512,80 @@ export class ThreadRuntime implements AgentRuntimePort {
     const notice = seat && run.cloudReason ? cloudNotice(run.cloudReason) : null;
     const noticed = (text: string) => (notice && !text.startsWith(notice) ? `${notice}\n\n${text}` : text);
 
+    // One routed model call with its line in the usage ledger. The role's alias may use the thread's pinned model and
+    // the employee's own; the talk model (K2) uses neither, it only answers while nobody chose a model.
+    const callModel = async (alias: string, request: Parameters<ModelRouter["chat"]>[1], onDelta: (text: string) => void) => {
+      const own = alias === effectiveAlias;
+      const started = Date.now();
+      let firstToken: number | null = null;
+      const strict = privateContent();
+      const call = {
+        tenantId,
+        runId: run.runId,
+        agentId,
+        projectId,
+        threadId,
+        taskId: run.taskId,
+        step: currentStep(),
+        alias,
+        strictPolicy: strict,
+        plannedTier: taskIntelligence?.model_tier ?? null,
+        effectiveAlias,
+        escalated: taskIntelligence?.escalated === 1,
+      };
+      let result: RoutedResult;
+      try {
+        result = await router.chat(
+          alias,
+          { ...request, temperature: 0.3, maxTokens: 8192, effort: own ? (effectiveEffort ?? undefined) : undefined },
+          {
+            budget,
+            preferred: own ? (settings.model ?? undefined) : undefined,
+            onDelta: (text) => {
+              firstToken ??= Date.now() - started;
+              onDelta(text);
+            },
+            pinned: own && pinned && router.offers(pinned) ? pinned : undefined,
+            privateContent: strict,
+          },
+        );
+      } catch (error) {
+        if (!(error instanceof BudgetExhausted)) {
+          await recordModelCall(this.env, { ...call, provider: "router", model: alias, status: "error", latencyMs: Date.now() - started, error: error instanceof Error ? error.message : String(error) });
+        }
+        throw error;
+      }
+      await recordModelCall(this.env, {
+        ...call,
+        provider: result.target.provider,
+        model: result.target.model,
+        status: "ok",
+        tokensIn: result.usage.inputTokens,
+        tokensOut: result.usage.outputTokens,
+        cacheReadTokens: result.usage.cacheReadTokens,
+        cacheWriteTokens: result.usage.cacheWriteTokens,
+        price: result.price,
+        priceSource: result.priceSource,
+        costUsd: result.costUsd,
+        uncachedUsd: result.uncachedUsd,
+        latencyMs: Date.now() - started,
+        firstTokenMs: firstToken,
+        keySource: result.keySource,
+        attempts: result.attempts,
+      });
+      await deltas.flush();
+      return {
+        message: result.message,
+        usage: result.usage,
+        costUsd: result.costUsd,
+        model: `${result.target.provider}/${result.target.model}`,
+        attempts: result.attempts,
+      };
+    };
+    // A conversation's first step talks on the cheap model when nobody pinned one and the alias has a usable target.
+    const talkFirst = !run.taskId && !planTalk && run.steps === 0 && !(pinned && router.offers(pinned)) && router.chain(TALK_ALIAS).some((target) => target.available);
+    let talked = false;
+
     const outcome = await runAgentLoop({
       system: {
         role: "system",
@@ -525,71 +600,24 @@ export class ThreadRuntime implements AgentRuntimePort {
         append: (message) => this.append(notice && message.role === "assistant" && !message.toolCalls?.length && typeof message.content === "string" ? { ...message, content: noticed(message.content) } : message),
       },
       model: async (request, onDelta) => {
-        const started = Date.now();
-        let firstToken: number | null = null;
-        const strict = privateContent();
-        const call = {
-          tenantId,
-          runId: run.runId,
-          agentId,
-          projectId,
-          threadId,
-          taskId: run.taskId,
-          step: currentStep(),
-          alias: effectiveAlias,
-          strictPolicy: strict,
-          plannedTier: taskIntelligence?.model_tier ?? null,
-          effectiveAlias,
-          escalated: taskIntelligence?.escalated === 1,
-        };
-        let result: RoutedResult;
-        try {
-          result = await router.chat(
-            effectiveAlias,
-            { ...request, temperature: 0.3, maxTokens: 8192, effort: effectiveEffort ?? undefined },
-            {
-              budget,
-              preferred: settings.model ?? undefined,
-              onDelta: (text) => {
-                firstToken ??= Date.now() - started;
-                onDelta(text);
-              },
-              pinned: pinned && router.offers(pinned) ? pinned : undefined,
-              privateContent: strict,
-            },
-          );
-        } catch (error) {
-          if (!(error instanceof BudgetExhausted)) {
-            await recordModelCall(this.env, { ...call, provider: "router", model: effectiveAlias, status: "error", latencyMs: Date.now() - started, error: error instanceof Error ? error.message : String(error) });
+        // Talking is cheap, working is strong (flow-plan.md, K2): the first step of a conversation goes to the talk
+        // model. Its answer counts only when it is plain text; when it wants a tool, the role's model takes the step
+        // from the start, so no tool call is ever made by the small model. Its text is held back until it counts.
+        if (talkFirst && !talked) {
+          talked = true;
+          let held = "";
+          const cheap = await callModel(TALK_ALIAS, request, (text) => {
+            held += text;
+          }).catch((error: unknown) => {
+            if (error instanceof BudgetExhausted) throw error;
+            return null;
+          });
+          if (cheap && !cheap.message.toolCalls?.length) {
+            if (held) onDelta(held);
+            return cheap;
           }
-          throw error;
         }
-        await recordModelCall(this.env, {
-          ...call,
-          provider: result.target.provider,
-          model: result.target.model,
-          status: "ok",
-          tokensIn: result.usage.inputTokens,
-          tokensOut: result.usage.outputTokens,
-          cacheReadTokens: result.usage.cacheReadTokens,
-          cacheWriteTokens: result.usage.cacheWriteTokens,
-          price: result.price,
-          priceSource: result.priceSource,
-          costUsd: result.costUsd,
-          uncachedUsd: result.uncachedUsd,
-          latencyMs: Date.now() - started,
-          firstTokenMs: firstToken,
-          keySource: result.keySource,
-          attempts: result.attempts,
-        });
-        await deltas.flush();
-        return {
-          message: result.message,
-          usage: result.usage,
-          costUsd: result.costUsd,
-          model: `${result.target.provider}/${result.target.model}`,
-          attempts: result.attempts,
-        };
+        return callModel(effectiveAlias, request, onDelta);
       },
       // In a conversation every agent can say what is going on; a run on a ticket does not need to know. In the
       // conversation about a plan the planner reads and sends the plan back; it does not write the draft itself. The
