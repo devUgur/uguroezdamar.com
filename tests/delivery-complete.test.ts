@@ -75,12 +75,13 @@ describe("finishing a ticket without Ugur", () => {
     expect((await h.request(`/api/tasks/${taskId}/delivery/complete`, { method: "POST" })).status).toBe(403);
     expect(h.calls.some((call) => call.url.includes("/merge"))).toBe(false);
 
-    const accepted = await h.request(`/api/tasks/${taskId}/delivery/complete`, { method: "POST", headers: { "x-portal-scopes": "github:write" } });
+    const accepted = await h.request(`/api/tasks/${taskId}/delivery/complete`, { method: "POST", headers: { "x-portal-scopes": "github:write", "x-portal-actor-name": encodeURIComponent("Ugur\n") } });
     expect(accepted.body).toMatchObject({ merged: true });
     expect(JSON.parse(h.calls.find((call) => call.url.endsWith("/pulls/7/merge"))?.body ?? "{}")).toEqual({ merge_method: "squash", sha: HEAD });
     const task = await h.db.prepare("SELECT status, completed_by, completion_note FROM tasks WHERE id = ?").bind(taskId).first<{ status: string; completed_by: string; completion_note: string }>();
     expect(task).toMatchObject({ status: "done", completed_by: "test" });
-    expect(task?.completion_note).toContain("Nach bestandener QA von test abgenommen und als #7 gemergt");
+    // People read the name; the audit keeps the address the portal sent as the actor.
+    expect(task?.completion_note).toContain("Nach bestandener QA von Ugur abgenommen und als #7 gemergt");
     expect(await h.db.prepare("SELECT status FROM workflow_runs WHERE task_id = ?").bind(taskId).first()).toMatchObject({ status: "done" });
   });
 

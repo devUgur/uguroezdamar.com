@@ -20,12 +20,17 @@ async function actor(): Promise<string> {
   return session.email;
 }
 
-/** Owner rights come from the portal at sign-in (ADR 0039) and live in the office session. */
-async function organizationAccess(): Promise<{ actor: string; canManage: boolean }> {
+/**
+ * Owner rights come from the portal at sign-in (ADR 0039) and live in the office session. The owner is "Ugur", as the
+ * whole platform calls him; that is the name an acceptance shows instead of his address. Others keep their address.
+ */
+async function organizationAccess(): Promise<{ actor: string; canManage: boolean; name: string | null }> {
   const session = await getCurrentSession();
   if (!session) throw new Error("Nicht angemeldet.");
-  return { actor: session.email, canManage: session.canManage };
+  return { actor: session.email, canManage: session.canManage, name: session.canManage ? OWNER_NAME : null };
 }
+
+const OWNER_NAME = "Ugur";
 
 function failure(error: unknown): ActionResult {
   return { ok: false, error: error instanceof Error ? error.message : "Unbekannter Fehler" };
@@ -334,7 +339,8 @@ const TASK_ID = /^[0-9a-f-]{36}$/i;
 export async function updateTask(taskId: string, patch: TaskPatch): Promise<ActionResult> {
   try {
     if (!TASK_ID.test(taskId)) return { ok: false, error: "Ungültige Aufgabe." };
-    await agentsApi(`/api/tasks/${taskId}`, await actor(), { method: "PATCH", body: patch });
+    const access = await organizationAccess();
+    await agentsApi(`/api/tasks/${taskId}`, access.actor, { method: "PATCH", body: patch, name: access.name });
     return { ok: true };
   } catch (error) {
     return failure(error);
@@ -478,7 +484,7 @@ export async function acceptDelivery(taskId: string): Promise<ActionResult & { m
     if (!TASK_ID.test(taskId)) return { ok: false, error: "Ungültige Aufgabe." };
     const access = await organizationAccess();
     if (!access.canManage) return { ok: false, error: "Nur der Owner darf mergen und abschließen." };
-    const result = await agentsApi<{ merged: boolean; note: string | null }>(`/api/tasks/${taskId}/delivery/complete`, access.actor, { method: "POST", scopes: ["github:write"] });
+    const result = await agentsApi<{ merged: boolean; note: string | null }>(`/api/tasks/${taskId}/delivery/complete`, access.actor, { method: "POST", scopes: ["github:write"], name: access.name });
     return result.merged ? { ok: true, merged: true } : { ok: false, error: result.note ?? "Nicht gemergt." };
   } catch (error) {
     return failure(error);

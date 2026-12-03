@@ -43,7 +43,7 @@ async function github<T>(token: string, path: string, init: RequestInit = {}): P
 }
 
 /** Whether this run may finish without Ugur, and the pull request it would merge. */
-export async function completeWithoutOwner(env: Env, run: WorkflowRunRow, branch: string | null, acceptedBy: string | null = null): Promise<Completion> {
+export async function completeWithoutOwner(env: Env, run: WorkflowRunRow, branch: string | null, acceptedBy: { actor: string; name: string } | null = null): Promise<Completion> {
   if (!onTicket(run.kind) || !run.project_id) return { merged: false, reason: "kein Ticket eines Projekts" };
   // Ugur's own acceptance needs no autonomy: he decides himself. Every other check below holds for him too.
   if (!acceptedBy) {
@@ -124,10 +124,10 @@ export async function completeWithoutOwner(env: Env, run: WorkflowRunRow, branch
   }
 
   await transitionTask(env, {
-    tenantId: run.tenant_id, taskId: run.task_id, from: "any", to: "done", source: acceptedBy ? "owner" : "workflow", actor: acceptedBy ?? "qa", reason: acceptedBy ? "abgenommen, gemergt" : "QA bestanden, gemergt",
+    tenantId: run.tenant_id, taskId: run.task_id, from: "any", to: "done", source: acceptedBy ? "owner" : "workflow", actor: acceptedBy?.actor ?? "qa", reason: acceptedBy ? "abgenommen, gemergt" : "QA bestanden, gemergt",
     evidence: `pr:${pull.number} merge:${mergedSha}`,
     completion: acceptedBy
-      ? { note: `Nach bestandener QA von ${acceptedBy} abgenommen und als #${pull.number} gemergt (${mergedSha.slice(0, 7)}).`, by: acceptedBy }
+      ? { note: `Nach bestandener QA von ${acceptedBy.name} abgenommen und als #${pull.number} gemergt (${mergedSha.slice(0, 7)}).`, by: acceptedBy.actor }
       : { note: `Von der QA abgenommen (Autonomie max) und als #${pull.number} gemergt (${mergedSha.slice(0, 7)}).`, by: "qa" },
   });
   await emit(env, {

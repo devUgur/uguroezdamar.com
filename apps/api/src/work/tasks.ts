@@ -3,7 +3,7 @@ import { scoreSummary } from "../workflow/scorers.ts";
 import { BUILDERS } from "../workflow/flows.ts";
 import { deliveryFacts, factsText } from "../workflow/facts.ts";
 import { threadObjectName } from "../tenancy.ts";
-import type { Caller } from "../auth.ts";
+import { callerName, type Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { findTaskIdByKey, taskKey } from "../trace/keys.ts";
@@ -412,7 +412,7 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
       if (!approved && note.length < 20) {
         return json({ error: "Ohne bestandene QA braucht die Abnahme eine Begründung (mindestens 20 Zeichen)." }, 409);
       }
-      if (!note) input.completionNote = `Nach bestandener QA von ${caller.actor} abgenommen.`;
+      if (!note) input.completionNote = `Nach bestandener QA von ${callerName(caller)} abgenommen.`;
     }
   }
   if (input.priority !== undefined && !PRIORITIES.includes(input.priority as Priority)) return json({ error: "Ungültige Priorität." }, 400);
