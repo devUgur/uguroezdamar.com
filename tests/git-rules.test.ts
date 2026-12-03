@@ -37,7 +37,8 @@ async function setup() {
     });
   };
   const ci = (sha: string, conclusion: "success" | "failure") => {
-    gh.suites.set(sha, [{ status: "completed", conclusion }]);
+    // Like GitHub: besides the CI, an installed app that never runs anything leaves a queued suite without runs.
+    gh.suites.set(sha, [{ status: "completed", conclusion, latest_check_runs_count: 1 }, { status: "queued", conclusion: null, latest_check_runs_count: 0 }]);
     return hook("check_suite", { action: "completed", check_suite: { head_sha: sha, status: "completed", conclusion } });
   };
   const one = <T = Record<string, unknown>>(sql: string, ...binds: unknown[]) => h.db.prepare(sql).bind(...binds).first<T>();

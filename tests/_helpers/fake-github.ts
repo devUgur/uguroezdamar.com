@@ -7,7 +7,7 @@ export function fakeGithub(repo: string) {
   const commits = new Map<string, { sha: string; parents: string[]; message: string; at: number; email: string; login: string }>();
   const branches = new Map<string, string>();
   const pullCommits = new Map<number, string[]>();
-  const suites = new Map<string, { status: string; conclusion: string | null }[]>();
+  const suites = new Map<string, { status: string; conclusion: string | null; latest_check_runs_count?: number }[]>();
   let clock = Date.parse("2026-11-01T10:00:00Z");
   const calls: string[] = [];
   function commit(name: string, message: string, parents: string[] = []) {

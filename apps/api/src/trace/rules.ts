@@ -2,7 +2,7 @@ import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { transitionTask, type TaskStatus } from "../work/transition.ts";
 import { OPEN } from "../workflow/run-store.ts";
-import { ciStateOf } from "./ci.ts";
+import { type CheckSuite, ciStateOf } from "./ci.ts";
 import { encodePath, repoReader, TraceGithubError } from "./github.ts";
 import { inChunks } from "./mirror.ts";
 import { revertOf } from "./refs.ts";
@@ -332,13 +332,10 @@ export async function settleWaitingClosings(env: Env, budget = 10, minutes = 20)
     try {
       const reader = await repoReader(env, project.tenantId, project.repo, 2);
       left -= 2;
-      const suites = await reader.get<{ total_count?: number; check_suites?: { status?: string; conclusion?: string | null }[] }>(`/repos/${encodePath(project.repo)}/commits/${waiting.ci_sha}/check-suites?per_page=100`);
-      const list = suites?.check_suites ?? [];
-      if (!list.length) changed += await applyCiRules(env, project, waiting.ci_sha, "success", "ohne CI im Repository");
-      else {
-        const state = ciStateOf(list);
-        if (state) changed += await applyCiRules(env, project, waiting.ci_sha, state);
-      }
+      const suites = await reader.get<{ check_suites?: CheckSuite[] }>(`/repos/${encodePath(project.repo)}/commits/${waiting.ci_sha}/check-suites?per_page=100`);
+      const state = ciStateOf(suites?.check_suites ?? []);
+      if (!state) changed += await applyCiRules(env, project, waiting.ci_sha, "success", "ohne CI im Repository");
+      else changed += await applyCiRules(env, project, waiting.ci_sha, state);
     } catch (error) {
       if (!(error instanceof TraceGithubError)) throw error;
     }

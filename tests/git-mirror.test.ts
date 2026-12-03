@@ -60,6 +60,9 @@ describe("ticket references in Git texts (ADR 0062, plan 5.2)", () => {
     expect(ciStateOf([{ status: "completed", conclusion: "success" }, { status: "completed", conclusion: "skipped" }])).toBe("success");
     expect(ciStateOf([{ status: "completed", conclusion: "success" }, { status: "in_progress", conclusion: null }])).toBe("pending");
     expect(ciStateOf([{ status: "completed", conclusion: "failure" }, { status: "in_progress", conclusion: null }])).toBe("failure");
+    // An installed app that never runs anything leaves a queued suite without runs forever; it does not count.
+    expect(ciStateOf([{ status: "completed", conclusion: "success", latest_check_runs_count: 1 }, { status: "queued", conclusion: null, latest_check_runs_count: 0 }])).toBe("success");
+    expect(ciStateOf([{ status: "queued", conclusion: null, latest_check_runs_count: 0 }])).toBeNull();
   });
 });
 

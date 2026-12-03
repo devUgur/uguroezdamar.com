@@ -1,7 +1,7 @@
 import type { Env } from "../../env.ts";
 import { emit } from "../../events.ts";
 import { encodePath, repoReader, TraceGithubError } from "../../trace/github.ts";
-import { type CiState, ciStateOf } from "../../trace/ci.ts";
+import { type CheckSuite, type CiState, ciStateOf } from "../../trace/ci.ts";
 import { setCiState } from "../../trace/mirror.ts";
 import { applyCiRules, ruleProject } from "../../trace/rules.ts";
 import { type EventResult, projectsForRepo } from "./projects.ts";
@@ -11,7 +11,7 @@ export { ciStateOf };
 export interface CheckSuitePayload {
   action?: string;
   repository?: { full_name?: string };
-  check_suite?: { head_sha?: string; status?: string; conclusion?: string | null; url?: string };
+  check_suite?: { head_sha?: string; status?: string; conclusion?: string | null; latest_check_runs_count?: number; url?: string };
 }
 
 /**
@@ -29,7 +29,7 @@ export async function onCheckSuite(env: Env, payload: CheckSuitePayload, install
     let url: string | null = null;
     try {
       const reader = await repoReader(env, project.tenant_id, project.repo, 3);
-      const all = await reader.get<{ check_suites?: { status?: string; conclusion?: string | null }[] }>(`/repos/${encodePath(project.repo)}/commits/${sha}/check-suites?per_page=100`);
+      const all = await reader.get<{ check_suites?: CheckSuite[] }>(`/repos/${encodePath(project.repo)}/commits/${sha}/check-suites?per_page=100`);
       state = ciStateOf(all?.check_suites ?? []) ?? state;
       url = `https://github.com/${project.repo}/commit/${sha}/checks`;
     } catch (error) {
