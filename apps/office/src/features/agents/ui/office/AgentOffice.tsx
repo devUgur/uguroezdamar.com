@@ -275,9 +275,16 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
               <TeamMenu team={crew} scope={scope} simulation={simulation} onPick={pick} onAction={actOn} onOverview={seeAll} />
               {prefs ? <ViewMenu prefs={prefs} canDraw={canDraw !== false} camera={camera} agents={people} onChange={setPrefs} /> : null}
             </TopBar>
-            {/* Who is selected, under the bar on the right: the way to the inspector, where it opens. */}
+            {/* Who is selected, under the bar on the right: the way to the inspector, where it opens. It steps aside
+                while a window is to be seen, as the row at the bottom does: it would lie over the window. */}
             {open ? null : (
-              <div className="pointer-events-none mt-2 flex justify-end empty:hidden">
+              <div
+                inert={covered}
+                className={cn(
+                  "pointer-events-none mt-2 flex justify-end transition-[opacity,translate] duration-300 ease-out empty:hidden motion-reduce:transition-none",
+                  covered && "-translate-y-2 opacity-0 *:pointer-events-none!",
+                )}
+              >
                 <InspectorPill agent={selected} state={selected ? states[selected.id] : undefined} ticket={selected ? tickets[selected.id]?.title : undefined} onOpen={openInspector} />
               </div>
             )}
