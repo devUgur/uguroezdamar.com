@@ -13,6 +13,8 @@ export function fakeGithub(repo: string) {
   /** A branch's classic protection and its active rulesets, as /branches/{b} and /rules/branches/{b} return them. */
   const protection = new Map<string, unknown>();
   const rulesets = new Map<string, unknown[]>();
+  /** Changed files of a commit, as GET /repos/{r}/commits/{sha} lists them. */
+  const files = new Map<string, { filename: string; status: string; additions: number; deletions: number; patch?: string; previous_filename?: string }[]>();
   let clock = Date.parse("2026-11-01T10:00:00Z");
   const calls: string[] = [];
   function commit(name: string, message: string, parents: string[] = []) {
@@ -70,9 +72,18 @@ export function fakeGithub(repo: string) {
       const name = decodeURIComponent(branch[1] ?? "");
       return branches.has(name) ? json({ name, commit: { sha: branches.get(name) }, protection: protection.get(name) ?? { enabled: false, required_status_checks: { checks: [], contexts: [] } } }) : json({ message: "Branch not found" }, 404);
     }
+    const single = new RegExp(`^${base}/commits/([0-9a-f]{40})$`).exec(url.pathname);
+    if (single) {
+      const id = single[1] ?? "";
+      if (!commits.has(id)) return json({ message: "No commit found" }, 404);
+      const list = files.get(id) ?? [];
+      const additions = list.reduce((sum, file) => sum + file.additions, 0);
+      const deletions = list.reduce((sum, file) => sum + file.deletions, 0);
+      return json({ ...asApi(id), html_url: `https://github.com/${repo}/commit/${id}`, stats: { additions, deletions, total: additions + deletions }, files: list });
+    }
     const rules = new RegExp(`^${base}/rules/branches/(.+)$`).exec(url.pathname);
     if (rules) return json(rulesets.get(decodeURIComponent(rules[1] ?? "")) ?? []);
     return json({ message: "Not Found" }, 404);
   }));
-  return { sha, commit, put, branches, pullCommits, suites, runs, statuses, protection, rulesets, calls, asApi };
+  return { sha, commit, put, branches, pullCommits, suites, runs, statuses, protection, rulesets, files, calls, asApi };
 }

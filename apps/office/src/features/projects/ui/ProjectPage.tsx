@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeftIcon } from "lucide-react";
+import { ArrowLeftIcon, GitCommitHorizontalIcon } from "lucide-react";
 import { Button } from "@ugur/ui";
 import { ActionForm, Submit } from "@/src/ui/ActionForm";
 import { Block, listBox, Nothing, Notice, Page } from "@/src/ui/parts";
@@ -39,6 +39,14 @@ export function ProjectPage({ data }: { data: ProjectDetail }) {
               <Button asChild variant="outline" size="sm">
                 <Link href={`/?project=${project.id}&view=board`}>Tafel</Link>
               </Button>
+              {project.repo ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link href={`/settings/projects/${project.id}/history`}>
+                    <GitCommitHorizontalIcon />
+                    Verlauf
+                  </Link>
+                </Button>
+              ) : null}
               <Button asChild variant="outline" size="sm">
                 <Link href={`/settings/projects/${project.id}/graph`}>Wissensgraph</Link>
               </Button>
