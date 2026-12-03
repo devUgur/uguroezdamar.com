@@ -82,7 +82,7 @@ export const InspectorContent = memo(function InspectorContent({ selection, tab,
     case "activity":
       return (
         <Panel title="Verlauf" kicker="Alles, was die Agenten tun" onBack={back} flush>
-          <ActivityStream tasks={board.tasks} people={people} seats={board.seats} />
+          <ActivityStream projectId={scope} scopeName={scope ? projectName(scope) : null} tasks={board.tasks} people={people} seats={board.seats} />
         </Panel>
       );
     case "work":

@@ -178,7 +178,7 @@ export async function emit(env: Env, given: AgentEvent): Promise<StoredEvent> {
 
 export async function recentEvents(
   env: Env,
-  options: { tenantId: string; sinceId?: number; beforeId?: number; agentId?: string; threadId?: string; seatId?: string; agentsOnly?: boolean; limit?: number },
+  options: { tenantId: string; sinceId?: number; beforeId?: number; agentId?: string; threadId?: string; seatId?: string; projectId?: string; agentsOnly?: boolean; limit?: number },
 ): Promise<StoredEvent[]> {
   const limit = Math.min(Math.max(options.limit ?? 100, 1), 500);
   const conditions: string[] = [];
@@ -199,6 +199,11 @@ export async function recentEvents(
   if (options.threadId) {
     conditions.push("thread_id = ?");
     params.push(options.threadId);
+  }
+  // One project's work: what the office shows when a project is chosen. The company level asks without it.
+  if (options.projectId) {
+    conditions.push("project_id = ?");
+    params.push(options.projectId);
   }
   // A seat's work: the runs on that machine and the conversations with its developer; the cloud has all the rest.
   if (options.seatId === "cloud") {

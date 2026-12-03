@@ -104,6 +104,17 @@ describe("routes on real SQLite", () => {
     expect(chat).not.toHaveBeenCalled();
   });
 
+  it("narrows the history to one project, and the company level sees all of it", async () => {
+    const { call, db } = setup();
+    db.raw.exec(`
+      INSERT INTO events (tenant_id, agent_id, thread_id, project_id, type, data) VALUES ('owner', 'chef', '${uuid(7)}', 'uguroezdamar', 'message', '{"text":"im Projekt"}');
+      INSERT INTO events (tenant_id, agent_id, thread_id, project_id, type, data) VALUES ('owner', 'chef', '${uuid(8)}', NULL, 'message', '{"text":"auf Firmenebene"}');
+    `);
+    const texts = async (path: string) => ((await call(path)).body as { data: { text: string } }[]).map((event) => event.data.text);
+    expect(await texts("/api/events?agents=1&agent=chef&project=uguroezdamar")).toEqual(["im Projekt"]);
+    expect(await texts("/api/events?agents=1&agent=chef")).toEqual(["im Projekt", "auf Firmenebene"]);
+  });
+
   it("answers the list routes the portal uses", async () => {
     const { call } = setup();
     for (const path of ["/api/projects", "/api/threads", "/api/tasks", "/api/agents", "/api/approvals", "/api/events", "/api/office/state", "/api/agents/chef/config"]) {

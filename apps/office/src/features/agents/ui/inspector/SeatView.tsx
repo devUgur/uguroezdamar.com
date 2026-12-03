@@ -86,7 +86,7 @@ function Run({ run, onSelect }: { run: SeatRun; onSelect: SeatViewProps["onSelec
 
 const TABS = [
   { value: "profile", label: "Profil", icon: UserRoundIcon },
-  { value: "chat", label: "Gespräch", icon: MessageSquareIcon },
+  { value: "chat", label: "Gespräche", icon: MessageSquareIcon },
   { value: "log", label: "Verlauf", icon: ActivityIcon },
   { value: "work", label: "Arbeitsplatz", icon: MonitorIcon },
   { value: "permissions", label: "Berechtigungen", icon: ShieldCheckIcon },
@@ -134,10 +134,10 @@ export function SeatView({ seat, person, developer, state, scope, scopeName, tas
         </TabsContent>
       ) : null}
       <TabsContent value="chat" className="h-full min-h-0">
-        {agent ? <AgentChat key={`${seat.id}:${scope ?? ""}`} agent={agent} projectId={scope} scopeName={scopeName} seatId={seat.kind === "cloud" ? null : seat.id} /> : null}
+        {agent ? <AgentChat key={`${seat.id}:${scope ?? ""}`} agent={agent} projectId={scope} scopeName={scopeName} seatId={seat.kind === "cloud" ? null : seat.id} pulse={`${state?.activity ?? "idle"}:${state?.since ?? 0}`} /> : null}
       </TabsContent>
       <TabsContent value="log" className="h-full min-h-0">
-        <ActivityStream key={seat.id} seatId={seat.id} personId={seat.occupant.id} tasks={tasks} people={person ? [person] : []} />
+        <ActivityStream key={seat.id} seatId={seat.id} personId={seat.occupant.id} projectId={scope} scopeName={scopeName} tasks={tasks} people={person ? [person] : []} />
       </TabsContent>
       <TabsContent value="work" className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto p-4">
       {seat.jobs.map((job) => {

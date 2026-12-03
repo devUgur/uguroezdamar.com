@@ -19,7 +19,7 @@ Im Büro sitzt je Arbeitsplatz ein Entwickler (ADR 0048), hinter allen steht abe
 3. **Jeder Agent kann sagen, was läuft.** Das Werkzeug `team_status` nennt laufende und wartende Schritte mit Platz und letzten Handlungen. Es gibt es nur in Gesprächen; Läufe an Tickets zahlen dafür keine Tokens. Was aus privaten Repositories stammt, markiert das Gespräch nach ADR 0033.
 4. **Warten ist nicht arbeiten.** `SeatJob.status` unterscheidet `running` und `waiting_approval`; wer eine offene Freigabe hat, steht im Office als wartend.
 5. **Keine Freigabe für etwas, das schon da ist.** Ein Werkzeug kann mit `already` vor der Policy lesend prüfen, ob der Aufruf nichts ändern würde. `repo_open_pull_request` gibt so einen offenen Pull Request desselben Branches zurück, ohne den Owner zu fragen.
-6. **Ein Live-Strom für alle Ansichten.** Das Office hat eine Verbindung; Sprechblasen, Stream über dem Eingabefeld und Verlauf hören darauf (`ui/stream/feed.ts`). `GET /api/events` filtert nach `agent`, `seat` und `agents=1` für die gespeicherten Seiten.
+6. **Ein Live-Strom für alle Ansichten.** Das Office hat eine Verbindung; Sprechblasen, Stream über dem Eingabefeld und Verlauf hören darauf (`ui/stream/feed.ts`). `GET /api/events` filtert nach `agent`, `seat`, `project` und `agents=1` für die gespeicherten Seiten. Der Verlauf folgt dem Projekt des Office (Firmenebene: alle Projekte) und zeigt je Gespräch Projekt, Art und letzte Antwort; beantwortet und gewählt wird nur im Gespräch, der Verlauf verweist dorthin.
 
 ## Nicht entschieden
 

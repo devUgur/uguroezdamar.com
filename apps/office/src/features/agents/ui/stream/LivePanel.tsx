@@ -8,6 +8,7 @@ import type { AgentSummary, OfficeTask, Seat } from "../../types";
 import { plain, tail } from "../bubbles/bubbles";
 import { useNow } from "../board/useNow";
 import { ACTIVITY_LABEL, type AgentLiveState } from "../office/agentState";
+import { useProjectNames } from "../projects/marks";
 import { TokenMeter } from "../transcript/TokenMeter";
 import { STREAM_PACE } from "../typing/reveal";
 import { useReveal } from "../typing/useReveal";
@@ -27,12 +28,14 @@ interface LivePanelProps {
 }
 
 const LINES = 12;
+const NO_THREADS = new Map();
 
 /** The run of whoever is selected, over the input: what is said, which tool runs, the tokens; the newest at the bottom. */
 export const LivePanel = memo(function LivePanel({ person, seat, state, tasks, onOpen, onHide }: LivePanelProps) {
   const { events, writing, status } = useActivity(seat ? { seatId: seat.id, personId: person.id } : { agentId: person.id });
   const now = useNow(true, 60_000);
-  const run = useMemo(() => runsOf(events, tasks, now ?? 0)[0], [events, tasks, now]);
+  const run = useMemo(() => runsOf(events, { tasks, threads: NO_THREADS }, now ?? 0)[0], [events, tasks, now]);
+  const names = useProjectNames();
   const lines = run ? run.entries.filter((entry) => entry.kind !== "step").slice(-LINES) : [];
   const streaming = run ? (writing[run.threadId] ?? "") : "";
   // Text arrives in bursts of a second; it is written out evenly.
@@ -50,7 +53,7 @@ export const LivePanel = memo(function LivePanel({ person, seat, state, tasks, o
         <span className="shrink-0 font-medium">{person.name}</span>
         <span className="min-w-0 flex-1 truncate text-muted-foreground">
           {ACTIVITY_LABEL[activity]}
-          {run ? ` · ${run.title}` : ""}
+          {run ? ` · ${run.title} · ${run.projectId ? (names[run.projectId] ?? run.projectId) : "Firma"}` : ""}
         </span>
         {run ? <TokenMeter totals={run.totals} className="hidden shrink-0 sm:inline" /> : null}
         <Button type="button" variant="ghost" size="icon-sm" aria-label="Ganzen Verlauf öffnen" title="Ganzen Verlauf öffnen" onClick={onOpen}>

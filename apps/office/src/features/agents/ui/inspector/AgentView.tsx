@@ -14,6 +14,7 @@ import { PermissionsPanel } from "../office/PermissionsPanel";
 import { ACTIVITY_LABEL, type AgentLiveState } from "../office/agentState";
 import { ActivityStream } from "../stream/ActivityStream";
 import { AgentChat } from "./AgentChat";
+import { pickConversation, pickKey } from "./conversationPick";
 import { AgentFacts } from "./AgentFacts";
 import { Panel } from "./frame";
 import { InspectorTabs, type InspectorTab } from "./InspectorTabs";
@@ -42,7 +43,7 @@ interface AgentViewProps {
 /** The menu, in its order: who the agent is comes first. */
 const MENU = [
   { value: "profile", label: "Profil", icon: UserRoundIcon },
-  { value: "chat", label: "Gespräch", icon: MessageSquareIcon },
+  { value: "chat", label: "Gespräche", icon: MessageSquareIcon },
   { value: "log", label: "Verlauf", icon: ActivityIcon },
   { value: "work", label: "Arbeit", icon: BriefcaseIcon },
   { value: "permissions", label: "Berechtigungen", icon: ShieldCheckIcon },
@@ -93,11 +94,23 @@ export function AgentView({ agent, state, facts, scope, scopeName, tasks, delive
         nav={<InspectorTabs tabs={MENU} label={`Bereiche von ${agent.name}`} />}
       >
         <TabsContent value="chat" className="h-full min-h-0">
-          <AgentChat key={`${agent.id}:${scope ?? ""}`} agent={agent} projectId={scope} scopeName={scopeName} />
+          <AgentChat key={`${agent.id}:${scope ?? ""}`} agent={agent} projectId={scope} scopeName={scopeName} pulse={`${activity}:${state?.since ?? 0}`} />
         </TabsContent>
         {tab === "log" ? (
           <TabsContent value="log" className="h-full min-h-0">
-            <ActivityStream key={agent.id} agentId={agent.id} tasks={tasks} people={[agent]} />
+            <ActivityStream
+              key={agent.id}
+              agentId={agent.id}
+              projectId={scope}
+              scopeName={scopeName}
+              tasks={tasks}
+              people={[agent]}
+              onOpen={(run) => {
+                // Read and answered where the agent's conversations are: the tab beside, with this one in sight.
+                pickConversation(pickKey(agent.id, null, scope), run.threadId);
+                onTab("chat");
+              }}
+            />
           </TabsContent>
         ) : null}
         {tab === "chat" || tab === "log" ? null : (

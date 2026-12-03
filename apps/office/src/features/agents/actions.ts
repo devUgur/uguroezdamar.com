@@ -172,16 +172,6 @@ export async function openAgentChat(agentId: string, fresh = false, projectId: s
   return chatView(threadId, who);
 }
 
-/** The agent's newest open thread in the scope, or null: looking at an agent creates no conversation. */
-export async function findAgentChat(agentId: string, projectId: string | null, seatId: string | null = null): Promise<ChatView | null> {
-  const who = await actor();
-  if (!/^[a-z0-9-]{1,40}$/.test(agentId)) throw new Error("Unbekannter Agent.");
-  if (projectId !== null && !isProjectId(projectId)) throw new Error("Ungültiges Projekt.");
-  assertSeat(seatId);
-  const thread = conversation(await agentsApi<Thread[]>("/api/threads", who), agentId, projectId, seatId);
-  return thread ? chatView(thread.id, who) : null;
-}
-
 /** At most this many agents get one message at once. */
 const MOST_RECIPIENTS = 12;
 /** Takes what is meant for everybody and decides who works on it. */
@@ -201,7 +191,7 @@ function forTeam(text: string, team: string[], inProject: boolean): string {
 
 /**
  * The central input of the office. Each recipient gets the message in its newest conversation in the scope, the same
- * one the inspector shows, so its answer is found there; an agent without one gets a new conversation. A busy agent
+ * one the inspector follows, so its answer is found there; an agent without one gets a new conversation. A busy agent
  * reads it at its next step.
  *
  * Tokens decide the routing: every recipient is a run of its own with prompt, tools and context. So "everybody" goes
@@ -289,15 +279,20 @@ export async function eventsBefore(threadId: string, beforeId: number): Promise<
 }
 
 /** What agents did, newest page first asked for: everybody's, one agent's or one workplace's (ADR 0051). */
-export async function loadActivity(of: { agentId?: string; seatId?: string }, beforeId?: number): Promise<AgentEvent[]> {
+export async function loadActivity(of: { agentId?: string; seatId?: string; projectId?: string | null }, beforeId?: number): Promise<AgentEvent[]> {
   const who = await actor();
   const query = new URLSearchParams({ agents: "1", limit: "200" });
   if (of.agentId && /^[a-z0-9-]{1,40}$/.test(of.agentId)) query.set("agent", of.agentId);
   if (of.seatId && /^(?:cloud|node:[A-Za-z0-9-]{1,60})$/.test(of.seatId)) query.set("seat", of.seatId);
+  // A project narrows it to that project's work; without one it is the whole company's.
+  if (of.projectId) {
+    if (!isProjectId(of.projectId)) throw new Error("Ungültiges Projekt.");
+    query.set("project", of.projectId);
+  }
   if (beforeId) query.set("before", String(Math.max(1, Math.floor(beforeId))));
   const events = await agentsApi<AgentEvent[]>(`/api/events?${query}`, who);
   // An API from before these filters answers with everything.
-  return events.filter((event) => event.agentId && (!of.agentId || event.agentId === of.agentId));
+  return events.filter((event) => event.agentId && (!of.agentId || event.agentId === of.agentId) && (!of.projectId || event.projectId === of.projectId));
 }
 
 /** Settings form of an agent: its stored settings, the models it may use and whether the viewer may change them. */

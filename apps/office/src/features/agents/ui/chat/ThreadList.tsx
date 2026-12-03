@@ -5,16 +5,7 @@ import { PlusIcon } from "lucide-react";
 import { Button, Skeleton } from "@ugur/ui";
 import type { OfficeScope, Thread } from "../../types";
 import { ProjectDot, useProjectNames } from "../projects/marks";
-
-const WORKING = new Set(["user_message", "thinking", "model_result", "tool_call", "tool_result", "stage_paused", "approval_decided"]);
-
-function state(lastEvent: string | null): { label: string; className: string } | null {
-  if (!lastEvent) return null;
-  if (lastEvent === "approval_requested") return { label: "wartet auf Freigabe", className: "bg-room-planning" };
-  if (lastEvent === "error" || lastEvent === "budget_blocked") return { label: "Fehler", className: "bg-destructive" };
-  if (WORKING.has(lastEvent)) return { label: "arbeitet", className: "bg-room-dev motion-safe:animate-pulse" };
-  return null;
-}
+import { threadMarker } from "./threadState";
 
 interface ThreadListProps {
   /** Those of the scope, newest first; null while they load. */
@@ -41,7 +32,7 @@ export function ThreadList({ threads, scope, selectedId, starting, onSelect, onS
         {threads === null ? [1, 2, 3, 4, 5].map((row) => <Skeleton key={row} className="h-8 shrink-0" />) : null}
         {threads?.length === 0 ? <li className="p-2 text-sm text-muted-foreground">{scope ? "In diesem Projekt noch keine Chats." : "Noch keine Chats."}</li> : null}
         {threads?.map((thread) => {
-          const marker = state(thread.lastEvent);
+          const marker = threadMarker(thread.lastEvent);
           const selected = thread.id === selectedId;
           return (
             <li key={thread.id}>

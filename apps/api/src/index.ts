@@ -626,6 +626,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
         threadId: url.searchParams.get("thread") ?? undefined,
         agentId: url.searchParams.get("agent") ?? undefined,
         seatId: url.searchParams.get("seat") ?? undefined,
+        projectId: url.searchParams.get("project")?.slice(0, 80) || undefined,
         // Only what agents did: the timeline of the office leaves out machines coming and going.
         agentsOnly: url.searchParams.get("agents") === "1",
         limit: Number(url.searchParams.get("limit") ?? 150),

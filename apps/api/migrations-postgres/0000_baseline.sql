@@ -971,6 +971,7 @@ CREATE INDEX idx_approvals_status ON approvals(status, created_at);
 CREATE INDEX idx_approvals_tenant ON approvals(tenant_id, status);
 CREATE INDEX idx_events_tenant ON events(tenant_id, id);
 CREATE INDEX idx_events_tenant_agent ON events(tenant_id, agent_id, id);
+CREATE INDEX idx_events_tenant_project ON events(tenant_id, project_id, id);
 CREATE INDEX idx_events_tenant_thread ON events(tenant_id, thread_id, id);
 CREATE INDEX idx_events_tenant_thread_type ON events(tenant_id, thread_id, type, id);
 CREATE INDEX idx_execution_nodes_tenant ON execution_nodes(tenant_id, created_at DESC);
