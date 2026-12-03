@@ -17,7 +17,7 @@ import { AgentChat } from "./AgentChat";
 import { AgentFacts } from "./AgentFacts";
 import { Panel } from "./frame";
 import { InspectorTabs, type InspectorTab } from "./InspectorTabs";
-import { AGENT_TABS, type AgentTab, type Selection } from "./selection";
+import { AGENT_TABS, DEFAULT_AGENT_TAB, type AgentTab, type Selection } from "./selection";
 
 interface AgentViewProps {
   agent: AgentSummary;
@@ -60,7 +60,7 @@ export function AgentView({ agent, state, facts, scope, scopeName, tasks, delive
   const now = useNow(step !== null);
 
   return (
-    <Tabs value={tab} onValueChange={(next) => onTab(AGENT_TABS.find((entry) => entry === next) ?? "chat")} orientation="vertical" className="h-full flex-col gap-0">
+    <Tabs value={tab} onValueChange={(next) => onTab(AGENT_TABS.find((entry) => entry === next) ?? DEFAULT_AGENT_TAB)} orientation="vertical" className="h-full flex-col gap-0">
       <Panel
         title={agent.name}
         media={<AgentAvatar agent={agent} activity={activity} />}

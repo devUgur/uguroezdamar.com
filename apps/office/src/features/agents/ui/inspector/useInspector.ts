@@ -1,8 +1,14 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { changeAddress, useAddressValue } from "../office/address";
-import { parseMainView, parseSelection, parseTab, parseThread, selectionValue, type AgentTab, type MainView, type Selection } from "./selection";
+import { DEFAULT_AGENT_TAB, hasAgentTabs, parseMainView, parseSelection, parseTab, parseThread, selectionValue, tabFor, type AgentTab, type MainView, type Selection } from "./selection";
+
+/** The tab in the address: left out when it is the default, so a plain link to a person opens on the profile. */
+function writeTab(query: URLSearchParams, tab: AgentTab | null): void {
+  if (tab && tab !== DEFAULT_AGENT_TAB) query.set("tab", tab);
+  else query.delete("tab");
+}
 
 /** The menu over the world, and the way to another one. */
 export function setView(next: MainView): void {
@@ -29,20 +35,27 @@ export function useInspector() {
   const tab = parseTab({ get: () => tabValue });
   const threadId = parseThread({ get: () => thread });
   const view = useView();
+  // The tab last used on a person; it outlives a task or an area chosen in between, and follows the back button.
+  const lastTab = useRef<AgentTab>(hasAgentTabs(selection) ? tab : DEFAULT_AGENT_TAB);
+  useEffect(() => {
+    if (hasAgentTabs(selection)) lastTab.current = tab;
+  }, [selection, tab]);
 
   const choose = useCallback((next: Selection | null, nextTab?: AgentTab) => {
+    const opened = tabFor(next, nextTab, lastTab.current);
+    if (opened) lastTab.current = opened;
     changeAddress((query) => {
       query.delete("agent");
-      query.delete("tab");
       if (next) query.set("select", selectionValue(next));
       else query.delete("select");
-      if (nextTab && nextTab !== "chat") query.set("tab", nextTab);
+      writeTab(query, opened);
     });
   }, []);
 
   // Tabs are no steps in the history: back leads to what was selected before.
   const setTab = useCallback((next: AgentTab) => {
-    changeAddress((query) => (next === "chat" ? query.delete("tab") : query.set("tab", next)), { replace: true });
+    lastTab.current = next;
+    changeAddress((query) => writeTab(query, next), { replace: true });
   }, []);
 
   const setThread = useCallback((next: string | null) => {

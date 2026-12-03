@@ -21,7 +21,7 @@ import { AgentChat } from "./AgentChat";
 import { AgentFacts } from "./AgentFacts";
 import { groupTitle, Panel, rowButton, rowList } from "./frame";
 import { InspectorTabs, type InspectorTab } from "./InspectorTabs";
-import type { AgentTab, Selection } from "./selection";
+import { DEFAULT_AGENT_TAB, type AgentTab, type Selection } from "./selection";
 
 interface SeatViewProps {
   seat: Seat;
@@ -101,10 +101,10 @@ export function SeatView({ seat, person, developer, state, scope, scopeName, tas
   const online = seat.status === "online";
   const { state: ready, blockers } = readinessOf(seat);
   const doing = doingAt(seat);
-  const shown = TABS.find((entry) => entry.value === tab)?.value ?? "work";
+  const shown = TABS.find((entry) => entry.value === tab)?.value ?? DEFAULT_AGENT_TAB;
   const agent = developer && person ? { ...developer, name: person.name } : developer;
   return (
-    <Tabs value={shown} onValueChange={(next) => onTab(TABS.find((entry) => entry.value === next)?.value ?? "chat")} orientation="vertical" className="h-full flex-col gap-0">
+    <Tabs value={shown} onValueChange={(next) => onTab(TABS.find((entry) => entry.value === next)?.value ?? DEFAULT_AGENT_TAB)} orientation="vertical" className="h-full flex-col gap-0">
     <Panel
       title={person?.name ?? seat.name}
       kicker={seat.kind === "cloud" ? "Arbeitsplatz in der Cloud" : "Rechner"}

@@ -10,6 +10,22 @@ export type Selection =
 export const AGENT_TABS = ["chat", "log", "work", "permissions", "settings", "profile"] as const;
 export type AgentTab = (typeof AGENT_TABS)[number];
 
+/** Where a person opens when nothing else was chosen: who the agent is. It is the one tab the address leaves out. */
+export const DEFAULT_AGENT_TAB: AgentTab = "profile";
+
+/** A selection with the tabs of a person: an agent, or the developer at a seat. */
+export function hasAgentTabs(selection: Selection | null): boolean {
+  return selection?.kind === "agent" || selection?.kind === "seat";
+}
+
+/**
+ * The tab a new selection opens on: the one asked for (a menu's "Gespräch", a desk's workplace), else the tab last used
+ * on a person, so clicking from one agent to the next keeps the place (03.12.2026). Null for a selection without tabs.
+ */
+export function tabFor(next: Selection | null, asked: AgentTab | undefined, last: AgentTab): AgentTab | null {
+  return hasAgentTabs(next) ? (asked ?? last) : null;
+}
+
 /** The middle of the office: the world, or what lies over it in full width. */
 export type MainView = "world" | "board" | "projects" | "chats";
 
@@ -48,7 +64,7 @@ export function selectionValue(selection: Selection): string {
 }
 
 export function parseTab(query: Query): AgentTab {
-  return AGENT_TABS.find((tab) => tab === query.get("tab")) ?? "chat";
+  return AGENT_TABS.find((tab) => tab === query.get("tab")) ?? DEFAULT_AGENT_TAB;
 }
 
 export function parseMainView(query: Query): MainView {

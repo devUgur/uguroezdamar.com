@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { duration, progressLine, runningStep } from "../apps/office/src/features/agents/ui/board/progress.ts";
 import { needsOwner } from "../apps/office/src/features/agents/ui/inspector/needsOwner.ts";
-import { parseMainView, parseSelection, parseTab, parseThread, selectionValue, type Selection } from "../apps/office/src/features/agents/ui/inspector/selection.ts";
+import { DEFAULT_AGENT_TAB, parseMainView, parseSelection, parseTab, parseThread, selectionValue, tabFor, type Selection } from "../apps/office/src/features/agents/ui/inspector/selection.ts";
 import { chatHref, closeSettings, onCloseSettings } from "../apps/office/src/lib/place.ts";
 
 /** The inspector's selection lives in the address: what is written must be read back, and nothing else counts. */
@@ -31,11 +31,26 @@ describe("selection in the address", () => {
     for (const query of ["", "select=", "select=agent", "select=agent:", "select=agent:../x", "select=secrets", "select=task:%3Cscript%3E"]) expect(parse(query)).toBeNull();
   });
 
-  it("falls back to conversation and world", () => {
+  it("falls back to the profile and the world", () => {
     expect(parseTab(new URLSearchParams("tab=settings"))).toBe("settings");
-    expect(parseTab(new URLSearchParams("tab=nope"))).toBe("chat");
+    expect(parseTab(new URLSearchParams("tab=nope"))).toBe("profile");
+    expect(parseTab(new URLSearchParams(""))).toBe(DEFAULT_AGENT_TAB);
     expect(parseMainView(new URLSearchParams("view=board"))).toBe("board");
     expect(parseMainView(new URLSearchParams("view=3d"))).toBe("world");
+  });
+
+  it("keeps the tab from one person to the next, and opens the first on the profile (03.12.2026)", () => {
+    const agent = (id: string): Selection => ({ kind: "agent", id });
+    // Nothing chosen yet: who the agent is.
+    expect(tabFor(agent("chef"), undefined, DEFAULT_AGENT_TAB)).toBe("profile");
+    // On "Verlauf" with one agent, the next one opens on "Verlauf" too, a developer at a seat as well.
+    expect(tabFor(agent("qa"), undefined, "log")).toBe("log");
+    expect(tabFor({ kind: "seat", id: "cloud" }, undefined, "log")).toBe("log");
+    // What a menu or a desk asks for wins.
+    expect(tabFor(agent("qa"), "chat", "log")).toBe("chat");
+    // A task or an area has no tabs; the address carries none for it.
+    expect(tabFor({ kind: "task", id: "t1" }, undefined, "log")).toBeNull();
+    expect(tabFor(null, undefined, "log")).toBeNull();
   });
 
   it("opens a conversation as a menu of the office, in its project", () => {
