@@ -16,15 +16,16 @@ interface InspectorTabsProps<T extends string> {
 }
 
 /**
- * The menu of a view in the inspector: a column of icons left of the content. The names are in tooltips and stay
- * readable for screen readers. Needs `orientation="vertical"` on the surrounding Tabs, so the arrow keys go up and down.
+ * The menu of a view in the inspector: a column of icons left of the content, or a row of them under the header where
+ * the inspector is narrow (a slim panel, the drawer on the phone). The names are in tooltips and stay readable for
+ * screen readers. Needs `orientation="vertical"` on the surrounding Tabs, so the arrow keys go up and down.
  *
  * It looks like the icon sidebar of the office: 32 px buttons in a 48 px column, a surface on hover and on the open entry.
  */
 export function InspectorTabs<T extends string>({ tabs, label }: InspectorTabsProps<T>) {
   return (
-    <div className="flex w-12 shrink-0 justify-center border-r border-border p-2">
-      <TabsList variant="line" aria-label={label} className="w-8 justify-start gap-1">
+    <div className="flex shrink-0 border-b border-border px-2 py-1.5 @md/panel:w-12 @md/panel:justify-center @md/panel:border-r @md/panel:border-b-0 @md/panel:p-2">
+      <TabsList variant="line" aria-label={label} className="w-auto flex-row! justify-start gap-1 @md/panel:w-8 @md/panel:flex-col!">
         {tabs.map(({ value, label: name, icon: Icon }) => (
           <Tooltip key={value}>
             {/* The tooltip and the surface sit on a cell around the tab: on the tab itself the tooltip would take over

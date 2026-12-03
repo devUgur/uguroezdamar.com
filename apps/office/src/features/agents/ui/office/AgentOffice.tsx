@@ -111,6 +111,8 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
   const project = projects.find((entry) => entry.id === scope) ?? null;
   const title = project?.name ?? "Firma";
   const open = desktop ? (prefs?.inspectorOpen ?? false) : sheet && active && view !== "chats";
+  // The drawer from below lies over the whole bottom row: what would show beside it only gets in the way.
+  const docked = covered || (open && !desktop);
   const selectedId = useCompanion(selection, board.seats);
   const selected = people.find((person) => person.id === selectedId) ?? null;
   if (chosen !== selectedId) setChosen(selectedId);
@@ -269,29 +271,29 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
               {prefs ? <ViewMenu prefs={prefs} canDraw={canDraw !== false} camera={camera} agents={people} onChange={setPrefs} /> : null}
             </TopBar>
           </div>
-          {/* A menu takes the place of this row for as long as it is open. Bottom: places and camera left, the central input in the middle, the selection right. With the inspector open,
-              its conversation is the input; on narrow screens the input takes a row of its own. */}
+          {/* A menu takes the place of this row for as long as it is open. Bottom: places and camera upright on the left
+              edge, the selection right, the central input below them across the bottom; where the stage is wide, all three
+              share one row. With the inspector open beside the world its conversation is the input; as a drawer from below
+              it covers this row, which then steps aside. */}
           <div
-            inert={covered}
+            inert={docked}
             className={cn(
-              "absolute inset-x-3 bottom-3 flex flex-col gap-2 transition-[opacity,translate] duration-300 ease-out motion-reduce:transition-none lg:grid lg:grid-cols-[1fr_minmax(0,40rem)_1fr] lg:items-end",
-              covered && "translate-y-4 opacity-0",
+              "absolute inset-x-3 bottom-3 grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-2 transition-[opacity,translate] duration-300 ease-out motion-reduce:transition-none @5xl/stage:grid-cols-[1fr_minmax(0,42rem)_1fr]",
+              docked && "pointer-events-none translate-y-4 opacity-0",
             )}
           >
-            <div className="pointer-events-auto order-2 flex flex-wrap items-end gap-2 lg:order-none">
+            <div className="pointer-events-auto col-start-1 row-start-1 flex flex-col items-start gap-2">
               <PlacesMenu simulation={simulation} agents={people} camera={camera} onSelect={pick} onAction={act} />
               {prefs?.mode === "2d" || canDraw === false ? null : <CameraDock camera={camera} />}
             </div>
-            {open || !agents.length ? (
-              <span className="hidden lg:block" />
-            ) : (
-              <div className="order-1 flex w-full flex-col gap-2 lg:order-none">
+            {open || !agents.length ? null : (
+              <div className="col-span-3 row-start-2 flex w-full min-w-0 flex-col gap-2 justify-self-center @5xl/stage:col-span-1 @5xl/stage:col-start-2 @5xl/stage:row-start-1">
                 <ApprovalStrip asks={asks} people={people} selectedId={selectedId} onOpen={openApprovals} />
                 {selected && prefs?.stream ? <LivePanel key={selected.id} person={selected} seat={seatOf(board.seats, selected.id)} state={states[selected.id]} tasks={board.tasks} onOpen={openLog} onHide={hideStream} /> : null}
                 <CommandDock agents={people} absent={absent} states={states} scope={scope} scopeSwitch={chip} selectedAgent={selectedId} onSent={reload} initiatives={board.initiatives} onInitiative={openInitiative} />
               </div>
             )}
-            <div className="order-3 flex justify-end empty:hidden lg:order-none">
+            <div className="col-start-3 row-start-1 flex justify-end empty:hidden">
               {open ? null : <InspectorPill agent={selected} state={selected ? states[selected.id] : undefined} ticket={selected ? tickets[selected.id]?.title : undefined} onOpen={openInspector} />}
             </div>
           </div>

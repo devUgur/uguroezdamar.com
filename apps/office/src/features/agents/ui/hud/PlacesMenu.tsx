@@ -2,7 +2,7 @@
 
 import { memo, useState, type RefObject } from "react";
 import { cn } from "@ugur/core";
-import { BrainIcon, ChartColumnIcon, ChevronUpIcon, DatabaseIcon, FolderGit2Icon, HouseIcon, MapPinIcon, NavigationIcon, PlugIcon, ServerIcon, ShieldCheckIcon, SquareKanbanIcon, type LucideIcon } from "lucide-react";
+import { BrainIcon, ChartColumnIcon, DatabaseIcon, FolderGit2Icon, HouseIcon, MapPinIcon, NavigationIcon, PlugIcon, ServerIcon, ShieldCheckIcon, SquareKanbanIcon, type LucideIcon } from "lucide-react";
 import {
   Button,
   DropdownMenu,
@@ -76,13 +76,11 @@ export const PlacesMenu = memo(function PlacesMenu({ simulation, agents, camera,
       }}
     >
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="outline" className="h-9 py-0 shadow-sm">
-          <MapPinIcon data-icon="inline-start" />
-          Räume
-          <ChevronUpIcon data-icon="inline-end" className="text-muted-foreground" />
+        <Button type="button" variant="outline" size="icon" aria-label="Räume" title="Räume" className="rounded-lg bg-background shadow-sm">
+          <MapPinIcon />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-60">
+      <DropdownMenuContent side="right" align="end" sideOffset={8} className="w-60">
         <DropdownMenuGroup>
           <DropdownMenuItem onSelect={() => camera.current?.overview()}>
             <HouseIcon />

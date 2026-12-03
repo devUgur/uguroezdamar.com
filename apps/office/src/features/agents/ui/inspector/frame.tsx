@@ -71,7 +71,7 @@ export function Panel({ title, kicker, subtitle, media, onBack, header, tabs, na
   }, [entered, title]);
 
   return (
-    <section aria-label={title} className="flex h-full min-h-0 flex-col">
+    <section aria-label={title} className="@container/panel flex h-full min-h-0 flex-col">
       <header className={cn("flex shrink-0 flex-col border-b border-border px-3 pt-2.5", tabs ? "gap-1.5" : "gap-3 pb-2.5")}>
         <div className="flex items-center gap-2">
           {onBack ? (
@@ -100,7 +100,8 @@ export function Panel({ title, kicker, subtitle, media, onBack, header, tabs, na
         {tabs}
       </header>
       {nav ? (
-        <div className="flex min-h-0 flex-1">
+        // Where the inspector is narrow, the menu is a row under the header and the content keeps the whole width.
+        <div className="flex min-h-0 flex-1 flex-col @md/panel:flex-row">
           {nav}
           {body}
         </div>

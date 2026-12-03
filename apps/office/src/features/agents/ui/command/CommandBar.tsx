@@ -123,7 +123,7 @@ export const CommandBar = memo(function CommandBar({ agents, absent, states, sco
   return (
     <form
       aria-label={answering ? `Antwort an ${answering.to}` : "Nachricht an die Agenten"}
-      className={cn("pointer-events-auto flex items-end gap-1 rounded-2xl border border-border bg-background/95 p-1.5 shadow-lg backdrop-blur-sm", className)}
+      className={cn("pointer-events-auto flex flex-wrap items-end gap-1 rounded-2xl border border-border bg-background/95 p-1.5 shadow-lg backdrop-blur-sm @xl/stage:flex-nowrap", className)}
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
@@ -150,8 +150,10 @@ export const CommandBar = memo(function CommandBar({ agents, absent, states, sco
           }
         }}
         placeholder={placeholder}
-        className="max-h-40 min-h-9 flex-1 resize-none border-0 bg-transparent px-2 py-2 shadow-none focus-visible:ring-0 dark:bg-transparent"
+        className="order-first max-h-40 min-h-9 min-w-0 flex-1 basis-full resize-none border-0 bg-transparent px-2 py-2 shadow-none focus-visible:ring-0 @xl/stage:order-none @xl/stage:basis-0 dark:bg-transparent"
       />
+      {/* Where the stage is narrow the field has the first row to itself; project and recipient stay left below it, voice and send right. */}
+      <span aria-hidden className="flex-1 @xl/stage:hidden" />
       {text ? null : (
         <Kbd className="mb-2 hidden lg:inline-flex" title="Mit / ins Eingabefeld">
           /
