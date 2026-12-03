@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../apps/api/src/env.ts";
 // The engine first: it loads the tools before the work modules, as the API's entry does.
 import { stepFinished } from "../apps/api/src/workflow/engine.ts";
-import { designBranch, designFiles, designIn, designSlug, designSummary, machineDesignRules } from "../apps/api/src/workflow/design.ts";
+import { designBranch, designForTicket, designFiles, designIn, designSlug, designSummary, machineDesignRules } from "../apps/api/src/workflow/design.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
 /**
@@ -134,6 +134,23 @@ describe("the design before the plan (orchestration plan O4)", () => {
     expect(plan).toContain("docs/design/termine-buchen.md");
     expect(plan).toContain("[Wireframe: start]");
     expect(plan).not.toContain("<!doctype");
+
+    // Its tickets are built and checked against it, whole, while its file may still miss in a checkout (MNP-12, 03.12.2026).
+    await h.db.prepare(`INSERT INTO tasks (id, tenant_id, project_id, title, status, kind, parent_id) VALUES ('ep', 'owner', 'tb', 'Buchung', 'ready', 'epic', ?), ('tk', 'owner', 'tb', 'Startseite bauen', 'ready', 'task', 'ep')`).bind(id).run();
+    const handed = await designForTicket(h.env as Env, "owner", "tk", 22_000);
+    expect(handed).toContain("Freigegebener Entwurf des Vorhabens „Termine buchen“");
+    expect(handed).toContain("Pull Request https://github.com/devUgur/termine/pull/9");
+    expect(handed).toContain("Kunden buchen einen Termin in drei Schritten");
+    expect(handed).toContain("Wireframe „start“ (docs/design/termine-buchen/start.html)");
+    expect(handed).toContain("<h1>Termin wählen</h1>");
+    // Too little room: the wireframes that do not fit are named with the branch they lie on.
+    const lean = await designForTicket(h.env as Env, "owner", "tk", 900);
+    expect(lean).not.toContain("<!doctype");
+    expect(lean).toContain(`Hier nicht abgedruckt, auf dem Branch ${designBranch(id)}: docs/design/termine-buchen/start.html, docs/design/termine-buchen/bestaetigung.html.`);
+    // A story right under the initiative gets it too; a ticket of an initiative without a design gets nothing.
+    expect(await designForTicket(h.env as Env, "owner", "ep", 22_000)).toContain("Termine buchen");
+    await h.db.prepare("DELETE FROM planning_artifacts WHERE initiative_id = ? AND kind = 'design'").bind(id).run();
+    expect(await designForTicket(h.env as Env, "owner", "tk", 22_000)).toBe("");
   });
 
   it("refuses to approve the plan while the design waits, and a design that cannot be used", async () => {

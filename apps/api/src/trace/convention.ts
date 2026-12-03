@@ -45,6 +45,18 @@ export function ticketBranch(ticket: TicketInGit): string {
   return `agent/${ticket.key}-${slugOf(ticket.title)}`;
 }
 
+/**
+ * The key of another ticket of the same project when a branch carries one, else null. A ticket's work goes on its own
+ * branch: the README ticket MNP-13 once built the start page on "agent/MNP-10-…", the branch of its initiative, and its
+ * pull request competed with the one of the start page's own ticket (03.12.2026).
+ */
+export function foreignTicketKey(branch: string, ticket: TicketInGit): string | null {
+  const own = keyParts(ticket.key);
+  const named = branch.match(/^agent\/([A-Za-z][A-Za-z0-9]*)-(\d+)(?=-|$)/);
+  if (!named || named[1]!.toUpperCase() !== own.prefix.toUpperCase()) return null;
+  return Number(named[2]) === own.number ? null : `${own.prefix}-${Number(named[2])}`;
+}
+
 const keyParts = (key: string) => {
   const [prefix, number] = key.split("-");
   return { prefix: prefix ?? "", number: Number(number) };

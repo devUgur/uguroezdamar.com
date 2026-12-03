@@ -6,7 +6,7 @@ import { z } from "zod";
 import { defineTool, repoInput, text } from "../core/tool.ts";
 import { actorNode, recordEdges } from "../knowledge/graph.ts";
 import { taskBaseSha } from "../work/base.ts";
-import { ticketOf, ticketPullBody, ticketPullTitle, withTicketTrailer } from "../trace/convention.ts";
+import { foreignTicketKey, ticketBranch, ticketOf, ticketPullBody, ticketPullTitle, withTicketTrailer, type TicketInGit } from "../trace/convention.ts";
 
 const API = "https://api.github.com";
 const MAX_FILE_CHARS = 60_000;
@@ -64,6 +64,14 @@ function assertWritableBranch(branch: string, policy: RepoPolicy, purpose: "comm
       ? `Commits nur auf Branches "${BRANCH_PREFIX}…" (sie starten von ${WORK_BRANCH}), nie direkt auf ${WORK_BRANCH} oder ${policy.defaultBranch}; danach Pull Request nach ${WORK_BRANCH} öffnen.`
       : `In diesem Projekt nur auf Branches "${BRANCH_PREFIX}…" schreiben, nie auf ${policy.defaultBranch}; danach Pull Request öffnen.`,
   );
+}
+
+/** A ticket's work goes on its own branch, never on the branch of another ticket of the project (ADR 0062, N4). */
+function assertOwnTicketBranch(branch: string, ticket: TicketInGit | null): void {
+  const foreign = ticket ? foreignTicketKey(branch, ticket) : null;
+  if (foreign && ticket) {
+    throw new ToolInputError(`"${branch}" gehört zu ${foreign}, nicht zu deinem Ticket ${ticket.key}. Arbeite auf ${ticketBranch(ticket)}; die Arbeit an ${foreign} gehört nicht in dieses Ticket.`);
+  }
 }
 
 /** The account a GitHub path belongs to (/repos/owner/name/...), which selects the app installation. */
@@ -260,6 +268,7 @@ const commitFiles = defineTool({
     assertWritableBranch(branch, policy, "commit");
     // The ticket's key goes into every commit as a trailer, written by the platform (ADR 0062, N4).
     const ticket = await ticketOf(context.env, context.tenantId, context.taskId);
+    assertOwnTicketBranch(branch, ticket);
     const message = ticket ? withTicketTrailer(args.message, ticket.key) : args.message;
     const files: FileChange[] = args.files;
 
@@ -350,12 +359,16 @@ const openPullRequest = defineTool({
   async already(args, context) {
     const policy = await policyOf(context);
     assertWritableBranch(args.branch, policy, "pull");
+    assertOwnTicketBranch(args.branch, await ticketOf(context.env, context.tenantId, context.taskId));
     return openPull(context, args.branch, pullBase(policy, args.branch));
   },
   async run(args, context) {
     const policy = await policyOf(context);
     const { branch } = args;
     assertWritableBranch(branch, policy, "pull");
+    // A ticket's pull request carries its key in the title and closes it in the text (ADR 0062, N4); a release does not.
+    const ticket = branch.startsWith(BRANCH_PREFIX) ? await ticketOf(context.env, context.tenantId, context.taskId) : null;
+    assertOwnTicketBranch(branch, ticket);
     const base = pullBase(policy, branch);
     // Repeating the call is harmless: an open pull request of this branch into the same base is returned as it is.
     const open = await openPull(context, branch, base).catch(() => null);
@@ -363,8 +376,6 @@ const openPullRequest = defineTool({
       await recordPull(context, open, args.title);
       return open;
     }
-    // A ticket's pull request carries its key in the title and closes it in the text (ADR 0062, N4); a release does not.
-    const ticket = branch.startsWith(BRANCH_PREFIX) ? await ticketOf(context.env, context.tenantId, context.taskId) : null;
     const title = ticket ? ticketPullTitle(args.title, ticket.key) : args.title;
     const body = ticket ? ticketPullBody(args.body, ticket.key, context.env.OFFICE_ORIGIN, ticket.closes) : args.body;
     const pull = await gh<{ number: number; html_url: string }>(context, `/repos/${context.repo}/pulls`, {

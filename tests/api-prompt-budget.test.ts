@@ -21,7 +21,9 @@ describe("prompt budget", () => {
     expect(fixedPart("chef").size).toBeLessThan(8_650);
     // +knowledge_search in stage 3 (26.11.2026): about 260 characters for the reviewer.
     // +the verification rule for every role (local-developer-plan.md, 30.11.2026): about 270 characters; measured 5,302.
-    expect(fixedPart("reviewer").size).toBeLessThan(5_450);
+    // +what QA does not send back (MNP-12 three times, 03.12.2026): the design in the order, no CI, another ticket's pull
+    // request, what only a person can check; measured 5,930.
+    expect(fixedPart("reviewer").size).toBeLessThan(6_050);
   });
 
   it("keeps every working rule of the Assistent, who reads and hands work on (orchestration plan O2)", () => {

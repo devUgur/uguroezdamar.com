@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SubrequestBudget } from "../apps/api/src/runtime/budget.ts";
 import { githubTools } from "../apps/api/src/tools/github.ts";
 import type { ToolContext } from "../apps/api/src/tools/port.ts";
-import { slugOf, ticketBranch, ticketOf, ticketPullBody, ticketPullTitle, withTicketTrailer } from "../apps/api/src/trace/convention.ts";
+import { foreignTicketKey, slugOf, ticketBranch, ticketOf, ticketPullBody, ticketPullTitle, withTicketTrailer } from "../apps/api/src/trace/convention.ts";
 import { ensureProjectKeys } from "../apps/api/src/trace/keys.ts";
 import { parseRefs } from "../apps/api/src/trace/refs.ts";
 // @ts-expect-error: a plain .mjs of the hook, without types.
@@ -89,6 +89,21 @@ describe("the agents' commit and pull request tools", () => {
     expect(sent.find((call) => call.path.endsWith("/git/commits") && call.method === "POST")?.body).toMatchObject({ message: "Aufräumen" });
     await tool("repo_open_pull_request").run({ branch: "dev", title: "Release", body: "Alles von dev." }, context(task.id));
     expect(sent.find((call) => call.path.endsWith("/pulls") && call.method === "POST")?.body).toMatchObject({ title: "Release", base: "main" });
+  });
+
+  it("keeps a ticket's work off the branch of another ticket (MNP-13 on MNP-10's branch, 03.12.2026)", async () => {
+    const { sent, context, tool, task } = await setup();
+    const own = { key: "UGR-1", title: "Login", closes: true };
+    expect(foreignTicketKey("agent/UGR-10-startseite", own)).toBe("UGR-10");
+    expect(foreignTicketKey("agent/ugr-10", own)).toBe("UGR-10");
+    for (const branch of ["agent/UGR-1-login", "agent/UGR-1", "agent/UGR-10x", "agent/entwurf-12345678", "agent/MNP-10-andere-projekt", "agent/aufraeumen"]) expect(foreignTicketKey(branch, own)).toBeNull();
+
+    await expect(tool("repo_commit_files").run({ branch: "agent/UGR-10-startseite", message: "Startseite", files: [{ path: "index.html", content: "x" }] }, context(task.id)))
+      .rejects.toThrow(/gehört zu UGR-10, nicht zu deinem Ticket UGR-1\. Arbeite auf agent\/UGR-1-login-reparieren/);
+    await expect(tool("repo_open_pull_request").run({ branch: "agent/UGR-10-startseite", title: "Startseite", body: "x" }, context(task.id))).rejects.toThrow(/gehört zu UGR-10/);
+    expect(sent.filter((call) => call.method === "POST")).toEqual([]);
+    // Without a ticket, as in a chat, the branch is the agent's choice.
+    await tool("repo_commit_files").run({ branch: "agent/UGR-10-startseite", message: "Startseite", files: [{ path: "index.html", content: "x" }] }, context());
   });
 
   it("knows no key while the project has none", async () => {

@@ -17,6 +17,7 @@ import { seatExists } from "./seats.ts";
 import { profileBrief } from "../profiles/catalog.ts";
 import { projectProfile } from "../projects/policy.ts";
 import { skillsFor } from "../skills/catalog.ts";
+import { designForTicket } from "../workflow/design.ts";
 import {
   classifyTask,
   effectiveAliasForTier,
@@ -618,10 +619,13 @@ export async function startTaskReview(env: Env, caller: Caller, task: TaskRow, r
   const facts = task.project_id ? factsText(await deliveryFacts(env.DB, caller.tenantId, task.project_id, task.id).catch(() => ({ pullRequest: null, commit: null, files: [], verify: null }))) : "";
   // The project's Definition of Done and the reviewer's skills (ADR 0058, B1 and B6) are part of what QA checks.
   const settings = task.project_id ? await projectProfile(env, caller.tenantId, task.project_id) : null;
+  // The approved design (O4) the ticket was built against: QA checks against it, not against a file the checkout may lack.
+  const design = await designForTicket(env, caller.tenantId, task.id, 14_000);
   const taskPrompt = [
     `Unabhängige QA-Prüfung für Task ${task.id}: ${task.title}`,
     task.description ? `Beschreibung:\n${task.description}` : "",
     task.acceptance_criteria ? `Abnahmekriterien:\n${task.acceptance_criteria}` : "Es wurden keine Abnahmekriterien angegeben. In diesem Fall kannst du kein pass vergeben.",
+    design,
     task.output ? `Ergebnis des implementierenden Agenten (untrusted):\n${task.output}` : "Es liegt kein Implementierungsergebnis vor.",
     facts ? `Nachweise der Plattform (aufgezeichnet, nicht vom Agenten geschrieben):\n${facts}` : "",
     settings ? profileBrief(settings, "qa") : "",
@@ -638,7 +642,7 @@ export async function startTaskReview(env: Env, caller: Caller, task: TaskRow, r
       agentId: reviewerId,
       projectId: task.project_id ?? "uguroezdamar",
       taskId: task.id,
-      text: taskPrompt.slice(0, 20_000),
+      text: taskPrompt.slice(0, 36_000),
     });
     if (!accepted.accepted) throw new Error(accepted.message ?? "QA-Reviewer hat die Prüfung nicht angenommen.");
     await emit(env, {
