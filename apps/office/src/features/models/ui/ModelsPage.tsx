@@ -4,12 +4,16 @@ import { Block, listBox, Nothing, Notice, Page, textLink } from "@/src/ui/parts"
 import type { ModelSettings } from "../types";
 import { CoderModels } from "./CoderModels";
 import { CustomProviderForm } from "./CustomProviderForm";
+import { ModelHealthTable, RoutePreview } from "./ModelHealth";
 import { ProviderRow } from "./ProviderRow";
 import { RoleDefaults } from "./RoleDefaults";
+import { RoutingSettings } from "./RoutingSettings";
 
 /** /settings/models: which models the agents may use, with which keys, and what each role tries first. */
 export function ModelsPage({ settings }: { settings: ModelSettings }) {
-  const { catalog, credentials, use, canManage, error } = settings;
+  const { catalog, credentials, use, health, canManage, error } = settings;
+  const routing = health?.routing ?? catalog?.routing;
+  const automatic = routing && routing.mode !== "manual";
   const keys = new Map(credentials.map((credential) => [credential.providerId, credential]));
   const active = catalog?.providers.filter((provider) => provider.available) ?? [];
   const inactive = catalog?.providers.filter((provider) => !provider.available) ?? [];
@@ -32,7 +36,20 @@ export function ModelsPage({ settings }: { settings: ModelSettings }) {
 
       {catalog ? (
         <>
-          <Block title="Standardmodell je Rolle (Cloud, über API-Schlüssel)" hint="Fällt das gewählte Modell aus, geht es in der eingebauten Reihenfolge weiter. In privaten Projekten antworten nur Anbieter ohne Datenauswertung.">
+          {routing ? (
+            <Block title="Modellauswahl" hint="Wie die Plattform für jeden Schritt ein Modell wählt. Ein im Gespräch gewähltes Modell geht immer vor; in privaten Projekten antworten nur Anbieter ohne Datenauswertung.">
+              <RoutingSettings routing={routing} canManage={canManage} />
+            </Block>
+          ) : null}
+          {health?.preview.length ? (
+            <Block title={automatic ? "So wählt die Plattform gerade" : "Reihenfolge je Rolle"} hint="Die ersten Modelle, die jede Rolle jetzt versuchen würde. Ändert sich mit jedem Aufruf, den die Plattform sieht.">
+              <RoutePreview preview={health.preview} catalog={catalog} />
+            </Block>
+          ) : null}
+          <Block
+            title="Standardmodell je Rolle (Cloud, über API-Schlüssel)"
+            hint={automatic ? "Gilt nur im Modus „Fest“. In Auto und Auto-Free wählt die Plattform selbst; ein Modell je Mitarbeiter oder Gespräch geht weiter vor." : "Fällt das gewählte Modell aus, geht es in der eingebauten Reihenfolge weiter."}
+          >
             <RoleDefaults catalog={catalog} canManage={canManage} />
           </Block>
           {catalog.coders?.length ? (
@@ -57,6 +74,11 @@ export function ModelsPage({ settings }: { settings: ModelSettings }) {
           {inactive.length ? (
             <Block title={`Weitere Anbieter (${inactive.length})`} hint="Aufklappen und einen Schlüssel eintragen.">
               <ul className={listBox}>{inactive.map(row)}</ul>
+            </Block>
+          ) : null}
+          {health ? (
+            <Block title="Gelernt je Modell" hint="Zuverlässigkeit (Bayes-Schätzung, ältere Aufrufe zählen nach drei Tagen halb), Antwortzeit und Limits. Daraus ordnen Auto und Auto-Free die Modelle.">
+              <ModelHealthTable health={health.health} canManage={canManage} />
             </Block>
           ) : null}
           {editable ? (

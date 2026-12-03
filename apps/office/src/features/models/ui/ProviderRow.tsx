@@ -3,7 +3,7 @@ import { Badge, Input } from "@ugur/ui";
 import { usd } from "@/src/lib/format";
 import { ActionForm, Submit } from "@/src/ui/ActionForm";
 import { Dot, textLink } from "@/src/ui/parts";
-import { deleteProviderKey, saveProviderKey, verifyProviderKey } from "../actions";
+import { deleteProviderKey, saveProviderKey, setFreeTier, verifyProviderKey } from "../actions";
 import type { Credential, Provider, ProviderUse } from "../types";
 import { ModelList } from "./ModelList";
 
@@ -36,6 +36,8 @@ export function ProviderRow({ provider, credential, use, editable }: ProviderRow
   const { id, label, models } = provider;
   const keyed = provider.keySource !== "builtin";
   const problem = Boolean(credential?.lastError) || use?.blocked === true;
+  // A paid provider whose key may sit on a free tier (Groq, Cerebras, Mistral): the owner says so, the platform cannot tell.
+  const offersFreeTier = provider.paid || credential?.freeTier === true;
   return (
     <li>
       <details className="group">
@@ -47,6 +49,7 @@ export function ProviderRow({ provider, credential, use, editable }: ProviderRow
               {credential ? `${KEY.tenant} …${credential.keyHint}` : KEY[provider.keySource]} · {models.length} Modelle
             </span>
           </span>
+          {provider.free === "all" ? <Badge variant="outline">kostenlos</Badge> : provider.free === "some" ? <Badge variant="outline">teils kostenlos</Badge> : null}
           {provider.trainsOnData ? <Badge variant="outline">wertet Daten aus</Badge> : null}
           <span className="hidden shrink-0 text-right text-xs text-muted-foreground @xl:block">
             {use?.calls ? <span className="block font-mono tabular-nums text-foreground">{usd(use.costUsd)} · {use.calls} ×</span> : <span className="block">{provider.paid ? "kostenpflichtig" : "kostenlos"}</span>}
@@ -62,10 +65,21 @@ export function ProviderRow({ provider, credential, use, editable }: ProviderRow
           {credential ? <Test credential={credential} /> : null}
           {keyed && editable ? (
             <div className="flex flex-wrap items-center gap-2">
-              <ActionForm action={saveProviderKey} values={{ providerId: id, label }} clear className="flex min-w-60 flex-1 items-center gap-2" aria-label={`Schlüssel für ${label}`}>
-                <Input name="apiKey" type="password" autoComplete="off" spellCheck={false} required minLength={8} aria-label={`API-Schlüssel für ${label}`} placeholder={credential ? "Neuen Schlüssel eintragen" : "API-Schlüssel eintragen"} className="h-8" />
+              <ActionForm action={saveProviderKey} values={{ providerId: id, label, ...(offersFreeTier && !credential ? { offersFreeTier: "1" } : {}) }} clear className="flex min-w-60 flex-1 flex-wrap items-center gap-2" aria-label={`Schlüssel für ${label}`}>
+                <Input name="apiKey" type="password" autoComplete="off" spellCheck={false} required minLength={8} aria-label={`API-Schlüssel für ${label}`} placeholder={credential ? "Neuen Schlüssel eintragen" : "API-Schlüssel eintragen"} className="h-8 min-w-48 flex-1" />
+                {offersFreeTier && !credential ? (
+                  <label className="flex items-center gap-1.5 text-xs">
+                    <input name="freeTier" type="checkbox" className="size-4 accent-primary" />
+                    kostenlose Stufe
+                  </label>
+                ) : null}
                 <Submit>{credential ? "Ersetzen" : "Speichern"}</Submit>
               </ActionForm>
+              {credential && offersFreeTier ? (
+                <ActionForm action={setFreeTier} values={{ providerId: id, freeTier: credential.freeTier ? "false" : "true" }}>
+                  <Submit variant="outline">{credential.freeTier ? "Doch kostenpflichtig" : "Ist kostenlose Stufe"}</Submit>
+                </ActionForm>
+              ) : null}
               {(credential || provider.keySource === "environment") && provider.canDiscover ? (
                 <ActionForm action={verifyProviderKey} values={{ providerId: id }}>
                   <Submit variant="outline">Testen und Modelle laden</Submit>

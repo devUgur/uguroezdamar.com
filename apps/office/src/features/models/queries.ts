@@ -3,7 +3,7 @@ import "server-only";
 import { agentsApi } from "@/src/adapters/agents-api";
 import { requireSession } from "@/src/adapters/session";
 import { reason } from "@/src/adapters/viewer";
-import type { Catalog, Credential, ModelSettings, ProviderUse } from "./types";
+import type { Catalog, Credential, ModelHealth, ModelSettings, ProviderUse } from "./types";
 
 interface Account {
   providerId: string;
@@ -39,13 +39,15 @@ async function loadUse(email: string): Promise<Record<string, ProviderUse>> {
 export async function getModelSettings(): Promise<ModelSettings> {
   const { email, canManage } = await requireSession("/settings/models");
   try {
-    const [catalog, stored, use] = await Promise.all([
+    const [catalog, stored, use, health] = await Promise.all([
       agentsApi<Catalog>("/api/models", email),
       agentsApi<{ keyStore: boolean; credentials: Credential[] }>("/api/providers/credentials", email),
       loadUse(email),
+      // An API from before ADR 0066 has no health; the page then shows the settings without it.
+      agentsApi<ModelHealth>("/api/models/health", email, { quiet: true }).catch(() => null),
     ]);
-    return { catalog: { ...catalog, defaults: catalog.defaults ?? [], keyStore: catalog.keyStore ?? stored.keyStore }, credentials: stored.credentials, use, canManage, error: null };
+    return { catalog: { ...catalog, defaults: catalog.defaults ?? [], keyStore: catalog.keyStore ?? stored.keyStore }, credentials: stored.credentials, use, health, canManage, error: null };
   } catch (error) {
-    return { catalog: null, credentials: [], use: {}, canManage, error: reason(error) };
+    return { catalog: null, credentials: [], use: {}, health: null, canManage, error: reason(error) };
   }
 }

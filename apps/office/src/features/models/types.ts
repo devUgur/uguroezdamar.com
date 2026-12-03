@@ -13,6 +13,10 @@ export interface ProviderModel {
   offPeakFactor?: number | null;
   /** Listed by the provider for this key, not part of the curated list. */
   discovered?: boolean;
+  /** Costs nothing (free tier, ":free" model); missing from an API before ADR 0066. */
+  free?: boolean;
+  /** Estimated quality 0–1 from the name. */
+  quality?: number;
 }
 
 export interface Provider {
@@ -28,7 +32,56 @@ export interface Provider {
   paid: boolean;
   custom: boolean;
   canDiscover: boolean;
+  /** Which models cost nothing: all, some (OpenRouter's ":free"), none. */
+  free?: "all" | "some" | "none";
+  /** False: never chosen automatically (own GPUs). */
+  autoRoute?: boolean;
   models: ProviderModel[];
+}
+
+export type RoutingMode = "manual" | "auto" | "free";
+export type Priority = "balanced" | "quality" | "speed" | "cost";
+
+/** How the tenant wants models chosen (agent API, ADR 0066). */
+export interface RoutingPolicy {
+  mode: RoutingMode;
+  priority: Priority;
+  paidFallback: boolean;
+  maxAttempts: number;
+  explore: boolean;
+  updatedBy: string | null;
+  updatedAt: number | null;
+}
+
+/** What the platform learned about one model; model "" is the provider as a whole. */
+export interface HealthEntry {
+  provider: string;
+  providerLabel: string;
+  model: string;
+  free: boolean;
+  calls: number;
+  reliability: number;
+  latencyMs: number | null;
+  firstTokenMs: number | null;
+  cooldownUntil: number | null;
+  lastStatus: number | null;
+  lastError: string | null;
+  contextLimit: number | null;
+  noTools: boolean;
+  updatedAt: number;
+}
+
+/** The order a role would try now. */
+export interface PreviewEntry {
+  alias: string;
+  targets: { provider: string; model: string; score: number | null; note: string; free: boolean }[];
+  skipped: number;
+}
+
+export interface ModelHealth {
+  routing: RoutingPolicy;
+  health: HealthEntry[];
+  preview: PreviewEntry[];
 }
 
 export interface ModelDefault {
@@ -56,6 +109,8 @@ export interface Catalog {
   defaults: ModelDefault[];
   agentAliases: Record<string, string>;
   keyStore: boolean;
+  /** Missing from an API before ADR 0066. */
+  routing?: RoutingPolicy;
 }
 
 /** A stored key as the portal sees it: never the key, only its last four characters. */
@@ -65,6 +120,8 @@ export interface Credential {
   baseUrl: string | null;
   trainsOnData: boolean | null;
   keyHint: string;
+  /** The owner said the key is on a free tier; null: as the provider is configured. */
+  freeTier?: boolean | null;
   models: string[] | null;
   verifiedAt: number | null;
   lastError: string | null;
@@ -83,6 +140,8 @@ export interface ProviderUse {
 
 export interface ModelSettings {
   use: Record<string, ProviderUse>;
+  /** Null when the API cannot tell yet; the page works without it. */
+  health: ModelHealth | null;
   catalog: Catalog | null;
   credentials: Credential[];
   canManage: boolean;
