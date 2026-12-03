@@ -120,6 +120,16 @@ describe("the Git mirror from GitHub's webhooks (ADR 0062, N3)", () => {
     expect(await h.db.one("SELECT COUNT(*) AS n FROM git_commits")).toMatchObject({ n: 3 });
   });
 
+  it("reads a history longer than D1 binds in one statement", async () => {
+    const gh = fakeGithub();
+    const { hook, log } = await setup();
+    let head = gh.commit("c0", "Anfang");
+    for (let n = 1; n < 150; n += 1) head = gh.commit(`c${n}`, `Schritt ${n}`, [head]);
+    gh.branches.set("dev", head);
+    expect((await hook("push", { ref: "refs/heads/dev", after: head, repository: { full_name: REPO }, commits: [] })).body).toMatchObject({ mirrored: 150 });
+    expect((await log("?limit=200")).commits).toHaveLength(150);
+  });
+
   it("keeps a push without GitHub's answer and lets the reconciliation finish it", async () => {
     const gh = fakeGithub();
     const { h, ticket, hook, log } = await setup({});

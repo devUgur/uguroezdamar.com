@@ -222,13 +222,23 @@ export async function setCiState(env: Env, project: MirrorProject, sha: string, 
   return result.meta.changes > 0;
 }
 
+/** A list in parts small enough for one statement: D1 binds at most 100 values, a few go to tenant and project. */
+export function inChunks<T>(list: readonly T[], size = 90): T[][] {
+  const parts: T[][] = [];
+  for (let start = 0; start < list.length; start += size) parts.push(list.slice(start, start + size));
+  return parts;
+}
+
 /** Which of these SHAs the mirror already has with their parents. */
 async function knownWithParents(env: Env, project: MirrorProject, shas: string[]): Promise<Set<string>> {
-  if (!shas.length) return new Set();
-  const { results } = await env.DB.prepare(
-    `SELECT sha FROM git_commits WHERE tenant_id = ? AND project_id = ? AND parents IS NOT NULL AND sha IN (${shas.map(() => "?").join(", ")})`,
-  ).bind(project.tenantId, project.projectId, ...shas).all<{ sha: string }>();
-  return new Set(results.map((row) => row.sha));
+  const known = new Set<string>();
+  for (const part of inChunks(shas)) {
+    const { results } = await env.DB.prepare(
+      `SELECT sha FROM git_commits WHERE tenant_id = ? AND project_id = ? AND parents IS NOT NULL AND sha IN (${part.map(() => "?").join(", ")})`,
+    ).bind(project.tenantId, project.projectId, ...part).all<{ sha: string }>();
+    for (const row of results) known.add(row.sha);
+  }
+  return known;
 }
 
 /**

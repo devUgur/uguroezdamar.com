@@ -66,6 +66,9 @@ export interface SqliteSql extends SqlPort {
   prepare(query: string): SqliteStatement;
 }
 
+/** D1's limit of bound values per statement (https://developers.cloudflare.com/d1/platform/limits/). */
+export const D1_MAX_BINDINGS = 100;
+
 export function sqliteSql(db: DatabaseSync): SqliteSql {
   const statement = (sql: string, params: unknown[] = []): SqliteStatement => {
     const prepare = () => {
@@ -73,6 +76,8 @@ export function sqliteSql(db: DatabaseSync): SqliteSql {
       if (placeholders(sql) !== params.length) {
         throw new Error(`D1_ERROR: Wrong number of parameter bindings for SQL query. (${placeholders(sql)} placeholders, ${params.length} values)`);
       }
+      // D1 binds at most 100 values per statement; more fails only on Cloudflare unless it fails here too.
+      if (params.length > D1_MAX_BINDINGS) throw new Error(`D1_ERROR: too many SQL variables (${params.length} > ${D1_MAX_BINDINGS})`);
       const expanded = positional(sql, params);
       return { query: db.prepare(expanded.sql), values: expanded.values };
     };

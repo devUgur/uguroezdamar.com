@@ -3,6 +3,7 @@ import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { findTaskIdByKey, parseTaskKey, taskKey } from "./keys.ts";
 import { checkTracePolicy, parseTracePolicy } from "./rules.ts";
+import { inChunks } from "./mirror.ts";
 import { syncProject } from "./sync.ts";
 
 /**
@@ -90,18 +91,23 @@ async function gitLog(env: Env, tenantId: string, projectId: string, url: URL): 
   ).bind(tenantId, projectId, ...binds, limit + 1).all<CommitRow>();
   const page = commits.slice(0, limit);
   const shas = page.map((commit) => commit.sha);
-  const [refs, links] = shas.length
-    ? await Promise.all([
-        env.DB.prepare(`SELECT kind, name, sha FROM git_refs WHERE tenant_id = ? AND project_id = ? AND sha IN (${placeholders(shas.length)})`)
-          .bind(tenantId, projectId, ...shas).all<{ kind: string; name: string; sha: string }>(),
-        env.DB.prepare(
-          `SELECT l.ref, l.task_id, l.action, l.source, t.title, t.status, t.number, p.key AS project_key
-             FROM work_links l JOIN tasks t ON t.tenant_id = l.tenant_id AND t.id = l.task_id
-             LEFT JOIN projects p ON p.tenant_id = t.tenant_id AND p.id = t.project_id
-            WHERE l.tenant_id = ? AND l.project_id = ? AND l.kind = 'commit' AND l.ref IN (${placeholders(shas.length)})`,
-        ).bind(tenantId, projectId, ...shas).all<LinkRow>(),
-      ])
-    : [{ results: [] }, { results: [] }];
+  // A page holds up to 500 commits; D1 binds at most 100 values per statement, so refs and links come in parts.
+  const refs: { results: { kind: string; name: string; sha: string }[] } = { results: [] };
+  const links: { results: LinkRow[] } = { results: [] };
+  for (const part of inChunks(shas)) {
+    const [partRefs, partLinks] = await Promise.all([
+      env.DB.prepare(`SELECT kind, name, sha FROM git_refs WHERE tenant_id = ? AND project_id = ? AND sha IN (${placeholders(part.length)})`)
+        .bind(tenantId, projectId, ...part).all<{ kind: string; name: string; sha: string }>(),
+      env.DB.prepare(
+        `SELECT l.ref, l.task_id, l.action, l.source, t.title, t.status, t.number, p.key AS project_key
+           FROM work_links l JOIN tasks t ON t.tenant_id = l.tenant_id AND t.id = l.task_id
+           LEFT JOIN projects p ON p.tenant_id = t.tenant_id AND p.id = t.project_id
+          WHERE l.tenant_id = ? AND l.project_id = ? AND l.kind = 'commit' AND l.ref IN (${placeholders(part.length)})`,
+      ).bind(tenantId, projectId, ...part).all<LinkRow>(),
+    ]);
+    refs.results.push(...partRefs.results);
+    links.results.push(...partLinks.results);
+  }
   const last = page.at(-1);
   return json({
     commits: page.map((commit) => ({

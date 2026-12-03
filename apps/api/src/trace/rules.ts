@@ -4,6 +4,7 @@ import { transitionTask, type TaskStatus } from "../work/transition.ts";
 import { OPEN } from "../workflow/run-store.ts";
 import { ciStateOf } from "./ci.ts";
 import { encodePath, repoReader, TraceGithubError } from "./github.ts";
+import { inChunks } from "./mirror.ts";
 import { revertOf } from "./refs.ts";
 
 /**
@@ -187,11 +188,13 @@ export interface PushFacts {
 /** R1, R5 and R7 for a push. */
 export async function applyPushRules(env: Env, project: RuleProject, push: PushFacts): Promise<number> {
   const shas = [...new Set(push.pushed.map((sha) => sha.toLowerCase()).filter((sha) => /^[0-9a-f]{40}$/.test(sha)))].slice(0, 250);
-  const links = shas.length
-    ? (await env.DB.prepare(
-        `SELECT task_id, ref, action FROM work_links WHERE tenant_id = ? AND project_id = ? AND kind = 'commit' AND ref IN (${shas.map(() => "?").join(", ")})`,
-      ).bind(project.tenantId, project.projectId, ...shas).all<{ task_id: string; ref: string; action: "ref" | "close" }>()).results
-    : [];
+  const links: { task_id: string; ref: string; action: "ref" | "close" }[] = [];
+  for (const part of inChunks(shas)) {
+    const { results } = await env.DB.prepare(
+      `SELECT task_id, ref, action FROM work_links WHERE tenant_id = ? AND project_id = ? AND kind = 'commit' AND ref IN (${part.map(() => "?").join(", ")})`,
+    ).bind(project.tenantId, project.projectId, ...part).all<{ task_id: string; ref: string; action: "ref" | "close" }>();
+    links.push(...results);
+  }
   let changed = 0;
   const integration = push.branch === project.integration;
 
@@ -221,10 +224,10 @@ export async function applyPushRules(env: Env, project: RuleProject, push: PushF
   }
 
   // R7: a revert of a closing commit takes the ticket back.
-  if (shas.length) {
+  for (const part of inChunks(shas)) {
     const { results: commits } = await env.DB.prepare(
-      `SELECT sha, subject, body FROM git_commits WHERE tenant_id = ? AND project_id = ? AND sha IN (${shas.map(() => "?").join(", ")})`,
-    ).bind(project.tenantId, project.projectId, ...shas).all<{ sha: string; subject: string; body: string | null }>();
+      `SELECT sha, subject, body FROM git_commits WHERE tenant_id = ? AND project_id = ? AND sha IN (${part.map(() => "?").join(", ")})`,
+    ).bind(project.tenantId, project.projectId, ...part).all<{ sha: string; subject: string; body: string | null }>();
     for (const commit of commits) {
       const reverted = revertOf(`${commit.subject}\n${commit.body ?? ""}`);
       if (!reverted) continue;
