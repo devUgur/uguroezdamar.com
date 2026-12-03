@@ -1,6 +1,6 @@
 # ADR 0062: Projektkürzel, Ticketschlüssel und Nachverfolgung in Git
 
-- **Status:** angenommen mit den Empfehlungen zu NV1 bis NV10 (Owner, 03.12.2026); N1 und N2 gebaut. Entscheidungen NV1 bis NV10 im [Plan](../../product/traceability-plan.md), Abschnitt 12
+- **Status:** angenommen mit den Empfehlungen zu NV1 bis NV10 (Owner, 03.12.2026); N1 bis N3 gebaut. Entscheidungen NV1 bis NV10 im [Plan](../../product/traceability-plan.md), Abschnitt 12
 - **Datum:** 03.12.2026
 - **Beteiligte:** Projektverantwortlicher
 - **Ergänzt:** [ADR 0026](0026-agent-work-management.md) (Aufgabenfluss), [ADR 0046](0046-one-github-app-from-a-manifest.md) (GitHub App), [ADR 0059](0059-product-cycle-from-goal-to-merge.md) (Produktzyklus)
@@ -28,7 +28,7 @@ Heute:
    - Angezeigt wird `KEY-N`.
 2. **D1 bleibt führend** (ADR 0026). Git-Daten sind ein **Spiegel** in D1: Commits mit Eltern, Refs, Pull Requests, CI-Zustand, Deployments und die Verknüpfung Ticket ↔ Git-Objekt (`work_links`).
    - Diffs und E-Mail-Adressen werden nicht gespeichert. Diffs werden je SHA bei Bedarf geladen und gecacht.
-3. **Füllen über Ereignisse, Uhr als Fangnetz:** Webhooks `push`, `create`, `delete`, `pull_request`, `check_suite`, `deployment_status`. Dazu Nachladen beim Verbinden (begrenzt) und ein Abgleich der Branch-Köpfe im vorhandenen 15-Minuten-Cron.
+3. **Füllen über Ereignisse, Uhr als Fangnetz:** Webhooks `push`, `pull_request`, `check_suite`, `deployment_status` (`push` meldet auch angelegte und gelöschte Refs, `create` und `delete` sind deshalb nicht nötig; Stand N3 im Plan). Dazu Nachladen beim Verbinden (begrenzt) und ein Abgleich der Branch-Köpfe im vorhandenen 15-Minuten-Cron.
 4. **Bezüge** stehen in Branchname, Commit-Text, Git-Trailern (`Refs:`, `Closes:`), PR-Titel und PR-Text.
    - Ein reiner Parser erkennt nur Kürzel des Mandanten.
    - Für Agenten schreibt die Plattform Branch, Trailer und PR-Titel deterministisch, nicht das Modell.

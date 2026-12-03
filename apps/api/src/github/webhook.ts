@@ -1,12 +1,16 @@
-import { titleFromIssue } from "../trace/keys.ts";
 import type { Env } from "../env.ts";
-import { emit } from "../events.ts";
+import { onCheckSuite, type CheckSuitePayload } from "./events/check-suite.ts";
+import { ISSUE_ACTIONS, onIssue, type IssuePayload } from "./events/issues.ts";
+import { onPullRequest, PULL_REQUEST_ACTIONS, type PullRequestPayload } from "./events/pull-request.ts";
+import { onPush, type PushPayload } from "./events/push.ts";
+import type { EventResult } from "./events/projects.ts";
 
 /**
  * GitHub webhook receiver (ADR 0032). The one thing it must never do is trust a request that is not
  * from GitHub: the signature (HMAC-SHA256 over the raw body with the shared secret) is checked first, in
  * constant time, and a missing secret rejects everything. Deliveries are deduplicated by their id, because
- * GitHub redelivers. It answers fast and does little: it keeps the installation records and caches current.
+ * GitHub redelivers. It keeps the installation records current and hands each repository event to its handler in
+ * events/ (issues, push, pull_request, check_suite; ADR 0062, N3), which check the tenant through projectsForRepo.
  */
 const encoder = new TextEncoder();
 const DELIVERY_TTL_SECONDS = 86_400;
@@ -29,20 +33,6 @@ export async function validSignature(secret: string, body: string, signature: st
 interface InstallationPayload {
   action?: string;
   installation?: { id?: number; repository_selection?: string };
-}
-
-interface IssuePayload {
-  action?: string;
-  repository?: { full_name?: string };
-  issue?: { number?: number; title?: string; body?: string | null; state?: "open" | "closed"; html_url?: string; updated_at?: string };
-}
-
-function issueFields(body: string | null | undefined): { description: string | null; acceptance: string | null } {
-  const text = (body ?? "").replace(/\n?<!-- ugur-task:[^>]+ -->\s*$/, "").trim();
-  const marker = "### Abnahmekriterien\n";
-  const index = text.indexOf(marker);
-  if (index < 0) return { description: text || null, acceptance: null };
-  return { description: text.slice(0, index).trim() || null, acceptance: text.slice(index + marker.length).trim() || null };
 }
 
 const STATUS_OF_ACTION: Record<string, string> = { deleted: "deleted", suspend: "suspended", unsuspend: "active" };
@@ -92,88 +82,23 @@ export async function handleGithubWebhook(request: Request, env: Env): Promise<R
     return reply(202, { ok: true, event, action: payload.action ?? null });
   }
 
-  if (event === "issues" && ["opened", "edited", "closed", "reopened"].includes(payload.action ?? "")) {
-    const issuePayload = payload as IssuePayload;
-    const issue = issuePayload.issue;
-    const repo = issuePayload.repository?.full_name?.toLowerCase();
-    if (!issue?.number || !repo || !issue.updated_at) {
-      await markDelivery();
-      return reply(202, { ok: true, ignored: "incomplete_issue_payload" });
-    }
-    // Only tenants that connected the sending installation may be touched; the owner also keeps its hand-installed
-    // app (no installation record). Two tenants with the same repository each get their own linked task updated.
-    const { results: linked } = await env.DB.prepare(
-      `/* tenant:platform */ SELECT t.id, t.tenant_id, t.project_id, t.github_issue_updated_at
-         FROM tasks t JOIN projects p ON p.id = t.project_id AND p.tenant_id = t.tenant_id
-        WHERE lower(p.repo) = ? AND t.github_issue_number = ?
-          AND (t.tenant_id IN (SELECT tenant_id FROM tenant_installations WHERE installation_id = ? AND status = 'active')
-               OR (t.tenant_id = 'owner' AND NOT EXISTS (SELECT 1 FROM tenant_installations WHERE installation_id = ?)))`,
-    )
-      .bind(repo, issue.number, id ?? -1, id ?? -1)
-      .all<{ id: string; tenant_id: string; project_id: string | null; github_issue_updated_at: number | null }>();
-    if (!linked.length) {
-      await markDelivery();
-      return reply(202, { ok: true, ignored: "unlinked_issue" });
-    }
-    const updatedAt = Math.floor(Date.parse(issue.updated_at) / 1000);
-    const fields = issueFields(issue.body);
-    let synced = 0;
-    for (const task of linked) {
-      if (task.github_issue_updated_at !== null && updatedAt <= task.github_issue_updated_at) continue;
-      await env.DB.prepare(
-        "UPDATE tasks SET title = ?, description = ?, acceptance_criteria = ?, github_issue_url = ?, github_issue_state = ?, github_issue_updated_at = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?",
-      ).bind(issue.title ? titleFromIssue(issue.title).slice(0, 200) : "GitHub Issue", fields.description?.slice(0, 10_000) ?? null,
-        fields.acceptance?.slice(0, 5_000) ?? null, issue.html_url ?? null, issue.state ?? "open",
-        updatedAt, task.tenant_id, task.id).run();
-      await emit(env, {
-        tenantId: task.tenant_id,
-        taskId: task.id,
-        projectId: task.project_id ?? undefined,
-        type: "task_updated",
-        data: { source: "github_issue", state: issue.state ?? "open", title: issue.title ?? null },
-      });
-      synced += 1;
-    }
+  const handled = await dispatch(env, event, payload, id);
+  if (handled) {
     await markDelivery();
-    return reply(202, synced ? { ok: true, synced } : { ok: true, ignored: "stale_issue_update" });
-  }
-
-  if (event === "push") {
-    const pushPayload = payload as { ref?: string; repository?: { full_name?: string }; commits?: { added?: string[]; modified?: string[]; removed?: string[] }[] };
-    // ADR 0059, Z4: a change of the goal is marked; the next review of the plan reads the new PRODUCT.md.
-    const goalTouched = (pushPayload.commits ?? []).some((commit) => [...(commit.added ?? []), ...(commit.modified ?? []), ...(commit.removed ?? [])].includes("PRODUCT.md"));
-    const repo = pushPayload.repository?.full_name?.toLowerCase();
-    const ref = pushPayload.ref ?? "";
-    if (!repo || !ref.startsWith("refs/heads/")) {
-      await markDelivery();
-      return reply(202, { ok: true, ignored: "incomplete_push_payload" });
-    }
-    const branch = ref.slice("refs/heads/".length);
-    const { results: projects } = await env.DB.prepare(
-      `/* tenant:platform */ SELECT id, tenant_id, repo, default_branch, write_mode
-         FROM projects
-        WHERE lower(repo) = ? AND status = 'active'
-          AND (tenant_id IN (SELECT tenant_id FROM tenant_installations WHERE installation_id = ? AND status = 'active')
-               OR (tenant_id = 'owner' AND NOT EXISTS (SELECT 1 FROM tenant_installations WHERE installation_id = ?)))`,
-    )
-      .bind(repo, id ?? -1, id ?? -1)
-      .all<{ id: string; tenant_id: string; repo: string; default_branch: string; write_mode: string }>();
-
-    let triggered = 0;
-    for (const project of projects) {
-      const targetBranch = project.write_mode === "dev-first" ? "dev" : project.default_branch;
-      if (branch !== targetBranch) continue;
-      if (goalTouched) await env.DB.prepare("UPDATE projects SET goal_changed_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(project.tenant_id, project.id).run();
-      await env.INDEXER.get(`${project.tenant_id}:${project.id}`)
-        .start({ tenantId: project.tenant_id, projectId: project.id, repo: project.repo, ref: targetBranch })
-        .catch(() => undefined);
-      triggered += 1;
-    }
-    await markDelivery();
-    return reply(202, triggered ? { ok: true, event: "push", reindexed: triggered } : { ok: true, ignored: "push_untracked_branch" });
+    return reply(handled.status, handled.body);
   }
 
   await markDelivery();
-  // Other events (pull_request, check_suite) are accepted and ignored until something consumes them.
+  // Other events and actions are accepted and ignored until something consumes them.
   return reply(202, { ok: true, ignored: event ?? null });
+}
+
+/** The handler of a repository event, or null for one nothing consumes. */
+function dispatch(env: Env, event: string | null, payload: InstallationPayload, installationId: number | undefined): Promise<EventResult> | null {
+  const action = payload.action ?? "";
+  if (event === "issues" && ISSUE_ACTIONS.includes(action)) return onIssue(env, payload as IssuePayload, installationId);
+  if (event === "push") return onPush(env, payload as PushPayload, installationId);
+  if (event === "pull_request" && PULL_REQUEST_ACTIONS.includes(action)) return onPullRequest(env, payload as PullRequestPayload, installationId);
+  if (event === "check_suite") return onCheckSuite(env, payload as CheckSuitePayload, installationId);
+  return null;
 }

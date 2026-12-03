@@ -1,0 +1,53 @@
+import type { Env } from "../../env.ts";
+import { emit } from "../../events.ts";
+import { type GithubCommit, type GithubPull, encodePath, repoReader, TraceGithubError } from "../../trace/github.ts";
+import { fromGithubCommit, recordCommits, recordPullRequest, tenantKeys } from "../../trace/mirror.ts";
+import { type EventResult, projectsForRepo } from "./projects.ts";
+
+export interface PullRequestPayload {
+  action?: string;
+  repository?: { full_name?: string };
+  pull_request?: GithubPull;
+}
+
+export const PULL_REQUEST_ACTIONS = ["opened", "edited", "reopened", "ready_for_review", "converted_to_draft", "synchronize", "closed"];
+
+/**
+ * Mirrors a pull request (ADR 0062, N3) and links it to the tickets of its title, text and branch. On a merge its
+ * commits are fetched and stored: a squash merge takes them off every branch, and only here are they still to be had.
+ */
+export async function onPullRequest(env: Env, payload: PullRequestPayload, installationId: number | undefined): Promise<EventResult> {
+  const pull = payload.pull_request;
+  const repo = payload.repository?.full_name?.toLowerCase();
+  if (!pull?.number || !repo) return { status: 202, body: { ok: true, ignored: "incomplete_pull_request_payload" } };
+  const projects = await projectsForRepo(env, repo, installationId);
+  if (!projects.length) return { status: 202, body: { ok: true, ignored: "pull_request_untracked_repository" } };
+  const merged = payload.action === "closed" && Boolean(pull.merged || pull.merged_at);
+  for (const project of projects) {
+    const mirror = { tenantId: project.tenant_id, projectId: project.id, repo: project.repo };
+    try {
+      const keys = await tenantKeys(env, project.tenant_id);
+      const taskIds = await recordPullRequest(env, mirror, pull, keys);
+      let commits = 0;
+      if (merged) {
+        try {
+          const reader = await repoReader(env, project.tenant_id, project.repo, 4);
+          const list = await reader.get<GithubCommit[]>(`/repos/${encodePath(project.repo)}/pulls/${pull.number}/commits?per_page=100`);
+          commits = (await recordCommits(env, mirror, (list ?? []).map(fromGithubCommit), keys)).commits;
+        } catch (error) {
+          if (!(error instanceof TraceGithubError)) throw error;
+          console.warn("[git] commits of a merged pull request not loaded", project.id, pull.number, error.message);
+        }
+      }
+      await emit(env, {
+        tenantId: project.tenant_id,
+        projectId: project.id,
+        type: "git_updated",
+        data: { kind: "pull_request", action: payload.action ?? null, number: pull.number, merged, commits, taskIds },
+      });
+    } catch (error) {
+      console.error("[git] pull request not mirrored", project.id, error instanceof Error ? error.message : error);
+    }
+  }
+  return { status: 202, body: { ok: true, event: "pull_request", number: pull.number } };
+}

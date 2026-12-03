@@ -31,6 +31,8 @@ export type EventType =
   | "project_policy_changed"
   | "project_profile_changed"
   | "project_key_changed"
+  /** The Git mirror changed: a push, a pull request, a CI state or a catch-up (trace/, ADR 0062, N3). */
+  | "git_updated"
   | "project_goal_approved"
   | "policy_allowed"
   | "workflow_updated"

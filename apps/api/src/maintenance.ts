@@ -1,11 +1,12 @@
 import type { Env } from "./env.ts";
+import { syncAllProjects } from "./trace/sync.ts";
 import { continueSprints, reapStaleSteps, resumeWaitingSteps } from "./workflow/engine.ts";
 
 /**
  * What the host's clock does regularly: a cron trigger on Cloudflare, the sweep on a Node host. Kept small on purpose,
  * every call costs a Worker request and a few database rows.
  */
-export async function runMaintenance(env: Env): Promise<{ staleSteps: number; startedTickets: number; resumedSteps: number }> {
+export async function runMaintenance(env: Env): Promise<{ staleSteps: number; startedTickets: number; resumedSteps: number; gitSynced: number }> {
   const staleSteps = await reapStaleSteps(env);
   // Steps that wait for a machine start when one reports in; this catches what no event announced (ADR 0055).
   const resumedSteps = await resumeWaitingSteps(env);
@@ -14,5 +15,10 @@ export async function runMaintenance(env: Env): Promise<{ staleSteps: number; st
   // Loaded here, not at the top: that module starts deliveries itself and would close an import circle.
   const { continueRounds } = await import("./evaluation/regression.ts");
   const startedTickets = (await continueSprints(env)) + (await continueRounds(env));
-  return { staleSteps, startedTickets, resumedSteps };
+  // The Git mirror catches up and picks up what a lost webhook left out (ADR 0062, N3).
+  const gitSynced = await syncAllProjects(env).catch((error: unknown) => {
+    console.error("[git] mirror sync failed", error instanceof Error ? error.message : error);
+    return 0;
+  });
+  return { staleSteps, startedTickets, resumedSteps, gitSynced };
 }

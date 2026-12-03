@@ -44,6 +44,7 @@ import { listPreviews } from "./workstation/previews.ts";
 import { handleSprints } from "./work/sprints.ts";
 import { handleTasks } from "./work/tasks.ts";
 import { ensureProjectKeys, handleKeys } from "./trace/keys.ts";
+import { handleGit } from "./trace/routes.ts";
 import { HandoffError, issueHandoff, redeemHandoff } from "./handoff.ts";
 import { handlePolicies } from "./policy/routes.ts";
 import { handleInitiatives } from "./work/initiatives.ts";
@@ -539,6 +540,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
 
   const keys = await handleKeys(request, env, caller, path);
   if (keys) return keys;
+  const git = await handleGit(request, env, caller, path, new URL(request.url));
+  if (git) return git;
   const tasks = await handleTasks(request, env, caller, path);
   if (tasks) return tasks;
 

@@ -312,6 +312,20 @@ Senkrecht geschnitten: Jeder Schritt enthält Daten, API, Oberfläche und Szenar
 | Beweis | `tests/task-transitions.test.ts`: Wächter (kein `status =` in einem `UPDATE tasks` außerhalb von `work/transition.ts`), Regeln je Quelle, Protokoll von Hand und im Bulk, kein Eintrag ohne Bewegung, Abnahme, fremder Mandant; auf SQLite und Postgres. Alle bisherigen Tests unverändert grün |
 | Offen | Den Verlauf eines Tickets zeigt das Office mit N7 (Block *Entwicklung*); `transitionsOf` liefert ihn schon |
 
+### Stand N3 (03.12.2026)
+
+| Teil | Stand |
+| --- | --- |
+| Daten | gebaut: Migration `0063_git_mirror.sql`. `git_commits` (Eltern, Autor als Login, Name und Hash, Betreff, Text, Co-Autoren, CI), `git_refs`, `pull_requests`, `work_links`, `git_sync_state`; mandantengebunden, im Datenkatalog unter *Projekte*; Postgres-Schema nachgezogen. `deployments` folgt mit N7 |
+| Parser | gebaut: `trace/refs.ts`. Nur Kürzel des Mandanten samt Aliasen; Trailer, schließende Wörter (auch deutsch, auch Listen), Branchnamen, Revert, Cherry-Pick, Co-Autoren. Nichts aus Code, URLs und E-Mail-Adressen. Adressen werden vor dem Speichern entfernt (NV7) |
+| Webhooks | gebaut: `github/webhook.ts` prüft Signatur und Duplikate und verteilt an `github/events/` (`issues`, `push`, `pull_request`, `check_suite`); die Mandantenprüfung steht einmal in `events/projects.ts`. Ein Push holt die Commits hinter dem neuen Kopf mit ihren Eltern von GitHub und setzt den Kopf; ohne Antwort von GitHub bleiben die Commits des Payloads ohne Eltern, und der Abgleich holt den Rest. Ein gemergter PR lädt seine Commits (Squash). Der CI-Zustand kommt aus allen Suites eines Commits |
+| Abweichungen | `push` meldet auch angelegte und gelöschte Branches und Tags, deshalb abonniert die App weder `create` noch `delete`. Nachladen über die REST-Commit-Liste statt GraphQL: gleiche Daten, keine zweite Schnittstelle. `deployment_status` kommt mit N7 |
+| Fangnetz | gebaut: `trace/sync.ts` im 15-Minuten-Cron (`maintenance.ts`). Abgleich der Branch-Köpfe gegen GitHub, Nachladen von Integrations- und Standardbranch seitenweise bis 2.000 Commits oder zwölf Monate (NV8), fortgesetzt über `git_sync_state`. Budget je Projekt und Tick, wechselnder Startpunkt bei vielen Projekten |
+| HTTP | gebaut: `trace/routes.ts`. `GET /api/projects/:id/git/log` (Seiten über `before`, Filter `ticket=UGR-42` und `q=`), `GET …/git/refs` (Köpfe, offene PRs, Stand des Einlesens), `POST …/git/sync` (nur mit `github:write`; ein Fehler bei GitHub ist eine Fehlerantwort, keine leere Liste) |
+| Live | Ereignis `git_updated` mit Art (`push`, `pull_request`, `ci`, `sync`) und den genannten Tickets |
+| Beweis | `tests/git-mirror.test.ts`: Parser mit Tabellen echter Nachrichten und Grenzfällen, signierte Webhooks gegen ein nachgespieltes GitHub (Push mit Eltern und Bezügen, doppelte Zustellung, Seiten, gelöschter Branch, Push ohne GitHub und Reparatur durch *Neu einlesen*, PR mit Squash-Merge, CI aus mehreren Suites, Cherry-Pick, fremder Mandant, keine Adresse in der Datenbank); auf SQLite und Postgres. `project-keys`, `task-transitions` und `git-mirror` laufen jetzt auch in `pnpm test:pg` |
+| Offen | Der Owner abonniert in den Einstellungen der GitHub App einmal das Ereignis *Push* (das Manifest gilt nur für neu angelegte Apps). Danach auf dev: ein Push mit `UGR-…` steht in Sekunden in `git/log`. Die Oberfläche folgt mit N6 (*Verlauf*) und N7 (*Entwicklung*), die Regeln mit N5 |
+
 - **Nebeneinander möglich:** N1 und N2 haben keine gemeinsamen Dateien. N4 und N6 können parallel laufen, sobald N3 steht.
 - **Zuerst N1:** Der Schlüssel ist ohne alles andere sofort nützlich, und jeder spätere Schritt baut auf ihm auf.
 

@@ -16,7 +16,9 @@ export const APP_PERMISSIONS = {
   metadata: "read",
 } as const;
 
-export const APP_EVENTS = ["issues", "pull_request", "check_suite"] as const;
+// push feeds the Git mirror (ADR 0062, N3); it also reports created and deleted branches and tags, so create and
+// delete are not needed.
+export const APP_EVENTS = ["issues", "pull_request", "check_suite", "push"] as const;
 
 export interface ManifestInput {
   /** Public origin of this API, e.g. https://api-dev.uguroezdamar.com. */
