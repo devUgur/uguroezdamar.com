@@ -17,6 +17,7 @@ import { apiSecrets } from "./commands/api.ts";
 import { cloudflare } from "./commands/cloudflare.ts";
 import { cloudflareSync, cloudflareUsageReport } from "./commands/cloudflare-usage.ts";
 import { setup } from "./commands/setup.ts";
+import { githubAutolinks, hooks, ticket } from "./commands/trace.ts";
 import { smoke } from "./commands/smoke.ts";
 import { run } from "./lib/exec.ts";
 import { accessHint, withSecrets } from "./lib/infisical.ts";
@@ -75,6 +76,9 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
   secrets import <file>      Move declared keys from a .env file into Infisical [--apply] [--overwrite]
   secrets prune [--apply]    Remove retired keys
   secrets run -- <cmd>       Run a command with the stage's secrets exactly as stored
+  ticket [UGR-42 | clear]    The ticket this checkout works on; commits get "Refs: UGR-42" (with the hook)
+  hooks on | off [--replace] Git hook that adds the ticket key to commits (core.hooksPath=tooling/git-hooks)
+  github autolinks [--apply] On GitHub, every project key (UGR-<num>) links to the ticket in the office of --stage
   api secrets [--apply]      Secrets of the agent API (names only); --apply creates one service token per
       [--rotate]             stage in GitHub and Infisical, sets API_URL, asks for optional keys, deploys dev
   db provision [--apply]     Neon project, a branch per stage, connection strings → Infisical
@@ -134,6 +138,9 @@ async function main(): Promise<number> {
     return killPorts({ ports: cliPorts, all: values.all });
   }
   const stage = parseStage(values.stage);
+  // The second word of these is a value (a ticket key) or a switch, not a subcommand.
+  if (command === "ticket") return ticket(sub, stage);
+  if (command === "hooks") return hooks(sub, values.replace);
   switch (`${command} ${sub ?? ""}`.trim()) {
     case "setup":
       return setup({ relink: values.relink, check: values.check, skipNode: values["skip-node"], stage });
@@ -185,6 +192,8 @@ async function main(): Promise<number> {
       return cloudflareUsageReport();
     case "cf sync":
       return cloudflareSync(values.stage ? [stage] : (Object.keys(STAGES) as Stage[]), values.apply);
+    case "github autolinks":
+      return githubAutolinks(stage, values.apply);
     case "api secrets":
       return apiSecrets(values.apply, values.rotate);
     case "secrets audit":

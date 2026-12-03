@@ -6,6 +6,7 @@ import { z } from "zod";
 import { defineTool, repoInput, text } from "../core/tool.ts";
 import { actorNode, recordEdges } from "../knowledge/graph.ts";
 import { taskBaseSha } from "../work/base.ts";
+import { ticketOf, ticketPullBody, ticketPullTitle, withTicketTrailer } from "../trace/convention.ts";
 
 const API = "https://api.github.com";
 const MAX_FILE_CHARS = 60_000;
@@ -255,8 +256,11 @@ const commitFiles = defineTool({
     const policy = await policyOf(context);
     const problem = commitProblem(args);
     if (problem) throw new ToolInputError(problem);
-    const { branch, message } = args;
+    const { branch } = args;
     assertWritableBranch(branch, policy, "commit");
+    // The ticket's key goes into every commit as a trailer, written by the platform (ADR 0062, N4).
+    const ticket = await ticketOf(context.env, context.tenantId, context.taskId);
+    const message = ticket ? withTicketTrailer(args.message, ticket.key) : args.message;
     const files: FileChange[] = args.files;
 
     const base = baseBranch(policy);
@@ -359,16 +363,20 @@ const openPullRequest = defineTool({
       await recordPull(context, open, args.title);
       return open;
     }
+    // A ticket's pull request carries its key in the title and closes it in the text (ADR 0062, N4); a release does not.
+    const ticket = branch.startsWith(BRANCH_PREFIX) ? await ticketOf(context.env, context.tenantId, context.taskId) : null;
+    const title = ticket ? ticketPullTitle(args.title, ticket.key) : args.title;
+    const body = ticket ? ticketPullBody(args.body, ticket.key, context.env.OFFICE_ORIGIN) : args.body;
     const pull = await gh<{ number: number; html_url: string }>(context, `/repos/${context.repo}/pulls`, {
       method: "POST",
       body: JSON.stringify({
         head: branch,
         base,
-        title: args.title,
-        body: `${args.body}\n\n---\nErstellt vom ${context.agentId}-Agenten der Plattform.`,
+        title,
+        body: `${body}\n\n---\nErstellt vom ${context.agentId}-Agenten der Plattform.`,
       }),
     });
-    await recordPull(context, { number: pull.number, url: pull.html_url }, args.title);
+    await recordPull(context, { number: pull.number, url: pull.html_url }, title);
     return { number: pull.number, url: pull.html_url };
   },
 });

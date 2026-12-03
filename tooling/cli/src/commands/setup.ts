@@ -33,6 +33,7 @@ import { expectedAccountId } from "../lib/cloudflare-account.ts";
 import { doctor } from "./doctor.ts";
 import { readWorkplace, upCommand, workplaceLines } from "./node-identity.ts";
 import { nodeUp } from "./node-up.ts";
+import { hooks, hooksEnabled } from "./trace.ts";
 
 const CLOUDFLARE_PROFILE = "uguroezdamar";
 const log = (text: string) => console.log(text);
@@ -397,6 +398,15 @@ export async function setup(options: SetupOptions = {}): Promise<number> {
   section("Konten abgleichen");
   if (!(await reconcileAccounts(check))) open += 1;
   if (ghSignedIn()) githubNote();
+
+  section("Git");
+  // ADR 0062, N4: commits without a ticket key get "Refs: UGR-42" from the ticket of the checkout or its branch.
+  await run_({
+    name: "Hook für Ticketschlüssel in Commits (core.hooksPath)",
+    ok: hooksEnabled,
+    fix: () => hooks("on", false) === 0,
+    hint: "pnpm ugur hooks on",
+  });
 
   section("Prüfung");
   // Without the workplace part: the next section says and does that itself, and "not paired" right before the

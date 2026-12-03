@@ -45,6 +45,7 @@ pnpm ugur smoke --site <url> --portal <url>   # Deployment über HTTP prüfen
 pnpm ugur hosting status                      # Vercel-Projekte gegen das Repository prüfen
 pnpm ugur cf login | whoami                   # Cloudflare: eigenes Wrangler-Profil für diesen Checkout, Konto wird geprüft
 pnpm ugur cf usage | sync                     # Cloudflare: Plan und Auslastung; Plan an die Agenten-API geben (ADR 0053)
+pnpm ugur ticket UGR-42                       # Ticket dieses Checkouts; mit dem Hook (pnpm ugur hooks on) bekommt jeder Commit "Refs: UGR-42"
 pnpm ugur --help    # Secrets, Datenbank, Admin-Konten
 ```
 

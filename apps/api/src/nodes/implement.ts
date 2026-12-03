@@ -21,6 +21,7 @@ import { gateText, planGate, type PlanPolicy, type QuotaClass } from "../usage/p
 import { quotaView, type QuotaWithGates } from "../usage/plan-policy.ts";
 import { coderAccount, type CoderWorker, recordCoderLimit, recordCoderUsage } from "./coder-usage.ts";
 import { digest, type SourceGrant, sourceGrantKey } from "./executor.ts";
+import { ticketBranch, ticketOf } from "../trace/convention.ts";
 import { type ChangedFile, type CoderAccount, CODER_LABELS, coderItems, coderTier, DEFAULT_ACCOUNT_LABEL, type ImplementJob, type ImplementResult, isNodeCoder, type NodeCoder, type NodeJobKind, coderOutKey, nodeSessionName, pickCoder, safeAccounts, safeCoders, safeJobs } from "./port.ts";
 
 /**
@@ -270,7 +271,9 @@ export async function startLocalImplementation(env: Env, input: { agentId?: stri
   const task = await env.DB.prepare("SELECT model_tier, escalated FROM tasks WHERE tenant_id = ? AND id = ?").bind(input.tenantId, input.taskId).first<{ model_tier: string | null; escalated: number | null }>();
   const tier = coderTier(task?.model_tier, task?.escalated === 1);
   const [model, account] = await Promise.all([coderModel(env, input.tenantId, coder.coder, tier), coderAccount(env, input.tenantId, coder.nodeId, coder.coder)]);
-  const branch = input.branch ?? `agent/${slug(input.title)}-${input.taskId.slice(0, 6)}`;
+  // A new branch carries the ticket's key (ADR 0062, N4); without a key the old pattern stays.
+  const ticket = await ticketOf(env, input.tenantId, input.taskId);
+  const branch = input.branch ?? (ticket ? ticketBranch(ticket) : `agent/${slug(input.title)}-${input.taskId.slice(0, 6)}`);
   const ctx = context(env, { ...input, repo: project.repo });
   // Continue on the ticket's branch when it exists; otherwise start from the branch the PR will target.
   const base = project.write_mode === "dev-first" ? "dev" : project.default_branch || "main";

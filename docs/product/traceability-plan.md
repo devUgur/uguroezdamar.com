@@ -326,6 +326,18 @@ Senkrecht geschnitten: Jeder Schritt enthält Daten, API, Oberfläche und Szenar
 | Beweis | `tests/git-mirror.test.ts`: Parser mit Tabellen echter Nachrichten und Grenzfällen, signierte Webhooks gegen ein nachgespieltes GitHub (Push mit Eltern und Bezügen, doppelte Zustellung, Seiten, gelöschter Branch, Push ohne GitHub und Reparatur durch *Neu einlesen*, PR mit Squash-Merge, CI aus mehreren Suites, Cherry-Pick, fremder Mandant, keine Adresse in der Datenbank); auf SQLite und Postgres. `project-keys`, `task-transitions` und `git-mirror` laufen jetzt auch in `pnpm test:pg` |
 | Offen | Der Owner abonniert in den Einstellungen der GitHub App einmal das Ereignis *Push* (das Manifest gilt nur für neu angelegte Apps). Danach auf dev: ein Push mit `UGR-…` steht in Sekunden in `git/log`. Die Oberfläche folgt mit N6 (*Verlauf*) und N7 (*Entwicklung*), die Regeln mit N5 |
 
+### Stand N4 (03.12.2026)
+
+| Teil | Stand |
+| --- | --- |
+| Konvention | gebaut: `trace/convention.ts`, rein und getestet. Branch `agent/UGR-42-<titel>`, Trailer `Refs: UGR-42` (im Trailer-Block, wie `git interpret-trailers`), PR-Titel `UGR-42: …`, PR-Text mit `Closes UGR-42` und Link `…/t/UGR-42` ins Office. Was den Schlüssel schon nennt, bleibt unverändert |
+| Agenten | gebaut: `repo_commit_files` hängt den Trailer an jeden Commit eines Tickets, `repo_open_pull_request` setzt Titel und Text, beides von der Plattform, nicht vom Modell; ein Release-PR `dev` → `main` bleibt, wie er ist. Arbeit auf dem Rechner läuft durch dieselben Werkzeuge und bekommt den Branch mit Schlüssel. Der Auftrag des Code-Schritts nennt Schlüssel und Branch. Die Adresse des Office kommt aus `OFFICE_ORIGIN` (wrangler.jsonc je Stufe) |
+| Abweichungen | Kein Trailer im CLI des Rechners: Dort committet nie das Coding-CLI, sondern die Plattform über `repo_commit_files`. Der Branch wird im Werkzeug nicht umbenannt: Eine Freigabe nennt den Branch, und laufende Branches nach altem Muster bleiben gültig; die Zuordnung tragen Trailer und PR |
+| Menschen | gebaut: `pnpm ugur ticket UGR-42` prüft das Ticket gegen die Agenten-API und merkt es sich (`git config ugur.ticket`), `pnpm ugur ticket clear` vergisst es. Hook `tooling/git-hooks/prepare-commit-msg` (ohne Abhängigkeit, blockiert nie): hängt `Refs:` an, wenn die Nachricht keinen Schlüssel nennt, aus dem gewählten Ticket oder dem Branchnamen; Merges, Squashes und Amends bleiben unberührt. Eingeschaltet von `pnpm ugur setup` oder `pnpm ugur hooks on` (`core.hooksPath`) |
+| GitHub | gebaut: `pnpm ugur github autolinks [--apply] [--stage]` legt je Repository eines Projekts `UGR-<num>` → Office der Stufe an, über die Anmeldung des Owners (`gh`), als Probelauf bis `--apply` (NV4) |
+| Beweis | `tests/git-convention.test.ts`: Konvention, Werkzeuge gegen ein nachgespieltes GitHub (Commit und PR mit Schlüssel, ohne Ticket und Release unverändert), Hook in einem echten Git-Repository; auf SQLite und Postgres |
+| Offen | Auf dev: `pnpm ugur github autolinks --apply` einmal ausführen; ein Agenten-Ticket erzeugt Branch, Commit und PR mit Schlüssel, und der Spiegel (N3) verknüpft sie |
+
 - **Nebeneinander möglich:** N1 und N2 haben keine gemeinsamen Dateien. N4 und N6 können parallel laufen, sobald N3 steht.
 - **Zuerst N1:** Der Schlüssel ist ohne alles andere sofort nützlich, und jeder spätere Schritt baut auf ihm auf.
 
