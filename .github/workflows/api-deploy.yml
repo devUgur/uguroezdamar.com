@@ -166,3 +166,10 @@ jobs:
           exit 1
         env:
           API_SERVICE_TOKEN: ${{ secrets.API_SERVICE_TOKEN }}
+      # ADR 0062, H4: on dev the Git mirror has the head of dev and no GitHub delivery is dead. The CLI asks
+      # GET /api/projects/uguroezdamar/git/health up to six times, ten seconds apart; it needs only Node.
+      - name: Trace smoke
+        if: github.ref_name == 'dev'
+        run: pnpm ugur smoke --api "$API_URL"
+        env:
+          API_SERVICE_TOKEN: ${{ secrets.API_SERVICE_TOKEN }}

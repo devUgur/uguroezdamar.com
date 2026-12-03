@@ -1,5 +1,5 @@
 import { REPO_ROOT, run } from "../lib/exec.ts";
-import { accessHint, secretValues } from "../lib/infisical.ts";
+import { agentApi } from "../lib/agent-api.ts";
 import type { Stage } from "../lib/stages.ts";
 
 /**
@@ -12,19 +12,6 @@ const KEY = /^[A-Za-z][A-Za-z0-9]{1,5}-[1-9]\d{0,6}$/;
 const OFFICE: Record<Stage, string> = { dev: "https://office-dev.uguroezdamar.com", prod: "https://office.uguroezdamar.com" };
 
 const git = (args: string[]) => run("git", args, { cwd: REPO_ROOT, capture: true });
-
-/** GET on the agent API of a stage with the portal's service token; null with a message when that is not possible. */
-async function agentApi<T>(stage: Stage, path: string): Promise<{ status: number; body: T } | null> {
-  const secrets = secretValues(stage, ["API_URL", "API_SERVICE_TOKEN"]);
-  if (!secrets?.API_URL || !secrets.API_SERVICE_TOKEN) {
-    console.error(secrets ? `API_URL oder API_SERVICE_TOKEN fehlt in Infisical (${stage}).` : accessHint());
-    return null;
-  }
-  const response = await fetch(`${secrets.API_URL.replace(/\/+$/, "")}${path}`, {
-    headers: { authorization: `Bearer ${secrets.API_SERVICE_TOKEN}`, "x-portal-actor": "cli" },
-  });
-  return { status: response.status, body: (await response.json().catch(() => ({}))) as T };
-}
 
 export function hooksEnabled(): boolean {
   return git(["config", "--get", "core.hooksPath"]).stdout.trim() === HOOKS_PATH;

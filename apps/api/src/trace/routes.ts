@@ -2,6 +2,7 @@ import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { findTaskIdByKey, parseTaskKey, taskKey } from "./keys.ts";
+import { gitHealth } from "./health.ts";
 import { checkTracePolicy, parseTracePolicy } from "./policy.ts";
 import { inChunks } from "../platform/limits.ts";
 import { syncProject } from "./sync.ts";
@@ -12,6 +13,7 @@ import { syncProject } from "./sync.ts";
  *
  * GET  /api/projects/:id/git/log?limit=&before=&ticket=&q=   commits, newest first, with parents, heads, tickets, CI
  * GET  /api/projects/:id/git/refs                            branches and tags, and how far the catch-up got
+ * GET  /api/projects/:id/git/health                          is the tracing well: webhook, head, inbox, closings (H4)
  * POST /api/projects/:id/git/sync                            read the repository again (github:write)
  */
 
@@ -164,7 +166,7 @@ async function tracePolicy(request: Request, env: Env, caller: Caller, projectId
 export async function handleGit(request: Request, env: Env, caller: Caller, path: string, url: URL): Promise<Response | null> {
   const policy = path.match(/^\/api\/projects\/([a-z0-9-]{1,40})\/trace-policy$/);
   if (policy) return tracePolicy(request, env, caller, policy[1] ?? "");
-  const match = path.match(/^\/api\/projects\/([a-z0-9-]{1,40})\/git\/(log|refs|sync)$/);
+  const match = path.match(/^\/api\/projects\/([a-z0-9-]{1,40})\/git\/(log|refs|sync|health)$/);
   if (!match) return null;
   const projectId = match[1] ?? "";
   const route = match[2];
@@ -172,6 +174,10 @@ export async function handleGit(request: Request, env: Env, caller: Caller, path
   if (!project) return json({ error: "Projekt nicht gefunden" }, 404);
   if (route === "log" && request.method === "GET") return gitLog(env, caller.tenantId, projectId, url);
   if (route === "refs" && request.method === "GET") return gitRefs(env, caller.tenantId, projectId);
+  if (route === "health" && request.method === "GET") {
+    const health = await gitHealth(env, caller.tenantId, projectId);
+    return health ? json(health) : json({ error: "Das Projekt hat kein Repository." }, 409);
+  }
   if (route === "sync" && request.method === "POST") {
     if (!caller.scopes.includes("github:write")) return json({ error: "Nur der Owner liest ein Repository neu ein." }, 403);
     if (!project.repo) return json({ error: "Das Projekt hat kein Repository." }, 409);

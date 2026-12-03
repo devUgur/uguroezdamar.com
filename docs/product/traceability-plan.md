@@ -491,6 +491,16 @@ Die erste Abnahme auf dev (UGR-4) lief erst nach zwei Korrekturen durch. Beide F
 | Beweis | `tests/git-ci.test.ts` auf SQLite und Postgres: Pflicht-Checks aus echten Antworten, Status-Kontexte, fremde App mit gleichem Namen; Richtlinie `checks`; Abschluss beim Push, wenn die CI vorher fertig war; Pflicht-Check grün bei roter Vorschau und laufender Suite schließt, mit `all` scheitert derselbe Stand; Fangnetz nach 5 Minuten in der Reihenfolge des letzten Fragens |
 | Offen | Auf dev beobachten: Ein „Closes UGR-…“ auf dev schließt das Ticket mit der grünen CI ohne Cron. Commit-Status-Ereignisse (`status`) abonniert die App nicht: Ein Pflicht-Check, der nur als Commit-Status meldet, schließt über das Fangnetz |
 
+### Stand H4 (03.12.2026)
+
+| Teil | Stand |
+| --- | --- |
+| API | gebaut: `GET /api/projects/:id/git/health` (`trace/health.ts`), für jeden Aufrufer des Mandanten. Letzter Webhook des Repositorys, Kopf des Integrationsbranchs bei GitHub und im Spiegel, Eingänge `failed` und `dead` dieses Repositorys mit letztem Fehler, wartende Abschlüsse (Anzahl, ältester, die ersten 20 mit Schlüssel), Stand des Einlesens. Die API entscheidet: `problems` (toter Eingang, Spiegel nicht auf dem Kopf) machen `ok: false`, `warnings` (gescheiterte Zustellung, Abschluss wartet über 30 Minuten, Fehler beim Einlesen, GitHub nicht erreichbar, noch kein Webhook) brauchen nur einen Blick. Projekt ohne Repository: 409 |
+| CLI | `pnpm ugur trace status [projekt] [--stage]` zeigt das je Projekt und endet mit 1 bei einem Problem; `pnpm ugur trace sync <projekt>` liest neu ein (als Owner). Der Aufruf der Agenten-API liegt in `tooling/cli/src/lib/agent-api.ts`. Das Hilfsskript der Abnahme entfällt |
+| Smoke | `pnpm ugur smoke --api <url> [--project <id>]`: Spiegel auf dem Kopf, kein toter Eingang, Projekt gesund; bis zu sechs Versuche im Abstand von 10 Sekunden, weil ein Push GitHub einige Sekunden vor seinem Webhook erreicht. `api-deploy.yml` ruft ihn nach jedem Deploy auf dev auf (Token aus `API_SERVICE_TOKEN`, sonst Infisical) |
+| Beweis | `tests/git-health.test.ts` auf SQLite und Postgres: gesund nach einem Push; Spiegel hinter GitHub, toter und gescheiterter Eingang, langer Abschluss, fremdes Repository zählt nicht; dieselbe Antwort in der Ausgabe der CLI und im Smoke; 409 und 404 |
+| Offen | Die kleine Statuszeile im *Verlauf* kommt mit N6 und liest dieselbe Route |
+
 ### 14.4 Was gleich bleibt
 
 - Die Regeln R1 bis R7, ihre Leitplanken und die Richtlinie aus N5.

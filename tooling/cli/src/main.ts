@@ -18,6 +18,7 @@ import { cloudflare } from "./commands/cloudflare.ts";
 import { cloudflareSync, cloudflareUsageReport } from "./commands/cloudflare-usage.ts";
 import { setup } from "./commands/setup.ts";
 import { githubAutolinks, hooks, ticket } from "./commands/trace.ts";
+import { traceStatus, traceSync } from "./commands/trace-status.ts";
 import { smoke } from "./commands/smoke.ts";
 import { run } from "./lib/exec.ts";
 import { accessHint, withSecrets } from "./lib/infisical.ts";
@@ -50,6 +51,8 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
   run -- <cmd>               Run a command with secrets and localhost addresses (e.g. a local build)
   smoke --site <url>         Check a deployment over HTTP: commit, database, client address,
       [--portal <url>]       refusals. Stores nothing. --commit <sha> pins the expected commit
+      [--api <url>]          Agent API: the Git mirror has the head of the integration branch and no GitHub
+      [--project <id>]       delivery is dead (default project uguroezdamar; token from API_SERVICE_TOKEN or --stage)
   hosting status             Compare the two Vercel projects with what the repository expects
   hosting setup [--apply]    Manual go-live for production, protection bypass for the smoke run
   hosting env [--apply]      Copy an app's secrets from Infisical --stage to its Vercel environment
@@ -79,6 +82,9 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
   ticket [UGR-42 | clear]    The ticket this checkout works on; commits get "Refs: UGR-42" (with the hook)
   hooks on | off [--replace] Git hook that adds the ticket key to commits (core.hooksPath=tooling/git-hooks)
   github autolinks [--apply] On GitHub, every project key (UGR-<num>) links to the ticket in the office of --stage
+  trace status [<project>]   Git tracing per project on --stage: webhook, head at GitHub and in the mirror,
+                             failed and dead deliveries, closings waiting on CI. Exit 1 on a problem
+  trace sync <project>       Read the project's repository again (as the owner)
   api secrets [--apply]      Secrets of the agent API (names only); --apply creates one service token per
       [--rotate]             stage in GitHub and Infisical, sets API_URL, asks for optional keys, deploys dev
   db provision [--apply]     Neon project, a branch per stage, connection strings → Infisical
@@ -114,6 +120,8 @@ const { values, positionals } = parseArgs({
     all: { type: "boolean", default: false },
     site: { type: "string" },
     portal: { type: "string" },
+    api: { type: "string" },
+    project: { type: "string" },
     slug: { type: "string" },
     commit: { type: "string" },
     apply: { type: "boolean", default: false },
@@ -149,7 +157,11 @@ async function main(): Promise<number> {
     case "dev":
       return dev(values.filter ?? [], { all: values.all });
     case "smoke":
-      return smoke({ site: values.site, portal: values.portal, commit: values.commit });
+      return smoke({ site: values.site, portal: values.portal, api: values.api, project: values.project, commit: values.commit, stage });
+    case "trace status":
+      return traceStatus(stage, positionals[2]);
+    case "trace sync":
+      return traceSync(stage, positionals[2]);
     case "run":
       return localRun(stage, passthrough);
     case "hosting status":

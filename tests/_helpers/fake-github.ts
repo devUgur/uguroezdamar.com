@@ -68,7 +68,7 @@ export function fakeGithub(repo: string) {
     const branch = new RegExp(`^${base}/branches/(.+)$`).exec(url.pathname);
     if (branch) {
       const name = decodeURIComponent(branch[1] ?? "");
-      return branches.has(name) ? json({ name, protection: protection.get(name) ?? { enabled: false, required_status_checks: { checks: [], contexts: [] } } }) : json({ message: "Branch not found" }, 404);
+      return branches.has(name) ? json({ name, commit: { sha: branches.get(name) }, protection: protection.get(name) ?? { enabled: false, required_status_checks: { checks: [], contexts: [] } } }) : json({ message: "Branch not found" }, 404);
     }
     const rules = new RegExp(`^${base}/rules/branches/(.+)$`).exec(url.pathname);
     if (rules) return json(rulesets.get(decodeURIComponent(rules[1] ?? "")) ?? []);
