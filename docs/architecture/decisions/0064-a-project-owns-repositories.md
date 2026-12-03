@@ -18,7 +18,7 @@ Heute:
 - Eine Zeile in `projects` ist genau ein Repository (`projects.repo`, Migration `0009`). Daran hängen Kürzel, Tickets, Sprints, Ziel, Richtlinien und der Git-Spiegel.
 - `portfolio_projects` (ADR 0034) gruppiert Repository-Freigaben n:m. Es gibt einen Datensatz, die Ebene ist nur im Portal sichtbar, und an ihr hängen weder Tickets noch Kürzel.
 - „Projekt“ bedeutet damit zwei verschiedene Dinge, und keine davon hat mehrere Repositories mit gemeinsamem Backlog.
-- ADR 0063 legt `project_apps` an einem Projekt an. Ohne Repository-Ebene wüsste eine App nicht, aus welchem Repository sie kommt.
+- ADR 0063 legt `project_apps` an einem Projekt an (E1). Ohne Repository-Ebene weiß eine App nicht, aus welchem Repository sie kommt.
 
 ## Entscheidung
 
@@ -54,7 +54,7 @@ Heute:
 
 - Migration `0072_project_repositories.sql` und das nachgezogene Postgres-Schema.
 - `project_repositories` steht in `TENANT_SCOPED_TABLES` und im Datenkatalog.
-- P2 (Git-Spiegel, Webhooks und Werkzeuge je Repository) ist die Voraussetzung dafür, dass Agenten in weiteren Repositories eines Projekts arbeiten. Erst danach baut E1 aus ADR 0063 `project_apps` mit Bezug auf ein Repository.
+- P2 (Git-Spiegel, Webhooks und Werkzeuge je Repository) ist die Voraussetzung dafür, dass Agenten in weiteren Repositories eines Projekts arbeiten. P2 gibt auch `project_apps` aus ADR 0063 (E1, gebaut) den Bezug auf ein Repository; bis dahin gehören die Apps zum primären.
 
 ## Rückprüfung
 

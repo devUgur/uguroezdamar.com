@@ -4,7 +4,7 @@
 - **Zweck:** Ein Projekt besitzt mehrere Repositories, hat eigene Umgebungsvariablen und lässt sich auf einer eigenen Seite ansehen und einstellen
 - **Besitzer:** Owner (Ugur)
 - **Entscheidungen:** [ADR 0064](../architecture/decisions/0064-a-project-owns-repositories.md) (Projekt mit Repositories, ersetzt ADR 0034), [ADR 0065](../architecture/decisions/0065-project-variables-vault.md) (Variablen-Tresor), beide angenommen am 03.12.2026
-- **Verhältnis zu anderen Plänen:** kommt vor E1 der [Umgebungen](environments-plan.md), weil `project_apps` ein Repository braucht. Die [Projektfabrik](projektfabrik-plan.md) legt Variablen künftig im Tresor an (B4).
+- **Verhältnis zu anderen Plänen:** Die [Umgebungen](environments-plan.md) E1 bis E4 sind gebaut; ihre Tafel steht im Reiter Übersicht. P2 gibt `project_apps` den Bezug auf ein Repository. Die [Projektfabrik](projektfabrik-plan.md) legt Variablen künftig im Tresor an (B4).
 
 ## 1. Befund vom 03.12.2026
 
@@ -30,7 +30,7 @@ Projekt (Kürzel, Tickets, Sprints, Ziel, Richtlinien, Variablen)
 
 | Reiter | Inhalt |
 | --- | --- |
-| Übersicht | Kurzbeschreibung, Kennzahlen (offene Tickets, Sprints, Repositories), Ziel, Repositories kurz, Previews |
+| Übersicht | Kurzbeschreibung, Kennzahlen (offene Tickets, Sprints, Repositories), Ziel, Repositories kurz, Umgebungen (ADR 0063) |
 | Repositories | alle Repositories mit Rolle und primärem; hinzufügen aus der GitHub-Verbindung, Rolle ändern, entfernen |
 | Planung | offene Sprints, Backlog, abgeschlossene Sprints; Sprung zur Tafel |
 | Variablen (P3) | Tabelle Name × Stufe, Werte verdeckt, geerbt und fehlend markiert, Vergleich zweier Stufen, Fassungen |
@@ -43,7 +43,7 @@ Projekt (Kürzel, Tickets, Sprints, Ziel, Richtlinien, Variablen)
 | Schritt | Inhalt | Abnahme auf dev | Stand |
 | --- | --- | --- | --- |
 | **P1 Projekt mit Repositories** | Migration `0072`, API für ein Projekt und seine Repositories, Portfolio aufgelöst, Projektseite mit Reitern, Projektliste als Karten | Ein zweites Repository an ein Projekt hängen; es erscheint mit Rolle, die Agenten schreiben weiter nur ins primäre | gebaut 03.12.2026 |
-| P2 Git je Repository | `repository_id` im Git-Spiegel und an Tickets; Webhooks und Werkzeuge finden das Projekt über jedes seiner Repositories; Agenten schreiben in das Repository des Tickets; Primär wechselbar | Ein Commit im zweiten Repository mit `KEY-N` erscheint am Ticket und im Verlauf | offen |
+| P2 Git je Repository | `repository_id` im Git-Spiegel, an Tickets und an `project_apps`; Webhooks und Werkzeuge finden das Projekt über jedes seiner Repositories; Agenten schreiben in das Repository des Tickets; Primär wechselbar | Ein Commit im zweiten Repository mit `KEY-N` erscheint am Ticket und im Verlauf | offen |
 | P3 Tresor | Tabellen, Verschlüsselung, API (`/api/projects/:id/variables`), Reiter *Variablen*, Protokoll | Variable je Stufe setzen, verdeckt sehen, aufdecken, Fassung vergleichen | offen |
 | P4 CLI und Tokens | `pnpm ugur vars ls|set|rm|diff|run|import|token`; Lese-Token je Projekt und Stufe für CI | `pnpm ugur vars run RC development -- node -e "…"` sieht die Variable; ein GitHub-Workflow liest mit Token | offen |
 | P5 Gruppen und Prüfschritt | geteilte Gruppen mit Reihenfolge; Prüfschritt bekommt nur `development`-Testwerte | Eine Gruppe in zwei Projekten; ein Ticket mit Datenbank-Test läuft grün | offen |
