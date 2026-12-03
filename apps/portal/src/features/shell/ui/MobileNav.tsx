@@ -8,7 +8,6 @@ const LINKS = [
   { href: "/usage", label: "Verbrauch & Kosten" },
   { href: "/organization", label: "Organisation" },
   { href: "/projects", label: "Repositories" },
-  { href: "/portfolio", label: "Portfolio" },
   { href: "/models", label: "Modelle" },
   { href: "/settings/machines", label: "Machines" },
   { href: "/admin/team", label: "Team" },

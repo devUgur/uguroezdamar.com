@@ -27,6 +27,8 @@ Projektkürzel, Ticketnummern und die Nachverfolgung von Commits, Pull Requests,
 
 Umgebungen und URLs je Projekt (App × Stufe, gespiegelt aus GitHub-Deployments, deployt durch einen wiederverwendbaren Workflow, Dev und Vorschau hinter Access) legt [ADR 0063](decisions/0063-environments-and-urls-per-project.md) fest (angenommen 03.12.2026), umgesetzt nach dem Plan [Umgebungen je Projekt](../product/environments-plan.md).
 
+Ein Projekt besitzt mehrere Repositories ([ADR 0064](decisions/0064-a-project-owns-repositories.md), ersetzt ADR 0034); seine Umgebungsvariablen liegen verschlüsselt im Tresor der Agenten-API ([ADR 0065](decisions/0065-project-variables-vault.md)). Umgesetzt nach dem Plan [Projekte, Repositories und Variablen](../product/projects-plan.md).
+
 Wie die Agenten heute arbeiten (Rollen, Abläufe, Branches, Rechte, Rechner, Räume), steht zusammengefasst in [So arbeiten die Agenten](agents-operating-model.md).
 
 Dass die Agenten sprechen, steht als Vorschlag in [ADR 0060](decisions/0060-agents-speak.md), mit Entwurf in [Stimme der Agenten](agent-voice.md). Gesprochen wird auf dem Server hinter einem `SpeechPort` mit austauschbaren Anbietern, abgespielt im Office über einen eigenen Sprachkanal, und nur, solange jemand zuhört.

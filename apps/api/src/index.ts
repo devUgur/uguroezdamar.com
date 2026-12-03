@@ -20,7 +20,7 @@ import { handleInbox } from "./github/inbox.ts";
 import type { BackgroundPort } from "./platform/ports.ts";
 import { handleGithubWebhook } from "./github/webhook.ts";
 import { listRepositories, ProjectError, registerProject, unregisterProject } from "./projects/repositories.ts";
-import { handlePortfolioProjects } from "./projects/portfolio.ts";
+import { handleProjects } from "./projects/routes.ts";
 import { ACTIVITY_EVENT_TYPES, activityOfEvent, beginsActivity, storedPhaseOf } from "./office/activity.ts";
 import { organizationCatalog } from "./organization/catalog.ts";
 import { handleOrganizationManagement } from "./organization/manage.ts";
@@ -617,8 +617,9 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   const models = await handleModels(request, env, caller, path);
   if (models) return models;
 
-  const portfolio = await handlePortfolioProjects(request, env, caller, path);
-  if (portfolio) return portfolio;
+  // One project, its name and summary, and its repositories (ADR 0064). Portfolio projects went into it.
+  const projects = await handleProjects(request, env, caller, path);
+  if (projects) return projects;
 
   if (path === "/api/events" && method === "GET") {
     return json(
@@ -646,18 +647,6 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     const { decision } = await body<{ decision: "approve" | "reject" }>(request);
     if (decision !== "approve" && decision !== "reject") return json({ error: "decision: approve | reject" }, 400);
     return decideApproval(env, caller, approvalMatch[1] ?? "", decision === "approve");
-  }
-
-  if (path === "/api/projects" && method === "GET") {
-    // ADR 0062, N1: a project without a key gets one from its name before anyone sees it.
-    await ensureProjectKeys(env, caller.tenantId);
-    const { results } = await env.DB.prepare(
-      `SELECT id, key, name, repo, domain, status, visibility, model_policy, coder, placement, profile, stage, versioning, default_branch AS defaultBranch, write_mode AS writeMode
-         FROM projects WHERE tenant_id = ? AND status = 'active' ORDER BY name`,
-    )
-      .bind(caller.tenantId)
-      .all<Record<string, unknown> & { visibility: string; model_policy: string | null; placement: string | null }>();
-    return json(results.map(({ model_policy, placement, ...row }) => ({ ...row, placement: effectivePlacement(placement), modelPolicy: effectivePolicy({ visibility: row.visibility, model_policy }), modelPolicyExplicit: model_policy !== null })));
   }
 
   // The link behind the portal's "Connect GitHub" button.

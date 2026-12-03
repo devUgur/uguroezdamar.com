@@ -29,6 +29,8 @@ export type EventType =
   | "github_issue_sync_failed"
   | "agent_handoff"
   | "project_policy_changed"
+  | "project_changed"
+  | "project_repositories_changed"
   | "project_profile_changed"
   | "project_key_changed"
   /** The Git mirror changed: a push, a pull request, a CI state or a catch-up (trace/, ADR 0062, N3). */

@@ -29,9 +29,6 @@ export function Sidebar() {
         <Link href="/projects" className="block px-4 py-2 rounded-md hover:bg-accent transition-colors">
           Repositories
         </Link>
-        <Link href="/portfolio" className="block px-4 py-2 rounded-md hover:bg-accent transition-colors">
-          Portfolio
-        </Link>
         <div className="pt-4 mt-4 border-t opacity-50 px-4 text-xs font-semibold uppercase tracking-wider">
           Settings
         </div>

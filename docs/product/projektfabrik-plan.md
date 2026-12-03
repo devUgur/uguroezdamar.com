@@ -142,7 +142,7 @@ Ja, jedes erzeugte Projekt braucht eigene Umgebungsvariablen, und sie gehören n
 1. Der Container der **Umsetzung** (Coding-CLI mit Netz) bekommt keine Projektvariablen.
 2. Der **Prüfschritt** bekommt nur Werte der Umgebung `dev`, und nur ohne Netz außer zur Wegwerf-Datenbank. Das ist die Trennung, die ADR 0057 fordert.
 3. Werte erzeugt die Plattform selbst (Zufall, Verbindungszeichen von Neon direkt nach Infisical) oder der Owner gibt sie in Infisical ein. Kein Modell schreibt oder liest einen Wert.
-4. Die Plattform speichert nur Bezüge: Infisical-Projekt, Umgebung, Identität. Keine Werte in D1.
+4. *Geändert durch [ADR 0065](../architecture/decisions/0065-project-variables-vault.md) am 03.12.2026: Werte liegen verschlüsselt im eigenen Tresor der Agenten-API, nicht in Infisical. Die übrigen Regeln gelten weiter.* Ursprünglich: Die Plattform speichert nur Bezüge: Infisical-Projekt, Umgebung, Identität. Keine Werte in D1.
 5. CI im erzeugten Repo meldet sich per GitHub-OIDC bei Infisical an. Es gibt kein langlebiges Secret im Repository.
 6. Vorlagen enthalten `secrets.manifest.json` mit Namen, Zweck und Klasse, nach dem Muster von `tooling/cli/src/secrets-manifest.ts`. Die Fabrik legt genau diese Namen an; eine fehlende Variable fällt beim Anlegen auf, nicht im Deploy.
 
