@@ -11,7 +11,7 @@ interface DesignPreviewProps {
 const tabClass = "rounded-md border border-border px-2 py-1 text-xs hover:bg-accent";
 
 /**
- * The Designer's draft (orchestration plan O4): its text, and each wireframe in a sandbox. `sandbox=""` gives the
+ * The Designer's draft (orchestration plan O4): each wireframe in a sandbox, then its text, which runs long. `sandbox=""` gives the
  * document no scripts, no forms, no navigation and an origin of its own; the API already refuses wireframes with a
  * script, this keeps one that slipped through harmless.
  */
@@ -22,7 +22,6 @@ export function DesignPreview({ design }: DesignPreviewProps) {
 
   return (
     <section aria-label="Entwurf" className="flex flex-col gap-3">
-      {design.text ? <article className="whitespace-pre-line break-words rounded-lg border border-border bg-card p-4 text-sm leading-relaxed">{design.text}</article> : null}
       {screen ? (
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-1">
@@ -51,6 +50,7 @@ export function DesignPreview({ design }: DesignPreviewProps) {
       ) : (
         <p className="text-sm text-muted-foreground">Noch kein Wireframe.</p>
       )}
+      {design.text ? <article className="whitespace-pre-line break-words rounded-lg border border-border bg-card p-4 text-sm leading-relaxed">{design.text}</article> : null}
       {design.pullRequest ? (
         <p className="text-xs text-muted-foreground">
           Freigegeben:{" "}
