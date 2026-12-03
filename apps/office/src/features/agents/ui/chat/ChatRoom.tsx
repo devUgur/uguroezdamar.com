@@ -110,7 +110,7 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div data-chat-room className="flex h-full min-h-0 flex-col">
       {compact ? null : (
       <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2 sm:px-6">
         <h1 className="min-w-0 basis-full truncate font-serif text-lg sm:flex-1 sm:basis-auto">{thread.title ?? "Neuer Chat"}</h1>
@@ -149,7 +149,7 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
           ) : (
             <>
               <MessageList messages={messages} compact={compact} />
-              <LatestChoice messages={messages} busy={run.running || pending.length > 0} onSend={send} onDone={onRefresh} />
+              <LatestChoice messages={messages} busy={run.running || pending.length > 0} recipient={recipient ?? "Chef-Agent"} onSend={send} onDone={onRefresh} />
               {failure && !run.running && !pending.length ? <RunFailureNotice failure={failure} /> : null}
               <RunActivity pending={pending.map((item) => item.text)} lines={lines} running={run.running} status={run.status} compact={compact} />
             </>

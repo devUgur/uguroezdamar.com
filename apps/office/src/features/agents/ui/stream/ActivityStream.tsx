@@ -111,10 +111,10 @@ function Stream({ of, tasks, people, seats }: { of: ActivityOf; tasks: OfficeTas
 }
 
 /** The choice under the run's answer, while that answer is the last thing that happened in it (flow-plan K4). */
-function RunChoice({ run, keys }: { run: StreamRun; keys: boolean }) {
+function RunChoice({ run, keys, recipient }: { run: StreamRun; keys: boolean; recipient: string }) {
   const last = run.entries.at(-1);
   if (last?.kind !== "text" || !last.final || !last.next?.length) return null;
-  return <ThreadChoice threadId={run.threadId} options={last.next} keys={keys} />;
+  return <ThreadChoice threadId={run.threadId} options={last.next} question={last.nextQuestion} recipient={recipient} keys={keys} />;
 }
 
 function Run({ run, person, streaming, open, newest }: { run: StreamRun; person: AgentSummary | undefined; streaming: string; open: boolean; newest: boolean }) {
@@ -138,7 +138,7 @@ function Run({ run, person, streaming, open, newest }: { run: StreamRun; person:
         <div className="flex flex-col gap-3 px-3 pb-4">
           {run.entries.length > SHOWN_ENTRIES ? <p className="text-xs text-muted-foreground">Die letzten {SHOWN_ENTRIES} Einträge.</p> : null}
           <RunTranscript entries={run.entries.slice(-SHOWN_ENTRIES)} streaming={streaming} running={working} status="" />
-          {!working ? <RunChoice run={run} keys={newest} /> : null}
+          {!working ? <RunChoice run={run} keys={newest} recipient={person?.name ?? "den Agenten"} /> : null}
           <ThreadLink threadId={run.threadId} className="self-start text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground">
             Ganzes Protokoll und Gespräch
           </ThreadLink>

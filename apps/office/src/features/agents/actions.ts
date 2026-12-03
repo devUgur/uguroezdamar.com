@@ -342,14 +342,26 @@ export async function updateTask(taskId: string, patch: TaskPatch): Promise<Acti
 }
 
 /**
- * A step from the choice under an answer that the platform runs itself (flow-plan K4): start a ticket or a sprint.
+ * A step from the choice under an answer that the platform runs itself (flow-plan K4): a project's goal, a ticket's
+ * delivery or a sprint.
  * Everything else is sent to the agent as Ugur's message; null means "not one of these".
  */
-export async function runNextStep(action: { kind: string; targetId?: string }): Promise<ActionResult | null> {
+export async function runNextStep(action: { kind: string; projectId: string; targetId?: string }): Promise<ActionResult | null> {
+  if (action.kind === "goal") {
+    // The goal workflow (ADR 0059, Z3): the product owner drafts PRODUCT.md with an inventory; Ugur approves it by PR.
+    if (!isProjectId(action.projectId)) return { ok: false, error: "Ungültiges Projekt." };
+    try {
+      await agentsApi(`/api/projects/${encodeURIComponent(action.projectId)}/goal`, await actor(), { method: "POST", body: { note: "" } });
+      return { ok: true };
+    } catch (error) {
+      return failure(error);
+    }
+  }
   if (action.kind !== "start_task" && action.kind !== "start_sprint") return null;
   const id = action.targetId ?? "";
   if (!TASK_ID.test(id)) return { ok: false, error: "Ungültiges Ziel." };
-  if (action.kind === "start_task") return startTask(id);
+  // A ticket from the choice goes to the team (developer, then reviewer, ADR 0059), not to one agent alone.
+  if (action.kind === "start_task") return startDelivery(id);
   try {
     await agentsApi(`/api/sprints/${id}`, await actor(), { method: "PATCH", body: { status: "active" } });
     return { ok: true };

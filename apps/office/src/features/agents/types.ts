@@ -43,6 +43,8 @@ export interface ChatMessage {
   by?: Origin;
   /** The choice under the answer (flow-plan K4); the office shows it under the newest answer only. */
   next?: NextOption[];
+  /** The agent's heading for that choice. */
+  nextQuestion?: string;
 }
 
 /** What a next step does (apps/api/src/work/situation.ts). */
@@ -50,8 +52,10 @@ export type NextKind = "answer_questions" | "accept" | "approvals" | "unblock" |
 
 export interface NextOption {
   label: string;
+  detail?: string;
   recommended?: true;
-  action?: { kind: NextKind; projectId: string; targetId?: string };
+  /** `on` says what targetId names (the platform sets it), so that a click opens the right place. */
+  action?: { kind: NextKind; projectId: string; targetId?: string; on?: "initiative" | "ticket" | "goal" | "sprint" };
 }
 
 export interface Approval {

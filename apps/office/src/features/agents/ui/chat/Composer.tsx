@@ -56,6 +56,7 @@ export function Composer({ running, recipient = "Chef-Agent", tools, footer, onS
             }
           }}
           placeholder={running ? "Hinweis für den laufenden Auftrag …" : `Nachricht an ${recipient} …`}
+          data-composer
           className="max-h-40 min-h-11 resize-none border-0 bg-transparent px-3 py-2.5 shadow-none focus-visible:ring-0 dark:bg-transparent"
         />
         <div className="flex items-center gap-1 p-1.5 pt-0">
