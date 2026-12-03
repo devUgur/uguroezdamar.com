@@ -136,7 +136,7 @@ Alles streamend: Jede Stufe nimmt Textstücke an und gibt sprechbare Stücke wei
 | --- | --- |
 | Codeblock ```` ``` ```` | einmal je Block: „Den Code findest du im Chat.“; mehrere hintereinander zählen als einer |
 | `inline code` | bis 24 Zeichen und ohne Sonderzeichen: der Inhalt; sonst nichts |
-| `[Text](url)` | Text |
+| `[Text](https://…)` | Text |
 | nackte URL | die Domain („github.com“), lange Pfade fallen weg |
 | Tabelle | „Die Tabelle steht im Chat.“ |
 | Überschrift, Listenpunkt, Leerzeile | Satzende |
