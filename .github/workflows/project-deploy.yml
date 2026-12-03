@@ -1,0 +1,331 @@
+# The platform's reusable deploy workflow (ADR 0063, E4). A project calls it from its own workflow:
+#
+#   on:
+#     push: { branches: [main, dev] }
+#     pull_request: { types: [opened, synchronize, reopened, closed] }
+#   permissions: { contents: read, deployments: write, pull-requests: read }
+#   jobs:
+#     deploy:
+#       uses: devUgur/uguroezdamar.com/.github/workflows/project-deploy.yml@env-v1
+#       secrets: inherit
+#
+# What it does per app of .github/platform.json with target cloudflare-workers:
+# - push to main → production (`wrangler deploy`), push to dev → dev (`wrangler deploy --env dev`);
+# - pull request → Worker Preview `pr-<n>` of the dev Worker, closed → the preview is deleted.
+# Addresses: production as in the manifest, dev and previews on workers.dev (no own zone, ADR 0063 UV1).
+# Before each deployment: secret scan (gitleaks, stops the run), dependency scan (osv-scanner, reports), the
+# project's checks. After it: smoke test. GitHub keeps every deployment; the platform mirrors it into the Office.
+#
+# Conventions in the project, all optional: scripts `check` (else `lint`, `typecheck`, `test`) at the root, and
+# `migrate` and `build` in the app's directory (PLATFORM_STAGE says production, dev or preview). Cloudflare
+# credentials come as secrets: repository-wide for dev and previews (platform account), in the environment
+# `<app>-production` for production (the product's account, ADR 0023). Behind Access, the smoke test uses
+# CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET.
+name: Project deploy
+
+on:
+  workflow_call:
+    inputs:
+      production-branch:
+        description: Branch whose pushes deploy to production.
+        type: string
+        default: main
+      dev-branch:
+        description: Branch whose pushes deploy to dev.
+        type: string
+        default: dev
+      node-version:
+        description: Node version for checks and builds.
+        type: string
+        default: "24"
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        required: false
+      CF_ACCESS_CLIENT_ID:
+        required: false
+      CF_ACCESS_CLIENT_SECRET:
+        required: false
+
+permissions: {}
+
+env:
+  # Pull requests build their head, not GitHub's merge commit: the deployment then names the commit the PR shows.
+  SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      stage: ${{ steps.plan.outputs.stage }}
+      pr: ${{ steps.plan.outputs.pr }}
+      apps: ${{ steps.plan.outputs.apps }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+          sparse-checkout: .github/platform.json
+          sparse-checkout-cone-mode: false
+      - id: plan
+        uses: devUgur/uguroezdamar.com/.github/actions/platform-plan@env-v1
+        with:
+          production_branch: ${{ inputs.production-branch }}
+          dev_branch: ${{ inputs.dev-branch }}
+
+  secure:
+    needs: plan
+    if: contains(fromJSON('["production","dev","preview"]'), needs.plan.outputs.stage)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      OSV_VERSION: 2.7.1
+      OSV_SHA256: fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - name: Secret scan (gitleaks)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tgz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/gitleaks.tgz" | sha256sum --check --strict -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+          # Findings are redacted in the log; a finding stops every deployment of this run.
+          "$RUNNER_TEMP/gitleaks" dir . --redact --no-banner --exit-code 1
+      - name: Dependency scan (osv-scanner, reports only)
+        run: |
+          set -uo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/osv-scanner" "https://github.com/google/osv-scanner/releases/download/v${OSV_VERSION}/osv-scanner_linux_amd64"
+          echo "$OSV_SHA256  $RUNNER_TEMP/osv-scanner" | sha256sum --check --strict - || exit 1
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+          "$RUNNER_TEMP/osv-scanner" scan source --recursive --format markdown . > "$RUNNER_TEMP/osv.md"
+          code=$?
+          case $code in
+            0) echo "Keine bekannten Schwachstellen in den Abhängigkeiten." ;;
+            1) echo "::warning::osv-scanner meldet Schwachstellen in Abhängigkeiten (siehe Zusammenfassung)."; { echo "### Abhängigkeiten"; cat "$RUNNER_TEMP/osv.md"; } >> "$GITHUB_STEP_SUMMARY" ;;
+            128) echo "Keine Abhängigkeiten zum Prüfen gefunden." ;;
+            *) echo "::warning::osv-scanner lief nicht durch (Code $code)." ;;
+          esac
+
+  verify:
+    needs: plan
+    if: contains(fromJSON('["production","dev","preview"]'), needs.plan.outputs.stage)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - id: setup
+        uses: devUgur/uguroezdamar.com/.github/actions/platform-setup@env-v1
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Checks of the project
+        if: steps.setup.outputs.pm != 'none'
+        env:
+          PM: ${{ steps.setup.outputs.pm }}
+        run: |
+          set -euo pipefail
+          has() { node -e 'const s = require(process.cwd() + "/package.json").scripts ?? {}; process.exit(s[process.argv[1]] ? 0 : 1)' "$1"; }
+          if has check; then "$PM" run check; exit 0; fi
+          ran=0
+          for script in lint typecheck test; do
+            if has "$script"; then "$PM" run "$script"; ran=1; fi
+          done
+          [ "$ran" = 1 ] || echo "::notice::Keine Prüfskripte gefunden (check, lint, typecheck, test)."
+
+  deploy:
+    needs: [plan, secure, verify]
+    if: needs.plan.outputs.stage == 'production' || needs.plan.outputs.stage == 'dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.plan.outputs.apps) }}
+    concurrency:
+      group: project-deploy-${{ github.repository }}-${{ matrix.app.id }}-${{ needs.plan.outputs.stage }}
+      cancel-in-progress: false
+    # GitHub records the deployment under <app>-<stage> with its address; the platform places it from that name.
+    # Required reviewers on <app>-production, where the plan allows them, gate production on top of the PR to main.
+    environment:
+      name: ${{ matrix.app.id }}-${{ needs.plan.outputs.stage }}
+      url: ${{ steps.deploy.outputs.url }}
+    permissions:
+      contents: read
+      deployments: write
+    env:
+      PLATFORM_STAGE: ${{ needs.plan.outputs.stage }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - id: setup
+        uses: devUgur/uguroezdamar.com/.github/actions/platform-setup@env-v1
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Migrate and build
+        if: steps.setup.outputs.pm != 'none'
+        working-directory: ${{ matrix.app.path }}
+        env:
+          PM: ${{ steps.setup.outputs.pm }}
+        run: |
+          set -euo pipefail
+          has() { [ -f package.json ] && node -e 'const s = require(process.cwd() + "/package.json").scripts ?? {}; process.exit(s[process.argv[1]] ? 0 : 1)' "$1"; }
+          if has migrate; then "$PM" run migrate; fi
+          if has build; then "$PM" run build; fi
+      - name: Deploy
+        id: deploy
+        working-directory: ${{ matrix.app.path }}
+        env:
+          MANIFEST_URL: ${{ matrix.app.url }}
+          WRANGLER_OUTPUT_FILE_DIRECTORY: ${{ runner.temp }}/wrangler
+        run: |
+          set -euo pipefail
+          flags=()
+          if [ "$PLATFORM_STAGE" = dev ]; then flags=(--env dev); fi
+          npx --no-install wrangler deploy "${flags[@]}"
+          # wrangler writes one JSON line per event; the deploy event lists the Worker's addresses.
+          reported=$({ cat "$WRANGLER_OUTPUT_FILE_DIRECTORY"/*.json 2>/dev/null || true; } | jq -rs '[.[] | select(.type == "deploy") | .targets[]?][0] // empty')
+          url="${MANIFEST_URL:-$reported}"
+          if [ -z "$url" ]; then echo "::error::Keine Adresse: weder im Manifest noch von wrangler (workers_dev für diese Stufe einschalten)."; exit 1; fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      - uses: devUgur/uguroezdamar.com/.github/actions/platform-smoke@env-v1
+        with:
+          url: ${{ steps.deploy.outputs.url }}
+          health: ${{ matrix.app.health }}
+          access-client-id: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          access-client-secret: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+
+  preview:
+    needs: [plan, secure, verify]
+    if: needs.plan.outputs.stage == 'preview'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.plan.outputs.apps) }}
+    concurrency:
+      group: project-preview-${{ github.repository }}-${{ matrix.app.id }}-${{ needs.plan.outputs.pr }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      deployments: write
+    env:
+      PLATFORM_STAGE: preview
+      PR: ${{ needs.plan.outputs.pr }}
+      APP: ${{ matrix.app.id }}
+      GH_TOKEN: ${{ github.token }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      LOG_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      # One environment <app>-preview for all pull requests; the payload names the PR, and other PRs' previews stay
+      # active (auto_inactive false). The platform places it as pr-<n> (ADR 0063, E1).
+      - name: Report start
+        id: start
+        run: |
+          set -euo pipefail
+          id=$(jq -n --arg sha "$SOURCE_SHA" --arg env "$APP-preview" --argjson pr "$PR" \
+            '{ref: $sha, environment: $env, auto_merge: false, required_contexts: [], transient_environment: true, production_environment: false, payload: {pr: $pr}, description: "Vorschau PR #\($pr)"}' \
+            | gh api "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id)
+          gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=in_progress -f log_url="$LOG_URL" --silent
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+      - id: setup
+        uses: devUgur/uguroezdamar.com/.github/actions/platform-setup@env-v1
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Migrate and build
+        if: steps.setup.outputs.pm != 'none'
+        working-directory: ${{ matrix.app.path }}
+        env:
+          PM: ${{ steps.setup.outputs.pm }}
+        run: |
+          set -euo pipefail
+          has() { [ -f package.json ] && node -e 'const s = require(process.cwd() + "/package.json").scripts ?? {}; process.exit(s[process.argv[1]] ? 0 : 1)' "$1"; }
+          if has migrate; then "$PM" run migrate; fi
+          if has build; then "$PM" run build; fi
+      - name: Deploy preview
+        id: deploy
+        working-directory: ${{ matrix.app.path }}
+        run: |
+          set -euo pipefail
+          output=$(npx --no-install wrangler preview --env dev --name "pr-$PR" --json)
+          url=$(printf '%s' "$output" | jq -er '.preview.urls[0]')
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      - uses: devUgur/uguroezdamar.com/.github/actions/platform-smoke@env-v1
+        with:
+          url: ${{ steps.deploy.outputs.url }}
+          health: ${{ matrix.app.health }}
+          access-client-id: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          access-client-secret: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+      - name: Report result
+        if: always() && steps.start.outputs.id
+        env:
+          ID: ${{ steps.start.outputs.id }}
+          URL: ${{ steps.deploy.outputs.url }}
+          STATE: ${{ job.status == 'success' && 'success' || 'failure' }}
+        run: |
+          set -euo pipefail
+          args=(-f state="$STATE" -f log_url="$LOG_URL" -F auto_inactive=false)
+          if [ -n "$URL" ]; then args+=(-f environment_url="$URL"); fi
+          gh api "repos/$GITHUB_REPOSITORY/deployments/$ID/statuses" "${args[@]}" --silent
+
+  teardown:
+    needs: plan
+    if: needs.plan.outputs.stage == 'teardown'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.plan.outputs.apps) }}
+    permissions:
+      contents: read
+      deployments: write
+    env:
+      PR: ${{ needs.plan.outputs.pr }}
+      APP: ${{ matrix.app.id }}
+      GH_TOKEN: ${{ github.token }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: devUgur/uguroezdamar.com/.github/actions/platform-setup@env-v1
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Delete preview
+        working-directory: ${{ matrix.app.path }}
+        run: npx --no-install wrangler preview delete --env dev --name "pr-$PR" --skip-confirmation || echo "::notice::Vorschau pr-$PR war schon weg."
+      - name: Mark deployments inactive
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/deployments?environment=$APP-preview&per_page=100" \
+            --jq ".[] | select(.payload.pr == $PR) | .id" | while read -r id; do
+            gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=inactive --silent
+          done

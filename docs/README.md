@@ -26,6 +26,7 @@ Diese Dokumentation ist die zentrale, gepflegte Referenz für Architektur, Engin
 | [Cloudflare und Kontotrennung](operations/cloudflare.md) | Wrangler-Profile je Repository, DNS-Zuständigkeit, Vercel-Cutover und minimale Berechtigungen |
 | [Selbst hosten mit Docker](operations/self-hosting.md) | Postgres, Agenten-API, Portal und Office ohne Cloudflare und Vercel (ADR 0045) |
 | [Cloudflare-Verbrauch](operations/cloudflare-usage.md) | Kontingent je Funktion, Abhängigkeiten je Port, Beobachtung |
+| [Umgebungen für ein Projekt](operations/project-deploy.md) | Produktion, Dev und Vorschau je PR über den wiederverwendbaren Workflow, Adressen auf `workers.dev`, Secrets, Zugang |
 | [Hosting, Preview und Release](operations/preview.md) | Vercel-Projekte, Vorschau je Pull Request, Health-Endpunkt, Smoke-Lauf, Freigabe in die Produktion |
 | [Betrieb & Recovery](operations/release-and-recovery.md) | Build, Release, Rollback, Backups und Incident-Ablauf |
 | [Audits](audits/2026-10-12-code-and-architecture-audit.md) | Befunde, Quellen und Verifikationsstatus des Audits vom 12.10.2026 |

@@ -1,6 +1,6 @@
 # Umgebungen je Projekt: eine URL je App und Stufe, sichtbar im Office
 
-- **Stand:** 03.12.2026, geprüft gegen den Code auf `dev` (`7c872da`) und die Cloudflare-Dokumentation vom selben Tag; E1 bis E3 gebaut am selben Tag (Abschnitt 11)
+- **Stand:** 03.12.2026, geprüft gegen den Code auf `dev` (`7c872da`) und die Cloudflare-Dokumentation vom selben Tag; E1 bis E4 gebaut am selben Tag (Abschnitte 11 und 12)
 - **Zweck:** Jedes Projekt, neu oder bestehend, hat je App und Stufe (Produktion, Dev, Vorschau je PR) eine URL. Die Pipeline baut, prüft, deployt und meldet automatisch, mit Sicherheitsprüfungen. Das Office zeigt die Links mit Zustand und Tickets. Das Modell passt für Backend, Fullstack, statische Seiten, Mobile, CLI und Bibliotheken.
 - **Besitzer:** Owner (Ugur)
 - **Entscheidung dazu:** [ADR 0063](../architecture/decisions/0063-environments-and-urls-per-project.md) (angenommen 03.12.2026 mit den Empfehlungen zu UV1 bis UV8)
@@ -163,8 +163,8 @@ Die übrigen Adapter:
 | Stufe | Schema (Vorschlag, UV1) | Beispiel |
 | --- | --- | --- |
 | Produktion | Domain des Produkts aus dem Manifest | `viralsync.io`, `api.uguroezdamar.com` |
-| Dev | `<host>.<dev-zone>` (eine Ebene, Universal SSL genügt) | `vrl.uguroezdamar.dev`, `vrl-api.uguroezdamar.dev` |
-| Vorschau | `pr-<n>-<key>-<app>-dev.<sub>.workers.dev`; später `pr-<n>.<host>.<dev-zone>` mit dem Advanced Certificate Manager | `pr-12-vrl-web-dev.ugur.workers.dev` |
+| Dev | `workers.dev`-Adresse des dev-Workers `<key>-<app>-dev` (geändert 03.12.2026: keine eigene Zone) | `vrl-web-dev.<konto>.workers.dev` |
+| Vorschau | `pr-<n>-<key>-<app>-dev.<konto>.workers.dev` (Worker Preview des dev-Workers) | `pr-12-vrl-web-dev.<konto>.workers.dev` |
 
 Für diese Plattform bleiben die heutigen Namen (`api-dev.uguroezdamar.com`, `office-dev.uguroezdamar.com`); sie sind bereits angelegt und verlinkt.
 
@@ -189,7 +189,7 @@ Für diese Plattform bleiben die heutigen Namen (`api-dev.uguroezdamar.com`, `of
 - **Welt:** Die Projektkarte im Projektdialog zeigt Chips `Prod`, `Dev` und `3 Vorschauen`, jeweils anklickbar. Mobile-Apps zeigen den QR-Code im Popover.
 - **Ticket:** Im Block *Entwicklung* steht „dev ✓ seit 14:02 (a1b2c3d), Produktion –“ (R8 aus ADR 0062).
 - **Projektliste:** eine Spalte mit dem Dev-Link.
-- Kein iframe: Access, Cookies und Sicherheitsköpfe der Ziele verhindern es zu Recht. Einmal anmelden genügt für alle Umgebungen der Dev-Zone.
+- Kein iframe: Access, Cookies und Sicherheitsköpfe der Ziele verhindern es zu Recht. Einmal bei Access anmelden genügt für alle Umgebungen des Plattformkontos.
 - API: `GET /api/projects/:id/environments` liefert Apps × Umgebungen samt letztem Deployment. Live über den Hub wie die Git-Ereignisse.
 
 ## 5. Ablauf an einem Beispiel
@@ -204,10 +204,10 @@ Ziel: ViralSync (VRL) bekommt Umgebungen.
    - CODEOWNERS für `.github/`.
 3. Der PR selbst deployt seine erste Vorschau. Am PR steht der Link, im Office die Zeile `web · Vorschau pr-1`.
 4. Der Owner führt einmal `pnpm ugur env setup VRL` aus, mit seinem Login. Das Werkzeug:
-   - prüft Infisical-Identität, Access-Regeln und die Dev-Zone;
+   - prüft Infisical-Identität und Access-Regeln;
    - legt fehlende Teile an und zeigt, was es tut;
    - setzt nur Namen, nie Werte in Ausgaben.
-5. Merge nach `dev`: `vrl.<dev-zone>` steht, das Ticket zeigt „dev ✓“.
+5. Merge nach `dev`: `vrl-web-dev.<konto>.workers.dev` steht, das Ticket zeigt „dev ✓“.
 6. PR `dev` → `main` vom Owner: Produktion auf `viralsync.io`, das Ticket zeigt „Produktion ✓“.
 
 ## 6. Schritte
@@ -218,7 +218,7 @@ Ziel: ViralSync (VRL) bekommt Umgebungen.
 | **E2 Office** | Block *Umgebungen*, Chips an der Projektkarte, Dev-Link in der Liste, R8 am Ticket | Auf dev zeigt UGR die Apps api, office, site und portal mit Dev- und Produktions-Link | E1 |
 | **E3 Diese Plattform meldet sauber** | `office-deploy.yml` meldet unter `office-dev`/`office-production` (Secrets kopiert `pnpm ugur api`), `environment.url` in beiden Workflows; Site und Portal über Vercel beobachtet. Owner bestätigt die neuen Rechte der App | Erster echter Durchlauf: Push auf dev → Office zeigt „office · dev ✓“ mit SHA | E1, E2 |
 | **E4 Wiederverwendbarer Workflow** | `project-deploy.yml` mit `plan`, `secure`, `verify`, `deploy`, `smoke`, `report`, `teardown`. Adapter `cloudflare-workers` mit Worker Previews. Tag `env-v1`. Workflow-Tests mit `act` oder einem Testrepository | Ein Testrepository bekommt bei PR, Merge und Schließen die richtigen Umgebungen; ein absichtlich eingecheckter Testschlüssel stoppt den Lauf | E1 |
-| **E5 Zone und Zugang** | Dev-Zone (UV1), Access-Regel für alle Vorschauen, Hostname-Regel für die Dev-Zone, Service-Token für Smoke-Test und Agenten. CLI `pnpm ugur env access` (Login des Owners, nur Namen in Ausgaben) | Ohne Anmeldung zeigt eine Dev-URL die Access-Seite; aus dem Office geöffnet nach einmaliger Anmeldung die App | E4, UV1, UV4 |
+| **E5 Zugang** | Access im Plattformkonto: eine Regel für alle Vorschauen, je dev-Worker `workers.dev` geschützt, Anmeldung nach UV4, ein Service-Token für Smoke-Test und Agenten (`CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` als Secrets des Projekts). Keine eigene Zone, kein Kauf (UV1, geändert) | Ohne Anmeldung zeigt eine Dev-URL die Access-Seite; aus dem Office geöffnet nach einmaliger Anmeldung die App | E4, UV4 |
 | **E6 Einrichten per Agent** | Werkzeug `environments_setup` für DevOps (mit Freigabe): PR mit Manifest, Aufruf, `previews`-Block und CODEOWNERS. Infisical-Identität je Projekt und Stufe über `pnpm ugur env setup`. Erster Pilot: ein kleines Projekt (MNP oder ALB), dann VRL | Pilotprojekt hat Produktion, Dev und Vorschau mit Links im Office, ohne Handarbeit im Dashboard | E4, E5 |
 | **E7 Weitere Ziele** | Adapter `vercel` (beobachten, Projekt-Zuordnung), `expo` (mobile), `github-release` und `npm`, Neon-Branch je Stufe oder PR | Je Ziel ein Testrepository mit grünem Lauf und Link im Office | E4 |
 | **E8 Aufräumen und Kennzahlen** | `previews` in `environments` überführen und löschen. `preview_deploy` startet den Workflow (`workflow_dispatch`), statt selbst hochzuladen. ADR 0036 Abschnitt 4 als ersetzt markieren, ADR 0024 und 0040 korrigieren. DORA-Werte aus `deployments` (zusammen mit N8) | Keine Vorschau mehr über die Workstation; *Qualität* zeigt Deploy-Häufigkeit und Durchlaufzeit je Projekt | E6 |
@@ -260,13 +260,11 @@ Nebeneinander möglich: E2 und E4 nach E1; E5 parallel zu E4. E7 einzeln je Ziel
 
 ## 10. Entscheidungen
 
-Am 03.12.2026 vom Owner angenommen, jeweils wie empfohlen. Offen bleibt nur der Name der Zone aus UV1:
-- Der Owner wählt und kauft die Domain vor E5. Kauf und Zahlung macht der Owner selbst.
-- Bis dahin läuft Dev der anderen Projekte auf `workers.dev` hinter Access.
+Am 03.12.2026 vom Owner angenommen, jeweils wie empfohlen. UV1 am selben Tag geändert: keine eigene Zone und kein Kauf, Dev und Vorschau laufen auf `workers.dev` (ADR 0063, *Geändert am 03.12.2026*).
 
 | Nr. | Frage | Entschieden (wie empfohlen) |
 | --- | --- | --- |
-| UV1 | Unter welcher Domain laufen Dev und Vorschau? | Eine eigene Zone nur für nicht-produktive Umgebungen (z. B. `uguroezdamar.dev`, Name nach Wahl des Owners), damit keine Cookies mit Produktion geteilt werden. Vorschauen vorerst auf `workers.dev` ohne Zusatzkosten; Advanced Certificate Manager erst, wenn eigene Vorschau-Hostnamen nötig sind |
+| UV1 | Unter welcher Domain laufen Dev und Vorschau? | Geändert: auf Cloudflares `workers.dev` (dev-Worker und seine Worker Previews). Die Domain steht auf der Public Suffix List, also teilt keine Umgebung Cookies mit einer anderen oder mit Produktion. Keine eigene Zone, kein Kauf |
 | UV2 | In welchem Cloudflare-Konto laufen sie? | Dev und Vorschau aller Projekte im Plattformkonto (Workers Paid, Access an einem Ort); Produktion im Konto und in der Zone des Produkts (ADR 0023) |
 | UV3 | Wo läuft die Pipeline? | Wiederverwendbarer GitHub-Workflow aus diesem Repository; Workers Builds nur als Adapter für reine Cloudflare-Projekte |
 | UV4 | Womit meldet sich der Owner bei Access an? | GitHub als Anbieter, Einmal-PIN per E-Mail als Rückfall; Agenten und Smoke-Tests per Service-Token |
@@ -280,7 +278,7 @@ Am 03.12.2026 vom Owner angenommen, jeweils wie empfohlen. Offen bleibt nur der 
 | Teil | Stand |
 | --- | --- |
 | Daten | gebaut: Migration `0071_environments.sql` mit `project_apps`, `project_manifests`, `environments` (Schlüssel App × Slot: `production`, `dev`, `pr-<n>`) und `deployments` (letzter Status, Fakten zur Einordnung, `linked_at`). Mandantengebunden, im Datenkatalog unter *Projekte*, Postgres-Schema nachgezogen |
-| Manifest | gebaut: `environments/manifest.ts` prüft `.github/platform.json` (Felder `id`, `path`, `kind`, `target`, `production.url` oder `.domain`, `production.account`, `dev.url`, `dev.host`, `preview`, `health`, `vercel`); dieselben Regeln als JSON Schema unter `/schemas/platform.json`, ein Test hält beide gleich. Gelesen beim Push auf den Integrationsbranch, wenn ein Commit die Datei berührt, sonst im Cron, sobald der Branch weitergezogen ist. Eine fehlerhafte Datei steht am Projekt und in `trace status`; es gelten die Apps der letzten gültigen Fassung |
+| Manifest | gebaut: `environments/manifest.ts` prüft `.github/platform.json` (Felder `id`, `path`, `kind`, `target`, `production.url` oder `.domain`, `production.account`, `dev.url`, `preview`, `health`, `vercel`); dieselben Regeln als JSON Schema unter `/schemas/platform.json`, ein Test hält beide gleich. Gelesen beim Push auf den Integrationsbranch, wenn ein Commit die Datei berührt, sonst im Cron, sobald der Branch weitergezogen ist. Eine fehlerhafte Datei steht am Projekt und in `trace status`; es gelten die Apps der letzten gültigen Fassung |
 | Einordnung | gebaut: `environments/placement.ts`. `<app>-<stufe>` (auch `-prod`, `-preview`, `-pr-<n>`), die Stufe allein bei einer App, `Production – <vercel-projekt>` und `Preview – <vercel-projekt>`. Eine Vercel-Vorschau des Kopfs des Integrationsbranchs ist die Stufe `dev`, die eines PR-Kopfs `pr-<n>`, andere Branches bekommen keinen Platz (UV7). Mit Manifest zählen nur seine Apps; ohne entstehen Apps aus den Namen (`source = observed`) |
 | Spiegel | gebaut: Ereignisse `deployment` und `deployment_status` über den Eingang aus H1 (nur gelesene Felder, aus `payload` nur `pr`). Der Cron liest je Projekt die 30 neuesten Deployments und holt den Status der zwei neuesten je Umgebung, solange er nicht endgültig ist; das Budget je Projekt stieg von 6 auf 8 Anfragen, gesamt von 40 auf 48 |
 | R8 | gebaut: Ein erfolgreiches Deployment auf dev oder Produktion verknüpft die Tickets seiner Commits (`work_links`, `kind = deployment`): GitHubs Vergleich mit dem vorigen erfolgreichen Deployment desselben Slots, bis 300 Commits, dazu die PRs, deren Merge-Commit darunter ist. Das erste Deployment, das die Plattform sieht, nimmt die letzten 100 Commits. Ein Rücksprung (`behind`) bringt nichts Neues |
@@ -288,5 +286,16 @@ Am 03.12.2026 vom Owner angenommen, jeweils wie empfohlen. Offen bleibt nur der 
 | Office | gebaut: Projektseite, Block *Umgebungen* statt *Previews* (Tafel App × Produktion, Dev, Vorschauen mit Link, Zustand, Kurz-SHA, Alter, Tickets; Log bei Fehlschlag); Chips `Prod`, `Dev`, `n Vorschauen` an der Projektkarte im Projektfenster; Dev- und Prod-Link in der Projektliste; am Ticket *Ausgeliefert* mit „dev ✓ seit 14:02 (a1b2c3d), Produktion –“ je App, sobald etwas davon ausgeliefert ist |
 | Diese Plattform | gebaut: `.github/platform.json` mit `site`, `portal` (Vercel), `office`, `api` (Cloudflare Workers). `office-deploy.yml` meldet unter `office-dev`/`office-production`, beide Workflows mit `environment.url`. `pnpm ugur api secrets --apply` kopiert den Service-Token der Stufe aus Infisical in die Umgebungen des Office; für beide Stufen ausgeführt |
 | GitHub App | `deployments: read` und die Ereignisse `deployment`, `deployment_status` stehen im Manifest. Für die bestehende App bestätigt der Owner beides einmal in den Einstellungen der App; bis dahin zeigt das Office die Installation mit „Rechte bestätigen: deployments:read“, und die Umgebungen bleiben leer |
-| Abweichungen | Das Feld `vercel` im Manifest ordnet Vercels Umgebungsnamen zu; der Plan kannte es nicht. `dev.host` wird geprüft, bekommt seine Adresse aber erst mit der Dev-Zone (E5). Die Umgebung hat zusätzlich den Zustand `pending` (ein Deployment läuft), die Adresse der vorigen bleibt solange stehen. `previews` bleibt bis E8; der Block zeigt fertige Workstation-Vorschauen unter der Tafel |
+| Abweichungen | Das Feld `vercel` im Manifest ordnet Vercels Umgebungsnamen zu; der Plan kannte es nicht. `dev.host` ist mit der Änderung von UV1 entfallen. Die Umgebung hat zusätzlich den Zustand `pending` (ein Deployment läuft), die Adresse der vorigen bleibt solange stehen. `previews` bleibt bis E8; der Block zeigt fertige Workstation-Vorschauen unter der Tafel |
 | Offen | Owner: Rechte der App bestätigen. Danach auf dev: ein Push zeigt „api · dev“ und „office · dev“ mit SHA, ein Ticket mit `Refs: UGR-…` zeigt „dev ✓ seit …“. Live-Aktualisierung des Blocks über den Hub folgt mit dem Live-Teil von N6 |
+
+## 12. Stand E4 (03.12.2026)
+
+| Teil | Stand |
+| --- | --- |
+| Workflow | gebaut: `.github/workflows/project-deploy.yml` (`workflow_call`) mit `plan`, `secure`, `verify`, `deploy`, `preview`, `teardown`. Smoke-Test und Meldung stecken in `deploy` und `preview`, damit der Zustand des Deployments den Smoke-Test einschließt. Anleitung für Projekte: [Umgebungen für ein Projekt](../operations/project-deploy.md) |
+| Aktionen | gebaut: `.github/actions/platform-plan` (Node, ohne Abhängigkeiten; Stufe und Apps, Regeln in `plan.mjs` mit Tests), `platform-setup` (Node und Installation aus dem Lockfile), `platform-smoke` (HTTP-Prüfung, mit Access-Service-Token) |
+| Meldung | Dev und Produktion über `environment:` des Jobs (`<app>-<stufe>`, mit Adresse); Pflicht-Prüfer an `<app>-production` greifen dadurch. Vorschauen über die API unter `<app>-preview` mit `{ "pr": n }` und `auto_inactive: false`, damit mehrere PRs nebeneinander aktiv bleiben; beim Schließen auf `inactive` |
+| Schutz | Fremdaktionen per Commit gepinnt, eigene per Tag; gitleaks und osv-scanner per Prüfsumme; `permissions: {}` oben, je Job das Nötige; PRs aus Forks deployen nicht; Checkout ohne gespeicherte Zugangsdaten |
+| Abweichungen | osv-scanner meldet nur (Zusammenfassung, Warnung) statt bei hoher Schwere zu stoppen; Schweregrade folgen, wenn ein Projekt Funde hat. Semgrep (UV5), SBOM und Herkunfts-Attestierung folgen mit dem ersten Pilotprojekt. Secrets kommen als GitHub-Secrets (Repository für Dev und Vorschau, Umgebung `<app>-production` für Produktion); OIDC zu Infisical folgt mit E6. Kein PR-Kommentar: GitHub zeigt die Deployments am PR selbst |
+| Offen | Tag `env-v1` und ein erster echter Lauf in einem Testrepository oder im Pilotprojekt (E6); vorher ist der Workflow nur durch Tests der Regeln und der Lieferkette geprüft |
