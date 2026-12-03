@@ -23,6 +23,8 @@ Die Klassifizierung je Ticket steht in [ADR 0043](decisions/0043-task-intelligen
 
 Die Agenten-Runtime wird nach [ADR 0045](decisions/0045-agent-runtime-independent-of-durable-objects.md) von Durable Objects gelöst. Der Zustand der Gespräche zieht in gemeinsame SQL-Tabellen, Fortsetzungen werden Aufträge mit Lease, und ein Node-Host kommt als zweite Runtime dazu. Die Phasen R1 bis R5 stehen in der [Plattform-Migration](platform-migration.md#p4-neu-zweite-runtime).
 
+Projektkürzel, Ticketnummern und die Nachverfolgung von Commits, Pull Requests, CI und Deployments je Ticket stehen als Vorschlag in [ADR 0062](decisions/0062-project-keys-and-git-traceability.md), umgesetzt nach dem Plan [Nachverfolgbarkeit](../product/traceability-plan.md). Git-Daten sind ein Spiegel in D1, Statusübergänge laufen durch eine Funktion, und ein Merge mit grüner CI schließt ein Ticket.
+
 Wie die Agenten heute arbeiten (Rollen, Abläufe, Branches, Rechte, Rechner, Räume), steht zusammengefasst in [So arbeiten die Agenten](agents-operating-model.md).
 
 Dass die Agenten sprechen, steht als Vorschlag in [ADR 0060](decisions/0060-agents-speak.md), mit Entwurf in [Stimme der Agenten](agent-voice.md). Gesprochen wird auf dem Server hinter einem `SpeechPort` mit austauschbaren Anbietern, abgespielt im Office über einen eigenen Sprachkanal, und nur, solange jemand zuhört.

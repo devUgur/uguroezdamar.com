@@ -1,0 +1,338 @@
+# Nachverfolgbarkeit: Projektkürzel, Ticketnummern, Commit-Graph und Pipeline
+
+- **Stand:** 03.12.2026, geprüft gegen den Code auf `dev` (`4191189`)
+- **Zweck:** Jedes Projekt bekommt ein Kürzel und jedes Ticket eine Nummer (`UGR-42`). Commits, Branches, Pull Requests, CI-Läufe und Deployments werden diesen Tickets automatisch zugeordnet. Das Office zeigt je Projekt einen Commit-Graphen wie VS Code und je Ticket, was in Git dazu geschah. Merges und grüne CI führen Tickets ohne Handgriff weiter.
+- **Besitzer:** Owner (Ugur)
+- **Entscheidung dazu:** [ADR 0062](../architecture/decisions/0062-project-keys-and-git-traceability.md) (vorgeschlagen)
+- **Verhältnis zum Masterplan:** Vorschlag. Er ergänzt die Kette **Ziel → Plan → Ticket → Code → QA → Merge** ([ADR 0059](../architecture/decisions/0059-product-cycle-from-goal-to-merge.md)) um die Spur, die jedes Glied in Git hinterlässt. Die Schritte N1 bis N8 kommen erst nach Freigabe in die Reihenfolge des [Masterplans](office-master-plan.md).
+
+## 1. Kurz
+
+Heute weiß die Plattform, *dass* ein Agent committet und gemergt hat. Sie kann aber nicht zeigen, *welcher* Commit zu *welchem* Ticket gehört, und sie bemerkt nichts, was außerhalb ihrer eigenen Läufe in Git passiert. Merged der Owner einen Pull Request auf GitHub selbst, bleibt das Ticket stehen.
+
+Der Plan schließt diese Lücke mit sechs Bausteinen. Keiner braucht ein neues Framework, eine neue Datenbank oder ein Modell.
+
+| Nr. | Baustein | Kern |
+| --- | --- | --- |
+| A | **Schlüssel** | `projects.key` (z. B. `UGR`), `tasks.number` je Projekt fortlaufend, Anzeige `UGR-42` überall |
+| B | **Konvention** | Kürzel in Branch, Commit, PR-Titel. Schlüsselwörter („Closes UGR-42“) und Git-Trailer (`Refs:`, `Closes:`). Die Plattform schreibt sie für Agenten selbst, ohne Modell |
+| C | **Git-Spiegel** | Commits mit Eltern, Branches, Tags, Pull Requests, CI-Zustand und Deployments in D1. Gefüllt über Webhooks, Nachladen beim Verbinden und Abgleich alle 15 Minuten. Diffs werden nicht gespeichert, nur bei Bedarf von GitHub geladen |
+| D | **Regeln** | Deterministische Statusübergänge aus Git-Ereignissen über eine zentrale Funktion, mit Protokoll und Beleg (SHA, PR) |
+| E | **Oberfläche** | Office: Seite *Verlauf* mit Commit-Graph, Details, Diff und Filtern. Am Ticket ein Block *Entwicklung*, auf der Tafel das Kürzel |
+| F | **Pipeline** | GitHub-Umgebungen in den Deploy-Workflows, Check „Nachverfolgung“ an Pull Requests, Release-Notizen für `dev` → `main`, Kennzahlen nach DORA |
+
+## 2. Was heute da ist
+
+Geprüft im Code am 03.12.2026:
+
+| Glied | Stand | Beleg |
+| --- | --- | --- |
+| Projekt | Eine Zeile je Repository. Die ID ist ein Slug des Repository-Namens (`uguroezdamar`). Es gibt kein Kürzel | `migrations/0001_init.sql:3`, `projects/repositories.ts:136-176` |
+| Ticket | UUID, Art `initiative`/`epic`/`story`/`task`, `parent_id`, Status `backlog` … `done`. Keine Nummer je Projekt | `work/tasks.ts:31-46`, Migration `0026` |
+| Statusübergänge | Von Hand geprüft im PATCH (`TRANSITIONS`). Automatische Übergänge stehen als rohes SQL an acht Stellen | `workflow/engine.ts` (5×), `workflow/steps.ts:106`, `runtime/task-outcome.ts:122,153`, `work/tasks.ts:651-683`, `workflow/complete.ts:122` |
+| GitHub App | Ein Manifest, Rechte `contents`, `pull_requests`, `issues`, `workflows` schreibend, `checks`, `actions`, `statuses` lesend. Ereignisse `issues`, `pull_request`, `check_suite`. **`push` fehlt im Manifest**, obwohl der Webhook ihn verarbeitet | `github/manifest.ts:8-19` |
+| Webhook | Signatur in konstanter Zeit, Duplikate über KV (24 h). `issues` spiegelt Titel und Text, `push` auf den Zielbranch startet den Indexer und markiert eine geänderte `PRODUCT.md`. **`pull_request` und `check_suite` werden angenommen und verworfen** | `github/webhook.ts:55-178` |
+| Issue-Sync | D1 führt. Ein Ticket ↔ ein Issue, Marker `<!-- ugur-task:<id> -->` im Text. GitHub darf weder QA überspringen noch `done` setzen | `github/issues.ts:28`, [ADR 0035](../architecture/decisions/0035-github-issue-and-project-sync.md) |
+| Branch und Commit der Agenten | Branch `agent/<slug(titel)>-<taskId[0..6]>`, Commit-Text = Ticket-Titel, Squash-Merge ab Autonomie „Maximal“, danach Issue schließen und Ticket `done` | `nodes/implement.ts:267,465`, `workflow/complete.ts` |
+| Gespeicherte Git-Daten | Nur Kanten im Wissensgraphen (`committed`, `opened`, `touches`), `previews.commit_sha`, Ereignis `code_verified`. Check-Runs werden live gelesen, nicht gespeichert | `tools/github.ts:303-324`, `tools/verify.ts:91` |
+| Hintergrund | Cron alle 15 Minuten (`runMaintenance`), Durable Objects, `scheduled_jobs`. Keine Queues | `wrangler.jsonc:16`, `maintenance.ts` |
+| Office | Projektseite aus `Page`/`Block`, Unterseiten nach dem Muster `/settings/projects/[id]/<sub>` (Beispiel `graph`). Ticketdetail `board/TaskDetail.tsx` im Inspector. Keine Commit-, Branch- oder PR-Felder an `OfficeTask` | `apps/office/src/features/projects/ui/ProjectPage.tsx`, `agents/ui/board/` |
+| UI-Bausteine | `table`, `tabs`, `badge`, `scroll-area`, `resizable`, `drawer`, `tooltip`, `kbd`, `avatar`, Recharts. **Keine** Virtualisierung, kein Syntax-Highlighter, keine Diff-Bibliothek | `packages/ui/src/primitives` |
+| CI und Commits | `ci.yml` (Lint, Migrationen, Typecheck, Tests, Build), `api-deploy.yml`, `office-deploy.yml`, `node-host-image.yml`. Kein commitlint, keine Hooks, keine Release-Automatik. Commits frei auf Deutsch („Office: …“) | `.github/workflows/` |
+
+**Daraus folgt:** Das Fundament trägt: signierter Webhook, App-Token, Tenant-Prüfung, Ereignisse, Live-Hub, Cron und Szenario-Tests auf SQLite und Postgres. Es fehlen Schlüssel, Spiegel, Regeln und Ansicht. Und die Statusübergänge müssen an eine Stelle, bevor eine dritte Quelle (Git) sie auslöst.
+
+## 3. Vorbilder
+
+| Quelle | Kern | Übernahme |
+| --- | --- | --- |
+| Jira | Projektschlüssel + fortlaufende Nummer, Smart Commits, Bereich *Development* am Ticket (Branches, Commits, PRs, Builds, Deployments) | Schlüssel und Nummer, Block *Entwicklung* am Ticket. Keine Smart-Commit-Befehle wie `#time`: Die Plattform misst Zeit selbst |
+| Linear | Ticket-ID im Branchnamen, Schlüsselwörter („Fixes ENG-123“), Status folgt dem Pull Request: Branch → in Arbeit, PR offen → in Prüfung, Merge → erledigt | Regeln R1 bis R5 (Abschnitt 6) |
+| GitHub | Schließende Schlüsselwörter, aber nur in PRs in den Standardbranch. Autolinks (`UGR-<num>` → URL). Seitenleiste *Development* | Autolinks je Repository. Eigene Regeln, weil hier `dev` integriert und nicht der Standardbranch |
+| Azure DevOps | `AB#123` verknüpft Commits und PRs mit Work Items; Deployments je Stufe am Work Item | Deployment-Stand je Umgebung am Ticket (N6) |
+| Git selbst | Trailer (`Refs:`, `Closes:`, `Co-authored-by:`), lesbar mit `git interpret-trailers` und `%(trailers)` | Trailer als maschinenlesbare Form; Schlüsselwörter im Text als menschliche Form |
+| Conventional Commits 1.0 | `typ(bereich): text`, Grundlage für SemVer und Changelogs | Nicht Pflicht (Entscheidung NV6). Nur für Projekte mit `versioning = semver` sinnvoll |
+| VS Code „Git Graph“, `git log --graph --topo-order` | Topologische Reihenfolge, Spuren (lanes) je Branchlinie, farbige Kanten, Klick → Details und Diff | Eigener Layout-Algorithmus als reine Funktion (Abschnitt 7) |
+| DORA (Four Keys) | Durchlaufzeit, Deploy-Häufigkeit, Fehlerquote von Änderungen, Wiederherstellungszeit | N8, ohne Modell aus dem Spiegel gerechnet |
+
+## 4. Schlüssel (Baustein A)
+
+### 4.1 Projektkürzel
+
+- **Spalte** `projects.key`, Format `^[A-Z][A-Z0-9]{1,5}$` (2 bis 6 Zeichen), eindeutig je Mandant.
+- **Vorschlag ohne Modell** aus dem Namen: Anfangsbuchstaben der Wörter, sonst die ersten drei Konsonanten (`uguroezdamar.com` → `UGR`, `ViralSync` → `VS`). Bei Kollision eine Ziffer anhängen. Der Owner bestätigt oder ändert ihn beim Verbinden eines Repositorys und in der Projektseite.
+- **Umbenennen** ist erlaubt (Entscheidung NV1). Das alte Kürzel bleibt als Alias in `project_key_aliases`, damit alte Commits weiter auflösen. Ein Alias wird nie an ein anderes Projekt vergeben.
+- **Gesperrt** sind Kürzel, die in Commits ständig falsch treffen würden: `UTF`, `SHA`, `ISO`, `HTTP`, `RFC`, `CVE`, `ADR`, `PR`, `CI`. Die Liste steht im Code, nicht im Prompt.
+
+### 4.2 Ticketnummer
+
+- **Spalte** `tasks.number`, fortlaufend je Projekt über alle Arten (Vorhaben, Epic, Story, Task; Entscheidung NV2). Eindeutiger Index `(tenant_id, project_id, number)`.
+- **Vergabe atomar** über einen Zähler am Projekt: `UPDATE projects SET next_number = next_number + 1 WHERE … RETURNING next_number - 1`. Das läuft in D1 und Postgres gleich, ohne Lücken bei parallelen Anlagen. Eine Nummer wird nie neu vergeben, auch nicht nach dem Löschen.
+- **Rückfüllen** in der Migration: bestehende Tickets je Projekt nach `created_at` durchnummeriert, danach `next_number` gesetzt.
+- **Tickets ohne Projekt** bekommen keine Nummer und zeigen weiter ihre Kurz-ID.
+- **Auflösen:** `GET /api/tasks/by-key/UGR-42` (auch über Aliase, Groß- und Kleinschreibung egal), im Office die Route `/t/UGR-42` als Weiterleitung zum Ticket.
+
+### 4.3 Wo der Schlüssel erscheint
+
+Tafel (`TaskCard`, `TaskLine`), Ticketdetail, Vorhaben und Plan, Chat (ein `UGR-42` im Text wird ein Link), Freigabekarten, Läufe unter *Verbrauch*, Protokoll und Figuren im Office (S3 im Masterplan: „an jeder Figur das Ticket“). GitHub-Issues heißen `UGR-42: Titel` (Entscheidung NV9). Die Suche springt bei einem Schlüssel direkt zum Ticket.
+
+## 5. Konvention in Git (Baustein B)
+
+### 5.1 Formen eines Bezugs
+
+| Ort | Form | Wirkung |
+| --- | --- | --- |
+| Branch | `agent/UGR-42-kurzer-titel` (Agenten), `UGR-42-…` oder `<präfix>/UGR-42-…` (Menschen) | Bezug; der Branch gehört dem Ticket |
+| Commit-Betreff oder -Text | `UGR-42` irgendwo | Bezug |
+| Commit-Text | `Closes UGR-42`, `Fixes …`, `Resolves …`, `Schließt …`, `Behebt …`, auch Listen (`Closes UGR-42, UGR-43`) | Schließender Bezug |
+| Git-Trailer | `Refs: UGR-42` / `Closes: UGR-42` am Ende der Nachricht | wie oben, maschinenlesbar |
+| PR-Titel | `UGR-42: Titel` | Bezug |
+| PR-Text | `Closes UGR-42` | Schließender Bezug für den Merge |
+| Revert | `This reverts commit <sha>` | Rücknahme (R7) |
+| Cherry-Pick | `(cherry picked from commit <sha>)` | Bezug wird vom Original übernommen |
+
+### 5.2 Ein Parser, rein und getestet
+
+- `parseRefs(text, keys) → { key, number, action: "ref" | "close", source }[]` in `apps/api/src/trace/refs.ts`.
+- **Er erkennt nur Kürzel, die es im Mandanten gibt**, einschließlich Aliasen. `UTF-8` oder `SHA-256` treffen deshalb nie.
+- Wortgrenzen, keine Treffer in Code-Blöcken und URLs.
+- Bezüge über Projekte hinweg im selben Mandanten sind erlaubt: Ein Commit im Repository A darf `VS-12` nennen.
+- Tests mit Tabellen aus echten Nachrichten, auch Grenzfällen (Satzzeichen, Listen, Klammern, Großschreibung, Revert, Cherry-Pick).
+
+### 5.3 Wer die Konvention schreibt
+
+- **Agenten:** Die Plattform schreibt sie selbst, deterministisch, nicht das Modell.
+  - Branch `agent/<KEY-N>-<slug>` in `nodes/implement.ts` und im Werkzeug `repo_commit_files`.
+  - `Refs: UGR-42` als Trailer an jeder Commit-Nachricht der Plattform.
+  - Auf dem Rechner hängt `tooling/cli` (node-implement) vor dem Push den Trailer mit `git interpret-trailers` an, falls das CLI ihn vergessen hat.
+  - PR-Titel `UGR-42: <Titel>`, PR-Text mit `Closes UGR-42` und Link ins Office.
+  - Laufende Branches nach altem Muster bleiben gültig: Die Zuordnung über `tasks.id` im Lauf bleibt der Rückfall.
+- **Owner und Menschen:**
+  - `pnpm ugur ticket UGR-42` zeigt das Ticket und merkt es sich je Checkout (`git config ugur.ticket`).
+  - Ein optionaler `prepare-commit-msg`-Hook unter `tooling/git-hooks/`, eingeschaltet mit `pnpm ugur setup` über `core.hooksPath`, hängt `Refs:` an, wenn noch kein Schlüssel in der Nachricht steht. Er hat keine Abhängigkeit und blockiert nie.
+  - Ohne Hook genügt `UGR-42` im Betreff.
+- **GitHub:** Autolinks je Repository (`UGR-<num>` → `https://office.uguroezdamar.com/t/UGR-<num>`), angelegt mit `pnpm ugur github autolinks` über die Anmeldung des Owners (Entscheidung NV4). Dann ist jeder Schlüssel in Commits, PRs und Issues auf GitHub ein Link ins Office.
+
+## 6. Git-Spiegel und Regeln (Bausteine C und D)
+
+### 6.1 Datenmodell (D1-Migration `0059_traceability.sql`, Postgres-Schema nachgezogen)
+
+| Tabelle | Inhalt | Schlüssel |
+| --- | --- | --- |
+| `projects` (+) | `key`, `next_number`, `trace_policy` (JSON, Abschnitt 6.4) | eindeutig `(tenant_id, key)` |
+| `project_key_aliases` | altes Kürzel → Projekt | `(tenant_id, key)` |
+| `tasks` (+) | `number` | eindeutig `(tenant_id, project_id, number)` |
+| `git_commits` | `sha`, `parents` (JSON), `author_name`, `author_login`, `author_hash`, `committer_login`, `authored_at`, `committed_at`, `subject` (300), `body` (4 KB), `co_authors`, `ci_state`, `ci_url`, `run_id` (Agentenlauf, falls bekannt) | `(tenant_id, project_id, sha)` |
+| `git_refs` | Branch- und Tag-Köpfe: `kind`, `name`, `sha`, `updated_at` | `(tenant_id, project_id, kind, name)` |
+| `pull_requests` | `number`, `title`, `state` (`open`/`closed`/`merged`), `draft`, `head_ref`, `head_sha`, `base_ref`, `merge_commit_sha`, `author_login`, `url`, Zeitstempel | `(tenant_id, project_id, number)` |
+| `deployments` | GitHub-Deployment: `environment`, `sha`, `state`, `url`, Zeitstempel | `(tenant_id, project_id, id)` |
+| `work_links` | Ticket ↔ Git-Objekt: `kind` (`commit`/`branch`/`pull_request`/`deployment`), `ref`, `action` (`ref`/`close`), `source` (`trailer`/`message`/`branch`/`pr_title`/`pr_body`/`agent`/`manual`), `state` (`linked`/`pending`/`applied`/`rejected`) | eindeutig `(task_id, kind, ref, action)` |
+| `git_sync_state` | Fortschritt des Nachladens je Ref: Cursor, fertig, letzter Fehler | `(tenant_id, project_id, ref)` |
+
+**Bewusst nicht gespeichert:**
+- **Diffs und Dateiinhalte:** Sie werden bei Bedarf von GitHub geladen. Ein Commit ist unveränderlich, also wird die Antwort je SHA dauerhaft im KV zwischengespeichert.
+- **E-Mail-Adressen der Autoren:** Nur Login, Anzeigename und ein Hash mit Mandanten-Salz für die Zuordnung zu Personen ([ADR 0051](../architecture/decisions/0051-every-developer-is-a-person-and-agents-know-the-team.md)). Die Adresse selbst wird nicht gespeichert (NV7).
+
+### 6.2 Füllen: Ereignisse zuerst, Uhren als Fangnetz
+
+| Weg | Auslöser | Was passiert |
+| --- | --- | --- |
+| Webhook `push` | jeder Push | Commits aus dem Payload speichern; bei Überlauf, Force-Push oder fehlendem Vorgänger die Compare-API (`before...after`). Ref setzen, Bezüge parsen, Regeln anwenden, Live-Ereignis `git_pushed` |
+| Webhook `create`/`delete` | Branch oder Tag angelegt oder gelöscht | `git_refs` pflegen |
+| Webhook `pull_request` | `opened`, `edited`, `reopened`, `ready_for_review`, `converted_to_draft`, `synchronize`, `closed` | PR speichern. Beim Merge die Commits des PR laden (`/pulls/{n}/commits`) und verknüpfen, weil ein Squash-Merge sie aus dem Branch entfernt. Regeln anwenden |
+| Webhook `check_suite` | `completed` | CI-Zustand des Commits aus allen Suites (`/commits/{sha}/check-suites`), offene `pending`-Übergänge auflösen |
+| Webhook `deployment_status` | Deployment fertig oder fehlgeschlagen | `deployments` pflegen. Vercel meldet seine Deployments schon an GitHub; die eigenen Workflows bekommen `environment:` (N6) |
+| Nachladen | Repository verbunden oder Knopf *Neu einlesen* | GraphQL-`history` des Integrations- und Standardbranchs und offener PR-Köpfe, 100 je Seite, bis 2.000 Commits oder 12 Monate (NV8). In Abschnitten über `git_sync_state`, fortgesetzt im Cron |
+| Abgleich | Cron alle 15 Minuten (vorhanden) | `GET /repos/{r}/branches` gegen `git_refs`. Abweichungen über die Compare-API nachholen. Ein Request je Projekt. Fängt verlorene Webhooks und Repositories ohne App-Ereignisse |
+
+**Aufbau im Code:**
+- `webhook.ts` hat heute 178 Zeilen und wird je Ereignis aufgeteilt: `github/events/push.ts`, `pull-request.ts`, `check-suite.ts`, `deployment-status.ts`. Signatur, Duplikate und Mandantenprüfung bleiben an einer Stelle.
+- Der Spiegel lebt in `apps/api/src/trace/`: `mirror.ts` (schreiben), `sync.ts` (nachladen, abgleichen), `refs.ts` (Parser), `rules.ts` (Regeln), `routes.ts` (HTTP).
+- Er spricht nur über `SqlPort`, `KeyValuePort` und `fetch` und läuft damit im Worker wie im Node-Host ([ADR 0040](../architecture/decisions/0040-platform-core-and-providers.md), [ADR 0045](../architecture/decisions/0045-agent-runtime-independent-of-durable-objects.md)). Es entsteht kein Cloudflare-Code.
+- **Manifest:**
+  - neue Ereignisse `push`, `create`, `delete`, `deployment_status`
+  - neue Rechte `deployments: read`, für N7 zusätzlich `checks: write`
+  - Der Owner muss die geänderten Rechte auf GitHub einmal bestätigen ([ADR 0046](../architecture/decisions/0046-one-github-app-from-a-manifest.md)).
+
+### 6.3 Statusübergänge an einer Stelle
+
+**Vorarbeit, ohne die nichts anderes sicher ist:**
+- Eine Funktion `transitionTask(env, { taskId, to, source, actor, evidence, note })` in `work/transition.ts`.
+- Sie prüft den Übergang gegen eine Tabelle je Quelle: `owner`, `workflow`, `git`.
+- Sie schreibt Status, `completion_note`, `completed_by` und `completed_at` und sendet `task_updated` mit Quelle und Beleg.
+- Die acht verstreuten `UPDATE tasks SET status` gehen alle durch sie.
+- Ein Wächter-Test verbietet neue rohe Statusänderungen, wie `tests/api-tenancy.test.ts` es für `tenant_id` tut.
+
+### 6.4 Regeln (deterministisch, ohne Modell)
+
+| Nr. | Ereignis | Bedingung | Übergang |
+| --- | --- | --- | --- |
+| R1 | Branch mit Schlüssel angelegt oder erster Commit mit Bezug gepusht | Ticket `backlog` oder `ready`, kein laufender Agentenlauf | → `in_progress` |
+| R2 | PR geöffnet oder aus Entwurf bereit | Ticket `in_progress`, PR schließt das Ticket oder kommt von seinem Branch | → `review` |
+| R3 | PR ohne Merge geschlossen | Ticket `review`, kein weiterer offener PR | → `in_progress` |
+| R4 | PR in den Integrationsbranch gemergt | PR schließt das Ticket oder kommt von seinem Branch | → `done`, sobald die CI auf dem Merge-Commit grün ist; bis dahin `pending` am Link |
+| R5 | Push direkt auf den Integrationsbranch mit schließendem Bezug | wie R4 | wie R4. Das ist der Weg des Owners, der direkt auf `dev` arbeitet |
+| R6 | Bezug ohne schließendes Wort | – | nur Verknüpfung, kein Übergang |
+| R7 | Revert eines schließenden Commits im Integrationsbranch | Ticket `done` | → `backlog` mit Hinweis „zurückgenommen in <sha>“ |
+| R8 | Deployment erfolgreich | Commit des Tickets ist im ausgelieferten Stand enthalten | kein Statuswechsel; das Ticket zeigt „auf dev seit …“, „in Produktion seit …“ |
+| R9 | CI rot auf dem Merge-Commit | Link `pending` | bleibt offen; das Ticket zeigt „CI rot“ mit Link. Der Tagestakt (ADR 0059, Z6) nimmt es auf |
+
+**Leitplanken:**
+- **Der Integrationsbranch** ist `dev` bei `write_mode = dev-first`, sonst der Standardbranch. Ein Merge nach `main` ist eine Auslieferung, kein Abschluss.
+- **Vorhaben und Epics** bekommen keine Übergänge aus Git. Ihr Fortschritt ergibt sich aus den Kindern.
+- **`blocked`** wird von Git nie verlassen.
+- **Die Hand des Owners gewinnt.** Setzt er einen Status selbst, wendet Git ihn nicht zurück; einzige Ausnahme ist der Revert (R7).
+- **Agenten-Tickets:** Läuft ein Agent am Ticket, steuert der Ablauf (`delivery`) den Status wie heute; R1 bis R3 schweigen dann.
+  - R4 gilt auch hier: Merged der Owner den PR eines Agenten auf GitHub, ist das seine Abnahme. Das Ticket wird `done`, statt wie heute stehen zu bleiben.
+  - Die Notiz dazu lautet „Gemergt von @login in #12 (abc1234), CI grün“.
+- **Idempotent:** Jede Regel wirkt höchstens einmal je `(Ticket, Regel, SHA)`. Doppelte Webhooks, Abgleich und Nachladen ändern nichts zweimal.
+- **Nachladen ändert keine Status.** Historische Commits verknüpfen nur. Sonst würde das erste Einlesen eines alten Repositorys hunderte Tickets schließen.
+- **Richtlinie je Projekt** (`trace_policy`): `closeOn`: `merge-green` (Vorgabe) | `merge` | `off`; `startOn`: `branch` (Vorgabe) | `off`; `requireRef`: `warn` (Vorgabe) | `off` | `required` (N7).
+
+**Änderung an ADR 0035:** Punkt 2 sagt heute, GitHub dürfe `done` nie setzen. Künftig gilt: Ein **Issue** setzt weiter keinen Status. Ein **Merge** in den Integrationsbranch mit grüner CI darf ein Ticket abschließen, weil der Merge selbst die Abnahme ist (Entscheidung NV3).
+
+## 7. Oberfläche (Baustein E)
+
+### 7.1 Seite *Verlauf* je Projekt (Office)
+
+- **Ort:** `/settings/projects/[id]/history`, Knopf „Verlauf“ im Kopf der Projektseite neben „Wissensgraph“. Neues Feature `apps/office/src/features/history/`.
+- **Spalten:** Graph | Betreff mit Ref-Marken (Branch, Tag, `HEAD`, PR `#12`) und Ticket-Chips (`UGR-42` in der Farbe seines Status) | CI-Punkt | Autor (Person oder Mitarbeiter-Avatar mit Link zum Lauf, [ADR 0049](../architecture/decisions/0049-live-transcript-of-agent-runs.md)) | relative Zeit | Kurz-SHA zum Kopieren.
+- **Commit-Detail** in einem Drawer:
+  - ganze Nachricht mit verlinkten Schlüsseln, Eltern
+  - Tickets, PR, CI-Läufe mit Links, Deployments je Umgebung
+  - geänderte Dateien mit `+`/`−`, Diff je Datei auf Klick
+- **Vergleichen:** zwei Commits markieren → Compare (`base...head`): Commits, Dateien, Tickets dazwischen.
+- **Filter:** Branch (Vorgabe: Integrationsbranch mit allen offenen Branches), Autor oder Agent, Ticket, Pfad, Text, **„nur ohne Ticket“**. Damit wird nicht zugeordnete Arbeit sichtbar.
+- **Tastatur:** `j`/`k` bewegen, `Enter` öffnet, `Esc` schließt, `/` sucht. Deep-Link `?sha=` und `?ticket=`.
+- **Live:** Ereignis `git_pushed` über den Live-Hub; neue Commits erscheinen oben mit Hinweis statt zu springen.
+
+**Graph-Layout** als reine Funktion `layoutGraph(commits) → rows` (`features/history/graph-layout.ts`):
+1. Topologische Reihenfolge: Kinder vor Eltern, sonst nach Commit-Zeit, wie `git log --topo-order`.
+2. Eine Liste offener Spuren, jede mit dem SHA, den sie als nächstes erwartet.
+3. Je Commit:
+   - Er nimmt die linkeste Spur, die ihn erwartet. Weitere solche Spuren enden in ihm (Zusammenführung).
+   - Ohne wartende Spur öffnet er eine neue.
+4. Der erste Elternteil setzt die Spur fort. Jeder weitere Elternteil nutzt eine Spur, die ihn schon erwartet, sonst eine neue (Verzweigung).
+5. Ergebnis je Zeile: Spalte, Farbindex, Kanten (`von Spalte → nach Spalte`, gerade oder gebogen).
+
+- Tests mit festen Formen: linear, Merge, Octopus-Merge, Abzweig, Kreuzung, Squash, Force-Push-Lücke.
+- Die Farben kommen aus den Chart-Tokens in `globals.css`.
+- **Zeichnen:** feste Zeilenhöhe (28 px), ein SVG je sichtbarem Fenster, Laden in Seiten zu 200 Commits per Cursor.
+- **Fensterung** selbst gebaut (rund 60 Zeilen), weil die Zeilen eine feste Höhe haben. Keine neue Bibliothek (NV10).
+
+**Diff:**
+- GitHub liefert je Datei einen Unified-Patch. Eine kleine Komponente zerlegt die Hunks und zeigt Zeilennummern und `+`/`−` in Token-Farben.
+- Große Dateien und Binärdateien zeigen nur den Hinweis und den Link zu GitHub.
+- Syntax-Hervorhebung folgt später serverseitig (Entscheidung NV10).
+
+### 7.2 Am Ticket: Block *Entwicklung*
+
+- **Ort:** In `TaskDetail` (Inspector) und auf der Ticketseite, ähnlich dem Bereich *Development* in Jira.
+- **Inhalt:**
+  - Branches mit Abstand zum Integrationsbranch
+  - Commits (Anzahl, aufklappbar)
+  - Pull Requests mit Zustand und Prüfern
+  - CI des letzten Commits
+  - Umgebungen: `dev ✓ seit 14:02`, `Produktion –`
+  - Zeitleiste der Git-Ereignisse mit der Regel, die etwas bewirkt hat („R4: abgeschlossen durch Merge #12“)
+- **Verknüpfen von Hand** (Commit oder PR zu Ticket) mit Quelle `manual`, für Altbestand.
+- **Tafel:** Kürzel vorn auf jeder Karte, darunter kleine Symbole für Branch, PR und CI-Zustand.
+
+### 7.3 Portal
+
+Das Portal zeigt nur das Kürzel in Projekt- und Ticketlisten. Der Verlauf lebt im Office ([ADR 0039](../architecture/decisions/0039-office-as-own-app-on-workers.md)). Ein zweiter Graph im Portal wäre doppelte Pflege.
+
+### 7.4 HTTP-Schnittstelle (`apps/api`, `trace/routes.ts`)
+
+| Route | Zweck |
+| --- | --- |
+| `GET /api/projects/:id/git/log?ref=&cursor=&limit=&author=&ticket=&path=&q=&unlinked=` | Commits mit Eltern, Refs, Tickets, CI; Grundlage des Graphen |
+| `GET /api/projects/:id/git/commits/:sha` | Detail mit Dateien (GitHub, im KV zwischengespeichert) |
+| `GET /api/projects/:id/git/commits/:sha/diff?path=` | Patch einer Datei |
+| `GET /api/projects/:id/git/compare?base=&head=` | Commits, Dateien und Tickets zwischen zwei Ständen |
+| `GET /api/projects/:id/git/refs` | Branches und Tags |
+| `POST /api/projects/:id/git/sync` | Neu einlesen (Owner, `github:write`) |
+| `PUT /api/projects/:id/key` | Kürzel setzen oder ändern (Owner) |
+| `GET /api/tasks/by-key/:key` | Schlüssel auflösen |
+| `GET /api/tasks/:id/development` | Block *Entwicklung* |
+| `POST /api/tasks/:id/links` / `DELETE …/links/:linkId` | Verknüpfen von Hand |
+| `GET /api/projects/:id/releases?base=main&head=dev` | Tickets eines Releases, nach Epic gruppiert |
+
+**Alle Routen:**
+- sind mandantengebunden: jede SQL-Anweisung mit `tenant_id`, der bestehende Test prüft das
+- prüfen die ID mit `isUuid()` oder dem Schlüsselformat
+- antworten auf einen Fehler bei GitHub mit einem sichtbaren Fehler statt einer leeren Liste
+
+## 8. Pipeline (Baustein F)
+
+| Teil | Umsetzung |
+| --- | --- |
+| Deployments sichtbar | `api-deploy.yml` und `office-deploy.yml` bekommen `environment: dev` bzw. `production`. GitHub legt damit Deployments an, `deployment_status` meldet sie. Vercel meldet Site und Portal bereits an GitHub |
+| Check „Nachverfolgung“ an PRs | Die API legt je PR einen Check-Run an: verknüpfte Tickets mit Status und Commits ohne Schlüssel. Ergebnis `neutral` bei Lücken (Vorgabe `warn`), `failure` nur bei `requireRef = required`. Braucht `checks: write`. Ein Check der App gilt für jedes verbundene Repository, ohne Workflow-Dateien in fremden Repositories |
+| Release-Notizen | `pnpm ugur release notes` holt `/api/projects/:id/releases?base=main&head=dev` und schreibt Markdown für den PR `dev` → `main`: Tickets nach Epic, Commits ohne Ticket gesondert. Der Skill `release` nutzt es |
+| Ausgeliefert | Nach dem Deployment in `production` tragen die Tickets des Releases „in Produktion seit …“ (R8). Bei `versioning = semver` kommt die Version aus dem Tag dazu |
+| Kennzahlen (DORA) | Je Projekt und Monat: Durchlaufzeit (erster Commit → Produktion), Deploy-Häufigkeit, Fehlerquote (Reverts und Hotfixes je Deployment), Wiederherstellungszeit (rotes Deployment → nächstes grünes), Anteil der Commits mit Ticket. Seite *Qualität* im Office, ohne Modell gerechnet |
+
+## 9. Reihenfolge
+
+Senkrecht geschnitten: Jeder Schritt enthält Daten, API, Oberfläche und Szenario-Test (signierte Webhooks gegen `apiHarness()` auf SQLite und Postgres) und endet mit etwas, das der Owner auf dev in fünf Minuten sieht.
+
+| Schritt | Inhalt | Abnahme auf dev | Hängt ab von |
+| --- | --- | --- | --- |
+| **N1 Schlüssel** | `projects.key`, Aliase, `tasks.number`, atomare Vergabe, Rückfüllen; Kürzel setzen im Office; Anzeige auf Tafel, Ticket, Chat, Issue-Titel; `/t/UGR-42`, `by-key` | Jedes Ticket zeigt `UGR-…`; ein neues bekommt die nächste Nummer; `/t/UGR-1` öffnet es | – |
+| **N2 Statusübergänge an einer Stelle** | `transitionTask`, die acht Stellen umgestellt, Wächter-Test | Kein sichtbarer Unterschied; alle bisherigen Tests grün, das Protokoll nennt die Quelle jedes Wechsels | – |
+| **N3 Git-Spiegel** | Tabellen, Webhook je Ereignis, Manifest, Nachladen, Abgleich im Cron, Parser, `work_links` | Push auf dev → Commit mit Ticketbezug in Sekunden über die API; ein Repository einlesen | N1 (für Bezüge) |
+| **N4 Konvention der Agenten** | Branch `agent/UGR-42-…`, Trailer, PR-Titel und -Text, Trailer im CLI, Hook und `pnpm ugur ticket`, Autolinks | Ein Agenten-Ticket erzeugt Branch, Commit und PR mit Schlüssel; auf GitHub ist `UGR-42` ein Link | N1 |
+| **N5 Regeln** | R1 bis R9, `trace_policy`, `pending` bis CI grün, Nachtrag zu ADR 0035 | Commit „Closes UGR-42“ auf dev → CI grün → Ticket `done` mit Beleg. PR auf GitHub von Hand gemergt → Ticket `done` | N2, N3 |
+| **N6 Verlauf im Office** | Layout, Fensterung, Detail-Drawer, Diff, Vergleich, Filter, Live | Projekt → *Verlauf*: Graph wie in VS Code, Klick auf einen Commit zeigt Ticket, PR, CI, Dateien und Diff | N3 |
+| **N7 Entwicklung am Ticket und Deployments** | Block *Entwicklung*, Symbole auf der Tafel, `environment:` in den Workflows, `deployment_status`, R8 | Ticket zeigt Branch, Commits, PR, CI und „dev ✓ seit …, Produktion –“ | N3, N5 |
+| **N8 Pipeline und Kennzahlen** | Check „Nachverfolgung“, Release-Notizen, Skill `release`, DORA-Werte auf *Qualität* | PR ohne Schlüssel zeigt den Hinweis; der PR `dev` → `main` listet seine Tickets; *Qualität* zeigt die vier Werte | N5, N7 |
+
+- **Nebeneinander möglich:** N1 und N2 haben keine gemeinsamen Dateien. N4 und N6 können parallel laufen, sobald N3 steht.
+- **Zuerst N1:** Der Schlüssel ist ohne alles andere sofort nützlich, und jeder spätere Schritt baut auf ihm auf.
+
+## 10. Risiken und Gegenmittel
+
+| Risiko | Gegenmittel |
+| --- | --- |
+| Falsche Treffer im Text (`UTF-8`, `ISO-9001`) | Nur bekannte Kürzel, gesperrte Liste, Wortgrenzen, keine Treffer in Code und URLs |
+| Verlorene Webhooks | Abgleich der Branch-Köpfe alle 15 Minuten; Nachladen auf Knopfdruck |
+| Squash- und Rebase-Merges ändern SHAs | Der PR ist das Bindeglied: Beim Merge werden seine Commits geladen und verknüpft. Der Squash-Commit trägt den PR-Titel mit Schlüssel |
+| Force-Push und Rebase | Der Graph folgt den aktuellen Refs. Nicht mehr erreichbare Commits bleiben gespeichert, aber ausgeblendet; am Ticket stehen sie als „nicht mehr im Branch“ |
+| Altbestand schließt beim Einlesen Tickets | Nachladen verknüpft nur, wendet keine Regeln an |
+| Ticket springt gegen den Willen des Owners | Die Hand des Owners gewinnt; `trace_policy` je Projekt; jede Wirkung mit Regel und Beleg im Protokoll |
+| GitHub-Ratenlimit (5.000 Anfragen je Stunde und Installation) | GraphQL mit 100 Commits je Anfrage, Diffs nur auf Klick und je SHA dauerhaft gecacht, Abgleich mit einem Request je Projekt |
+| D1-Größe | Text gekürzt (4 KB), keine Diffs, Nachladen begrenzt (NV8). Grob geschätzt 1 KB je Commit, also 2 MB je 2.000 Commits |
+| Personenbezogene Daten | Keine E-Mail-Adressen, nur Login, Name und gesalzener Hash. Private Repositories erscheinen nur im Office hinter der Anmeldung, nie auf der Site |
+| Geheimnisse in Commit-Texten | Sie stehen schon auf GitHub. Der Spiegel zeigt sie nur angemeldet; der Secret-Scanner von GitHub bleibt die Instanz dafür |
+| Mandanten | Webhook-Pfad wie heute: Nur Mandanten, deren Installation das Ereignis sendet, werden berührt; Test für zwei Mandanten mit demselben Repository |
+
+## 11. Was bewusst nicht passiert
+
+- Keine Anbindung an Jira, Linear oder Azure DevOps. Die Plattform ist das Ticketsystem, GitHub der Code-Host.
+- Kein eigener Git-Server, kein Klonen im Worker, keine gespeicherten Diffs.
+- Kein Modell beim Zuordnen oder Weiterschalten. Alles ist Regel und damit testbar und kostenlos.
+- Keine Smart-Commit-Befehle (`#time`, `#comment`): Zeit und Kommentare entstehen in der Plattform.
+- Keine Pflicht zu Conventional Commits (NV6).
+- GitHub Projects V2 bleibt ruhend (ADR 0035).
+
+## 12. Entscheidungen des Owners
+
+| Nr. | Frage | Empfehlung |
+| --- | --- | --- |
+| NV1 | Kürzel 2–6 Zeichen, vom Owner bestätigt, umbenennbar mit Alias? | Ja |
+| NV2 | Eine Nummernfolge je Projekt über Vorhaben, Epics und Tickets? | Ja, wie Jira: ein Schlüssel für alles, was man ansprechen will |
+| NV3 | Schließt ein Merge in den Integrationsbranch mit grüner CI ein Ticket (Nachtrag zu ADR 0035)? | Ja. Wer merged, hat abgenommen. Ohne diese Regel bleibt jedes von Hand gemergte Ticket stehen |
+| NV4 | Autolinks über die Anmeldung des Owners (CLI) statt über das Recht `administration: write` der App? | CLI. Das Recht wäre für einen Link zu breit |
+| NV5 | Check „Nachverfolgung“ erst als Hinweis, später je Projekt als Pflicht? Dafür `checks: write` an der App | Ja |
+| NV6 | Conventional Commits verpflichtend? | Nein. Pflicht ist nur der Schlüssel. Für Projekte mit `versioning = semver` später als Option |
+| NV7 | E-Mail-Adressen der Autoren speichern? | Nein, nur Login, Name und gesalzener Hash |
+| NV8 | Tiefe beim ersten Einlesen | 2.000 Commits oder 12 Monate je Branch; mehr auf Knopfdruck |
+| NV9 | Issue-Titel auf GitHub mit Schlüssel (`UGR-42: Titel`)? | Ja; die Suche auf GitHub findet Tickets dann über den Schlüssel |
+| NV10 | Neue Bibliotheken für Liste und Hervorhebung? | Fensterung selbst bauen. Syntax-Hervorhebung erst nach N6 entscheiden, dann serverseitig (Shiki in Server Components, kein Client-JavaScript) |
+
+## 13. Verwandte Dokumente
+
+- [ADR 0062](../architecture/decisions/0062-project-keys-and-git-traceability.md): die Entscheidung zu diesem Plan
+- [ADR 0026](../architecture/decisions/0026-agent-work-management.md) (Aufgabenfluss), [ADR 0035](../architecture/decisions/0035-github-issue-and-project-sync.md) (Issues), [ADR 0041](../architecture/decisions/0041-initiatives-and-planning-lifecycle.md) (Vorhaben), [ADR 0046](../architecture/decisions/0046-one-github-app-from-a-manifest.md) (GitHub App), [ADR 0059](../architecture/decisions/0059-product-cycle-from-goal-to-merge.md) (Produktzyklus, Tagestakt)
+- [Masterplan Office](office-master-plan.md), [Projektfabrik](projektfabrik-plan.md): Neue Fabrikprojekte bekommen Kürzel, Autolinks und Umgebungen gleich beim Anlegen
