@@ -57,12 +57,14 @@ describe("one way to change a ticket's status (ADR 0062, N2)", () => {
     expect(allowed("workflow", "review", "qa")).toBe(true);
     expect(allowed("owner", "review", "qa")).toBe(false);
     expect(allowed("workflow", "done", "backlog")).toBe(false);
-    // Git gets its rules with N5; until then it moves nothing.
-    expect(allowed("git", "review", "done")).toBe(false);
+    // Git (N5) finishes and starts work, but never leaves blocked and never sends to QA.
+    expect(allowed("git", "review", "done")).toBe(true);
+    expect(allowed("git", "blocked", "in_progress")).toBe(false);
+    expect(allowed("git", "review", "qa")).toBe(false);
     const env = apiHarness().env as unknown as Env;
     const t = { tenantId: OWNER_TENANT, taskId: "x" };
     expect(() => transitionStatements(env, { ...t, from: ["backlog"], to: "done", source: "owner" })).toThrow(TransitionError);
-    expect(() => transitionStatements(env, { ...t, from: "any", to: "done", source: "git" })).toThrow(TransitionError);
+    expect(() => transitionStatements(env, { ...t, from: "any", to: "qa", source: "git" })).toThrow(TransitionError);
     expect(() => transitionStatements(env, { tenantId: OWNER_TENANT, from: ["backlog"], to: "ready", source: "owner" })).toThrow(/taskId oder where/);
     expect(() => transitionStatements(env, { ...t, from: ["ready"], to: "backlog", source: "owner", set: { sql: "status = ?", binds: ["done"] } })).toThrow(/nicht in set/);
     expect(() => transitionStatements(env, { ...t, from: ["review"], to: "blocked", source: "owner", completion: { note: "x", by: "y" } })).toThrow(/nur mit done/);

@@ -1,4 +1,5 @@
 import type { Env } from "./env.ts";
+import { settleWaitingClosings } from "./trace/rules.ts";
 import { syncAllProjects } from "./trace/sync.ts";
 import { continueSprints, reapStaleSteps, resumeWaitingSteps } from "./workflow/engine.ts";
 
@@ -6,7 +7,7 @@ import { continueSprints, reapStaleSteps, resumeWaitingSteps } from "./workflow/
  * What the host's clock does regularly: a cron trigger on Cloudflare, the sweep on a Node host. Kept small on purpose,
  * every call costs a Worker request and a few database rows.
  */
-export async function runMaintenance(env: Env): Promise<{ staleSteps: number; startedTickets: number; resumedSteps: number; gitSynced: number }> {
+export async function runMaintenance(env: Env): Promise<{ staleSteps: number; startedTickets: number; resumedSteps: number; gitSynced: number; gitClosed: number }> {
   const staleSteps = await reapStaleSteps(env);
   // Steps that wait for a machine start when one reports in; this catches what no event announced (ADR 0055).
   const resumedSteps = await resumeWaitingSteps(env);
@@ -20,5 +21,10 @@ export async function runMaintenance(env: Env): Promise<{ staleSteps: number; st
     console.error("[git] mirror sync failed", error instanceof Error ? error.message : error);
     return 0;
   });
-  return { staleSteps, startedTickets, resumedSteps, gitSynced };
+  // Closings whose CI never reported back: GitHub is asked; a repository without CI closes on the merge (N5).
+  const gitClosed = await settleWaitingClosings(env).catch((error: unknown) => {
+    console.error("[git] waiting closings not settled", error instanceof Error ? error.message : error);
+    return 0;
+  });
+  return { staleSteps, startedTickets, resumedSteps, gitSynced, gitClosed };
 }

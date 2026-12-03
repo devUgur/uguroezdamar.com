@@ -1,12 +1,14 @@
 import type { Env } from "../../env.ts";
 import { emit } from "../../events.ts";
 import { type GithubCommit, type GithubPull, encodePath, repoReader, TraceGithubError } from "../../trace/github.ts";
+import { applyPullRules, ruleProject } from "../../trace/rules.ts";
 import { fromGithubCommit, recordCommits, recordPullRequest, tenantKeys } from "../../trace/mirror.ts";
 import { type EventResult, projectsForRepo } from "./projects.ts";
 
 export interface PullRequestPayload {
   action?: string;
   repository?: { full_name?: string };
+  sender?: { login?: string };
   pull_request?: GithubPull;
 }
 
@@ -45,6 +47,20 @@ export async function onPullRequest(env: Env, payload: PullRequestPayload, insta
         type: "git_updated",
         data: { kind: "pull_request", action: payload.action ?? null, number: pull.number, merged, commits, taskIds },
       });
+      // N5: review, back to work, or done once the merge's CI is green.
+      const rules = await ruleProject(env, project.tenant_id, project.id);
+      if (rules) {
+        await applyPullRules(env, rules, {
+          number: pull.number,
+          action: payload.action ?? "",
+          draft: Boolean(pull.draft),
+          merged,
+          baseRef: pull.base?.ref ?? null,
+          mergeSha: pull.merge_commit_sha?.toLowerCase() ?? null,
+          actor: (merged ? pull.merged_by?.login : null) ?? payload.sender?.login ?? null,
+          updatedAt: pull.updated_at ?? null,
+        });
+      }
     } catch (error) {
       console.error("[git] pull request not mirrored", project.id, error instanceof Error ? error.message : error);
     }

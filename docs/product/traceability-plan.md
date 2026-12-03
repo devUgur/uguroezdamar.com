@@ -338,6 +338,20 @@ Senkrecht geschnitten: Jeder Schritt enthält Daten, API, Oberfläche und Szenar
 | Beweis | `tests/git-convention.test.ts`: Konvention, Werkzeuge gegen ein nachgespieltes GitHub (Commit und PR mit Schlüssel, ohne Ticket und Release unverändert), Hook in einem echten Git-Repository; auf SQLite und Postgres |
 | Offen | Auf dev: `pnpm ugur github autolinks --apply` einmal ausführen; ein Agenten-Ticket erzeugt Branch, Commit und PR mit Schlüssel, und der Spiegel (N3) verknüpft sie |
 
+### Stand N5 (03.12.2026)
+
+| Teil | Stand |
+| --- | --- |
+| Regeln | gebaut: `trace/rules.ts`, deterministisch. R1 (Branch mit Schlüssel oder Commit mit Bezug gepusht), R2 (PR geöffnet oder bereit, kein Entwurf), R3 (PR ohne Merge geschlossen, kein anderer offener PR), R4 (PR in den Integrationsbranch gemergt, schließender Bezug oder Branch des Tickets), R5 (schließender Commit direkt auf den Integrationsbranch), R7 (Revert eines schließenden Commits oder des Merge-Commits). R6 verknüpft nur; R8 und R9 zeigt das Ticket mit N7 |
+| Übergänge | Quelle `git` in `work/transition.ts`: `backlog`/`ready` → `in_progress`, `in_progress` ↔ `review`, alles außer `blocked` → `done`, `done` → `backlog`. Nie aus `blocked`, nie nach `qa`. Nur Stories und Tasks |
+| Abschluss | R4 und R5 warten als `pending` (Tabelle `trace_rules`, Spalte `ci_sha`) auf die CI des Merge-Commits bzw. des gepushten Kopfs; `check_suite` grün schließt, rot markiert `failed`, ein späterer grüner Lauf schließt noch. Notiz „Gemergt von @login in #12 (abc1234), CI grün“ bzw. „Direkt auf dev in abc1234 von @login, CI grün“, abgenommen von `@login`. Danach wie die Abnahme am Board: ein offener Ablauf endet, der Sprint geht weiter (`deliveryAccepted`). Die schließenden Links zeigen `pending`, dann `applied` |
+| Cron | Abschlüsse, die länger als 20 Minuten warten, fragen GitHub nach den Check-Suites; ein Repository ohne CI schließt mit „ohne CI im Repository“ (höchstens 10 Anfragen je Lauf) |
+| Richtlinie | `projects.trace_policy` (Migration 0066), `GET`/`PUT /api/projects/:id/trace-policy`, ändern nur der Owner (`github:write`): `closeOn` `merge-green` \| `merge` \| `off`, `startOn` `branch` \| `off`, `requireRef` (gespeichert, Wirkung mit N7) |
+| Leitplanken | Nur Webhooks lösen Regeln aus, nie Nachladen oder Abgleich. Ein Push wirkt nur mit den Commits seiner Nutzlast. Jede Regel wirkt einmal je Ticket und Git-Objekt (PR-Nummer, SHA, Branch; R2 und R3 je Änderung des PR, damit ein wieder geöffneter PR zählt), doppelte Zustellungen ändern nichts. Läuft ein Agentenablauf am Ticket, schweigen R1 bis R3. Ein Merge nach `main` schließt nichts |
+| Abweichungen | „Die Hand des Owners gewinnt“ gilt je Git-Objekt: Setzt der Owner ein Ticket zurück, wendet dasselbe Ereignis es nicht erneut an; ein neuer Commit oder PR zum Ticket darf es wieder bewegen |
+| Beweis | `tests/git-rules.test.ts` auf SQLite und Postgres: Branch → PR → Merge → CI grün → `done` mit Notiz, Revert → `backlog`; rote, dann grüne CI; `closeOn` `merge` und `off`; PR ohne Merge mit zweitem offenen PR; `blocked`, Epic und Release nach `main` bleiben stehen; Cron schließt ohne CI |
+| Offen | Auf dev: ein Commit „Closes UGR-…“ auf `dev` → CI grün → Ticket `done`; ein PR auf GitHub von Hand gemergt → Ticket `done`. Dafür muss die GitHub App das Ereignis **Push** abonniert haben |
+
 - **Nebeneinander möglich:** N1 und N2 haben keine gemeinsamen Dateien. N4 und N6 können parallel laufen, sobald N3 steht.
 - **Zuerst N1:** Der Schlüssel ist ohne alles andere sofort nützlich, und jeder spätere Schritt baut auf ihm auf.
 

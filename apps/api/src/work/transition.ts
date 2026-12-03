@@ -5,7 +5,8 @@
  * A change names its source and is checked against what that source may do:
  * - owner: by hand on the board; the same moves as ever (TRANSITIONS).
  * - workflow: the platform's flows, and the owner's actions that start one (start, review, merge).
- * - git: commits, pull requests and CI; nothing yet, the rules come with N5.
+ * - git: commits, pull requests and CI, by the rules of trace/rules.ts (N5): start work, send it to review and back,
+ *   finish it on a merge with green CI, and take it back on a revert. Never out of blocked, never into QA.
  *
  * The change and its line in task_transitions are one batch: the line is written from the rows the change is about to
  * touch, so it holds exactly the tickets that changed, also when one statement moves a whole sprint.
@@ -42,9 +43,17 @@ const WORKFLOW: Record<TaskStatus, readonly TaskStatus[]> = {
   done: [],
 };
 
-const NONE: Record<TaskStatus, readonly TaskStatus[]> = { backlog: [], ready: [], in_progress: [], review: [], qa: [], blocked: [], done: [] };
+const GIT: Record<TaskStatus, readonly TaskStatus[]> = {
+  backlog: ["in_progress", "done"],
+  ready: ["in_progress", "done"],
+  in_progress: ["review", "done"],
+  review: ["in_progress", "done"],
+  qa: ["done"],
+  blocked: [],
+  done: ["backlog"],
+};
 
-export const ALLOWED: Record<TransitionSource, Record<TaskStatus, readonly TaskStatus[]>> = { owner: TRANSITIONS, workflow: WORKFLOW, git: NONE };
+export const ALLOWED: Record<TransitionSource, Record<TaskStatus, readonly TaskStatus[]>> = { owner: TRANSITIONS, workflow: WORKFLOW, git: GIT };
 
 export function allowed(source: TransitionSource, from: TaskStatus, to: TaskStatus): boolean {
   return ALLOWED[source][from].includes(to);

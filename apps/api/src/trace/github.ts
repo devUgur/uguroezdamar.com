@@ -44,6 +44,7 @@ export interface GithubPull {
   merge_commit_sha?: string | null;
   html_url?: string;
   user?: { login?: string } | null;
+  merged_by?: { login?: string } | null;
   head?: { ref?: string; sha?: string };
   base?: { ref?: string };
 }

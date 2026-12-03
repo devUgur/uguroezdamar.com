@@ -86,7 +86,7 @@ CREATE TABLE projects (
   status TEXT NOT NULL DEFAULT 'active',
   daily_budget_usd DOUBLE PRECISION NOT NULL DEFAULT 1.0,
   created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
-, visibility TEXT NOT NULL DEFAULT 'private', default_branch TEXT NOT NULL DEFAULT 'main', write_mode TEXT NOT NULL DEFAULT 'pr-only', tenant_id TEXT NOT NULL DEFAULT 'owner', model_policy TEXT, coder TEXT, placement TEXT, profile TEXT, stage TEXT, versioning TEXT, goal_sha TEXT, goal_commit TEXT, goal_pr_url TEXT, goal_at BIGINT, goal_changed_at BIGINT, key TEXT, next_number BIGINT NOT NULL DEFAULT 1);
+, visibility TEXT NOT NULL DEFAULT 'private', default_branch TEXT NOT NULL DEFAULT 'main', write_mode TEXT NOT NULL DEFAULT 'pr-only', tenant_id TEXT NOT NULL DEFAULT 'owner', model_policy TEXT, coder TEXT, placement TEXT, profile TEXT, stage TEXT, versioning TEXT, goal_sha TEXT, goal_commit TEXT, goal_pr_url TEXT, goal_at BIGINT, goal_changed_at BIGINT, key TEXT, next_number BIGINT NOT NULL DEFAULT 1, trace_policy TEXT);
 
 CREATE TABLE sprints (
   id TEXT PRIMARY KEY,
@@ -812,6 +812,22 @@ CREATE TABLE tool_servers (
   UNIQUE (tenant_id, name)
 );
 
+CREATE TABLE trace_rules (
+  tenant_id TEXT NOT NULL,
+  task_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  rule TEXT NOT NULL CHECK (rule IN ('R1', 'R2', 'R3', 'R4', 'R5', 'R7')),
+  ref TEXT NOT NULL,
+  ci_sha TEXT,
+  state TEXT NOT NULL CHECK (state IN ('applied', 'pending', 'failed', 'skipped')),
+  actor TEXT,
+  note TEXT,
+  evidence TEXT,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  decided_at BIGINT,
+  PRIMARY KEY (tenant_id, task_id, rule, ref)
+);
+
 CREATE TABLE usage_daily (
   tenant_id TEXT NOT NULL REFERENCES tenants(id),
   
@@ -993,6 +1009,7 @@ CREATE INDEX mcp_tokens_tenant ON mcp_tokens (tenant_id, created_at);
 CREATE UNIQUE INDEX projects_tenant_key ON projects (tenant_id, key);
 CREATE INDEX task_transitions_task ON task_transitions (tenant_id, task_id, id);
 CREATE UNIQUE INDEX tasks_project_number ON tasks (tenant_id, project_id, number);
+CREATE INDEX trace_rules_ci ON trace_rules (tenant_id, project_id, ci_sha, state);
 CREATE INDEX work_links_object ON work_links (tenant_id, project_id, kind, ref);
 CREATE UNIQUE INDEX work_links_unique ON work_links (tenant_id, task_id, kind, project_id, ref, action);
 
@@ -1026,7 +1043,7 @@ INSERT INTO agents (id, name, role, model_alias, tools, daily_budget_usd, desk_x
 INSERT INTO agents (id, name, role, model_alias, tools, daily_budget_usd, desk_x, desk_y, avatar, active, definition_id, version, last_mutation_id) OVERRIDING SYSTEM VALUE VALUES ('devops', 'DevOps', 'devops-release', 'coder', '[]', 1, 2, 2, NULL, 1, 'devops-v1', 1, NULL);
 INSERT INTO agents (id, name, role, model_alias, tools, daily_budget_usd, desk_x, desk_y, avatar, active, definition_id, version, last_mutation_id) OVERRIDING SYSTEM VALUE VALUES ('scrum-master', 'Scrum Master', 'scrum-master', 'chef-smart', '[]', 0.5, 3, 2, NULL, 1, 'scrum-master-v1', 1, NULL);
 INSERT INTO agents (id, name, role, model_alias, tools, daily_budget_usd, desk_x, desk_y, avatar, active, definition_id, version, last_mutation_id) OVERRIDING SYSTEM VALUE VALUES ('designer', 'Designer', 'designer', 'planner-strong', '[]', 0.5, 4, 2, NULL, 1, 'designer-v1', 1, NULL);
-INSERT INTO projects (id, name, repo, domain, status, daily_budget_usd, visibility, default_branch, write_mode, tenant_id, model_policy, coder, placement, profile, stage, versioning, goal_sha, goal_commit, goal_pr_url, goal_at, goal_changed_at, key, next_number) OVERRIDING SYSTEM VALUE VALUES ('uguroezdamar', 'uguroezdamar.com', 'devUgur/uguroezdamar.com', 'uguroezdamar.com', 'active', 1, 'public', 'main', 'dev-first', 'owner', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 1);
+INSERT INTO projects (id, name, repo, domain, status, daily_budget_usd, visibility, default_branch, write_mode, tenant_id, model_policy, coder, placement, profile, stage, versioning, goal_sha, goal_commit, goal_pr_url, goal_at, goal_changed_at, key, next_number, trace_policy) OVERRIDING SYSTEM VALUE VALUES ('uguroezdamar', 'uguroezdamar.com', 'devUgur/uguroezdamar.com', 'uguroezdamar.com', 'active', 1, 'public', 'main', 'dev-first', 'owner', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 1, NULL);
 INSERT INTO portfolio_projects (id, tenant_id, name, summary, status, priority, created_by, version) OVERRIDING SYSTEM VALUE VALUES ('uguroezdamar-com', 'owner', 'uguroezdamar.com', 'Persönliche Website und Admin-Portal.', 'active', 'P1', 'system', 1);
 INSERT INTO portfolio_project_repositories (tenant_id, portfolio_project_id, repository_project_id) OVERRIDING SYSTEM VALUE VALUES ('owner', 'uguroezdamar-com', 'uguroezdamar');
 SELECT setval(pg_get_serial_sequence('events', 'id'), COALESCE((SELECT MAX(id) FROM events), 0) + 1, false);

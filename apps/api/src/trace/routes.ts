@@ -2,6 +2,7 @@ import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { findTaskIdByKey, parseTaskKey, taskKey } from "./keys.ts";
+import { checkTracePolicy, parseTracePolicy } from "./rules.ts";
 import { syncProject } from "./sync.ts";
 
 /**
@@ -139,7 +140,24 @@ async function gitRefs(env: Env, tenantId: string, projectId: string): Promise<R
   });
 }
 
+/** GET and PUT /api/projects/:id/trace-policy: how far Git may move the project's tickets (N5). */
+async function tracePolicy(request: Request, env: Env, caller: Caller, projectId: string): Promise<Response> {
+  const row = await env.DB.prepare("SELECT trace_policy FROM projects WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, projectId).first<{ trace_policy: string | null }>();
+  if (!row) return json({ error: "Projekt nicht gefunden" }, 404);
+  const current = parseTracePolicy(row.trace_policy);
+  if (request.method === "GET") return json(current);
+  if (request.method !== "PUT") return json({ error: "Methode nicht erlaubt" }, 405);
+  if (!caller.scopes.includes("github:write")) return json({ error: "Nur der Owner legt fest, was Git an Tickets ändert." }, 403);
+  const next = checkTracePolicy(await request.json().catch(() => null), current);
+  if ("error" in next) return json({ error: next.error }, 400);
+  await env.DB.prepare("UPDATE projects SET trace_policy = ? WHERE tenant_id = ? AND id = ?").bind(JSON.stringify(next), caller.tenantId, projectId).run();
+  await emit(env, { tenantId: caller.tenantId, projectId, type: "git_updated", data: { kind: "policy", policy: next, by: caller.actor } });
+  return json(next);
+}
+
 export async function handleGit(request: Request, env: Env, caller: Caller, path: string, url: URL): Promise<Response | null> {
+  const policy = path.match(/^\/api\/projects\/([a-z0-9-]{1,40})\/trace-policy$/);
+  if (policy) return tracePolicy(request, env, caller, policy[1] ?? "");
   const match = path.match(/^\/api\/projects\/([a-z0-9-]{1,40})\/git\/(log|refs|sync)$/);
   if (!match) return null;
   const projectId = match[1] ?? "";

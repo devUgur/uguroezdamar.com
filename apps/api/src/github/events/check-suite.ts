@@ -1,25 +1,17 @@
 import type { Env } from "../../env.ts";
 import { emit } from "../../events.ts";
 import { encodePath, repoReader, TraceGithubError } from "../../trace/github.ts";
+import { type CiState, ciStateOf } from "../../trace/ci.ts";
 import { setCiState } from "../../trace/mirror.ts";
+import { applyCiRules, ruleProject } from "../../trace/rules.ts";
 import { type EventResult, projectsForRepo } from "./projects.ts";
+
+export { ciStateOf };
 
 export interface CheckSuitePayload {
   action?: string;
   repository?: { full_name?: string };
   check_suite?: { head_sha?: string; status?: string; conclusion?: string | null; url?: string };
-}
-
-type CiState = "success" | "failure" | "pending";
-
-const PASSING = new Set(["success", "neutral", "skipped"]);
-
-/** One state from many suites: red if one is red, pending while one runs, green when all passed. */
-export function ciStateOf(suites: { status?: string; conclusion?: string | null }[]): CiState | null {
-  if (!suites.length) return null;
-  if (suites.some((suite) => suite.status === "completed" && suite.conclusion && !PASSING.has(suite.conclusion))) return "failure";
-  if (suites.some((suite) => suite.status !== "completed")) return "pending";
-  return "success";
 }
 
 /**
@@ -47,6 +39,11 @@ export async function onCheckSuite(env: Env, payload: CheckSuitePayload, install
     if (!state) continue;
     const changed = await setCiState(env, { tenantId: project.tenant_id, projectId: project.id, repo: project.repo }, sha, state, url);
     if (changed) await emit(env, { tenantId: project.tenant_id, projectId: project.id, type: "git_updated", data: { kind: "ci", sha, state } });
+    // N5: closings that waited for this commit's CI.
+    if (state !== "pending") {
+      const rules = await ruleProject(env, project.tenant_id, project.id);
+      if (rules) await applyCiRules(env, rules, sha, state);
+    }
   }
   return { status: 202, body: { ok: true, event: "check_suite", sha } };
 }

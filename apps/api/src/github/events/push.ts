@@ -1,6 +1,7 @@
 import type { Env } from "../../env.ts";
 import { emit } from "../../events.ts";
 import { TraceGithubError, repoReader } from "../../trace/github.ts";
+import { applyPushRules, ruleProject } from "../../trace/rules.ts";
 import { fromPushCommit, type MirrorProject, newCommitsBehind, recordCommits, setRef, tenantKeys } from "../../trace/mirror.ts";
 import { type EventResult, integrationBranch, projectsForRepo, type RepoProject } from "./projects.ts";
 
@@ -11,6 +12,8 @@ export interface PushPayload {
   deleted?: boolean;
   forced?: boolean;
   repository?: { full_name?: string };
+  sender?: { login?: string };
+  pusher?: { name?: string };
   commits?: { id?: string; message?: string; timestamp?: string; author?: { name?: string; email?: string; username?: string }; added?: string[]; modified?: string[]; removed?: string[] }[];
 }
 
@@ -69,9 +72,19 @@ export async function onPush(env: Env, payload: PushPayload, installationId: num
         type: "git_updated",
         data: { kind: "push", ref: ref.replace(/^refs\/(heads|tags)\//, ""), commits: result.commits, taskIds: result.taskIds, deleted: Boolean(payload.deleted), partial: result.partial },
       });
+      // N5: what this push means for its tickets, from the commits it carries and the branch's name.
+      const rules = branch && !payload.deleted && payload.after ? await ruleProject(env, project.tenant_id, project.id) : null;
+      if (rules) {
+        await applyPushRules(env, rules, {
+          branch: branch ?? "",
+          after: (payload.after ?? "").toLowerCase(),
+          pushed: (payload.commits ?? []).map((commit) => commit.id ?? ""),
+          actor: payload.sender?.login ?? payload.pusher?.name ?? null,
+        });
+      }
     } catch (error) {
       // The mirror must never cost the rest of the push; the reconciliation in the cron catches up.
-      console.error("[git] push not mirrored", project.id, error instanceof Error ? error.message : error);
+      console.error("[git] push not mirrored or its rules failed", project.id, error instanceof Error ? error.message : error);
     }
     const target = integrationBranch(project);
     if (branch !== target || payload.deleted) continue;

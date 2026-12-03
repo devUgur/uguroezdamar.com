@@ -60,6 +60,7 @@ export const DATA_TABLES: readonly DataTable[] = [
   table("Projekte", "pull_requests", "Git: Pull Requests", "updated_at"),
   table("Projekte", "work_links", "Git: Bezüge zu Tickets", "created_at"),
   table("Projekte", "git_sync_state", "Git: Einlesen", "updated_at"),
+  table("Projekte", "trace_rules", "Git: Regeln", "created_at"),
   table("Team", "agent_policies", "Grenzen je Mitarbeiter", "updated_at"),
   table("Projekte", "policy_decisions", "Entscheidungen der Regeln", "id"),
   table("Projekte", "previews", "Previews", "updated_at"),
