@@ -5,21 +5,19 @@ import { DEFAULT_MODEL_CONFIG } from "./config.ts";
 import {
   clearModelDefault,
   CredentialError,
-  CUSTOM_PROVIDER,
   deleteCredential,
   keyStoreConfigured,
   listCredentials,
-  loadTenantKeys,
-  recordVerification,
   saveCredential,
+  setFreeTier,
   setModelDefault,
   type CredentialInput,
 } from "./credentials.ts";
 import { coderCatalog, isCoderDefault, setCoderModel } from "../nodes/coder-models.ts";
-import { discoverModels } from "./discover.ts";
+import { resetModelStats } from "./health.ts";
+import { loadRoutingPolicy, saveRoutingPolicy, validatePolicy, type PolicyInput } from "./policy.ts";
 import { ModelRouter } from "./router.ts";
-import { secret } from "../env.ts";
-import { OWNER_TENANT } from "../tenancy.ts";
+import { verifyProvider } from "./verify.ts";
 
 /** Changing keys or model choices needs this scope; the portal grants it only to the owner (ADR 0033). */
 export const PROVIDERS_WRITE = "providers:write";
@@ -62,6 +60,11 @@ export async function handleModels(request: Request, env: Env, caller: Caller, p
     });
   }
 
+  if (path === "/api/models/health" && method === "GET") {
+    const router = await ModelRouter.load(env, caller.tenantId);
+    return json({ routing: router.policy, health: router.health(), preview: router.preview() });
+  }
+
   if (path === "/api/providers/accounts" && method === "GET") {
     const router = await ModelRouter.load(env, caller.tenantId);
     return json(await router.accounts());
@@ -73,24 +76,45 @@ export async function handleModels(request: Request, env: Env, caller: Caller, p
 
   const keyMatch = path.match(new RegExp(`^/api/providers/${PROVIDER_ID}/key$`));
   const verifyMatch = path.match(new RegExp(`^/api/providers/${PROVIDER_ID}/verify$`));
+  const freeTierMatch = path.match(new RegExp(`^/api/providers/${PROVIDER_ID}/free-tier$`));
   const defaultMatch = path.match(new RegExp(`^/api/models/defaults/${ALIAS}$`));
   const coderMatch = path.match(/^\/api\/models\/coders\/([a-z]{1,20})\/([a-z]{1,20})$/);
-  if (!keyMatch && !verifyMatch && !defaultMatch && !coderMatch) return null;
+  const routingMatch = path === "/api/models/routing";
+  const healthReset = path === "/api/models/health/reset";
+  if (!keyMatch && !verifyMatch && !freeTierMatch && !defaultMatch && !coderMatch && !routingMatch && !healthReset) return null;
+  if (routingMatch && method === "GET") return json(await loadRoutingPolicy(env, caller.tenantId));
   if (!caller.scopes.includes(PROVIDERS_WRITE)) return json({ error: "Nur der Owner darf Modellschlüssel und Modellwahl ändern." }, 403);
 
   try {
     if (keyMatch && method === "PUT") {
       const providerId = keyMatch[1] ?? "";
       const stored = await saveCredential(env, caller.tenantId, caller.actor, providerId, (await body<CredentialInput>(request)) as CredentialInput);
+      // A new key starts with a clean record: what the old one ran into (refusals, rate limits) says nothing about it.
+      await resetModelStats(env, caller.tenantId, providerId).catch(() => undefined);
       // Test right away: a wrong key shows up in the portal, not in the middle of an agent run.
-      const verification = await verify(env, caller.tenantId, providerId);
+      const verification = await verifyProvider(env, caller.tenantId, providerId);
       return json({ credential: { ...stored, ...verification } }, 200);
     }
     if (keyMatch && method === "DELETE") {
       return (await deleteCredential(env, caller.tenantId, keyMatch[1] ?? "")) ? json({ ok: true }) : json({ error: "Kein Schlüssel hinterlegt." }, 404);
     }
     if (verifyMatch && method === "POST") {
-      return json(await verify(env, caller.tenantId, verifyMatch[1] ?? ""));
+      return json(await verifyProvider(env, caller.tenantId, verifyMatch[1] ?? ""));
+    }
+    if (freeTierMatch && method === "PUT") {
+      const input = await body<{ freeTier: boolean | null }>(request);
+      const value = input.freeTier === true ? true : input.freeTier === false ? false : null;
+      return (await setFreeTier(env, caller.tenantId, freeTierMatch[1] ?? "", value)) ? json({ ok: true, freeTier: value }) : json({ error: "Kein Schlüssel hinterlegt." }, 404);
+    }
+    if (routingMatch && method === "PUT") {
+      const next = validatePolicy(await loadRoutingPolicy(env, caller.tenantId), (await body<PolicyInput>(request)) as PolicyInput);
+      if (typeof next === "string") return json({ error: next }, 400);
+      await saveRoutingPolicy(env, caller.tenantId, caller.actor, next);
+      return json(await loadRoutingPolicy(env, caller.tenantId));
+    }
+    if (healthReset && method === "POST") {
+      await resetModelStats(env, caller.tenantId);
+      return json({ ok: true });
     }
     if (defaultMatch && method === "PUT") {
       const alias = defaultMatch[1] ?? "";
@@ -117,28 +141,4 @@ export async function handleModels(request: Request, env: Env, caller: Caller, p
     throw error;
   }
   return json({ error: "Methode nicht erlaubt" }, 405);
-}
-
-/** Lists the provider's models with the stored key (or the owner's Worker secret) and records the result. */
-async function verify(env: Env, tenantId: string, providerId: string): Promise<{ ok: boolean; models: string[] | null; lastError: string | null }> {
-  const keys = await loadTenantKeys(env, tenantId);
-  const tenantKey = keys.get(providerId);
-  const provider = DEFAULT_MODEL_CONFIG.providers[providerId];
-  const ownerKey = tenantId === OWNER_TENANT && provider?.apiKeySecret ? secret(env, provider.apiKeySecret) : undefined;
-  const apiKey = tenantKey?.apiKey ?? ownerKey;
-  const baseUrl = tenantKey?.baseUrl ?? provider?.baseUrl;
-  const kind = provider?.kind === "anthropic" ? "anthropic" : "openai-compatible";
-  if (!apiKey || !baseUrl || (!provider && !CUSTOM_PROVIDER.test(providerId))) {
-    throw new CredentialError("Für diesen Anbieter ist kein Schlüssel hinterlegt.", 404);
-  }
-  try {
-    const models = await discoverModels({ kind, baseUrl, apiKey });
-    if (tenantKey) await recordVerification(env, tenantId, providerId, { models });
-    return { ok: true, models, lastError: null };
-  } catch (error) {
-    // The provider's answer can quote the request; it never contains the key, but stays short anyway.
-    const message = (error instanceof Error ? error.message : String(error)).replaceAll(apiKey, "…").slice(0, 300);
-    if (tenantKey) await recordVerification(env, tenantId, providerId, { error: message });
-    return { ok: false, models: null, lastError: message };
-  }
 }

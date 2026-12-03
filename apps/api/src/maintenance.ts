@@ -1,5 +1,6 @@
 import type { Env } from "./env.ts";
 import { retryInbox } from "./github/inbox.ts";
+import { refreshModelLists } from "./models/verify.ts";
 import { settleWaitingClosings } from "./trace/settle.ts";
 import { syncAllProjects } from "./trace/sync.ts";
 import { continueSprints, expireApprovals, reapStaleSteps, resumeWaitingSteps } from "./workflow/engine.ts";
@@ -8,7 +9,7 @@ import { continueSprints, expireApprovals, reapStaleSteps, resumeWaitingSteps } 
  * What the host's clock does regularly: a cron trigger on Cloudflare, the sweep on a Node host. Kept small on purpose,
  * every call costs a Worker request and a few database rows.
  */
-export async function runMaintenance(env: Env): Promise<{ expiredApprovals: number; staleSteps: number; startedTickets: number; resumedSteps: number; gitSynced: number; gitClosed: number; inboxRetried: number }> {
+export async function runMaintenance(env: Env): Promise<{ expiredApprovals: number; staleSteps: number; startedTickets: number; resumedSteps: number; gitSynced: number; gitClosed: number; inboxRetried: number; modelListsRefreshed: number }> {
   // First the approvals nobody decided in time: their steps wait no longer and fall under the silence limit below.
   const expiredApprovals = await expireApprovals(env);
   const staleSteps = await reapStaleSteps(env);
@@ -34,5 +35,10 @@ export async function runMaintenance(env: Env): Promise<{ expiredApprovals: numb
     console.error("[github] inbox retry failed", error instanceof Error ? error.message : error);
     return { retried: 0, purged: 0 };
   });
-  return { expiredApprovals, staleSteps, startedTickets, resumedSteps, gitSynced, gitClosed, inboxRetried: inbox.retried };
+  // Every key's model list once a day: new models of a provider join the automatic routing by themselves (ADR 0066).
+  const modelListsRefreshed = await refreshModelLists(env).catch((error: unknown) => {
+    console.error("[models] list refresh failed", error instanceof Error ? error.message : error);
+    return 0;
+  });
+  return { expiredApprovals, staleSteps, startedTickets, resumedSteps, gitSynced, gitClosed, inboxRetried: inbox.retried, modelListsRefreshed };
 }

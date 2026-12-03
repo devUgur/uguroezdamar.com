@@ -626,6 +626,8 @@ export class ThreadRuntime implements AgentRuntimePort {
             },
             pinned: own && pinned && router.offers(pinned) ? pinned : undefined,
             privateContent: strict,
+            // The ticket's class steers how much quality the automatic modes ask for (ADR 0066).
+            tier: own ? (taskIntelligence?.model_tier ?? null) : null,
           },
         );
       } catch (error) {

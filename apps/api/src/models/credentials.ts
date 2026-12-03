@@ -26,6 +26,8 @@ export interface StoredCredential {
   trainsOnData: boolean | null;
   /** Last four characters of the key, so the owner can tell two keys apart. Never more. */
   keyHint: string;
+  /** The owner says the key is on the provider's free tier; null: as the provider is configured. */
+  freeTier: boolean | null;
   models: string[] | null;
   verifiedAt: number | null;
   lastError: string | null;
@@ -40,6 +42,7 @@ export interface TenantKey {
   baseUrl: string | null;
   trainsOnData: boolean | null;
   models: string[] | null;
+  freeTier: boolean | null;
 }
 
 export interface CredentialInput {
@@ -47,6 +50,8 @@ export interface CredentialInput {
   label?: string;
   baseUrl?: string;
   trainsOnData?: boolean;
+  /** The key is on the provider's free tier. */
+  freeTier?: boolean;
 }
 
 interface CredentialRow {
@@ -57,6 +62,7 @@ interface CredentialRow {
   ciphertext: string;
   iv: string;
   key_hint: string;
+  free_tier: number | null;
   models: string | null;
   verified_at: number | null;
   last_error: string | null;
@@ -111,6 +117,7 @@ function toStored(row: CredentialRow): StoredCredential {
     baseUrl: row.base_url,
     trainsOnData: row.trains_on_data === null ? null : row.trains_on_data === 1,
     keyHint: row.key_hint,
+    freeTier: row.free_tier === null || row.free_tier === undefined ? null : Number(row.free_tier) === 1,
     models: row.models ? (JSON.parse(row.models) as string[]) : null,
     verifiedAt: row.verified_at,
     lastError: row.last_error,
@@ -134,7 +141,7 @@ export async function loadTenantKeys(env: Env, tenantId: string): Promise<Map<st
     try {
       const apiKey = await decryptSecret(env, tenantId, row.provider_id, row);
       const stored = toStored(row);
-      keys.set(row.provider_id, { providerId: row.provider_id, apiKey, label: stored.label, baseUrl: stored.baseUrl, trainsOnData: stored.trainsOnData, models: stored.models });
+      keys.set(row.provider_id, { providerId: row.provider_id, apiKey, label: stored.label, baseUrl: stored.baseUrl, trainsOnData: stored.trainsOnData, models: stored.models, freeTier: stored.freeTier });
     } catch (error) {
       console.error(`provider key ${row.provider_id} could not be decrypted`, error instanceof Error ? error.name : "error");
     }
@@ -171,17 +178,26 @@ export async function saveCredential(env: Env, tenantId: string, actor: string, 
   const apiKey = input.apiKey.trim();
   const sealed = await encryptSecret(env, tenantId, providerId, apiKey);
   await env.DB.prepare(
-    `INSERT INTO provider_credentials (tenant_id, provider_id, label, base_url, trains_on_data, ciphertext, iv, key_hint, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO provider_credentials (tenant_id, provider_id, label, base_url, trains_on_data, ciphertext, iv, key_hint, created_by, free_tier)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (tenant_id, provider_id) DO UPDATE SET label = excluded.label, base_url = excluded.base_url,
        trains_on_data = excluded.trains_on_data, ciphertext = excluded.ciphertext, iv = excluded.iv, key_hint = excluded.key_hint,
-       models = NULL, verified_at = NULL, last_error = NULL, created_by = excluded.created_by, updated_at = unixepoch()`,
+       models = NULL, verified_at = NULL, last_error = NULL, created_by = excluded.created_by, updated_at = unixepoch(),
+       free_tier = COALESCE(excluded.free_tier, provider_credentials.free_tier)`,
   )
-    .bind(tenantId, providerId, fields.label, fields.baseUrl, fields.trainsOnData === null ? null : fields.trainsOnData ? 1 : 0, sealed.ciphertext, sealed.iv, apiKey.slice(-4), actor)
+    .bind(tenantId, providerId, fields.label, fields.baseUrl, fields.trainsOnData === null ? null : fields.trainsOnData ? 1 : 0, sealed.ciphertext, sealed.iv, apiKey.slice(-4), actor, input.freeTier === undefined ? null : input.freeTier ? 1 : 0)
     .run();
   const row = await env.DB.prepare("SELECT * FROM provider_credentials WHERE tenant_id = ? AND provider_id = ?").bind(tenantId, providerId).first<CredentialRow>();
   if (!row) throw new CredentialError("Schlüssel wurde nicht gespeichert.", 500);
   return toStored(row);
+}
+
+/** Marks a stored key as free tier (true), paid (false) or as the provider is configured (null). */
+export async function setFreeTier(env: Env, tenantId: string, providerId: string, freeTier: boolean | null): Promise<boolean> {
+  const result = await env.DB.prepare("UPDATE provider_credentials SET free_tier = ? WHERE tenant_id = ? AND provider_id = ?")
+    .bind(freeTier === null ? null : freeTier ? 1 : 0, tenantId, providerId)
+    .run();
+  return (result.meta.changes ?? 0) > 0;
 }
 
 export async function deleteCredential(env: Env, tenantId: string, providerId: string): Promise<boolean> {

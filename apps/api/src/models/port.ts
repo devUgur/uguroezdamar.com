@@ -38,6 +38,8 @@ export interface ChatRequest {
   maxTokens?: number;
   /** How hard the model should think, where the provider supports it; otherwise ignored. */
   effort?: "low" | "medium" | "high";
+  /** Give up when the provider has not started to answer within this many milliseconds. */
+  timeoutMs?: number;
 }
 
 export interface Usage {
@@ -70,6 +72,8 @@ export class ModelError extends Error {
     message: string,
     readonly provider: string,
     readonly status?: number,
+    /** How long the provider asked to wait (Retry-After), where it said so. */
+    readonly retryAfterMs?: number,
   ) {
     super(message);
   }

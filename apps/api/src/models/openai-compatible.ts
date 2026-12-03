@@ -45,11 +45,17 @@ export class OpenAICompatibleModel implements ModelPort {
     private readonly baseUrl: string,
     private readonly apiKey: string | undefined,
     private readonly extraHeaders: Record<string, string> = {},
-    private readonly options: { shortToolCallIds?: boolean; reasoningEffort?: boolean } = {},
+    private readonly options: { shortToolCallIds?: boolean; reasoningEffort?: boolean; reasoningStyle?: "openai" | "openrouter" } = {},
   ) {}
 
   available(): boolean {
     return Boolean(this.apiKey);
+  }
+
+  /** Thinking effort in the provider's own field; nothing where it has none. */
+  private effort(effort: ChatRequest["effort"]): Record<string, unknown> {
+    if (!effort || !this.options.reasoningEffort) return {};
+    return this.options.reasoningStyle === "openrouter" ? { reasoning: { effort } } : { reasoning_effort: effort };
   }
 
   async chat(request: ChatRequest, onDelta?: (text: string) => void): Promise<ChatResult> {
@@ -71,24 +77,36 @@ export class OpenAICompatibleModel implements ModelPort {
       tools: request.tools?.length ? request.tools.map((tool) => ({ type: "function", function: tool })) : undefined,
       temperature: request.temperature,
       max_tokens: request.maxTokens,
-      reasoning_effort: this.options.reasoningEffort && request.effort ? request.effort : undefined,
+      ...this.effort(request.effort),
       stream: onDelta ? true : undefined,
       // Without it most providers send no token counts in a stream, and the ledger would record zero.
       stream_options: onDelta ? { include_usage: true } : undefined,
     };
 
-    const response = await fetch(`${this.baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${this.apiKey ?? ""}`,
-        ...this.extraHeaders,
-      },
-      body: JSON.stringify(body),
-    });
+    // The timeout covers the wait for the provider to start answering; a stream that has begun runs to its end.
+    const controller = new AbortController();
+    const timer = request.timeoutMs ? setTimeout(() => controller.abort(), request.timeoutMs) : undefined;
+    let response: Response;
+    try {
+      response = await fetch(`${this.baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${this.apiKey ?? ""}`,
+          ...this.extraHeaders,
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (controller.signal.aborted) throw new ModelError(`${this.provider}: timeout, no answer within ${request.timeoutMs} ms`, this.provider, 408);
+      throw new ModelError(`${this.provider}: ${error instanceof Error ? error.message : String(error)}`, this.provider);
+    } finally {
+      clearTimeout(timer);
+    }
 
     if (!response.ok) {
-      throw new ModelError(`${this.provider} ${response.status}: ${(await response.text()).slice(0, 500)}`, this.provider, response.status);
+      throw new ModelError(`${this.provider} ${response.status}: ${(await response.text()).slice(0, 500)}`, this.provider, response.status, retryAfter(response.headers.get("retry-after")));
     }
     if (onDelta && response.body && (response.headers.get("content-type") ?? "").includes("text/event-stream")) {
       return readStream(response.body, onDelta, this.provider);
@@ -99,6 +117,15 @@ export class OpenAICompatibleModel implements ModelPort {
     if (!message) throw new ModelError(`${this.provider}: response without a message`, this.provider);
     return { message: fromWire(message), usage: usageOf(data.usage) };
   }
+}
+
+/** Retry-After in seconds or as a date, in milliseconds from now. */
+export function retryAfter(header: string | null, now = Date.now()): number | undefined {
+  if (!header) return undefined;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+  const at = Date.parse(header);
+  return Number.isFinite(at) ? Math.max(0, at - now) : undefined;
 }
 
 function usageOf(usage: WireUsage | undefined): Usage {

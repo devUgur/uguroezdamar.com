@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { ChatMessage, ChatRequest, ChatResult, ModelPort, ToolCall } from "./port.ts";
 import { ModelError } from "./port.ts";
+import { retryAfter } from "./openai-compatible.ts";
 
 type MessageParam = Anthropic.Beta.Messages.BetaMessageParam;
 type ContentBlockParam = Anthropic.Beta.Messages.BetaContentBlockParam;
@@ -56,7 +57,8 @@ export class AnthropicModel implements ModelPort {
       message = await stream.finalMessage();
     } catch (error) {
       if (error instanceof Anthropic.APIError) {
-        throw new ModelError(`anthropic ${error.status ?? ""}: ${error.message.slice(0, 400)}`, ANTHROPIC, error.status);
+        const header = (error.headers as { get?: (name: string) => string | null } | undefined)?.get?.("retry-after") ?? null;
+        throw new ModelError(`anthropic ${error.status ?? ""}: ${error.message.slice(0, 400)}`, ANTHROPIC, error.status, retryAfter(header));
       }
       throw new ModelError(`anthropic: ${error instanceof Error ? error.message : String(error)}`, ANTHROPIC);
     }
