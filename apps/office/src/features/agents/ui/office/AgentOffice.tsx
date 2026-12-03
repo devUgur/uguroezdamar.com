@@ -270,11 +270,17 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
               <TeamMenu team={crew} scope={scope} simulation={simulation} onPick={pick} onAction={actOn} onOverview={seeAll} />
               {prefs ? <ViewMenu prefs={prefs} canDraw={canDraw !== false} camera={camera} agents={people} onChange={setPrefs} /> : null}
             </TopBar>
+            {/* Who is selected, under the bar on the right: the way to the inspector, where it opens. */}
+            {open ? null : (
+              <div className="pointer-events-none mt-2 flex justify-end empty:hidden">
+                <InspectorPill agent={selected} state={selected ? states[selected.id] : undefined} ticket={selected ? tickets[selected.id]?.title : undefined} onOpen={openInspector} />
+              </div>
+            )}
           </div>
-          {/* A menu takes the place of this row for as long as it is open. Bottom: places and camera upright on the left
-              edge, the selection right, the central input below them across the bottom; where the stage is wide, all three
-              share one row. With the inspector open beside the world its conversation is the input; as a drawer from below
-              it covers this row, which then steps aside. */}
+          {/* A menu takes the place of this row for as long as it is open. Bottom: places and camera upright on the right
+              edge, the central input below them across the bottom; where the stage is wide, both share one row. With the
+              inspector open beside the world its conversation is the input; as a drawer from below it covers this row,
+              which then steps aside. */}
           <div
             inert={docked}
             className={cn(
@@ -282,7 +288,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
               docked && "pointer-events-none translate-y-4 opacity-0",
             )}
           >
-            <div className="pointer-events-auto col-start-1 row-start-1 flex flex-col items-start gap-2">
+            <div className="pointer-events-auto col-start-3 row-start-1 flex flex-col items-end gap-2 justify-self-end">
               <PlacesMenu simulation={simulation} agents={people} camera={camera} onSelect={pick} onAction={act} />
               {prefs?.mode === "2d" || canDraw === false ? null : <CameraDock camera={camera} />}
             </div>
@@ -293,9 +299,6 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
                 <CommandDock agents={people} absent={absent} states={states} scope={scope} scopeSwitch={chip} selectedAgent={selectedId} onSent={reload} initiatives={board.initiatives} onInitiative={openInitiative} />
               </div>
             )}
-            <div className="col-start-3 row-start-1 flex justify-end empty:hidden">
-              {open ? null : <InspectorPill agent={selected} state={selected ? states[selected.id] : undefined} ticket={selected ? tickets[selected.id]?.title : undefined} onOpen={openInspector} />}
-            </div>
           </div>
           <StageBackdrop open={view !== "world"} onClose={() => setView("world")} />
         </div>

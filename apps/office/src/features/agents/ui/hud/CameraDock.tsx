@@ -24,7 +24,7 @@ export const CameraDock = memo(function CameraDock({ camera }: { camera: RefObje
               <Icon />
             </Button>
           </TooltipTrigger>
-          <TooltipContent side="right">{label}</TooltipContent>
+          <TooltipContent side="left">{label}</TooltipContent>
         </Tooltip>
       ))}
     </ButtonGroup>

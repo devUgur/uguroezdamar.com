@@ -80,7 +80,7 @@ export const PlacesMenu = memo(function PlacesMenu({ simulation, agents, camera,
           <MapPinIcon />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="right" align="end" sideOffset={8} className="w-60">
+      <DropdownMenuContent side="left" align="end" sideOffset={8} className="w-60">
         <DropdownMenuGroup>
           <DropdownMenuItem onSelect={() => camera.current?.overview()}>
             <HouseIcon />
