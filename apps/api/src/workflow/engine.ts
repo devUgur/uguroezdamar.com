@@ -227,6 +227,42 @@ export async function startOnboarding(env: Env, caller: Caller, initiativeId: st
   return begin(env, caller, "onboarding", task);
 }
 
+/** An approval Ugur can still decide; one past its time can only be proposed anew. */
+const OPEN_APPROVAL = "status = 'pending' AND (expires_at IS NULL OR expires_at > unixepoch())";
+
+/**
+ * An approval of a step's conversation left "pending" (decided, withdrawn, expired): the step works again as soon as
+ * nothing else in its conversation waits for Ugur. "waiting_approval" is only true while an approval is open; before
+ * this the step kept it while the agent already went on after the decision, and the Office showed a wait at the seat
+ * of that run that nobody could end (03.12.2026). A step nobody resumes is caught by the silence limit like any other.
+ */
+export async function approvalSettled(env: Env, tenantId: string, threadId: string): Promise<void> {
+  const step = await env.DB.prepare(
+    `UPDATE workflow_steps SET status = 'running' WHERE tenant_id = ? AND thread_id = ? AND status = 'waiting_approval'
+       AND NOT EXISTS (SELECT 1 FROM approvals WHERE tenant_id = ? AND thread_id = ? AND ${OPEN_APPROVAL})
+     RETURNING run_id, step`,
+  )
+    .bind(tenantId, threadId, tenantId, threadId)
+    .first<{ run_id: string; step: string }>();
+  if (!step) return;
+  const run = await workflowRuns(env.DB).get(tenantId, step.run_id);
+  if (run?.status === "running") await changed(env, run, "running", step.step, "geht nach deiner Entscheidung weiter");
+}
+
+/**
+ * Approvals nobody decided in time end here, on the host's clock: without it their steps waited for a decision that
+ * could no longer be made. Each step then runs again or, silent, is retried by the silence limit.
+ */
+export async function expireApprovals(env: Env): Promise<number> {
+  const { results } = await env.DB.prepare(
+    `/* tenant:platform */ UPDATE approvals SET status = 'expired' WHERE status = 'pending' AND expires_at IS NOT NULL AND expires_at <= unixepoch()
+     RETURNING tenant_id, thread_id`,
+  ).all<{ tenant_id: string; thread_id: string | null }>();
+  const threads = new Map(results.filter((row) => row.thread_id).map((row) => [`${row.tenant_id}:${row.thread_id}`, row]));
+  for (const row of threads.values()) await approvalSettled(env, row.tenant_id, row.thread_id ?? "");
+  return results.length;
+}
+
 /**
  * Called by the runtime when the run of a conversation ends. Only conversations that are workflow steps matter.
  * An open approval keeps the step waiting: the agent resumes after Ugur's decision and ends again later.
@@ -244,7 +280,7 @@ export async function stepFinished(env: Env, input: { tenantId: string; threadId
   const run = await workflowRuns(env.DB).get(input.tenantId, step.run_id);
   if (!run || run.status === "cancelled" || run.status === "done") return true;
 
-  const pending = await env.DB.prepare("SELECT 1 FROM approvals WHERE tenant_id = ? AND thread_id = ? AND status = 'pending'").bind(input.tenantId, input.threadId).first();
+  const pending = await env.DB.prepare(`SELECT 1 FROM approvals WHERE tenant_id = ? AND thread_id = ? AND ${OPEN_APPROVAL}`).bind(input.tenantId, input.threadId).first();
   if (input.outcome === "done" && pending) {
     await env.DB.prepare("UPDATE workflow_steps SET status = 'waiting_approval' WHERE tenant_id = ? AND id = ?").bind(input.tenantId, step.id).run();
     await changed(env, run, "running", step.step, "wartet auf deine Freigabe");

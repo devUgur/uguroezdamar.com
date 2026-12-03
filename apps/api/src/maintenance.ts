@@ -2,13 +2,15 @@ import type { Env } from "./env.ts";
 import { retryInbox } from "./github/inbox.ts";
 import { settleWaitingClosings } from "./trace/rules.ts";
 import { syncAllProjects } from "./trace/sync.ts";
-import { continueSprints, reapStaleSteps, resumeWaitingSteps } from "./workflow/engine.ts";
+import { continueSprints, expireApprovals, reapStaleSteps, resumeWaitingSteps } from "./workflow/engine.ts";
 
 /**
  * What the host's clock does regularly: a cron trigger on Cloudflare, the sweep on a Node host. Kept small on purpose,
  * every call costs a Worker request and a few database rows.
  */
-export async function runMaintenance(env: Env): Promise<{ staleSteps: number; startedTickets: number; resumedSteps: number; gitSynced: number; gitClosed: number; inboxRetried: number }> {
+export async function runMaintenance(env: Env): Promise<{ expiredApprovals: number; staleSteps: number; startedTickets: number; resumedSteps: number; gitSynced: number; gitClosed: number; inboxRetried: number }> {
+  // First the approvals nobody decided in time: their steps wait no longer and fall under the silence limit below.
+  const expiredApprovals = await expireApprovals(env);
   const staleSteps = await reapStaleSteps(env);
   // Steps that wait for a machine start when one reports in; this catches what no event announced (ADR 0055).
   const resumedSteps = await resumeWaitingSteps(env);
@@ -32,5 +34,5 @@ export async function runMaintenance(env: Env): Promise<{ staleSteps: number; st
     console.error("[github] inbox retry failed", error instanceof Error ? error.message : error);
     return { retried: 0, purged: 0 };
   });
-  return { staleSteps, startedTickets, resumedSteps, gitSynced, gitClosed, inboxRetried: inbox.retried };
+  return { expiredApprovals, staleSteps, startedTickets, resumedSteps, gitSynced, gitClosed, inboxRetried: inbox.retried };
 }

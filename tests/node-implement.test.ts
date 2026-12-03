@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { committable, localImplementationFinished } from "../apps/api/src/nodes/implement.ts";
+import { expireApprovals } from "../apps/api/src/workflow/engine.ts";
 import type { ImplementJob } from "../apps/api/src/nodes/port.ts";
 import { envSession } from "../tooling/cli/src/coders/vault.ts";
 import { claude } from "../tooling/cli/src/coders/claude.ts";
@@ -134,6 +135,23 @@ describe("the developer on the owner's machine", () => {
     expect((await h.request(`/api/approvals/${id}`, { method: "POST", body: { decision: "approve" } })).status).toBe(200);
     expect(h.github.filter((call) => call.method === "POST" && call.url.endsWith("/pulls"))).toHaveLength(1);
     expect(h.resumed).toMatchObject([{ approved: true }]);
+    // Nothing waits for him any more: the step works again, and no seat shows a wait he cannot end (03.12.2026).
+    expect(await h.db.prepare("SELECT status FROM workflow_steps WHERE step = 'implement'").first()).toMatchObject({ status: "running" });
+  });
+
+  it("lets a step wait only while its approval can still be decided", async () => {
+    const h = setup("balanced");
+    await start(h);
+    await localImplementationFinished(h.env, "owner", NODE, { ...unchanged(h.dispatched[0]!.id), files: [{ path: "README.md", content: "# Projekt" }] });
+    expect(await h.db.prepare("SELECT status FROM workflow_steps WHERE step = 'implement'").first()).toMatchObject({ status: "waiting_approval" });
+    expect(await expireApprovals(h.env)).toBe(0);
+
+    // A day later nobody has decided: the approval ends, the step no longer waits for a decision that cannot come.
+    await h.db.prepare("UPDATE approvals SET expires_at = unixepoch() - 1").run();
+    expect(await expireApprovals(h.env)).toBe(1);
+    expect(await h.db.prepare("SELECT status FROM approvals").first()).toMatchObject({ status: "expired" });
+    expect(await h.db.prepare("SELECT status FROM workflow_steps WHERE step = 'implement'").first()).toMatchObject({ status: "running" });
+    expect(await expireApprovals(h.env)).toBe(0);
   });
 
   it("ignores answers from another node and sends a red run back for another round", async () => {
@@ -173,8 +191,9 @@ describe("the developer on the owner's machine", () => {
     expect((await h.request(`/api/approvals/${id}`, { method: "POST", body: { decision } })).status).toBe(200);
     expect(h.github.some((call) => call.method === "POST" && call.url.endsWith("/git/commits"))).toBe(decision === "approve");
     expect(await h.db.prepare("SELECT status FROM approvals").first()).toMatchObject({ status: decision === "approve" ? "approved" : "rejected" });
-    // The step's conversation goes on with the decision.
+    // The step's conversation goes on with the decision, and the step no longer waits.
     expect(h.resumed).toMatchObject([{ approved: decision === "approve" }]);
+    expect(await h.db.prepare("SELECT status FROM workflow_steps WHERE step = 'implement'").first()).toMatchObject({ status: "running" });
   });
 
   it.each([["high", "package.json", "repo_commit_files"], ["balanced", "README.md", "repo_open_pull_request"]] as const)("follows the level at the time of the answer (%s, %s)", async (level, path, action) => {

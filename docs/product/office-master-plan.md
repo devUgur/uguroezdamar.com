@@ -140,7 +140,7 @@ Das Zeitlimit von 40 Minuten bleibt als Fangnetz für Schritte in der Cloud, der
 | --- | --- |
 | Alle Entwickler im Eingabefeld, je Platz ein eigenes Gespräch | gebaut; seit ADR 0055 antwortet der Rechner selbst, die Cloud nur mit Begründung |
 | „Was machst du gerade?“ | gebaut: `team_status` für jeden Agenten in Gesprächen |
-| Wartet statt arbeitet | gebaut: Schritt mit offener Freigabe ist `waiting_approval`; ein schon offener Pull Request braucht keine Freigabe mehr |
+| Wartet statt arbeitet | gebaut: Schritt mit offener Freigabe ist `waiting_approval`; ein schon offener Pull Request braucht keine Freigabe mehr. Seit 03.12.2026 nur, solange die Freigabe offen ist: entschieden, zurückgezogen oder abgelaufen (Uhr der Wartung) geht der Schritt zurück auf `running`; vorher zeigte der Cloud-Platz nach der Freigabe ein Warten ohne Freigabe |
 | Live-Text | gebaut: Sprechblase schreibt mit, Stream der Auswahl über dem Eingabefeld, beides unter „Ansicht“ einstellbar |
 | Verlauf | gebaut: alle Läufe mit Schritten und Tokens, für alle, je Agent und je Platz |
 | Gespräch direkt mit Claude Code auf dem Rechner, Ticket fest an einen Rechner | gebaut ([ADR 0055](../architecture/decisions/0055-conversations-on-machines-and-placement.md)), Abnahme auf dev offen |

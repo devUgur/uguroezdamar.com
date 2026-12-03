@@ -11,7 +11,7 @@ import { isNodeCoder, NODE_CODERS } from "./nodes/port.ts";
 import { answersOf, withOrigins } from "./origin.ts";
 import { effectivePlacement, effectivePolicy, MODEL_POLICIES, PLACEMENTS, setProjectCoder, setProjectPlacement, setProjectPolicy, setProjectProfile, type ModelPolicy, type Placement } from "./projects/policy.ts";
 import { checkProfileChange } from "./profiles/change.ts";
-import { resumeWaitingSteps } from "./workflow/engine.ts";
+import { approvalSettled, resumeWaitingSteps } from "./workflow/engine.ts";
 import { GithubAccessError } from "./github/app.ts";
 import { completeConnect, startConnect } from "./github/connect.ts";
 import { githubStatus } from "./github/credentials.ts";
@@ -192,6 +192,7 @@ async function decideApproval(env: Env, caller: Caller, id: string, approve: boo
   if (row.status !== "pending") return json({ error: `Bereits entschieden: ${row.status}` }, 409);
   if (row.expires_at && row.expires_at * 1000 < Date.now()) {
     await env.DB.prepare("/* tenant:parent */ UPDATE approvals SET status = 'expired' WHERE id = ? AND status = 'pending'").bind(id).run();
+    if (row.thread_id) await approvalSettled(env, caller.tenantId, row.thread_id);
     return json({ error: "Freigabe abgelaufen; der Agent muss sie neu vorschlagen." }, 410);
   }
 
@@ -228,6 +229,9 @@ async function decideApproval(env: Env, caller: Caller, id: string, approve: boo
     type: "approval_decided",
     data: { approvalId: id, tool: row.action, approved: approve, ok, by: caller.actor, outcome: outcome.slice(0, 600) },
   });
+
+  // Decided: the step no longer waits for Ugur, whoever goes on with it now (the agent below, or the silence limit).
+  if (row.thread_id) await approvalSettled(env, caller.tenantId, row.thread_id);
 
   // An archived conversation stays quiet: the decision is recorded, the agent is not woken up again.
   const live = row.thread_id
@@ -364,6 +368,7 @@ async function handleThreads(request: Request, env: Env, caller: Caller, path: s
       env.DB.prepare("/* tenant:parent */ UPDATE threads SET archived = 1, updated_at = unixepoch() WHERE id = ?").bind(threadId),
       env.DB.prepare("UPDATE approvals SET status = 'rejected', decided_at = unixepoch() WHERE tenant_id = ? AND thread_id = ? AND status = 'pending'").bind(caller.tenantId, threadId),
     ]);
+    await approvalSettled(env, caller.tenantId, threadId);
     return json({ ok: true });
   }
 
