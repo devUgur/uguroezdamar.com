@@ -407,6 +407,13 @@ const listPullRequests = defineTool({
   },
 });
 
+const LOCK_FILES = new Set(["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "cargo.lock", "go.sum", "poetry.lock", "uv.lock", "composer.lock", "gemfile.lock", "pubspec.lock"]);
+const LOCK_NOTE = "Lockfile des Paketmanagers: Diff nicht gezeigt. Ob es zu den Abhängigkeiten passt, belegt eine Installation im code_verify-Lauf (z. B. npm ci).";
+
+export function isLockFile(path: string): boolean {
+  return LOCK_FILES.has((path.split("/").pop() ?? "").toLowerCase());
+}
+
 const readPullRequest = defineTool({
   name: "repo_read_pull_request",
   description: "Liest Metadaten, geänderte Dateien und verfügbare Patch-Diffs eines Pull Requests. Ausschließlich lesend; maximal 20 Dateien und begrenzte Patch-Größe.",
@@ -423,6 +430,11 @@ const readPullRequest = defineTool({
     ]);
     let remainingPatchChars = 30_000;
     const boundedFiles = files.slice(0, 20).map((file) => {
+      // A lock file is written by the package manager: its diff takes the whole budget and says nothing a review needs
+      // (MNP-12: package-lock.json hid package.json and held a pass back, 03.12.2026). An install in code_verify proves it.
+      if (isLockFile(file.filename)) {
+        return { path: file.filename, status: file.status, additions: file.additions, deletions: file.deletions, patch: LOCK_NOTE, patchTruncated: false, generated: true };
+      }
       const sourcePatch = file.patch ?? "Diff nicht verfügbar.";
       const patch = sourcePatch.slice(0, Math.max(0, remainingPatchChars));
       remainingPatchChars -= patch.length;

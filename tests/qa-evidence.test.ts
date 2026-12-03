@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { reviewHasPassingEvidence } from "../apps/api/src/runtime/thread-runtime.ts";
+import { SubrequestBudget } from "../apps/api/src/runtime/budget.ts";
+import { isLockFile } from "../apps/api/src/tools/github.ts";
+import type { ToolContext } from "../apps/api/src/tools/port.ts";
+import { toolByName } from "../apps/api/src/tools/registry.ts";
+import { apiHarness } from "./_helpers/api-env.ts";
 
 /**
  * When QA may pass on its own (local-developer-plan.md): a complete diff and a real, green run of exactly the PR's
@@ -32,5 +37,28 @@ describe("evidence for a passing review", () => {
     expect(reviewHasPassingEvidence(null, [pull, verified("passed")], ["x"])).toBe(false);
     const cut = result("repo_read_pull_request", { truncated: true, head: { sha: HEAD }, files: [] });
     expect(reviewHasPassingEvidence(criteria, [cut, verified("passed")], ["x"])).toBe(false);
+  });
+
+  it("reads a pull request with a lock file whole: the lock file's diff is left out, not the files after it (MNP-12)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL) => {
+      const url = String(input);
+      const json = (value: unknown) => new Response(JSON.stringify(value));
+      if (url.endsWith("/pulls/18")) return json({ number: 18, title: "MNP-12: Startseite", body: "", state: "open", draft: false, head: { ref: "agent/MNP-12-startseite", sha: HEAD }, base: { ref: "main" } });
+      return json([
+        { filename: "index.html", status: "added", additions: 100, deletions: 0, patch: "+<!doctype html>" },
+        { filename: "package-lock.json", status: "added", additions: 2_000, deletions: 0, patch: `+${"x".repeat(60_000)}` },
+        { filename: "package.json", status: "modified", additions: 3, deletions: 1, patch: '+    "check": "html-validate index.html"' },
+      ]);
+    }));
+    const context: ToolContext = { env: apiHarness({ AGENT_GITHUB_TOKEN: "token" }).env, tenantId: "owner", agentId: "reviewer", projectId: "p", repo: "devUgur/mein-neues-projekt", budget: new SubrequestBudget() };
+    const read = (await toolByName("repo_read_pull_request")!.run({ number: 18 }, context)) as { truncated: boolean; files: { path: string; patch: string; generated?: boolean }[] };
+    expect(read.truncated).toBe(false);
+    expect(read.files.find((file) => file.path === "package.json")?.patch).toContain("html-validate");
+    expect(read.files.find((file) => file.path === "package-lock.json")).toMatchObject({ generated: true, patch: expect.stringMatching(/Lockfile/) });
+    expect(isLockFile("apps/web/pnpm-lock.yaml")).toBe(true);
+    expect(isLockFile("package.json")).toBe(false);
+    // So a green run of the head passes, as the reviewer found.
+    expect(reviewHasPassingEvidence(criteria, [result("repo_read_pull_request", read), checks([]), verified("passed")], ["code_verify: passed"])).toBe(true);
+    vi.unstubAllGlobals();
   });
 });

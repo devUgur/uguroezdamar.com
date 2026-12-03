@@ -87,7 +87,7 @@ export function reviewHasPassingEvidence(
       if (tool === "repo_read_pull_request" || tool === "repo_check_status") results.set(tool, null);
     }
   }
-  const pull = results.get("repo_read_pull_request") as { truncated?: boolean; head?: { sha?: string }; files?: { patch?: string; patchTruncated?: boolean }[] } | null | undefined;
+  const pull = results.get("repo_read_pull_request") as { truncated?: boolean; head?: { sha?: string }; files?: { patch?: string; patchTruncated?: boolean; generated?: boolean }[] } | null | undefined;
   const checkResult = results.get("repo_check_status") as { ref?: string; checks?: unknown[] } | null | undefined;
   const checks = checkResult?.checks;
   const head = pull?.head?.sha;
