@@ -1020,6 +1020,7 @@ CREATE INDEX idx_threads_task_updated ON threads(task_id, archived, updated_at D
 CREATE INDEX idx_threads_tenant ON threads(tenant_id, archived, updated_at);
 CREATE INDEX idx_threads_tenant_agent ON threads(tenant_id, agent_id, archived, updated_at DESC);
 CREATE INDEX idx_tool_calls_run ON tool_calls(tenant_id, run_id);
+CREATE INDEX idx_trace_rules_waiting ON trace_rules (state, created_at);
 CREATE UNIQUE INDEX idx_workflow_runs_open_task ON workflow_runs(tenant_id, task_id) WHERE status IN ('running', 'waiting_owner', 'awaiting_acceptance');
 CREATE INDEX idx_workflow_runs_tenant_updated ON workflow_runs(tenant_id, updated_at DESC);
 CREATE INDEX idx_workflow_steps_run ON workflow_steps(tenant_id, run_id, started_at);

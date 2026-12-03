@@ -7,6 +7,8 @@ import { githubToken } from "../github/credentials.ts";
  * requests per call so a webhook or a cron tick never runs into the Worker's subrequest limit.
  */
 const API = "https://api.github.com";
+/** One request may take this long; a webhook's run and a cron tick must end in any case. */
+export const GITHUB_TIMEOUT_MS = 15_000;
 
 export class TraceGithubError extends Error {
   constructor(
@@ -56,6 +58,13 @@ export interface RepoReader {
   left(): number;
 }
 
+/** A fetch that does not answer, a broken connection or an unreadable body: GitHub is out of reach, as with a 5xx. */
+export function unreachable(error: unknown, path: string): TraceGithubError {
+  const timeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+  const reason = timeout ? `keine Antwort nach ${GITHUB_TIMEOUT_MS / 1000} s` : error instanceof Error ? error.message : String(error);
+  return new TraceGithubError(`GitHub nicht erreichbar auf ${path.split("?")[0]}: ${reason}.`.slice(0, 300), 502);
+}
+
 /** A reader for one repository's owner, or a TraceGithubError when there is no access. */
 export async function repoReader(env: Env, tenantId: string, repo: string, budget: number): Promise<RepoReader> {
   let left = budget;
@@ -73,12 +82,22 @@ export async function repoReader(env: Env, tenantId: string, repo: string, budge
     async get<T>(path: string): Promise<T | null> {
       if (left <= 0) throw new TraceGithubError("Anfragebudget für GitHub erschöpft.", 429);
       left -= 1;
-      const response = await fetch(`${API}${path}`, {
-        headers: { accept: "application/vnd.github+json", authorization: `Bearer ${token}`, "user-agent": "uguroezdamar-api", "x-github-api-version": "2022-11-28" },
-      });
+      let response: Response;
+      try {
+        response = await fetch(`${API}${path}`, {
+          headers: { accept: "application/vnd.github+json", authorization: `Bearer ${token}`, "user-agent": "uguroezdamar-api", "x-github-api-version": "2022-11-28" },
+          signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
+        });
+      } catch (error) {
+        throw unreachable(error, path);
+      }
       if (response.status === 404) return null;
       if (!response.ok) throw new TraceGithubError(`GitHub antwortet ${response.status} auf ${path.split("?")[0]}.`, response.status === 403 || response.status === 429 ? 429 : 502);
-      return (await response.json()) as T;
+      try {
+        return (await response.json()) as T;
+      } catch (error) {
+        throw unreachable(error, path);
+      }
     },
   };
 }

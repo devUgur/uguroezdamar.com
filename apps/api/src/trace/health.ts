@@ -1,4 +1,5 @@
 import type { Env } from "../env.ts";
+import { OWNER_TENANT } from "../tenancy.ts";
 import { encodePath, repoReader, TraceGithubError } from "./github.ts";
 import { taskKey } from "./keys.ts";
 import { ruleProject } from "./policy.ts";
@@ -8,6 +9,9 @@ import { ruleProject } from "./policy.ts";
  * GitHub and in the mirror, the inbox's failed and dead deliveries of its repository, the closings that wait on CI and
  * the catch-up's last error. The API decides what is wrong, so the CLI, the deploy's smoke and the office (N6) show
  * the same: `problems` make it unhealthy, `warnings` only need a look.
+ *
+ * The inbox belongs to the platform and knows repositories, not tenants: every tenant with the repository sees how
+ * many of its deliveries failed, only the platform's owner sees their errors and ids (to retry or dismiss them).
  */
 export interface GitHealth {
   ok: boolean;
@@ -16,7 +20,7 @@ export interface GitHealth {
   project: { id: string; key: string | null; repo: string; integration: string };
   webhook: { lastAt: number | null; lastEvent: string | null };
   head: { branch: string; github: string | null; mirror: string | null; mirrorAt: number | null; error: string | null };
-  inbox: { failed: number; dead: number; lastError: string | null };
+  inbox: { failed: number; dead: number; lastError: string | null; deliveries: { id: string; event: string; state: string; error: string | null; at: number }[] };
   closings: { waiting: number; failed: number; oldestAge: number | null; items: { key: string | null; title: string; rule: string; ciSha: string | null; state: string; age: number }[] };
   sync: { done: boolean; commits: number; error: string | null; at: number } | null;
 }
@@ -33,12 +37,15 @@ export async function gitHealth(env: Env, tenantId: string, projectId: string): 
   const repo = project.repo.toLowerCase();
   const now = Math.floor(Date.now() / 1000);
 
-  const [key, webhook, inbox, lastError, mirror, sync, counts, items] = await Promise.all([
+  const owner = tenantId === OWNER_TENANT;
+  const [key, webhook, inbox, troubled, mirror, sync, counts, items] = await Promise.all([
     env.DB.prepare("SELECT key FROM projects WHERE tenant_id = ? AND id = ?").bind(tenantId, projectId).first<{ key: string | null }>(),
     // The inbox belongs to the platform; a project sees the deliveries of its own repository only.
     env.DB.prepare("/* tenant:platform */ SELECT event, received_at FROM github_inbox WHERE repo = ? ORDER BY received_at DESC LIMIT 1").bind(repo).first<{ event: string; received_at: number }>(),
     env.DB.prepare("/* tenant:platform */ SELECT state, COUNT(*) AS n FROM github_inbox WHERE repo = ? AND state IN ('failed', 'dead') GROUP BY state").bind(repo).all<{ state: string; n: number }>(),
-    env.DB.prepare("/* tenant:platform */ SELECT last_error FROM github_inbox WHERE repo = ? AND state IN ('failed', 'dead') ORDER BY received_at DESC LIMIT 1").bind(repo).first<{ last_error: string | null }>(),
+    env.DB.prepare(
+      "/* tenant:platform */ SELECT delivery_id, event, state, last_error, received_at FROM github_inbox WHERE repo = ? AND state IN ('failed', 'dead') ORDER BY received_at DESC LIMIT ?",
+    ).bind(repo, owner ? 5 : 0).all<{ delivery_id: string; event: string; state: string; last_error: string | null; received_at: number }>(),
     env.DB.prepare("SELECT sha, updated_at FROM git_refs WHERE tenant_id = ? AND project_id = ? AND kind = 'branch' AND name = ?").bind(tenantId, projectId, project.integration).first<{ sha: string; updated_at: number }>(),
     env.DB.prepare("SELECT done, commits, error, updated_at FROM git_sync_state WHERE tenant_id = ? AND project_id = ? AND ref = ?").bind(tenantId, projectId, project.integration)
       .first<{ done: number; commits: number; error: string | null; updated_at: number }>(),
@@ -71,7 +78,12 @@ export async function gitHealth(env: Env, tenantId: string, projectId: string): 
     project: { id: projectId, key: key?.key ?? null, repo: project.repo, integration: project.integration },
     webhook: { lastAt: webhook?.received_at ?? null, lastEvent: webhook?.event ?? null },
     head: { branch: project.integration, github, mirror: mirror?.sha ?? null, mirrorAt: mirror?.updated_at ?? null, error },
-    inbox: { failed: inboxCount("failed"), dead: inboxCount("dead"), lastError: lastError?.last_error ?? null },
+    inbox: {
+      failed: inboxCount("failed"),
+      dead: inboxCount("dead"),
+      lastError: troubled.results[0]?.last_error ?? null,
+      deliveries: troubled.results.map((row) => ({ id: row.delivery_id, event: row.event, state: row.state, error: row.last_error, at: row.received_at })),
+    },
     closings: {
       waiting: Number(waiting?.n ?? 0),
       failed: Number(counts.results.find((row) => row.state === "failed")?.n ?? 0),

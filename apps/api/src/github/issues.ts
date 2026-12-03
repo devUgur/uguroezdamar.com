@@ -59,6 +59,7 @@ export async function syncTaskIssue(env: Env, caller: Caller, taskId: string): P
 
 export async function githubApiRequest<T>(path: string, init: RequestInit, token: string): Promise<T> {
   const response = await fetch("https://api.github.com" + path, {
+    signal: AbortSignal.timeout(15_000),
     ...init,
     headers: {
       accept: "application/vnd.github+json",

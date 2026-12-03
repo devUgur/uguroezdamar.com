@@ -70,12 +70,22 @@ async function announce(env: Env, project: RuleProject, taskId: string, status: 
   await emit(env, { tenantId: project.tenantId, taskId, projectId: project.projectId, type: "task_updated", data: { status, source: "git", rule, evidence } });
 }
 
-/** R1, R2, R3, R7: a plain move, once per ticket and Git object. */
+/**
+ * R1, R2, R3, R7: a plain move, once per ticket and Git object. A move that throws gives its claim back, so the
+ * delivery's next attempt (the inbox) makes it after all.
+ */
 async function move(env: Env, project: RuleProject, row: RuleRow, from: TaskStatus[], to: TaskStatus, reason: string): Promise<boolean> {
   if (!(await claim(env, project, row, "skipped"))) return false;
-  const moved = await transitionTask(env, {
-    tenantId: project.tenantId, taskId: row.task_id, from, to, source: "git", actor: row.actor, reason: `${row.rule}: ${reason}`, evidence: row.evidence, where: MOVABLE,
-  });
+  let moved: number;
+  try {
+    moved = await transitionTask(env, {
+      tenantId: project.tenantId, taskId: row.task_id, from, to, source: "git", actor: row.actor, reason: `${row.rule}: ${reason}`, evidence: row.evidence, where: MOVABLE,
+    });
+  } catch (error) {
+    await env.DB.prepare("DELETE FROM trace_rules WHERE tenant_id = ? AND task_id = ? AND rule = ? AND ref = ? AND state = 'skipped'")
+      .bind(project.tenantId, row.task_id, row.rule, row.ref).run();
+    throw error;
+  }
   if (!moved) return false;
   await decide(env, project, row, "applied");
   await announce(env, project, row.task_id, to, row.rule, row.evidence);

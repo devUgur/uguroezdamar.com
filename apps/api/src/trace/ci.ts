@@ -84,7 +84,8 @@ export function requiredChecksOf(branch: BranchProtection | null, rules: BranchR
     if (!known || (known.appId === null && appId)) found.set(context, { context, appId: appId ?? null });
   };
   const classic = branch?.protection?.required_status_checks;
-  for (const check of classic?.checks ?? []) add(check.context, check.app_id);
+  // GitHub writes -1 for "any app", as a rule without an app means.
+  for (const check of classic?.checks ?? []) add(check.context, check.app_id && check.app_id > 0 ? check.app_id : null);
   for (const context of classic?.contexts ?? []) add(context, null);
   for (const rule of rules ?? []) {
     if (rule.type !== "required_status_checks") continue;
@@ -115,15 +116,12 @@ export function ciJudge(env: Env, project: RuleProject, budget = 7): CiJudge {
   let required: Promise<RequiredCheck[]> | null = null;
   const verdicts = new Map<string, Promise<CiVerdict>>();
   const get = async <T>(path: string) => (await (reader ??= repoReader(env, project.tenantId, project.repo, budget))).get<T>(path);
-  // Unreadable protection counts as none: all suites decide, which is stricter, never looser.
+  // Unreadable protection is an unknown verdict (the error reaches judge()): with all suites deciding instead, a red
+  // preview would mark the closing failed although the required checks are green.
   const requiredChecks = () => (required ??= Promise.all([
     get<BranchProtection>(`${base}/branches/${encodePath(project.integration)}`),
     get<BranchRule[]>(`${base}/rules/branches/${encodePath(project.integration)}`),
-  ]).then(([branch, rules]) => requiredChecksOf(branch, rules), (error: unknown) => {
-    if (!(error instanceof TraceGithubError)) throw error;
-    console.error("[trace] required checks not readable", project.repo, error.message);
-    return [];
-  }));
+  ]).then(([branch, rules]) => requiredChecksOf(branch, rules)));
 
   async function judge(sha: string, known?: CheckSuite[]): Promise<CiVerdict> {
     try {
@@ -138,8 +136,9 @@ export function ciJudge(env: Env, project: RuleProject, budget = 7): CiJudge {
       const suites = known ?? (await get<{ check_suites?: CheckSuite[] }>(`${base}/commits/${sha}/check-suites?per_page=100`))?.check_suites ?? [];
       return ciStateOf(suites) ?? "none";
     } catch (error) {
-      if (error instanceof TraceGithubError) return null;
-      throw error;
+      if (!(error instanceof TraceGithubError)) throw error;
+      console.error("[trace] CI not readable", project.repo, sha.slice(0, 7), error.message);
+      return null;
     }
   }
 

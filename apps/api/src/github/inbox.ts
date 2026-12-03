@@ -7,8 +7,11 @@ import { type DeliveryPayload, handleEvent } from "./events/index.ts";
 /**
  * The inbox of GitHub's webhooks (ADR 0062, H1; plan section 14.3). A signed delivery is stored first, GitHub gets
  * its answer at once, and the work runs afterwards. A handler that throws leaves the delivery `failed`; the cron tries
- * again after 1, 5, 15 and 60 minutes and gives up as `dead`, which stays visible until the owner retries it. The
- * delivery id is the primary key and the duplicate guard. Runs on every host: only the SQL port.
+ * again no sooner than 1, 5, 15 and 60 minutes later (it runs every 15 minutes, so in practice after 15, 15, 15 and 60)
+ * and gives up as `dead`, which stays visible until the owner retries or dismisses it. A run that stops without an end
+ * (a timeout, a crash) counts as an attempt too. The delivery id is the primary key and the duplicate guard; the
+ * attempt number is the claim, so a run that was given up on cannot overwrite a later one. Runs on every host: only the
+ * SQL port.
  */
 
 export type InboxState = "received" | "processing" | "processed" | "ignored" | "failed" | "dead";
@@ -16,8 +19,8 @@ export type InboxState = "received" | "processing" | "processed" | "ignored" | "
 /** Seconds until the next attempt after the 1st, 2nd, 3rd and 4th failure; the 5th makes the delivery dead. */
 export const RETRY_AFTER = [60, 300, 900, 3_600] as const;
 export const MAX_ATTEMPTS = RETRY_AFTER.length + 1;
-/** A delivery claimed this long ago without an end counts as a stopped run. */
-const STALE_SECONDS = 120;
+/** A delivery claimed this long ago without an end counts as a stopped run: longer than any run may take. */
+const STALE_SECONDS = 600;
 /** Done deliveries are kept this long (NV13); dead ones until they are dealt with. */
 const KEEP_SECONDS = 14 * 86_400;
 const MAX_COMMITS = 200;
@@ -111,13 +114,25 @@ interface InboxRow {
   attempts: number;
 }
 
-/** Takes a delivery for one worker; false when another has it or it is done. */
+/**
+ * Takes a delivery for one worker; false when another has it or it is done. A stopped run's delivery is taken again
+ * only while attempts are left; the cron gives up on it otherwise (giveUpStopped).
+ */
 async function claim(env: Env, delivery: string, force: boolean): Promise<boolean> {
   const result = await env.DB.prepare(
     `/* tenant:platform */ UPDATE github_inbox SET state = 'processing', started_at = ?, attempts = attempts + 1
-      WHERE delivery_id = ? AND (state IN ('received', 'failed') OR (state = 'processing' AND started_at < ?) OR (? = 1 AND state = 'dead'))`,
-  ).bind(now(), delivery, now() - STALE_SECONDS, force ? 1 : 0).run();
+      WHERE delivery_id = ? AND (state IN ('received', 'failed') OR (state = 'processing' AND started_at < ? AND attempts < ?) OR (? = 1 AND state = 'dead'))`,
+  ).bind(now(), delivery, now() - STALE_SECONDS, MAX_ATTEMPTS, force ? 1 : 0).run();
   return result.meta.changes > 0;
+}
+
+/** Deliveries whose last attempt stopped without an end become dead, as a thrown error would make them. */
+async function giveUpStopped(env: Env, at: number): Promise<number> {
+  const result = await env.DB.prepare(
+    `/* tenant:platform */ UPDATE github_inbox SET state = 'dead', last_error = COALESCE(last_error, 'Lauf ohne Ende abgebrochen'), next_attempt_at = NULL, finished_at = ?
+      WHERE state = 'processing' AND started_at < ? AND attempts >= ?`,
+  ).bind(at, at - STALE_SECONDS, MAX_ATTEMPTS).run();
+  return result.meta.changes;
 }
 
 export interface Processed {
@@ -131,29 +146,33 @@ export async function processDelivery(env: Env, delivery: string, force = false)
   if (!(await claim(env, delivery, force))) return null;
   const row = await env.DB.prepare("/* tenant:platform */ SELECT delivery_id, event, payload, attempts FROM github_inbox WHERE delivery_id = ?").bind(delivery).first<InboxRow>();
   if (!row) return null;
+  // Only the run that holds the claim records its outcome: one given up on as stopped must not overwrite a later one.
+  const mine = "delivery_id = ? AND state = 'processing' AND attempts = ?";
   try {
     const outcome = await handleEvent(env, row.event, JSON.parse(row.payload) as DeliveryPayload);
     const state: InboxState = outcome.body.ignored ? "ignored" : "processed";
-    await env.DB.prepare("/* tenant:platform */ UPDATE github_inbox SET state = ?, result = ?, last_error = NULL, next_attempt_at = NULL, finished_at = ? WHERE delivery_id = ?")
-      .bind(state, JSON.stringify(outcome.body).slice(0, 2_000), now(), delivery).run();
+    await env.DB.prepare(`/* tenant:platform */ UPDATE github_inbox SET state = ?, result = ?, last_error = NULL, next_attempt_at = NULL, finished_at = ? WHERE ${mine}`)
+      .bind(state, JSON.stringify(outcome.body).slice(0, 2_000), now(), delivery, row.attempts).run();
     return { state, result: outcome.body };
   } catch (error) {
     const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
     const dead = row.attempts >= MAX_ATTEMPTS;
     const wait = RETRY_AFTER[Math.min(row.attempts, RETRY_AFTER.length) - 1] ?? RETRY_AFTER[0];
-    await env.DB.prepare("/* tenant:platform */ UPDATE github_inbox SET state = ?, last_error = ?, next_attempt_at = ?, finished_at = ? WHERE delivery_id = ?")
-      .bind(dead ? "dead" : "failed", message, dead ? null : now() + wait, now(), delivery).run();
+    await env.DB.prepare(`/* tenant:platform */ UPDATE github_inbox SET state = ?, last_error = ?, next_attempt_at = ?, finished_at = ? WHERE ${mine}`)
+      .bind(dead ? "dead" : "failed", message, dead ? null : now() + wait, now(), delivery, row.attempts).run();
     console.error("[github] delivery failed", row.event, delivery, `attempt ${row.attempts}`, message);
     return { state: dead ? "dead" : "failed", error: message };
   }
 }
 
 /**
- * The cron's share: failed deliveries whose time has come, and ones a stopped run left behind, oldest first; done
- * deliveries older than 14 days are removed. Returns how many were processed.
+ * The cron's share: failed deliveries whose time has come, and ones a stopped run left behind, oldest first; a stopped
+ * run's last attempt makes its delivery dead. Done deliveries older than 14 days are removed. Returns how many were
+ * processed.
  */
-export async function retryInbox(env: Env, limit = 10): Promise<{ retried: number; purged: number }> {
+export async function retryInbox(env: Env, limit = 10): Promise<{ retried: number; purged: number; gaveUp: number }> {
   const at = now();
+  const gaveUp = await giveUpStopped(env, at);
   const { results } = await env.DB.prepare(
     `/* tenant:platform */ SELECT delivery_id FROM github_inbox
       WHERE (state = 'failed' AND next_attempt_at <= ?) OR (state IN ('received', 'processing') AND COALESCE(started_at, received_at) < ?)
@@ -162,7 +181,7 @@ export async function retryInbox(env: Env, limit = 10): Promise<{ retried: numbe
   let retried = 0;
   for (const { delivery_id } of results) if (await processDelivery(env, delivery_id)) retried += 1;
   const purged = await env.DB.prepare("/* tenant:platform */ DELETE FROM github_inbox WHERE state IN ('processed', 'ignored') AND received_at < ?").bind(at - KEEP_SECONDS).run();
-  return { retried, purged: purged.meta.changes };
+  return { retried, purged: purged.meta.changes, gaveUp };
 }
 
 function json(data: unknown, status = 200): Response {
@@ -170,9 +189,10 @@ function json(data: unknown, status = 200): Response {
 }
 
 /**
- * GET /api/github/inbox?state=failed, GET /api/github/inbox/:delivery and POST /api/github/inbox/:delivery/retry: the
- * platform's inbox for its owner.
- * Deliveries carry no tenant on arrival, so only the platform owner sees them.
+ * GET /api/github/inbox?state=failed, GET /api/github/inbox/:delivery, POST /api/github/inbox/:delivery/retry and
+ * POST /api/github/inbox/:delivery/dismiss: the platform's inbox for its owner. Dismissing gives a failed or dead
+ * delivery up for good (it becomes `ignored`, with its error kept, and is removed with the done ones); the health stops
+ * counting it. Deliveries carry no tenant on arrival, so only the platform owner sees them.
  */
 export async function handleInbox(request: Request, env: Env, caller: Caller, path: string, url: URL): Promise<Response | null> {
   if (path !== "/api/github/inbox" && !path.startsWith("/api/github/inbox/")) return null;
@@ -198,12 +218,18 @@ export async function handleInbox(request: Request, env: Env, caller: Caller, pa
     if (!row) return json({ error: "Zustellung nicht gefunden" }, 404);
     return json({ ...row, payload: JSON.parse(row.payload) as unknown });
   }
-  const retry = path.match(/^\/api\/github\/inbox\/([A-Za-z0-9-]{1,80})\/retry$/);
-  if (retry && request.method === "POST") {
-    const delivery = retry[1] ?? "";
+  const act = path.match(/^\/api\/github\/inbox\/([A-Za-z0-9-]{1,80})\/(retry|dismiss)$/);
+  if (act && request.method === "POST") {
+    const delivery = act[1] ?? "";
     const found = await env.DB.prepare("/* tenant:platform */ SELECT state FROM github_inbox WHERE delivery_id = ?").bind(delivery).first<{ state: InboxState }>();
     if (!found) return json({ error: "Zustellung nicht gefunden" }, 404);
     if (found.state !== "failed" && found.state !== "dead") return json({ error: `Die Zustellung ist ${found.state}, nicht gescheitert.` }, 409);
+    if (act[2] === "dismiss") {
+      const dismissed = await env.DB.prepare(
+        "/* tenant:platform */ UPDATE github_inbox SET state = 'ignored', result = ?, next_attempt_at = NULL, finished_at = ? WHERE delivery_id = ? AND state IN ('failed', 'dead')",
+      ).bind(JSON.stringify({ dismissed: true, by: caller.actor }), now(), delivery).run();
+      return dismissed.meta.changes ? json({ delivery, state: "ignored", dismissed: true }) : json({ error: "Die Zustellung läuft gerade." }, 409);
+    }
     const outcome = await processDelivery(env, delivery, true);
     return outcome ? json({ delivery, ...outcome }) : json({ error: "Die Zustellung läuft gerade." }, 409);
   }

@@ -17,6 +17,8 @@ export function fakeGithub(repo: string) {
   const files = new Map<string, { filename: string; status: string; additions: number; deletions: number; patch?: string; previous_filename?: string }[]>();
   let clock = Date.parse("2026-11-01T10:00:00Z");
   const calls: string[] = [];
+  /** Paths containing one of these answer 502, as GitHub does when it has trouble. */
+  const failing = new Set<string>();
   function commit(name: string, message: string, parents: string[] = []) {
     return put(sha(name), message, parents);
   }
@@ -45,6 +47,7 @@ export function fakeGithub(repo: string) {
   vi.stubGlobal("fetch", vi.fn(async (input: string | URL) => {
     const url = new URL(String(input));
     calls.push(url.pathname + url.search);
+    if ([...failing].some((part) => url.pathname.includes(part))) return new Response(JSON.stringify({ message: "Server Error" }), { status: 502 });
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
     const base = `/repos/${repo}`;
     if (url.pathname === `${base}/commits`) {
@@ -85,5 +88,5 @@ export function fakeGithub(repo: string) {
     if (rules) return json(rulesets.get(decodeURIComponent(rules[1] ?? "")) ?? []);
     return json({ message: "Not Found" }, 404);
   }));
-  return { sha, commit, put, branches, pullCommits, suites, runs, statuses, protection, rulesets, files, calls, asApi };
+  return { sha, commit, put, branches, pullCommits, suites, runs, statuses, protection, rulesets, files, calls, failing, asApi };
 }

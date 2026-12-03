@@ -118,6 +118,52 @@ describe("the CI a closing counts (ADR 0062, H3)", () => {
     expect(await status(second.id)).not.toBe("done");
   });
 
+  it("waits when the required checks cannot be read, instead of letting a red preview fail the closing", async () => {
+    const { gh, env, ticket, push, status, rule, age } = await setup();
+    const login = await ticket("Login");
+    gh.protection.set("dev", { enabled: true, required_status_checks: { checks: [{ context: "validate", app_id: -1 }], contexts: ["validate"] } });
+    const fix = gh.commit("fix", "Login\n\nCloses UGR-1");
+    gh.suites.set(fix, [{ status: "completed", conclusion: "failure", latest_check_runs_count: 1 }]);
+    gh.runs.set(fix, [{ name: "Vercel Preview", status: "completed", conclusion: "failure", app: { id: 8329 } }, { name: "validate", status: "completed", conclusion: "success", app: { id: 15368 } }]);
+    gh.failing.add("/rules/branches/");
+    await push("dev", fix);
+    expect((await rule(login.id))?.state).toBe("pending");
+    // Readable again: "validate" from any app (-1) is green, the red preview does not count.
+    gh.failing.clear();
+    await age(login.id, 600);
+    expect(await settleWaitingClosings(env)).toBe(1);
+    expect(await status(login.id)).toBe("done");
+  });
+
+  it("asks a red closing again for a day, and a closing of a gone project holds up none", async () => {
+    const { gh, h, env, ticket, push, status, rule, age } = await setup();
+    const login = await ticket("Login");
+    const other = await ticket("Anderes");
+    const fix = gh.commit("fix", "Login\n\nCloses UGR-1");
+    gh.suites.set(fix, [{ status: "completed", conclusion: "failure", latest_check_runs_count: 1 }]);
+    await push("dev", fix);
+    expect((await rule(login.id))?.state).toBe("failed");
+    // A closing of a project that is no longer there, older than everything else.
+    await h.db.prepare("INSERT INTO trace_rules (tenant_id, task_id, project_id, rule, ref, ci_sha, state, created_at) VALUES ('owner', ?, 'gone', 'R5', 'x', ?, 'pending', unixepoch() - 7200)")
+      .bind(other.id, "e".repeat(40)).run();
+    await age(login.id, 600);
+    // The rerun went green, its webhook was lost.
+    gh.suites.set(fix, [{ status: "completed", conclusion: "success", latest_check_runs_count: 1 }]);
+    expect(await settleWaitingClosings(env, 1)).toBe(0);
+    expect(await h.db.prepare("SELECT checked_at FROM trace_rules WHERE project_id = 'gone'").first<{ checked_at: number | null }>()).toMatchObject({ checked_at: expect.any(Number) });
+    expect(await settleWaitingClosings(env, 1)).toBe(1);
+    expect(await status(login.id)).toBe("done");
+    // After a day a red closing is left to the webhook.
+    const late = gh.commit("late", "Später\n\nCloses UGR-2", [fix]);
+    gh.suites.set(late, [{ status: "completed", conclusion: "failure", latest_check_runs_count: 1 }]);
+    await push("dev", late);
+    await age(other.id, 2 * 86_400);
+    gh.suites.set(late, [{ status: "completed", conclusion: "success", latest_check_runs_count: 1 }]);
+    await h.db.prepare("DELETE FROM trace_rules WHERE project_id = 'gone'").run();
+    expect(await settleWaitingClosings(env)).toBe(0);
+    expect(await status(other.id)).not.toBe("done");
+  });
+
   it("settles in the cron after five minutes, the least recently asked first", async () => {
     const { gh, env, ticket, push, status, rule, age } = await setup();
     const quiet = await ticket("Ohne Meldung");

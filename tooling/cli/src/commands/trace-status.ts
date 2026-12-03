@@ -3,8 +3,9 @@ import type { Stage } from "../lib/stages.ts";
 
 /**
  * The tracing's state from the terminal (ADR 0062, H4; plan 14.3): `pnpm ugur trace status` shows per project what
- * GET /api/projects/:id/git/health says, `pnpm ugur trace sync <project>` reads a repository again. The API decides
- * what is wrong; this only shows it, and the smoke after a deploy uses the same answer.
+ * GET /api/projects/:id/git/health says, `pnpm ugur trace sync <project>` reads a repository again, and
+ * `pnpm ugur trace retry|dismiss <delivery>` deals with a delivery GitHub sent that failed. The API decides what is
+ * wrong; this only shows it, and the smoke after a deploy uses the same answer.
  */
 export interface GitHealth {
   ok: boolean;
@@ -13,12 +14,14 @@ export interface GitHealth {
   project: { id: string; key: string | null; repo: string; integration: string };
   webhook: { lastAt: number | null; lastEvent: string | null };
   head: { branch: string; github: string | null; mirror: string | null; error: string | null };
-  inbox: { failed: number; dead: number; lastError: string | null };
+  inbox: { failed: number; dead: number; lastError: string | null; deliveries?: { id: string; event: string; state: string; error: string | null; at: number }[] };
   closings: { waiting: number; failed: number; oldestAge: number | null; items: { key: string | null; title: string; rule: string; state: string; age: number }[] };
   sync: { done: boolean; commits: number; error: string | null } | null;
 }
 
 const short = (sha: string | null) => sha?.slice(0, 7) ?? "–";
+/** "1 Commit", "3 Commits". */
+export const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** "vor 3 Min." and the like, from seconds. */
 export function ago(seconds: number): string {
@@ -35,9 +38,11 @@ export function describeHealth(health: GitHealth, now = Math.floor(Date.now() / 
   lines.push(`    Webhook     ${webhook.lastAt ? `${ago(now - webhook.lastAt)} (${webhook.lastEvent})` : "noch keiner"}`);
   lines.push(`    ${head.branch.padEnd(11)} GitHub ${short(head.github)} · Spiegel ${short(head.mirror)}${head.github && head.github === head.mirror ? " ✓" : ""}`);
   lines.push(`    Eingang     ${inbox.failed} gescheitert, ${inbox.dead} tot${inbox.lastError ? ` (zuletzt: ${inbox.lastError.slice(0, 120)})` : ""}`);
+  for (const delivery of inbox.deliveries ?? []) lines.push(`                ${delivery.state} ${delivery.event} ${delivery.id} ${ago(now - delivery.at)}: ${(delivery.error ?? "").slice(0, 80)}`);
+  if (inbox.deliveries?.length) lines.push("                → pnpm ugur trace retry <id> | dismiss <id>");
   lines.push(`    Abschlüsse  ${closings.waiting} warten auf CI${closings.oldestAge !== null ? `, ältester ${ago(closings.oldestAge).replace("vor ", "seit ")}` : ""}, ${closings.failed} mit roter CI`);
   for (const item of closings.items.slice(0, 5)) lines.push(`                ${item.key ?? "?"} ${item.rule} ${item.state} ${ago(item.age)}: ${item.title.slice(0, 60)}`);
-  if (sync) lines.push(`    Einlesen    ${sync.done ? "fertig" : "läuft"}, ${sync.commits} Commits${sync.error ? `, Fehler: ${sync.error}` : ""}`);
+  if (sync) lines.push(`    Einlesen    ${sync.done ? "fertig" : "läuft"}, ${count(sync.commits, "Commit", "Commits")}${sync.error ? `, Fehler: ${sync.error}` : ""}`);
   for (const problem of health.problems) lines.push(`    ✗ ${problem}`);
   for (const warning of health.warnings) lines.push(`    ! ${warning}`);
   return lines;
@@ -106,7 +111,32 @@ export async function traceSync(stage: Stage, projectId: string | undefined): Pr
     console.error(`Einlesen gescheitert (HTTP ${answer.status}): ${answer.body.error ?? "ohne Grund"}`);
     return 1;
   }
-  console.log(`${projectId}: ${answer.body.commits ?? 0} Commits gelesen, ${answer.body.changed ?? 0} geändert${answer.body.error ? `; Fehler: ${answer.body.error}` : ""}.`);
+  console.log(`${projectId}: ${count(answer.body.commits ?? 0, "Commit", "Commits")} gelesen, ${answer.body.changed ?? 0} geändert${answer.body.error ? `; Fehler: ${answer.body.error}` : ""}.`);
   console.log(`Stand danach: pnpm ugur trace status ${projectId} --stage ${stage}`);
   return 0;
+}
+
+/**
+ * `pnpm ugur trace retry|dismiss <delivery> [--stage]`: runs a failed or dead delivery again, or gives it up for good
+ * (the platform's owner only). The ids are in `trace status`.
+ */
+export async function traceDelivery(stage: Stage, action: "retry" | "dismiss", delivery: string | undefined): Promise<number> {
+  if (!delivery || !/^[A-Za-z0-9-]{1,80}$/.test(delivery)) {
+    console.error(`Usage: pnpm ugur trace ${action} <zustellung> [--stage dev|prod]`);
+    return 1;
+  }
+  const target = agentApiTarget(stage);
+  if (!target) return 1;
+  const answer = await callAgentApi<{ state?: string; error?: string }>(target, `/api/github/inbox/${delivery}/${action}`, { method: "POST", scopes: ["github:write"] })
+    .catch((error: unknown) => error as Error);
+  if (answer instanceof Error) {
+    console.error(`Agenten-API nicht erreichbar: ${answer.message}`);
+    return 1;
+  }
+  if (answer.status !== 200) {
+    console.error(`${delivery}: HTTP ${answer.status}, ${answer.body.error ?? "ohne Grund"}`);
+    return 1;
+  }
+  console.log(`${delivery}: ${answer.body.state ?? "?"}${answer.body.error ? ` (${answer.body.error})` : ""}`);
+  return answer.body.state === "processed" || answer.body.state === "ignored" ? 0 : 1;
 }

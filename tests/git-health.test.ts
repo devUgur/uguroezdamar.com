@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Env } from "../apps/api/src/env.ts";
+import { gitHealth } from "../apps/api/src/trace/health.ts";
 import { ensureProjectKeys } from "../apps/api/src/trace/keys.ts";
 import { smokeTrace } from "../tooling/cli/src/commands/smoke.ts";
 import { describeHealth, type GitHealth } from "../tooling/cli/src/commands/trace-status.ts";
@@ -72,7 +74,13 @@ describe("the health of Git tracing (ADR 0062, H4)", () => {
     expect(report.ok).toBe(false);
     expect(report.problems).toEqual(["1 Zustellung(en) von GitHub aufgegeben (dead)", `Spiegel nicht auf dem Stand: dev bei GitHub ${lost.slice(0, 7)}, im Spiegel ${first.slice(0, 7)}`]);
     expect(report.warnings).toEqual(["1 Zustellung(en) gescheitert, der Cron versucht es erneut", "Ein Abschluss wartet seit 60 Minuten auf CI"]);
-    expect(report.inbox).toEqual({ failed: 1, dead: 1, lastError: expect.any(String) });
+    expect(report.inbox).toEqual({
+      failed: 1, dead: 1, lastError: expect.any(String),
+      deliveries: [expect.objectContaining({ event: "push", state: expect.any(String) }), expect.objectContaining({ event: "push" })],
+    });
+    // Another tenant with the same repository counts the same deliveries, but sees neither their errors nor their ids.
+    await h.db.prepare("INSERT INTO projects (id, tenant_id, name, repo, default_branch, write_mode) VALUES ('fremd', 'other', 'Fremd', ?, 'main', 'dev-first')").bind(REPO).run();
+    expect((await gitHealth(h.env as unknown as Env, "other", "fremd"))?.inbox).toEqual({ failed: 1, dead: 1, lastError: null, deliveries: [] });
     expect(report.closings).toMatchObject({ waiting: 1, items: [{ key: "UGR-1", title: "Login", rule: "R5", state: "pending", ciSha: first }] });
 
     // The CLI shows the same, and the deploy's smoke fails on it.
@@ -81,6 +89,7 @@ describe("the health of Git tracing (ADR 0062, H4)", () => {
     expect(lines).toEqual(expect.arrayContaining([
       `    dev         GitHub ${lost.slice(0, 7)} · Spiegel ${first.slice(0, 7)}`,
       "    ✗ 1 Zustellung(en) von GitHub aufgegeben (dead)",
+      "                → pnpm ugur trace retry <id> | dismiss <id>",
       "    ! Ein Abschluss wartet seit 60 Minuten auf CI",
     ]));
     const api = "https://api-dev.example";

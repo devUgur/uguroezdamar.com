@@ -176,8 +176,8 @@ export async function recordCommits(env: Env, project: MirrorProject, commits: M
   const inherited: SqlStatement[] = [];
   const originals = new Map<string, { task_id: string; action: "ref" | "close"; source: string }[]>();
   for (const part of inChunks([...new Set(picks.map((pick) => pick.original))])) {
-    const { results } = await env.DB.prepare(`SELECT ref, task_id, action, source FROM work_links WHERE tenant_id = ? AND kind = 'commit' AND ref IN (${placeholdersFor(part)})`)
-      .bind(project.tenantId, ...part).all<{ ref: string; task_id: string; action: "ref" | "close"; source: string }>();
+    const { results } = await env.DB.prepare(`SELECT ref, task_id, action, source FROM work_links WHERE tenant_id = ? AND project_id = ? AND kind = 'commit' AND ref IN (${placeholdersFor(part)})`)
+      .bind(project.tenantId, project.projectId, ...part).all<{ ref: string; task_id: string; action: "ref" | "close"; source: string }>();
     for (const link of results) originals.set(link.ref, [...(originals.get(link.ref) ?? []), link]);
   }
   for (const pick of picks) {

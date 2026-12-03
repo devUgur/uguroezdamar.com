@@ -18,7 +18,7 @@ import { cloudflare } from "./commands/cloudflare.ts";
 import { cloudflareSync, cloudflareUsageReport } from "./commands/cloudflare-usage.ts";
 import { setup } from "./commands/setup.ts";
 import { githubAutolinks, hooks, ticket } from "./commands/trace.ts";
-import { traceStatus, traceSync } from "./commands/trace-status.ts";
+import { traceDelivery, traceStatus, traceSync } from "./commands/trace-status.ts";
 import { smoke } from "./commands/smoke.ts";
 import { run } from "./lib/exec.ts";
 import { accessHint, withSecrets } from "./lib/infisical.ts";
@@ -85,6 +85,7 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
   trace status [<project>]   Git tracing per project on --stage: webhook, head at GitHub and in the mirror,
                              failed and dead deliveries, closings waiting on CI. Exit 1 on a problem
   trace sync <project>       Read the project's repository again (as the owner)
+  trace retry | dismiss <id> Run a failed delivery from GitHub again, or give it up (ids in trace status)
   api secrets [--apply]      Secrets of the agent API (names only); --apply creates one service token per
       [--rotate]             stage in GitHub and Infisical, sets API_URL, asks for optional keys, deploys dev
   db provision [--apply]     Neon project, a branch per stage, connection strings → Infisical
@@ -162,6 +163,9 @@ async function main(): Promise<number> {
       return traceStatus(stage, positionals[2]);
     case "trace sync":
       return traceSync(stage, positionals[2]);
+    case "trace retry":
+    case "trace dismiss":
+      return traceDelivery(stage, positionals[1] as "retry" | "dismiss", positionals[2]);
     case "run":
       return localRun(stage, passthrough);
     case "hosting status":

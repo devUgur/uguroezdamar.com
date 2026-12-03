@@ -143,7 +143,7 @@ Tafel (`TaskCard`, `TaskLine`), Ticketdetail, Vorhaben und Plan, Chat (ein `UGR-
 | Webhook `check_suite` | `completed` | CI-Zustand des Commits aus allen Suites (`/commits/{sha}/check-suites`), offene `pending`-Übergänge auflösen |
 | Webhook `deployment_status` | Deployment fertig oder fehlgeschlagen | `deployments` pflegen. Vercel meldet seine Deployments schon an GitHub; die eigenen Workflows bekommen `environment:` (N6) |
 | Nachladen | Repository verbunden oder Knopf *Neu einlesen* | REST-Commit-Liste des Integrations- und Standardbranchs, 100 je Seite, bis 2.000 Commits oder 12 Monate (NV8). In Abschnitten über `git_sync_state`, fortgesetzt im Cron. GraphQL bleibt eine Option, falls das Ratenlimit drückt |
-| Abgleich | Cron alle 15 Minuten (vorhanden) | `GET /repos/{r}/branches` gegen `git_refs`. Abweichungen über die Compare-API nachholen. Ein Request je Projekt. Fängt verlorene Webhooks und Repositories ohne App-Ereignisse |
+| Abgleich | Cron alle 15 Minuten (vorhanden) | `GET /repos/{r}/branches` gegen `git_refs`. Abweichungen über die REST-Commit-Liste nachholen, wie beim Push. Ein Request je Projekt. Fängt verlorene Webhooks und Repositories ohne App-Ereignisse |
 
 **Aufbau im Code:**
 - `webhook.ts` hat heute 178 Zeilen und wird je Ereignis aufgeteilt: `github/events/push.ts`, `pull-request.ts`, `check-suite.ts`, `deployment-status.ts`. Signatur, Duplikate und Mandantenprüfung bleiben an einer Stelle.
@@ -288,6 +288,7 @@ Senkrecht geschnitten: Jeder Schritt enthält Daten, API, Oberfläche und Szenar
 | **H2 Grenzen und Mengen** | D1-Grenzen in beiden Test-Adaptern, Abfragezähler als Wächter, Tickets je Stapel in einer Abfrage, PR-Commits mit Seiten, echte GitHub-Payloads als Fixtures | 2.000 Commits einlesen bleibt unter den Grenzen von D1; die Fixture-Tests spielen echte Zustellungen ab | H1 |
 | **H3 CI-Stand** | Wartende Regel fragt sofort einmal nach, Pflicht-Checks des Branchschutzes (`trace_policy.checks`), Fangnetz im Cron nach 5 statt 20 Minuten | „Closes UGR-…“ auf dev → Ticket `done` spätestens eine Minute nach grüner CI | H1 |
 | **H4 Gesundheit** | `GET /api/projects/:id/git/health`, `pnpm ugur trace status` und `trace sync`, Prüfung in `pnpm ugur smoke` nach jedem Deploy | `pnpm ugur trace status` zeigt je Projekt Rückstand, letzten Webhook, Fehler und wartende Abschlüsse; ein verlorener Webhook fällt dort auf | H1 |
+| **H5 Nacharbeit** | Befunde einer Durchsicht von H1 bis H4: abgebrochene Läufe enden als `dead`, Fangnetz ohne Blockade, Ticketbewegung geht nicht verloren, unlesbarer Branchschutz wartet statt rot, Zeitlimit für GitHub, Eingang je Mandant, `trace retry|dismiss`, `test:pg` in der CI | Keine sichtbare Änderung; `pnpm ugur trace status` zeigt tote Zustellungen mit Id, `dismiss` macht den Smoke wieder grün | H4 |
 | **N6 Verlauf im Office** | Layout, Fensterung, Detail-Drawer, Diff, Vergleich, Filter, Live | Projekt → *Verlauf*: Graph wie in VS Code, Klick auf einen Commit zeigt Ticket, PR, CI, Dateien und Diff | N3 |
 | **N7 Entwicklung am Ticket und Deployments** | Block *Entwicklung*, Symbole auf der Tafel, `environment:` in den Workflows, `deployment_status`, R8. Seit 03.12.2026 (ADR 0063 angenommen): Deployments, `environment:` und R8 gehen in E1 bis E3 des Plans [Umgebungen je Projekt](environments-plan.md) auf | Ticket zeigt Branch, Commits, PR, CI und „dev ✓ seit …, Produktion –“ | N3, N5 |
 | **N8 Pipeline und Kennzahlen** | Check „Nachverfolgung“, Release-Notizen, Skill `release`, DORA-Werte auf *Qualität* | PR ohne Schlüssel zeigt den Hinweis; der PR `dev` → `main` listet seine Tickets; *Qualität* zeigt die vier Werte | N5, N7 |
@@ -349,7 +350,7 @@ Senkrecht geschnitten: Jeder Schritt enthält Daten, API, Oberfläche und Szenar
 | Regeln | gebaut: `trace/rules.ts`, deterministisch. R1 (Branch mit Schlüssel oder Commit mit Bezug gepusht), R2 (PR geöffnet oder bereit, kein Entwurf), R3 (PR ohne Merge geschlossen, kein anderer offener PR), R4 (PR in den Integrationsbranch gemergt, schließender Bezug oder Branch des Tickets), R5 (schließender Commit direkt auf den Integrationsbranch), R7 (Revert eines schließenden Commits oder des Merge-Commits). R6 verknüpft nur; R8 und R9 zeigt das Ticket mit N7 |
 | Übergänge | Quelle `git` in `work/transition.ts`: `backlog`/`ready` → `in_progress`, `in_progress` ↔ `review`, alles außer `blocked` → `done`, `done` → `backlog`. Nie aus `blocked`, nie nach `qa`. Nur Stories und Tasks |
 | Abschluss | R4 und R5 warten als `pending` (Tabelle `trace_rules`, Spalte `ci_sha`) auf die CI des Merge-Commits bzw. des gepushten Kopfs; `check_suite` grün schließt, rot markiert `failed`, ein späterer grüner Lauf schließt noch. Notiz „Gemergt von @login in #12 (abc1234), CI grün“ bzw. „Direkt auf dev in abc1234 von @login, CI grün“, abgenommen von `@login`. Danach wie die Abnahme am Board: ein offener Ablauf endet, der Sprint geht weiter (`deliveryAccepted`). Die schließenden Links zeigen `pending`, dann `applied` |
-| Cron | Abschlüsse, die länger als 20 Minuten warten, fragen GitHub nach den Check-Suites; ein Repository ohne CI schließt mit „ohne CI im Repository“ (höchstens 10 Anfragen je Lauf) |
+| Cron | Abschlüsse, die länger als 20 Minuten warten, fragen GitHub nach den Check-Suites; ein Repository ohne CI schließt mit „ohne CI im Repository“ (höchstens 10 Anfragen je Lauf). Seit H3 nach 5 Minuten und nach den Pflicht-Checks, seit H5 auch rote Abschlüsse bis zu einem Tag (Abschnitt 14) |
 | Richtlinie | `projects.trace_policy` (Migration 0066), `GET`/`PUT /api/projects/:id/trace-policy`, ändern nur der Owner (`github:write`): `closeOn` `merge-green` \| `merge` \| `off`, `startOn` `branch` \| `off`, `requireRef` (gespeichert, Wirkung mit N7) |
 | Leitplanken | Nur Webhooks lösen Regeln aus, nie Nachladen oder Abgleich. Ein Push wirkt nur mit den Commits seiner Nutzlast. Jede Regel wirkt einmal je Ticket und Git-Objekt (PR-Nummer, SHA, Branch; R2 und R3 je Änderung des PR, damit ein wieder geöffneter PR zählt), doppelte Zustellungen ändern nichts. Läuft ein Agentenablauf am Ticket, schweigen R1 bis R3. Ein Merge nach `main` schließt nichts |
 | Abweichungen | „Die Hand des Owners gewinnt“ gilt je Git-Objekt: Setzt der Owner ein Ticket zurück, wendet dasselbe Ereignis es nicht erneut an; ein neuer Commit oder PR zum Ticket darf es wieder bewegen |
@@ -369,7 +370,7 @@ Senkrecht geschnitten: Jeder Schritt enthält Daten, API, Oberfläche und Szenar
 | Force-Push und Rebase | Der Graph folgt den aktuellen Refs. Nicht mehr erreichbare Commits bleiben gespeichert, aber ausgeblendet; am Ticket stehen sie als „nicht mehr im Branch“ |
 | Altbestand schließt beim Einlesen Tickets | Nachladen verknüpft nur, wendet keine Regeln an |
 | Ticket springt gegen den Willen des Owners | Die Hand des Owners gewinnt; `trace_policy` je Projekt; jede Wirkung mit Regel und Beleg im Protokoll |
-| GitHub-Ratenlimit (5.000 Anfragen je Stunde und Installation) | GraphQL mit 100 Commits je Anfrage, Diffs nur auf Klick und je SHA dauerhaft gecacht, Abgleich mit einem Request je Projekt |
+| GitHub-Ratenlimit (5.000 Anfragen je Stunde und Installation) | REST-Commit-Liste mit 100 Commits je Anfrage (GraphQL nur, falls das Limit drückt), Diffs nur auf Klick und je SHA dauerhaft gecacht, Abgleich mit einem Request je Projekt |
 | D1-Größe | Text gekürzt (4 KB), keine Diffs, Nachladen begrenzt (NV8). Grob geschätzt 1 KB je Commit, also 2 MB je 2.000 Commits |
 | Personenbezogene Daten | Keine E-Mail-Adressen, nur Login, Name und gesalzener Hash. Private Repositories erscheinen nur im Office hinter der Anmeldung, nie auf der Site |
 | Geheimnisse in Commit-Texten | Sie stehen schon auf GitHub. Der Spiegel zeigt sie nur angemeldet; der Secret-Scanner von GitHub bleibt die Instanz dafür |
@@ -437,7 +438,7 @@ Die erste Abnahme auf dev (UGR-4) lief erst nach zwei Korrekturen durch. Beide F
 1. **Eingang statt Direktverarbeitung (Transactional Inbox):**
    - Signatur prüfen, dann die Zustellung in `github_inbox` schreiben: `delivery_id` als Primärschlüssel (ersetzt den Duplikatschutz im KV), Ereignis, Aktion, Installation, gekürzter Payload, Zustand `received` | `processed` | `failed` | `dead`, Versuche, letzter Fehler, Zeitstempel.
    - Sofort `202`. Die Verarbeitung läuft danach im selben Aufruf (`waitUntil` im Worker, im Node-Host gleich), ohne Cloudflare-Queues: nur über `SqlPort`, also auf beiden Hosts gleich (ADR 0040, 0045).
-   - Handler werfen statt zu schlucken. Ein Fehler setzt `failed`; der Cron wiederholt nach 1, 5, 15 und 60 Minuten, danach `dead`. `received` älter als 2 Minuten (Aufruf abgebrochen) gilt als `failed`.
+   - Handler werfen statt zu schlucken. Ein Fehler setzt `failed`; der Cron wiederholt frühestens nach 1, 5, 15 und 60 Minuten, danach `dead`. `received` älter als 2 Minuten (Aufruf abgebrochen) gilt als `failed`. Seit H5: Der Cron läuft alle 15 Minuten, real also nach 15, 15, 15 und 60 Minuten; ein abgebrochener Lauf gilt nach 10 Minuten als Versuch.
    - Der Payload wird vor dem Speichern auf die gebrauchten Felder gekürzt: keine Diffs, keine Adressen (NV7). Aufbewahrung 14 Tage.
    - Eine Wiederholung verarbeitet die Zustellung so wie beim ersten Mal; Regeln sind schon idempotent.
 2. **Grenzen der Plattform im Test:** höchstens 100 gebundene Werte auch im PGlite-Adapter. Ein Zähler je Aufruf: Szenario-Tests prüfen, dass ein Push und ein Einlese-Abschnitt unter einer festen Zahl von Abfragen bleiben.
@@ -516,6 +517,24 @@ Die erste Abnahme auf dev (UGR-4) lief erst nach zwei Korrekturen durch. Beide F
 | Status | Zeile über dem Graphen aus `git/refs` und `git/health` (H4): Kopf des Integrationsbranchs, Branches, offene PRs, letzter Webhook, wartende Abschlüsse; Probleme rot, Hinweise grau. Der Owner liest mit *Neu einlesen* neu ein |
 | Beweis | `tests/git-history.test.ts` auf SQLite und Postgres: Layout (linear, Merge, zwei Köpfe, Octopus, Kreuzung, unbekannte Eltern, verstellte Uhr), Detail mit Tickets, PR und Dateien, Diff, Cache (GitHub einmal gefragt), Fehler ohne GitHub, Filter `author` und `unlinked` |
 | Offen | **Vergleichen** (zwei Commits markieren, `compare`) und **Live** (`git_updated` über den Live-Hub, neue Commits mit Hinweis oben) folgen. Bis dahin lädt die Seite beim Öffnen neu. Filter nach Pfad braucht GitHub je Commit und bleibt offen |
+
+### Stand H5 (03.12.2026)
+
+Eine Durchsicht von H1 bis H4 nach der Abnahme von H4 fand Fehler, die erst unter Last oder bei Störungen auffallen. Behoben, jeweils mit Test auf SQLite und Postgres:
+
+| Befund | Korrektur |
+| --- | --- |
+| Ein Lauf, der ohne Ende abbricht (Zeitlimit, Abfragegrenze, Absturz), wurde nie `dead`: Der Cron nahm ihn jeden Lauf wieder auf | Ein abgebrochener Lauf zählt als Versuch; beim fünften wird die Zustellung `dead` mit „Lauf ohne Ende abgebrochen“ (`github/inbox.ts`). Als abgebrochen gilt ein Lauf nach 10 statt 2 Minuten, länger dauert keiner |
+| Auf dem Node-Host konnte ein langsamer, schon aufgegebener Lauf das Ergebnis des nächsten überschreiben | Die Versuchsnummer ist der Anspruch: Nur der Lauf, der sie hält, schreibt sein Ergebnis |
+| Wartende Abschlüsse eines archivierten Projekts wurden nie als gefragt markiert und hielten ab 10 Stück das Fangnetz für alle auf | Jeder Abschluss wird vor der Frage markiert, auch ohne aktives Projekt (`trace/settle.ts`) |
+| R1, R2, R3 und R7 merkten sich die Regel vor der Bewegung; scheiterte die Bewegung, änderte die Wiederholung nichts mehr | Eine Bewegung, die wirft, gibt ihren Anspruch zurück; die nächste Zustellung holt sie nach (`trace/rules.ts`) |
+| War der Branchschutz einmal nicht lesbar, zählten alle Suites; eine rote Vorschau setzte den Abschluss auf `failed`, und der Cron fragte nie wieder | Unlesbarer Branchschutz ist ein unbekanntes Urteil, der Abschluss wartet (`trace/ci.ts`). Zusätzlich fragt das Fangnetz rote Abschlüsse einen Tag lang nach, falls ein grüner Neulauf seinen Webhook verlor. `app_id: -1` (beliebige App) zählt wie ohne App |
+| Anfragen an GitHub hatten kein Zeitlimit; ein Netzfehler war kein GitHub-Fehler: Health antwortete 500, das Fangnetz brach ab, der Push verlor seinen Rückfall auf den Payload | 15 Sekunden je Anfrage (`trace/github.ts`, `github/app.ts`, `github/issues.ts`); keine Antwort gilt wie ein 5xx als „GitHub nicht erreichbar“ |
+| Health zeigte jedem Mandanten mit demselben Repository Fehlertexte des anderen; eine tote Zustellung ließ sich nur wiederholen, nicht aufgeben | Fehler und Ids des Eingangs sieht nur der Owner der Plattform, die anderen die Anzahl. `POST /api/github/inbox/:id/dismiss` und `pnpm ugur trace retry|dismiss <id>`; eine aufgegebene Zustellung wird `ignored` mit ihrem Fehler und nach 14 Tagen gelöscht |
+| Kleineres | Cherry-Picks erben Bezüge nur aus demselben Projekt; Index `idx_trace_rules_waiting` (Migration 0070) für die Frage des Crons; „1 Commit“ statt „1 Commits“ in der CLI |
+| CI | `pnpm test:pg` läuft in der CI, damit Fehler, die nur auf Postgres auftreten, nicht erst lokal auffallen. Der Postgres-Hänger von `api-quality` aus H4 ließ sich nicht nachstellen (allein 4 s); er lag an der Last des Rechners |
+
+Bewusst offen: Ein Force-Push mit sehr vielen „Closes“ kann die Grenze von 1.000 Abfragen je Aufruf erreichen (dann wird die Zustellung `failed` und der Cron versucht es erneut); bei mehr als 100 Check-Runs je Commit liest das Urteil nur die ersten 100; `status`-Ereignisse sind nicht abonniert, ein Pflicht-Check, der nur als Commit-Status meldet, schließt über das Fangnetz.
 
 ### 14.4 Was gleich bleibt
 
