@@ -97,6 +97,16 @@ Der Chef wird zum **Assistenten**: Ugurs einziger Ansprechpartner, wenn er niema
 - **Seine Werkzeuge:** lesen, Lagebild, Auswahl, `delegate`, Rückfragen.
 - **Repository-Schreibrechte:** nimmt ihm die Rollendefinition, die Policy muss das nicht tun.
 
+**Entschieden am 03.12.2026 (OR1, OR2):**
+
+- **Name:** „Assistent“ im Büro, im Chat und in der Organisation. Die interne ID bleibt `chef`, damit Verläufe, Gedächtnis und Kosten weiter zugeordnet sind. Figur und Raum „Leitung“ bleiben.
+- **Nur lesen und delegieren:** lesen, Lagebild, Auswahl, `delegate`, Rückfragen. Kein Commit, kein Pull Request, keine Projektanlage.
+- **Wohin seine bisherigen Schreibwerkzeuge gehen:**
+  - Der Eingangsschritt der Planung bleibt beim Assistenten, er schreibt nur Notizen.
+  - `/run` startet ohne Angabe die Team-Lieferung beim Entwickler.
+  - Commits und Pull Requests im Plattform-Repository macht der Entwickler.
+  - `project_register`, `repo_create` und Vorschauen gehören DevOps.
+
 Jeder andere Agent bleibt direkt ansprechbar (Klick auf die Figur) und antwortet ebenfalls mit Auswahl. Spricht Ugur den Entwickler an und es geht um Planung, bietet der Entwickler „An den Product Owner geben“ als Option an.
 
 ### 4.2 Delegation als ein Werkzeug
@@ -106,15 +116,39 @@ Jeder andere Agent bleibt direkt ansprechbar (Klick auf die Figur) und antwortet
 | Rolle | `delegate` startet |
 | --- | --- |
 | Product Owner | Ziel oder Planung |
-| Designer | Entwurf |
-| Tech Lead | Architektur oder Strukturprüfung |
-| Entwickler | Team-Lieferung des Tickets |
+| Entwickler | Schnellauftrag oder Team-Ticket (siehe unten) |
 | Reviewer | Prüfung |
-| DevOps | Deploy-Ticket |
+| DevOps | Projekt registrieren, Repository anlegen, Vorschau |
+| Tech Lead, Scrum Master, Designer (bis O4) | Delegation als Gespräch |
 
+**Entschieden am 03.12.2026:**
+
+- **Wo `delegate` gilt:** in Gesprächen, für jede Rolle. Schritte eines Ablaufs delegieren nicht; dort bestimmt der Ablauf, wer weitermacht.
+- **Delegation als Gespräch:** Für eine Rolle ohne eigenen Ablauf öffnet `delegate` ein Gespräch mit dem Auftrag. Ihre Antwort kommt als Rückmeldung in das Gespräch zurück, aus dem delegiert wurde. Bekommt die Rolle später einen Ablauf (der Designer mit O4), startet `delegate` diesen.
 - **Was der Aufrufer bekommt:** Er wartet nicht. Er bekommt die ID zurück und bietet als Auswahl „Verlauf ansehen“ an.
-- **Wer die Übergabe sieht:** Im Gespräch steht „Assistent → Designer: Wireframes für den Checkout“, und in der Welt geht die Figur hin.
-- **Was die Plattform verhindert:** Delegation an sich selbst und Ketten über mehr als drei Stufen.
+- **Wer die Übergabe sieht:** In beiden Gesprächen steht „Assistent → Entwickler: Login reparieren“, und in der Welt geht die Figur hin.
+- **Was die Plattform verhindert:** Delegation an sich selbst, Schleifen und Ketten über mehr als drei Stufen.
+- **Freigabe:** Delegieren selbst braucht keine. Was der Auftrag dann tut, folgt Autonomie und Policy wie sonst.
+
+**Rückmeldungen im Gespräch.** Die Plattform schreibt sie ohne Modell in das Gespräch, aus dem delegiert wurde, jeweils mit Auswahl:
+
+| Moment | Auswahl |
+| --- | --- |
+| Übernommen | Verlauf ansehen |
+| Rückfragen | Beantworten |
+| Wartet auf dich (etwa: Plan liegt bereit) | Plan ansehen · Freigeben · Ändern lassen |
+| Hängt | Erneut versuchen · Ansehen · Abbrechen |
+| Fertig | nächster Schritt aus dem Lagebild |
+
+Die Glocke im Büro meldet „wartet auf dich“ auch aus delegierter Arbeit.
+
+**Schnellauftrag.** Für kleine Änderungen gibt es einen eigenen Ablauf neben der Team-Lieferung:
+
+- **Wer:** nur der Entwickler, ohne Reviewer.
+- **Tor:** Pull Request mit grüner Prüfung.
+- **Ende:** immer Ugurs Abnahme, nie ein Merge nach Autonomie.
+- **Grenze:** Die Plattform prüft höchstens drei geänderte Dateien und keine geschützten Dateien. Ist der Pull Request größer, wartet sie auf Ugur: „Größer als ein Schnellauftrag. Als Team-Ticket mit Review weiter?“
+- **Wahl:** Der Assistent bietet Schnellauftrag und Team-Ticket in seiner Auswahl an und empfiehlt eines.
 
 ### 4.3 Abläufe aus festen Bausteinen
 
@@ -234,7 +268,7 @@ Jeder Schritt ist für sich lieferbar und ändert nur, was er nennt.
 | # | Schritt | Inhalt | Abhängig von |
 | --- | --- | --- | --- |
 | **O1** | **Bausteine als Daten** | Ablaufdefinitionen als Dateien. Die Engine liest Rolle, Eingänge, Ergebnis, Tor und Parallelität statt Namen. Die vier heutigen Abläufe werden ohne Verhaltensänderung umgeschrieben; die bestehenden Workflow-Tests sind der Beweis | – |
-| **O2** | **Assistent und `delegate`** | Chef → Assistent (Name, Rolle, Werkzeuge, ohne Schreibrechte); `delegate` für alle Rollen; sichtbare Übergabe im Gespräch und in der Welt. Ersetzt K5 | O1 |
+| **O2** | **Assistent und `delegate`** | Chef → Assistent (Name, nur lesen und delegieren, Schreibwerkzeuge an Entwickler und DevOps); `delegate` in Gesprächen für alle Rollen, Delegation als Gespräch für Rollen ohne Ablauf; Rückmeldungen mit Auswahl und Glocke; Ablauf „Schnellauftrag“; sichtbare Übergabe im Gespräch und in der Welt. Ersetzt K5. Entschieden am 03.12.2026, siehe 4.1 und 4.2 | O1 |
 | **O3** | **Rolle je Ticket** | `tasks.role` wird zur Zuweisung: DevOps-Tickets an DevOps, Design-Tickets an den Designer, Rest an den Entwickler. Der Reviewer bleibt für alle | O1 |
 | **O4** | **Designer** | Rolle, Artefaktart `design`, Vorschau im Office, Baustein „Entwurf“ zuschaltbar | O1, O3 |
 | **O5** | **Planung in Bausteinen** | Recherche, Entwurf und Architektur als eigene, zuschaltbare Bausteine; Tech Lead im Ablauf; Plan in Wellen | O1, O4 |
@@ -305,10 +339,13 @@ Darunter steht die Anweisung.
 
 ## 6. Entscheidungen des Owners
 
-| # | Frage | Vorschlag |
+| # | Frage | Vorschlag oder Entscheidung |
 | --- | --- | --- |
-| OR1 | Assistent statt Chef: Wird die Rolle umbenannt (im Büro, im Chat, in der Organisation)? | Ja, „Assistent“; die Figur bleibt am selben Platz |
-| OR2 | Darf der Assistent selbst Dateien ändern? | Nein, er delegiert immer; Ausnahme nur für Lese- und Rechercheaufgaben |
+| OR1 | Assistent statt Chef: Wird die Rolle umbenannt (im Büro, im Chat, in der Organisation)? | **Entschieden 03.12.2026:** „Assistent“; interne ID bleibt `chef`, Figur und Raum bleiben |
+| OR2 | Darf der Assistent selbst Dateien ändern? | **Entschieden 03.12.2026:** Nein. Er liest, nutzt Lagebild und Auswahl, delegiert und fragt nach |
+| OR6 | Wie erfährt Ugur, was aus delegierter Arbeit wird? | **Entschieden 03.12.2026:** Rückmeldungen ohne Modell im Ursprungsgespräch, zu fünf Momenten, mit Auswahl; dazu die Glocke |
+| OR7 | Wie laufen kleine Änderungen? | **Entschieden 03.12.2026:** Schnellauftrag, siehe 4.2 |
+| OR8 | Wer darf wohin delegieren? | **Entschieden 03.12.2026:** jede Rolle in Gesprächen, höchstens drei Stufen, ohne Schleifen, sichtbar, ohne Freigabe |
 | OR3 | Wireframes als HTML mit Projekt-Tokens oder als Bilder? | HTML zuerst: versionierbar, im Office sofort sichtbar, kein Bildmodell nötig |
 | OR4 | Woher kommen installierbare Skills? | Zuerst nur eigener Katalog und Git-URL mit festem Commit, keine offene Registry |
 | OR5 | Kurzform ohne Recherche, Entwurf und Architektur: Wer entscheidet? | Der Product Owner beim Wählen des Vorhabens, sichtbar im Plan; Ugur kann es in der Auswahl ändern |
