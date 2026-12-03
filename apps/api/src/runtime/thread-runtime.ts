@@ -478,13 +478,15 @@ export class ThreadRuntime implements AgentRuntimePort {
     const privateContent = () => tainted || strictProject || Boolean(pinned && router.keepsContentPrivate(pinned));
     // The choice under this run's answer (flow-plan K4): what the agent offered, else what the situation said.
     let offered: NextOption[] = [];
+    let question: string | undefined;
     let situationSteps: NextStep[] = [];
     const conversation = !run.taskId;
     const context: ToolContext = {
       ...(conversation
         ? {
-            offerChoices: (options: NextOption[]) => {
+            offerChoices: (options: NextOption[], asked?: string) => {
               offered = options;
+              question = asked;
             },
             noteSituation: (steps: NextStep[]) => {
               situationSteps = steps;
@@ -690,7 +692,7 @@ export class ThreadRuntime implements AgentRuntimePort {
         const next = event.type === "message" && conversation ? (offered.length ? offered : optionsFromSituation(situationSteps)) : [];
         await emit(this.env, {
           ...base,
-          ...(event.type === "message" && typeof data.text === "string" ? { ...event, data: { ...data, text: noticed(data.text), ...(next.length ? { next } : {}) }, runId: run.runId } : event),
+          ...(event.type === "message" && typeof data.text === "string" ? { ...event, data: { ...data, text: noticed(data.text), ...(next.length ? { next, ...(offered.length && question ? { nextQuestion: question } : {}) } : {}) }, runId: run.runId } : event),
         });
         if (event.type === "tool_call") {
           toolArgs.set(String(data.tool), typeof data.args === "string" ? data.args : JSON.stringify(data.args ?? ""));

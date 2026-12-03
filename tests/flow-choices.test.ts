@@ -47,7 +47,7 @@ function setup() {
   return { ...h, runtime: (threadId: string) => threads.get(`thread:${threadId}`)! };
 }
 
-type Answer = { role: string; content: string | null; next?: { label: string; recommended?: boolean; action?: { kind: string } }[] };
+type Answer = { role: string; content: string | null; nextQuestion?: string; next?: { label: string; detail?: string; recommended?: boolean; action?: { kind: string; on?: string } }[] };
 
 async function say(h: ReturnType<typeof setup>, text: string): Promise<Answer> {
   const threadId = ((await h.request("/api/threads", { method: "POST", body: { agentId: "developer" } })).body as { id: string }).id;
@@ -88,5 +88,34 @@ describe("the choice under an answer (flow plan K4)", () => {
     expect(model.aliases).toEqual(["coder", "coder"]);
     expect(answer.next?.[0]).toMatchObject({ recommended: true, action: { kind: "goal" } });
     expect(answer.next?.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("checks an agent's actions against the data and says what each target is, so a click opens the right place", async () => {
+    const h = setup();
+    await h.db.exec(`
+      INSERT INTO tasks (id, tenant_id, project_id, title, status, kind) VALUES ('ziel', 'owner', 'uguroezdamar', 'Ziel', 'in_progress', 'initiative'), ('t1', 'owner', 'uguroezdamar', 'Login', 'ready', 'task');
+      INSERT INTO workflow_runs (id, tenant_id, task_id, project_id, kind, status, step, started_by) VALUES ('wr', 'owner', 'ziel', 'uguroezdamar', 'onboarding', 'awaiting_acceptance', 'goal', 'test');
+    `);
+    const options = [
+      { label: "Ziel abnehmen", detail: "PRODUCT.md liegt bereit.", recommended: true, action: { kind: "accept", project: "uguroezdamar", target: "ziel" } },
+      { label: "Login starten", action: { kind: "start_task", project: "uguroezdamar", target: "t1" } },
+    ];
+    model.script.push({ content: "Das Ziel ist fertig.", toolCalls: [call("offer_choices", { question: "Wie weiter?", options })] });
+    const answer = await say(h, "Stand?");
+    expect(answer.nextQuestion).toBe("Wie weiter?");
+    expect(answer.next).toEqual([
+      { label: "Ziel abnehmen", detail: "PRODUCT.md liegt bereit.", recommended: true, action: { kind: "accept", projectId: "uguroezdamar", targetId: "ziel", on: "goal" } },
+      { label: "Login starten", action: { kind: "start_task", projectId: "uguroezdamar", targetId: "t1", on: "ticket" } },
+    ]);
+  });
+
+  it("refuses an action whose target is not what the kind acts on, and the agent offers again", async () => {
+    const h = setup();
+    await h.db.exec("INSERT INTO tasks (id, tenant_id, project_id, title, status, kind) VALUES ('ini', 'owner', 'uguroezdamar', 'Shop', 'in_progress', 'initiative')");
+    const wrong = [{ label: "Starten", action: { kind: "start_task", project: "uguroezdamar", target: "ini" } }, { label: "Reden" }];
+    model.script.push({ content: "Los?", toolCalls: [call("offer_choices", { options: wrong })] }, { content: "Los?", toolCalls: [call("offer_choices", { options: [{ label: "Planen", action: { kind: "plan", project: "uguroezdamar" } }, { label: "Reden" }] })] });
+    const answer = await say(h, "Was jetzt?");
+    expect(model.aliases).toHaveLength(2);
+    expect(answer.next?.[0]).toMatchObject({ label: "Planen", action: { kind: "plan", projectId: "uguroezdamar" } });
   });
 });

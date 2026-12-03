@@ -19,6 +19,7 @@ async function office() {
     UPDATE projects SET status = 'archived' WHERE id = 'uguroezdamar';
     INSERT INTO tasks (id, tenant_id, project_id, title, status, kind) VALUES ('ini', 'owner', 'shop', 'Bezahlung', 'in_progress', 'initiative');
     INSERT INTO owner_questions (id, tenant_id, initiative_id, question, asked_by) VALUES ('q1', 'owner', 'ini', 'Stripe oder PayPal', 'chef'), ('q2', 'owner', 'ini', 'Rechnung als PDF', 'chef');
+    INSERT INTO workflow_runs (id, tenant_id, task_id, project_id, kind, status, step, started_by) VALUES ('wr', 'owner', 'ini', 'shop', 'planning', 'waiting_owner', 'plan', 'test');
     INSERT INTO sprints (id, tenant_id, project_id, name, goal, status) VALUES ('s1', 'owner', 'blog', 'Sprint 1', 'Artikel mit Bildern', 'planned');
     INSERT INTO tasks (id, tenant_id, project_id, title, status, kind, sprint_id) VALUES ('t1', 'owner', 'blog', 'Bilder hochladen', 'ready', 'task', 's1');
     INSERT INTO tasks (id, tenant_id, project_id, title, status, kind) VALUES ('t2', 'owner', 'shop', 'Warenkorb', 'blocked', 'task');
@@ -34,15 +35,17 @@ describe("the situation (flow plan K3)", () => {
     const situation = response.body as Situation;
     expect(situation.projects.map((project) => project.id)).toEqual(["blog", "shop"]);
     expect(situation.next.map((step) => step.kind)).toEqual(["answer_questions", "start_sprint", "unblock", "goal", "autonomy"]);
-    expect(situation.next[0]).toMatchObject({ label: "2 Rückfragen zu „Bezahlung“ beantworten", projectId: "shop", targetId: "ini" });
-    expect(situation.next[1]).toMatchObject({ label: "Sprint „Artikel mit Bildern“ in „Blog“ starten", targetId: "s1" });
+    // The planning waits for these answers: one step, not a second "Planung wartet auf dich".
+    expect(situation.next[0]).toMatchObject({ label: "2 Rückfragen zu „Bezahlung“ beantworten", projectId: "shop", targetId: "ini", on: "initiative" });
+    expect(situation.next[1]).toMatchObject({ label: "Sprint „Artikel mit Bildern“ in „Blog“ starten", targetId: "s1", on: "sprint" });
+    expect(situation.next.every((step) => step.detail)).toBe(true);
     const shop = situation.projects.find((project) => project.id === "shop")!;
     expect(shop).toMatchObject({ autonomy: "manual", hasGoal: false, waitingForOwner: 1, tasks: { blocked: 1 } });
   });
 
   it("names a project with nothing to do as one to plan, and answers for one project alone", async () => {
     const h = await office();
-    await h.db.exec("UPDATE owner_questions SET answer = 'Stripe'; UPDATE tasks SET status = 'done' WHERE id = 't2';");
+    await h.db.exec("UPDATE owner_questions SET answer = 'Stripe'; UPDATE workflow_runs SET status = 'done'; UPDATE tasks SET status = 'done' WHERE id = 't2';");
     const shop = (await h.request("/api/situation?project=shop")).body as Situation;
     expect(shop.scope).toBe("shop");
     expect(shop.projects).toHaveLength(1);

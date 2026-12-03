@@ -132,10 +132,14 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
     const calls = turn.message.toolCalls ?? [];
     const final = deps.finalTools ?? [];
     if (calls.length && calls.every((call) => final.includes(call.name))) {
+      let refused = false;
       for (const call of calls) {
         const output = await runTool(call, deps, step);
+        refused ||= output.startsWith('{"error"');
         await deps.history.append({ role: "tool", toolCallId: call.id, content: output.slice(0, TOOL_RESULT_CHARS) });
       }
+      // A refused final call (a choice with a wrong action) gets one more round: the model reads why and offers again.
+      if (refused) continue;
       const content: unknown = turn.message.content;
       const reply = (typeof content === "string" ? content : content == null ? "" : JSON.stringify(content)).trim() || "Wie soll es weitergehen?";
       await deps.emit({ type: "message", data: { text: reply, step } });

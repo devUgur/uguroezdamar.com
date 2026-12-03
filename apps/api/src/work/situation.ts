@@ -1,4 +1,5 @@
 import type { Env } from "../env.ts";
+import type { TargetKind } from "./choices.ts";
 import { listProjectPolicies } from "../policy/engine.ts";
 
 /**
@@ -9,15 +10,20 @@ import { listProjectPolicies } from "../policy/engine.ts";
  */
 
 /** What a next step does; the office runs most of them with one click (K4). */
-export type NextKind = "answer_questions" | "accept" | "approvals" | "unblock" | "start_sprint" | "start_task" | "goal" | "autonomy" | "plan";
+export const NEXT_KINDS = ["answer_questions", "accept", "approvals", "unblock", "start_sprint", "start_task", "goal", "autonomy", "plan"] as const;
+export type NextKind = (typeof NEXT_KINDS)[number];
 
 export interface NextStep {
   kind: NextKind;
   /** Short, in Ugur's words, with the project's name. */
   label: string;
+  /** Why it is due, or what happens when Ugur picks it. */
+  detail?: string;
   projectId: string;
   /** The ticket, initiative or sprint it is about. */
   targetId?: string;
+  /** What targetId names, so that the office opens the right place. */
+  on?: TargetKind;
 }
 
 export interface ProjectSituation {
@@ -96,28 +102,42 @@ export function nextSteps(project: { id: string; name: string; autonomy: string;
   const mine = <T extends { project_id: string }>(list: T[]) => list.filter((row) => row.project_id === project.id);
   const at = `in „${project.name}“`;
   const steps: NextStep[] = [];
+  const flows = mine(rows.workflows);
+  const asked = new Set<string>();
   for (const question of mine(rows.questions)) {
-    steps.push({ kind: "answer_questions", label: `${question.n} ${question.n === 1 ? "Rückfrage" : "Rückfragen"} zu „${question.title}“ beantworten`, projectId: project.id, targetId: question.initiative_id });
+    asked.add(question.initiative_id);
+    const goal = flows.some((flow) => flow.task_id === question.initiative_id && flow.kind === "onboarding");
+    steps.push({
+      kind: "answer_questions",
+      label: `${question.n} ${question.n === 1 ? "Rückfrage" : "Rückfragen"} zu „${question.title}“ beantworten`,
+      detail: goal ? "Das Ziel wartet auf deine Antworten; danach schreibt der Product Owner weiter." : "Die Planung wartet auf deine Antworten; danach plant das Team weiter.",
+      projectId: project.id,
+      targetId: question.initiative_id,
+      on: goal ? "goal" : "initiative",
+    });
   }
-  for (const workflow of mine(rows.workflows)) {
+  // A flow that waits for answers is already the step above: it is not offered twice.
+  for (const workflow of flows.filter((flow) => !asked.has(flow.task_id))) {
     const label = workflow.status === "awaiting_acceptance" ? `${ACCEPT[workflow.kind] ?? "Abnehmen"}: „${workflow.title}“` : `${WAITING[workflow.kind] ?? "Ablauf"} „${workflow.title}“ wartet auf dich`;
-    steps.push({ kind: "accept", label, projectId: project.id, targetId: workflow.task_id });
+    const detail = workflow.status === "awaiting_acceptance" ? "Fertig und wartet auf dein Okay; danach geht es von selbst weiter." : "Hängt an einer Entscheidung oder einem Fehler; du siehst, woran.";
+    const on: TargetKind = workflow.kind === "delivery" ? "ticket" : workflow.kind === "onboarding" ? "goal" : "initiative";
+    steps.push({ kind: "accept", label, detail, projectId: project.id, targetId: workflow.task_id, on });
   }
   const approvals = mine(rows.approvals)[0]?.n ?? 0;
-  if (approvals) steps.push({ kind: "approvals", label: `${approvals} ${approvals === 1 ? "Freigabe" : "Freigaben"} ${at} erteilen`, projectId: project.id });
+  if (approvals) steps.push({ kind: "approvals", label: `${approvals} ${approvals === 1 ? "Freigabe" : "Freigaben"} ${at} erteilen`, detail: "Agenten warten mit einem Commit, Pull Request oder Deploy auf dich.", projectId: project.id });
   for (const task of mine(rows.tasks).filter((row) => row.status === "blocked").slice(0, 2)) {
-    steps.push({ kind: "unblock", label: `Blockiertes Ticket „${task.title}“ klären`, projectId: project.id, targetId: task.id });
+    steps.push({ kind: "unblock", label: `Blockiertes Ticket „${task.title}“ klären`, detail: "Steht still, bis jemand den Grund behebt oder das Ticket freigibt.", projectId: project.id, targetId: task.id, on: "ticket" });
   }
   const sprints = mine(rows.sprints);
   const active = sprints.find((sprint) => sprint.status === "active");
   const planned = sprints.find((sprint) => sprint.status === "planned");
   const busy = (counts.in_progress ?? 0) + (counts.review ?? 0) + (counts.qa ?? 0) > 0;
-  if (!active && planned) steps.push({ kind: "start_sprint", label: `Sprint „${planned.goal ?? planned.name}“ ${at} starten`, projectId: project.id, targetId: planned.id });
+  if (!active && planned) steps.push({ kind: "start_sprint", label: `Sprint „${planned.goal ?? planned.name}“ ${at} starten`, detail: "Der nächste geplante Sprint; seine Tickets laufen dann nacheinander oder nebeneinander los.", projectId: project.id, targetId: planned.id, on: "sprint" });
   const ready = mine(rows.tasks).find((task) => task.status === "ready" && (!task.sprint_id || task.sprint_id === active?.id));
-  if (ready && !busy) steps.push({ kind: "start_task", label: `Ticket „${ready.title}“ starten`, projectId: project.id, targetId: ready.id });
-  if (!project.hasGoal) steps.push({ kind: "goal", label: `Ziel (PRODUCT.md) für „${project.name}“ erarbeiten`, projectId: project.id });
-  if (project.autonomy === "manual") steps.push({ kind: "autonomy", label: `Autonomie ${at} heben (steht auf Manuell, alles wartet auf dich)`, projectId: project.id });
-  if (!busy && !active && !planned && !ready) steps.push({ kind: "plan", label: `Neues Vorhaben für „${project.name}“ planen`, projectId: project.id });
+  if (ready && !busy) steps.push({ kind: "start_task", label: `Ticket „${ready.title}“ starten`, detail: "Das Team liefert es: Entwickler setzt um, Reviewer prüft; auf deinem Rechner, sonst in der Cloud.", projectId: project.id, targetId: ready.id, on: "ticket" });
+  if (!project.hasGoal) steps.push({ kind: "goal", label: `Ziel (PRODUCT.md) für „${project.name}“ erarbeiten`, detail: "Der Product Owner schreibt Ziel und Bestandsaufnahme; du gibst es per Pull Request frei. Danach plant das Team darauf.", projectId: project.id });
+  if (project.autonomy === "manual") steps.push({ kind: "autonomy", label: `Autonomie ${at} heben (steht auf Manuell, alles wartet auf dich)`, detail: "Bei „Hoch“ arbeiten die Agenten bis zum Pull Request ohne dich; Release und CI fragen weiter.", projectId: project.id });
+  if (!busy && !active && !planned && !ready) steps.push({ kind: "plan", label: `Neues Vorhaben für „${project.name}“ planen`, detail: "Nichts läuft und nichts ist geplant; du beschreibst den Wunsch, das Team plant Sprints und Tickets.", projectId: project.id });
   return steps;
 }
 

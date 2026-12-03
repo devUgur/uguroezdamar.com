@@ -4,7 +4,8 @@ import { z } from "zod";
 import { defineTool } from "../core/tool.ts";
 import type { Tool } from "./port.ts";
 import { situationOf } from "../work/situation.ts";
-import { CHOICES_TOOL, MAX_OPTIONS, MIN_OPTIONS, normalizeOptions } from "../work/choices.ts";
+import { CHOICES_TOOL, resolveAction, MAX_OPTIONS, MIN_OPTIONS, normalizeOptions, QUESTION_CHARS } from "../work/choices.ts";
+import { NEXT_KINDS } from "../work/situation.ts";
 
 /**
  * Who works on what right now (ADR 0051). A conversation with an agent is its own thread and knows nothing of the run
@@ -133,8 +134,8 @@ const teamStatus = defineTool({
 const situation = defineTool({
   name: SITUATION,
   description:
-    "Was jetzt dran ist: je Projekt offene Rückfragen, Abnahmen, Freigaben, blockierte und bereite Tickets, Sprints, fehlendes Ziel, Autonomie; dazu die wichtigsten nächsten Schritte in der empfohlenen Reihenfolge. Ohne Projekt im Gespräch für alle Projekte. Für Fragen wie „Was sollen wir jetzt machen?“ und bevor du sagst, es gebe nichts zu tun.",
-  input: z.object({ project: z.string().max(100).optional().describe("Projekt-ID; leer = das Projekt des Gesprächs, auf Firmenebene alle") }),
+    "Was jetzt dran ist, je Projekt, mit den nächsten Schritten in empfohlener Reihenfolge. Für „Was jetzt?“ und bevor du sagst, es gebe nichts zu tun.",
+  input: z.object({ project: z.string().max(100).optional().describe("leer = Projekt des Gesprächs, sonst alle") }),
   async run(args, context) {
     const found = await situationOf(context.env, context.tenantId, args.project?.trim() || context.projectId || "");
     context.noteSituation?.(found.next);
@@ -145,17 +146,35 @@ const situation = defineTool({
 const offerChoices = defineTool({
   name: CHOICES_TOOL,
   description:
-    "Hängt an deine Antwort eine Auswahl für Ugur: 2 bis 5 nächste Schritte als Knöpfe, einer davon empfohlen; Ugur kann immer auch selbst schreiben. Rufe es im selben Zug wie deine Antwort auf, nicht allein, und stelle dann keine offene Frage am Ende.",
+    "Auswahl unter deiner Antwort, im selben Zug: die Schritte, die es wirklich gibt, einer empfohlen; danach keine offene Frage. Kann die Plattform einen Schritt selbst (Arten aus situation.next), gib action mit: Ein Klick führt ihn dann aus.",
   input: z.object({
+    question: z.string().max(QUESTION_CHARS).optional().describe("Überschrift"),
     options: z
-      .array(z.object({ label: z.string().min(1).max(120).describe("kurz, als Handlung: „Sprint 2 von Shop starten“"), recommended: z.boolean().optional() }))
+      .array(
+        z.object({
+          label: z.string().min(1).max(120).describe("kurz, als Handlung"),
+          detail: z.string().max(200).optional().describe("ein Satz warum"),
+          recommended: z.boolean().optional(),
+          action: z
+            .object({ kind: z.enum(NEXT_KINDS), project: z.string().max(100).optional().describe("leer = Projekt des Gesprächs"), target: z.string().max(64).optional().describe("ID aus situation") })
+            .optional(),
+        }),
+      )
       .min(MIN_OPTIONS)
       .max(MAX_OPTIONS),
   }),
   async run(args, context) {
-    const options = normalizeOptions(args.options);
+    const raw = [];
+    for (const option of args.options) {
+      const projectId = option.action?.project?.trim() || context.projectId;
+      if (option.action && !projectId) return { error: `„${option.label}“: Aktion braucht ein Projekt.` };
+      const resolved = option.action && projectId ? await resolveAction(context.env, context.tenantId, { kind: option.action.kind, projectId, ...(option.action.target ? { targetId: option.action.target } : {}) }) : null;
+      if (resolved && "problem" in resolved) return { error: `„${option.label}“: ${resolved.problem}` };
+      raw.push({ label: option.label, detail: option.detail, recommended: option.recommended, action: resolved?.action });
+    }
+    const options = normalizeOptions(raw);
     if (!options.length) return { error: `Nenne ${MIN_OPTIONS} bis ${MAX_OPTIONS} verschiedene Schritte.` };
-    context.offerChoices?.(options);
+    context.offerChoices?.(options, args.question?.trim() || undefined);
     return { ok: true, shown: options.length };
   },
 });
@@ -169,7 +188,7 @@ export function conversationRule(seat: { name: string; online: boolean; cloudRea
     "Dies ist ein Gespräch mit Ugur, kein Ticket: Antworte ihm direkt in normalem Text, auch wenn dein Auftrag oben ein festes Ausgabeformat nennt.",
     `Fragt er, was du oder jemand im Team gerade tut oder warum etwas wartet, rufe ${TEAM_STATUS} auf; du selbst weißt von deinen Läufen an Tickets sonst nichts.`,
     `Fragt er, was als Nächstes zu tun ist, oder weiß er nicht weiter, rufe ${SITUATION} auf und schlage aus dessen „next“ konkrete Schritte vor; der erste ist die Empfehlung der Plattform. Sag nie, es gebe nichts zu tun, ohne ${SITUATION} gelesen zu haben.`,
-    `Lässt deine Antwort eine Entscheidung offen, beende sie nicht mit einer offenen Frage: Schreib die Antwort kurz und rufe im selben Zug ${CHOICES_TOOL} mit 2 bis 5 nächsten Schritten auf, den empfohlenen markiert. Ugur klickt einen an oder schreibt selbst.`,
+    `Lässt deine Antwort eine Entscheidung offen, beende sie nicht mit einer offenen Frage: Schreib die Antwort kurz und rufe im selben Zug ${CHOICES_TOOL} mit den Schritten auf, die es wirklich gibt (2 bis 5), den empfohlenen markiert, je Schritt ein Satz warum, und wo die Plattform es kann mit action. Ugur klickt einen an oder schreibt selbst.`,
     ...(seat
       ? [
           `Du bist „Developer · ${seat.name}“, der Entwickler am Rechner „${seat.name}“ (gerade ${seat.online ? "online" : "offline"}). Antworte als dieser Entwickler, nicht als der Entwickler in der Cloud; der ist ein eigener Kollege.`,

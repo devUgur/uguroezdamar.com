@@ -26,7 +26,7 @@ export interface ToolContext {
    */
   markPrivate?: (repos: string[]) => Promise<void>;
   /** The choice that goes under this run's answer (flow-plan.md, K4); only conversations take one. */
-  offerChoices?: (options: NextOption[]) => void;
+  offerChoices?: (options: NextOption[], question?: string) => void;
   /** The situation's next steps, read in this run: the choice when the agent offers none. */
   noteSituation?: (steps: NextStep[]) => void;
 }

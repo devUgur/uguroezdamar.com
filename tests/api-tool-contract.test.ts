@@ -13,7 +13,9 @@ import { ToolInputError, type ToolContext } from "../apps/api/src/tools/port.ts"
 // +plan_submit (B3), only the planner: about 1,650 characters once per planning step, instead of one model step per
 // ticket and sprint with task_create and sprint_propose: 12,781.
 // +kind and options in ask_owner (Projektfabrik F1, 03.12.2026): Ugur answers with one click: 12,969.
-const SPEC_BUDGET_CHARS = 13_000;
+// +situation and offer_choices (flow plan K3/K4, 03.12.2026), only in conversations, never in ticket runs; the choice
+// comes in the same model round as the answer instead of a second one: 14,384.
+const SPEC_BUDGET_CHARS = 14_400;
 
 describe("tool contract", () => {
   it("every registered tool is defined with a schema and a unique name", () => {
