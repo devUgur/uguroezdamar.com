@@ -8,6 +8,8 @@ interface NextChoicesProps {
   options: readonly NextOption[];
   disabled?: boolean;
   onPick: (option: NextOption) => void;
+  /** Whether the number keys pick; off where another choice on the page has them. */
+  keys?: boolean;
 }
 
 const LETTERS = "ABCDE";
@@ -22,9 +24,9 @@ function typing(target: EventTarget | null): boolean {
  * The choice under the newest answer (flow-plan K4): A to E, the recommended one filled. A click or the keys 1 to 5
  * (outside a text field) pick one; writing in the field below stays the free answer.
  */
-export function NextChoices({ options, disabled, onPick }: NextChoicesProps) {
+export function NextChoices({ options, disabled, onPick, keys = true }: NextChoicesProps) {
   useEffect(() => {
-    if (disabled) return;
+    if (disabled || !keys) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.altKey || event.ctrlKey || event.metaKey || typing(event.target)) return;
       const index = Number(event.key) - 1;
@@ -35,11 +37,11 @@ export function NextChoices({ options, disabled, onPick }: NextChoicesProps) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [options, disabled, onPick]);
+  }, [options, disabled, onPick, keys]);
 
   return (
     <div role="group" aria-label="Wie geht es weiter?" className="flex flex-col gap-1.5">
-      <p className="text-xs text-muted-foreground">Weiter mit (Taste 1–{options.length}) oder unten selbst schreiben:</p>
+      <p className="text-xs text-muted-foreground">{keys ? `Weiter mit (Taste 1–${options.length}) oder selbst schreiben:` : "Weiter mit oder selbst schreiben:"}</p>
       <ol className="flex flex-col items-start gap-1.5">
         {options.map((option, index) => (
           <li key={option.label} className="max-w-full">

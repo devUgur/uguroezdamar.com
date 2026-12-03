@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { cn } from "@ugur/core";
 import { Button, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast } from "@ugur/ui";
+import { ThreadChoice } from "../chat/LatestChoice";
 import { ThreadLink } from "../chat/ThreadLink";
 import type { AgentSummary, OfficeTask, Seat } from "../../types";
 import { addressOf } from "../../person";
@@ -97,7 +98,7 @@ function Stream({ of, tasks, people, seats }: { of: ActivityOf; tasks: OfficeTas
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {runs.map((run, index) => (
-          <Run key={run.threadId} run={run} person={people.find((person) => person.id === personOfThread(seats, run.agentId, run.threadId)) ?? (people.length === 1 ? people[0] : undefined)} streaming={writing[run.threadId] ?? ""} open={index === 0} />
+          <Run key={run.threadId} run={run} person={people.find((person) => person.id === personOfThread(seats, run.agentId, run.threadId)) ?? (people.length === 1 ? people[0] : undefined)} streaming={writing[run.threadId] ?? ""} open={index === 0} newest={index === 0} />
         ))}
         {more ? (
           <Button type="button" variant="ghost" size="sm" className="m-3 self-center" disabled={loading} onClick={() => void older()}>
@@ -109,7 +110,14 @@ function Stream({ of, tasks, people, seats }: { of: ActivityOf; tasks: OfficeTas
   );
 }
 
-function Run({ run, person, streaming, open }: { run: StreamRun; person: AgentSummary | undefined; streaming: string; open: boolean }) {
+/** The choice under the run's answer, while that answer is the last thing that happened in it (flow-plan K4). */
+function RunChoice({ run, keys }: { run: StreamRun; keys: boolean }) {
+  const last = run.entries.at(-1);
+  if (last?.kind !== "text" || !last.final || !last.next?.length) return null;
+  return <ThreadChoice threadId={run.threadId} options={last.next} keys={keys} />;
+}
+
+function Run({ run, person, streaming, open, newest }: { run: StreamRun; person: AgentSummary | undefined; streaming: string; open: boolean; newest: boolean }) {
   // What is closed is not drawn: a long history stays light.
   const [shown, setShown] = useState(open);
   const working = run.activity === "working" || streaming !== "";
@@ -130,6 +138,7 @@ function Run({ run, person, streaming, open }: { run: StreamRun; person: AgentSu
         <div className="flex flex-col gap-3 px-3 pb-4">
           {run.entries.length > SHOWN_ENTRIES ? <p className="text-xs text-muted-foreground">Die letzten {SHOWN_ENTRIES} Einträge.</p> : null}
           <RunTranscript entries={run.entries.slice(-SHOWN_ENTRIES)} streaming={streaming} running={working} status="" />
+          {!working ? <RunChoice run={run} keys={newest} /> : null}
           <ThreadLink threadId={run.threadId} className="self-start text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground">
             Ganzes Protokoll und Gespräch
           </ThreadLink>
