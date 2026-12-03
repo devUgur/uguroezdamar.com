@@ -1,0 +1,271 @@
+# Orchestrierung: ein Assistent, Rollen als Spezialisten, Abläufe aus festen Bausteinen
+
+- **Stand:** 03.12.2026, Plan; nichts davon gebaut außer dem, was Abschnitt 2 als vorhanden nennt
+- **Anlass:** Wunsch des Owners vom 03.12.2026 (Abschnitt 1), Untersuchung aller Abläufe in `apps/api` am selben Tag
+- **Baut auf:** [Flow-Plan](flow-plan.md) K1–K4 (gebaut), ADR 0059 (Ziel, Vorhaben, Sprints), [So arbeiten die Agenten](../architecture/agents-operating-model.md)
+- **Ersetzt:** K5 im Flow-Plan geht in O2 auf; K7 und K8 bleiben dort und werden hier eingeordnet
+
+## 1. Der Wunsch
+
+Der Owner will mit Leichtigkeit auch große Projekte bauen. Dafür nennt er sieben Wünsche:
+
+1. Die Agenten teilen die Arbeit auf, delegieren und stimmen sich ab, für jedes Projekt gleich und ohne feste Muster je Projekt.
+2. Jede Antwort jedes Agenten endet mit den Schritten, die wirklich passen, nicht immer fünf.
+3. Ein Klick führt aus, was er verspricht.
+4. Statt eines „Chefs“ gibt es vielleicht einen direkten Assistenten.
+5. Jeder Agent bekommt eigene Skills, die man installieren kann.
+6. Ein UI/UX-Designer entwirft Wireframes und Designs, eingebunden in die Planung.
+7. Der Ablauf ist gut getaktet, mit festen Bestandteilen, die immer gesetzt sind.
+
+## 2. Was heute da ist
+
+**Abläufe.** Es gibt vier Arten (`apps/api/src/workflow/flows.ts`):
+
+| Ablauf | Schritte | Wer |
+| --- | --- | --- |
+| `onboarding` | Ziel | Product Owner |
+| `planning` | Aufnahme, dann Plan | Chef, dann Product Owner |
+| `delivery` | Umsetzung, dann Prüfung | Entwickler, dann Reviewer |
+| `review` | Rückblick nach dem Sprint | Product Owner |
+
+Jeder Schritt ist ein eigener Thread. Ein Cron alle 15 Minuten setzt Hängengebliebenes fort.
+
+**Die Kette, wie sie läuft:**
+
+| Übergang | Heute |
+| --- | --- |
+| Ziel → Vorhaben | **manuell**. Ein freigegebenes Ziel startet nichts |
+| Vorhaben → Plan | automatisch |
+| Plan → Sprint | Freigabe durch Ugur, dann automatisch: höchstens 20 Issues, erster Sprint startet |
+| Sprint → Tickets → Umsetzung → Prüfung | automatisch |
+| Prüfung → Merge | nur bei Autonomie „Maximal“ automatisch, sonst Abnahme durch Ugur |
+| Sprint-Ende → Rückblick → nächster Sprint | automatisch, solange der Rückblick nichts ändern will |
+| Nach dem letzten Sprint | nichts |
+
+**Rollen.** Nur vier Rollen haben einen Schritt im Ablauf:
+
+- **Mit Schritt:** Chef (Aufnahme, Standard im Gespräch), Product Owner (Ziel, Plan, Rückblick), Entwickler (Umsetzung), Reviewer (Prüfung).
+- **Ohne Schritt seit 29.11.2026:** Tech Lead, Scrum Master und DevOps. Ihre Regeln trägt der Planer als Skills. Ein Ticket mit `role: "devops"` landet trotzdem beim Entwickler (`workflow/steps.ts`).
+
+**Skills.**
+
+- Markdown-Dateien unter `apps/api/definitions/skills/`, beim Build kompiliert.
+- Gewählt nur nach Rolle, Schritt und Projektprofil.
+- Nur in Ablaufschritten, nicht in Gesprächen.
+- Installieren zur Laufzeit geht nicht. Je Agent zuschaltbar sind nur MCP-Werkzeugserver.
+
+**Delegation.**
+
+- Ein Werkzeug „gib das an Rolle X“ gibt es nicht.
+- Der Chef erreicht andere Rollen nur über `initiative_start`, also über eine Planung.
+- `agent_handoff` ist eine Anzeige, kein Mechanismus.
+
+**Auswahl unter Antworten (K4, seit heute vollständig).**
+
+- Jeder Agent kann sie in jedem Gespräch anbieten, nicht nur der Chef.
+- Die Plattform prüft jede Aktion gegen die Daten und merkt sich, worauf sie zeigt.
+- Je Klick gibt es drei Wirkungen, und die Karte nennt sie vorher:
+  - **startet sofort:** Ziel erarbeiten, Ticket als Team-Lieferung, Sprint;
+  - **öffnet die Stelle:** Rückfragen, Abnahme, Ticket, Freigaben, Autonomie, Neues Vorhaben;
+  - **geht als Antwort an den Agenten:** alles ohne Aktion.
+
+## 3. Die Lücken, nach Gewicht
+
+1. **Keine Delegation.** Rollen sind nur als fest verdrahtete Schritte erreichbar. Wer im Gespräch „bau das“ sagt, bekommt die Arbeit vom gerade angesprochenen Agenten, egal wofür er da ist. So hat der Chef am 03.12.2026 `PRODUCT.md` selbst geschrieben und direkt auf `dev` committet, statt den Product Owner zu beauftragen.
+2. **Abläufe sind Code.** Engine und Schrittstart verzweigen nach Ablauf- und Schrittnamen (`engine.ts`, `steps.ts`). Ein neuer Schritt oder eine neue Rolle braucht Änderungen an der Engine. Es gibt keine parallelen Schritte und keine Unterabläufe.
+3. **Kein oberes Ende.**
+   - Meilensteine fehlen.
+   - Nach dem Ziel geht es nicht automatisch in die Planung.
+   - Nach dem letzten Sprint folgt kein nächstes Vorhaben (Z5–Z7, K8).
+4. **Ugur bremst überall.**
+   - Die Autonomie steht standardmäßig auf „Manuell“.
+   - Abhängige Tickets warten auf seine Abnahme.
+   - Eine einzige wartende Lieferung friert den ganzen Sprint ein.
+   - Je Projekt läuft nur ein Sprint gleichzeitig.
+5. **Der Plan ist ein einziger Durchgang.** Der Product Owner spielt Product Owner, Tech Lead und Scrum Master zugleich. Recherche, Design und Architektur haben keinen eigenen Schritt und keine eigene Übergabe.
+6. **Ergebnisse sind nur Text.** Für Wireframes und Designs gibt es keinen Ort.
+7. **Skills sind statisch.** Es gibt kein Installieren, keine Version je Agent, und Gespräche haben keine Skills.
+
+## 4. Zielbild
+
+### 4.1 Ein Assistent vorn, Spezialisten dahinter
+
+Der Chef wird zum **Assistenten**: Ugurs einziger Ansprechpartner, wenn er niemanden gezielt anspricht.
+
+- **Was er tut:** Er versteht den Wunsch, liest das Lagebild und entscheidet, wer es macht. Er antwortet immer mit einer Auswahl.
+- **Was er nicht tut:** Er schreibt selbst keinen Code und keine Produktdokumente.
+- **Seine Werkzeuge:** lesen, Lagebild, Auswahl, `delegate`, Rückfragen.
+- **Repository-Schreibrechte:** nimmt ihm die Rollendefinition, die Policy muss das nicht tun.
+
+Jeder andere Agent bleibt direkt ansprechbar (Klick auf die Figur) und antwortet ebenfalls mit Auswahl. Spricht Ugur den Entwickler an und es geht um Planung, bietet der Entwickler „An den Product Owner geben“ als Option an.
+
+### 4.2 Delegation als ein Werkzeug
+
+`delegate({ role, auftrag, projekt, bezug? })` ist für alle Rollen da. Was es startet, hängt von der Rolle ab:
+
+| Rolle | `delegate` startet |
+| --- | --- |
+| Product Owner | Ziel oder Planung |
+| Designer | Entwurf |
+| Tech Lead | Architektur oder Strukturprüfung |
+| Entwickler | Team-Lieferung des Tickets |
+| Reviewer | Prüfung |
+| DevOps | Deploy-Ticket |
+
+- **Was der Aufrufer bekommt:** Er wartet nicht. Er bekommt die ID zurück und bietet als Auswahl „Verlauf ansehen“ an.
+- **Wer die Übergabe sieht:** Im Gespräch steht „Assistent → Designer: Wireframes für den Checkout“, und in der Welt geht die Figur hin.
+- **Was die Plattform verhindert:** Delegation an sich selbst und Ketten über mehr als drei Stufen.
+
+### 4.3 Abläufe aus festen Bausteinen
+
+Ein Ablauf ist eine Liste von Bausteinen in einer Datei unter `apps/api/definitions/flows/`, wie heute Rollen und Skills. Er steht nicht mehr als Code in der Engine.
+
+**Jeder Baustein beschreibt sich selbst:**
+
+- **Rolle:** wer ihn ausführt;
+- **Eingänge:** welche Ergebnisse er liest;
+- **Ergebnis:** was er liefert (Artefaktart);
+- **Tor:** wann es weitergeht (automatisch, Rückfragen beantwortet, Freigabe durch Ugur, grüne Prüfung);
+- **Parallelität:** ob er neben anderen laufen darf.
+
+Die Engine kennt nur diese Eigenschaften, keine Namen.
+
+**Die festen Bausteine, immer in dieser Reihenfolge:**
+
+| # | Baustein | Rolle | Ergebnis | Tor |
+| --- | --- | --- | --- | --- |
+| 1 | Strukturprüfung (K7) | Tech Lead | Lückenliste als Tickets | automatisch |
+| 2 | Ziel | Product Owner | `PRODUCT.md` mit Meilensteinen | Freigabe |
+| 3 | Vorhaben wählen | Product Owner | nächstes Vorhaben aus dem Meilenstein (K8) | automatisch ab „Hoch“, sonst Auswahl |
+| 4 | Recherche | Product Owner | Fragen, Annahmen, Rückfragen an Ugur | Rückfragen beantwortet |
+| 5 | Entwurf | **Designer** | Nutzerfluss, Wireframes, Bildschirme | Freigabe, nur bei Vorhaben mit Oberfläche |
+| 6 | Architektur | Tech Lead | Schnitt, Schnittstellen, Datenmodell, Risiken | automatisch, Freigabe bei neuer Abhängigkeit |
+| 7 | Plan | Product Owner | Sprints und Tickets mit Rolle, Abhängigkeiten, Bereich | Freigabe |
+| 8 | Sprint | Engine (kein Modell) | Tickets laufen nach Abhängigkeit und Kapazität | automatisch |
+| 9 | Lieferung je Ticket | Rolle des Tickets, dann Reviewer | PR mit grüner Prüfung | Abnahme oder Merge nach Autonomie |
+| 10 | Rückblick | Product Owner | Plananpassung | automatisch, Freigabe bei Änderung |
+| 11 | Meilenstein fertig | Assistent | Bericht an Ugur, weiter mit 3 | automatisch |
+
+**Wie die Bausteine je Vorhaben sitzen:**
+
+- **Fest gesetzt** sind 2, 7, 9 und 10: Kein Vorhaben überspringt sie.
+- **Je Vorhaben zuschaltbar** sind 4, 5 und 6. Der Product Owner entscheidet beim Wählen des Vorhabens, ob es Oberfläche, Architektur oder Recherche braucht, und die Entscheidung steht im Plan.
+- **Für kleine Vorhaben (Bugfix, Text)** gibt es die Kurzform 3 → 7 → 9.
+
+### 4.4 Skalierung für große Projekte
+
+**Bereiche statt eines einzigen Sprints.**
+
+- Der Plan teilt Tickets Bereichen zu (heute schon `area`).
+- Je Bereich darf ein Sprint laufen, jeweils mit eigener Kapazität.
+- Beispiele für Bereiche: Frontend, API, Infrastruktur.
+
+**Kein Einfrieren.** Eine wartende Lieferung blockiert nur Tickets, die von ihr abhängen, nicht den ganzen Sprint.
+
+**Abhängigkeit erfüllt bei grüner Prüfung.**
+
+- Ein Folgeticket startet auf dem Zweig des Vorgängers, sobald dessen Prüfung grün ist, nicht erst nach dem Merge.
+- Vor dem Merge baut die Engine die Kette in Reihenfolge neu auf.
+
+**Große Pläne in Wellen.**
+
+- Statt 60 Tickets auf einmal plant der Product Owner den ersten Sprint fein und die folgenden grob.
+- Jeder Rückblick verfeinert den nächsten.
+- Das spart Tokens und hält Pläne aktuell.
+
+**Plätze (K9).** Mehrere Entwickler in der Cloud und auf Rechnern. Die Engine verteilt nach Bereich und freiem Platz.
+
+### 4.5 Skills, die man installiert
+
+- **Katalog.**
+  - Die heutigen Skills aus `definitions/skills/` bleiben die eingebauten.
+  - Dazu kommen installierte Skills: eine Tabelle `agent_skills` mit Skill, Version, Quelle (Repository plus fester Commit), Agent und Projekt (leer heißt alle).
+  - AGENTS.md verlangt für Skills einen geprüften, festen Stand. Deshalb wird nie automatisch aktualisiert.
+- **Installieren.**
+  - Im Office unter *Mitarbeiter → Profil → Skills*.
+  - Es gibt drei Quellen:
+    - der eigene Katalog im Repository;
+    - eine Git-URL mit Commit;
+    - ein Skill, den ein Agent selbst vorschlägt.
+  - Ein vorgeschlagener Skill erscheint als Auswahl: „Skill ‚Accessibility-Check‘ für den Designer installieren?“.
+  - Installieren ist eine Freigabe, keine stille Änderung.
+- **Laden.**
+  - Wie heute nach Rolle, Schritt und Profil, zusätzlich nach Agent.
+  - Im Prompt steht von jedem Skill zuerst nur eine Zeile, also Name und Wann. Den vollen Text lädt der Agent mit einem Werkzeug `skill_read`, wenn er ihn braucht. So bleiben Prompts klein, auch bei vielen installierten Skills.
+- **Auch in Gesprächen.** Die Kurzzeilen stehen auch im Gesprächsprompt. Heute sind Skills dort unsichtbar.
+
+### 4.6 Designer
+
+- **Rolle:**
+  - `definitions/agents/designer/AGENT.md`;
+  - Modell `planner-strong`, für Bilder ein Modell mit Bildausgabe, sobald der Router eines führt;
+  - Werkzeuge: lesen, `design_submit`, `ask_owner`, Lagebild, Auswahl.
+- **Ergebnis:** eine neue Artefaktart `design`.
+  - **Text:** Nutzerfluss, Bildschirme, Zustände (leer, Laden, Fehler), Komponenten aus dem Design-System des Projekts.
+  - **Wireframes:** als HTML mit den Tokens des Projekts, gerendert in einer Vorschau im Office.
+  - **Ablage:** zusätzlich als Datei `docs/design/<vorhaben>.md` im Pull Request des Vorhabens, damit es versioniert neben dem Code liegt.
+- **Skills:**
+  - Design-System des Projekts lesen;
+  - Barrierefreiheit;
+  - Wireframe-Konventionen;
+  - Formulare und leere Zustände.
+- **In der Planung:**
+  - Baustein 5 liegt vor Architektur und Plan.
+  - Der Plan verweist je Ticket auf den Bildschirm, den es baut.
+  - Der Reviewer prüft gegen den Entwurf.
+- **Im Büro:** ein eigener Platz und eine eigene Figur.
+
+### 4.7 Takt
+
+Ein fester Takt macht den Fortschritt vorhersehbar, ohne dass Ugur ihn anstoßen muss:
+
+- **Ereignisgetrieben.** Jeder Baustein startet den nächsten, sobald sein Tor offen ist. Das gibt es heute schon für Plan → Sprint → Lieferung.
+- **Cron als Wecker, nicht als Motor.** Er setzt nur Hängengebliebenes fort, wie heute alle 15 Minuten.
+- **Tagesbericht.** Einmal am Tag schreibt der Assistent je Projekt einen Bericht. Er wird ohne Modell aus dem Lagebild erzeugt, nur die Zusammenfassung kommt vom günstigen Modell. Inhalt:
+  - was fertig wurde;
+  - was wartet;
+  - was als Nächstes kommt.
+- **Bündeln.** Freigaben und Abnahmen, die zur selben Zeit anfallen, kommen als eine Karte (K6).
+
+## 5. Schritte
+
+Jeder Schritt ist für sich lieferbar und ändert nur, was er nennt.
+
+| # | Schritt | Inhalt | Abhängig von |
+| --- | --- | --- | --- |
+| **O1** | **Bausteine als Daten** | Ablaufdefinitionen als Dateien. Die Engine liest Rolle, Eingänge, Ergebnis, Tor und Parallelität statt Namen. Die vier heutigen Abläufe werden ohne Verhaltensänderung umgeschrieben; die bestehenden Workflow-Tests sind der Beweis | – |
+| **O2** | **Assistent und `delegate`** | Chef → Assistent (Name, Rolle, Werkzeuge, ohne Schreibrechte); `delegate` für alle Rollen; sichtbare Übergabe im Gespräch und in der Welt. Ersetzt K5 | O1 |
+| **O3** | **Rolle je Ticket** | `tasks.role` wird zur Zuweisung: DevOps-Tickets an DevOps, Design-Tickets an den Designer, Rest an den Entwickler. Der Reviewer bleibt für alle | O1 |
+| **O4** | **Designer** | Rolle, Artefaktart `design`, Vorschau im Office, Baustein „Entwurf“ zuschaltbar | O1, O3 |
+| **O5** | **Planung in Bausteinen** | Recherche, Entwurf und Architektur als eigene, zuschaltbare Bausteine; Tech Lead im Ablauf; Plan in Wellen | O1, O4 |
+| **O6** | **Oberes Ende** | Meilensteine in `PRODUCT.md`, Ziel → Vorhaben, nächstes Vorhaben nach dem Rückblick (K8), Bericht beim fertigen Meilenstein | O5 |
+| **O7** | **Skills installieren** | Tabelle, Office-Ansicht, Kurzzeilen plus `skill_read`, Skills in Gesprächen, Vorschlag durch Agenten als Auswahl | – |
+| **O8** | **Skalierung** | Sprint je Bereich, kein Einfrieren, Abhängigkeit bei grüner Prüfung, Plätze (K9) | O1, Entscheidung FL3 |
+| **O9** | **Takt** | Tagesbericht, gebündelte Freigaben (K6) | O6, Entscheidung FL1 |
+
+**Reihenfolge:**
+
+1. O1 zuerst. Ohne Bausteine als Daten wird jeder weitere Schritt eine Sonderregel in der Engine.
+2. Dann O2 und O3: Sie machen die Rollen sichtbar und richtig zugewiesen.
+3. O4 und O5 bringen Design und Architektur in die Planung.
+4. O6 schließt die Kette nach oben.
+5. O7 ist unabhängig und kann parallel laufen.
+6. O8 und O9 kommen, wenn die Kette steht und ein Projekt sie wirklich auslastet.
+
+## 6. Entscheidungen des Owners
+
+| # | Frage | Vorschlag |
+| --- | --- | --- |
+| OR1 | Assistent statt Chef: Wird die Rolle umbenannt (im Büro, im Chat, in der Organisation)? | Ja, „Assistent“; die Figur bleibt am selben Platz |
+| OR2 | Darf der Assistent selbst Dateien ändern? | Nein, er delegiert immer; Ausnahme nur für Lese- und Rechercheaufgaben |
+| OR3 | Wireframes als HTML mit Projekt-Tokens oder als Bilder? | HTML zuerst: versionierbar, im Office sofort sichtbar, kein Bildmodell nötig |
+| OR4 | Woher kommen installierbare Skills? | Zuerst nur eigener Katalog und Git-URL mit festem Commit, keine offene Registry |
+| OR5 | Kurzform ohne Recherche, Entwurf und Architektur: Wer entscheidet? | Der Product Owner beim Wählen des Vorhabens, sichtbar im Plan; Ugur kann es in der Auswahl ändern |
+
+Offen aus dem Flow-Plan: FL1 (Autonomie-Vorgabe) und FL3 (Cloud-Entwickler).
+
+## 7. Bewusst nicht
+
+- **Kein freier Agentenschwarm, in dem jeder jeden ruft:** Delegation geht über `delegate`, mit höchstens drei Stufen und sichtbar.
+- **Keine Bausteine pro Projekt als Code:** Ein Projekt wählt Bausteine aus, es schreibt keine eigenen.
+- **Kein automatisches Aktualisieren installierter Skills.**
