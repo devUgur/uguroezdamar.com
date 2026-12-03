@@ -21,7 +21,10 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     # Add a required reviewer to api-production in the repository settings to gate production.
-    environment: ${{ github.ref_name == 'main' && 'api-production' || 'api-dev' }}
+    # With its address, GitHub's deployment carries the URL the platform shows (ADR 0063, E3).
+    environment:
+      name: ${{ github.ref_name == 'main' && 'api-production' || 'api-dev' }}
+      url: ${{ github.ref_name == 'main' && 'https://api.uguroezdamar.com' || 'https://api-dev.uguroezdamar.com' }}
     env:
       WRANGLER_ENV_FLAG: ${{ github.ref_name != 'main' && '--env dev' || '' }}
       API_URL: ${{ github.ref_name == 'main' && 'https://api.uguroezdamar.com' || 'https://api-dev.uguroezdamar.com' }}

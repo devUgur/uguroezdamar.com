@@ -7,14 +7,16 @@ import type { Stage } from "../lib/stages.ts";
 /**
  * Secrets of the agent API (apps/api, ADR 0024). The API reads its secrets from GitHub Actions,
  * which the deploy uploads as Worker secrets; the portal reads API_URL and API_SERVICE_TOKEN from
- * Infisical. Each stage has its own service token, set on both sides by this command. Values are
- * never printed: generated ones go straight to gh and Infisical, typed ones come from a hidden prompt.
+ * Infisical. Each stage has its own service token, set on both sides by this command. The office
+ * deploys under its own GitHub environment (ADR 0063, E3) and gets a copy of its stage's token.
+ * Values are never printed: generated ones go straight to gh and Infisical, typed ones come from a
+ * hidden prompt, copies go from Infisical to gh.
  */
 const REPO = "devUgur/uguroezdamar.com";
 
-const STAGE_TARGETS: Record<Stage, { environment: string; url: string }> = {
-  dev: { environment: "api-dev", url: "https://api-dev.uguroezdamar.com" },
-  prod: { environment: "api-production", url: "https://api.uguroezdamar.com" },
+const STAGE_TARGETS: Record<Stage, { environment: string; office: string; url: string }> = {
+  dev: { environment: "api-dev", office: "office-dev", url: "https://api-dev.uguroezdamar.com" },
+  prod: { environment: "api-production", office: "office-production", url: "https://api.uguroezdamar.com" },
 };
 
 interface RepoSecret {
@@ -144,11 +146,13 @@ export async function apiSecrets(apply: boolean, rotate: boolean): Promise<numbe
   const state = stages.map((stage) => {
     const target = STAGE_TARGETS[stage];
     const github = names(["--env", target.environment]);
+    const office = names(["--env", target.office]);
     const infisical = listSecretNames(stage);
     return {
       stage,
       target,
       githubToken: github?.has("API_SERVICE_TOKEN") ?? false,
+      officeToken: office?.has("API_SERVICE_TOKEN") ?? false,
       infisicalToken: infisical?.filled.includes("API_SERVICE_TOKEN") ?? false,
       infisicalUrl: infisical?.filled.includes("API_URL") ?? false,
       infisicalReadable: infisical !== null,
@@ -158,8 +162,9 @@ export async function apiSecrets(apply: boolean, rotate: boolean): Promise<numbe
   for (const entry of state) {
     const mark = (ok: boolean) => (ok ? "✓" : "✗");
     console.log(
-      `  ${entry.stage.padEnd(4)} ${entry.target.environment.padEnd(15)} API_SERVICE_TOKEN GitHub ${mark(entry.githubToken)} Infisical ${mark(entry.infisicalToken)}   API_URL ${mark(entry.infisicalUrl)} ${entry.target.url}`,
+      `  ${entry.stage.padEnd(4)} ${entry.target.environment.padEnd(17)} API_SERVICE_TOKEN GitHub ${mark(entry.githubToken)} Infisical ${mark(entry.infisicalToken)}   API_URL ${mark(entry.infisicalUrl)} ${entry.target.url}`,
     );
+    console.log(`       ${entry.target.office.padEnd(17)} API_SERVICE_TOKEN GitHub ${mark(entry.officeToken)} (Kopie für das Office-Deploy)`);
   }
 
   if (!apply) {
@@ -176,18 +181,30 @@ export async function apiSecrets(apply: boolean, rotate: boolean): Promise<numbe
     if (!entry.infisicalUrl && setInfisicalSecret(entry.stage, "API_URL", entry.target.url).ok) {
       console.log(`\nAPI_URL in Infisical ${entry.stage} gesetzt (${entry.target.url}).`);
     }
-    if (entry.githubToken && entry.infisicalToken && !rotate) continue;
-    // Both sides must hold the same value, so a token missing on either side is replaced on both.
+    if (entry.githubToken && entry.infisicalToken && !rotate) {
+      // The office's copy follows the stage's token in Infisical, which the portal reads as well.
+      if (entry.officeToken) continue;
+      const stored = secretValues(entry.stage, ["API_SERVICE_TOKEN"])?.API_SERVICE_TOKEN;
+      if (!stored || !ensureEnvironment(entry.target.office) || !setGhSecret("API_SERVICE_TOKEN", stored, entry.target.office)) {
+        console.error(`API_SERVICE_TOKEN konnte nicht nach ${entry.target.office} kopiert werden.`);
+        return 1;
+      }
+      console.log(`\nAPI_SERVICE_TOKEN aus Infisical ${entry.stage} nach GitHub-Environment ${entry.target.office} kopiert.`);
+      continue;
+    }
+    // All places must hold the same value, so a token missing on either side is replaced everywhere, the office's copy included.
     const token = randomBytes(32).toString("base64url");
-    if (!ensureEnvironment(entry.target.environment) || !setGhSecret("API_SERVICE_TOKEN", token, entry.target.environment)) {
-      console.error(`API_SERVICE_TOKEN für ${entry.target.environment} konnte nicht in GitHub gesetzt werden.`);
-      return 1;
+    for (const environment of [entry.target.environment, entry.target.office]) {
+      if (!ensureEnvironment(environment) || !setGhSecret("API_SERVICE_TOKEN", token, environment)) {
+        console.error(`API_SERVICE_TOKEN für ${environment} konnte nicht in GitHub gesetzt werden.`);
+        return 1;
+      }
     }
     if (!setInfisicalSecret(entry.stage, "API_SERVICE_TOKEN", token).ok) {
       console.error(`API_SERVICE_TOKEN konnte nicht in Infisical ${entry.stage} gesetzt werden; GitHub hat bereits den neuen Wert. Erneut mit --rotate ausführen.`);
       return 1;
     }
-    console.log(`\nAPI_SERVICE_TOKEN neu für ${entry.stage} (GitHub-Environment ${entry.target.environment} und Infisical ${entry.stage}).`);
+    console.log(`\nAPI_SERVICE_TOKEN neu für ${entry.stage} (GitHub-Environments ${entry.target.environment} und ${entry.target.office}, Infisical ${entry.stage}).`);
     if (entry.stage === "dev") changedDev = true;
   }
 

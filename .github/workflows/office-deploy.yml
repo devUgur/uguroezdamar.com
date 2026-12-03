@@ -3,8 +3,9 @@ name: Office deploy
 # Deploys apps/office, the office app (Next.js via OpenNext), to Cloudflare Workers (ADR 0039).
 #   branch dev  -> uguroezdamar-office-dev, office-dev.uguroezdamar.com (wrangler env "dev")
 #   branch main -> uguroezdamar-office, office.uguroezdamar.com (production; main changes only by PR)
-# The custom domains create their DNS records and certificates on deploy. The office uses the service
-# token of its stage, which lives in the API's GitHub environments (api-dev, api-production); it needs no secret of its own.
+# The custom domains create their DNS records and certificates on deploy. The office reports under its own
+# GitHub environments office-dev and office-production with its address (ADR 0063, E3), so the platform shows
+# "office · dev" apart from the API. They hold a copy of the stage's service token: `pnpm ugur api --apply`.
 on:
   push:
     branches: [main, dev]
@@ -23,7 +24,9 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    environment: ${{ github.ref_name == 'main' && 'api-production' || 'api-dev' }}
+    environment:
+      name: ${{ github.ref_name == 'main' && 'office-production' || 'office-dev' }}
+      url: ${{ github.ref_name == 'main' && 'https://office.uguroezdamar.com' || 'https://office-dev.uguroezdamar.com' }}
     env:
       WRANGLER_ENV_FLAG: ${{ github.ref_name != 'main' && '--env dev' || '' }}
       OFFICE_URL: ${{ github.ref_name == 'main' && 'https://office.uguroezdamar.com' || 'https://office-dev.uguroezdamar.com' }}
