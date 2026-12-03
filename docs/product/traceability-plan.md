@@ -499,7 +499,23 @@ Die erste Abnahme auf dev (UGR-4) lief erst nach zwei Korrekturen durch. Beide F
 | CLI | `pnpm ugur trace status [projekt] [--stage]` zeigt das je Projekt und endet mit 1 bei einem Problem; `pnpm ugur trace sync <projekt>` liest neu ein (als Owner). Der Aufruf der Agenten-API liegt in `tooling/cli/src/lib/agent-api.ts`. Das Hilfsskript der Abnahme entfällt |
 | Smoke | `pnpm ugur smoke --api <url> [--project <id>]`: Spiegel auf dem Kopf, kein toter Eingang, Projekt gesund; bis zu sechs Versuche im Abstand von 10 Sekunden, weil ein Push GitHub einige Sekunden vor seinem Webhook erreicht. `api-deploy.yml` ruft ihn nach jedem Deploy auf dev auf (Token aus `API_SERVICE_TOKEN`, sonst Infisical) |
 | Beweis | `tests/git-health.test.ts` auf SQLite und Postgres: gesund nach einem Push; Spiegel hinter GitHub, toter und gescheiterter Eingang, langer Abschluss, fremdes Repository zählt nicht; dieselbe Antwort in der Ausgabe der CLI und im Smoke; 409 und 404 |
-| Offen | Die kleine Statuszeile im *Verlauf* kommt mit N6 und liest dieselbe Route |
+| Offen | Die kleine Statuszeile im *Verlauf* kommt mit N6 und liest dieselbe Route (erledigt, siehe Stand N6) |
+
+### Stand N6 (03.12.2026)
+
+| Teil | Stand |
+| --- | --- |
+| Ort | gebaut: `/settings/projects/[id]/history`, Knopf *Verlauf* im Kopf der Projektseite (nur mit Repository). Feature `apps/office/src/features/history/` |
+| Graph | `graph-layout.ts`, rein: `topoOrder` (Kinder vor Eltern, sonst Zeit; ein verstellter Uhrzeiger zieht keine Linie nach oben) und `layoutGraph` (Spuren wie in Abschnitt 7.1, eine Farbe je Spur aus den Chart-Tokens). Je Zeile ein SVG mit 28 px Höhe, nur Attribute und Token-Klassen. Merges als hohler Punkt |
+| Zeile | Branches und Tags (Integrationsbranch hervorgehoben), offene PRs am Kopf-Commit, Ticket-Chips mit Statusfarbe, Betreff, CI-Punkt, Autor, relative Zeit, Kurz-SHA |
+| Detail | Seitenpanel (Sheet, nicht modal: es bleibt offen, während man in der Liste wechselt): ganze Nachricht, Autor und Co-Autoren, SHA zum Kopieren, Eltern als Sprung, Branches, CI mit Link, Tickets mit Link auf `/t/UGR-42`, PRs mit Zustand, geänderte Dateien mit `+`/`−`, Diff je Datei auf Klick mit Zeilennummern |
+| API | `GET …/git/commits/:sha` (Spiegel, PRs über Kopf- oder Merge-SHA, Dateien von GitHub ohne Patches) und `GET …/git/commits/:sha/diff?path=` (`trace/commit.ts`). Die Antwort von GitHub liegt je Mandant, Repository und SHA 30 Tage im KV; ein Patch über 100 KB und alles über 2 MB je Commit nur mit Hinweis auf GitHub. `git/log` dazu mit `author=` und `unlinked=1`, `git/refs` mit `repo`, `defaultBranch` und `integration`. Das Lesen des Spiegels steht jetzt in `trace/log.ts` |
+| Filter | GET-Formular, jede Ansicht ist ein Link: Betreff oder SHA, Ticket, Autor, *nur ohne Ticket*. Deep-Link `?sha=` öffnet einen Commit |
+| Tastatur | `j`/`k` wechseln (bei offenem Panel wechselt es mit), `Enter` öffnet, `Esc` schließt, `/` springt in die Suche |
+| Mengen | Seiten zu 200 Commits, *Ältere laden* per Cursor. Statt eigener Fensterung `content-visibility: auto` je Zeile: Der Browser zeichnet nur, was zu sehen ist, ohne Inline-Styles und ohne Bibliothek (NV10) |
+| Status | Zeile über dem Graphen aus `git/refs` und `git/health` (H4): Kopf des Integrationsbranchs, Branches, offene PRs, letzter Webhook, wartende Abschlüsse; Probleme rot, Hinweise grau. Der Owner liest mit *Neu einlesen* neu ein |
+| Beweis | `tests/git-history.test.ts` auf SQLite und Postgres: Layout (linear, Merge, zwei Köpfe, Octopus, Kreuzung, unbekannte Eltern, verstellte Uhr), Detail mit Tickets, PR und Dateien, Diff, Cache (GitHub einmal gefragt), Fehler ohne GitHub, Filter `author` und `unlinked` |
+| Offen | **Vergleichen** (zwei Commits markieren, `compare`) und **Live** (`git_updated` über den Live-Hub, neue Commits mit Hinweis oben) folgen. Bis dahin lädt die Seite beim Öffnen neu. Filter nach Pfad braucht GitHub je Commit und bleibt offen |
 
 ### 14.4 Was gleich bleibt
 

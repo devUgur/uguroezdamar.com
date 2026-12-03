@@ -66,6 +66,15 @@ export interface FileDiff {
   note: string | null;
 }
 
+/** How the tracing stands (apps/api/src/trace/health.ts, H4); only what the page shows. */
+export interface HistoryHealth {
+  ok: boolean;
+  problems: string[];
+  warnings: string[];
+  webhook: { lastAt: number | null; lastEvent: string | null };
+  closings: { waiting: number; failed: number };
+}
+
 /** The filters of the page, as they stand in the URL. */
 export interface HistoryFilter {
   q?: string;
@@ -80,6 +89,7 @@ export interface HistoryView {
   filter: HistoryFilter;
   page: LogPage;
   refs: RefsView | null;
+  health: HistoryHealth | null;
   /** The commit named in ?sha=, opened on arrival. */
   selected: string | null;
   canManage: boolean;

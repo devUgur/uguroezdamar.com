@@ -37,7 +37,7 @@ export function HistoryPage({ view }: { view: HistoryView }) {
     >
       {view.error ? <Notice tone="error">{view.error}</Notice> : null}
       <div className="flex flex-col gap-3">
-        <SyncStatus refs={view.refs} />
+        <SyncStatus refs={view.refs} health={view.health} />
         <FilterBar projectId={view.projectId} filter={view.filter} />
       </div>
       {view.page.commits.length ? (

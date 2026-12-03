@@ -4,7 +4,7 @@ import { agentsApi } from "@/src/adapters/agents-api";
 import { requireSession } from "@/src/adapters/session";
 import { reason } from "@/src/adapters/viewer";
 import { PROJECT_ID } from "@/src/lib/action";
-import type { HistoryFilter, HistoryView, LogPage, RefsView } from "./types";
+import type { HistoryFilter, HistoryHealth, HistoryView, LogPage, RefsView } from "./types";
 
 /** Commits per page: enough for weeks of work, small enough to draw at once. */
 export const PAGE_SIZE = 200;
@@ -34,19 +34,20 @@ export function logQuery(filter: HistoryFilter, before?: string): string {
 export async function getHistory(projectId: string, filter: HistoryFilter, sha: string | undefined): Promise<HistoryView | null> {
   const { email, canManage } = await requireSession(`/settings/projects/${projectId}/history`);
   if (!PROJECT_ID.test(projectId)) return null;
-  const view: HistoryView = { projectId, projectName: projectId, filter, page: { commits: [], next: null }, refs: null, selected: sha && SHA.test(sha) ? sha : null, canManage, error: null };
+  const view: HistoryView = { projectId, projectName: projectId, filter, page: { commits: [], next: null }, refs: null, health: null, selected: sha && SHA.test(sha) ? sha : null, canManage, error: null };
   const path = `/api/projects/${projectId}/git`;
   try {
-    const [projects, page, refs] = await Promise.all([
+    const [projects, page, refs, health] = await Promise.all([
       agentsApi<{ id: string; name: string }[]>("/api/projects", email),
       agentsApi<LogPage>(`${path}/log?${logQuery(filter)}`, email),
       agentsApi<RefsView>(`${path}/refs`, email).catch(() => null),
+      agentsApi<HistoryHealth>(`${path}/health`, email, { quiet: true }).catch(() => null),
     ]);
     const project = projects.find((entry) => entry.id === projectId);
     if (!project) return null;
     // An API before N6 sends no integration branch: dev when the mirror has one, else main.
     const integration = refs ? (refs.integration ?? (refs.refs.some((ref) => ref.kind === "branch" && ref.name === "dev") ? "dev" : (refs.defaultBranch ?? "main"))) : "dev";
-    return { ...view, projectName: project.name, page, refs: refs ? { ...refs, integration } : null };
+    return { ...view, projectName: project.name, page, refs: refs ? { ...refs, integration } : null, health };
   } catch (error) {
     return { ...view, error: reason(error) };
   }

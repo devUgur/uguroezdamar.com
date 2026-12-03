@@ -27,7 +27,7 @@ export function CommitLine({ commit, row, lanes, integration, pulls, active, onO
         aria-current={active || undefined}
         onClick={onOpen}
         className={cn(
-          "flex h-7 w-full items-center gap-3 pr-3 pl-1 text-left text-sm outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+          "flex h-7 w-full items-center gap-3 pr-3 pl-1 text-left text-sm font-normal outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
           active && "bg-muted",
         )}
       >

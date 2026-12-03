@@ -1,4 +1,3 @@
-import { cn } from "@ugur/core";
 import { parsePatch, type DiffLine } from "../diff";
 
 const TONE: Record<DiffLine["kind"], string> = {
