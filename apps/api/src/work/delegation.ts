@@ -7,6 +7,7 @@ import { startDelivery, WorkflowError } from "../workflow/engine.ts";
 import { type DelegationRow, reportTaken, roleName } from "./delegation-report.ts";
 import { createInitiative } from "./initiatives.ts";
 import { createTask, loadTask, startTaskReview } from "./tasks.ts";
+import { transitionTask } from "./transition.ts";
 
 /**
  * `delegate` (orchestration plan O2, decided 03.12.2026): every role can hand work on from a conversation, never from
@@ -90,7 +91,7 @@ async function startFlow(env: Env, caller: Caller, from: DelegateFrom, input: De
     const created = await createTask(env, caller, { projectId: from.projectId, title: title(input.task), description: input.task });
     if ("error" in created) return created;
     taskId = created.task.id;
-    await env.DB.prepare("UPDATE tasks SET status = 'ready', updated_at = unixepoch() WHERE tenant_id = ? AND id = ? AND status = 'backlog'").bind(from.tenantId, taskId).run();
+    await transitionTask(env, { tenantId: from.tenantId, taskId, from: ["backlog"], to: "ready", source: "workflow", actor: caller.actor, reason: "Weitergabe" });
   }
   const kind = input.quick ? "quick" : "delivery";
   try {

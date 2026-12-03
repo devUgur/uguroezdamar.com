@@ -160,7 +160,7 @@ Tafel (`TaskCard`, `TaskLine`), Ticketdetail, Vorhaben und Plan, Chat (ein `UGR-
 - Eine Funktion `transitionTask(env, { taskId, to, source, actor, evidence, note })` in `work/transition.ts`.
 - Sie prüft den Übergang gegen eine Tabelle je Quelle: `owner`, `workflow`, `git`.
 - Sie schreibt Status, `completion_note`, `completed_by` und `completed_at` und sendet `task_updated` mit Quelle und Beleg.
-- Die verstreuten `UPDATE tasks SET status` gehen alle durch sie (beim Bau waren es achtzehn in acht Dateien).
+- Die verstreuten `UPDATE tasks SET status` gehen alle durch sie (beim Bau waren es neunzehn in neun Dateien).
 - Ein Wächter-Test verbietet neue rohe Statusänderungen, wie `tests/api-tenancy.test.ts` es für `tenant_id` tut.
 
 ### 6.4 Regeln (deterministisch, ohne Modell)
@@ -308,7 +308,7 @@ Senkrecht geschnitten: Jeder Schritt enthält Daten, API, Oberfläche und Szenar
 | Daten | gebaut: Migration `0062_task_transitions.sql`. Tabelle `task_transitions` (von, nach, Quelle `owner`/`workflow`/`git`, wer, warum, Beleg, Zeitpunkt), mandantengebunden, im Datenkatalog unter *Arbeit*; Postgres-Schema nachgezogen |
 | Funktion | gebaut: `work/transition.ts`. `transitionStatements` gibt Protokollzeile und Änderung für einen Batch des Aufrufers, `transitionTask` führt beide aus. Ein Wechsel nennt einen Ticket-Id oder eine Bedingung (ein ganzer Sprint, eine Regressionsrunde); protokolliert werden genau die Tickets, die sich bewegen. `done` mit Abnahme setzt Notiz, Abnehmer und Zeitpunkt. Ein unerlaubter Übergang ist ein Fehler im Code (`TransitionError`), nie still ignoriert |
 | Tabellen je Quelle | `owner`: die Züge der Tafel wie bisher. `workflow`: Starten, Zurückgeben, Review, QA, Rücksprung nach QA, Blockieren, Abschluss per Merge oder Rundenende. `git`: noch leer, die Regeln kommen mit N5 |
-| Umgestellt | Tafel (PATCH), Lauf starten und zurückgeben, QA starten und zurücksetzen, Ende eines Laufs und einer QA, Ablauf-Engine (Start, Warten auf Ugur, weitere Runde, Merge-Konflikt, Sprintstart), Schritt Review, Abschluss nach Merge, Regressionsrunde (Start und Ende), Plan-Patch (Ticket aus dem Plan). `task_updated` senden weiterhin die Aufrufer |
+| Umgestellt | Tafel (PATCH), Lauf starten und zurückgeben, QA starten und zurücksetzen, Ende eines Laufs und einer QA, Ablauf-Engine (Start, Warten auf Ugur, weitere Runde, Merge-Konflikt, Sprintstart), Schritt Review, Abschluss nach Merge, Regressionsrunde (Start und Ende), Plan-Patch (Ticket aus dem Plan), Weitergabe an den Entwickler (`delegate`). `task_updated` senden weiterhin die Aufrufer |
 | Beweis | `tests/task-transitions.test.ts`: Wächter (kein `status =` in einem `UPDATE tasks` außerhalb von `work/transition.ts`), Regeln je Quelle, Protokoll von Hand und im Bulk, kein Eintrag ohne Bewegung, Abnahme, fremder Mandant; auf SQLite und Postgres. Alle bisherigen Tests unverändert grün |
 | Offen | Den Verlauf eines Tickets zeigt das Office mit N7 (Block *Entwicklung*); `transitionsOf` liefert ihn schon |
 
