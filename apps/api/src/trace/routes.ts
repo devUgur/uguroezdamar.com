@@ -2,7 +2,7 @@ import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { findTaskIdByKey, parseTaskKey, taskKey } from "./keys.ts";
-import { checkTracePolicy, parseTracePolicy } from "./rules.ts";
+import { checkTracePolicy, parseTracePolicy } from "./policy.ts";
 import { inChunks } from "../platform/limits.ts";
 import { syncProject } from "./sync.ts";
 

@@ -1,10 +1,10 @@
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
+import { inChunks } from "../platform/limits.ts";
 import { transitionTask, type TaskStatus } from "../work/transition.ts";
 import { OPEN } from "../workflow/run-store.ts";
-import { type CheckSuite, ciStateOf } from "./ci.ts";
-import { encodePath, repoReader, TraceGithubError } from "./github.ts";
-import { inChunks } from "../platform/limits.ts";
+import { type CiJudge, ciJudge } from "./ci.ts";
+import type { RuleProject } from "./policy.ts";
 import { revertOf } from "./refs.ts";
 
 /**
@@ -22,68 +22,9 @@ import { revertOf } from "./refs.ts";
  * a ticket, R1 to R3 stay silent and the flow decides. Each rule acts at most once per ticket and Git object
  * (trace_rules), so a webhook delivered twice changes nothing twice. Only webhooks call these rules: the catch-up and
  * the reconciliation link history and never move a ticket.
+ *
+ * What the project allows is in policy.ts; which CI counts and when it is asked, in ci.ts and settle.ts (H3).
  */
-
-export interface TracePolicy {
-  closeOn: "merge-green" | "merge" | "off";
-  startOn: "branch" | "off";
-  requireRef: "warn" | "off" | "required";
-}
-
-export const DEFAULT_TRACE_POLICY: TracePolicy = { closeOn: "merge-green", startOn: "branch", requireRef: "warn" };
-
-const CLOSE_ON = ["merge-green", "merge", "off"] as const;
-const START_ON = ["branch", "off"] as const;
-const REQUIRE_REF = ["warn", "off", "required"] as const;
-
-/** A stored policy with the defaults for what it leaves out or got wrong. */
-export function parseTracePolicy(raw: string | null | undefined): TracePolicy {
-  let value: Record<string, unknown> = {};
-  try {
-    const parsed: unknown = raw ? JSON.parse(raw) : {};
-    if (parsed && typeof parsed === "object") value = parsed as Record<string, unknown>;
-  } catch {
-    // A broken value is the default.
-  }
-  const pick = <T extends string>(options: readonly T[], entry: unknown, fallback: T): T => (options.includes(entry as T) ? (entry as T) : fallback);
-  return {
-    closeOn: pick(CLOSE_ON, value.closeOn, DEFAULT_TRACE_POLICY.closeOn),
-    startOn: pick(START_ON, value.startOn, DEFAULT_TRACE_POLICY.startOn),
-    requireRef: pick(REQUIRE_REF, value.requireRef, DEFAULT_TRACE_POLICY.requireRef),
-  };
-}
-
-/** Checks a policy change from a request; the full policy or what is wrong. */
-export function checkTracePolicy(input: unknown, current: TracePolicy): TracePolicy | { error: string } {
-  if (!input || typeof input !== "object") return { error: "Richtlinie als Objekt erwartet." };
-  const change = input as Record<string, unknown>;
-  if (change.closeOn !== undefined && !CLOSE_ON.includes(change.closeOn as never)) return { error: `closeOn: ${CLOSE_ON.join(" | ")}` };
-  if (change.startOn !== undefined && !START_ON.includes(change.startOn as never)) return { error: `startOn: ${START_ON.join(" | ")}` };
-  if (change.requireRef !== undefined && !REQUIRE_REF.includes(change.requireRef as never)) return { error: `requireRef: ${REQUIRE_REF.join(" | ")}` };
-  return { ...current, ...(change as Partial<TracePolicy>) };
-}
-
-export interface RuleProject {
-  tenantId: string;
-  projectId: string;
-  repo: string;
-  /** dev for dev-first projects, else the default branch: a merge there finishes a ticket, one into main ships it. */
-  integration: string;
-  policy: TracePolicy;
-}
-
-export async function ruleProject(env: Env, tenantId: string, projectId: string): Promise<RuleProject | null> {
-  const row = await env.DB.prepare("SELECT repo, default_branch, write_mode, trace_policy FROM projects WHERE tenant_id = ? AND id = ? AND status = 'active'")
-    .bind(tenantId, projectId).first<{ repo: string | null; default_branch: string | null; write_mode: string | null; trace_policy: string | null }>();
-  if (!row?.repo) return null;
-  return {
-    tenantId,
-    projectId,
-    repo: row.repo,
-    integration: row.write_mode === "dev-first" ? "dev" : row.default_branch || "main",
-    policy: parseTracePolicy(row.trace_policy),
-  };
-}
 
 type Rule = "R1" | "R2" | "R3" | "R4" | "R5" | "R7";
 
@@ -157,17 +98,25 @@ async function close(env: Env, project: RuleProject, row: RuleRow, ci: string): 
   return true;
 }
 
-/** R4 and R5: closes now, waits for green CI, or does nothing, as the project's policy says. */
-async function closing(env: Env, project: RuleProject, row: RuleRow): Promise<"applied" | "pending" | "failed" | null> {
+/**
+ * R4 and R5: closes now, waits for green CI, or does nothing, as the project's policy says. A new waiting closing asks
+ * GitHub once at once (H3): the suites may have finished before the push or merge reached us, and then no check_suite
+ * would ever wake it. Unknown to GitHub, the mirror's green still counts.
+ */
+async function closing(env: Env, project: RuleProject, row: RuleRow, judge: CiJudge): Promise<"applied" | "pending" | "failed" | null> {
   if (project.policy.closeOn === "off") return null;
   if (!(await claim(env, project, row, "pending"))) return null;
   await markLinks(env, project, row, "pending");
   if (project.policy.closeOn === "merge") return (await close(env, project, row, "ohne Warten auf CI")) ? "applied" : null;
-  const ci = row.ci_sha
-    ? await env.DB.prepare("SELECT ci_state FROM git_commits WHERE tenant_id = ? AND project_id = ? AND sha = ?").bind(project.tenantId, project.projectId, row.ci_sha).first<{ ci_state: string | null }>()
-    : null;
-  if (ci?.ci_state === "success") return (await close(env, project, row, "CI grün")) ? "applied" : null;
-  if (ci?.ci_state === "failure") {
+  if (!row.ci_sha) return "pending";
+  let verdict = await judge.verdict(row.ci_sha);
+  if (verdict === null) {
+    const mirror = await env.DB.prepare("SELECT ci_state FROM git_commits WHERE tenant_id = ? AND project_id = ? AND sha = ?")
+      .bind(project.tenantId, project.projectId, row.ci_sha).first<{ ci_state: string | null }>();
+    if (mirror?.ci_state === "success") verdict = "success";
+  }
+  if (verdict === "success") return (await close(env, project, row, "CI grün")) ? "applied" : null;
+  if (verdict === "failure") {
     await decide(env, project, row, "failed");
     return "failed";
   }
@@ -197,6 +146,7 @@ export async function applyPushRules(env: Env, project: RuleProject, push: PushF
   }
   let changed = 0;
   const integration = push.branch === project.integration;
+  const judge = ciJudge(env, project);
 
   if (project.policy.startOn === "branch") {
     // The integration branch names no ticket; a work branch does (agent/UGR-42-…, feature/ugr-42).
@@ -220,7 +170,7 @@ export async function applyPushRules(env: Env, project: RuleProject, push: PushF
       task_id: link.task_id, rule: "R5", ref: link.ref, ci_sha: push.after, actor: push.actor,
       note: `Direkt auf ${push.branch} in ${short(link.ref)}${push.actor ? ` von @${push.actor}` : ""}`, evidence: `commit:${link.ref}`,
     };
-    if ((await closing(env, project, row)) === "applied") changed += 1;
+    if ((await closing(env, project, row, judge)) === "applied") changed += 1;
   }
 
   // R7: a revert of a closing commit takes the ticket back.
@@ -289,20 +239,20 @@ export async function applyPullRules(env: Env, project: RuleProject, pull: PullF
   // A merge into main ships what dev holds; only the integration branch finishes tickets.
   if (pull.action === "closed" && pull.merged && pull.baseRef === project.integration && pull.mergeSha) {
     const closes = [...new Set(links.filter((link) => link.action === "close" || link.source === "branch").map((link) => link.task_id))];
+    const judge = ciJudge(env, project);
     for (const taskId of closes) {
       const row: RuleRow = {
         task_id: taskId, rule: "R4", ref: String(pull.number), ci_sha: pull.mergeSha, actor: pull.actor,
         note: `Gemergt${pull.actor ? ` von @${pull.actor}` : ""} in #${pull.number} (${short(pull.mergeSha)})`, evidence: `${evidence} merge:${pull.mergeSha}`,
       };
-      if ((await closing(env, project, row)) === "applied") changed += 1;
+      if ((await closing(env, project, row, judge)) === "applied") changed += 1;
     }
   }
   return changed;
 }
 
-/** R4 and R5 waiting on a commit's CI: green closes, red marks them failed (a later green run still closes). */
-export async function applyCiRules(env: Env, project: RuleProject, sha: string, state: "success" | "failure" | "pending", note = "CI grün"): Promise<number> {
-  if (state === "pending") return 0;
+/** R4 and R5 waiting on a commit's CI, once a verdict is in (settle.ts): green closes, red marks them failed (a later green run still closes). */
+export async function applyCiRules(env: Env, project: RuleProject, sha: string, state: "success" | "failure", note = "CI grün"): Promise<number> {
   const { results } = await env.DB.prepare(
     "SELECT task_id, rule, ref, ci_sha, actor, note, evidence FROM trace_rules WHERE tenant_id = ? AND project_id = ? AND ci_sha = ? AND state IN ('pending', 'failed')",
   ).bind(project.tenantId, project.projectId, sha.toLowerCase()).all<RuleRow>();
@@ -310,35 +260,6 @@ export async function applyCiRules(env: Env, project: RuleProject, sha: string, 
   for (const row of results) {
     if (state === "failure") await decide(env, project, row, "failed");
     else if (await close(env, project, row, note)) changed += 1;
-  }
-  return changed;
-}
-
-/**
- * The cron's share: closings that waited longer than `minutes` ask GitHub for their CI. A commit no CI ever ran on
- * (a repository without checks) closes on the merge alone; otherwise the suites decide as the webhook would.
- */
-export async function settleWaitingClosings(env: Env, budget = 10, minutes = 20): Promise<number> {
-  const { results } = await env.DB.prepare(
-    `/* tenant:platform */ SELECT DISTINCT tenant_id, project_id, ci_sha FROM trace_rules
-      WHERE state = 'pending' AND ci_sha IS NOT NULL AND created_at < unixepoch() - ? ORDER BY tenant_id, project_id LIMIT 20`,
-  ).bind(minutes * 60).all<{ tenant_id: string; project_id: string; ci_sha: string }>();
-  let left = budget;
-  let changed = 0;
-  for (const waiting of results) {
-    if (left < 2) break;
-    const project = await ruleProject(env, waiting.tenant_id, waiting.project_id);
-    if (!project) continue;
-    try {
-      const reader = await repoReader(env, project.tenantId, project.repo, 2);
-      left -= 2;
-      const suites = await reader.get<{ check_suites?: CheckSuite[] }>(`/repos/${encodePath(project.repo)}/commits/${waiting.ci_sha}/check-suites?per_page=100`);
-      const state = ciStateOf(suites?.check_suites ?? []);
-      if (!state) changed += await applyCiRules(env, project, waiting.ci_sha, "success", "ohne CI im Repository");
-      else changed += await applyCiRules(env, project, waiting.ci_sha, state);
-    } catch (error) {
-      if (!(error instanceof TraceGithubError)) throw error;
-    }
   }
   return changed;
 }

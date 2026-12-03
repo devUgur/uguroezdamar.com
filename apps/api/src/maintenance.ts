@@ -1,6 +1,6 @@
 import type { Env } from "./env.ts";
 import { retryInbox } from "./github/inbox.ts";
-import { settleWaitingClosings } from "./trace/rules.ts";
+import { settleWaitingClosings } from "./trace/settle.ts";
 import { syncAllProjects } from "./trace/sync.ts";
 import { continueSprints, expireApprovals, reapStaleSteps, resumeWaitingSteps } from "./workflow/engine.ts";
 

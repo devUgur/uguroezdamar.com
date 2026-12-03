@@ -1,7 +1,8 @@
 import type { Env } from "../../env.ts";
 import { emit } from "../../events.ts";
 import { type GithubCommit, type GithubPull, encodePath, repoReader, TraceGithubError } from "../../trace/github.ts";
-import { applyPullRules, ruleProject } from "../../trace/rules.ts";
+import { ruleProject } from "../../trace/policy.ts";
+import { applyPullRules } from "../../trace/rules.ts";
 import { fromGithubCommit, recordCommits, recordPullRequest, tenantKeys } from "../../trace/mirror.ts";
 import { type EventResult, projectsForRepo } from "./projects.ts";
 

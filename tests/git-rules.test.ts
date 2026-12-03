@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../apps/api/src/env.ts";
 import { ensureProjectKeys } from "../apps/api/src/trace/keys.ts";
-import { DEFAULT_TRACE_POLICY, parseTracePolicy, settleWaitingClosings } from "../apps/api/src/trace/rules.ts";
+import { DEFAULT_TRACE_POLICY, parseTracePolicy } from "../apps/api/src/trace/policy.ts";
+import { settleWaitingClosings } from "../apps/api/src/trace/settle.ts";
 import { transitionTask } from "../apps/api/src/work/transition.ts";
 import { apiHarness, sign, WEBHOOK_SECRET } from "./_helpers/api-env.ts";
 import { fakeGithub } from "./_helpers/fake-github.ts";

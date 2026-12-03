@@ -8,6 +8,11 @@ export function fakeGithub(repo: string) {
   const branches = new Map<string, string>();
   const pullCommits = new Map<number, string[]>();
   const suites = new Map<string, { status: string; conclusion: string | null; latest_check_runs_count?: number }[]>();
+  const runs = new Map<string, { name: string; status: string; conclusion: string | null; app?: { id: number } }[]>();
+  const statuses = new Map<string, { context: string; state: string }[]>();
+  /** A branch's classic protection and its active rulesets, as /branches/{b} and /rules/branches/{b} return them. */
+  const protection = new Map<string, unknown>();
+  const rulesets = new Map<string, unknown[]>();
   let clock = Date.parse("2026-11-01T10:00:00Z");
   const calls: string[] = [];
   function commit(name: string, message: string, parents: string[] = []) {
@@ -56,7 +61,18 @@ export function fakeGithub(repo: string) {
     }
     const checks = /\/commits\/([0-9a-f]{40})\/check-suites$/.exec(url.pathname);
     if (checks) return json({ check_suites: suites.get(checks[1] ?? "") ?? [] });
+    const checkRuns = /\/commits\/([0-9a-f]{40})\/check-runs$/.exec(url.pathname);
+    if (checkRuns) return json({ check_runs: runs.get(checkRuns[1] ?? "") ?? [] });
+    const status = /\/commits\/([0-9a-f]{40})\/status$/.exec(url.pathname);
+    if (status) return json({ statuses: statuses.get(status[1] ?? "") ?? [] });
+    const branch = new RegExp(`^${base}/branches/(.+)$`).exec(url.pathname);
+    if (branch) {
+      const name = decodeURIComponent(branch[1] ?? "");
+      return branches.has(name) ? json({ name, protection: protection.get(name) ?? { enabled: false, required_status_checks: { checks: [], contexts: [] } } }) : json({ message: "Branch not found" }, 404);
+    }
+    const rules = new RegExp(`^${base}/rules/branches/(.+)$`).exec(url.pathname);
+    if (rules) return json(rulesets.get(decodeURIComponent(rules[1] ?? "")) ?? []);
     return json({ message: "Not Found" }, 404);
   }));
-  return { sha, commit, put, branches, pullCommits, suites, calls, asApi };
+  return { sha, commit, put, branches, pullCommits, suites, runs, statuses, protection, rulesets, calls, asApi };
 }

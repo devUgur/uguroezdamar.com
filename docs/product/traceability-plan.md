@@ -187,7 +187,7 @@ Tafel (`TaskCard`, `TaskLine`), Ticketdetail, Vorhaben und Plan, Chat (ein `UGR-
   - Die Notiz dazu lautet „Gemergt von @login in #12 (abc1234), CI grün“.
 - **Idempotent:** Jede Regel wirkt höchstens einmal je `(Ticket, Regel, SHA)`. Doppelte Webhooks, Abgleich und Nachladen ändern nichts zweimal.
 - **Nachladen ändert keine Status.** Historische Commits verknüpfen nur. Sonst würde das erste Einlesen eines alten Repositorys hunderte Tickets schließen.
-- **Richtlinie je Projekt** (`trace_policy`): `closeOn`: `merge-green` (Vorgabe) | `merge` | `off`; `startOn`: `branch` (Vorgabe) | `off`; `requireRef`: `warn` (Vorgabe) | `off` | `required` (N7).
+- **Richtlinie je Projekt** (`trace_policy`): `closeOn`: `merge-green` (Vorgabe) | `merge` | `off`; `startOn`: `branch` (Vorgabe) | `off`; `requireRef`: `warn` (Vorgabe) | `off` | `required` (N7); `checks`: `required` (Vorgabe) | `all` (H3).
 
 **Änderung an ADR 0035:** Punkt 2 sagt heute, GitHub dürfe `done` nie setzen. Künftig gilt: Ein **Issue** setzt weiter keinen Status. Ein **Merge** in den Integrationsbranch mit grüner CI darf ein Ticket abschließen, weil der Merge selbst die Abnahme ist (Entscheidung NV3).
 
@@ -477,6 +477,19 @@ Die erste Abnahme auf dev (UGR-4) lief erst nach zwei Korrekturen durch. Beide F
 | Fixtures | `tests/fixtures/github/`: PR #60 und die Check-Suites eines Commits auf dev aus der echten API, gekürzt wie im Eingang, ohne Adressen. `tests/github-fixtures.test.ts` spielt sie ab; Suites ohne Lauf von claude, cursor und northflank halten den Abschluss nicht auf. Neu: `GET /api/github/inbox/:delivery` zeigt dem Owner eine gespeicherte Zustellung samt Payload |
 | Beweis | `tests/git-limits.test.ts` und `tests/github-fixtures.test.ts` auf SQLite und Postgres |
 | Auf dev | Nach dem Deploy: der Eingang auf api-dev zeigt 50 verarbeitete und 11 übergangene Zustellungen, keine gescheiterte oder tote (H1 bestätigt). Vier davon sind jetzt Fixtures: ein Push auf `dev` mit seiner Check-Suite, ein Push und ein PR eines Agenten in `mein-neues-projekt` (`MNP-17`), der im Test das Ticket über R1 und R2 bis *Prüfung* bewegt |
+
+### Stand H3 (03.12.2026)
+
+| Teil | Stand |
+| --- | --- |
+| Schnitt | gebaut: `trace/policy.ts` (Richtlinie, `ruleProject`), `trace/rules.ts` (R1 bis R7), `trace/ci.ts` (welche CI zählt, Fragen an GitHub), `trace/settle.ts` (Abschluss nach einer Check-Suite und Fangnetz im Cron). Routen und Handler rufen nur noch diese Module |
+| Sofort fragen | Ein neuer wartender Abschluss (R4, R5) fragt GitHub einmal nach der CI seines Commits. War die CI schon fertig, bevor Push oder Merge ankamen, schließt das Ticket sofort. Ist GitHub nicht erreichbar, zählt das Grün des Spiegels; sonst wartet der Abschluss |
+| Pflicht-Checks | `trace_policy.checks`: `required` (Vorgabe) nimmt die Pflicht-Checks des Integrationsbranchs aus dem klassischen Branchschutz und den Rulesets zusammen. Ein Check zählt als Check-Run dieses Namens (von der App, wenn die Regel sie nennt) oder als Commit-Status dieses Kontexts. Verlangt der Branch keinen Check oder ist der Schutz nicht lesbar, entscheiden alle Suites mit Lauf (strenger, nie lockerer). `all` nimmt immer alle Suites: Eine rote Vorschau hält den Abschluss dann auf. Der Spiegel zeigt weiter den Stand aller Suites |
+| Check-Suite | Der Webhook fragt nur, wenn ein Abschluss auf den Commit wartet, und auch, solange eine andere Suite noch läuft: Mit Pflicht-Checks hält eine laufende Vorschau nichts auf |
+| Fangnetz | Der Cron fragt ab 5 statt 20 Minuten Wartezeit, höchstens 10 Commits je Lauf. Die am längsten nicht gefragten kommen zuerst (`trace_rules.checked_at`, Migration 0068), damit ein Pflicht-Check, der nie meldet, die anderen nicht aufhält. Der Cron läuft alle 15 Minuten (ADR 0059): Ohne Webhook schließt ein Ticket so nach höchstens 20 statt 35 Minuten. Mit Webhook oder fertiger CI geschieht es sofort |
+| Fixtures | Aus der echten API dieses Repositorys: `rules-branches-main.json` (Ruleset von `main` verlangt `validate` von GitHub Actions, App 15368), `branch-main.json`, Check-Runs und Status von `c314bd7` |
+| Beweis | `tests/git-ci.test.ts` auf SQLite und Postgres: Pflicht-Checks aus echten Antworten, Status-Kontexte, fremde App mit gleichem Namen; Richtlinie `checks`; Abschluss beim Push, wenn die CI vorher fertig war; Pflicht-Check grün bei roter Vorschau und laufender Suite schließt, mit `all` scheitert derselbe Stand; Fangnetz nach 5 Minuten in der Reihenfolge des letzten Fragens |
+| Offen | Auf dev beobachten: Ein „Closes UGR-…“ auf dev schließt das Ticket mit der grünen CI ohne Cron. Commit-Status-Ereignisse (`status`) abonniert die App nicht: Ein Pflicht-Check, der nur als Commit-Status meldet, schließt über das Fangnetz |
 
 ### 14.4 Was gleich bleibt
 

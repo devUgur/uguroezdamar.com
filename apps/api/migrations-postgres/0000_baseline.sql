@@ -841,7 +841,7 @@ CREATE TABLE trace_rules (
   note TEXT,
   evidence TEXT,
   created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
-  decided_at BIGINT,
+  decided_at BIGINT, checked_at BIGINT,
   PRIMARY KEY (tenant_id, task_id, rule, ref)
 );
 
