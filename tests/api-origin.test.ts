@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { emit } from "../apps/api/src/events.ts";
 import { answersOf, type Origin, withOrigins } from "../apps/api/src/origin.ts";
 import { recordModelCall, recordToolCall, startRun } from "../apps/api/src/usage/ledger.ts";
-import { costText, durationText, originLine, originRows } from "../apps/office/src/lib/origin.ts";
+import { costText, durationText, originLine, originRows, runtimeText } from "../apps/office/src/lib/origin.ts";
 import { buildTranscript } from "../apps/office/src/features/agents/ui/transcript/transcript.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
@@ -108,5 +108,24 @@ describe("the origin of an answer", () => {
     expect(entries.at(-1)).toMatchObject({ kind: "text", final: true, at: 2_000, by: { model: "claude-sonnet-5-5" } });
     expect(costText(by)).toBe("0,0012 $");
     expect(durationText(by.durationMs)).toBe("1 min 1 s");
+  });
+  it("names the runtime: Cloudflare and the API's environment for the cloud, the system for a machine (flow-plan K1)", async () => {
+    const h = apiHarness({});
+    Object.assign(h.env, { HOST: { kind: "cloudflare-worker", provider: "Cloudflare" }, API_ENV: "dev", STORAGE: { d1: "x", d1Region: "WEUR", kv: "x", r2: "x" } });
+    await startRun(h.env, { id: "run-cf", ...base, kind: "chat", startedAt: Date.now() });
+    await recordModelCall(h.env, { ...base, runId: "run-cf", step: 1, provider: "deepseek", model: "deepseek-flash", status: "ok", tokensIn: 100, tokensOut: 10, costUsd: 0.0001 });
+    const cloud = (await byOf(h, (await emit(h.env, { ...base, type: "message", data: { text: "Moin." }, runId: "run-cf" })).id))!;
+    expect(cloud.runtime).toEqual({ kind: "cloudflare-worker", provider: "Cloudflare", environment: "dev", dataRegion: "WEUR" });
+    expect(originLine(cloud)).toBe("Cloud (Cloudflare) · DeepSeek · deepseek-flash");
+    expect(Object.fromEntries(originRows(cloud))).toMatchObject({ Laufzeit: "Cloudflare Worker, dev", Datenregion: "WEUR" });
+
+    await h.db.prepare("INSERT INTO node_enrollments (id, tenant_id, name, code_hash, expires_at, created_by) VALUES ('e1', 'owner', 'Rechner', 'h', unixepoch() + 600, 'test')").run();
+    await h.db.prepare("INSERT INTO execution_nodes (id, tenant_id, enrollment_id, name, public_key, status, capabilities_json) VALUES (?, 'owner', 'e1', 'PC-Ugur', 'k', 'online', ?)")
+      .bind(NODE, JSON.stringify({ host: { name: "PC-Ugur", platform: "win32", architecture: "x64" } })).run();
+    await startRun(h.env, { id: "run-pc", ...base, kind: "chat", startedAt: Date.now(), seatId: `node:${NODE}`, coder: "claude" });
+    const machine = (await byOf(h, (await emit(h.env, { ...base, type: "message", data: { text: "Hier." }, runId: "run-pc" })).id))!;
+    expect(machine.runtime).toEqual({ kind: "machine", provider: "Docker", environment: "dev", machine: "PC-Ugur", system: "win32 x64" });
+    expect(runtimeText(machine.runtime!)).toBe("Docker auf PC-Ugur, Windows x64");
+    expect(runtimeText({ kind: "node-host", provider: "Node.js", environment: "local", machine: "box" })).toBe("Node-Host auf box, lokal");
   });
 });

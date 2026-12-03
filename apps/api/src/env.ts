@@ -18,6 +18,15 @@ export interface LiveHubPort {
 export type OfficePresencePort = Remote<Pick<OfficePresenceCore, "configure" | "recordEvent">>;
 export type KnowledgeIndexerPort = Remote<Pick<KnowledgeIndexerCore, "start" | "status">>;
 
+/** The runtime the API runs in: who operates it and, where known, on which machine. */
+export interface HostInfo {
+  kind: "cloudflare-worker" | "node-host";
+  /** The operator by the name the owner knows: "Cloudflare", "Node.js". */
+  provider: string;
+  /** The machine of a Node host (its hostname); a Worker has none to name. */
+  machine?: string;
+}
+
 /**
  * Everything the agent core gets from its host (ADR 0040): ports for data, actors and models, plus configuration
  * and secrets. Cloudflare builds it from its bindings in cloudflare/platform.ts; the core never sees a binding type.
@@ -40,6 +49,8 @@ export interface Env {
 
   /** The host's own infrastructure usage today (docs/operations/cloudflare-usage.md). Absent without an analytics token. */
   INFRA_USAGE?: InfraUsagePort;
+  /** What the core runs on, for the origin of an answer (flow-plan.md, K1). Set by each host; absent in test fakes. */
+  HOST?: HostInfo;
 
   DEFAULT_REPO: string;
   /** GitHub accounts whose repositories may become projects, comma-separated. Organizations stay out until decided. */

@@ -30,6 +30,25 @@ export interface Origin {
   costUsd: number;
   /** From the start of the run to this answer. */
   durationMs: number;
+  /** Where it ran technically (flow-plan.md, K1); absent when the host did not say. */
+  runtime?: OriginRuntime;
+}
+
+/**
+ * The runtime behind a seat: the platform's own host for the cloud seat (a Cloudflare Worker, the Node host), the
+ * owner's machine for a machine seat. `environment` is the API's (production, dev, local), because a cloud answer from
+ * api-dev and one from production look the same otherwise.
+ */
+export interface OriginRuntime {
+  kind: "cloudflare-worker" | "node-host" | "machine";
+  provider: string;
+  environment: string;
+  /** The host machine (Node host, owner's machine), when known. */
+  machine?: string;
+  /** Operating system and architecture of the owner's machine, e.g. "win32 x64". */
+  system?: string;
+  /** Where the platform keeps its data (the D1 location hint on Cloudflare). */
+  dataRegion?: string;
 }
 
 interface RunRow {
@@ -59,7 +78,10 @@ export async function originOf(env: Env, tenantId: string, runId: string, now = 
   const last = calls[0];
   const earlier = [...new Set(calls.slice(1).map((call) => call.model))].filter((model) => model !== last?.model);
   const nodeId = run.seat_id?.startsWith("node:") ? run.seat_id.slice(5) : null;
-  const node = nodeId ? await env.DB.prepare("SELECT name FROM execution_nodes WHERE tenant_id = ? AND id = ?").bind(tenantId, nodeId).first<{ name: string }>() : null;
+  const node = nodeId
+    ? await env.DB.prepare("SELECT name, capabilities_json FROM execution_nodes WHERE tenant_id = ? AND id = ?").bind(tenantId, nodeId).first<{ name: string; capabilities_json: string | null }>()
+    : null;
+  const runtime = nodeId ? machineRuntime(env, node?.name, node?.capabilities_json ?? null) : hostRuntime(env);
   return {
     runId,
     seatId: nodeId ? `node:${nodeId}` : CLOUD,
@@ -75,6 +97,39 @@ export async function originOf(env: Env, tenantId: string, runId: string, now = 
     tokensOut: Number(run.tokens_out ?? 0),
     costUsd: Number(run.cost_usd ?? 0),
     durationMs: Math.max(0, now - Number(run.started_at)),
+    ...(runtime ? { runtime } : {}),
+  };
+}
+
+/** The platform's own host, for answers of the cloud seat. */
+function hostRuntime(env: Env): OriginRuntime | undefined {
+  if (!env.HOST) return undefined;
+  const region = env.STORAGE?.d1Region;
+  return {
+    kind: env.HOST.kind,
+    provider: env.HOST.provider,
+    environment: env.API_ENV || "unbekannt",
+    ...(env.HOST.machine ? { machine: env.HOST.machine } : {}),
+    ...(region && region !== "local" ? { dataRegion: region } : {}),
+  };
+}
+
+/** The owner's machine, with the system its agent reports in its heartbeat (`capabilities.host`). */
+function machineRuntime(env: Env, name: string | undefined, capabilities: string | null): OriginRuntime {
+  let system: string | undefined;
+  try {
+    const host = (JSON.parse(capabilities ?? "null") as { host?: { platform?: unknown; architecture?: unknown } } | null)?.host;
+    const parts = [host?.platform, host?.architecture].filter((part): part is string => typeof part === "string" && part.length > 0);
+    if (parts.length) system = parts.join(" ").slice(0, 40);
+  } catch {
+    // A heartbeat without readable capabilities still names the machine.
+  }
+  return {
+    kind: "machine",
+    provider: "Docker",
+    environment: env.API_ENV || "unbekannt",
+    ...(name ? { machine: name } : {}),
+    ...(system ? { system } : {}),
   };
 }
 

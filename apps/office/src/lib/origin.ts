@@ -20,6 +20,17 @@ export interface Origin {
   tokensOut: number;
   costUsd: number;
   durationMs: number;
+  /** Where it ran technically; missing in answers from before 03.12.2026. */
+  runtime?: OriginRuntime;
+}
+
+export interface OriginRuntime {
+  kind: "cloudflare-worker" | "node-host" | "machine";
+  provider: string;
+  environment: string;
+  machine?: string;
+  system?: string;
+  dataRegion?: string;
 }
 
 /** The programs and providers by the name the owner knows; anything else keeps its id. */
@@ -34,7 +45,32 @@ const PROGRAM: Record<string, string> = {
   openrouter: "OpenRouter",
   "workers-ai": "Workers AI",
   modal: "Modal",
+  deepseek: "DeepSeek",
+  gemini: "Gemini",
+  mistral: "Mistral",
+  moonshot: "Kimi",
+  groq: "Groq",
+  xai: "Grok",
 };
+
+const SYSTEM: Record<string, string> = { win32: "Windows", darwin: "macOS", linux: "Linux" };
+const ENVIRONMENT: Record<string, string> = { production: "Produktion", dev: "dev", local: "lokal" };
+
+/** The seat as the line under an answer names it: the cloud says who runs it. */
+function seatText(by: Origin): string {
+  if (by.seatId !== "cloud" || !by.runtime) return by.seat;
+  return `${by.seat} (${by.runtime.provider})`;
+}
+
+/** The runtime in words: "Cloudflare Worker, dev", "Node-Host auf PC-Ugur, lokal", "Docker auf PC-Ugur, Windows x64". */
+export function runtimeText(runtime: OriginRuntime): string {
+  const environment = ENVIRONMENT[runtime.environment] ?? runtime.environment;
+  if (runtime.kind === "cloudflare-worker") return `Cloudflare Worker, ${environment}`;
+  if (runtime.kind === "node-host") return `Node-Host${runtime.machine ? ` auf ${runtime.machine}` : ""}, ${environment}`;
+  const [os, ...rest] = (runtime.system ?? "").split(" ");
+  const system = os ? [SYSTEM[os] ?? os, ...rest].join(" ") : null;
+  return [`${runtime.provider}${runtime.machine ? ` auf ${runtime.machine}` : ""}`, system].filter(Boolean).join(", ");
+}
 
 /** The program that wrote the answer: the coding CLI on a machine, otherwise the provider the platform called. */
 export function programOf(by: Origin): string | null {
@@ -44,7 +80,7 @@ export function programOf(by: Origin): string | null {
 
 /** Where, with what, with which model: the one line under an answer. */
 export function originLine(by: Origin): string {
-  return [by.seat, programOf(by), by.model].filter(Boolean).join(" · ");
+  return [seatText(by), programOf(by), by.model].filter(Boolean).join(" · ");
 }
 
 const count = (value: number) => value.toLocaleString("de-DE");
@@ -64,6 +100,10 @@ export function costText(by: Origin): string {
 /** Everything stored about an answer, as label and value, for the details behind the line. */
 export function originRows(by: Origin): [string, string][] {
   const rows: [string, string][] = [["Arbeitsplatz", by.seatId === "cloud" ? "Cloud" : `${by.seat} (dein Rechner)`]];
+  if (by.runtime) {
+    rows.push(["Laufzeit", runtimeText(by.runtime)]);
+    if (by.runtime.dataRegion) rows.push(["Datenregion", by.runtime.dataRegion]);
+  }
   const program = programOf(by);
   if (program) rows.push([by.coder ? "Programm" : "Anbieter", program]);
   if (by.model) rows.push(["Modell", by.earlier?.length ? `${by.model} (davor im selben Lauf: ${by.earlier.join(", ")})` : by.model]);

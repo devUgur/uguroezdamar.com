@@ -104,6 +104,7 @@ export function nodePlatform(options: NodePlatformOptions): NodePlatform {
     AI: noInference,
     KNOWLEDGE: noVectors,
     HUB: { get: liveHub },
+    HOST: { kind: "node-host", provider: "Node.js", machine: hostname() },
   } as unknown as Env;
 
   // Threads live in the shared database (ADR 0045, R3): any host continues any of them once it holds the lease.

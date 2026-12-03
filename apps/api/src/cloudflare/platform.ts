@@ -53,6 +53,7 @@ export function platformFrom(bindings: CloudflareBindings): Env {
     WORKSTATION: bindings.WORKSTATION ? directory(bindings.WORKSTATION) : undefined,
     NODE_SESSIONS: bindings.NODE_SESSIONS ? directory(bindings.NODE_SESSIONS) : undefined,
     INFRA_USAGE: bindings.CF_ANALYTICS_TOKEN && bindings.CF_ACCOUNT_ID ? cloudflareUsage(bindings.CF_ANALYTICS_TOKEN, bindings.CF_ACCOUNT_ID) : undefined,
+    HOST: { kind: "cloudflare-worker", provider: "Cloudflare" },
   };
   built.set(bindings, env);
   return env;
