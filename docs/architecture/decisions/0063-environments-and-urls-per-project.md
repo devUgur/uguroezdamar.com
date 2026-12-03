@@ -1,6 +1,6 @@
 # ADR 0063: Umgebungen und URLs je Projekt
 
-- **Status:** angenommen mit den Empfehlungen zu UV1 bis UV8 (Owner, 03.12.2026); noch nichts gebaut, Beginn nach H2 bis H4 der [Nachverfolgbarkeit](../../product/traceability-plan.md). Entscheidungen UV1 bis UV8 im [Plan](../../product/environments-plan.md), Abschnitt 10
+- **Status:** angenommen mit den Empfehlungen zu UV1 bis UV8 (Owner, 03.12.2026); UV1 am selben Tag geändert: keine eigene Zone, Dev und Vorschau auf `workers.dev` (Abschnitt *Geändert am 03.12.2026*). E1 bis E4 gebaut. Entscheidungen im [Plan](../../product/environments-plan.md), Abschnitt 10
 - **Datum:** 03.12.2026
 - **Beteiligte:** Projektverantwortlicher
 - **Ergänzt:** [ADR 0062](0062-project-keys-and-git-traceability.md) (Deployments im Git-Spiegel, R8), [ADR 0023](0023-cloudflare-dns-and-account-boundaries.md) (Konten und Zonen), [ADR 0024](0024-agent-platform-on-cloudflare.md) (Deploy-Workflow der API)
@@ -44,7 +44,7 @@ Heute:
 6. **Schutz:**
    - `dev` und alle Vorschauen liegen hinter **Cloudflare Access** (eine Regel für alle Vorschauen des Kontos, eine Hostname-Regel für die dev-Domain). Smoke-Tests und Agenten melden sich mit Service-Tokens an.
    - Produktion ist öffentlich, mit den Sicherheitsköpfen des Projekts.
-   - Nicht-produktive Umgebungen liegen nicht unter einer Produktionsdomain, damit keine Cookies geteilt werden (UV1).
+   - Nicht-produktive Umgebungen liegen nicht unter einer Produktionsdomain, damit keine Cookies geteilt werden (UV1). Sie laufen auf Cloudflares `workers.dev`: Die Domain steht auf der Public Suffix List, jeder Worker-Hostname ist damit eine eigene Site, ohne Kauf und ohne eigene Zone.
 7. **DevSecOps ist Teil des Workflows, nicht des Projekts:**
    - Aktionen per SHA gepinnt, `permissions:` minimal, Secrets über OIDC aus Infisical, keine langlebigen Tokens im Repository.
    - Vor jedem Deployment: Secret-Scan, Abhängigkeits-Scan, statische Analyse nach UV5, die Tests des Projekts.
@@ -81,17 +81,16 @@ Heute:
 - Die GitHub App bekommt `deployments: read` und die Ereignisse `deployment` und `deployment_status`. Der Owner bestätigt das einmal auf GitHub (ADR 0046).
 - `office-deploy.yml` meldet unter `office-dev` und `office-production`, `api-deploy.yml` bleibt bei `api-dev` und `api-production`. Konvention: `<app>-<stufe>`, bei nur einer App die Stufe allein.
 - `preview_deploy` aus der Workstation wird nach E8 durch einen Start des Workflows ersetzt (`workflow_dispatch`); die Gateways der Workstation verlieren den Vorschau-Weg.
-- Eine Zone für nicht-produktive Umgebungen, Access-Regeln und Service-Tokens richtet der Owner einmal ein. Die CLI hilft dabei (`pnpm ugur env …`), legt aber nur mit dem Login des Owners an. Lokal entsteht in Cloudflare nichts.
+- Access-Regeln und Service-Tokens richtet der Owner einmal im Plattformkonto ein (E5). Lokal entsteht in Cloudflare nichts.
 - Kosten:
   - Workers Paid ist gebucht.
   - Access ist bis 50 Personen frei.
-  - Eine eigene Zone kostet die Domain.
-  - Tiefere Vorschau-Hostnamen auf eigener Domain bräuchten den Advanced Certificate Manager (UV1); `workers.dev`-Vorschauen kosten nichts.
+  - `workers.dev` kostet nichts; es wird keine Domain gekauft.
 
 ## Entschieden am 03.12.2026
 
 Der Owner hat die Empfehlungen zu UV1 bis UV8 angenommen (Plan, Abschnitt 10):
-- **UV1:** Eine eigene Zone nur für Dev und Vorschau. Vorschauen laufen vorerst auf `workers.dev`.
+- **UV1:** ~~Eine eigene Zone nur für Dev und Vorschau.~~ Geändert, siehe unten.
 - **UV2:** Dev und Vorschau laufen im Plattformkonto, Produktion im Konto des Produkts.
 - **UV3:** Die Pipeline ist der wiederverwendbare GitHub-Workflow.
 - **UV4:** Access meldet über GitHub an, mit Einmal-PIN als Rückfall; Maschinen nutzen Service-Tokens.
@@ -100,4 +99,18 @@ Der Owner hat die Empfehlungen zu UV1 bis UV8 angenommen (Plan, Abschnitt 10):
 - **UV7:** Vorschauen gibt es je PR.
 - **UV8:** Je App gibt es eine gemeinsame Vorschau-Datenbank; Projekte mit Postgres bekommen einen Neon-Branch je PR.
 
-Offen bleibt nur der Name der Zone aus UV1. Der Owner wählt und kauft ihn vor E5; bis dahin läuft Dev der anderen Projekte auf `workers.dev` hinter Access.
+## Geändert am 03.12.2026: UV1 ohne eigene Zone
+
+Der Owner will keine Domain kaufen; die Umgebungen laufen auf den Adressen, die Cloudflare selbst vergibt.
+
+| Stufe | Adresse | Beispiel |
+| --- | --- | --- |
+| Produktion | Domain des Produkts aus dem Manifest; ohne eine die `workers.dev`-Adresse des Produktions-Workers | `viralsync.io` |
+| Dev | `workers.dev`-Adresse des dev-Workers `<key>-<app>-dev` | `vrl-web-dev.<konto>.workers.dev` |
+| Vorschau | Worker Preview des dev-Workers | `pr-12-vrl-web-dev.<konto>.workers.dev` |
+
+- Dev und Produktion sind getrennte Worker; eine Verwechslung der Adressen ist ausgeschlossen.
+- `workers.dev` steht auf der Public Suffix List: Kein Cookie einer Umgebung erreicht eine andere oder die Produktion.
+- Access schützt `workers.dev` und alle Vorschauen des Kontos mit einem Klick je Worker; die Vorschauen teilen eine Regel des Kontos.
+- Für diese Plattform bleiben `api-dev.` und `office-dev.uguroezdamar.com`, weil die Zone schon dem Plattformkonto gehört.
+- Das Manifest-Feld `dev.host` (Name in der Dev-Zone) entfällt.

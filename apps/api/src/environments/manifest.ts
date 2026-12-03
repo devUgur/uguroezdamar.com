@@ -29,7 +29,6 @@ const MAX_APPS = 20;
 const MAX_BYTES = 64 * 1024;
 const ID = /^[a-z][a-z0-9-]{0,29}$/;
 const HOST = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
-const LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const PATH = /^(?!\/)(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9._/-]{1,200}$/;
 const HEALTH = /^\/[A-Za-z0-9._~/-]{0,200}$/;
 const VERCEL = /^[a-z0-9][a-z0-9._-]{0,99}$/;
@@ -96,13 +95,11 @@ function checkApp(raw: unknown, at: string, errors: string[]): ManifestApp | nul
     const dev = raw.dev;
     if (!isObject(dev)) errors.push(`${at}.dev: ein Objekt erwartet`);
     else {
-      for (const key of Object.keys(dev)) if (!["url", "host"].includes(key)) errors.push(`${at}.dev.${key}: unbekanntes Feld`);
+      for (const key of Object.keys(dev)) if (key !== "url") errors.push(`${at}.dev.${key}: unbekanntes Feld`);
       if (dev.url !== undefined) {
         devUrl = httpsUrl(dev.url);
         if (!devUrl) errors.push(`${at}.dev.url: eine https-Adresse`);
       }
-      // The host in the dev zone (UV1) gets its URL once the zone exists (E5).
-      if (dev.host !== undefined && (typeof dev.host !== "string" || !LABEL.test(dev.host))) errors.push(`${at}.dev.host: ein Name ohne Punkte, z. B. vrl-api`);
     }
   }
   if (!id || !kind || !target) return null;
@@ -182,8 +179,7 @@ export const PLATFORM_SCHEMA = {
             type: "object",
             additionalProperties: false,
             properties: {
-              url: { type: "string", format: "uri", pattern: "^https://" },
-              host: { type: "string", pattern: LABEL.source, description: "Name in der Dev-Zone (ab E5)" },
+              url: { type: "string", format: "uri", pattern: "^https://", description: "Ohne Angabe die Adresse, die das Deployment meldet (workers.dev)" },
             },
           },
           preview: { type: "boolean", description: "Vorschau je Pull Request" },
