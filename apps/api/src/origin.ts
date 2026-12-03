@@ -1,4 +1,5 @@
 import type { Env } from "./env.ts";
+import { storedOptions, type NextOption } from "./work/choices.ts";
 
 /**
  * Who produced an answer: the seat it was written at, the program and the model that wrote it, and what the run had
@@ -138,6 +139,8 @@ export interface StoredAnswer {
   ts: number;
   text: string;
   by?: Origin;
+  /** The choice under the answer (flow-plan K4). */
+  next?: NextOption[];
 }
 
 /** The answers of a conversation, oldest first, with what was stored about each. */
@@ -147,8 +150,9 @@ export async function answersOf(env: Env, tenantId: string, threadId: string, li
     .all<{ ts: number; data: string | null }>();
   return results.reverse().flatMap((row) => {
     try {
-      const data = JSON.parse(row.data ?? "{}") as { text?: unknown; by?: Origin };
-      return typeof data.text === "string" ? [{ ts: Number(row.ts), text: data.text, ...(data.by ? { by: data.by } : {}) }] : [];
+      const data = JSON.parse(row.data ?? "{}") as { text?: unknown; by?: Origin; next?: unknown };
+      const next = storedOptions(data.next);
+      return typeof data.text === "string" ? [{ ts: Number(row.ts), text: data.text, ...(data.by ? { by: data.by } : {}), ...(next ? { next } : {}) }] : [];
     } catch {
       return [];
     }
@@ -161,9 +165,9 @@ export async function answersOf(env: Env, tenantId: string, threadId: string, li
  * answers get their own entries. An answer without a match (older than the log's page, or from before origins were
  * stored) simply has none.
  */
-export function withOrigins<M extends { role: string; content: string | null }>(messages: readonly M[], answers: readonly StoredAnswer[]): (M & { at?: number; by?: Origin })[] {
+export function withOrigins<M extends { role: string; content: string | null }>(messages: readonly M[], answers: readonly StoredAnswer[]): (M & { at?: number; by?: Origin; next?: NextOption[] })[] {
   const open = [...answers];
-  const out: (M & { at?: number; by?: Origin })[] = [...messages];
+  const out: (M & { at?: number; by?: Origin; next?: NextOption[] })[] = [...messages];
   for (let index = out.length - 1; index >= 0; index -= 1) {
     const message = out[index]!;
     const text = message.role === "assistant" ? message.content?.trim() : "";
@@ -171,7 +175,7 @@ export function withOrigins<M extends { role: string; content: string | null }>(
     for (let at = open.length - 1; at >= 0; at -= 1) {
       const answer = open[at]!;
       if (answer.text.trim() !== text) continue;
-      out[index] = { ...message, at: answer.ts, ...(answer.by ? { by: answer.by } : {}) };
+      out[index] = { ...message, at: answer.ts, ...(answer.by ? { by: answer.by } : {}), ...(answer.next ? { next: answer.next } : {}) };
       open.splice(at, 1);
       break;
     }

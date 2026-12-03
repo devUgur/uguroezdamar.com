@@ -341,6 +341,23 @@ export async function updateTask(taskId: string, patch: TaskPatch): Promise<Acti
   }
 }
 
+/**
+ * A step from the choice under an answer that the platform runs itself (flow-plan K4): start a ticket or a sprint.
+ * Everything else is sent to the agent as Ugur's message; null means "not one of these".
+ */
+export async function runNextStep(action: { kind: string; targetId?: string }): Promise<ActionResult | null> {
+  if (action.kind !== "start_task" && action.kind !== "start_sprint") return null;
+  const id = action.targetId ?? "";
+  if (!TASK_ID.test(id)) return { ok: false, error: "Ungültiges Ziel." };
+  if (action.kind === "start_task") return startTask(id);
+  try {
+    await agentsApi(`/api/sprints/${id}`, await actor(), { method: "PATCH", body: { status: "active" } });
+    return { ok: true };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
 /** Starts a ready task with its assigned agent (default: chef); the run gets a conversation of its own. */
 export async function startTask(taskId: string): Promise<ActionResult & { threadId?: string }> {
   try {

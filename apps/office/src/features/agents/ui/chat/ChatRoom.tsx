@@ -10,6 +10,7 @@ import type { ModelCatalog, ThreadDetail } from "../../types";
 import { ApprovalCard } from "./ApprovalCard";
 import { ChatUsage, LogToggle } from "./ChatControls";
 import { Composer } from "./Composer";
+import { LatestChoice } from "./LatestChoice";
 import { MessageList } from "./MessageList";
 import { ModelPicker } from "./ModelPicker";
 import { unstored, type Pending } from "./pending";
@@ -148,6 +149,7 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
           ) : (
             <>
               <MessageList messages={messages} compact={compact} />
+              <LatestChoice messages={messages} busy={run.running || pending.length > 0} onSend={send} onDone={onRefresh} />
               {failure && !run.running && !pending.length ? <RunFailureNotice failure={failure} /> : null}
               <RunActivity pending={pending.map((item) => item.text)} lines={lines} running={run.running} status={run.status} compact={compact} />
             </>

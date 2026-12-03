@@ -31,7 +31,8 @@ export function MessageList({ messages, compact = false }: { messages: ChatMessa
             </li>
           );
         }
-        const tools = message.toolCalls?.map((call) => call.name) ?? [];
+        // The choice under an answer is shown as buttons, not as a tool call (flow-plan K4).
+        const tools = message.toolCalls?.map((call) => call.name).filter((name) => name !== "offer_choices") ?? [];
         return (
           <li key={index} className="flex flex-col gap-2 text-sm">
             {content ? <TypedText text={content} resume={index === newest} /> : null}

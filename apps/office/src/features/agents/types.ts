@@ -41,6 +41,17 @@ export interface ChatMessage {
   /** When an answer was written (ms) and who produced it; missing where the event log no longer has the answer. */
   at?: number;
   by?: Origin;
+  /** The choice under the answer (flow-plan K4); the office shows it under the newest answer only. */
+  next?: NextOption[];
+}
+
+/** What a next step does (apps/api/src/work/situation.ts). */
+export type NextKind = "answer_questions" | "accept" | "approvals" | "unblock" | "start_sprint" | "start_task" | "goal" | "autonomy" | "plan";
+
+export interface NextOption {
+  label: string;
+  recommended?: true;
+  action?: { kind: NextKind; projectId: string; targetId?: string };
 }
 
 export interface Approval {

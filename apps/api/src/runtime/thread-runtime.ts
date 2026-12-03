@@ -34,6 +34,8 @@ import { projectMemories } from "../tools/workspace.ts";
 import type { ToolContext } from "../tools/port.ts";
 import { toolsByName } from "../tools/registry.ts";
 import { conversationRule, SITUATION, TEAM_STATUS } from "../tools/team.ts";
+import { CHOICES_TOOL, optionsFromSituation, type NextOption } from "../work/choices.ts";
+import type { NextStep } from "../work/situation.ts";
 import { PLAN_REVISE, planConversationTools } from "../tools/work.ts";
 import { planConversation } from "../work/plan.ts";
 
@@ -474,7 +476,21 @@ export class ThreadRuntime implements AgentRuntimePort {
     let tainted = await this.privateRestricted(tenantId);
     const strictProject = project ? effectivePolicy(project) === "strict" : false;
     const privateContent = () => tainted || strictProject || Boolean(pinned && router.keepsContentPrivate(pinned));
+    // The choice under this run's answer (flow-plan K4): what the agent offered, else what the situation said.
+    let offered: NextOption[] = [];
+    let situationSteps: NextStep[] = [];
+    const conversation = !run.taskId;
     const context: ToolContext = {
+      ...(conversation
+        ? {
+            offerChoices: (options: NextOption[]) => {
+              offered = options;
+            },
+            noteSituation: (steps: NextStep[]) => {
+              situationSteps = steps;
+            },
+          }
+        : {}),
       env: this.env,
       tenantId,
       agentId,
@@ -612,7 +628,7 @@ export class ThreadRuntime implements AgentRuntimePort {
             if (error instanceof BudgetExhausted) throw error;
             return null;
           });
-          if (cheap && !cheap.message.toolCalls?.length) {
+          if (cheap && (cheap.message.toolCalls ?? []).every((call) => call.name === CHOICES_TOOL)) {
             if (held) onDelta(held);
             return cheap;
           }
@@ -623,7 +639,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       // conversation about a plan the planner reads and sends the plan back; it does not write the draft itself. The
       // developer of a machine can also file what the owner wants built: the ticket then belongs to that machine (tools/work.ts).
       tools: [
-        ...toolsByName(planTalk ? planConversationTools(definition.tools) : run.taskId ? definition.tools : [...new Set([...definition.tools, TEAM_STATUS, SITUATION, ...(seat ? ["task_create"] : [])])]),
+        ...toolsByName(planTalk ? planConversationTools(definition.tools) : run.taskId ? definition.tools : [...new Set([...definition.tools, TEAM_STATUS, SITUATION, ...(planTalk ? [] : [CHOICES_TOOL]), ...(seat ? ["task_create"] : [])])]),
         // The conversation about a plan only reads and sends the plan back; it gets no tools from outside.
         ...(planTalk ? [] : serverTools),
       ],
@@ -671,7 +687,11 @@ export class ThreadRuntime implements AgentRuntimePort {
       emit: async (event: LoopEvent) => {
         const data = (event.data ?? {}) as Record<string, unknown>;
         if (event.type === "thinking" && typeof data.step === "number") step = data.step - 1;
-        await emit(this.env, { ...base, ...(event.type === "message" && typeof data.text === "string" ? { ...event, data: { ...data, text: noticed(data.text) }, runId: run.runId } : event) });
+        const next = event.type === "message" && conversation ? (offered.length ? offered : optionsFromSituation(situationSteps)) : [];
+        await emit(this.env, {
+          ...base,
+          ...(event.type === "message" && typeof data.text === "string" ? { ...event, data: { ...data, text: noticed(data.text), ...(next.length ? { next } : {}) }, runId: run.runId } : event),
+        });
         if (event.type === "tool_call") {
           toolArgs.set(String(data.tool), typeof data.args === "string" ? data.args : JSON.stringify(data.args ?? ""));
         } else if (event.type === "tool_result" || event.type === "approval_requested") {
@@ -693,6 +713,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       delta: (step, text) => deltas.push(step, text),
       stepsDone: run.steps,
       maxSteps: stepsOf(settings),
+      finalTools: conversation ? [CHOICES_TOOL] : [],
     });
     await deltas.flush();
     run.steps = outcome.steps;

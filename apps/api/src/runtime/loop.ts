@@ -53,6 +53,11 @@ export interface LoopDeps {
   delta(step: number, text: string): void;
   /** Steps already taken in earlier stages of this run. */
   stepsDone: number;
+  /**
+   * Tools that only go with an answer (the choice under it, flow-plan K4): a turn that calls nothing else is the final
+   * answer. They run, their results are stored so the conversation stays valid, and no further model round follows.
+   */
+  finalTools?: readonly string[];
   maxSteps: number;
 }
 
@@ -125,6 +130,17 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
     await deps.history.append(turn.message);
 
     const calls = turn.message.toolCalls ?? [];
+    const final = deps.finalTools ?? [];
+    if (calls.length && calls.every((call) => final.includes(call.name))) {
+      for (const call of calls) {
+        const output = await runTool(call, deps, step);
+        await deps.history.append({ role: "tool", toolCallId: call.id, content: output.slice(0, TOOL_RESULT_CHARS) });
+      }
+      const content: unknown = turn.message.content;
+      const reply = (typeof content === "string" ? content : content == null ? "" : JSON.stringify(content)).trim() || "Wie soll es weitergehen?";
+      await deps.emit({ type: "message", data: { text: reply, step } });
+      return { kind: "done", reply, steps: step };
+    }
     if (!calls.length) {
       // The reminder is not stored: it only steers the next model call, so the chat shows no message Ugur did not write.
       if (nudges < MAX_NUDGES && specs.length && announcesUndoneWork(turn.message.content ?? "")) {
