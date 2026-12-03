@@ -43,6 +43,7 @@ import { completeUserAuthorization } from "./github/user-auth.ts";
 import { listPreviews } from "./workstation/previews.ts";
 import { handleSprints } from "./work/sprints.ts";
 import { handleTasks } from "./work/tasks.ts";
+import { ensureProjectKeys, handleKeys } from "./trace/keys.ts";
 import { HandoffError, issueHandoff, redeemHandoff } from "./handoff.ts";
 import { handlePolicies } from "./policy/routes.ts";
 import { handleInitiatives } from "./work/initiatives.ts";
@@ -528,6 +529,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   const sprints = await handleSprints(request, env, caller, path);
   if (sprints) return sprints;
 
+  const keys = await handleKeys(request, env, caller, path);
+  if (keys) return keys;
   const tasks = await handleTasks(request, env, caller, path);
   if (tasks) return tasks;
 
@@ -612,8 +615,10 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   }
 
   if (path === "/api/projects" && method === "GET") {
+    // ADR 0062, N1: a project without a key gets one from its name before anyone sees it.
+    await ensureProjectKeys(env, caller.tenantId);
     const { results } = await env.DB.prepare(
-      `SELECT id, name, repo, domain, status, visibility, model_policy, coder, placement, profile, stage, versioning, default_branch AS defaultBranch, write_mode AS writeMode
+      `SELECT id, key, name, repo, domain, status, visibility, model_policy, coder, placement, profile, stage, versioning, default_branch AS defaultBranch, write_mode AS writeMode
          FROM projects WHERE tenant_id = ? AND status = 'active' ORDER BY name`,
     )
       .bind(caller.tenantId)

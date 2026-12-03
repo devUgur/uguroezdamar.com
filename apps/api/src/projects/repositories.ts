@@ -1,3 +1,4 @@
+import { ensureProjectKeys } from "../trace/keys.ts";
 import type { Env } from "../env.ts";
 import { appConfigured, GithubAccessError, installations } from "../github/app.ts";
 import { githubToken, personalToken } from "../github/credentials.ts";
@@ -166,6 +167,8 @@ export async function registerProject(env: Env, tenantId: string, fullName: stri
     await env.DB.prepare("INSERT INTO projects (id, tenant_id, name, repo, status, visibility, default_branch, write_mode) VALUES (?, ?, ?, ?, 'active', ?, ?, 'pr-only')")
       .bind(id, tenantId, repo.name, repo.full_name, visibility, repo.default_branch)
       .run();
+    // Its key (ADR 0062) from the name at once, so the first ticket already reads KEY-1.
+    await ensureProjectKeys(env, tenantId);
     return { id, created: true };
   }
   throw new ProjectError("Kein freier Projektname gefunden.", 409);

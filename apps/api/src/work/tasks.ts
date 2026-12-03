@@ -5,6 +5,7 @@ import { threadObjectName } from "../tenancy.ts";
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
+import { findTaskIdByKey, taskKey } from "../trace/keys.ts";
 import { AGENTS } from "../agents/registry.ts";
 import { sprintBelongsTo } from "./sprints.ts";
 import { syncTaskIssue } from "../github/issues.ts";
@@ -84,6 +85,9 @@ export interface TaskRow {
   github_issue_number?: number | null;
   github_issue_url?: string | null;
   github_issue_state?: string | null;
+  /** Number within the project and the project's key (ADR 0062): together the ticket's key, e.g. UGR-42. */
+  number?: number | null;
+  project_key?: string | null;
   task_type: string;
   complexity: string;
   risk: string;
@@ -144,6 +148,8 @@ function asTask(row: TaskRow) {
   };
   return {
     id: row.id,
+    number: row.number ?? null,
+    key: taskKey(row.project_key, row.number),
     projectId: row.project_id,
     sprintId: row.sprint_id ?? null,
     seatId: row.seat_id ?? null,
@@ -198,13 +204,17 @@ async function parseBody(request: Request): Promise<Record<string, unknown> | nu
 /** The task's newest review as `r`: one row read instead of one per column. */
 const LATEST_REVIEW = "/* tenant:parent */ LEFT JOIN task_reviews r ON r.id = (SELECT x.id FROM task_reviews x WHERE x.task_id = t.id ORDER BY x.created_at DESC, x.id DESC LIMIT 1)";
 
+/** The ticket's project as `p`, for its key (ADR 0062). */
+const PROJECT_KEY = "LEFT JOIN projects p ON p.id = t.project_id AND p.tenant_id = t.tenant_id";
+
 export async function loadTask(env: Env, tenantId: string, id: string): Promise<TaskRow | null> {
   return env.DB.prepare(
     `SELECT t.*, a.name AS agent_name, a.role AS agent_role,
        (SELECT id FROM threads WHERE task_id = t.id AND archived = 0 ORDER BY updated_at DESC LIMIT 1) AS thread_id,
        r.id AS review_id, r.status AS review_status, r.verdict AS review_verdict, r.summary AS review_summary, r.findings AS review_findings,
-       r.evidence AS review_evidence, r.error AS review_error, r.thread_id AS review_thread_id, r.created_at AS review_created_at
-       FROM tasks t LEFT JOIN agents a ON a.id = t.agent_id ${LATEST_REVIEW} WHERE t.tenant_id = ? AND t.id = ?`,
+       r.evidence AS review_evidence, r.error AS review_error, r.thread_id AS review_thread_id, r.created_at AS review_created_at,
+       p.key AS project_key
+       FROM tasks t LEFT JOIN agents a ON a.id = t.agent_id ${LATEST_REVIEW} ${PROJECT_KEY} WHERE t.tenant_id = ? AND t.id = ?`,
   ).bind(tenantId, id).first<TaskRow>();
 }
 
@@ -274,12 +284,16 @@ export async function createTask(env: Env, caller: Caller, input: Record<string,
   }
   const id = crypto.randomUUID();
   await env.DB.batch([
+    // The ticket's number (ADR 0062): the project's counter moves on in the same transaction as the insert, so two
+    // tickets created at once never share a number, and a number is never handed out again.
+    env.DB.prepare("UPDATE projects SET next_number = next_number + 1 WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, projectId),
     env.DB.prepare(
       `INSERT INTO tasks (id, tenant_id, project_id, sprint_id, parent_id, kind, role, title, input, description, acceptance_criteria, priority, story_points, created_by, status,
         task_type, complexity, risk, uncertainty, required_skills, capabilities, context_scope, model_tier, reasoning, execution_mode, review_level,
-        max_input_tokens, max_output_tokens, max_cost_usd, planned_confidence, classification_version, manual_override, effective_alias)
+        max_input_tokens, max_output_tokens, max_cost_usd, planned_confidence, classification_version, manual_override, effective_alias, number)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'backlog',
-        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+        (SELECT next_number - 1 FROM projects WHERE tenant_id = ? AND id = ?))`,
     ).bind(
       id, caller.tenantId, projectId, sprintId, parentId, kind, role, title,
       // `input` is the legacy copy of the description; the column list needs a value for it.
@@ -290,6 +304,7 @@ export async function createTask(env: Env, caller: Caller, input: Record<string,
       intelligence.modelTier, intelligence.reasoning, intelligence.executionMode, intelligence.reviewLevel,
       intelligence.maxInputTokens, intelligence.maxOutputTokens, intelligence.maxCostUsd, intelligence.confidence,
       intelligence.classificationVersion, intelligence.manualOverride ? 1 : 0, intelligence.effectiveAlias,
+      caller.tenantId, projectId,
     ),
     ...(seatId ? [env.DB.prepare("UPDATE tasks SET seat_id = ? WHERE tenant_id = ? AND id = ?").bind(seatId, caller.tenantId, id)] : []),
     ...dependsOn.map((dependency) => env.DB.prepare("INSERT OR IGNORE INTO task_dependencies (tenant_id, task_id, depends_on) VALUES (?, ?, ?)").bind(caller.tenantId, id, dependency)),
@@ -307,15 +322,24 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
     const query = `SELECT t.*, a.name AS agent_name, a.role AS agent_role,
       (SELECT id FROM threads WHERE task_id = t.id AND archived = 0 ORDER BY updated_at DESC LIMIT 1) AS thread_id,
       r.id AS review_id, r.status AS review_status, r.verdict AS review_verdict, r.summary AS review_summary, r.findings AS review_findings,
-      r.evidence AS review_evidence, r.error AS review_error, r.thread_id AS review_thread_id, r.created_at AS review_created_at
+      r.evidence AS review_evidence, r.error AS review_error, r.thread_id AS review_thread_id, r.created_at AS review_created_at,
+      p.key AS project_key
       FROM tasks t
-      LEFT JOIN agents a ON a.id = t.agent_id ${LATEST_REVIEW} WHERE t.tenant_id = ? ${projectId ? "AND t.project_id = ?" : ""}
+      LEFT JOIN agents a ON a.id = t.agent_id ${LATEST_REVIEW} ${PROJECT_KEY} WHERE t.tenant_id = ? ${projectId ? "AND t.project_id = ?" : ""}
       ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,
       t.updated_at DESC LIMIT 300`;
     const result = projectId
       ? await env.DB.prepare(query).bind(caller.tenantId, projectId).all<TaskRow>()
       : await env.DB.prepare(query).bind(caller.tenantId).all<TaskRow>();
     return json(result.results.map(asTask));
+  }
+
+  // A ticket by its key (ADR 0062), also through an old key of its project: GET /api/tasks/by-key/UGR-42.
+  const byKey = path.match(/^\/api\/tasks\/by-key\/([A-Za-z0-9-]{3,20})$/);
+  if (byKey && request.method === "GET") {
+    const taskId = await findTaskIdByKey(env, caller.tenantId, byKey[1] ?? "");
+    const task = taskId ? await loadTask(env, caller.tenantId, taskId) : null;
+    return task ? json(asTask(task)) : json({ error: "Kein Ticket mit diesem Schlüssel." }, 404);
   }
 
   if (path === "/api/tasks" && request.method === "POST") {

@@ -1,6 +1,8 @@
 /** Shapes of the agent API's project routes (apps/api/src/projects, apps/api/src/index.ts). */
 export interface Project {
   id: string;
+  /** Short key of the project (ADR 0062), e.g. UGR; its tickets read UGR-42. Null until the API gave it one. */
+  key: string | null;
   name: string;
   repo: string | null;
   domain: string | null;
@@ -72,6 +74,8 @@ export type TaskStatus = "backlog" | "ready" | "in_progress" | "review" | "qa" |
 /** The part of a task the project page shows (GET /api/tasks?project=…). */
 export interface ProjectTask {
   id: string;
+  /** The ticket's key (ADR 0062), e.g. UGR-42; null for tickets without a project key yet. */
+  key: string | null;
   projectId: string | null;
   sprintId: string | null;
   title: string;

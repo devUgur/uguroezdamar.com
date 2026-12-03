@@ -1,6 +1,6 @@
 import "server-only";
 
-import { agentsApi } from "@/src/adapters/agents-api";
+import { agentsApi, AgentsApiError } from "@/src/adapters/agents-api";
 import { requireSession } from "@/src/adapters/session";
 import { reason } from "@/src/adapters/viewer";
 import { PROJECT_ID } from "@/src/lib/action";
@@ -28,6 +28,21 @@ export async function getProjects(): Promise<Projects> {
   const { email, canManage } = await requireSession("/settings/projects");
   const [projects, connections] = await Promise.all([part(agentsApi<Project[]>("/api/projects", email)), fetchConnections(email)]);
   return { projects, ...connections, canManage };
+}
+
+/** A ticket key as people write it (UGR-42, ugr-42); the API resolves old keys of a project too (ADR 0062). */
+const TICKET_KEY = /^[A-Za-z][A-Za-z0-9]{1,5}-\d{1,7}$/;
+
+/** Where a ticket key leads: its id and project, or null when no ticket has it. */
+export async function findTaskByKey(key: string): Promise<{ id: string; projectId: string | null } | null> {
+  const { email } = await requireSession(`/t/${encodeURIComponent(key)}`);
+  if (!TICKET_KEY.test(key)) return null;
+  try {
+    return await agentsApi<{ id: string; projectId: string | null }>(`/api/tasks/by-key/${key}`, email, { quiet: true });
+  } catch (error) {
+    if (error instanceof AgentsApiError && error.status === 404) return null;
+    throw error;
+  }
 }
 
 export interface ProjectNote {

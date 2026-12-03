@@ -154,7 +154,7 @@ export const InspectorContent = memo(function InspectorContent({ selection, tab,
       const task = board.tasks.find((entry) => entry.id === selection.id);
       if (!task) return <Missing what="Aufgabe" onBack={back} />;
       return (
-        <Panel title={task.title} kicker={`${STATUS_LABEL[task.status]} · ${projectName(task.projectId)}`} onBack={back}>
+        <Panel title={task.title} kicker={[task.key, STATUS_LABEL[task.status], projectName(task.projectId)].filter(Boolean).join(" · ")} onBack={back}>
           <TaskDetail key={task.id} task={task} agents={agents} delivery={board.deliveries.find((delivery) => delivery.taskId === task.id) ?? null} onChanged={onChanged} />
         </Panel>
       );

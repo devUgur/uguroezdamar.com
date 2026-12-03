@@ -3,6 +3,7 @@ import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { GithubAccessError } from "./app.ts";
 import { githubToken } from "./credentials.ts";
+import { issueTitle, taskKey } from "../trace/keys.ts";
 
 interface GitHubIssue {
   number: number;
@@ -28,12 +29,12 @@ function issueBody(task: { description: string | null; acceptance_criteria: stri
 export async function syncTaskIssue(env: Env, caller: Caller, taskId: string): Promise<{ number: number; url: string; state: string }> {
   if (!caller.scopes.includes("github:write")) throw new GithubAccessError("Nur der Owner darf Aufgaben mit GitHub synchronisieren.", 403);
   const task = await env.DB.prepare(
-    "SELECT t.id, t.title, t.description, t.acceptance_criteria, t.github_issue_number, p.repo " +
+    "SELECT t.id, t.title, t.description, t.acceptance_criteria, t.github_issue_number, t.number, p.repo, p.key " +
     "FROM tasks t JOIN projects p ON p.id = t.project_id AND p.tenant_id = t.tenant_id " +
     "WHERE t.tenant_id = ? AND t.id = ? AND p.status = 'active'",
   ).bind(caller.tenantId, taskId).first<{
     id: string; title: string; description: string | null; acceptance_criteria: string | null;
-    github_issue_number: number | null; repo: string | null;
+    github_issue_number: number | null; number: number | null; repo: string | null; key: string | null;
   }>();
   if (!task) throw new GithubAccessError("Aufgabe oder aktives Repository nicht gefunden.", 404);
   const repo = parseRepo(task.repo);
@@ -42,7 +43,7 @@ export async function syncTaskIssue(env: Env, caller: Caller, taskId: string): P
   const path = "/repos/" + encodeURIComponent(repo.owner) + "/" + encodeURIComponent(repo.name) + "/issues";
   const init: RequestInit = {
     method: task.github_issue_number ? "PATCH" : "POST",
-    body: JSON.stringify({ title: task.title, body: issueBody(task) }),
+    body: JSON.stringify({ title: issueTitle(taskKey(task.key, task.number), task.title), body: issueBody(task) }),
     headers: { "content-type": "application/json" },
   };
   const issue = await githubApiRequest<GitHubIssue>(task.github_issue_number ? path + "/" + task.github_issue_number : path, init, token);

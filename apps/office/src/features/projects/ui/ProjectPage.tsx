@@ -10,6 +10,7 @@ import { ModelPolicy } from "./ModelPolicy";
 import { NewSprint } from "./NewSprint";
 import { Placement } from "./Placement";
 import { ProjectGoal } from "./ProjectGoal";
+import { ProjectKey } from "./ProjectKey";
 import { ProjectProfile } from "./ProjectProfile";
 import { SprintBox } from "./SprintBox";
 import { TaskLine } from "./TaskLine";
@@ -23,7 +24,7 @@ export function ProjectPage({ data }: { data: ProjectDetail }) {
   const of = (sprintId: string) => tasks.filter((task) => task.sprintId === sprintId);
   return (
     <Page
-      title={project?.name ?? "Projekt"}
+      title={project ? (project.key ? `${project.name} · ${project.key}` : project.name) : "Projekt"}
       intro={project ? `${project.repo ?? "ohne Repository"} · ${project.visibility === "private" ? "privat" : "öffentlich"} · Ziel ${project.defaultBranch}` : undefined}
       actions={
         <>
@@ -59,6 +60,9 @@ export function ProjectPage({ data }: { data: ProjectDetail }) {
           </Block>
           <Block title="Ziel" hint="PRODUCT.md im Repository: wozu das Projekt da ist und woran es sich messen lässt. Jede Planung richtet sich danach.">
             <ProjectGoal view={data.goal} projectId={project.id} hasRepo={Boolean(project.repo)} canManage={canManage} />
+          </Block>
+          <Block title="Kürzel" hint="Der Name, unter dem die Tickets dieses Projekts erscheinen: auf der Tafel, in GitHub-Issues und künftig in Branches und Commits.">
+            <ProjectKey project={project} canManage={canManage} />
           </Block>
           <Block title="Projektprofil" hint="Typ, Phase und Versionierung: danach fragt der Eingang, plant der Planer und prüft die QA.">
             <ProjectProfile project={project} canManage={canManage} />

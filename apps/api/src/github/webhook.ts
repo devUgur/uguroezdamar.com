@@ -1,3 +1,4 @@
+import { titleFromIssue } from "../trace/keys.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 
@@ -121,7 +122,7 @@ export async function handleGithubWebhook(request: Request, env: Env): Promise<R
       if (task.github_issue_updated_at !== null && updatedAt <= task.github_issue_updated_at) continue;
       await env.DB.prepare(
         "UPDATE tasks SET title = ?, description = ?, acceptance_criteria = ?, github_issue_url = ?, github_issue_state = ?, github_issue_updated_at = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?",
-      ).bind(issue.title?.slice(0, 200) ?? "GitHub Issue", fields.description?.slice(0, 10_000) ?? null,
+      ).bind(issue.title ? titleFromIssue(issue.title).slice(0, 200) : "GitHub Issue", fields.description?.slice(0, 10_000) ?? null,
         fields.acceptance?.slice(0, 5_000) ?? null, issue.html_url ?? null, issue.state ?? "open",
         updatedAt, task.tenant_id, task.id).run();
       await emit(env, {

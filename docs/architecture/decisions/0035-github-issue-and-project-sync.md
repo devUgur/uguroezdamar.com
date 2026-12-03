@@ -3,6 +3,7 @@
 - Status: accepted for Issue sync; Projects V2 is gated
 - Datum: 2026-11-26
 - Ergänzt: ADR 0026, ADR 0031 und ADR 0032
+- Teilweise geändert: Punkt 2 durch [ADR 0062](0062-project-keys-and-git-traceability.md) (03.12.2026). Ein Issue setzt weiter keinen Status; ein Merge in den Integrationsbranch mit grüner CI darf ein Ticket abschließen, wirksam mit Schritt N5
 
 ## Entscheidung
 

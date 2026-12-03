@@ -30,6 +30,7 @@ export type EventType =
   | "agent_handoff"
   | "project_policy_changed"
   | "project_profile_changed"
+  | "project_key_changed"
   | "project_goal_approved"
   | "policy_allowed"
   | "workflow_updated"

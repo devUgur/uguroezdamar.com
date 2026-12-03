@@ -3,8 +3,8 @@
 - **Stand:** 03.12.2026, geprüft gegen den Code auf `dev` (`4191189`)
 - **Zweck:** Jedes Projekt bekommt ein Kürzel und jedes Ticket eine Nummer (`UGR-42`). Commits, Branches, Pull Requests, CI-Läufe und Deployments werden diesen Tickets automatisch zugeordnet. Das Office zeigt je Projekt einen Commit-Graphen wie VS Code und je Ticket, was in Git dazu geschah. Merges und grüne CI führen Tickets ohne Handgriff weiter.
 - **Besitzer:** Owner (Ugur)
-- **Entscheidung dazu:** [ADR 0062](../architecture/decisions/0062-project-keys-and-git-traceability.md) (vorgeschlagen)
-- **Verhältnis zum Masterplan:** Vorschlag. Er ergänzt die Kette **Ziel → Plan → Ticket → Code → QA → Merge** ([ADR 0059](../architecture/decisions/0059-product-cycle-from-goal-to-merge.md)) um die Spur, die jedes Glied in Git hinterlässt. Die Schritte N1 bis N8 kommen erst nach Freigabe in die Reihenfolge des [Masterplans](office-master-plan.md).
+- **Entscheidung dazu:** [ADR 0062](../architecture/decisions/0062-project-keys-and-git-traceability.md) (angenommen 03.12.2026, mit den Empfehlungen zu NV1 bis NV10)
+- **Verhältnis zum Masterplan:** Freigegeben am 03.12.2026; N1 ist gebaut. Er ergänzt die Kette **Ziel → Plan → Ticket → Code → QA → Merge** ([ADR 0059](../architecture/decisions/0059-product-cycle-from-goal-to-merge.md)) um die Spur, die jedes Glied in Git hinterlässt. Die Schritte N1 bis N8 kommen erst nach Freigabe in die Reihenfolge des [Masterplans](office-master-plan.md).
 
 ## 1. Kurz
 
@@ -287,6 +287,19 @@ Senkrecht geschnitten: Jeder Schritt enthält Daten, API, Oberfläche und Szenar
 | **N6 Verlauf im Office** | Layout, Fensterung, Detail-Drawer, Diff, Vergleich, Filter, Live | Projekt → *Verlauf*: Graph wie in VS Code, Klick auf einen Commit zeigt Ticket, PR, CI, Dateien und Diff | N3 |
 | **N7 Entwicklung am Ticket und Deployments** | Block *Entwicklung*, Symbole auf der Tafel, `environment:` in den Workflows, `deployment_status`, R8 | Ticket zeigt Branch, Commits, PR, CI und „dev ✓ seit …, Produktion –“ | N3, N5 |
 | **N8 Pipeline und Kennzahlen** | Check „Nachverfolgung“, Release-Notizen, Skill `release`, DORA-Werte auf *Qualität* | PR ohne Schlüssel zeigt den Hinweis; der PR `dev` → `main` listet seine Tickets; *Qualität* zeigt die vier Werte | N5, N7 |
+
+### Stand N1 (03.12.2026)
+
+| Teil | Stand |
+| --- | --- |
+| Daten | gebaut: Migration `0059_project_keys.sql`. `projects.key` (eindeutig je Mandant), `projects.next_number`, Tabelle `project_key_aliases`, `tasks.number` (eindeutig je Projekt). Bestehende Tickets je Projekt nach Anlage durchnummeriert; Postgres-Schema nachgezogen |
+| Kürzel | gebaut: `trace/keys.ts`. Vorschlag ohne Modell aus dem Namen (`uguroezdamar.com` → `UGR`, `ViralSync` → `VS`), gesperrte Wörter, Ziffer bei Kollision. Ein Projekt ohne Kürzel bekommt es beim Verbinden und beim Laden der Projektliste. `PUT /api/projects/:id/key` (nur der Owner) behält das alte Kürzel als Alias; ein Alias geht nie an ein anderes Projekt, das eigene alte Kürzel lässt sich zurückholen |
+| Nummer | gebaut: Vergabe in `createTask`, Zähler und Einfügen in einer Transaktion. Jede Ticketanlage läuft dort durch (Tafel, Planung, Plan-Patch, Ziel, Regression) |
+| Auflösen | gebaut: `GET /api/tasks/by-key/UGR-42`, auch über Aliase; im Office `/t/UGR-42` als Weiterleitung auf die Tafel mit geöffnetem Ticket |
+| Anzeige | gebaut: Schlüssel auf jeder Karte der Tafel, im Kopf des Tickets im Inspector, in Backlog und Sprints der Projektseite, Kürzel im Seitentitel. Block *Kürzel* auf der Projektseite zum Ändern. Ausgabe der API: `key` und `number` an jedem Ticket, `key` an jedem Projekt |
+| GitHub-Issues | gebaut: Titel `UGR-42: Titel`; der Issue-Webhook schreibt den Titel ohne den Schlüssel zurück |
+| Beweis | `tests/project-keys.test.ts` (Vorschlag, Sperrliste, Parser, Nummern je Projekt, gleichzeitige Anlage, Ändern mit Alias und Rechten, Auflösen, Issue-Titel), auf SQLite und Postgres |
+| Offen | Abnahme auf dev im Browser. Schlüssel im Chat als Link und an den Figuren im Office folgen mit N4 und S3, die Suche nach Schlüsseln mit N6 |
 
 - **Nebeneinander möglich:** N1 und N2 haben keine gemeinsamen Dateien. N4 und N6 können parallel laufen, sobald N3 steht.
 - **Zuerst N1:** Der Schlüssel ist ohne alles andere sofort nützlich, und jeder spätere Schritt baut auf ihm auf.

@@ -265,6 +265,8 @@ export type TaskStatus = (typeof TASK_STATUSES)[number];
 /** A work item as the office board shows it (agent API: GET /api/tasks). */
 export interface OfficeTask {
   id: string;
+  /** The ticket's key (ADR 0062), e.g. UGR-42; null while its project has no key. */
+  key: string | null;
   projectId: string | null;
   title: string;
   status: TaskStatus;

@@ -16,7 +16,7 @@ import { absentFrom, DEVELOPER, peopleOf, personOf, personOfThread, signsOf, spe
 import { useOfficeLive } from "./useOfficeLive";
 
 /** Live events after which the board data is stale. */
-const WORK_EVENT = /^(task_|approval_|policy_|workflow_|node_|agent_handoff$|local_implementation$|project_policy_changed$|project_profile_changed$|project_goal_approved$|message$|stopped$|error$)/;
+const WORK_EVENT = /^(task_|approval_|policy_|workflow_|node_|agent_handoff$|local_implementation$|project_policy_changed$|project_profile_changed$|project_key_changed$|project_goal_approved$|message$|stopped$|error$)/;
 
 /**
  * Everything the office shows, live: what the agents do, the simulation that moves them, and the work of the scope.

@@ -127,6 +127,16 @@ export async function setProfile(_: ActionState | null, form: FormData): Promise
   });
 }
 
+/** The project's key (ADR 0062); the API checks format, collisions and old keys of other projects. */
+export async function setProjectKey(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction("providers:write", async ({ actor, scopes }) => {
+    const key = field(form, "key").trim().toUpperCase();
+    const result = await agentsApi<{ key: string; previous: string | null }>(`/api/projects/${projectId(form)}/key`, actor, { method: "PUT", body: { key }, scopes });
+    revalidatePath("/", "layout");
+    return result.previous && result.previous !== result.key ? `Kürzel ist jetzt ${result.key}; ${result.previous} bleibt als alter Name gültig.` : `Kürzel ist ${result.key}.`;
+  });
+}
+
 /** Starts or refreshes the knowledge index; it runs in the background in stages. */
 export async function reindexKnowledge(_: ActionState | null, form: FormData): Promise<ActionState> {
   return ownerAction(null, async ({ actor }) => {
