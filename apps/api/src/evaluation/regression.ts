@@ -3,6 +3,7 @@ import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { githubToken } from "../github/credentials.ts";
 import { createTask } from "../work/tasks.ts";
+import { transitionStatements } from "../work/transition.ts";
 import { pullRequestBranch } from "../workflow/branch.ts";
 import { cancelWorkflow, startDelivery, WorkflowError } from "../workflow/engine.ts";
 import { type Outcome, outcomeOf, type StepRow } from "./scorecard.ts";
@@ -214,7 +215,10 @@ export async function startRound(env: Env, caller: Caller, input: Record<string,
       continue;
     }
     await env.DB.batch([
-      env.DB.prepare("/* tenant:parent */ UPDATE tasks SET status = 'ready', base_sha = ?, eval_round_id = ?, updated_at = unixepoch() WHERE id = ?").bind(entry.baseSha, roundId, created.task.id),
+      ...transitionStatements(env, {
+        tenantId: caller.tenantId, taskId: created.task.id, from: ["backlog"], to: "ready", source: "workflow", actor: caller.actor, reason: "Regressionsrunde",
+        set: { sql: "base_sha = ?, eval_round_id = ?", binds: [entry.baseSha, roundId] },
+      }),
       env.DB.prepare("INSERT INTO eval_round_cases (tenant_id, round_id, case_id, task_id, position) VALUES (?, ?, ?, ?, ?)").bind(caller.tenantId, roundId, entry.id, created.task.id, tickets),
     ]);
     tickets += 1;
@@ -372,7 +376,9 @@ export async function closeRound(env: Env, caller: Caller, roundId: string): Pro
   await env.DB.batch([
     env.DB.prepare("UPDATE eval_rounds SET status = 'closed', closed_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, roundId),
     // Off the board without the side effects of an accepted ticket: nothing was delivered.
-    env.DB.prepare("UPDATE tasks SET status = 'done', updated_at = unixepoch() WHERE tenant_id = ? AND eval_round_id = ? AND status <> 'done'").bind(caller.tenantId, roundId),
+    ...transitionStatements(env, {
+      tenantId: caller.tenantId, where: { sql: "eval_round_id = ?", binds: [roundId] }, from: "any", to: "done", source: "workflow", actor: caller.actor, reason: "Regressionsrunde geschlossen",
+    }),
   ]);
   await emit(env, { tenantId: caller.tenantId, projectId: round.project_id, type: "regression_round", data: { change: "closed", roundId, left, by: caller.actor } });
   return { closed: true, left };

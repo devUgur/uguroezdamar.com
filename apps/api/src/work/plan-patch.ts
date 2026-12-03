@@ -4,6 +4,7 @@ import { findCycle } from "../workflow/plan-draft.ts";
 import type { PatchOp, PlanPatch } from "../workflow/review.ts";
 import { type PlanTicket, type PlanView, planOf } from "./plan.ts";
 import { createTask } from "./tasks.ts";
+import { transitionStatements } from "./transition.ts";
 
 /**
  * A change to an approved plan (ADR 0059, Z4): after a sprint the review does not plan anew but sends operations against
@@ -216,7 +217,12 @@ export async function applyPatch(env: Env, caller: Caller, input: { projectId: s
   }
   const changes = input.patch.ops.flatMap((op) => {
     if (op.op === "move") return [env.DB.prepare("UPDATE tasks SET sprint_id = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ? AND status IN ('backlog', 'ready')").bind(idOf(op.sprint), caller.tenantId, idOf(op.ticket))];
-    if (op.op === "drop") return [env.DB.prepare("UPDATE tasks SET sprint_id = NULL, status = 'backlog', updated_at = unixepoch() WHERE tenant_id = ? AND id = ? AND status IN ('backlog', 'ready')").bind(caller.tenantId, idOf(op.ticket))];
+    if (op.op === "drop") {
+      return [
+        env.DB.prepare("UPDATE tasks SET sprint_id = NULL, updated_at = unixepoch() WHERE tenant_id = ? AND id = ? AND status IN ('backlog', 'ready')").bind(caller.tenantId, idOf(op.ticket)),
+        ...transitionStatements(env, { tenantId: caller.tenantId, taskId: idOf(op.ticket), from: ["ready"], to: "backlog", source: "workflow", actor: caller.actor, reason: "aus dem Plan genommen" }),
+      ];
+    }
     return [];
   });
   if (changes.length) await env.DB.batch(changes);

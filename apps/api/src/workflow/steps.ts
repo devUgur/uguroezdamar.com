@@ -12,6 +12,7 @@ import { projectProfile } from "../projects/policy.ts";
 import { SeatWait } from "./waits.ts";
 import { CHANGE_REQUEST, discardDraft } from "../work/plan.ts";
 import { loadTask, startTaskReview } from "../work/tasks.ts";
+import { transitionTask } from "../work/transition.ts";
 import { pullRequestBranch } from "./branch.ts";
 import { HANDOFF_RULE } from "./delivery.ts";
 import { FLOW_DEFINITIONS, flowDefinition, stepDefinition, stepLabel } from "./flows.ts";
@@ -103,7 +104,7 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
 
   try {
     if (definition.produces === "verdict") {
-      await env.DB.prepare("/* tenant:parent */ UPDATE tasks SET status = 'review', updated_at = unixepoch() WHERE id = ? AND status = 'in_progress'").bind(task.id).run();
+      await transitionTask(env, { tenantId: caller.tenantId, taskId: task.id, from: ["in_progress"], to: "review", source: "workflow", actor: definition.agentId, reason: `${stepLabel(run.kind, step)} beginnt` });
       const reviewable = await loadTask(env, caller.tenantId, task.id);
       if (!reviewable) throw new Error("Aufgabe nicht gefunden.");
       const response = await startTaskReview(env, caller, reviewable, threadId);

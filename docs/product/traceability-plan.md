@@ -160,7 +160,7 @@ Tafel (`TaskCard`, `TaskLine`), Ticketdetail, Vorhaben und Plan, Chat (ein `UGR-
 - Eine Funktion `transitionTask(env, { taskId, to, source, actor, evidence, note })` in `work/transition.ts`.
 - Sie prüft den Übergang gegen eine Tabelle je Quelle: `owner`, `workflow`, `git`.
 - Sie schreibt Status, `completion_note`, `completed_by` und `completed_at` und sendet `task_updated` mit Quelle und Beleg.
-- Die acht verstreuten `UPDATE tasks SET status` gehen alle durch sie.
+- Die verstreuten `UPDATE tasks SET status` gehen alle durch sie (beim Bau waren es achtzehn in acht Dateien).
 - Ein Wächter-Test verbietet neue rohe Statusänderungen, wie `tests/api-tenancy.test.ts` es für `tenant_id` tut.
 
 ### 6.4 Regeln (deterministisch, ohne Modell)
@@ -280,7 +280,7 @@ Senkrecht geschnitten: Jeder Schritt enthält Daten, API, Oberfläche und Szenar
 | Schritt | Inhalt | Abnahme auf dev | Hängt ab von |
 | --- | --- | --- | --- |
 | **N1 Schlüssel** | `projects.key`, Aliase, `tasks.number`, atomare Vergabe, Rückfüllen; Kürzel setzen im Office; Anzeige auf Tafel, Ticket, Chat, Issue-Titel; `/t/UGR-42`, `by-key` | Jedes Ticket zeigt `UGR-…`; ein neues bekommt die nächste Nummer; `/t/UGR-1` öffnet es | – |
-| **N2 Statusübergänge an einer Stelle** | `transitionTask`, die acht Stellen umgestellt, Wächter-Test | Kein sichtbarer Unterschied; alle bisherigen Tests grün, das Protokoll nennt die Quelle jedes Wechsels | – |
+| **N2 Statusübergänge an einer Stelle** | `transitionTask`, alle Stellen umgestellt, Wächter-Test | Kein sichtbarer Unterschied; alle bisherigen Tests grün, das Protokoll nennt die Quelle jedes Wechsels | – |
 | **N3 Git-Spiegel** | Tabellen, Webhook je Ereignis, Manifest, Nachladen, Abgleich im Cron, Parser, `work_links` | Push auf dev → Commit mit Ticketbezug in Sekunden über die API; ein Repository einlesen | N1 (für Bezüge) |
 | **N4 Konvention der Agenten** | Branch `agent/UGR-42-…`, Trailer, PR-Titel und -Text, Trailer im CLI, Hook und `pnpm ugur ticket`, Autolinks | Ein Agenten-Ticket erzeugt Branch, Commit und PR mit Schlüssel; auf GitHub ist `UGR-42` ein Link | N1 |
 | **N5 Regeln** | R1 bis R9, `trace_policy`, `pending` bis CI grün, Nachtrag zu ADR 0035 | Commit „Closes UGR-42“ auf dev → CI grün → Ticket `done` mit Beleg. PR auf GitHub von Hand gemergt → Ticket `done` | N2, N3 |
@@ -300,6 +300,17 @@ Senkrecht geschnitten: Jeder Schritt enthält Daten, API, Oberfläche und Szenar
 | GitHub-Issues | gebaut: Titel `UGR-42: Titel`; der Issue-Webhook schreibt den Titel ohne den Schlüssel zurück |
 | Beweis | `tests/project-keys.test.ts` (Vorschlag, Sperrliste, Parser, Nummern je Projekt, gleichzeitige Anlage, Ändern mit Alias und Rechten, Auflösen, Issue-Titel), auf SQLite und Postgres |
 | Offen | Abnahme auf dev im Browser. Schlüssel im Chat als Link und an den Figuren im Office folgen mit N4 und S3, die Suche nach Schlüsseln mit N6 |
+
+### Stand N2 (03.12.2026)
+
+| Teil | Stand |
+| --- | --- |
+| Daten | gebaut: Migration `0062_task_transitions.sql`. Tabelle `task_transitions` (von, nach, Quelle `owner`/`workflow`/`git`, wer, warum, Beleg, Zeitpunkt), mandantengebunden, im Datenkatalog unter *Arbeit*; Postgres-Schema nachgezogen |
+| Funktion | gebaut: `work/transition.ts`. `transitionStatements` gibt Protokollzeile und Änderung für einen Batch des Aufrufers, `transitionTask` führt beide aus. Ein Wechsel nennt einen Ticket-Id oder eine Bedingung (ein ganzer Sprint, eine Regressionsrunde); protokolliert werden genau die Tickets, die sich bewegen. `done` mit Abnahme setzt Notiz, Abnehmer und Zeitpunkt. Ein unerlaubter Übergang ist ein Fehler im Code (`TransitionError`), nie still ignoriert |
+| Tabellen je Quelle | `owner`: die Züge der Tafel wie bisher. `workflow`: Starten, Zurückgeben, Review, QA, Rücksprung nach QA, Blockieren, Abschluss per Merge oder Rundenende. `git`: noch leer, die Regeln kommen mit N5 |
+| Umgestellt | Tafel (PATCH), Lauf starten und zurückgeben, QA starten und zurücksetzen, Ende eines Laufs und einer QA, Ablauf-Engine (Start, Warten auf Ugur, weitere Runde, Merge-Konflikt, Sprintstart), Schritt Review, Abschluss nach Merge, Regressionsrunde (Start und Ende), Plan-Patch (Ticket aus dem Plan). `task_updated` senden weiterhin die Aufrufer |
+| Beweis | `tests/task-transitions.test.ts`: Wächter (kein `status =` in einem `UPDATE tasks` außerhalb von `work/transition.ts`), Regeln je Quelle, Protokoll von Hand und im Bulk, kein Eintrag ohne Bewegung, Abnahme, fremder Mandant; auf SQLite und Postgres. Alle bisherigen Tests unverändert grün |
+| Offen | Den Verlauf eines Tickets zeigt das Office mit N7 (Block *Entwicklung*); `transitionsOf` liefert ihn schon |
 
 - **Nebeneinander möglich:** N1 und N2 haben keine gemeinsamen Dateien. N4 und N6 können parallel laufen, sobald N3 steht.
 - **Zuerst N1:** Der Schlüssel ist ohne alles andere sofort nützlich, und jeder spätere Schritt baut auf ihm auf.

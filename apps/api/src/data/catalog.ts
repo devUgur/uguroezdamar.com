@@ -20,6 +20,7 @@ const table = (group: DataGroup, name: string, label: string, order: string, ten
 
 export const DATA_TABLES: readonly DataTable[] = [
   table("Arbeit", "tasks", "Aufgaben", "updated_at"),
+  table("Arbeit", "task_transitions", "Statuswechsel", "at"),
   table("Arbeit", "task_reviews", "QA-Prüfungen", "created_at"),
   table("Arbeit", "task_outcomes", "Ergebnisse je Aufgabe", "recorded_at"),
   table("Arbeit", "task_dependencies", "Abhängigkeiten", "task_id"),

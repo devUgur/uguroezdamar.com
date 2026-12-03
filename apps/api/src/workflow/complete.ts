@@ -4,6 +4,7 @@ import { emit } from "../events.ts";
 import { githubToken } from "../github/credentials.ts";
 import { AUTOMATIONS, reaches } from "../policy/catalog.ts";
 import { loadProjectPolicy } from "../policy/engine.ts";
+import { transitionTask } from "../work/transition.ts";
 import { onTicket } from "./flows.ts";
 import type { WorkflowRunRow } from "./steps.ts";
 
@@ -119,10 +120,11 @@ export async function completeWithoutOwner(env: Env, run: WorkflowRunRow, branch
     await github(token, `/repos/${project.repo}/issues/${task.github_issue_number}`, { method: "PATCH", body: JSON.stringify({ state: "closed", state_reason: "completed" }) }).catch(() => undefined);
   }
 
-  await env.DB.prepare(
-    `UPDATE tasks SET status = 'done', completion_note = ?, completed_by = 'qa', completed_at = unixepoch(), updated_at = unixepoch()
-      WHERE tenant_id = ? AND id = ? AND status <> 'done'`,
-  ).bind(`Von der QA abgenommen (Autonomie max) und als #${pull.number} gemergt (${mergedSha.slice(0, 7)}).`, run.tenant_id, run.task_id).run();
+  await transitionTask(env, {
+    tenantId: run.tenant_id, taskId: run.task_id, from: "any", to: "done", source: "workflow", actor: "qa", reason: "QA bestanden, gemergt",
+    evidence: `pr:${pull.number} merge:${mergedSha}`,
+    completion: { note: `Von der QA abgenommen (Autonomie max) und als #${pull.number} gemergt (${mergedSha.slice(0, 7)}).`, by: "qa" },
+  });
   await emit(env, {
     tenantId: run.tenant_id,
     taskId: run.task_id,

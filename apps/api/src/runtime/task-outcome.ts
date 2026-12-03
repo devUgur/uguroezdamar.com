@@ -1,6 +1,7 @@
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { OWNER_TENANT } from "../tenancy.ts";
+import { transitionStatements, transitionTask } from "../work/transition.ts";
 import { stepFinished } from "../workflow/engine.ts";
 
 /**
@@ -118,10 +119,12 @@ export async function finishTaskRun(env: Env, run: TaskRun, outcome: "done" | "f
   // A step of the delivery workflow: the engine decides the task's status and the next role (ADR 0040, P3).
   if (await stepFinished(env, { tenantId: run.tenantId ?? OWNER_TENANT, threadId: run.threadId, outcome, output })) return;
   const status = outcome === "done" ? "review" : "blocked";
-  const result = await env.DB.prepare(
-    "/* tenant:parent */ UPDATE tasks SET status = ?, output = ?, updated_at = unixepoch() WHERE id = ? AND status = 'in_progress'",
-  ).bind(status, output.slice(0, 5_000), run.taskId).run();
-  if (!result.meta.changes) return;
+  const moved = await transitionTask(env, {
+    tenantId: run.tenantId, taskId: run.taskId, from: ["in_progress"], to: status, source: "workflow", actor: run.agentId,
+    reason: outcome === "done" ? "Lauf beendet" : outcome === "failed" ? "Lauf fehlgeschlagen" : "Lauf abgebrochen",
+    set: { sql: "output = ?", binds: [output.slice(0, 5_000)] },
+  });
+  if (!moved) return;
   await emit(env, {
     tenantId: run.tenantId,
     taskId: run.taskId,
@@ -151,14 +154,15 @@ async function finishTaskReview(env: Env, run: TaskRun, reviewId: string, outcom
   const status = outcome === "done" ? "completed" : outcome;
   const verdict = result?.verdict ?? null;
   const nextTaskStatus = outcome !== "done" ? "blocked" : verdict === "changes_requested" ? "in_progress" : "qa";
+  // A pass stays in QA for the owner's acceptance: then only the review changes.
+  const taskMove = nextTaskStatus === "qa" ? [] : transitionStatements(env, {
+    tenantId: run.tenantId, taskId: run.taskId, from: ["qa"], to: nextTaskStatus, source: "workflow", actor: run.agentId,
+    reason: verdict === "changes_requested" ? "QA verlangt Änderungen" : "QA nicht abgeschlossen", evidence: `review:${reviewId}`,
+    set: verdict === "changes_requested" ? { sql: "escalated = 1, escalated_at = unixepoch()", binds: [] } : undefined,
+    where: { sql: "/* tenant:parent */ EXISTS (SELECT 1 FROM task_reviews WHERE id = ? AND status = 'running')", binds: [reviewId] },
+  });
   const statements = await env.DB.batch([
-    env.DB.prepare(
-      `/* tenant:parent */ UPDATE tasks SET status = ?, escalated = CASE WHEN ? = 'changes_requested' THEN 1 ELSE escalated END,
-        escalated_at = CASE WHEN ? = 'changes_requested' THEN unixepoch() ELSE escalated_at END, updated_at = unixepoch()
-        WHERE id = ? AND status = 'qa' AND EXISTS (
-          SELECT 1 FROM task_reviews WHERE id = ? AND status = 'running'
-        )`,
-    ).bind(nextTaskStatus, verdict, verdict, run.taskId, reviewId),
+    ...taskMove,
     env.DB.prepare(
       `/* tenant:parent */ UPDATE task_reviews SET status = ?, verdict = ?, summary = ?, findings = ?, evidence = ?, raw_output = ?, error = ?, completed_at = unixepoch()
         WHERE id = ? AND status = 'running'`,
@@ -173,7 +177,7 @@ async function finishTaskReview(env: Env, run: TaskRun, reviewId: string, outcom
       reviewId,
     ),
   ]);
-  if (!statements[1]?.meta.changes) return;
+  if (!statements.at(-1)?.meta.changes) return;
   await emit(env, {
     tenantId: run.tenantId,
     agentId: run.agentId,

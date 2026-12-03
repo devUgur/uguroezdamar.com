@@ -6,6 +6,7 @@ import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { findTaskIdByKey, taskKey } from "../trace/keys.ts";
+import { TASK_STATUSES, TRANSITIONS, transitionStatements, transitionTask, type TaskStatus } from "./transition.ts";
 import { AGENTS } from "../agents/registry.ts";
 import { sprintBelongsTo } from "./sprints.ts";
 import { syncTaskIssue } from "../github/issues.ts";
@@ -29,22 +30,12 @@ import {
   type TaskIntelligence,
 } from "../intelligence/task-intelligence.ts";
 
-export const TASK_STATUSES = ["backlog", "ready", "in_progress", "review", "qa", "blocked", "done"] as const;
-export type TaskStatus = (typeof TASK_STATUSES)[number];
+export { TASK_STATUSES, TRANSITIONS, type TaskStatus };
 
 const PRIORITIES = ["low", "normal", "high", "urgent"] as const;
 export const TASK_KINDS = ["initiative", "epic", "story", "task"] as const;
 type TaskKind = (typeof TASK_KINDS)[number];
 type Priority = (typeof PRIORITIES)[number];
-export const TRANSITIONS: Record<TaskStatus, readonly TaskStatus[]> = {
-  backlog: ["ready", "blocked"],
-  ready: ["backlog", "blocked"],
-  in_progress: ["ready", "review", "blocked"],
-  review: ["in_progress", "blocked"],
-  qa: ["in_progress", "done", "blocked"],
-  blocked: ["backlog", "ready", "review"],
-  done: ["backlog"],
-};
 
 export interface TaskRow {
   id: string;
@@ -488,11 +479,10 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
     await resumeWaitingSteps(env, caller.tenantId);
   }
 
-  const updated = await env.DB.prepare(
-    `/* tenant:parent */ UPDATE tasks SET title = ?, description = ?, acceptance_criteria = ?, status = ?, priority = ?, story_points = ?, agent_id = ?,
-       completion_note = CASE WHEN ? = 'done' THEN ? ELSE completion_note END,
-       completed_by = CASE WHEN ? = 'done' THEN ? ELSE completed_by END,
-       completed_at = CASE WHEN ? = 'done' THEN unixepoch() ELSE completed_at END,
+  // Status and fields in one go: a change of status through transitionTask (ADR 0062, N2), with its line in the log.
+  const nextStatus = (input.status === undefined ? existing.status : input.status) as TaskStatus;
+  const fields = {
+    sql: `title = ?, description = ?, acceptance_criteria = ?, priority = ?, story_points = ?, agent_id = ?,
        task_type = COALESCE(?, task_type),
        complexity = COALESCE(?, complexity),
        risk = COALESCE(?, risk),
@@ -510,43 +500,52 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
        planned_confidence = COALESCE(?, planned_confidence),
        classification_version = COALESCE(?, classification_version),
        manual_override = COALESCE(?, manual_override),
-       effective_alias = COALESCE(?, effective_alias),
-       updated_at = unixepoch() WHERE id = ? AND status = ?`,
-  ).bind(
-    input.title === undefined ? existing.title : (input.title as string).trim(),
-    input.description === undefined ? existing.description : (input.description as string).trim() || null,
-    input.acceptanceCriteria === undefined ? existing.acceptance_criteria : (input.acceptanceCriteria as string).trim() || null,
-    input.status === undefined ? existing.status : input.status,
-    input.priority === undefined ? existing.priority : input.priority,
-    points,
-    agentId,
-    input.status === "done" && existing.status !== "done" ? "done" : null,
-    input.status === "done" ? String(input.completionNote).trim() : null,
-    input.status === "done" && existing.status !== "done" ? "done" : null,
-    caller.actor,
-    input.status === "done" && existing.status !== "done" ? "done" : null,
-    intelligenceUpdate?.taskType ?? null,
-    intelligenceUpdate?.complexity ?? null,
-    intelligenceUpdate?.risk ?? null,
-    intelligenceUpdate?.uncertainty ?? null,
-    intelligenceUpdate ? JSON.stringify(intelligenceUpdate.requiredSkills) : null,
-    intelligenceUpdate ? JSON.stringify(intelligenceUpdate.capabilities) : null,
-    intelligenceUpdate ? JSON.stringify(intelligenceUpdate.contextScope) : null,
-    intelligenceUpdate?.modelTier ?? null,
-    intelligenceUpdate?.reasoning ?? null,
-    intelligenceUpdate?.executionMode ?? null,
-    intelligenceUpdate?.reviewLevel ?? null,
-    intelligenceUpdate?.maxInputTokens ?? null,
-    intelligenceUpdate?.maxOutputTokens ?? null,
-    intelligenceUpdate?.maxCostUsd ?? null,
-    intelligenceUpdate?.confidence ?? null,
-    intelligenceUpdate?.classificationVersion ?? null,
-    intelligenceUpdate?.manualOverride ? 1 : null,
-    intelligenceUpdate?.effectiveAlias ?? null,
-    id,
-    existing.status,
-  ).run();
-  if (!updated.meta.changes) return json({ error: "Aufgabe wurde gleichzeitig geändert. Bitte neu laden." }, 409);
+       effective_alias = COALESCE(?, effective_alias)`,
+    binds: [
+      input.title === undefined ? existing.title : (input.title as string).trim(),
+      input.description === undefined ? existing.description : (input.description as string).trim() || null,
+      input.acceptanceCriteria === undefined ? existing.acceptance_criteria : (input.acceptanceCriteria as string).trim() || null,
+      input.priority === undefined ? existing.priority : input.priority,
+      points,
+      agentId,
+      intelligenceUpdate?.taskType ?? null,
+      intelligenceUpdate?.complexity ?? null,
+      intelligenceUpdate?.risk ?? null,
+      intelligenceUpdate?.uncertainty ?? null,
+      intelligenceUpdate ? JSON.stringify(intelligenceUpdate.requiredSkills) : null,
+      intelligenceUpdate ? JSON.stringify(intelligenceUpdate.capabilities) : null,
+      intelligenceUpdate ? JSON.stringify(intelligenceUpdate.contextScope) : null,
+      intelligenceUpdate?.modelTier ?? null,
+      intelligenceUpdate?.reasoning ?? null,
+      intelligenceUpdate?.executionMode ?? null,
+      intelligenceUpdate?.reviewLevel ?? null,
+      intelligenceUpdate?.maxInputTokens ?? null,
+      intelligenceUpdate?.maxOutputTokens ?? null,
+      intelligenceUpdate?.maxCostUsd ?? null,
+      intelligenceUpdate?.confidence ?? null,
+      intelligenceUpdate?.classificationVersion ?? null,
+      intelligenceUpdate?.manualOverride ? 1 : null,
+      intelligenceUpdate?.effectiveAlias ?? null,
+    ],
+  };
+  let changed: number;
+  if (nextStatus !== existing.status) {
+    const statements = transitionStatements(env, {
+      tenantId: caller.tenantId,
+      taskId: id,
+      from: [existing.status],
+      to: nextStatus,
+      source: "owner",
+      actor: caller.actor,
+      set: fields,
+      completion: nextStatus === "done" ? { note: String(input.completionNote).trim(), by: caller.actor } : undefined,
+    });
+    changed = (await env.DB.batch(statements))[1]?.meta.changes ?? 0;
+  } else {
+    changed = (await env.DB.prepare(`UPDATE tasks SET ${fields.sql}, updated_at = unixepoch() WHERE tenant_id = ? AND id = ? AND status = ?`)
+      .bind(...fields.binds, caller.tenantId, id, existing.status).run()).meta.changes;
+  }
+  if (!changed) return json({ error: "Aufgabe wurde gleichzeitig geändert. Bitte neu laden." }, 409);
   if (input.status === "done" && existing.status !== "done") await deliveryAccepted(env, caller.tenantId, id);
   const task = await loadTask(env, caller.tenantId, id);
   if (!task) return json({ error: "Aufgabe konnte nicht geladen werden." }, 500);
@@ -593,10 +592,11 @@ export async function startTaskReview(env: Env, caller: Caller, task: TaskRow, r
 
   const reviewId = crypto.randomUUID();
   const threadId = reservedThreadId ?? crypto.randomUUID();
-  const claimed = await env.DB.prepare(
-    "/* tenant:parent */ UPDATE tasks SET status = 'qa', updated_at = unixepoch() WHERE id = ? AND status = 'review' AND EXISTS (SELECT 1 FROM agents WHERE id = ? AND active = 1)",
-  ).bind(task.id, reviewerId).run();
-  if (!claimed.meta.changes) return json({ error: "Aufgabe wurde bereits geändert. Bitte neu laden." }, 409);
+  const claimed = await transitionTask(env, {
+    tenantId: caller.tenantId, taskId: task.id, from: ["review"], to: "qa", source: "workflow", actor: caller.actor, reason: "QA gestartet",
+    where: { sql: "/* tenant:parent */ EXISTS (SELECT 1 FROM agents WHERE id = ? AND active = 1)", binds: [reviewerId] },
+  });
+  if (!claimed) return json({ error: "Aufgabe wurde bereits geändert. Bitte neu laden." }, 409);
 
   try {
     await env.DB.prepare("INSERT INTO threads (id, tenant_id, agent_id, project_id, task_id, title, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)")
@@ -604,7 +604,7 @@ export async function startTaskReview(env: Env, caller: Caller, task: TaskRow, r
     await env.DB.prepare("INSERT INTO task_reviews (id, tenant_id, task_id, reviewer_agent_id, thread_id) VALUES (?, ?, ?, ?, ?)")
       .bind(reviewId, caller.tenantId, task.id, reviewerId, threadId).run();
   } catch (error) {
-    await env.DB.prepare("/* tenant:parent */ UPDATE tasks SET status = 'review', updated_at = unixepoch() WHERE id = ? AND status = 'qa'").bind(task.id).run();
+    await transitionTask(env, { tenantId: caller.tenantId, taskId: task.id, from: ["qa"], to: "review", source: "workflow", actor: caller.actor, reason: "QA konnte nicht angelegt werden" });
     await env.DB.prepare("/* tenant:parent */ UPDATE threads SET archived = 1, updated_at = unixepoch() WHERE id = ?").bind(threadId).run();
     throw error;
   }
@@ -651,7 +651,7 @@ export async function startTaskReview(env: Env, caller: Caller, task: TaskRow, r
     });
     await env.DB.batch([
       env.DB.prepare("/* tenant:parent */ UPDATE task_reviews SET status = 'failed', error = 'QA-Lauf konnte nicht gestartet werden.', completed_at = unixepoch() WHERE id = ? AND status = 'running'").bind(reviewId),
-      env.DB.prepare("/* tenant:parent */ UPDATE tasks SET status = 'review', updated_at = unixepoch() WHERE id = ? AND status = 'qa'").bind(task.id),
+      ...transitionStatements(env, { tenantId: caller.tenantId, taskId: task.id, from: ["qa"], to: "review", source: "workflow", actor: caller.actor, reason: "QA-Lauf konnte nicht starten" }),
       env.DB.prepare("/* tenant:parent */ UPDATE threads SET archived = 1, updated_at = unixepoch() WHERE id = ?").bind(threadId),
     ]);
     return json({ error: "QA-Lauf konnte nicht gestartet werden." }, 502);
@@ -685,16 +685,20 @@ async function startTaskRun(env: Env, caller: Caller, task: TaskRow): Promise<Re
     "Arbeite ausschließlich an diesem Auftrag. Halte dich an Repository-Regeln, Tool-Grenzen und erforderliche Freigaben. Melde Ergebnis, offene Punkte und Verifikationsstatus. Markiere die Aufgabe nicht selbst als abgeschlossen.",
   ].filter(Boolean).join("\n\n");
 
-  const claim = await env.DB.prepare(
-    "/* tenant:parent */ UPDATE tasks SET agent_id = ?, status = 'in_progress', updated_at = unixepoch() WHERE id = ? AND status = 'ready' AND EXISTS (SELECT 1 FROM agents WHERE id = ? AND active = 1)",
-  ).bind(agentId, task.id, agentId).run();
-  if (!claim.meta.changes) return json({ error: "Aufgabe wurde bereits geändert oder gestartet." }, 409);
+  const claim = await transitionTask(env, {
+    tenantId: caller.tenantId, taskId: task.id, from: ["ready"], to: "in_progress", source: "workflow", actor: caller.actor, reason: `gestartet mit ${agentId}`,
+    set: { sql: "agent_id = ?", binds: [agentId] },
+    where: { sql: "/* tenant:parent */ EXISTS (SELECT 1 FROM agents WHERE id = ? AND active = 1)", binds: [agentId] },
+  });
+  if (!claim) return json({ error: "Aufgabe wurde bereits geändert oder gestartet." }, 409);
   try {
     await env.DB.prepare("INSERT INTO threads (id, tenant_id, agent_id, project_id, task_id, title, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .bind(threadId, caller.tenantId, agentId, task.project_id, task.id, task.title.slice(0, 120), caller.actor).run();
   } catch (error) {
-    await env.DB.prepare("/* tenant:parent */ UPDATE tasks SET agent_id = ?, status = 'ready', updated_at = unixepoch() WHERE id = ? AND status = 'in_progress'")
-      .bind(task.agent_id, task.id).run();
+    await transitionTask(env, {
+      tenantId: caller.tenantId, taskId: task.id, from: ["in_progress"], to: "ready", source: "workflow", actor: caller.actor, reason: "Gespräch konnte nicht angelegt werden",
+      set: { sql: "agent_id = ?", binds: [task.agent_id] },
+    });
     throw error;
   }
   const assigned = await loadTask(env, caller.tenantId, task.id);
@@ -718,8 +722,10 @@ async function startTaskRun(env: Env, caller: Caller, task: TaskRow): Promise<Re
     return json({ taskId: task.id, threadId, accepted: accepted.accepted, busy: accepted.busy ?? false }, 202);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Agentenlauf konnte nicht gestartet werden.";
-    await env.DB.prepare("/* tenant:parent */ UPDATE tasks SET status = 'blocked', output = ?, updated_at = unixepoch() WHERE id = ? AND status = 'in_progress'")
-      .bind(`Startfehler: ${message}`.slice(0, 5_000), task.id).run();
+    await transitionTask(env, {
+      tenantId: caller.tenantId, taskId: task.id, from: ["in_progress"], to: "blocked", source: "workflow", actor: agentId, reason: "Startfehler",
+      set: { sql: "output = ?", binds: [`Startfehler: ${message}`.slice(0, 5_000)] },
+    });
     const blocked = await loadTask(env, caller.tenantId, task.id);
     if (blocked) await publish(env, caller, blocked, "task_updated");
     await emit(env, {

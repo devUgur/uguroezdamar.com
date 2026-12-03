@@ -7,6 +7,7 @@ import { areaConflict, budgetBlock, capacityBlock, parseAreas } from "../work/li
 import { writeSprintReport } from "../work/capacity.ts";
 import { CHANGE_REQUEST } from "../work/plan.ts";
 import { loadTask } from "../work/tasks.ts";
+import { transitionStatements, transitionTask } from "../work/transition.ts";
 import { handoffOf, MAX_REWORK, VERIFY_CONVENTION } from "./delivery.ts";
 import { type DeliveryFacts, deliveryFacts, factsText } from "./facts.ts";
 import { latestReview, scoreStep } from "./scorers.ts";
@@ -57,9 +58,10 @@ export const changedRun = changed;
 async function waitForOwner(env: Env, run: WorkflowRunRow, note: string, blockTask = false): Promise<void> {
   await workflowRuns(env.DB).setStatus(run, "waiting_owner", note);
   if (blockTask && onTicket(run.kind)) {
-    await env.DB.prepare("/* tenant:parent */ UPDATE tasks SET status = 'blocked', output = ?, updated_at = unixepoch() WHERE id = ? AND status IN ('in_progress', 'review')")
-      .bind(note.slice(0, 5_000), run.task_id)
-      .run();
+    await transitionTask(env, {
+      tenantId: run.tenant_id, taskId: run.task_id, from: ["in_progress", "review"], to: "blocked", source: "workflow", reason: "wartet auf Ugur",
+      set: { sql: "output = ?", binds: [note.slice(0, 5_000)] },
+    });
   }
   await changed(env, run, "waiting_owner", run.step, note);
 }
@@ -150,8 +152,8 @@ export async function startDelivery(env: Env, caller: Caller, taskId: string, ki
   // Room in the project, but maybe not for this ticket: it waits while it would change what another one changes.
   const overlap = await areaConflict(env, caller.tenantId, task.project_id, areas);
   if (overlap) throw new WorkflowError(overlap, 409);
-  const claim = await env.DB.prepare("/* tenant:parent */ UPDATE tasks SET status = 'in_progress', updated_at = unixepoch() WHERE id = ? AND status = 'ready'").bind(taskId).run();
-  if (!claim.meta.changes) throw new WorkflowError("Aufgabe wurde gerade geändert. Bitte neu laden.");
+  const claim = await transitionTask(env, { tenantId: caller.tenantId, taskId, from: ["ready"], to: "in_progress", source: "workflow", actor: caller.actor, reason: `${kind} gestartet` });
+  if (!claim) throw new WorkflowError("Aufgabe wurde gerade geändert. Bitte neu laden.");
   return begin(env, caller, kind, task);
 }
 
@@ -482,7 +484,7 @@ export async function retryWorkflow(env: Env, caller: Caller, taskId: string, no
   const code = codeStep(run.kind);
   const step = afterVerdict && code ? code : run.step;
   if (onTicket(run.kind)) {
-    await env.DB.prepare("/* tenant:parent */ UPDATE tasks SET status = 'in_progress', updated_at = unixepoch() WHERE id = ? AND status IN ('blocked', 'review', 'qa')").bind(taskId).run();
+    await transitionTask(env, { tenantId: caller.tenantId, taskId, from: ["blocked", "review", "qa"], to: "in_progress", source: "workflow", actor: caller.actor, reason: "weitere Runde" });
   }
   const waited = await workflowRuns(env.DB).note(run);
   const reason = note || (waited ? `Ugur startet eine weitere Runde. Grund, warum der Ablauf wartete: ${waited}` : afterVerdict ? "Ugur hat nach der QA eine weitere Runde gestartet." : "");
@@ -558,7 +560,7 @@ async function reworkAfterConflict(env: Env, run: WorkflowRunRow, conflict: Merg
   try {
     await env.DB.batch([
       workflowRuns(env.DB).addReworkStatement(run),
-      env.DB.prepare("/* tenant:parent */ UPDATE tasks SET status = 'in_progress', updated_at = unixepoch() WHERE id = ? AND status IN ('qa', 'review')").bind(run.task_id),
+      ...transitionStatements(env, { tenantId: run.tenant_id, taskId: run.task_id, from: ["qa", "review"], to: "in_progress", source: "workflow", reason: "Merge-Konflikt", evidence: `pr:${conflict.number}` }),
     ]);
     await startOrWait(env, workflowCaller(run.tenant_id), run, code, note, (await attemptsOf(env, run, code)) + 1, { branch });
   } catch (error) {
@@ -655,7 +657,9 @@ export async function startSprint(env: Env, tenantId: string, sprintId: string):
     await env.DB.prepare("UPDATE sprints SET status = 'active', starts_at = COALESCE(starts_at, unixepoch()), updated_at = unixepoch() WHERE tenant_id = ? AND id = ? AND status = 'planned'").bind(tenantId, sprintId).run();
     await emit(env, { tenantId, projectId: sprint.project_id, type: "sprint_updated", data: { sprintId, status: "active", by: "workflow" } });
   }
-  await env.DB.prepare("UPDATE tasks SET status = 'ready', updated_at = unixepoch() WHERE tenant_id = ? AND sprint_id = ? AND status = 'backlog' AND kind IN ('story', 'task')").bind(tenantId, sprintId).run();
+  await transitionTask(env, {
+    tenantId, where: { sql: "sprint_id = ? AND kind IN ('story', 'task')", binds: [sprintId] }, from: ["backlog"], to: "ready", source: "workflow", reason: "Sprint gestartet",
+  });
   return continueSprint(env, tenantId, sprintId);
 }
 
