@@ -24,15 +24,39 @@ function StartGoal({ projectId, again }: { projectId: string; again: boolean }) 
   );
 }
 
+/** A yes/no or choice question: the recommendation is checked, so sending the form takes it (Projektfabrik F1). */
+function Choice({ id, question, options, recommended }: { id: string; question: string; options: string[]; recommended: string | null }) {
+  return (
+    <fieldset className="flex flex-col gap-1.5">
+      <legend className="pb-1.5 text-sm">{question}</legend>
+      <div className="flex flex-wrap gap-1.5">
+        {options.map((option) => (
+          <label key={option} className="cursor-pointer">
+            <input type="radio" name={`answer:${id}`} value={option} defaultChecked={option === recommended} className="peer sr-only" />
+            <span className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-sm transition-colors peer-checked:border-primary peer-checked:bg-primary peer-checked:text-primary-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-ring">
+              {option}
+              {option === recommended ? <span className="text-[0.6875rem] opacity-80">empfohlen</span> : null}
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 /** Questions the planner could not settle without Ugur; with the last answer it writes the draft again. */
 function Questions({ draft }: { draft: GoalDraft }) {
   return (
     <ActionForm action={answerGoal} values={{ initiativeId: draft.initiativeId }} className="flex flex-col gap-3" aria-label="Rückfragen zum Ziel">
-      {draft.openQuestions.map((question) => (
-        <Labeled key={question.id} label={question.question} hint={question.proposal ? `Vorschlag: ${question.proposal}` : undefined}>
-          <Input name={`answer:${question.id}`} maxLength={4_000} className="h-9" />
-        </Labeled>
-      ))}
+      {draft.openQuestions.map((question) =>
+        question.options?.length ? (
+          <Choice key={question.id} id={question.id} question={question.question} options={question.options} recommended={question.proposal} />
+        ) : (
+          <Labeled key={question.id} label={question.question} hint={question.proposal ? `Vorschlag: ${question.proposal}` : undefined}>
+            <Input name={`answer:${question.id}`} maxLength={4_000} className="h-9" />
+          </Labeled>
+        ),
+      )}
       <div>
         <Submit>Antworten senden</Submit>
       </div>

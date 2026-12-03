@@ -11,7 +11,7 @@ Die Kette **Ziel → Plan → Ticket → Code → QA → Merge** steht und ist g
 
 | Nr. | Baustein | Stand heute | Abstand |
 | --- | --- | --- | --- |
-| B1 | Entscheidungsfragen mit Ja/Nein, Auswahl und Empfehlung | `ask_owner` kennt nur Freitext, höchstens fünf Fragen, nur in einem Vorhaben | klein |
+| B1 | Entscheidungsfragen mit Ja/Nein, Auswahl und Empfehlung | gebaut als F1 (03.12.2026): `ask_owner` fragt Ja/Nein, Auswahl oder frei, mit Empfehlung; höchstens fünf Fragen, nur in einem Vorhaben | erledigt |
 | B2 | Projekt-Blaupause: Fragebaum, Stack, Vorlage | Profile mit Fragen als Freitext (`profiles/catalog.ts`), `PRODUCT.md`-Vorlage; keine Code-Vorlage, kein gespeicherter Stack | mittel |
 | B3 | Repository-Lebenszyklus | `repo_create` legt nur auf dem persönlichen Konto an, mit dem persönlichen Token; kein Löschen, keine Rulesets, keine Secrets oder Umgebungen in GitHub | mittel |
 | B4 | Umgebungen und Secrets je Projekt | gibt es nicht; ADR 0057 nennt den Grund (Abfluss aus dem Container) | groß, vor allem Sicherheit |
@@ -198,7 +198,7 @@ Senkrecht geschnitten wie im Masterplan: Jeder Schritt hat einen Szenario-Test u
 | Schritt | Inhalt | Abnahme | Hängt ab von |
 | --- | --- | --- | --- |
 | **F0 Zugänge** (Owner, kein Code) | GitHub-Organisation als Sandkasten, Infisical-Organisation der Fabrik mit Maschinenidentität, Neon-Projekt mit API-Schlüssel | `pnpm ugur factory doctor` meldet alle Zugänge mit ihren Rechten, ohne Werte | P1–P4 |
-| **F1 Entscheidungsfragen** | `ask_owner` mit `type`, `options`, `recommended`; Knöpfe im Office; MCP | Ein Vorhaben stellt eine Ja/Nein-Frage, ein Klick beantwortet sie | – (nützt sofort auch der Planung) |
+| **F1 Entscheidungsfragen** — gebaut 03.12.2026 | `ask_owner` mit `kind` (`yes_no`, `choice`, `text`), `options` (2–6) und `proposal` als Empfehlung (Migration 0057, `apps/api/src/work/questions.ts`); Knöpfe im Office (Leiste, Vorhaben, Ziel), „Alle Empfehlungen übernehmen“; `initiatives_status` im MCP liefert Art und Antworten mit | Ein Vorhaben stellt eine Ja/Nein-Frage, ein Klick beantwortet sie (`tests/owner-questions.test.ts`) | – (nützt sofort auch der Planung) |
 | **F2 Blaupause und Spec** | Datei-Format, Fragebaum mit `when`, `ProjectSpec` mit Schema, Interview als Schritt des Chefs | „Neues Projekt“ im Office: höchstens fünf Fragen, Spec ist zu sehen | F1 |
 | **F3 Inventar und Abläufe** | Tabelle `project_resources`, Abläufe `provision` und `teardown` auf der Engine, Ports für GitHub-Admin, Secrets, Datenbank mit simulierten Adaptern, Plan → Freigabe → Anwenden | Stufe A grün, auch mit Abbruch in der Mitte | F2 |
 | **F4 Repository aus Vorlage** | Vorlage `tpl-fullstack-mini`, Repo in der Sandkasten-Organisation, Ruleset, Umgebungen; Manifest der App erweitert | Ein Klick legt ein Repo an, ein zweiter baut es ab | F0, F3 |
@@ -206,7 +206,7 @@ Senkrecht geschnitten wie im Masterplan: Jeder Schritt hat einen Szenario-Test u
 | **F6 Fabriklauf Stufe B** | `pnpm ugur factory run`, Autopilot-Antworten, Bericht, Abbau, Aufräumer | Abnahme aus Abschnitt 6, einmal ohne Eingriff | F5 |
 | **F7 Vorschau Stufe C** | Deploy-Ziel Workers mit Präfix, Rauchtest, Abbau des Workers | Vorschau-URL antwortet, nach dem Abbau nicht mehr | F6 |
 
-F1 lohnt sich unabhängig von der Fabrik und kann sofort beginnen. F0 ist reine Arbeit des Owners und kann parallel laufen.
+F1 lohnt sich unabhängig von der Fabrik und ist gebaut; die Abnahme auf dev steht aus, bis die Agenten-API mit Migration 0057 dort läuft. F0 ist reine Arbeit des Owners und kann parallel laufen.
 
 **Verhältnis zum offenen Beweislauf:** Phase 1 des Masterplans wartet noch auf einen Lauf ohne Eingriff bis zum Merge (L4). F6 ist genau dieser Lauf, in einem Repository, das danach wieder verschwindet.
 

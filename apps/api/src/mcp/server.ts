@@ -70,7 +70,7 @@ export const MCP_TOOLS = [
   tool({
     name: "initiatives_status",
     title: "Stand der Vorhaben",
-    description: "Vorhaben eines Projekts mit Stand der Planung, offenen Rückfragen (mit ID und Vorschlag) und Umfang des Backlogs.",
+    description: "Vorhaben eines Projekts mit Stand der Planung, offenen Rückfragen (mit ID, Art, Antworten zum Wählen und Vorschlag) und Umfang des Backlogs.",
     input: z.object({ projectId: z.string().min(1).max(60).optional() }),
     readOnly: true,
     async run(args, env, caller) {

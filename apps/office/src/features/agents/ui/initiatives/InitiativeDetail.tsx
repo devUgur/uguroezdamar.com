@@ -12,6 +12,7 @@ import { PLANNING_STEPS, REVIEW_STEPS } from "./phase";
 import { planKey } from "./plan";
 import { PlanDecision } from "./PlanDecision";
 import { ReviewDecision } from "./ReviewDecision";
+import { AnswerChoices } from "../work/AnswerChoices";
 
 interface InitiativeDetailProps {
   initiative: OfficeInitiative;
@@ -27,6 +28,8 @@ export function InitiativeDetail({ initiative, agents, onChanged }: InitiativeDe
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [artifact, setArtifact] = useState(initiative.artifacts.at(-1)?.kind ?? null);
   const open = initiative.questions.filter((question) => !question.answer);
+  // Questions the asking agent recommended an answer for: one click takes them all, an answer already given stays.
+  const recommended = open.filter((question) => question.proposal);
   const shown = initiative.artifacts.find((entry) => entry.kind === artifact) ?? null;
   const review = initiative.review ?? null;
   const reviewOpen = review?.status === "awaiting_acceptance" || review?.status === "waiting_owner";
@@ -83,25 +86,49 @@ export function InitiativeDetail({ initiative, agents, onChanged }: InitiativeDe
               act(() => answerInitiative(initiative.id, open.map((question) => ({ id: question.id, answer: answers[question.id] ?? "" })).filter((entry) => entry.answer.trim())), "Antworten gesendet, das Team plant weiter.");
             }}
           >
-            <h3 className="font-sans text-sm font-medium">Rückfragen an dich</h3>
-            {open.map((question) => (
-              <label key={question.id} className="flex flex-col gap-1 text-sm">
-                <span>{question.question}</span>
-                {question.why ? <span className="text-xs text-muted-foreground">Warum: {question.why}</span> : null}
-                <textarea
-                  rows={2}
-                  className={fieldClass}
-                  placeholder={question.proposal ? `Vorschlag: ${question.proposal}` : ""}
-                  value={answers[question.id] ?? ""}
-                  onChange={(event) => setAnswers((current) => ({ ...current, [question.id]: event.target.value }))}
-                />
-                {question.proposal ? (
-                  <button type="button" className="self-start text-xs underline underline-offset-2" onClick={() => setAnswers((current) => ({ ...current, [question.id]: question.proposal ?? "" }))}>
-                    Vorschlag übernehmen
-                  </button>
-                ) : null}
-              </label>
-            ))}
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-sans text-sm font-medium">Rückfragen an dich</h3>
+              {recommended.length ? (
+                <button
+                  type="button"
+                  className="text-xs underline underline-offset-2"
+                  onClick={() => setAnswers((current) => ({ ...Object.fromEntries(recommended.map((question) => [question.id, question.proposal ?? ""])), ...current }))}
+                >
+                  Alle Empfehlungen übernehmen
+                </button>
+              ) : null}
+            </div>
+            {open.map((question) => {
+              const options = question.options ?? [];
+              const field = `answer-${question.id}`;
+              return (
+                <div key={question.id} className="flex flex-col gap-1 text-sm">
+                  <label htmlFor={field}>{question.question}</label>
+                  {question.why ? <span className="text-xs text-muted-foreground">Warum: {question.why}</span> : null}
+                  {options.length ? (
+                    <AnswerChoices
+                      options={options}
+                      recommended={question.proposal}
+                      selected={answers[question.id] ?? null}
+                      onPick={(option) => setAnswers((current) => ({ ...current, [question.id]: option }))}
+                    />
+                  ) : null}
+                  <textarea
+                    id={field}
+                    rows={options.length ? 1 : 2}
+                    className={fieldClass}
+                    placeholder={options.length ? "Oder eigene Antwort" : question.proposal ? `Vorschlag: ${question.proposal}` : ""}
+                    value={answers[question.id] ?? ""}
+                    onChange={(event) => setAnswers((current) => ({ ...current, [question.id]: event.target.value }))}
+                  />
+                  {question.proposal && !options.length ? (
+                    <button type="button" className="self-start text-xs underline underline-offset-2" onClick={() => setAnswers((current) => ({ ...current, [question.id]: question.proposal ?? "" }))}>
+                      Vorschlag übernehmen
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })}
             <Button type="submit" disabled={pending || open.some((question) => !(answers[question.id] ?? "").trim())}>
               Antworten senden
             </Button>

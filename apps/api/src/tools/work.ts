@@ -11,6 +11,7 @@ import { emit } from "../events.ts";
 import { PLAN_DRAFT, planProblems } from "../workflow/plan-draft.ts";
 import { filePlan } from "../work/file-plan.ts";
 import { ToolInputError } from "./port.ts";
+import { normalizeQuestion, QUESTION_KINDS, QuestionError, type StoredQuestion } from "../work/questions.ts";
 
 /**
  * The board for agents (plan stage 4): reading the work of the conversation's scope and filing new backlog items.
@@ -108,20 +109,34 @@ const taskRefine = defineTool({
 
 const askOwner = defineTool({
   name: "ask_owner",
-  description: "Rückfragen an Ugur zum Vorhaben; der Ablauf wartet auf seine Antworten.",
+  description: "Rückfragen an Ugur zum Vorhaben; der Ablauf wartet auf seine Antworten. Wo möglich yes_no oder choice (2–6 options); proposal ist deine Empfehlung.",
   input: z.object({
-    questions: z.array(z.object({ question: z.string(), why: z.string().optional(), proposal: z.string().optional() })),
+    questions: z.array(
+      z.object({
+        question: z.string(),
+        why: z.string().optional(),
+        kind: z.enum(QUESTION_KINDS).optional(),
+        options: z.array(z.string()).optional(),
+        proposal: z.string().optional(),
+      }),
+    ),
   }),
   requiresProject: true,
   async run(args, context) {
     if (!context.taskId) throw new ToolInputError("Rückfragen gehören zu einem Vorhaben.");
-    const valid = args.questions.slice(0, 5).filter((entry) => entry.question.trim());
+    let valid: StoredQuestion[];
+    try {
+      valid = args.questions.slice(0, 5).filter((entry) => entry.question.trim()).map(normalizeQuestion);
+    } catch (error) {
+      if (error instanceof QuestionError) throw new ToolInputError(error.message);
+      throw error;
+    }
     if (!valid.length) throw new ToolInputError("Mindestens eine Frage.");
     await context.env.DB.batch(
       valid.map((entry) =>
-        context.env.DB.prepare("INSERT INTO owner_questions (id, tenant_id, initiative_id, question, why, proposal, asked_by) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(
-          crypto.randomUUID(), context.tenantId, context.taskId, entry.question.trim().slice(0, 1_000),
-          entry.why?.slice(0, 1_000) ?? null, entry.proposal?.slice(0, 1_000) ?? null, context.agentId,
+        context.env.DB.prepare("INSERT INTO owner_questions (id, tenant_id, initiative_id, question, why, proposal, kind, options, asked_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(
+          crypto.randomUUID(), context.tenantId, context.taskId, entry.question, entry.why, entry.proposal, entry.kind,
+          entry.options ? JSON.stringify(entry.options) : null, context.agentId,
         ),
       ),
     );

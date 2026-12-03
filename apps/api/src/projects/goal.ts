@@ -4,6 +4,7 @@ import { emit } from "../events.ts";
 import { SubrequestBudget } from "../runtime/budget.ts";
 import type { ToolContext } from "../tools/port.ts";
 import { toolByName } from "../tools/registry.ts";
+import { answerOptions, questionKind, type QuestionKind } from "../work/questions.ts";
 import { createTask } from "../work/tasks.ts";
 import { changedRun, revisePlanning, startOnboarding, WorkflowError } from "../workflow/engine.ts";
 import { GOAL_STEP, goalHash, goalIn, PRODUCT_FILE } from "../workflow/onboarding.ts";
@@ -41,7 +42,7 @@ export interface GoalDraftView {
   product: string | null;
   /** Why the draft cannot be approved as it is; empty when it can. */
   problems: string[];
-  openQuestions: { id: string; question: string; proposal: string | null }[];
+  openQuestions: { id: string; question: string; proposal: string | null; kind: QuestionKind; options: string[] }[];
   updatedAt: number;
 }
 
@@ -64,8 +65,8 @@ export async function goalView(env: Env, tenantId: string, projectId: string): P
     env.DB.prepare("SELECT version, content FROM planning_artifacts WHERE tenant_id = ? AND initiative_id = ? AND kind = ? ORDER BY version DESC LIMIT 1")
       .bind(tenantId, run.task_id, GOAL_STEP).first<{ version: number; content: string }>(),
     env.DB.prepare("SELECT thread_id FROM workflow_steps WHERE tenant_id = ? AND run_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1").bind(tenantId, run.id).first<{ thread_id: string }>(),
-    env.DB.prepare("SELECT id, question, proposal FROM owner_questions WHERE tenant_id = ? AND initiative_id = ? AND answer IS NULL ORDER BY created_at").bind(tenantId, run.task_id)
-      .all<{ id: string; question: string; proposal: string | null }>(),
+    env.DB.prepare("SELECT id, question, proposal, kind, options FROM owner_questions WHERE tenant_id = ? AND initiative_id = ? AND answer IS NULL ORDER BY created_at").bind(tenantId, run.task_id)
+      .all<{ id: string; question: string; proposal: string | null; kind: string | null; options: string | null }>(),
   ]);
   const found = artifact ? goalIn(artifact.content) : null;
   return {
@@ -79,7 +80,7 @@ export async function goalView(env: Env, tenantId: string, projectId: string): P
       assessment: found?.text ?? null,
       product: found?.product ?? null,
       problems: found?.problems ?? [],
-      openQuestions: questions.results,
+      openQuestions: questions.results.map((row) => ({ id: row.id, question: row.question, proposal: row.proposal, kind: questionKind(row.kind), options: answerOptions(row.kind, row.options) })),
       updatedAt: run.updated_at,
     },
   };

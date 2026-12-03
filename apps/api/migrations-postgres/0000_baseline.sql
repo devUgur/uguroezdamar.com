@@ -410,7 +410,7 @@ CREATE TABLE owner_questions (
   asked_by TEXT,
   created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
   answered_at BIGINT
-);
+, kind TEXT NOT NULL DEFAULT 'text', options TEXT);
 
 CREATE TABLE plan_policy (
   tenant_id TEXT PRIMARY KEY,

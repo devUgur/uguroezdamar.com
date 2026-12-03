@@ -54,6 +54,12 @@ describe("the goal on the project page", () => {
     expect(waiting).toContain("Welche Kalender?");
     expect(waiting).toContain("Vorschlag: Google zuerst");
     expect(waiting).toContain("Antworten senden");
+    // Projektfabrik F1: a question with options is a click, the recommendation already checked.
+    const choice = render({ goal: null, draft: draft({ status: "waiting_owner", openQuestions: [{ id: "q2", question: "Auch Outlook?", proposal: "Nein", options: ["Ja", "Nein"] }] }) });
+    expect(choice).toContain("<legend");
+    expect(choice.match(/name="answer:q2"/g)).toHaveLength(2);
+    expect(choice).toContain('checked="" value="Nein"');
+    expect(choice).toContain("empfohlen");
 
     const approved = render({ goal: { sha: "abcdef0123456789", commit: "c", prUrl: "https://github.com/x/pull/7", at: 1_796_220_000 }, draft: draft({ status: "done" }) });
     expect(approved).toContain("Freigegeben am");

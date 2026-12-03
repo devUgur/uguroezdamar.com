@@ -139,6 +139,6 @@ function intakeBrief(profile: ProfileDefinition | null, stage: ProjectStage | nu
   return [
     `Projektprofil: ${profile.label}${stage ? `, Phase ${STAGE_LABELS[stage]}` : ""}.`,
     `Pflichtfelder des Briefs: ${profile.questions.join(" ")}`,
-    "Beantworte jedes Feld in deiner Zusammenfassung mit Quelle (Wunsch, Repository, Ugurs Antwort). Frage mit ask_owner nur nach Feldern, die keine Quelle beantwortet, je mit deinem Vorschlag.",
+    "Beantworte jedes Feld in deiner Zusammenfassung mit Quelle (Wunsch, Repository, Ugurs Antwort). Frage mit ask_owner nur nach Feldern, die keine Quelle beantwortet, wo möglich als Ja/Nein oder Auswahl mit deiner Empfehlung.",
   ].join("\n");
 }

@@ -339,7 +339,20 @@ export interface OfficeInitiative {
   brief: string | null;
   createdAt: number;
   planning: OfficeDelivery | null;
-  questions: { id: string; question: string; why: string | null; proposal: string | null; answer: string | null; askedBy: string | null }[];
+  /**
+   * kind and options (Projektfabrik F1): yes_no and choice are answered with one click, proposal is the recommended
+   * option; missing from an API before them, which asks free questions only.
+   */
+  questions: {
+    id: string;
+    question: string;
+    why: string | null;
+    proposal: string | null;
+    kind?: "yes_no" | "choice" | "text";
+    options?: string[];
+    answer: string | null;
+    askedBy: string | null;
+  }[];
   artifacts: { kind: string; version: number; content: string; agentId: string | null; createdAt: number }[];
   backlog: Partial<Record<"epic" | "story" | "task", number>>;
   /** The newest review after a sprint (ADR 0059, Z4); null before the first sprint ended. */

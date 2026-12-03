@@ -8,6 +8,7 @@ import type { OfficeInitiative } from "../../types";
 import { CommandBar, type CommandBarProps } from "../command/CommandBar";
 import { AgentAvatar } from "../hud/AgentAvatar";
 import { ProjectName } from "../projects/marks";
+import { AnswerChoices } from "./AnswerChoices";
 import { openQuestions } from "./work";
 
 interface CommandDockProps extends Omit<CommandBarProps, "answering"> {
@@ -61,9 +62,22 @@ export function CommandDock({ initiatives, onInitiative, ...bar }: CommandDockPr
             </p>
             <p className="text-sm">{current.question}</p>
             {current.why ? <p className="text-muted-foreground">Warum: {current.why}</p> : null}
-            {current.proposal ? <p className="text-muted-foreground">Vorschlag: {current.proposal}</p> : null}
+            {current.proposal && !current.options.length ? <p className="text-muted-foreground">Vorschlag: {current.proposal}</p> : null}
+            {current.options.length ? (
+              <AnswerChoices
+                options={current.options}
+                recommended={current.proposal}
+                disabled={pending}
+                onPick={(option) =>
+                  startTransition(async () => {
+                    const result = await answer(option);
+                    if (!result.ok) toast.error(result.error ?? "Antwort konnte nicht gesendet werden.");
+                  })
+                }
+              />
+            ) : null}
             <div className="flex flex-wrap gap-1.5 pt-0.5">
-              {current.proposal ? (
+              {current.proposal && !current.options.length ? (
                 <Button
                   type="button"
                   size="sm"

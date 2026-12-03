@@ -162,7 +162,8 @@ export interface GoalDraft {
   assessment: string | null;
   product: string | null;
   problems: string[];
-  openQuestions: { id: string; question: string; proposal: string | null }[];
+  /** options: the answers to click (Projektfabrik F1), proposal one of them; missing from an API before them. */
+  openQuestions: { id: string; question: string; proposal: string | null; options?: string[] }[];
   updatedAt: number;
 }
 

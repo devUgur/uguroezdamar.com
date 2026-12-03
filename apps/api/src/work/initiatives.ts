@@ -6,6 +6,7 @@ import { patchLines, patchProblems } from "./plan-patch.ts";
 import { PLANNER } from "../workflow/planning.ts";
 import { CHANGE_REQUEST, planOf } from "./plan.ts";
 import { createTask } from "./tasks.ts";
+import { answerOptions, questionKind } from "./questions.ts";
 
 /**
  * Initiatives (ADR 0041): Ugur describes what he wants; the team plans it. An initiative is a task of kind
@@ -72,7 +73,7 @@ export async function handleInitiatives(request: Request, env: Env, caller: Call
         .bind(caller.tenantId, projectId, projectId).all<InitiativeRow>(),
       listWorkflows(env, caller.tenantId, "planning"),
       listWorkflows(env, caller.tenantId, "review"),
-      env.DB.prepare("SELECT id, initiative_id, question, why, proposal, answer, asked_by FROM owner_questions WHERE tenant_id = ? ORDER BY created_at").bind(caller.tenantId).all<Record<string, string | null>>(),
+      env.DB.prepare("SELECT id, initiative_id, question, why, proposal, kind, options, answer, asked_by FROM owner_questions WHERE tenant_id = ? ORDER BY created_at").bind(caller.tenantId).all<Record<string, string | null>>(),
       env.DB.prepare(
         `SELECT a.initiative_id, a.kind, a.version, a.content, a.agent_id, a.created_at FROM planning_artifacts a
           WHERE a.tenant_id = ? AND a.kind <> ? AND a.version = (SELECT MAX(b.version) FROM planning_artifacts b WHERE b.tenant_id = a.tenant_id AND b.initiative_id = a.initiative_id AND b.kind = a.kind)
@@ -104,7 +105,16 @@ export async function handleInitiatives(request: Request, env: Env, caller: Call
       patch: patches.get(row.id) ?? null,
       questions: questions.results
         .filter((question) => question.initiative_id === row.id)
-        .map((question) => ({ id: question.id, question: question.question, why: question.why, proposal: question.proposal, answer: question.answer, askedBy: question.asked_by })),
+        .map((question) => ({
+          id: question.id,
+          question: question.question,
+          why: question.why,
+          proposal: question.proposal,
+          kind: questionKind(question.kind ?? null),
+          options: answerOptions(question.kind ?? null, question.options ?? null),
+          answer: question.answer,
+          askedBy: question.asked_by,
+        })),
       artifacts: artifacts.results
         .filter((artifact) => artifact.initiative_id === row.id)
         .map((artifact) => ({ kind: artifact.kind, version: artifact.version, content: artifact.content, agentId: artifact.agent_id, createdAt: artifact.created_at })),

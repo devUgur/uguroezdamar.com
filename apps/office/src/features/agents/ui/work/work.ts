@@ -39,6 +39,8 @@ export interface OwnerQuestion {
   question: string;
   why: string | null;
   proposal: string | null;
+  /** The answers to click; empty for a free question. */
+  options: string[];
   /** The agent who asked. */
   askedBy: string | null;
 }
@@ -51,6 +53,6 @@ export function openQuestions(initiatives: readonly OfficeInitiative[], scope: O
     .flatMap((initiative) =>
       initiative.questions
         .filter((question) => !question.answer && !answered.has(question.id))
-        .map(({ id, question, why, proposal, askedBy }) => ({ id, initiativeId: initiative.id, projectId: initiative.projectId, about: initiative.title, question, why, proposal, askedBy })),
+        .map(({ id, question, why, proposal, options, askedBy }) => ({ id, initiativeId: initiative.id, projectId: initiative.projectId, about: initiative.title, question, why, proposal, options: options ?? [], askedBy })),
     );
 }

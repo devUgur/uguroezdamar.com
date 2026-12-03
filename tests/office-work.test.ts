@@ -41,5 +41,9 @@ describe("sending the team to work", () => {
     expect(openQuestions(initiatives, "p2").map((entry) => entry.id)).toEqual(["q3"]);
     expect(openQuestions(initiatives, null, new Set(["q2"])).map((entry) => entry.id)).toEqual(["q3"]);
     expect(openQuestions([], null)).toEqual([]);
+    // An API before Projektfabrik F1 sends no options: the question is free.
+    expect(openQuestions(initiatives, null)[0]!.options).toEqual([]);
+    const choice = { ...question("q5"), kind: "yes_no" as const, options: ["Ja", "Nein"] };
+    expect(openQuestions([initiative("yn", "p1", "waiting_owner", [choice], 1)], null)[0]!.options).toEqual(["Ja", "Nein"]);
   });
 });
