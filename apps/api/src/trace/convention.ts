@@ -13,16 +13,18 @@ export interface TicketInGit {
   /** "UGR-42". */
   key: string;
   title: string;
+  /** A story or task: merged, its pull request closes it. An initiative or epic follows its children (rules.ts). */
+  closes: boolean;
 }
 
 /** The key and title of a ticket, or null while its project has no key. */
 export async function ticketOf(env: Env, tenantId: string, taskId: string | null | undefined): Promise<TicketInGit | null> {
   if (!taskId) return null;
   const row = await env.DB.prepare(
-    "SELECT t.title, t.number, p.key FROM tasks t LEFT JOIN projects p ON p.tenant_id = t.tenant_id AND p.id = t.project_id WHERE t.tenant_id = ? AND t.id = ?",
-  ).bind(tenantId, taskId).first<{ title: string; number: number | null; key: string | null }>();
+    "SELECT t.title, t.number, t.kind, p.key FROM tasks t LEFT JOIN projects p ON p.tenant_id = t.tenant_id AND p.id = t.project_id WHERE t.tenant_id = ? AND t.id = ?",
+  ).bind(tenantId, taskId).first<{ title: string; number: number | null; kind: string | null; key: string | null }>();
   const key = taskKey(row?.key, row?.number);
-  return row && key ? { key, title: row.title } : null;
+  return row && key ? { key, title: row.title, closes: row.kind === "story" || row.kind === "task" } : null;
 }
 
 /** A title as a branch name part: lower case, ASCII, dashes, at most 40 characters. */
@@ -74,10 +76,13 @@ export function ticketPullTitle(title: string, key: string): string {
   return `${key}: ${trimmed.replace(new RegExp(`^\\[?${key}\\]?[:\\s-]*`, "i"), "")}`.slice(0, 256);
 }
 
-/** The pull request text closing the ticket on merge, with a link to it in the office. */
-export function ticketPullBody(body: string, key: string, officeOrigin?: string | null): string {
+/**
+ * The pull request text closing the ticket on merge, with a link to it in the office. An initiative's or epic's pull
+ * request (a design, O4) only refers to it: those are done when their tickets are.
+ */
+export function ticketPullBody(body: string, key: string, officeOrigin?: string | null, closes = true): string {
   const lines = [body.trim()];
-  if (!names(body, key, "pr_body", "close")) lines.push(`Closes ${key}`);
+  if (closes ? !names(body, key, "pr_body", "close") : !names(body, key, "pr_body")) lines.push(`${closes ? "Closes" : "Refs"} ${key}`);
   if (officeOrigin) lines.push(`Ticket im Office: ${officeOrigin.replace(/\/+$/, "")}/t/${key}`);
   return lines.filter(Boolean).join("\n\n");
 }

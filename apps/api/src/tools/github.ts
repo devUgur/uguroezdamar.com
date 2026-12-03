@@ -366,7 +366,7 @@ const openPullRequest = defineTool({
     // A ticket's pull request carries its key in the title and closes it in the text (ADR 0062, N4); a release does not.
     const ticket = branch.startsWith(BRANCH_PREFIX) ? await ticketOf(context.env, context.tenantId, context.taskId) : null;
     const title = ticket ? ticketPullTitle(args.title, ticket.key) : args.title;
-    const body = ticket ? ticketPullBody(args.body, ticket.key, context.env.OFFICE_ORIGIN) : args.body;
+    const body = ticket ? ticketPullBody(args.body, ticket.key, context.env.OFFICE_ORIGIN, ticket.closes) : args.body;
     const pull = await gh<{ number: number; html_url: string }>(context, `/repos/${context.repo}/pulls`, {
       method: "POST",
       body: JSON.stringify({

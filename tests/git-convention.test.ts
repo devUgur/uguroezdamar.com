@@ -41,6 +41,8 @@ describe("the convention the platform writes (ADR 0062, N4)", () => {
     expect(ticketPullBody("Was und warum.", "UGR-42", "https://office-dev.uguroezdamar.com/")).toBe("Was und warum.\n\nCloses UGR-42\n\nTicket im Office: https://office-dev.uguroezdamar.com/t/UGR-42");
     expect(ticketPullBody("Fixes UGR-42.", "UGR-42", null)).toBe("Fixes UGR-42.");
     expect(ticketPullBody("Nennt UGR-42 nur.", "UGR-42", null)).toBe("Nennt UGR-42 nur.\n\nCloses UGR-42");
+    // An initiative's design (O4) only refers to it: an initiative is done when its tickets are.
+    expect(ticketPullBody("Entwurf.", "UGR-7", null, false)).toBe("Entwurf.\n\nRefs UGR-7");
   });
 });
 
@@ -91,7 +93,7 @@ describe("the agents' commit and pull request tools", () => {
 
   it("knows no key while the project has none", async () => {
     const { h, task } = await setup();
-    expect(await ticketOf(h.env, "owner", task.id)).toEqual({ key: "UGR-1", title: "Login reparieren" });
+    expect(await ticketOf(h.env, "owner", task.id)).toEqual({ key: "UGR-1", title: "Login reparieren", closes: true });
     await h.db.prepare("UPDATE projects SET key = NULL WHERE id = 'uguroezdamar'").run();
     expect(await ticketOf(h.env, "owner", task.id)).toBeNull();
     expect(await ticketOf(h.env, "owner", null)).toBeNull();
