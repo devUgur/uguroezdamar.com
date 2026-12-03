@@ -7,6 +7,7 @@ import type { Env } from "./env.ts";
 import { emit, recentEvents } from "./events.ts";
 import { ModelRouter } from "./models/router.ts";
 import { handleModels, PROVIDERS_WRITE } from "./models/routes.ts";
+import { continueAfterApproval, followUpIn } from "./nodes/implement.ts";
 import { isNodeCoder, NODE_CODERS } from "./nodes/port.ts";
 import { answersOf, withOrigins } from "./origin.ts";
 import { effectivePlacement, effectivePolicy, MODEL_POLICIES, PLACEMENTS, setProjectCoder, setProjectPlacement, setProjectPolicy, setProjectProfile, type ModelPolicy, type Placement } from "./projects/policy.ts";
@@ -205,6 +206,7 @@ async function decideApproval(env: Env, caller: Caller, id: string, approve: boo
   const details = JSON.parse(row.details) as { args: Record<string, unknown>; projectId: string; repo: string };
   let outcome = `Abgelehnt von ${caller.actor}.`;
   let ok = false;
+  let carried: unknown = null;
   if (approve) {
     // A built-in tool, or one of a server the owner connected (mcp/servers.ts).
     const tool = toolByName(row.action) ?? (await serverToolByName(env, caller.tenantId, row.action).catch(() => undefined));
@@ -213,6 +215,7 @@ async function decideApproval(env: Env, caller: Caller, id: string, approve: boo
       const budget = new SubrequestBudget();
       const result = await tool.run(details.args, { env, tenantId: caller.tenantId, agentId: row.agent_id, threadId: row.thread_id ?? undefined, projectId: details.projectId, repo: details.repo, budget });
       outcome = JSON.stringify(result);
+      carried = result;
       ok = true;
     } catch (error) {
       outcome = `Fehler: ${error instanceof Error ? error.message : String(error)}`;
@@ -232,6 +235,13 @@ async function decideApproval(env: Env, caller: Caller, id: string, approve: boo
 
   // Decided: the step no longer waits for Ugur, whoever goes on with it now (the agent below, or the silence limit).
   if (row.thread_id) await approvalSettled(env, caller.tenantId, row.thread_id);
+
+  // A node's delivery that waited for this yes is finished by the platform; no agent has to be woken for it.
+  const follow = approve && ok ? followUpIn(JSON.parse(row.details)) : null;
+  if (follow) {
+    await continueAfterApproval(env, caller.tenantId, follow, row.action, carried);
+    return json({ approved: approve, ok, outcome });
+  }
 
   // An archived conversation stays quiet: the decision is recorded, the agent is not woken up again.
   const live = row.thread_id

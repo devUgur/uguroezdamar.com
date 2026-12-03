@@ -68,6 +68,33 @@ interface Pending {
   agentId?: string;
 }
 
+/**
+ * What is left of a node's delivery when a call of it waits for Ugur. It travels in the approval, so after his yes the
+ * platform finishes the delivery itself (continueAfterApproval) instead of waking the cloud developer for it.
+ */
+interface FollowUp {
+  pending: Pending;
+  jobId: string;
+  summary: string;
+  verify: ImplementResult["verify"]["state"];
+  checks: string;
+  durationMs: number;
+  files: number;
+}
+
+function followUpOf(pending: Pending, result: ImplementResult, files: number): FollowUp {
+  const checks = result.verify.steps.map((step) => `${step.name}: Exit ${step.exitCode}`).join(", ");
+  return { pending, jobId: result.id, summary: result.summary.slice(0, 6_000), verify: result.verify.state, checks, durationMs: result.durationMs, files };
+}
+
+/** The follow-up a stored approval carries, or null for every other approval. */
+export function followUpIn(details: unknown): FollowUp | null {
+  const follow = details && typeof details === "object" ? (details as { follow?: unknown }).follow : undefined;
+  if (!follow || typeof follow !== "object") return null;
+  const { pending, jobId } = follow as Partial<FollowUp>;
+  return pending && typeof pending.threadId === "string" && typeof jobId === "string" ? (follow as FollowUp) : null;
+}
+
 const coderOf = (pending: Pick<Pending, "coder">): NodeCoder => pending.coder ?? "claude";
 /** Who works through the machine: the ticket's role (O3). */
 const workerOf = (pending: Pick<Pending, "agentId">): string => pending.agentId ?? "developer";
@@ -342,7 +369,8 @@ export function committable(files: ChangedFile[]): ChangedFile[] | string {
  * as it is now, not as it was when the job started. What needs Ugur becomes an ordinary approval with the exact
  * arguments; the step then waits for him. Null when it waits.
  */
-async function underPolicy<T>(env: Env, ctx: ToolContext, pending: Pending, tool: "repo_commit_files" | "repo_open_pull_request", args: Record<string, unknown>): Promise<T | null> {
+async function underPolicy<T>(env: Env, ctx: ToolContext, follow: FollowUp, tool: "repo_commit_files" | "repo_open_pull_request", args: Record<string, unknown>): Promise<T | null> {
+  const { pending } = follow;
   const target = toolByName(tool);
   if (!target) throw new Error("GitHub-Werkzeuge fehlen.");
   const { tenantId, projectId, threadId, taskId, runId, repo } = pending;
@@ -365,7 +393,7 @@ async function underPolicy<T>(env: Env, ctx: ToolContext, pending: Pending, tool
      VALUES (?, ?, 'developer', ?, ?, ?, ?, ?, ?, ?, unixepoch() + ?)`,
   ).bind(
     approvalId, tenantId, threadId, taskId, tool,
-    JSON.stringify({ args, projectId, repo, policy: { class: decision.class, level: decision.level, version: decision.policyVersion } }),
+    JSON.stringify({ args, projectId, repo, policy: { class: decision.class, level: decision.level, version: decision.policyVersion }, follow }),
     card.summary, card.risk, JSON.stringify([...card.warnings, `Regel: ${decision.reason}`]), APPROVAL_TTL_SECONDS,
   ).run();
   await emit(env, { tenantId, agentId: workerOf(pending), threadId, taskId, projectId, type: "approval_requested", data: { approvalId, tool, summary: card.summary, risk: card.risk, source: "node" } });
@@ -373,11 +401,12 @@ async function underPolicy<T>(env: Env, ctx: ToolContext, pending: Pending, tool
 }
 
 /** Opens the ticket's pull request unless the branch already has an open one. False when it waits for Ugur. */
-async function ensurePullRequest(env: Env, ctx: ToolContext, pending: Pending, result: ImplementResult): Promise<boolean> {
+async function ensurePullRequest(env: Env, ctx: ToolContext, follow: FollowUp): Promise<boolean> {
+  const { pending } = follow;
   const owner = pending.repo.split("/")[0] ?? "";
   const open = await gh<{ number: number }[]>(ctx, `/repos/${pending.repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${pending.branch}`)}&per_page=1`);
   if (open.length) return true;
-  const pull = await underPolicy<{ number: number }>(env, ctx, pending, "repo_open_pull_request", { branch: pending.branch, title: pending.title.slice(0, 120), body: `${result.summary.slice(0, 6_000)}\n\nLokal umgesetzt (${CODER_LABELS[coderOf(pending)]} auf dem Node des Owners), Prüfung auf dem Node: ${result.verify.state}.` });
+  const pull = await underPolicy<{ number: number }>(env, ctx, follow, "repo_open_pull_request", { branch: pending.branch, title: pending.title.slice(0, 120), body: `${follow.summary}\n\nLokal umgesetzt (${CODER_LABELS[coderOf(pending)]} auf dem Node des Owners), Prüfung auf dem Node: ${follow.verify}.` });
   if (!pull) return false;
   await recordToolCall(env, { tenantId: pending.tenantId, runId: pending.runId, agentId: workerOf(pending), projectId: pending.projectId, tool: "repo_open_pull_request", argsPreview: JSON.stringify({ branch: pending.branch }), ok: true, resultPreview: JSON.stringify(pull) });
   return true;
@@ -399,7 +428,7 @@ async function deliverUnchanged(env: Env, ctx: ToolContext, pending: Pending, re
   const compare = await gh<{ ahead_by: number }>(ctx, `/repos/${pending.repo}/compare/${encodeURIComponent(base)}...${pending.sha}`);
   if (!compare.ahead_by) return false;
   await emit(env, { tenantId: pending.tenantId, agentId: workerOf(pending), threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "code_verified", data: { way: "node", state: result.verify.state, ref: pending.branch, commit: pending.sha } });
-  await ensurePullRequest(env, ctx, pending, result);
+  await ensurePullRequest(env, ctx, followUpOf(pending, result, 0));
   return true;
 }
 
@@ -472,7 +501,8 @@ async function deliver(env: Env, tenantId: string, nodeId: string, result: Imple
   }
   try {
     const message = `${pending.title}`.slice(0, 120);
-    const committed = await underPolicy<{ commit: string }>(env, ctx, pending, "repo_commit_files", { branch: pending.branch, message, files });
+    const follow = followUpOf(pending, result, files.length);
+    const committed = await underPolicy<{ commit: string }>(env, ctx, follow, "repo_commit_files", { branch: pending.branch, message, files });
     if (!committed) {
       // The step stays open for Ugur's decision (stepFinished sees the pending approval); nothing reached GitHub.
       await finish("done", `${result.summary}\n\nDer Commit auf ${pending.branch} braucht Ugurs Freigabe. Prüfung auf dem Node: ${result.verify.state}.`);
@@ -480,14 +510,54 @@ async function deliver(env: Env, tenantId: string, nodeId: string, result: Imple
     }
     await recordToolCall(env, { tenantId, runId: pending.runId, agentId: workerOf(pending), projectId: pending.projectId, tool: "repo_commit_files", argsPreview: JSON.stringify({ branch: pending.branch, message, files: files.length }), ok: true, resultPreview: JSON.stringify({ commit: committed.commit }) });
 
-    // The node checked exactly the tree that was committed: that run is the evidence for this commit.
-    await emit(env, { tenantId, agentId: workerOf(pending), threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "code_verified", data: { way: "node", state: result.verify.state, ref: pending.branch, commit: committed.commit } });
-    await emit(env, { tenantId, agentId: workerOf(pending), threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "local_implementation", data: { phase: "committed", jobId: result.id, commit: committed.commit, files: files.length, verify: result.verify.state, durationMs: result.durationMs } });
-    await ensurePullRequest(env, ctx, pending, result);
-    const checks = result.verify.steps.map((step) => `${step.name}: Exit ${step.exitCode}`).join(", ");
-    await finish("done", `${result.summary}\n\nCommit ${committed.commit.slice(0, 7)} auf ${pending.branch}, Prüfung auf dem Node: ${result.verify.state}${checks ? ` (${checks})` : ""}.`);
+    await committedOnBranch(env, follow, committed.commit);
+    await ensurePullRequest(env, ctx, follow);
+    await finish("done", `${result.summary}\n\n${commitLine(follow, committed.commit)}`);
   } catch (error) {
     await finish("failed", `Lokale Umsetzung: Commit oder Pull Request gescheitert: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/** The node checked exactly the tree that was committed: that run is the evidence for this commit. */
+async function committedOnBranch(env: Env, follow: FollowUp, commit: string): Promise<void> {
+  const { pending } = follow;
+  const where = { tenantId: pending.tenantId, agentId: workerOf(pending), threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId };
+  await emit(env, { ...where, type: "code_verified", data: { way: "node", state: follow.verify, ref: pending.branch, commit } });
+  await emit(env, { ...where, type: "local_implementation", data: { phase: "committed", jobId: follow.jobId, commit, files: follow.files, verify: follow.verify, durationMs: follow.durationMs } });
+}
+
+const commitLine = (follow: FollowUp, commit: string) =>
+  `Commit ${commit.slice(0, 7)} auf ${follow.pending.branch}, Prüfung auf dem Node: ${follow.verify}${follow.checks ? ` (${follow.checks})` : ""}.`;
+
+/**
+ * Ugur approved a call of a node's delivery and it ran (index.ts, decideApproval). What the delivery still lacked
+ * happens here, as it would have without the approval: after a commit its evidence and the pull request, then the step
+ * ends and the workflow's guards decide. Nobody else works on it: before, the cloud developer was woken for this, took
+ * the ticket over from the machine and spent a run on saying that the pull request is open (03.12.2026). A pull
+ * request that needs Ugur in turn keeps the step waiting, now for that approval.
+ */
+export async function continueAfterApproval(env: Env, tenantId: string, follow: FollowUp, tool: string, outcome: unknown): Promise<void> {
+  const { pending } = follow;
+  if (pending.tenantId !== tenantId) return;
+  const open = await env.DB.prepare("SELECT 1 FROM workflow_steps WHERE tenant_id = ? AND thread_id = ? AND status IN ('running', 'waiting_approval')").bind(tenantId, pending.threadId).first();
+  if (!open) return;
+  const finish = async (result: "done" | "failed", text: string) => {
+    await emit(env, { tenantId, agentId: workerOf(pending), threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "message", data: { text: text.slice(0, 8_000) } });
+    await stepFinished(env, { tenantId, threadId: pending.threadId, outcome: result, output: text });
+  };
+  try {
+    if (tool === "repo_commit_files") {
+      const commit = (outcome as { commit?: unknown } | null)?.commit;
+      if (typeof commit !== "string") throw new Error("der freigegebene Commit kam ohne Commit-ID zurück");
+      await committedOnBranch(env, follow, commit);
+      const pull = (await ensurePullRequest(env, context(env, pending), follow)) ? "" : " Der Pull Request wartet auf deine Freigabe.";
+      await finish("done", `${follow.summary}\n\nNach deiner Freigabe: ${commitLine(follow, commit)}${pull}`);
+      return;
+    }
+    const number = (outcome as { number?: unknown } | null)?.number;
+    await finish("done", `${follow.summary}\n\nNach deiner Freigabe ist der Pull Request${typeof number === "number" ? ` #${number}` : ""} offen. Prüfung auf dem Node: ${follow.verify}.`);
+  } catch (error) {
+    await finish("failed", `Lokale Umsetzung nach deiner Freigabe: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 

@@ -130,13 +130,16 @@ describe("the developer on the owner's machine", () => {
     expect(h.github.some((call) => call.method === "POST" && call.url.endsWith("/pulls"))).toBe(false);
     expect(await h.db.prepare("SELECT action, status FROM approvals").first()).toMatchObject({ action: "repo_open_pull_request", status: "pending" });
     expect(await h.db.prepare("SELECT status FROM workflow_steps WHERE step = 'implement'").first()).toMatchObject({ status: "waiting_approval" });
-    // He approves: exactly that pull request is opened, and the step goes on.
+    // He approves: exactly that pull request is opened, and the platform finishes the step itself. The cloud developer
+    // is not woken for it and does not take the ticket over from the machine (03.12.2026); QA starts.
     const { id } = (await h.db.prepare("SELECT id FROM approvals").first<{ id: string }>())!;
     expect((await h.request(`/api/approvals/${id}`, { method: "POST", body: { decision: "approve" } })).status).toBe(200);
     expect(h.github.filter((call) => call.method === "POST" && call.url.endsWith("/pulls"))).toHaveLength(1);
-    expect(h.resumed).toMatchObject([{ approved: true }]);
-    // Nothing waits for him any more: the step works again, and no seat shows a wait he cannot end (03.12.2026).
-    expect(await h.db.prepare("SELECT status FROM workflow_steps WHERE step = 'implement'").first()).toMatchObject({ status: "running" });
+    expect(h.resumed).toEqual([]);
+    expect(await h.db.prepare("SELECT status FROM workflow_steps WHERE step = 'implement'").first()).toMatchObject({ status: "done" });
+    expect(await step(h)).toMatchObject({ step: "qa" });
+    const said = await h.db.prepare("SELECT data FROM events WHERE type = 'message' ORDER BY id DESC LIMIT 1").first<{ data: string }>();
+    expect(JSON.parse(said!.data).text).toContain("Nach deiner Freigabe ist der Pull Request #9 offen");
   });
 
   it("lets a step wait only while its approval can still be decided", async () => {
@@ -191,9 +194,37 @@ describe("the developer on the owner's machine", () => {
     expect((await h.request(`/api/approvals/${id}`, { method: "POST", body: { decision } })).status).toBe(200);
     expect(h.github.some((call) => call.method === "POST" && call.url.endsWith("/git/commits"))).toBe(decision === "approve");
     expect(await h.db.prepare("SELECT status FROM approvals").first()).toMatchObject({ status: decision === "approve" ? "approved" : "rejected" });
-    // The step's conversation goes on with the decision, and the step no longer waits.
-    expect(h.resumed).toMatchObject([{ approved: decision === "approve" }]);
+    if (decision === "approve") {
+      // The platform finishes what the delivery lacked: the node's run as evidence of this commit, the pull request,
+      // the end of the step. Nobody is woken for it.
+      expect(h.resumed).toEqual([]);
+      const verified = await h.db.prepare("SELECT data FROM events WHERE type = 'code_verified'").first<{ data: string }>();
+      expect(JSON.parse(verified!.data)).toMatchObject({ way: "node", state: "passed", commit: "c".repeat(40) });
+      expect(h.github.filter((call) => call.method === "POST" && call.url.endsWith("/pulls"))).toHaveLength(1);
+      expect(await step(h)).toMatchObject({ step: "qa" });
+      return;
+    }
+    // A no goes to the step's conversation, so the developer can answer it; the step no longer waits.
+    expect(h.resumed).toMatchObject([{ approved: false }]);
     expect(await h.db.prepare("SELECT status FROM workflow_steps WHERE step = 'implement'").first()).toMatchObject({ status: "running" });
+  });
+
+  it("waits for the next approval when the pull request needs one too, and goes on to QA after it", async () => {
+    const h = setup("balanced");
+    await start(h);
+    await localImplementationFinished(h.env, "owner", NODE, { ...unchanged(h.dispatched[0]!.id), files: [{ path: ".github/workflows/lint.yml", content: "on: push" }] });
+    const decide = async (action: string) => {
+      const { id } = (await h.db.prepare("SELECT id FROM approvals WHERE action = ? AND status = 'pending'").bind(action).first<{ id: string }>())!;
+      expect((await h.request(`/api/approvals/${id}`, { method: "POST", body: { decision: "approve" } })).status).toBe(200);
+    };
+    await decide("repo_commit_files");
+    // The commit is in; on "balanced" the pull request is Ugur's again, so the step waits, now for that one.
+    expect(await h.db.prepare("SELECT status FROM workflow_steps WHERE step = 'implement'").first()).toMatchObject({ status: "waiting_approval" });
+    expect(h.github.some((call) => call.method === "POST" && call.url.endsWith("/pulls"))).toBe(false);
+    await decide("repo_open_pull_request");
+    expect(h.github.filter((call) => call.method === "POST" && call.url.endsWith("/pulls"))).toHaveLength(1);
+    expect(h.resumed).toEqual([]);
+    expect(await step(h)).toMatchObject({ step: "qa" });
   });
 
   it.each([["high", "package.json", "repo_commit_files"], ["balanced", "README.md", "repo_open_pull_request"]] as const)("follows the level at the time of the answer (%s, %s)", async (level, path, action) => {
