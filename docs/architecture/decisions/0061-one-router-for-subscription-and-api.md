@@ -161,14 +161,16 @@ R1, R3, R6 und R7 sind voneinander unabhängig. R1 kommt zuerst, weil jeder Ausg
 
 | Teil | Stand |
 | --- | --- |
-| Lesen | gebaut: `CoderStream` macht aus `rate_limit_event` ein Element `limit` mit Status, Fenster, Anteil und Reset (`planLimit` in `tooling/cli/src/commands/coder-stream.ts`). Fenster nur bei `rateLimitType` `five_hour` oder `seven_day`; `utilization` bis 1 als Anteil, darüber als Prozent |
+| Lesen | gebaut: `CoderStream` macht aus `rate_limit_event` je Fenster ein Element `limit` mit Status, Fenster, Anteil und Reset (`planLimits` in `tooling/cli/src/commands/coder-stream.ts`): die Fenster aus `unifiedWindows` (`five_hour` → 5 Stunden, `seven_day` → Woche), das Fenster aus `rateLimitType` zuletzt, weil die Plattform den letzten Bericht als jüngstes Wort des Abos hält. Ein Limit einer Modellfamilie (`seven_day_opus`) kommt als Bericht ohne Fenster. `utilization` ist ein Anteil (0.36 = 36 %), `resetsAt` kommt in Sekunden |
 | Vertrag | gebaut: `limit` in `coderItems` (`nodes/port.ts`), auf beiden Wegen (Ticket und Gespräch) als Messung gespeichert, nicht als Schritt im Verlauf. Ein Agent von vorher schickt keins, eine API von vorher verwirft es |
 | Speichern | gebaut: Migration 0058, `recordQuotaMeasure` (`usage/coder-quota.ts`). Ein Reset über acht Tage voraus oder eine Stunde zurück wird verworfen. Ein CLI mit API-Schlüssel wird nicht gemessen |
 | Verwenden | gebaut: Ein Messwert ersetzt die Schätzung, solange sein Fenster offen ist; die Regel aus ADR 0059 Z2 liest ihn als Anteil von 100 (`gateQuota` in `usage/plan-policy.ts`). Ein Bericht ohne Fenster zählt für das 5-Stunden-Fenster. `allowed_warning` hält P2 und P3 sofort an. Nennt das CLI beim Limit keine Zeit, gilt der Reset aus dem letzten `rejected` der letzten 15 Minuten |
 | Anzeige | gebaut: unter *Aktivität*, „vom Abo gemeldet“ statt API-Gegenwert, dazu ein Hinweis, wenn das Abo warnt oder die Grenze meldet |
 | Aufzeichnung | gebaut: `pnpm ugur node coder test claude --record` zeigt Art und Felder jeder Zeile des Stroms und von `claude auth status`, ohne Text, Adressen oder Anmeldung (`shapeOf`) |
+| Aufgezeichnet (03.12.2026) | Zwei Läufe `claude -p` mit Setup-Token, Haiku. Das Ereignis kommt im Hintergrundbetrieb, einmal je Modell-Turn. Oben stehen `status`, `resetsAt` (Sekunden) und `rateLimitType` (`five_hour`), ohne `utilization`, solange das Abo frei ist. `unifiedWindows` trägt `five_hour` und `seven_day` je mit `utilization`, `resetsAt` und `status` (im zweiten Lauf 36 % und 10 %). Dazu `overageStatus`, `overageDisabledReason` und `isUsingOverage` (Zusatzverbrauch über das Abo hinaus), noch nicht verwendet |
+| Art des Abos | nicht lesbar: Die Init-Zeile trägt kein Konto, `claude auth status` meldet mit Setup-Token nur `authMethod: oauth_token` und `apiProvider: firstParty`, kein `subscriptionType`. Das Konto heißt weiter so, wie der Owner es bei der Anmeldung nennt |
 | Beweis | `tests/plan-measured.test.ts` (SQLite und Postgres), `tests/office-plan-quota.test.tsx` |
-| Offen | Ein echter Lauf mit `--record`: Erst er zeigt, ob `-p` das Ereignis sendet, ob es `rateLimitType` trägt, in welcher Skala `utilization` kommt und ob die Art des Abos lesbar ist. Danach: die Art des Abos am Konto speichern und anzeigen. Die Anzeige ist nicht im Browser gesehen, weil das Office die Anmeldung des Owners braucht |
+| Offen | Die Anzeige ist nicht im Browser gesehen, weil das Office die Anmeldung des Owners braucht. Ein laufender Agent auf einem Rechner liest beide Fenster erst, wenn er mit diesem Stand neu gestartet ist |
 
 ## Entscheidungen des Owners
 

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { pauseCoder } from "../apps/api/src/nodes/coder-pause.ts";
 import { recordCoderLimit, recordCoderUsage } from "../apps/api/src/nodes/coder-usage.ts";
 import { coderItems } from "../apps/api/src/nodes/port.ts";
-import { CoderStream, planLimit, shapeOf } from "../tooling/cli/src/commands/coder-stream.ts";
+import { CoderStream, planLimit, planLimits, shapeOf } from "../tooling/cli/src/commands/coder-stream.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
 /**
@@ -36,11 +36,30 @@ describe("reading the plan's report from the stream", () => {
   it("takes status, share, window and reset of a rate_limit_event", () => {
     const reset = Math.floor((NOW + 2 * HOUR) / 1000);
     expect(planLimit({ status: "allowed", utilization: 0.42, resetsAt: reset, rateLimitType: "five_hour" })).toEqual({ status: "allowed", window: "session", usedPercent: 42, resetsAt: reset * 1000 });
-    expect(planLimit({ status: "allowed_warning", utilization: 91.5, rateLimitType: "seven_day" })).toEqual({ status: "warning", window: "week", usedPercent: 91.5, resetsAt: null });
+    expect(planLimit({ status: "allowed_warning", utilization: 0.915, rateLimitType: "seven_day" })).toEqual({ status: "warning", window: "week", usedPercent: 91.5, resetsAt: null });
     // A limit of one model family is no window of the plan.
     expect(planLimit({ status: "rejected", rateLimitType: "seven_day_opus" })).toEqual({ status: "rejected", window: null, usedPercent: null, resetsAt: null });
     expect(planLimit({ status: "unknown" })).toBeNull();
     expect(planLimit(null)).toBeNull();
+  });
+
+  it("reads both windows of an event as recorded from `claude -p` on a plan (03.12.2026), the event's own window last", () => {
+    const recorded = {
+      status: "allowed", resetsAt: 1796316600, rateLimitType: "five_hour", overageStatus: "rejected", isUsingOverage: false,
+      unifiedWindows: { five_hour: { utilization: 0.36, resetsAt: 1796316600, status: "allowed" }, seven_day: { utilization: 0.1, resetsAt: 1796886000, status: "allowed" } },
+    };
+    expect(planLimits(recorded)).toEqual([
+      { status: "allowed", window: "week", usedPercent: 10, resetsAt: 1796886000000 },
+      { status: "allowed", window: "session", usedPercent: 36, resetsAt: 1796316600000 },
+    ]);
+    // The week is about to run out: it comes last, with the status the event gave it.
+    const week = { ...recorded, status: "allowed_warning", rateLimitType: "seven_day", unifiedWindows: { ...recorded.unifiedWindows, seven_day: { utilization: 0.92, resetsAt: 1796886000, status: "allowed_warning" } } };
+    expect(planLimits(week).map((limit) => [limit.window, limit.status, limit.usedPercent])).toEqual([["session", "allowed", 36], ["week", "warning", 92]]);
+    // A limit of one model family: both windows, then the report without a window.
+    expect(planLimits({ ...recorded, status: "rejected", rateLimitType: "seven_day_opus" }).map((limit) => limit.window)).toEqual(["session", "week", null]);
+    // Without unifiedWindows (the first recording): the top level alone.
+    expect(planLimits({ status: "allowed", resetsAt: 1796298600, rateLimitType: "five_hour" })).toEqual([{ status: "allowed", window: "session", usedPercent: null, resetsAt: 1796298600000 }]);
+    expect(planLimits({ status: "unknown", unifiedWindows: recorded.unifiedWindows })).toEqual([]);
   });
 
   it("turns the event into a limit item between the turns", () => {
@@ -98,6 +117,17 @@ describe("the measured quota of an account", () => {
     // 86 % counts for the session: tickets stop at 85 %.
     expect(gates.P1).toMatchObject({ ok: false, text: expect.stringContaining("für Tickets voll (ab 85 %)") });
     expect(gates.P0.ok).toBe(true);
+  });
+
+  it("takes the window's reset from a report without a share, and keeps the estimate", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    const h = apiHarness();
+    await recordCoderUsage(h.env, { tenantId: "owner", runId: "run-1" }, MAX, { kind: "usage", step: 1, model: "claude-sonnet-5-5", tokensIn: 100_000, tokensOut: 10_000, cacheReadTokens: 0 });
+    await recordCoderLimit(h.env, "owner", MAX, limit({ usedPercent: null, resetsAt: NOW + 4 * HOUR }));
+    const [max] = await quota(h);
+    expect(max!.session).toMatchObject({ measured: false, resetsAt: NOW + 4 * HOUR, resetKnown: true, startedAt: NOW - HOUR });
+    expect(max!.session.units).toBeCloseTo(0.3);
+    expect(max!.limit).toMatchObject({ status: "allowed", usedPercent: null });
   });
 
   it("keeps nothing for an API key and believes no reset far out", async () => {
