@@ -1,4 +1,4 @@
-import type { RemovedFile, SkillFile } from "./import.ts";
+import { SCRIPTS_REMOVED, type RemovedFile, type SkillFile } from "./import.ts";
 
 /**
  * The platform's review of a foreign skill (ADR 0068, O7a), deterministic and without a model: the same files always give
@@ -144,9 +144,13 @@ const isMarkdown = (path: string) => /\.(md|mdx|markdown)$/i.test(path);
 export function checkSkill(input: SkillFile[], removedBefore: RemovedFile[]): CheckedSkill {
   const findings: Finding[] = [];
   const removed = [...removedBefore];
+  // Everything is collected; only the list shown is cut, after sorting. Cut while collecting, a critical finding in a
+  // late file could fall off behind a hundred harmless ones, and the skill would no longer be blocked.
   const add = (finding: Finding) => {
-    if (findings.length < MAX_FINDINGS) findings.push(finding);
+    findings.push(finding);
   };
+  // Scripts are not taken over (E3); a skill that tells the agent to run one is weaker than it reads.
+  const scripts = removedBefore.filter((file) => file.path.startsWith("scripts/") && file.reason === SCRIPTS_REMOVED).map((file) => file.path);
   const files: SkillFile[] = [];
   let name = "";
   let description = "";
@@ -181,11 +185,14 @@ export function checkSkill(input: SkillFile[], removedBefore: RemovedFile[]): Ch
       for (const rule of LINE_RULES) {
         if (rule.pattern.test(line)) add({ severity: rule.severity, rule: rule.rule, file: file.path, line: index + 1, message: rule.message, excerpt: visible(line) });
       }
+      for (const script of scripts) {
+        if (line.includes(script)) add({ severity: "info", rule: "missing-script", file: file.path, line: index + 1, message: `Verweist auf ${script}; Skripte werden nicht übernommen, der Agent kann es nicht ausführen.`, excerpt: visible(line) });
+      }
     });
     files.push({ path: file.path, content: text });
   }
 
   const order: Record<Severity, number> = { critical: 0, warning: 1, info: 2 };
   findings.sort((a, b) => order[a.severity] - order[b.severity] || (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
-  return { name, description, files, removed, findings, blocked: findings.some((finding) => finding.severity === "critical") };
+  return { name, description, files, removed, findings: findings.slice(0, MAX_FINDINGS), blocked: findings.some((finding) => finding.severity === "critical") };
 }

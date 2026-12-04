@@ -6,14 +6,19 @@ import type { SkillRef } from "./resolve.ts";
  * Reads one skill from a public GitHub repository at one commit (ADR 0068, O7a): which commit the branch points to, the
  * tree SHA of the skill's directory and its files. Only what may stay is fetched: `scripts/` (E3), hidden files and
  * binaries are listed as removed and never downloaded. Files come from raw.githubusercontent.com at the commit, so a
- * later push cannot change what was read. At most 3 API calls plus one per file, below the Worker's subrequest limit.
+ * later push cannot change what was read. 3 API calls plus one per file, a few at a time; Workers Paid allows far more
+ * subrequests than that (ADR 0053), the Node host has no such limit.
  */
 
-/** Text files of a skill after removal, at most this many; with 3 API calls it stays below 50 subrequests. */
-export const MAX_FILES = 40;
+/** Text files of a skill after removal, at most this many (ADR 0068, raised on 04.12.2026 from 40 for Workers Paid). */
+export const MAX_FILES = 200;
 /** One file, and the whole skill. */
 export const MAX_FILE_BYTES = 128 * 1024;
-export const MAX_SKILL_BYTES = 512 * 1024;
+export const MAX_SKILL_BYTES = 2 * 1024 * 1024;
+/** Files fetched at the same time from raw.githubusercontent.com. */
+const PARALLEL = 8;
+/** The reason given for every file under scripts/ (E3); checks.ts looks for references to them. */
+export const SCRIPTS_REMOVED = "Skripte werden nicht übernommen";
 
 const TEXT = /\.(md|mdx|markdown|txt|json|jsonc|ya?ml|toml|csv|tsv|xml|html?|css|scss|svg|js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|kt|swift|sh|bash|zsh|ps1|sql|graphql|ini|cfg|conf|env\.example)$/i;
 const TEXT_NAMES = /^(LICENSE|LICENCE|NOTICE|README|COPYING|AUTHORS)(\.[a-z]+)?$/i;
@@ -115,7 +120,7 @@ function choose(ref: SkillRef, dirs: string[]): string | SkillChoice[] {
 /** Why a file of the skill's directory is not taken over; null when it is fetched. */
 function removal(relative: string, size: number): string | null {
   const segments = relative.split("/");
-  if (segments[0] === "scripts") return "Skripte werden nicht übernommen";
+  if (segments[0] === "scripts") return SCRIPTS_REMOVED;
   if (segments.some((segment) => segment.startsWith("."))) return "Versteckte Datei";
   const name = segments.at(-1) ?? "";
   if (!TEXT.test(name) && !TEXT_NAMES.test(name)) return "Keine Textdatei";
@@ -161,7 +166,7 @@ export async function importSkill(env: Env, tenantId: string, ref: SkillRef, com
 
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
   const read: SkillFile[] = [];
-  for (const entry of wanted) {
+  const fetchOne = async (entry: TreeEntry) => {
     const relative = chosen ? entry.path.slice(chosen.length + 1) : entry.path;
     const response = await fetch(`https://raw.githubusercontent.com/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}/${head.sha}/${encodePath(entry.path)}`, { headers: { "user-agent": "uguroezdamar-api" } });
     if (!response.ok) throw new SkillImportError(`${relative} ist nicht lesbar (${response.status}).`, 502);
@@ -170,7 +175,9 @@ export async function importSkill(env: Env, tenantId: string, ref: SkillRef, com
     } catch {
       removed.push({ path: relative, reason: "Keine Textdatei" });
     }
-  }
+  };
+  // A few at a time: a skill with a hundred files would otherwise take a hundred round trips, twice (preview, install).
+  for (let start = 0; start < wanted.length; start += PARALLEL) await Promise.all(wanted.slice(start, start + PARALLEL).map(fetchOne));
   if (!read.some((file) => file.path === "SKILL.md")) throw new SkillImportError("Die SKILL.md des Skills ist nicht lesbar.", 422);
   read.sort((a, b) => byPath(a.path, b.path));
   removed.sort((a, b) => byPath(a.path, b.path));

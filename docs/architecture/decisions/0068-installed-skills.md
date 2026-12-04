@@ -116,7 +116,11 @@ Vorschau, Installation und Änderungen darf nur der Owner (`organization:write`)
 
 ### Grenzen
 
-Ein Skill hat höchstens 40 Textdateien und 512 KB. Mit den drei API-Aufrufen bleibt ein Import so unter 50 Subrequests, dem Limit des Workers-Free-Plans (siehe `runtime/budget.ts`).
+Ein Skill hat höchstens 200 Textdateien, 2 MB im Ganzen und 128 KB je Datei. Ein Import braucht drei API-Aufrufe und einen Abruf je Datei, acht zugleich. Bis 04.12.2026 galten 40 Dateien und 512 KB, berechnet für die 50 Subrequests des Workers-Free-Plans; das Konto hat seit 30.11.2026 Workers Paid (ADR 0053), der Node-Host kennt kein solches Limit.
+
+Gezeigt werden höchstens 100 Befunde, kritische zuerst. Ob ein Skill gesperrt ist, entscheiden alle Befunde, auch die nicht gezeigten.
+
+Verweist ein Skill auf ein entferntes Skript (`scripts/…`, E3), meldet die Prüfung je Zeile einen Hinweis `missing-script`; die Vorschau fasst sie je Skript zusammen. Der Skill bleibt installierbar, kann aber weniger, als er verspricht.
 
 Am 04.12.2026 live geprüft:
 
@@ -127,9 +131,10 @@ Am 04.12.2026 live geprüft:
 | `trailofbits/skills` `differential-review` | übernommen |
 | `shadcn/ui` `shadcn` | übernommen, mit Warnungen zu `npx` |
 | `trailofbits/skills` ohne Skill-Name | Auswahl |
-| `pbakaus/impeccable` | abgelehnt: 51 Textdateien |
+| `pbakaus/impeccable` | abgelehnt unter den alten Grenzen: 51 Textdateien |
+| `nutlope/hallmark` | abgelehnt unter den alten Grenzen: 104 Textdateien, 701 KB; verweist auf entfernte Skripte (`scripts/theme.mjs`, `scripts/sloplint.mjs`) |
 
-Größere Skills brauchen einen Abruf ohne eine Anfrage je Datei, etwa per Tarball oder GraphQL. Das ist offen.
+Noch größere Skills bräuchten einen Abruf ohne eine Anfrage je Datei, etwa per Tarball oder GraphQL. Das ist offen.
 
 ## Lieferung
 
