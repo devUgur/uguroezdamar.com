@@ -109,6 +109,7 @@ Vorschau, Installation und Änderungen darf nur der Owner (`organization:write`)
 
 - `POST /api/skills/preview { input, path? }`: Quelle mit Commit, Tree-SHA und Lizenz, Name und Beschreibung, Dateien, Entferntes, Befunde, `blocked`, `contentHash`. Bei mehreren Skills `kind: "choose"` mit der Auswahl. Speichert nichts.
 - `POST /api/skills/install { source, contentHash, url, agentId, projectId }`: 201 mit der Installation. 409, wenn der Geltungsbereich schon belegt ist oder der Inhalt abweicht. 422 bei kritischen Befunden.
+- `GET /api/skills?agent=`: die Seite des Office in einem Aufruf (O7b): Installationen, umschaltbare Schritte der Abläufe, eingebaute Skills.
 - `GET /api/skills/installs?agent=&project=`: die Installationen, die diesen Agenten oder dieses Projekt erreichen, mit Schaltern je Schritt.
 - `GET`, `PATCH { enabled?, steps? }` und `DELETE /api/skills/installs/:id`
 - Ereignis `skills_changed` bei jeder Änderung.

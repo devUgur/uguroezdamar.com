@@ -8,11 +8,13 @@ import { checkSkill, type CheckedSkill, type Finding } from "./checks.ts";
 import { type ImportedSkill, type ImportResult, importSkill, SkillImportError } from "./import.ts";
 import { deleteInstall, findInstall, type InstallScope, listInstalls, saveInstall, updateInstall } from "./installs.ts";
 import { resolveSkillInput, SkillInputError, type SkillRef } from "./resolve.ts";
+import { FLOWS } from "../workflow/flows.ts";
 
 /**
  * Installed skills over HTTP (ADR 0068, O7a). Previews and installs are the owner's (organization:write): a preview
  * reads a foreign repository, an install changes what agents read.
  *
+ * - GET    /api/skills                 ?agent=: installs, switchable steps, built-in skills (the office page, O7b)
  * - POST   /api/skills/preview         { input, path? }: the skill at the branch's head, cleaned and checked; nothing is stored
  * - POST   /api/skills/install         { source, contentHash, agentId, projectId }: exactly the previewed commit, if its hash still matches
  * - GET    /api/skills/installs        ?agent=&project=: installs that reach this agent or project
@@ -80,8 +82,19 @@ async function scopeOf(env: Env, tenantId: string, body: { agentId?: unknown; pr
 }
 
 export async function handleSkills(request: Request, env: Env, caller: Caller, path: string): Promise<Response | null> {
-  if (!path.startsWith("/api/skills/")) return null;
   const method = request.method;
+  // The office's page in one call (O7b): what reaches the agent, the steps one can switch, and the built-in skills.
+  if (path === "/api/skills" && method === "GET") {
+    const agentId = new URL(request.url).searchParams.get("agent") || null;
+    const steps = new Map<string, string>();
+    for (const flow of Object.values(FLOWS)) for (const step of flow) if (!steps.has(step.id)) steps.set(step.id, step.label);
+    return json({
+      installs: await listInstalls(env.DB, caller.tenantId, { agentId }),
+      steps: [...steps].map(([id, label]) => ({ id, label })),
+      builtin: SKILLS.filter((skill) => !agentId || !skill.roles?.length || skill.roles.includes(agentId)).map((skill) => ({ id: skill.id, description: skill.description, roles: skill.roles ?? [], steps: skill.steps ?? [] })),
+    });
+  }
+  if (!path.startsWith("/api/skills/")) return null;
 
   if (path === "/api/skills/preview" && method === "POST") {
     if (!caller.scopes.includes(WRITE)) return json({ error: "Nur der Owner installiert Skills." }, 403);

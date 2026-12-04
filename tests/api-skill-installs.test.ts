@@ -234,6 +234,18 @@ describe("skills by URL over the API", () => {
     expect((await install(h, shown, { projectId: "missing" })).status).toBe(404);
   });
 
+  it("gives the office its page in one call: installs for an agent, the switchable steps and the built-in skills", async () => {
+    const { h } = setup();
+    const shown = (await preview(h, "https://skills.sh/vercel-labs/agent-skills/web-design")).body as Preview;
+    await install(h, shown, { agentId: "designer" });
+    const page = (await h.request("/api/skills?agent=designer")).body as { installs: Installed[]; steps: { id: string; label: string }[]; builtin: { id: string; roles: string[] }[] };
+    expect(page.installs.map((entry) => entry.name)).toEqual(["web-design"]);
+    expect(page.steps.map((step) => step.id)).toEqual(expect.arrayContaining(["design", "plan", "implement", "qa"]));
+    expect(page.builtin.map((skill) => skill.id)).toContain("wireframes");
+    expect(page.builtin.every((skill) => !skill.roles.length || skill.roles.includes("designer"))).toBe(true);
+    expect(((await h.request("/api/skills?agent=developer")).body as { installs: Installed[] }).installs).toEqual([]);
+  });
+
   it("switches an install per step, and removes it while the version stays on record", async () => {
     const { h } = setup();
     const shown = (await preview(h, "https://skills.sh/vercel-labs/agent-skills/web-design")).body as Preview;
