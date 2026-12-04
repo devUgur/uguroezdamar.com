@@ -6,7 +6,7 @@ import { reason } from "@/src/adapters/viewer";
 import { PROJECT_ID } from "@/src/lib/action";
 import type { GraphNode, GraphQuery, GraphSummary, GraphView, Neighbor, NodeType } from "./types";
 
-const TYPES: readonly string[] = ["project", "initiative", "epic", "story", "task", "sprint", "agent", "seat", "run", "review", "pr", "commit", "file", "doc"];
+const TYPES: readonly string[] = ["project", "initiative", "epic", "story", "task", "sprint", "agent", "seat", "run", "review", "pr", "commit", "file", "doc", "decision"];
 
 /** Reads the page's choice from the URL; anything unknown is left out. */
 export function parseGraphQuery(params: Record<string, string | undefined>): GraphQuery {

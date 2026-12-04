@@ -1,6 +1,8 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
-import { search } from "../knowledge/store.ts";
+import { searchDetailed } from "../knowledge/store.ts";
+import { type KnowledgeFeatures, knowledgeFeatures, setKnowledgeFeatures } from "../knowledge/features.ts";
+import { indexerStub, indexRef } from "../knowledge/routes.ts";
 import { inChunks, placeholdersFor } from "../platform/limits.ts";
 
 /**
@@ -13,6 +15,10 @@ import { inChunks, placeholdersFor } from "../platform/limits.ts";
  * - A **round** asks the search every confirmed case of a project once, as `knowledge_search` asks it, and keeps
  *   Recall@8 (share of expected sources among the first eight hits) and MRR (1 / rank of the first right hit).
  *   No model judges; the only cost is one embedding per question.
+ *
+ * W2 adds switches per project for the reranker and the context per chunk (knowledge/features.ts). A round keeps
+ * the switches it ran with and, with the reranker on, also what the fused order alone found, so one round shows
+ * whether the reranker helps.
  */
 export const MAX_CASES = 80;
 export const TOP_K = 8;
@@ -66,6 +72,9 @@ export interface CaseScore {
   missed: string[];
   ms: number;
   vectors: boolean;
+  /** With the reranker on: recall and rank of the fused order before it (W2). */
+  fusedRecall?: number;
+  fusedRank?: number | null;
 }
 
 /** Scores one answer of the search: the sources of its hits in rank order against the expected ones. */
@@ -88,6 +97,14 @@ export function summarize(scores: readonly CaseScore[]): { recallAt8: number | n
     mrr: round4(mean(scores.map((score) => (score.rank ? 1 / score.rank : 0)))),
     meanMs: Math.round(mean(scores.map((score) => score.ms))),
   };
+}
+
+/** Recall@8 and MRR of the fused order alone, where a round measured it. */
+export function summarizeFused(scores: readonly CaseScore[]): { recallAt8: number | null; mrr: number | null } {
+  const fused = scores.filter((score) => score.fusedRecall !== undefined);
+  if (!fused.length || fused.length !== scores.length) return { recallAt8: null, mrr: null };
+  const { recallAt8, mrr } = summarize(fused.map((score) => ({ ...score, recall: score.fusedRecall ?? 0, rank: score.fusedRank ?? null })));
+  return { recallAt8, mrr };
 }
 
 // Proposals from real runs -----------------------------------------------------------------------------------------
@@ -264,24 +281,36 @@ export interface RetrievalRound {
   mrr: number | null;
   meanMs: number | null;
   withVectors: number;
+  /** The switches the round ran with (W2); empty for rounds before them. */
+  features: Partial<KnowledgeFeatures>;
+  /** With the reranker on: the same measures for the fused order alone. */
+  recallFused: number | null;
+  mrrFused: number | null;
   results: CaseScore[];
   createdAt: number;
 }
 
 export async function listRounds(env: Env, tenantId: string, projectId?: string): Promise<RetrievalRound[]> {
   const { results } = await env.DB.prepare(
-    `SELECT id, project_id, label, cases, recall_at_8, mrr, mean_ms, with_vectors, results, created_at FROM retrieval_rounds WHERE tenant_id = ?${projectId ? " AND project_id = ?" : ""} ORDER BY created_at DESC LIMIT 12`,
-  ).bind(tenantId, ...(projectId ? [projectId] : [])).all<{ id: string; project_id: string; label: string; cases: number; recall_at_8: number | null; mrr: number | null; mean_ms: number | null; with_vectors: number; results: string; created_at: number }>();
+    `SELECT id, project_id, label, cases, recall_at_8, mrr, mean_ms, with_vectors, features, recall_fused, mrr_fused, results, created_at FROM retrieval_rounds WHERE tenant_id = ?${projectId ? " AND project_id = ?" : ""} ORDER BY created_at DESC LIMIT 12`,
+  ).bind(tenantId, ...(projectId ? [projectId] : [])).all<{
+    id: string; project_id: string; label: string; cases: number; recall_at_8: number | null; mrr: number | null; mean_ms: number | null; with_vectors: number;
+    features: string | null; recall_fused: number | null; mrr_fused: number | null; results: string; created_at: number;
+  }>();
+  const number = (value: number | null) => (value === null ? null : Number(value));
   return results.map((row) => {
     let scores: CaseScore[] = [];
+    let features: Partial<KnowledgeFeatures> = {};
     try {
       scores = JSON.parse(row.results) as CaseScore[];
+      features = JSON.parse(row.features || "{}") as Partial<KnowledgeFeatures>;
     } catch {
       // A round whose details did not survive still shows its numbers.
     }
     return {
       id: row.id, projectId: row.project_id, label: row.label, cases: Number(row.cases), recallAt8: row.recall_at_8 === null ? null : Number(row.recall_at_8), mrr: row.mrr === null ? null : Number(row.mrr),
-      meanMs: row.mean_ms === null ? null : Number(row.mean_ms), withVectors: Number(row.with_vectors), results: scores, createdAt: Number(row.created_at),
+      meanMs: row.mean_ms === null ? null : Number(row.mean_ms), withVectors: Number(row.with_vectors), features, recallFused: number(row.recall_fused), mrrFused: number(row.mrr_fused),
+      results: scores, createdAt: Number(row.created_at),
     };
   });
 }
@@ -298,18 +327,28 @@ export async function runRound(env: Env, caller: Caller, input: Record<string, u
     .bind(caller.tenantId, projectId, MAX_CASES).all<{ id: string; question: string; expected: string }>();
   const measurable = cases.map((entry) => ({ ...entry, sources: sourcesOf(entry) })).filter((entry) => entry.sources.length);
   if (!measurable.length) return { error: "Keine bestätigte Frage mit erwarteten Quellen in diesem Projekt.", status: 400 };
+  // Exactly as knowledge_search asks: with the project's switches, the reranker's fused order kept for comparison.
+  const features = await knowledgeFeatures(env, caller.tenantId, projectId);
   const scores: CaseScore[] = [];
   for (const entry of measurable) {
     const started = Date.now();
-    const hits = await search(env, caller.tenantId, projectId, entry.question, TOP_K);
-    scores.push({ caseId: entry.id, question: entry.question, ...scoreHits(entry.sources, hits.map((hit) => hit.source)), ms: Date.now() - started, vectors: hits.some((hit) => hit.via.includes("vector")) });
+    const result = await searchDetailed(env, caller.tenantId, projectId, entry.question, TOP_K, { rerank: features.rerank });
+    const fused = result.reranked ? scoreHits(entry.sources, result.fused) : null;
+    scores.push({
+      caseId: entry.id, question: entry.question, ...scoreHits(entry.sources, result.hits.map((hit) => hit.source)), ms: Date.now() - started, vectors: result.hits.some((hit) => hit.via.includes("vector")),
+      ...(fused ? { fusedRecall: fused.recall, fusedRank: fused.rank } : {}),
+    });
   }
   const summary = summarize(scores);
+  const fusedSummary = summarizeFused(scores);
   const id = crypto.randomUUID();
   const withVectors = scores.filter((score) => score.vectors).length;
-  await env.DB.prepare("INSERT INTO retrieval_rounds (id, tenant_id, project_id, label, cases, recall_at_8, mrr, mean_ms, with_vectors, results, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .bind(id, caller.tenantId, projectId, label, scores.length, summary.recallAt8, summary.mrr, summary.meanMs, withVectors, JSON.stringify(scores), caller.actor).run();
-  return { round: { id, projectId, label, cases: scores.length, ...summary, withVectors, results: scores, createdAt: Math.floor(Date.now() / 1000) } };
+  await env.DB.prepare(
+    "INSERT INTO retrieval_rounds (id, tenant_id, project_id, label, cases, recall_at_8, mrr, mean_ms, with_vectors, features, recall_fused, mrr_fused, results, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  ).bind(id, caller.tenantId, projectId, label, scores.length, summary.recallAt8, summary.mrr, summary.meanMs, withVectors, JSON.stringify(features), fusedSummary.recallAt8, fusedSummary.mrr, JSON.stringify(scores), caller.actor).run();
+  return {
+    round: { id, projectId, label, cases: scores.length, ...summary, withVectors, features, recallFused: fusedSummary.recallAt8, mrrFused: fusedSummary.mrr, results: scores, createdAt: Math.floor(Date.now() / 1000) },
+  };
 }
 
 async function createCase(env: Env, caller: Caller, input: Record<string, unknown>): Promise<{ id: string } | { error: string; status: number }> {
@@ -353,6 +392,35 @@ async function changeCase(env: Env, caller: Caller, caseId: string, input: Recor
   return changed.meta.changes ? json({ ok: true }) : json({ error: "Frage nicht gefunden." }, 404);
 }
 
+/** The switches of every active project, or of one. */
+async function featuresOf(env: Env, tenantId: string, projectId?: string): Promise<Record<string, KnowledgeFeatures>> {
+  const { results } = await env.DB.prepare(`SELECT id FROM projects WHERE tenant_id = ? AND status = 'active'${projectId ? " AND id = ?" : ""} ORDER BY name LIMIT 50`)
+    .bind(tenantId, ...(projectId ? [projectId] : [])).all<{ id: string }>();
+  return Object.fromEntries(await Promise.all(results.map(async (row) => [row.id, await knowledgeFeatures(env, tenantId, row.id)] as const)));
+}
+
+/**
+ * Switches a building block of the search on or off. Context per chunk changes how every document is indexed, so
+ * switching it starts an indexing run of the project: the owner's click is what starts such a full run.
+ */
+async function changeFeatures(env: Env, caller: Caller, input: Record<string, unknown>): Promise<{ features: KnowledgeFeatures; reindex: boolean } | { error: string; status: number }> {
+  const projectId = text(input.projectId, 60);
+  const project = PROJECT.test(projectId)
+    ? await env.DB.prepare("SELECT id, repo, default_branch, write_mode FROM projects WHERE tenant_id = ? AND id = ? AND status = 'active'").bind(caller.tenantId, projectId)
+        .first<{ id: string; repo: string | null; default_branch: string; write_mode: string }>()
+    : null;
+  if (!project) return { error: "Projekt nicht gefunden oder nicht aktiv.", status: 404 };
+  const change: Partial<KnowledgeFeatures> = {};
+  if (typeof input.rerank === "boolean") change.rerank = input.rerank;
+  if (typeof input.context === "boolean") change.context = input.context;
+  if (!Object.keys(change).length) return { error: "Nichts zu ändern.", status: 400 };
+  const before = await knowledgeFeatures(env, caller.tenantId, projectId);
+  const features = await setKnowledgeFeatures(env, caller.tenantId, projectId, change);
+  const reindex = before.context !== features.context && Boolean(project.repo);
+  if (reindex) await indexerStub(env, caller.tenantId, projectId).start({ tenantId: caller.tenantId, projectId, repo: project.repo!, ref: indexRef(project) });
+  return { features, reindex };
+}
+
 /**
  * GET    /api/retrieval                  questions and the latest rounds (?project=)
  * POST   /api/retrieval/cases            a question of the owner ({ projectId, question, expected }), confirmed at once;
@@ -361,6 +429,7 @@ async function changeCase(env: Env, caller: Caller, caseId: string, input: Recor
  * DELETE /api/retrieval/cases/:id        remove a question; past rounds keep their results
  * POST   /api/retrieval/propose          read proposals from the runs of the last 30 days ({ projectId })
  * POST   /api/retrieval/rounds           measure the search now ({ projectId, label? })
+ * PUT    /api/retrieval/features         switch reranker or context per chunk ({ projectId, rerank?, context? }, W2)
  * Everything but reading is the owner's: he decides what the search must find.
  */
 export async function handleRetrieval(request: Request, env: Env, caller: Caller, path: string): Promise<Response | null> {
@@ -369,7 +438,8 @@ export async function handleRetrieval(request: Request, env: Env, caller: Caller
   if (path === "/api/retrieval" && method === "GET") {
     const project = new URL(request.url).searchParams.get("project") ?? undefined;
     const scope = project && PROJECT.test(project) ? project : undefined;
-    return json({ cases: await listCases(env, caller.tenantId, scope), rounds: await listRounds(env, caller.tenantId, scope), limit: MAX_CASES, topK: TOP_K });
+    const [cases, rounds, features] = await Promise.all([listCases(env, caller.tenantId, scope), listRounds(env, caller.tenantId, scope), featuresOf(env, caller.tenantId, scope)]);
+    return json({ cases, rounds, features, limit: MAX_CASES, topK: TOP_K });
   }
   if (!caller.scopes.includes("organization:write")) return json({ error: "Nur der Owner pflegt die Abrufsammlung." }, 403);
   if (path === "/api/retrieval/cases" && method === "POST") {
@@ -386,6 +456,10 @@ export async function handleRetrieval(request: Request, env: Env, caller: Caller
     const projectId = text((await body(request)).projectId, 60);
     if (!(await activeProject(env, caller.tenantId, projectId))) return json({ error: "Projekt nicht gefunden oder nicht aktiv." }, 404);
     return json({ added: await proposeFromRuns(env, { sinceMs: OWNER_SCAN_MS, tenantId: caller.tenantId, projectId }) });
+  }
+  if (path === "/api/retrieval/features" && method === "PUT") {
+    const changed = await changeFeatures(env, caller, await body(request));
+    return "error" in changed ? json({ error: changed.error }, changed.status) : json(changed);
   }
   if (path === "/api/retrieval/rounds" && method === "POST") {
     const ran = await runRound(env, caller, await body(request));

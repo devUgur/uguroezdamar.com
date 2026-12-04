@@ -8,6 +8,8 @@ const MIN_CHARS = 80;
 export interface Chunk {
   heading: string;
   text: string;
+  /** One or two sentences on where the chunk stands and what it is about (W2); found with it, never shown as its text. */
+  context?: string | null;
 }
 
 export function chunkMarkdown(source: string, title: string): Chunk[] {

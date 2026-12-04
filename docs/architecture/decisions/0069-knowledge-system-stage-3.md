@@ -1,6 +1,6 @@
 # ADR 0069: Wissenssystem Stufe 3 – erst messen, dann präziser suchen, Code als Graph
 
-- **Status:** angenommen am 04.12.2026; W1 (Messung) gebaut am 04.12.2026, W2 bis W7 folgen
+- **Status:** angenommen am 04.12.2026; W1 (Messung) und W2 (präziser finden) gebaut am 04.12.2026, W3 bis W7 folgen
 - **Datum:** 04.12.2026
 - **Bezug:** [Plan Wissenssystem](../../product/knowledge-plan.md), [ADR 0037](0037-agent-memory-and-knowledge.md) (Gedächtnis und Wissen), [ADR 0056](0056-agent-building-blocks-like-mastra.md) G1 (Wissensgraph aus Bestandsdaten), [ADR 0040](0040-platform-core-and-providers.md) und [ADR 0045](0045-agent-runtime-independent-of-durable-objects.md) (Ports, Node-Host), [Audit vom 02.12.2026](../agent-platform-audit-2026-12.md)
 - **Ergänzt:** ADR 0037 und ADR 0056 (G1). Beide bleiben gültig.
@@ -36,6 +36,16 @@ Ein neuer Baustein der Suche (Reranker, Kontext je Abschnitt, Code-Graph, Fakten
 - **Laufmaße:** Die Regressionsrunde (`evaluation/regression.ts`) zeigt je Ticket die Werkzeugaufrufe und die verschiedenen per `repo_read_file` gelesenen Dateien über alle Läufe des Tickets, dazu die Mittel der Runde. Bei einer Umsetzung auf einem Rechner steht dort nichts, weil das CLI dort ohne die Werkzeuge der Plattform liest.
 - **Sichtbar:** im Office unter *Einstellungen → Qualität*: Vorschläge bestätigen (Quellen dabei korrigieren) oder verwerfen, Fragen anlegen, messen, Ergebnisse je Frage. Eine erwartete Quelle, die nicht im Index steht, ist markiert: Sie kann nicht gefunden werden. Das ist heute bei Code der Fall und ist der Ausgangswert für W3.
 
+### W2: Präziser finden
+
+- **Schalter je Projekt** in KV (`knowledge:features:<mandant>:<projekt>`, `knowledge/features.ts`): `rerank` (Standard an) und `context` (Standard aus). Der Owner schaltet sie im Office unter *Einstellungen → Qualität*, Route `PUT /api/retrieval/features`.
+- **Reranker:** `search()` holt je 30 Kandidaten aus Volltext und Vektoren, fusioniert per RRF und lässt die besten 30 von `@cf/baai/bge-reranker-base` neu ordnen. Für das Reranking werden Überschrift, Kontext und Text auf 1.200 Zeichen gekürzt (Eingabe etwa 512 Tokens), die Antwort bleibt ungekürzt. Fällt der Reranker aus oder antwortet unbrauchbar, bleibt die RRF-Reihenfolge. Kosten laut Modellseite 0,00311 $ je 1 Mio. Eingabetokens.
+- **Kontext je Abschnitt:** Beim Indexieren einer Datei schreibt der Alias `worker-cheap` je Abschnitt ein bis zwei Sätze, wo er steht und worum es geht (`knowledge/context.ts`). Ein Aufruf je Dokument (bis 30 Abschnitte, Dokument bis 24.000 Zeichen), nicht je Abschnitt. Ein Abschnitt mit unverändertem Text behält seinen Kontext ohne Aufruf. Der Kontext steht in `knowledge_chunks.context`, vor dem Text im Volltextindex und im Vektor, nie im Treffertext. Die Datenrichtlinie des Projekts gilt (streng: nur Anbieter ohne Auswertung); jeder Aufruf steht als `knowledge-context` in den Modellaufrufen. Erledigte Aufgaben bekommen keinen Kontext.
+- **Volle Läufe nur auf Klick:** Die Version einer Datei trägt mit Kontext das Zeichen `+ctx`. Schaltet der Owner den Kontext um, passt keine Version mehr, und der Indexer startet sofort für alle Dokumente. Ein Push indexiert weiter nur Geändertes. Mit Kontext laufen 5 statt 15 Dateien je Etappe, mit höchstens 20 Modellaufrufen. Ein Abschnitt, der keinen Kontext bekam (Fehler, Budget, unbrauchbare Antwort), bleibt ohne, bis seine Datei sich ändert; der Lauf zählt ihn unter `contexts.missing`.
+- **ADRs als Entscheidungen:** Eine Datei `…/decisions/NNNN-*.md` (auch `adr/`) ist im Graphen ein Knoten `decision` (Kennung bleibt `doc:<pfad>`). Aus ihrem Kopf entstehen Kanten `supersedes`, `partly_supersedes` und `amends`, immer von der neueren zur älteren ADR: aus den eigenen Zeilen („Ersetzt:“, „Ersetzt teilweise:“, „Ergänzt:“, „Teilweise geändert:“) und aus dem Status der älteren („ersetzt durch“, „Superseded durch“, „ergänzt durch“, auch im alten Abschnitt `## Status`). Eine Ersetzung, die einen Punkt, Abschnitt oder Teil nennt, ist teilweise. „Bezug“ gibt keine Kante. Ohne Link wird eine ADR über ihre Nummer gefunden (Liste der ADRs im Indexlauf). Ein Knoten, der ersetzt wird, trägt den Status „ersetzt“ oder „teilweise ersetzt“.
+- **Hinweis im Treffer:** Jeder Treffer aus einer ADR, die ersetzt oder ergänzt wurde, trägt in `knowledge_search` die Zeile `notes`, z. B. „ersetzt durch ADR 0020 (docs/…/0020-vercel-hosting.md)“.
+- **Messung:** Eine Runde misst mit den Schaltern des Projekts und speichert sie (`retrieval_rounds.features`). Mit Reranker speichert sie zusätzlich Recall@8 und MRR der RRF-Reihenfolge allein (`recall_fused`, `mrr_fused`) und je Frage den Rang ohne Reranker. Eine Runde zeigt also, ob der Reranker hilft. Den Kontext misst man vor und nach dem Einschalten.
+
 ### Routen
 
 | Route | Zweck |
@@ -46,6 +56,7 @@ Ein neuer Baustein der Suche (Reranker, Kontext je Abschnitt, Code-Graph, Fakten
 | `DELETE /api/retrieval/cases/:id` | Frage entfernen; frühere Messungen bleiben |
 | `POST /api/retrieval/propose` | Vorschläge aus den Läufen der letzten 30 Tage `{ projectId }` |
 | `POST /api/retrieval/rounds` | jetzt messen `{ projectId, label? }` |
+| `PUT /api/retrieval/features` | Schalter je Projekt `{ projectId, rerank?, context? }`; ein umgeschalteter Kontext startet den Indexer (W2) |
 
 Alles außer Lesen braucht `organization:write`.
 
@@ -54,4 +65,7 @@ Alles außer Lesen braucht `organization:write`.
 - Migration `0077_retrieval_eval.sql`: zwei Tabellen und ein Index `tool_calls (tool, ts)`, damit der tägliche Lauf nicht die ganze Tabelle liest. Das Postgres-Schema ist nachgezogen.
 - Die Messung zeigt heute vor allem, was fehlt: Fragen nach Code finden nichts, weil nur Doku und erledigte Aufgaben im Index stehen. Das ist gewollt und der Maßstab für W2 und W3.
 - Auf dem Node-Host misst die Runde nur den Volltext, bis W4 pgvector bringt. Die Zahl „mit Vektoren“ zeigt das.
-- Offen: W2 bis W7 nach dem Plan, jede Stufe gegen den Ausgangswert aus W1.
+- Migration `0078_knowledge_w2.sql` (W2): Spalte `knowledge_chunks.context`, Spalten `features`, `recall_fused`, `mrr_fused` in `retrieval_rounds`. Das Postgres-Schema ist nachgezogen.
+- Der Graph kennt den Knotentyp `decision` und drei neue Kanten; das Office zeigt sie mit.
+- `knowledge_search` liefert weiter sechs Treffer, die Messung wertet acht. Das bleibt bis W3 so, um den Kontext der Agenten nicht zu vergrößern.
+- Offen: W3 bis W7 nach dem Plan, jede Stufe gegen den Ausgangswert aus W1. Ob W2 bleibt, entscheidet die erste Messung mit Reranker und die Messung nach dem Einschalten des Kontexts.

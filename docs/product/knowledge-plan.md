@@ -1,6 +1,6 @@
 # Wissenssystem: RAG und Graph für die Agenten-Plattform
 
-- **Stand:** 04.12.2026, angenommen; E1 bis E6 entschieden wie empfohlen ([ADR 0069](../architecture/decisions/0069-knowledge-system-stage-3.md)); W1 gebaut am 04.12.2026, W2 bis W7 offen
+- **Stand:** 04.12.2026, angenommen; E1 bis E6 entschieden wie empfohlen ([ADR 0069](../architecture/decisions/0069-knowledge-system-stage-3.md)); W1 und W2 gebaut am 04.12.2026, W3 bis W7 offen
 - **Autor:** Ugur Özdamar
 - **Baut auf:** [ADR 0037](../architecture/decisions/0037-agent-memory-and-knowledge.md) (Gedächtnis und Wissen), [ADR 0056](../architecture/decisions/0056-agent-building-blocks-like-mastra.md) G1 (Wissensgraph aus Bestandsdaten), [Audit vom 02.12.2026](../architecture/agent-platform-audit-2026-12.md)
 - **Verwandt:** [Graphify-Pilot](../operations/graphify.md) (lokaler Code-Graph dieses Repositorys), [Masterplan](office-master-plan.md) E4 vom 30.11.2026 („neu bauen erst, wenn eine Messung zeigt, dass Kontext fehlt“)
@@ -210,7 +210,7 @@ Sieben Pull Requests nach `dev`, in dieser Reihenfolge. W1 bis W4 bringen Stufe 
 | Schritt | Inhalt | Fertig, wenn |
 | --- | --- | --- |
 | W1 Messen (**gebaut 04.12.2026**) | Abrufsammlung je Projekt (Tabelle, Office-Ansicht zum Bestätigen), Recall@8 und MRR als Runde ohne Modell; Werkzeugaufrufe und gelesene Dateien je Ticket in der Regressionsrunde | Es gibt einen Ausgangswert für uguroezdamar (offen: Fragen bestätigen, erste Messung) |
-| W2 Präziser finden | Reranker in `search()`; Kontext je Abschnitt beim Indexieren; ADRs als `decision` mit `supersedes` | Recall@8 steigt gegenüber W1; ein Treffer in einer ersetzten ADR trägt den Hinweis |
+| W2 Präziser finden (**gebaut 04.12.2026**) | Reranker in `search()`; Kontext je Abschnitt beim Indexieren; ADRs als `decision` mit `supersedes` | Recall@8 steigt gegenüber W1; ein Treffer in einer ersetzten ADR trägt den Hinweis (offen: messen mit Reranker, dann Kontext einschalten und erneut messen) |
 | W3 Code-Graph | Befehl `index` im Workstation-Container (TypeScript-Compiler, Tree-Sitter für andere Sprachen); `code_symbols`, `code_edges`; Symbolabschnitte im Index; Werkzeuge `code_explore`, `code_impact`; Neuparsen beim Push wie der Dokumentindex | Bei Tickets der Regressionsrunde sinken Werkzeugaufrufe oder gelesene Dateien, ohne schlechteres Ergebnis |
 | W4 Rechner und Node-Host | `.platform/context.md` vor dem Baseline-Commit; Adapter pgvector für `VectorIndexPort` auf dem Node-Host | Ein Rechner-Ticket zeigt die Datei im Transkript; der Node-Host findet per Vektor |
 | W5 Fakten-Gedächtnis | Tabelle `facts` mit Gültigkeit; Vorschläge am Ende eines Laufs; Widerspruch setzt `valid_to`; `facts_recall`; Ansicht und Korrektur im Office unter *Wissen* | Eine geänderte Tatsache („Workers Paid seit 30.11.“) ersetzt die alte, und beide sind mit Zeitraum sichtbar |
@@ -220,6 +220,8 @@ Sieben Pull Requests nach `dev`, in dieser Reihenfolge. W1 bis W4 bringen Stufe 
 **Doku im selben Pull Request** (`AGENTS.md`): eine neue ADR „Wissenssystem Stufe 3“, die ADR 0037 und ADR 0056 (G1) ergänzt, dazu `apps/api/README.md` und der Abschnitt Wissen im Masterplan. Jede neue D1-Migration zieht das Postgres-Schema nach (`pnpm --filter @ugur/node-host pg:schema`).
 
 **Korrektur gegenüber dem Entwurf vom 04.12.2026:** Der Entwurf nannte als Lücke des Indexers „Start nur per Knopf“ und plante in W2 die Neuindexierung beim Push. Die gibt es schon: `github/events/push.ts` startet den Indexer bei jedem Push auf den Integrationsbranch. Der Punkt entfällt in W2; W3 nutzt denselben Auslöser für den Code-Graphen.
+
+**W2, wie gebaut (04.12.2026):** Schalter je Projekt in KV (Reranker an, Kontext aus). `search()` holt je 30 Kandidaten, fusioniert per RRF und ordnet mit `@cf/baai/bge-reranker-base` neu; fällt er aus, bleibt RRF. Kontext je Abschnitt schreibt `worker-cheap` beim Indexieren, ein Aufruf je Dokument, unveränderte Abschnitte behalten ihren. Umschalten startet einen vollen Indexlauf, ein Push nur für Geändertes. ADRs sind Knoten `decision` mit Kanten `supersedes`, `partly_supersedes`, `amends` aus ihren Köpfen; Treffer aus ersetzten ADRs tragen den Hinweis. Eine Messung zeigt die Zahlen mit und ohne Reranker. Migration `0078`. Einzelheiten in ADR 0069.
 
 **W1, wie gebaut (04.12.2026):** Tabellen `retrieval_cases` und `retrieval_rounds` (Migration `0077`), Modul `apps/api/src/evaluation/retrieval.ts`, Routen unter `/api/retrieval`. Vorschläge liest der Wartungslauf einmal am Tag aus `tool_calls`, der Owner kann sie per Klick für 30 Tage holen. Die Regressionsrunde zeigt Werkzeugaufrufe und gelesene Dateien je Ticket, außer bei Umsetzungen auf einem Rechner. Im Office unter *Einstellungen → Qualität*. Einzelheiten in ADR 0069.
 

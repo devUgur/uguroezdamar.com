@@ -1,5 +1,5 @@
 /** The knowledge graph as the agents API serves it (ADR 0056, G1). */
-export type NodeType = "project" | "initiative" | "epic" | "story" | "task" | "sprint" | "agent" | "seat" | "run" | "review" | "pr" | "commit" | "file" | "doc";
+export type NodeType = "project" | "initiative" | "epic" | "story" | "task" | "sprint" | "agent" | "seat" | "run" | "review" | "pr" | "commit" | "file" | "doc" | "decision";
 export type EdgeType =
   | "part_of"
   | "depends_on"
@@ -14,7 +14,10 @@ export type EdgeType =
   | "committed"
   | "touches"
   | "links"
-  | "mentions";
+  | "mentions"
+  | "supersedes"
+  | "partly_supersedes"
+  | "amends";
 
 export interface GraphNode {
   id: string;

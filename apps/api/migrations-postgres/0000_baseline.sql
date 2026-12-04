@@ -425,7 +425,7 @@ CREATE TABLE knowledge_chunks (
   text TEXT NOT NULL,
   
   embedded BIGINT NOT NULL DEFAULT 0
-);
+, context TEXT);
 
 CREATE TABLE knowledge_fts (
   chunk_id TEXT,
@@ -830,7 +830,7 @@ CREATE TABLE retrieval_rounds (
   results TEXT NOT NULL DEFAULT '[]',
   created_by TEXT NOT NULL,
   created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
-);
+, features TEXT NOT NULL DEFAULT '{}', recall_fused DOUBLE PRECISION, mrr_fused DOUBLE PRECISION);
 
 CREATE TABLE runs (
   id TEXT PRIMARY KEY,

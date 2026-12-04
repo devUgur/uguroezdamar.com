@@ -5,11 +5,15 @@ import { Block, Box, Nothing, selectField, Table } from "@/src/ui/parts";
 import { proposeRetrievalCases, runRetrievalRound } from "../actions";
 import type { Retrieval } from "../types";
 import { RetrievalCases } from "./RetrievalCases";
+import { SearchSwitches } from "./SearchSwitches";
 
 const percent = (value: number | null) => (value === null ? "–" : `${Math.round(value * 100)} %`);
 const decimal = (value: number | null) => (value === null ? "–" : value.toLocaleString("de-DE", { maximumFractionDigits: 2 }));
 const when = (seconds: number) => new Date(seconds * 1000).toLocaleString("de-DE", { timeZone: "Europe/Berlin", dateStyle: "short", timeStyle: "short" });
 const label = "flex flex-col gap-1 text-sm";
+/** What a round ran with; rounds from before the switches say nothing. */
+const switches = (features: Retrieval["rounds"][number]["features"] | undefined) =>
+  features?.rerank === undefined ? null : [features.rerank ? "mit Reranker" : "ohne Reranker", features.context ? "mit Kontext" : "ohne Kontext"].join(", ");
 
 /**
  * The retrieval collection on the quality page (knowledge plan, W1): questions with the sources the search must
@@ -43,7 +47,8 @@ export function RetrievalBlock({ retrieval, projects, canManage }: { retrieval: 
         <RetrievalCases retrieval={retrieval} projects={projects} canManage={canManage} />
       </Block>
 
-      <Block title="Messungen der Suche" hint={`Recall@${retrieval.topK}: Anteil der erwarteten Quellen unter den ersten ${retrieval.topK} Treffern. MRR: 1 durch den Rang des ersten richtigen Treffers, gemittelt. Ein neuer Baustein der Suche bleibt nur, wenn er diese Zahlen hebt.`}>
+      <Block title="Messungen der Suche" hint={`Recall@${retrieval.topK}: Anteil der erwarteten Quellen unter den ersten ${retrieval.topK} Treffern. MRR: 1 durch den Rang des ersten richtigen Treffers, gemittelt. Ein neuer Baustein der Suche bleibt nur, wenn er diese Zahlen hebt. Mit Reranker zeigt jede Messung auch die Zahlen ohne ihn; Kontext je Abschnitt misst du vor und nach dem Einschalten.`}>
+        {retrieval.features ? <SearchSwitches features={retrieval.features} projects={projects} canManage={canManage} /> : null}
         {canManage ? (
           <Box>
             {measurable.length ? (
@@ -74,18 +79,28 @@ export function RetrievalBlock({ retrieval, projects, canManage }: { retrieval: 
             <details key={round.id} className="rounded-lg border border-border/60 bg-card/60">
               <summary className="flex cursor-pointer flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
                 <span className="font-medium">{round.label}</span>
-                <span className="text-xs text-muted-foreground">{[project(round.projectId), when(round.createdAt), `${round.cases} Fragen`, round.withVectors ? `${round.withVectors} mit Vektoren` : "nur Volltext"].join(" · ")}</span>
-                <span className="ml-auto tabular-nums">
-                  Recall@{retrieval.topK} {percent(round.recallAt8)} · MRR {decimal(round.mrr)} · {round.meanMs ?? "–"} ms
+                <span className="text-xs text-muted-foreground">
+                  {[project(round.projectId), when(round.createdAt), `${round.cases} Fragen`, round.withVectors ? `${round.withVectors} mit Vektoren` : "nur Volltext", switches(round.features)].filter(Boolean).join(" · ")}
+                </span>
+                <span className="ml-auto flex flex-col items-end tabular-nums">
+                  <span>
+                    Recall@{retrieval.topK} {percent(round.recallAt8)} · MRR {decimal(round.mrr)} · {round.meanMs ?? "–"} ms
+                  </span>
+                  {typeof round.recallFused === "number" ? (
+                    <span className="text-xs text-muted-foreground">
+                      ohne Reranker: Recall@{retrieval.topK} {percent(round.recallFused)} · MRR {decimal(round.mrrFused)}
+                    </span>
+                  ) : null}
                 </span>
               </summary>
               <div className="border-t border-border/60 p-4">
-                <Table caption={`Ergebnisse der Messung ${round.label}`} columns={[{ label: "Frage" }, { label: "Gefunden", right: true }, { label: "Rang", right: true }, { label: "Fehlt" }]}>
+                <Table caption={`Ergebnisse der Messung ${round.label}`} columns={[{ label: "Frage" }, { label: "Gefunden", right: true }, { label: "Rang", right: true }, ...(typeof round.recallFused === "number" ? [{ label: "ohne Reranker", right: true }] : []), { label: "Fehlt" }]}>
                   {round.results.map((result) => (
                     <tr key={result.caseId}>
                       <td>{result.question}</td>
                       <td className="text-right tabular-nums">{percent(result.recall)}</td>
                       <td className={cn("text-right tabular-nums", result.rank === null && "text-muted-foreground")}>{result.rank ?? "–"}</td>
+                      {typeof round.recallFused === "number" ? <td className="text-right tabular-nums text-muted-foreground">{result.fusedRank ?? "–"}</td> : null}
                       <td className="font-mono text-xs text-muted-foreground">{result.missed.map((source) => source.replace(/^file:/, "")).join(", ") || "–"}</td>
                     </tr>
                   ))}

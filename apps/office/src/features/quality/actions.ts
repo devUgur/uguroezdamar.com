@@ -115,6 +115,21 @@ export async function proposeRetrievalCases(_: ActionState | null, form: FormDat
   });
 }
 
+/** Switches the reranker or the context per chunk of a project's search; context starts a full indexing run. */
+export async function setSearchFeature(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction("organization:write", async ({ actor, scopes }) => {
+    const projectId = field(form, "projectId");
+    if (!PROJECT_ID.test(projectId)) throw new Error("Wähle ein Projekt.");
+    const feature = field(form, "feature");
+    if (feature !== "rerank" && feature !== "context") throw new Error("Unbekannter Schalter.");
+    const on = field(form, "on") === "1";
+    const changed = await agentsApi<{ reindex: boolean }>("/api/retrieval/features", actor, { method: "PUT", body: { projectId, [feature]: on }, scopes });
+    revalidatePath("/settings/quality");
+    const name = feature === "rerank" ? "Reranker" : "Kontext je Abschnitt";
+    return `${name} ${on ? "an" : "aus"}.${changed.reindex ? " Das Wissen des Projekts wird jetzt neu indexiert; danach messen." : ""}`;
+  });
+}
+
 /** Measures the search now: one embedding per question, no model. */
 export async function runRetrievalRound(_: ActionState | null, form: FormData): Promise<ActionState> {
   return ownerAction("organization:write", async ({ actor, scopes }) => {

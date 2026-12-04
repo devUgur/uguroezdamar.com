@@ -6,7 +6,7 @@ import type { SqlPort } from "../platform/ports.ts";
  * (pull requests, commits, touched files, links between documents). Built per request and project, so it is never
  * stale and needs no second copy of the work data.
  */
-export const NODE_TYPES = ["project", "initiative", "epic", "story", "task", "sprint", "agent", "seat", "run", "review", "pr", "commit", "file", "doc"] as const;
+export const NODE_TYPES = ["project", "initiative", "epic", "story", "task", "sprint", "agent", "seat", "run", "review", "pr", "commit", "file", "doc", "decision"] as const;
 export type NodeType = (typeof NODE_TYPES)[number];
 
 export const EDGE_TYPES = [
@@ -24,6 +24,10 @@ export const EDGE_TYPES = [
   "touches",
   "links",
   "mentions",
+  // Between decisions (ADRs, W2): the newer one replaces, partly replaces or amends the older one.
+  "supersedes",
+  "partly_supersedes",
+  "amends",
 ] as const;
 export type EdgeType = (typeof EDGE_TYPES)[number];
 
@@ -149,8 +153,9 @@ function push(map: Map<string, GraphEdge[]>, key: string, edge: GraphEdge): void
 export function implicitNode(id: string): GraphNode {
   const colon = id.indexOf(":");
   const prefix = id.slice(0, colon);
-  const type: NodeType = (NODE_TYPES as readonly string[]).includes(prefix) ? (prefix as NodeType) : "file";
   const rest = id.slice(colon + 1);
+  if (prefix === "doc" && isDecisionPath(rest)) return { id, type: "decision", label: decisionLabel(rest) };
+  const type: NodeType = (NODE_TYPES as readonly string[]).includes(prefix) ? (prefix as NodeType) : "file";
   return { id, type, label: type === "commit" ? rest.slice(0, 7) : rest };
 }
 
@@ -235,14 +240,19 @@ export async function loadProjectGraph(db: SqlPort, tenantId: string, projectId:
   }
   for (const source of docs.results) {
     const path = source.source.slice("file:".length);
-    nodes.push({ id: `doc:${path}`, type: "doc", label: path });
+    nodes.push(implicitNode(`doc:${path}`));
     edges.push({ from: `doc:${path}`, type: "part_of", to: projectNode, evidence: "knowledge_sources" });
   }
+  const replaced = new Map<string, string>();
   for (const row of recorded.results) {
     if (!(EDGE_TYPES as readonly string[]).includes(row.type)) continue;
     if (row.to_label) nodes.push({ ...implicitNode(row.to_id), label: row.to_label });
     edges.push({ from: row.from_id, type: row.type as EdgeType, to: row.to_id, evidence: row.evidence ?? undefined });
+    if (row.type === "supersedes") replaced.set(row.to_id, "ersetzt");
+    else if (row.type === "partly_supersedes" && !replaced.has(row.to_id)) replaced.set(row.to_id, "teilweise ersetzt");
   }
+  // A decision another one replaces carries it as its status, so a list of ADRs shows which still hold.
+  for (const node of nodes) if (node.type === "decision" && replaced.has(node.id)) node.status = replaced.get(node.id);
   for (const id of agentIds) nodes.push({ id: `agent:${id}`, type: "agent", label: agentNames.get(id) ?? id });
   for (const id of seatIds) nodes.push({ id: seatNode(id), type: "seat", label: id === "cloud" ? "Cloud" : (machineNames.get(id) ?? id) });
   return new ProjectGraph(dedupe(nodes), edges);
@@ -311,12 +321,15 @@ export function resolvePath(fromFile: string, link: string): string | null {
 }
 
 /**
- * The edges a document gives: links to other documents and code paths it names in backticks. Plain text only, so a
- * repository's documentation becomes part of the graph without a model reading it.
+ * The edges a document gives: links to other documents and code paths it names in backticks, and for an ADR what it
+ * replaces or amends. Plain text only, so a repository's documentation becomes part of the graph without a model
+ * reading it. `decisions` are the ADR paths of the repository, to find an ADR its header names only by number.
  */
-export function documentEdges(path: string, text: string): RecordedEdge[] {
+export function documentEdges(path: string, text: string, decisions: readonly string[] = []): RecordedEdge[] {
   const from = `doc:${path}`;
   const edges = new Map<string, RecordedEdge>();
+  // Decisions first: the cap on edges per document must never cut what says an ADR no longer holds.
+  for (const edge of decisionEdges(path, text, decisions)) edges.set(`${edge.type} ${edge.from} ${edge.to}`, edge);
   for (const match of text.matchAll(MARKDOWN_LINK)) {
     const target = resolvePath(path, match[1] ?? "");
     if (target && target !== path) edges.set(`links ${target}`, { from, type: "links", to: `doc:${target}`, evidence: path });
@@ -330,14 +343,142 @@ export function documentEdges(path: string, text: string): RecordedEdge[] {
 }
 
 /** Replaces the edges of one document: what it no longer links to is gone after the next indexing. */
-export async function replaceDocumentEdges(db: SqlPort, tenantId: string, projectId: string, path: string, text: string): Promise<void> {
+export async function replaceDocumentEdges(db: SqlPort, tenantId: string, projectId: string, path: string, text: string, decisions: readonly string[] = []): Promise<void> {
   const origin = `doc:${path}`;
   try {
     await removeEdges(db, tenantId, projectId, origin);
   } catch (error) {
     console.error("graph edges not removed", origin, error instanceof Error ? error.message : error);
   }
-  await recordEdges(db, { tenantId, projectId, origin, edges: documentEdges(path, text) });
+  await recordEdges(db, { tenantId, projectId, origin, edges: documentEdges(path, text, decisions) });
+}
+
+// Decisions ------------------------------------------------------------------------------------------------------
+
+const DECISION_PATH = /(^|\/)(decisions|adrs?)\/(\d{3,4})-[^/]+\.mdx?$/i;
+
+/** An ADR: a numbered Markdown file in a folder named decisions or adr. */
+export const isDecisionPath = (path: string) => DECISION_PATH.test(path);
+
+export const decisionNumber = (path: string) => path.match(DECISION_PATH)?.[3] ?? null;
+
+/** "ADR 0069 · knowledge-system-stage-3" from the file name. */
+export function decisionLabel(path: string): string {
+  const file = path.split("/").pop() ?? path;
+  const number = decisionNumber(path);
+  const slug = file.replace(/\.mdx?$/i, "").replace(/^\d{3,4}-/, "");
+  return number ? `ADR ${number} · ${slug}` : file;
+}
+
+/** The ADR with this number, preferring the folder of the one that names it. */
+function decisionPath(number: string, near: string, decisions: readonly string[]): string | null {
+  const folder = near.split("/").slice(0, -1).join("/");
+  const candidates = decisions.filter((path) => decisionNumber(path) === number.padStart(4, "0") || decisionNumber(path) === number);
+  return candidates.find((path) => path.split("/").slice(0, -1).join("/") === folder) ?? candidates[0] ?? null;
+}
+
+/** The ADRs a header line names: by link where it has one, else by number. */
+function referencedDecisions(path: string, line: string, decisions: readonly string[]): string[] {
+  const found = new Set<string>();
+  const linked = new Set<string>();
+  for (const match of line.matchAll(/\[[^\]]*?ADR\s+(\d{3,4})[^\]]*\]\(([^)\s#]+\.mdx?)(?:#[^)]*)?\)/gi)) {
+    const target = resolvePath(path, match[2] ?? "");
+    if (target && isDecisionPath(target)) found.add(target);
+    linked.add(match[1] ?? "");
+  }
+  for (const match of line.matchAll(/ADR\s+(\d{3,4})/gi)) {
+    const number = match[1] ?? "";
+    if (linked.has(number)) continue;
+    const target = decisionPath(number, path, decisions);
+    if (target) found.add(target);
+  }
+  found.delete(path);
+  return [...found];
+}
+
+/** A replacement that names a part (a point, a section, "teilweise") replaces only that part. */
+const PARTIAL = /teilweise|punkte?\s|abschnitt|entscheidungen?\s+\d|\baus\s+\[?adr|\bin\s+adr\b|geändert/i;
+
+/** A status that replaces only parts: "ersetzt — Inhaltsmodell durch ADR 0019, …", but not "superseded — ersetzt durch". */
+const partialStatus = (line: string) => PARTIAL.test(line) || (/[—–]/.test(line) && !/[—–]\s*(ersetzt|superseded)\s+durch/i.test(line));
+
+/**
+ * What an ADR's header says about other ADRs. Two places hold it: its own key lines ("Ersetzt: ADR 0036",
+ * "Ergänzt: ADR 0037") and the status of the older one ("ersetzt durch ADR 0064", "ergänzt durch ADR 0030"). Both
+ * give the same edge, from the newer to the older decision. "Bezug" names related ADRs and gives none.
+ */
+export function decisionEdges(path: string, text: string, decisions: readonly string[] = []): RecordedEdge[] {
+  if (!isDecisionPath(path)) return [];
+  const edges: RecordedEdge[] = [];
+  const self = `doc:${path}`;
+  const add = (from: string, type: EdgeType, to: string, line: string) => edges.push({ from: `doc:${from}`, type, to: `doc:${to}`, evidence: `${path}: ${line.slice(0, 200)}` });
+  let inStatus = false;
+  for (const raw of header(text)) {
+    const heading = raw.match(/^#{2,}\s+(.+)/);
+    if (heading) {
+      inStatus = /^status\b/i.test(heading[1]!.trim());
+      continue;
+    }
+    const line = raw.replace(/\*\*/g, "").trim();
+    if (!line) continue;
+    const key = line.match(/^[-*]\s*([^:]{1,40}):/)?.[1]?.trim().toLowerCase() ?? null;
+    if (key?.startsWith("bezug")) continue;
+    const refs = referencedDecisions(path, line, decisions);
+    if (!refs.length) continue;
+    if (key === "status" || (inStatus && !key)) {
+      // The status of this ADR says what replaced or amended it.
+      const type: EdgeType | null = /(superseded|ersetzt)/i.test(line) ? (partialStatus(line) ? "partly_supersedes" : "supersedes") : /geändert/i.test(line) ? "partly_supersedes" : /ergänzt durch/i.test(line) ? "amends" : null;
+      if (type) for (const ref of refs) add(ref, type, path, line);
+    } else if (key?.startsWith("ersetzt")) {
+      for (const ref of refs) add(path, PARTIAL.test(line) ? "partly_supersedes" : "supersedes", ref, line);
+    } else if (key?.startsWith("teilweise geändert")) {
+      // "Teilweise geändert: Punkt 2 durch ADR 0062": the named one changed this one.
+      for (const ref of refs) add(ref, "partly_supersedes", path, line);
+    } else if (key?.startsWith("ergänzt")) {
+      for (const ref of refs) add(path, "amends", ref, line);
+    }
+  }
+  return edges.filter((edge) => edge.from !== edge.to && (edge.from === self || edge.to === self));
+}
+
+/** The lines before the first section that is not the status: title, key lines and a "## Status" section. */
+function header(text: string): string[] {
+  const lines = text.replace(/\r\n/g, "\n").split("\n").slice(0, 60);
+  const end = lines.findIndex((line, index) => index > 0 && /^#{2,}\s+/.test(line) && !/^#{2,}\s+status\b/i.test(line));
+  return (end === -1 ? lines : lines.slice(0, end)).slice(1);
+}
+
+const RELATION: Partial<Record<EdgeType, string>> = { supersedes: "ersetzt durch", partly_supersedes: "teilweise ersetzt durch", amends: "ergänzt durch" };
+
+/**
+ * For each of these documents, what the graph says about it as a decision: "ersetzt durch ADR 0064 (path)". Goes
+ * with search hits so an agent does not follow a rule that no longer holds.
+ */
+export async function decisionNotes(db: SqlPort, tenantId: string, projectId: string, paths: readonly string[]): Promise<Map<string, string[]>> {
+  const decisionPaths = paths.filter(isDecisionPath);
+  const notes = new Map<string, string[]>();
+  if (!decisionPaths.length) return notes;
+  const { results } = await db
+    .prepare(
+      `SELECT from_id, type, to_id FROM graph_edges WHERE tenant_id = ? AND project_id = ? AND type IN ('supersedes', 'partly_supersedes', 'amends')
+         AND to_id IN (${decisionPaths.map(() => "?").join(",")}) ORDER BY from_id`,
+    )
+    .bind(tenantId, projectId, ...decisionPaths.map((path) => `doc:${path}`))
+    .all<{ from_id: string; type: EdgeType; to_id: string }>();
+  // Replacement before amendment: it is what an agent must not miss.
+  const order: EdgeType[] = ["supersedes", "partly_supersedes", "amends"];
+  const said = new Set<string>();
+  for (const row of [...results].sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type))) {
+    // Both ADRs may state the relation, in different words: one line per pair, the strongest.
+    if (said.has(`${row.from_id} ${row.to_id}`)) continue;
+    said.add(`${row.from_id} ${row.to_id}`);
+    const path = row.to_id.slice("doc:".length);
+    const by = row.from_id.slice("doc:".length);
+    const number = decisionNumber(by);
+    const line = `${RELATION[row.type] ?? row.type} ${number ? `ADR ${number} ` : ""}(${by})`;
+    notes.set(path, [...(notes.get(path) ?? []), line]);
+  }
+  return notes;
 }
 
 // For agents -----------------------------------------------------------------------------------------------------

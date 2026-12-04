@@ -3,8 +3,13 @@ import type { ActorStatePort } from "../platform/ports.ts";
 import { emit } from "../events.ts";
 import { githubToken } from "../github/credentials.ts";
 import { chunkMarkdown, isKnowledgeFile } from "./chunk.ts";
-import { embedPending, removeSource, replaceSource } from "./store.ts";
-import { removeEdges, replaceDocumentEdges } from "./graph.ts";
+import { currentContexts, embedPending, removeSource, replaceSource } from "./store.ts";
+import { isDecisionPath, removeEdges, replaceDocumentEdges } from "./graph.ts";
+import { contextualize } from "./context.ts";
+import { type KnowledgeFeatures, knowledgeFeatures } from "./features.ts";
+import { ModelRouter } from "../models/router.ts";
+import { SubrequestBudget } from "../runtime/budget.ts";
+import { effectivePolicy } from "../projects/policy.ts";
 
 /**
  * Builds and refreshes the knowledge index of one project (plan stage 3). One object per tenant and project; work
@@ -12,6 +17,15 @@ import { removeEdges, replaceDocumentEdges } from "./graph.ts";
  * calls. Unchanged files (same blob sha) are skipped, removed files leave the index.
  */
 const FILES_PER_STAGE = 15;
+/** With context per chunk each file is also a model call; fewer files keep a stage short. */
+const FILES_PER_STAGE_WITH_CONTEXT = 5;
+/** Model calls for contexts in one stage; a document over the budget is indexed without context for its rest. */
+const CONTEXT_CALLS_PER_STAGE = 20;
+/**
+ * Marks the version of a file indexed with context: switching context on or off changes what every file's version
+ * should be, so the next run indexes them all again. Only the owner switches, so only he starts such a full run.
+ */
+export const CONTEXT_MARK = "+ctx";
 const MAX_FILES = 400;
 const GITHUB = "https://api.github.com";
 
@@ -26,6 +40,10 @@ export interface IndexJob {
   indexed: number;
   skipped: number;
   vectorsMissing: boolean;
+  /** ADR paths of the repository, to resolve an ADR a header names only by number (W2). Older jobs have none. */
+  decisions?: string[];
+  /** Chunks indexed in this run that got a new context, and those left without one (W2). */
+  contexts?: { written: number; missing: number };
   startedAt: number;
   finishedAt?: number;
   error?: string;
@@ -57,13 +75,23 @@ export class KnowledgeIndexerCore {
     const job = await this.state.get<IndexJob>(JOB);
     if (!job || job.status === "done" || job.status === "failed") return;
     try {
-      if (job.status === "queued") await this.plan(job);
-      const batch = job.queue.splice(0, FILES_PER_STAGE);
+      const features = await knowledgeFeatures(this.env, job.tenantId, job.projectId);
+      if (job.status === "queued") await this.plan(job, features);
+      const batch = job.queue.splice(0, features.context ? FILES_PER_STAGE_WITH_CONTEXT : FILES_PER_STAGE);
+      const contexts = features.context && batch.length ? await this.contextSetup(job) : null;
       for (const file of batch) {
         const text = await this.github<string>(job, `/repos/${job.repo}/contents/${encodeURI(file.path)}?ref=${encodeURIComponent(job.ref)}`, "application/vnd.github.raw");
-        const chunks = chunkMarkdown(text, file.path);
-        const result = await replaceSource(this.env, job.tenantId, job.projectId, `file:${file.path}`, file.sha, chunks);
-        await replaceDocumentEdges(this.env.DB, job.tenantId, job.projectId, file.path, text);
+        const source = `file:${file.path}`;
+        let chunks = chunkMarkdown(text, file.path);
+        if (contexts && chunks.length) {
+          const known = await currentContexts(this.env, job.tenantId, job.projectId, source);
+          const described = await contextualize(this.env, { tenantId: job.tenantId, projectId: job.projectId, path: file.path, document: text, chunks, known, ...contexts });
+          chunks = described.chunks;
+          job.contexts = { written: (job.contexts?.written ?? 0) + described.written, missing: (job.contexts?.missing ?? 0) + described.missing };
+        }
+        // The version says whether context was asked for; chunks left without one get it when the file changes.
+        const result = await replaceSource(this.env, job.tenantId, job.projectId, source, versionOf(file.sha, features), chunks);
+        await replaceDocumentEdges(this.env.DB, job.tenantId, job.projectId, file.path, text, job.decisions ?? []);
         job.indexed += 1;
         if (!result.embedded && chunks.length) job.vectorsMissing = true;
       }
@@ -87,7 +115,7 @@ export class KnowledgeIndexerCore {
       job.status = "done";
       job.finishedAt = Date.now();
       await this.state.put(JOB, job);
-      await emit(this.env, { tenantId: job.tenantId, projectId: job.projectId, type: "knowledge_indexed", data: { indexed: job.indexed, skipped: job.skipped, removed: job.remove.length, vectorsMissing: job.vectorsMissing } });
+      await emit(this.env, { tenantId: job.tenantId, projectId: job.projectId, type: "knowledge_indexed", data: { indexed: job.indexed, skipped: job.skipped, removed: job.remove.length, vectorsMissing: job.vectorsMissing, ...(job.contexts ? { contexts: job.contexts } : {}) } });
     } catch (error) {
       job.status = "failed";
       job.error = error instanceof Error ? error.message.slice(0, 500) : String(error);
@@ -97,8 +125,18 @@ export class KnowledgeIndexerCore {
     }
   }
 
+  /** The cheap model's router for this stage, with its own budget and the project's data policy. */
+  private async contextSetup(job: IndexJob): Promise<{ router: ModelRouter; budget: SubrequestBudget; privateContent: boolean }> {
+    const [router, project] = await Promise.all([
+      ModelRouter.load(this.env, job.tenantId),
+      this.env.DB.prepare("SELECT visibility, model_policy FROM projects WHERE tenant_id = ? AND id = ?").bind(job.tenantId, job.projectId).first<{ visibility: string | null; model_policy: string | null }>(),
+    ]);
+    // Without a project row nobody opened the content: it stays with providers that do not evaluate it.
+    return { router, budget: new SubrequestBudget(CONTEXT_CALLS_PER_STAGE), privateContent: project ? effectivePolicy(project) === "strict" : true };
+  }
+
   /** Lists the repository once and queues every documentation file whose content changed since the last run. */
-  private async plan(job: IndexJob): Promise<void> {
+  private async plan(job: IndexJob, features: KnowledgeFeatures): Promise<void> {
     job.status = "running";
     const tree = await this.github<{ tree: { path: string; type: string; sha: string; size?: number }[]; truncated: boolean }>(
       job,
@@ -109,7 +147,8 @@ export class KnowledgeIndexerCore {
       .bind(job.tenantId, job.projectId)
       .all<{ source: string; version: string }>();
     const known = new Map(results.map((row) => [row.source, row.version]));
-    job.queue = files.filter((file) => known.get(`file:${file.path}`) !== file.sha).map((file) => ({ path: file.path, sha: file.sha }));
+    job.queue = files.filter((file) => known.get(`file:${file.path}`) !== versionOf(file.sha, features)).map((file) => ({ path: file.path, sha: file.sha }));
+    job.decisions = files.map((file) => file.path).filter(isDecisionPath);
     job.skipped = files.length - job.queue.length;
     const present = new Set(files.map((file) => `file:${file.path}`));
     job.remove = [...known.keys()].filter((source) => !present.has(source));
@@ -145,3 +184,6 @@ export class KnowledgeIndexerCore {
     return (accept.endsWith("raw") ? await response.text() : await response.json()) as T;
   }
 }
+
+/** The version a file is indexed as: its blob, and whether its chunks were given context. */
+export const versionOf = (sha: string, features: Pick<KnowledgeFeatures, "context">) => (features.context ? `${sha}${CONTEXT_MARK}` : sha);

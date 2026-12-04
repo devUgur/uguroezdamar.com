@@ -102,6 +102,15 @@ export interface RetrievalScore {
   missed: string[];
   ms: number;
   vectors: boolean;
+  /** With the reranker on: recall and rank of the fused order before it. */
+  fusedRecall?: number;
+  fusedRank?: number | null;
+}
+
+/** Switches of the search per project (knowledge plan W2). */
+export interface SearchFeatures {
+  rerank: boolean;
+  context: boolean;
 }
 
 export interface RetrievalRound {
@@ -113,6 +122,10 @@ export interface RetrievalRound {
   mrr: number | null;
   meanMs: number | null;
   withVectors: number;
+  /** Empty for rounds from before the switches. */
+  features: Partial<SearchFeatures>;
+  recallFused: number | null;
+  mrrFused: number | null;
   results: RetrievalScore[];
   createdAt: number;
 }
@@ -120,6 +133,8 @@ export interface RetrievalRound {
 export interface Retrieval {
   cases: RetrievalCase[];
   rounds: RetrievalRound[];
+  /** By project; missing from an API before W2. */
+  features?: Record<string, SearchFeatures>;
   limit: number;
   topK: number;
 }

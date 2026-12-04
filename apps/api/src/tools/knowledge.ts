@@ -13,7 +13,8 @@ const knowledgeSearch = defineTool({
     if (!context.projectId) return { hits: [], note: "Firmenebene ohne Projekt: das Wissen ist je Projekt indexiert. Projekt wählen oder Dateien mit repo=owner/name lesen." };
     const hits = await search(context.env, context.tenantId, context.projectId, args.query, 6);
     if (!hits.length) return { hits: [], note: "Nichts gefunden. Ist das Wissen des Projekts indexiert? Sonst Dateien direkt lesen." };
-    return { hits: hits.map((hit) => ({ source: hit.source.replace(/^file:/, ""), heading: hit.heading, text: hit.text.slice(0, 1_200) })) };
+    // A replaced ADR says so in its hit (W2): its rule may no longer hold, the newer one is named.
+    return { hits: hits.map((hit) => ({ source: hit.source.replace(/^file:/, ""), heading: hit.heading, ...(hit.notes?.length ? { notes: hit.notes } : {}), text: hit.text.slice(0, 1_200) })) };
   },
 });
 
