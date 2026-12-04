@@ -149,12 +149,15 @@ export function proposalsFrom(rows: readonly ToolCallRow[]): Proposal[] {
   return [...proposals.values()];
 }
 
-/** Reads recent tool calls and keeps what they propose; a question already known (or rejected) stays as it is. */
+/**
+ * Reads recent tool calls and keeps what they propose; a question already known (or rejected) stays as it is. Only
+ * calls that worked count: a read of a path the agent guessed wrong is no source the search should have found.
+ */
 export async function proposeFromRuns(env: Env, options: { sinceMs: number; tenantId?: string; projectId?: string }): Promise<number> {
   const scope = [options.tenantId ? " AND tenant_id = ?" : "", options.projectId ? " AND project_id = ?" : ""].join("");
   const { results } = await env.DB.prepare(
     `SELECT tenant_id, project_id, run_id, tool, args_preview FROM tool_calls
-      WHERE tool IN ('knowledge_search', 'repo_read_file') AND ts >= ? AND run_id IS NOT NULL AND project_id IS NOT NULL${scope}
+      WHERE tool IN ('knowledge_search', 'repo_read_file') AND ok = 1 AND ts >= ? AND run_id IS NOT NULL AND project_id IS NOT NULL${scope}
       ORDER BY run_id, id LIMIT ${SCAN_ROWS}`,
   ).bind(Date.now() - options.sinceMs, ...(options.tenantId ? [options.tenantId] : []), ...(options.projectId ? [options.projectId] : [])).all<ToolCallRow>();
   const proposals = proposalsFrom(results);

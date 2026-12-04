@@ -73,10 +73,12 @@ describe("the retrieval collection", () => {
   it("takes proposals from the runs once, and only the owner's confirmation makes them count", async () => {
     const h = apiHarness();
     await project(h);
-    const call = (id: number, tool: string, args: object) =>
-      h.db.prepare("INSERT INTO tool_calls (id, tenant_id, run_id, agent_id, project_id, tool, args_preview, ok, ts) VALUES (?, 'owner', 'r1', 'developer', 'mnp', ?, ?, 1, ?)").bind(id, tool, JSON.stringify(args), NOW - 1_000).run();
+    const call = (id: number, tool: string, args: object, ok = 1) =>
+      h.db.prepare("INSERT INTO tool_calls (id, tenant_id, run_id, agent_id, project_id, tool, args_preview, ok, ts) VALUES (?, 'owner', 'r1', 'developer', 'mnp', ?, ?, ?, ?)").bind(id, tool, JSON.stringify(args), ok, NOW - 1_000).run();
     await call(1, "knowledge_search", { query: "Wo steht das Limit je Projekt" });
-    await call(2, "repo_read_file", { path: "docs/limits.md" });
+    // A path the agent guessed wrong: the read failed, so it is no source.
+    await call(2, "repo_read_file", { path: "docs/geraten.md" }, 0);
+    await call(3, "repo_read_file", { path: "docs/limits.md" });
 
     expect((await h.request("/api/retrieval/propose", { method: "POST", body: { projectId: "mnp" } })).status).toBe(403);
     expect((await h.request("/api/retrieval/propose", { method: "POST", headers: owner, body: { projectId: "mnp" } })).body).toEqual({ added: 1 });
