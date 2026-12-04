@@ -19,6 +19,7 @@ import { cloudflareSync, cloudflareUsageReport } from "./commands/cloudflare-usa
 import { setup } from "./commands/setup.ts";
 import { githubAutolinks, hooks, ticket } from "./commands/trace.ts";
 import { traceDelivery, traceStatus, traceSync } from "./commands/trace-status.ts";
+import { autopilot } from "./commands/autopilot.ts";
 import { smoke } from "./commands/smoke.ts";
 import { run } from "./lib/exec.ts";
 import { accessHint, withSecrets } from "./lib/infisical.ts";
@@ -86,6 +87,10 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
                              failed and dead deliveries, closings waiting on CI. Exit 1 on a problem
   trace sync <project>       Read the project's repository again (as the owner)
   trace retry | dismiss <id> Run a failed delivery from GitHub again, or give it up (ids in trace status)
+  autopilot [status]         Per project on --stage: switched on, paused, last steps of the autopilot (ADR 0067)
+  autopilot on|off <p|all>   The platform takes the next step itself (goal, plan, review, questions after a grace
+                             period, sprints); "on" lifts the autonomy to high. Merge, release and CI stay yours
+  autopilot run [<project>]  One tick now instead of waiting for the 15-minute clock
   api secrets [--apply]      Secrets of the agent API (names only); --apply creates one service token per
       [--rotate]             stage in GitHub and Infisical, sets API_URL, asks for optional keys, deploys dev
   db provision [--apply]     Neon project, a branch per stage, connection strings → Infisical
@@ -150,6 +155,7 @@ async function main(): Promise<number> {
   // The second word of these is a value (a ticket key) or a switch, not a subcommand.
   if (command === "ticket") return ticket(sub, stage);
   if (command === "hooks") return hooks(sub, values.replace);
+  if (command === "autopilot") return autopilot(stage, sub, positionals[2]);
   switch (`${command} ${sub ?? ""}`.trim()) {
     case "setup":
       return setup({ relink: values.relink, check: values.check, skipNode: values["skip-node"], stage });

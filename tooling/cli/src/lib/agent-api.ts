@@ -18,7 +18,9 @@ export function agentApiTarget(stage: Stage): AgentApiTarget | null {
 }
 
 export interface AgentApiCall {
-  method?: "GET" | "POST";
+  method?: "GET" | "POST" | "PUT";
+  /** Sent as JSON. */
+  body?: unknown;
   /** github:write and the like: the portal passes the owner's scopes the same way. */
   scopes?: string[];
 }
@@ -27,10 +29,12 @@ export interface AgentApiCall {
 export async function callAgentApi<T>(target: AgentApiTarget, path: string, call: AgentApiCall = {}): Promise<{ status: number; body: T }> {
   const response = await fetch(`${target.url}${path}`, {
     method: call.method ?? "GET",
+    ...(call.body === undefined ? {} : { body: JSON.stringify(call.body) }),
     signal: AbortSignal.timeout(60_000),
     headers: {
       authorization: `Bearer ${target.token}`,
       "x-portal-actor": "cli",
+      ...(call.body === undefined ? {} : { "content-type": "application/json" }),
       ...(call.scopes?.length ? { "x-portal-scopes": call.scopes.join(",") } : {}),
     },
   });
