@@ -109,8 +109,9 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/osv-scanner" "https://github.com/google/osv-scanner/releases/download/v${OSV_VERSION}/osv-scanner_linux_amd64"
           echo "$OSV_SHA256  $RUNNER_TEMP/osv-scanner" | sha256sum --check --strict - || exit 1
           chmod +x "$RUNNER_TEMP/osv-scanner"
-          "$RUNNER_TEMP/osv-scanner" scan source --recursive --format markdown . > "$RUNNER_TEMP/osv.md"
-          code=$?
+          # GitHub runs steps with bash -e: the exit code is caught here, or a finding (1) would end the step.
+          code=0
+          "$RUNNER_TEMP/osv-scanner" scan source --recursive --format markdown . > "$RUNNER_TEMP/osv.md" || code=$?
           case $code in
             0) echo "Keine bekannten Schwachstellen in den Abhängigkeiten." ;;
             1) echo "::warning::osv-scanner meldet Schwachstellen in Abhängigkeiten (siehe Zusammenfassung)."; { echo "### Abhängigkeiten"; cat "$RUNNER_TEMP/osv.md"; } >> "$GITHUB_STEP_SUMMARY" ;;
