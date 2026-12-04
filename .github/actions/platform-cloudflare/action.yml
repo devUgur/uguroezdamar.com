@@ -40,7 +40,7 @@ runs:
         probe="$RUNNER_TEMP/cloudflare-probe.json"
         code=$(curl -s -o "$probe" -w '%{http_code}' --max-time 15 -H "Authorization: Bearer $TOKEN" "$api/accounts/$ACCOUNT/workers/scripts/platform-access-probe/deployments" || echo 000)
         if [ "$code" != 200 ] && [ "$code" != 404 ]; then
-          errors=$(jq -r '[.errors[]? | "\(.code): \(.message)"] | join("; ")' "$probe" 2>/dev/null || true)
+          errors=$(jq -r '[.errors[]? | if .code then "\(.code): \(.message)" else .message end] | join("; ")' "$probe" 2>/dev/null || true)
           echo "::error::Das Token darf die Deployments von Workern nicht lesen (HTTP $code${errors:+, $errors}). Nötig: Account → Workers Scripts → Edit für genau dieses Konto, ohne Einschränkung auf einzelne Ressourcen."
           exit 1
         fi
