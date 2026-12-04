@@ -68,7 +68,9 @@ export type EventType =
   | "implementation_placed"
   /** One step of the coding CLI on a node: text, tool call, tool result, tokens (ADR 0049). */
   | "coder_step"
-  | "preview_deployed";
+  | "preview_deployed"
+  /** Ugur installed, switched or removed a skill (ADR 0068, skills/routes.ts). */
+  | "skills_changed";
 
 export interface AgentEvent {
   /** The tenant the event belongs to. Required: an event without it would silently land with the owner. */

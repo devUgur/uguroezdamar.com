@@ -52,6 +52,7 @@ import { handleEnvironments, platformSchema } from "./environments/routes.ts";
 import { handleGit } from "./trace/routes.ts";
 import { HandoffError, issueHandoff, redeemHandoff } from "./handoff.ts";
 import { handlePolicies } from "./policy/routes.ts";
+import { handleSkills } from "./skills/routes.ts";
 import { handleInitiatives } from "./work/initiatives.ts";
 import { situationOf } from "./work/situation.ts";
 import { answersSeen, unreadAnswers } from "./work/delegation-report.ts";
@@ -543,6 +544,10 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
 
   const policies = await handlePolicies(request, env, caller, path);
   if (policies) return policies;
+
+  // Skills installed by URL per agent and project (ADR 0068, O7a).
+  const skills = await handleSkills(request, env, caller, path);
+  if (skills) return skills;
 
   const initiatives = await handleInitiatives(request, env, caller, path);
   if (initiatives) return initiatives;

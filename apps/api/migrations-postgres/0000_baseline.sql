@@ -835,6 +835,65 @@ CREATE TABLE scheduled_jobs (
   updated_at BIGINT NOT NULL
 );
 
+CREATE TABLE skill_sources (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL REFERENCES tenants(id),
+  host TEXT NOT NULL DEFAULT 'github' CHECK (host IN ('github')),
+  owner TEXT NOT NULL,
+  repo TEXT NOT NULL,
+  
+  path TEXT NOT NULL DEFAULT '',
+  
+  ref TEXT NOT NULL,
+  
+  url TEXT NOT NULL,
+  
+  license TEXT,
+  created_by TEXT,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
+);
+
+CREATE TABLE skill_versions (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL REFERENCES tenants(id),
+  source_id TEXT NOT NULL REFERENCES skill_sources(id),
+  commit_sha TEXT NOT NULL,
+  tree_sha TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL,
+  files BIGINT NOT NULL,
+  bytes BIGINT NOT NULL,
+  findings TEXT NOT NULL DEFAULT '[]',
+  removed TEXT NOT NULL DEFAULT '[]',
+  created_by TEXT,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
+);
+
+CREATE TABLE skill_installs (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL REFERENCES tenants(id),
+  source_id TEXT NOT NULL REFERENCES skill_sources(id),
+  version_id TEXT NOT NULL REFERENCES skill_versions(id),
+  agent_id TEXT,
+  project_id TEXT,
+  enabled BIGINT NOT NULL DEFAULT 1,
+  created_by TEXT,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  updated_by TEXT,
+  updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
+);
+
+CREATE TABLE skill_install_overrides (
+  tenant_id TEXT NOT NULL REFERENCES tenants(id),
+  install_id TEXT NOT NULL REFERENCES skill_installs(id),
+  step TEXT NOT NULL,
+  enabled BIGINT NOT NULL,
+  updated_by TEXT,
+  updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  PRIMARY KEY (install_id, step)
+);
+
 CREATE TABLE step_scores (
   tenant_id TEXT NOT NULL,
   step_id TEXT NOT NULL,
@@ -1186,6 +1245,10 @@ CREATE INDEX idx_runs_seat ON runs(tenant_id, seat_id, started_at DESC);
 CREATE INDEX idx_runs_tenant_started ON runs(tenant_id, started_at DESC);
 CREATE INDEX idx_runs_tenant_thread_started ON runs(tenant_id, thread_id, started_at DESC);
 CREATE INDEX idx_scheduled_jobs_due ON scheduled_jobs(due_at);
+CREATE INDEX idx_skill_installs_agent ON skill_installs(tenant_id, agent_id, project_id);
+CREATE UNIQUE INDEX idx_skill_installs_scope ON skill_installs(tenant_id, source_id, COALESCE(agent_id, ''), COALESCE(project_id, ''));
+CREATE UNIQUE INDEX idx_skill_sources_place ON skill_sources(tenant_id, host, lower(owner), lower(repo), path);
+CREATE UNIQUE INDEX idx_skill_versions_tree ON skill_versions(tenant_id, source_id, tree_sha);
 CREATE INDEX idx_sprints_project ON sprints(tenant_id, project_id, status);
 CREATE INDEX idx_step_scores_agent ON step_scores (tenant_id, agent_id, scorer, created_at);
 CREATE INDEX idx_step_scores_run ON step_scores (tenant_id, run_id);

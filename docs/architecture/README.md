@@ -31,6 +31,8 @@ Wie die Cloud ein Modell w채hlt (Modi Fest, Auto und Auto-Free, lernende Zuverl�
 
 Dass die Plattform den n채chsten Schritt je Projekt selbst geht (Ziel, Entwurf, Plan und R체ckblick freigeben, R체ckfragen nach einer Frist mit dem Vorschlag beantworten, Sprints starten, n채chstes Vorhaben aus `PRODUCT.md`), legt [ADR 0067](decisions/0067-autopilot.md) fest (angenommen und gebaut 04.12.2026). Merge, Release und CI bleiben bei der Autonomie und beim Owner.
 
+Wie Skills per URL installiert werden (skills.sh, GitHub oder `npx skills add`; eingefroren auf einen Commit, ohne Modell gepr체ft, je Agent und Projekt, nie automatisch aktualisiert), legt [ADR 0068](decisions/0068-installed-skills.md) fest (angenommen 04.12.2026; O7a gebaut, O7b bis O7e offen).
+
 Ein Projekt besitzt mehrere Repositories ([ADR 0064](decisions/0064-a-project-owns-repositories.md), ersetzt ADR 0034); seine Umgebungsvariablen liegen verschl체sselt im Tresor der Agenten-API ([ADR 0065](decisions/0065-project-variables-vault.md)). Umgesetzt nach dem Plan [Projekte, Repositories und Variablen](../product/projects-plan.md).
 
 Wie die Agenten heute arbeiten (Rollen, Abl채ufe, Branches, Rechte, Rechner, R채ume), steht zusammengefasst in [So arbeiten die Agenten](agents-operating-model.md).

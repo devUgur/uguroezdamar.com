@@ -211,6 +211,8 @@ Die Engine kennt nur diese Eigenschaften, keine Namen.
 
 ### 4.5 Skills, die man installiert
 
+> **Stand 04.12.2026:** Ausgearbeitet in [ADR 0068](../architecture/decisions/0068-installed-skills.md). Statt einer Tabelle `agent_skills` sind es vier (Quelle, Version, Installation, Schalter je Schritt), und die Quelle ist jede öffentliche GitHub-URL, skills.sh oder ein `npx skills add`-Befehl.
+
 - **Katalog.**
   - Die heutigen Skills aus `definitions/skills/` bleiben die eingebauten.
   - Dazu kommen installierte Skills: eine Tabelle `agent_skills` mit Skill, Version, Quelle (Repository plus fester Commit), Agent und Projekt (leer heißt alle).
@@ -273,7 +275,7 @@ Jeder Schritt ist für sich lieferbar und ändert nur, was er nennt.
 | **O4** | **Designer** | Rolle, Artefaktart `design`, Vorschau im Office, Baustein „Entwurf“ zuschaltbar. Gebaut, siehe 5d | O1, O3 |
 | **O5** | **Planung in Bausteinen** | Recherche, Entwurf und Architektur als eigene, zuschaltbare Bausteine; Tech Lead im Ablauf; Plan in Wellen | O1, O4 |
 | **O6** | **Oberes Ende** | Meilensteine in `PRODUCT.md`, Ziel → Vorhaben, nächstes Vorhaben nach dem Rückblick (K8), Bericht beim fertigen Meilenstein | O5 |
-| **O7** | **Skills installieren** | Tabelle, Office-Ansicht, Kurzzeilen plus `skill_read`, Skills in Gesprächen, Vorschlag durch Agenten als Auswahl | – |
+| **O7** | **Skills installieren** | Tabelle, Office-Ansicht, Kurzzeilen plus `skill_read`, Skills in Gesprächen, Vorschlag durch Agenten als Auswahl. In fünf Schritten O7a bis O7e nach [ADR 0068](../architecture/decisions/0068-installed-skills.md); O7a (Import) gebaut, siehe 5e | – |
 | **O8** | **Skalierung** | Sprint je Bereich, kein Einfrieren, Abhängigkeit bei grüner Prüfung, Plätze (K9) | O1, Entscheidung FL3 |
 | **O9** | **Takt** | Tagesbericht, gebündelte Freigaben (K6) | O6, Entscheidung FL1 |
 
@@ -412,6 +414,22 @@ Die Auswahlen `conversation`, `retry`, `cancel`, `team` und `approve_plan` setzt
 
 **Tests:** `tests/design-step.test.ts`, `tests/office-design.test.tsx`.
 
+## 5e. Stand O7a (04.12.2026)
+
+**Was gebaut ist.** Der Import installierter Skills nach [ADR 0068](../architecture/decisions/0068-installed-skills.md), nur in der API. Das Office (O7b) und die Laufzeit (O7c) fehlen noch; kein Agent liest bisher einen installierten Skill.
+
+- **Eingabe** (`skills/resolve.ts`): eine URL von skills.sh, eine GitHub-URL oder ein kopierter Befehl `npx skills add …`.
+- **Einfrieren** (`skills/import.ts`): drei Aufrufe an GitHub, dann die Dateien am Commit. `scripts/`, versteckte Dateien und Binärdateien werden nicht geladen.
+- **Prüfen** (`skills/checks.ts`): ohne Modell. Entfernt werden `allowed-tools`, `hooks` und `` !`…` ``. Kritische Befunde sperren die Installation: versteckter Text, Fernausführung, Übernahme-Muster und ein ungültiger Kopf. Alles Übrige bleibt eine Warnung oder ein Hinweis.
+- **Ablage**: das bereinigte Bündel inhaltsadressiert in R2 (`skills/bundle.ts`), die Metadaten in D1 (Migration `0076`, `skills/installs.ts`).
+- **Routen** (`skills/routes.ts`): `POST /api/skills/preview`, `POST /api/skills/install`, `GET/PATCH/DELETE /api/skills/installs`.
+
+**Entscheidungen.** Ugur hat E1 bis E7 wie empfohlen entschieden; die Tabelle steht in der ADR.
+
+**Grenze.** Ein Skill hat höchstens 40 Textdateien und 512 KB, damit ein Import unter 50 Subrequests bleibt. `pbakaus/impeccable` mit 51 Dateien wird deshalb abgelehnt.
+
+**Tests:** `tests/api-skill-installs.test.ts`, auf SQLite und Postgres.
+
 ## 6. Entscheidungen des Owners
 
 | # | Frage | Vorschlag oder Entscheidung |
@@ -428,7 +446,7 @@ Die Auswahlen `conversation`, `retry`, `cancel`, `team` und `approve_plan` setzt
 | OR12 | Wann entwirft der Designer? | **Entschieden 03.12.2026:** nach Projektprofil (an für Web-App, Mobile-App, Spiel, Website); Ugur kann es je Vorhaben umschalten, der Assistent beim Weitergeben |
 | OR13 | Wie gibt Ugur den Entwurf frei? | **Entschieden 03.12.2026:** eigene Freigabe vor dem Plan; erst danach plant der Planer gegen ihn |
 | OR14 | Wo liegt der freigegebene Entwurf? | **Entschieden 03.12.2026:** Pull Request mit `docs/design/<vorhaben>.md` und den Wireframes, wie die `PRODUCT.md` beim Ziel |
-| OR4 | Woher kommen installierbare Skills? | Zuerst nur eigener Katalog und Git-URL mit festem Commit, keine offene Registry |
+| OR4 | Woher kommen installierbare Skills? | **Entschieden 04.12.2026 (E1 in [ADR 0068](../architecture/decisions/0068-installed-skills.md)):** jede öffentliche GitHub-Quelle, eingefroren auf einen Commit, nur mit Vorschau und Klick; kein Auto-Update (E2), keine Skripte (E3) |
 | OR5 | Kurzform ohne Recherche, Entwurf und Architektur: Wer entscheidet? | Der Product Owner beim Wählen des Vorhabens, sichtbar im Plan; Ugur kann es in der Auswahl ändern |
 
 Offen aus dem Flow-Plan: FL1 (Autonomie-Vorgabe) und FL3 (Cloud-Entwickler).
