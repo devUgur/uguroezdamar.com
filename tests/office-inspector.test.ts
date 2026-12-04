@@ -33,6 +33,7 @@ describe("selection in the address", () => {
 
   it("falls back to the profile and the world", () => {
     expect(parseTab(new URLSearchParams("tab=settings"))).toBe("settings");
+    expect(parseTab(new URLSearchParams("tab=skills"))).toBe("skills");
     expect(parseTab(new URLSearchParams("tab=nope"))).toBe("profile");
     expect(parseTab(new URLSearchParams(""))).toBe(DEFAULT_AGENT_TAB);
     expect(parseMainView(new URLSearchParams("view=board"))).toBe("board");

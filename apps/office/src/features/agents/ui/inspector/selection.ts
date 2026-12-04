@@ -7,7 +7,7 @@ export type Selection =
   | { kind: "new-task" | "new-initiative" | "send-work" }
   | { kind: "agent" | "task" | "initiative" | "seat"; id: string };
 
-export const AGENT_TABS = ["chat", "log", "work", "permissions", "settings", "profile"] as const;
+export const AGENT_TABS = ["chat", "log", "work", "permissions", "skills", "settings", "profile"] as const;
 export type AgentTab = (typeof AGENT_TABS)[number];
 
 /** Where a person opens when nothing else was chosen: who the agent is. It is the one tab the address leaves out. */
