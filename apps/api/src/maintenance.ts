@@ -10,7 +10,7 @@ import { continueSprints, expireApprovals, reapStaleSteps, resumeWaitingSteps } 
  * What the host's clock does regularly: a cron trigger on Cloudflare, the sweep on a Node host. Kept small on purpose,
  * every call costs a Worker request and a few database rows.
  */
-export async function runMaintenance(env: Env): Promise<{ expiredApprovals: number; staleSteps: number; startedTickets: number; resumedSteps: number; gitSynced: number; gitClosed: number; inboxRetried: number; modelListsRefreshed: number; modelVerdicts: number }> {
+export async function runMaintenance(env: Env): Promise<{ expiredApprovals: number; staleSteps: number; startedTickets: number; resumedSteps: number; gitSynced: number; gitClosed: number; inboxRetried: number; modelListsRefreshed: number; modelVerdicts: number; autopilotMoves: number }> {
   // First the approvals nobody decided in time: their steps wait no longer and fall under the silence limit below.
   const expiredApprovals = await expireApprovals(env);
   const staleSteps = await reapStaleSteps(env);
@@ -46,5 +46,11 @@ export async function runMaintenance(env: Env): Promise<{ expiredApprovals: numb
     console.error("[models] verdicts not credited", error instanceof Error ? error.message : error);
     return 0;
   });
-  return { expiredApprovals, staleSteps, startedTickets, resumedSteps, gitSynced, gitClosed, inboxRetried: inbox.retried, modelListsRefreshed, modelVerdicts };
+  // The autopilot takes the next step where Ugur switched it on (ADR 0067); last, so it sees what the sweep settled.
+  const { runAutopilot } = await import("./work/autopilot.ts");
+  const autopilotMoves = (await runAutopilot(env).catch((error: unknown) => {
+    console.error("[autopilot] tick failed", error instanceof Error ? error.message : error);
+    return [];
+  })).filter((result) => result.outcome === "done").length;
+  return { expiredApprovals, staleSteps, startedTickets, resumedSteps, gitSynced, gitClosed, inboxRetried: inbox.retried, modelListsRefreshed, modelVerdicts, autopilotMoves };
 }

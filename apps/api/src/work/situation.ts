@@ -31,6 +31,8 @@ export interface ProjectSituation {
   id: string;
   name: string;
   autonomy: string;
+  /** The autopilot takes the next step itself (ADR 0067); paused when its circuit breaker tripped. */
+  autopilot: "on" | "off" | "paused";
   hasGoal: boolean;
   tasks: Record<string, number>;
   activeSprint: { id: string; name: string; goal: string | null } | null;
@@ -59,12 +61,14 @@ interface Rows {
   workflows: { task_id: string; project_id: string; title: string; kind: string; status: string }[];
   approvals: { project_id: string; n: number }[];
   sprints: { id: string; project_id: string; name: string; goal: string | null; status: string }[];
+  /** Projects in which an initiative is being planned, drafted or reviewed right now. */
+  planning: { project_id: string; n: number }[];
 }
 
 async function read(env: Env, tenantId: string, projectId: string): Promise<Rows> {
   const scoped = (column: string) => `(? = '' OR ${column} = ?)`;
   const bind = [tenantId, projectId, projectId];
-  const [projects, counts, tasks, questions, workflows, approvals, sprints] = await Promise.all([
+  const [projects, counts, tasks, questions, workflows, approvals, sprints, planning] = await Promise.all([
     env.DB.prepare(`SELECT id, name, goal_at FROM projects WHERE tenant_id = ? AND status = 'active' AND ${scoped("id")} ORDER BY name`).bind(...bind).all<Rows["projects"][number]>(),
     env.DB.prepare(`SELECT project_id, status, COUNT(*) AS n FROM tasks WHERE tenant_id = ? AND kind IN ('task', 'story') AND status <> 'done' AND ${scoped("project_id")} GROUP BY project_id, status`)
       .bind(...bind).all<Rows["counts"][number]>(),
@@ -86,6 +90,10 @@ async function read(env: Env, tenantId: string, projectId: string): Promise<Rows
     ).bind(...bind).all<Rows["approvals"][number]>(),
     env.DB.prepare(`SELECT id, project_id, name, goal, status FROM sprints WHERE tenant_id = ? AND status IN ('planned', 'active') AND ${scoped("project_id")} ORDER BY created_at`)
       .bind(...bind).all<Rows["sprints"][number]>(),
+    env.DB.prepare(
+      `SELECT t.project_id, COUNT(*) AS n FROM workflow_runs w JOIN tasks t ON t.tenant_id = w.tenant_id AND t.id = w.task_id
+        WHERE w.tenant_id = ? AND t.kind = 'initiative' AND w.status IN ('running', 'waiting_owner', 'awaiting_acceptance') AND ${scoped("t.project_id")} GROUP BY t.project_id`,
+    ).bind(...bind).all<Rows["planning"][number]>(),
   ]);
   return {
     projects: projects.results,
@@ -95,6 +103,7 @@ async function read(env: Env, tenantId: string, projectId: string): Promise<Rows
     workflows: workflows.results,
     approvals: approvals.results,
     sprints: sprints.results,
+    planning: planning.results,
   };
 }
 
@@ -138,18 +147,23 @@ export function nextSteps(project: { id: string; name: string; autonomy: string;
   if (ready && !busy) steps.push({ kind: "start_task", label: `Ticket „${ready.title}“ starten`, detail: `Das Team liefert es: ${ready.role === "devops" ? "DevOps" : "Entwickler"} setzt um, Reviewer prüft; auf deinem Rechner, sonst in der Cloud.`, projectId: project.id, targetId: ready.id, on: "ticket" });
   if (!project.hasGoal) steps.push({ kind: "goal", label: `Ziel (PRODUCT.md) für „${project.name}“ erarbeiten`, detail: "Der Product Owner schreibt Ziel und Bestandsaufnahme; du gibst es per Pull Request frei. Danach plant das Team darauf.", projectId: project.id });
   if (project.autonomy === "manual") steps.push({ kind: "autonomy", label: `Autonomie ${at} heben (steht auf Manuell, alles wartet auf dich)`, detail: "Bei „Hoch“ arbeiten die Agenten bis zum Pull Request ohne dich; Release und CI fragen weiter.", projectId: project.id });
-  if (!busy && !active && !planned && !ready) steps.push({ kind: "plan", label: `Neues Vorhaben für „${project.name}“ planen`, detail: "Nichts läuft und nichts ist geplant; du beschreibst den Wunsch, das Team plant Sprints und Tickets.", projectId: project.id });
+  // An initiative in planning is something planned: a second one beside it would plan the same project twice.
+  const planning = (mine(rows.planning ?? [])[0]?.n ?? 0) > 0;
+  if (!busy && !active && !planned && !ready && !planning) steps.push({ kind: "plan", label: `Neues Vorhaben für „${project.name}“ planen`, detail: "Nichts läuft und nichts ist geplant; du beschreibst den Wunsch, das Team plant Sprints und Tickets.", projectId: project.id });
   return steps;
 }
+
+const autopilotOf = (row: { paused_at: number | null } | undefined): ProjectSituation["autopilot"] => (!row ? "off" : row.paused_at === null ? "on" : "paused");
 
 /** The order across projects: what waits for Ugur before what he can start, before what is missing. */
 const RANK: Record<NextKind, number> = { answer_questions: 0, accept: 1, approvals: 2, unblock: 3, start_sprint: 4, start_task: 5, goal: 6, autonomy: 7, plan: 8 };
 
 export async function situationOf(env: Env, tenantId: string, projectId = ""): Promise<Situation> {
-  const [rows, policies, machines] = await Promise.all([
+  const [rows, policies, machines, pilots] = await Promise.all([
     read(env, tenantId, projectId),
     listProjectPolicies(env.DB, tenantId),
     env.DB.prepare("SELECT COUNT(*) AS n FROM execution_nodes WHERE tenant_id = ? AND status = 'online'").bind(tenantId).first<{ n: number }>(),
+    env.DB.prepare("SELECT project_id, paused_at FROM project_autopilot WHERE tenant_id = ? AND enabled = 1").bind(tenantId).all<{ project_id: string; paused_at: number | null }>(),
   ]);
   const projects = rows.projects.map((row): ProjectSituation => {
     const counts = Object.fromEntries(rows.counts.filter((count) => count.project_id === row.id).map((count) => [count.status, Number(count.n)]));
@@ -160,6 +174,7 @@ export async function situationOf(env: Env, tenantId: string, projectId = ""): P
       id: row.id,
       name: row.name,
       autonomy,
+      autopilot: autopilotOf(pilots.results.find((pilot) => pilot.project_id === row.id)),
       hasGoal: row.goal_at !== null,
       tasks: counts,
       activeSprint: active ? { id: active.id, name: active.name, goal: active.goal } : null,
