@@ -37,13 +37,15 @@ interface BlockProps {
   hint?: ReactNode;
   /** Right of the title. */
   aside?: ReactNode;
+  /** Anchor for links to this block, e.g. #umgebungen. */
+  id?: string;
   children: ReactNode;
 }
 
 /** A titled part of a page. */
-export function Block({ title, hint, aside, children }: BlockProps) {
+export function Block({ title, hint, aside, id, children }: BlockProps) {
   return (
-    <section aria-label={title} className="flex min-w-0 flex-col gap-3">
+    <section id={id} aria-label={title} className="flex min-w-0 scroll-mt-6 flex-col gap-3">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div className="flex max-w-2xl flex-col gap-0.5">
           <h2 className="font-sans text-sm font-semibold tracking-normal">{title}</h2>

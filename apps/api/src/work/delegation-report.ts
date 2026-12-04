@@ -1,6 +1,7 @@
 import { AGENTS } from "../agents/registry.ts";
 import { findStep } from "../workflow/flows.ts";
 import type { Env } from "../env.ts";
+import { previewLine, previewsOfTask } from "../environments/task-previews.ts";
 import { threadObjectName } from "../tenancy.ts";
 import type { NextAction, NextOption } from "./choices.ts";
 import { optionsFromSituation } from "./choices.ts";
@@ -191,7 +192,10 @@ async function reportFlowRow(env: Env, row: DelegationRow, run: { id: string; ta
     const options = run.kind === "planning"
       ? [act("Plan ansehen", { kind: "accept", ...target, on }), act("Freigeben", { kind: "approve_plan", ...target }, "Der Plan gilt, die Sprints laufen nach deiner Autonomie."), { label: "Ändern lassen", detail: "Schreib, was sich ändern soll." }]
       : [act(ticket ? "Abnehmen" : "Ansehen", { kind: "accept", ...target, on }), await watch(env, row)];
-    await say(env, row, "waiting", `accept:${step}`, "waiting", `${title} ist fertig und wartet auf dich.`, choice(options));
+    // A ticket's result comes with its preview: Ugur looks at the running app before he accepts (ADR 0063).
+    const preview = ticket ? previewLine(await previewsOfTask(env, row.tenant_id, run.task_id).catch(() => [])) : "";
+    const text = [`${title} ist fertig und wartet auf dich.`, preview].filter(Boolean).join("\n\n");
+    await say(env, row, "waiting", `accept:${step}`, "waiting", text, choice(options));
     return;
   }
   if (status === "done" || status === "cancelled") {

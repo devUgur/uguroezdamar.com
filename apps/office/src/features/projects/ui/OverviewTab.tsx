@@ -59,8 +59,9 @@ export function OverviewTab({ project, data }: { project: Project; data: Project
         )}
       </Block>
       <Block
+        id="umgebungen"
         title="Umgebungen"
-        hint="Je App Produktion, Dev und die Vorschauen offener Pull Requests, mit dem laufenden Stand und den Tickets, die er brachte. Ausgeliefert wird in der CI des Repositories."
+        hint="Je App Produktion, Dev und die Vorschauen offener Pull Requests, mit dem laufenden Stand und den Tickets, die er brachte. Ausgeliefert wird in der CI des Repositories. Produktion und Dev bleiben; eine Vorschau lebt, solange ihr Pull Request offen ist."
       >
         <Environments data={data.environments} previews={data.previews} />
       </Block>

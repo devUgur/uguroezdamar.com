@@ -9,6 +9,12 @@ export type EnvironmentState = "pending" | "active" | "failed" | "inactive";
 const TONE: Record<EnvironmentState, string> = { active: "bg-room-qa", failed: "bg-destructive", pending: "bg-chart-4", inactive: "bg-muted-foreground/40" };
 const LABEL: Record<EnvironmentState, string> = { active: "läuft", failed: "fehlgeschlagen", pending: "wird ausgeliefert", inactive: "abgebaut" };
 
+/**
+ * A preview lives as long as its pull request is open (ADR 0063); Cloudflare itself sets no time limit. One this long
+ * without a new deployment is marked as left standing.
+ */
+export const PREVIEW_STALE_DAYS = 14;
+
 export const STAGE_LABEL: Record<string, string> = { production: "Produktion", dev: "Dev", preview: "Vorschau" };
 
 export const environmentLabel = (state: string | null | undefined) => (state ? (LABEL[state as EnvironmentState] ?? state) : "noch nicht ausgeliefert");

@@ -3,6 +3,7 @@ import type { Env } from "../env.ts";
 import { inChunks, placeholdersFor } from "../platform/limits.ts";
 import { taskKey } from "../trace/keys.ts";
 import { MANIFEST_PATH, PLATFORM_SCHEMA } from "./manifest.ts";
+import { previewsOfTask } from "./task-previews.ts";
 
 /**
  * The environments over HTTP (ADR 0063, E1). Read routes for every caller of the tenant; nothing here changes what is
@@ -10,7 +11,8 @@ import { MANIFEST_PATH, PLATFORM_SCHEMA } from "./manifest.ts";
  *
  * GET /api/projects/:id/environments   apps × environments with their newest deployment and the tickets it brought
  * GET /api/environments                per project the first app's production and dev, and how many previews are open
- * GET /api/tasks/:id/environments      where a ticket's work is deployed: per app since when on dev and in production (R8)
+ * GET /api/tasks/:id/environments      where a ticket's work runs: per app since when on dev and in production (R8),
+ *                                      and the previews of its open pull requests
  * GET /schemas/platform.json           the manifest's JSON Schema, public, for editors
  */
 
@@ -171,17 +173,24 @@ async function environmentOverview(env: Env, tenantId: string): Promise<Response
   return json({ projects: [...projects.values()] });
 }
 
-/** R8 at the ticket: per app of every project it was deployed in, since when on dev and in production. */
+/**
+ * R8 at the ticket: per app of every project it was deployed in, since when on dev and in production and where that
+ * runs now; and the previews of its open pull requests, each saying whether it shows the pull request's newest commit.
+ */
 async function taskEnvironments(env: Env, tenantId: string, taskId: string): Promise<Response> {
   const task = await env.DB.prepare("SELECT project_id FROM tasks WHERE tenant_id = ? AND id = ?").bind(tenantId, taskId).first<{ project_id: string | null }>();
   if (!task) return json({ error: "Aufgabe nicht gefunden" }, 404);
-  const { results } = await env.DB.prepare(
-    `SELECT d.project_id, d.app, d.stage, MIN(d.created_at) AS since, MAX(d.id) AS last_id
-       FROM work_links w
-       JOIN deployments d ON d.tenant_id = w.tenant_id AND d.project_id = w.project_id AND CAST(d.id AS TEXT) = w.ref
-      WHERE w.tenant_id = ? AND w.task_id = ? AND w.kind = 'deployment' AND d.stage IN ('dev', 'production') AND d.app IS NOT NULL
-      GROUP BY d.project_id, d.app, d.stage`,
-  ).bind(tenantId, taskId).all<{ project_id: string; app: string; stage: "dev" | "production"; since: number; last_id: number }>();
+  const [deployed, previews] = await Promise.all([
+    env.DB.prepare(
+      `SELECT d.project_id, d.app, d.stage, MIN(d.created_at) AS since, MAX(d.id) AS last_id
+         FROM work_links w
+         JOIN deployments d ON d.tenant_id = w.tenant_id AND d.project_id = w.project_id AND CAST(d.id AS TEXT) = w.ref
+        WHERE w.tenant_id = ? AND w.task_id = ? AND w.kind = 'deployment' AND d.stage IN ('dev', 'production') AND d.app IS NOT NULL
+        GROUP BY d.project_id, d.app, d.stage`,
+    ).bind(tenantId, taskId).all<{ project_id: string; app: string; stage: "dev" | "production"; since: number; last_id: number }>(),
+    previewsOfTask(env, tenantId, taskId),
+  ]);
+  const results = deployed.results;
   const lastIds = results.map((row) => Number(row.last_id));
   const shas = new Map<number, string>();
   for (const part of inChunks(lastIds)) {
@@ -189,16 +198,27 @@ async function taskEnvironments(env: Env, tenantId: string, taskId: string): Pro
     for (const row of found.results) shas.set(Number(row.id), row.sha);
   }
   // Every app of the projects concerned, so "production –" shows where the work is not yet.
-  const projects = [...new Set([...results.map((row) => row.project_id), ...(task.project_id ? [task.project_id] : [])])];
-  const apps = projects.length
-    ? (await env.DB.prepare(`SELECT project_id, app FROM project_apps WHERE tenant_id = ? AND project_id IN (${placeholdersFor(projects)}) ORDER BY project_id, position, app`)
-        .bind(tenantId, ...projects).all<{ project_id: string; app: string }>()).results
-    : [];
-  const cell = (projectId: string, app: string, stage: "dev" | "production") => {
-    const row = results.find((entry) => entry.project_id === projectId && entry.app === app && entry.stage === stage);
-    return row ? { since: Number(row.since), sha: shas.get(Number(row.last_id)) ?? null } : null;
+  const projects = [...new Set([...results.map((row) => row.project_id), ...previews.map((preview) => preview.projectId), ...(task.project_id ? [task.project_id] : [])])];
+  const [apps, slots] = projects.length
+    ? await Promise.all([
+        env.DB.prepare(`SELECT project_id, app, production_url, dev_url FROM project_apps WHERE tenant_id = ? AND project_id IN (${placeholdersFor(projects)}) ORDER BY project_id, position, app`)
+          .bind(tenantId, ...projects).all<{ project_id: string; app: string; production_url: string | null; dev_url: string | null }>().then((answer) => answer.results),
+        env.DB.prepare(`SELECT project_id, app, stage, url, state FROM environments WHERE tenant_id = ? AND project_id IN (${placeholdersFor(projects)}) AND stage IN ('dev', 'production')`)
+          .bind(tenantId, ...projects).all<{ project_id: string; app: string; stage: string; url: string | null; state: string }>().then((answer) => answer.results),
+      ])
+    : [[], []];
+  const cell = (app: (typeof apps)[number], stage: "dev" | "production") => {
+    const row = results.find((entry) => entry.project_id === app.project_id && entry.app === app.app && entry.stage === stage);
+    if (!row) return null;
+    // Where that stage runs now: it holds the ticket's work, since dev and production only move forward from it.
+    const now = slots.find((entry) => entry.project_id === app.project_id && entry.app === app.app && entry.stage === stage);
+    const url = (stage === "production" ? app.production_url : app.dev_url) ?? now?.url ?? null;
+    return { since: Number(row.since), sha: shas.get(Number(row.last_id)) ?? null, url, state: now?.state ?? null };
   };
-  return json({ apps: apps.map((app) => ({ projectId: app.project_id, app: app.app, dev: cell(app.project_id, app.app, "dev"), production: cell(app.project_id, app.app, "production") })) });
+  return json({
+    apps: apps.map((app) => ({ projectId: app.project_id, app: app.app, dev: cell(app, "dev"), production: cell(app, "production") })),
+    previews,
+  });
 }
 
 export async function handleEnvironments(request: Request, env: Env, caller: Caller, path: string): Promise<Response | null> {

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { EnvironmentChips } from "../apps/office/src/features/agents/ui/projects/EnvironmentChips";
+import { TaskEnvironments } from "../apps/office/src/features/agents/ui/board/TaskEnvironments";
+import type { TaskPreview } from "../apps/office/src/features/agents/types";
 import type { EnvironmentSlot, ProjectEnvironments } from "../apps/office/src/features/projects/types";
 import { Environments } from "../apps/office/src/features/projects/ui/Environments";
 
@@ -49,6 +51,8 @@ describe("the block Umgebungen", () => {
     expect(html).toContain("UGR-42");
     expect(html).toContain("+1");
     expect(html).toContain("#7 Neue Karte");
+    // A preview says how long it lives.
+    expect(html).toContain("geschlossen ist");
     // A failed stage links its log.
     expect(html).toContain('aria-label="fehlgeschlagen"');
     expect(html).toContain(">Log<");
@@ -72,6 +76,40 @@ describe("the project card's chips", () => {
     expect(html).toContain('href="https://uguroezdamar.com"');
     expect(html).toContain('title="site · Dev: https://dev.example.com"');
     expect(html).toContain("3 Vorschauen");
+    expect(html).toContain('href="/settings/projects/uguroezdamar#umgebungen"');
     expect(renderToStaticMarkup(<EnvironmentChips projectId="x" overview={{ projectId: "x", app: "app", apps: 1, production: null, dev: null, previews: 0 }} />)).toBe("");
+  });
+});
+
+describe("the ticket's environments", () => {
+  const preview = (more: Partial<TaskPreview>): TaskPreview => ({
+    projectId: "mnp",
+    app: "web",
+    url: "https://pr-26-mnp-web-dev.uguroezdamar.workers.dev",
+    state: "active",
+    sha: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+    updatedAt: now - 600,
+    current: true,
+    pull: { number: 26, title: "Vorschau-Test", url: "https://github.com/devUgur/mein-neues-projekt/pull/26" },
+    ...more,
+  });
+  const stage = { since: now - 7_200, sha: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", url: "https://mnp-web-dev.uguroezdamar.workers.dev", state: "active" };
+
+  it("opens the preview of its pull request and links dev where the work runs", () => {
+    const html = renderToStaticMarkup(<TaskEnvironments deployed={{ apps: [{ projectId: "mnp", app: "web", dev: stage, production: null }], previews: [preview({})] }} />);
+    expect(html).toContain('href="https://pr-26-mnp-web-dev.uguroezdamar.workers.dev"');
+    expect(html).toContain("Vorschau öffnen");
+    expect(html).toContain("neuester Stand");
+    expect(html).toContain('href="https://github.com/devUgur/mein-neues-projekt/pull/26"');
+    expect(html).toContain('href="https://mnp-web-dev.uguroezdamar.workers.dev"');
+    expect(html).toContain("Produktion –");
+  });
+
+  it("says when the preview still shows an older commit or was left standing", () => {
+    expect(renderToStaticMarkup(<TaskEnvironments deployed={{ apps: [], previews: [preview({ current: false })] }} />)).toContain("zeigt noch a1b2c3d");
+    expect(renderToStaticMarkup(<TaskEnvironments deployed={{ apps: [], previews: [preview({ updatedAt: now - 20 * 86_400 })] }} />)).toContain("seit 20 Tagen unverändert");
+    // Two apps name theirs.
+    expect(renderToStaticMarkup(<TaskEnvironments deployed={{ apps: [], previews: [preview({}), preview({ app: "api" })] }} />)).toContain("Vorschau api · #26");
+    expect(renderToStaticMarkup(<TaskEnvironments deployed={{ apps: [], previews: [] }} />)).toBe("");
   });
 });

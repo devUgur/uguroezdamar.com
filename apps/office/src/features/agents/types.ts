@@ -289,9 +289,30 @@ export interface EnvironmentOverview {
   previews: number;
 }
 
-/** Where a ticket's work runs: per app since when on dev and in production (GET /api/tasks/:id/environments, R8). */
+/** Since when a ticket's work is in a stage, and where that stage runs now. */
+export interface TaskStage {
+  since: number;
+  sha: string | null;
+  url: string | null;
+  state: string | null;
+}
+
+/** The preview of one of the ticket's open pull requests; current: it shows the pull request's newest commit. */
+export interface TaskPreview {
+  projectId: string;
+  app: string;
+  url: string | null;
+  state: string;
+  sha: string | null;
+  updatedAt: number;
+  current: boolean;
+  pull: { number: number; title: string | null; url: string | null };
+}
+
+/** Where a ticket's work runs: per app since when on dev and in production, and its previews (GET /api/tasks/:id/environments, R8). */
 export interface TaskEnvironments {
-  apps: { projectId: string; app: string; dev: { since: number; sha: string | null } | null; production: { since: number; sha: string | null } | null }[];
+  apps: { projectId: string; app: string; dev: TaskStage | null; production: TaskStage | null }[];
+  previews: TaskPreview[];
 }
 
 /** A work item as the office board shows it (agent API: GET /api/tasks). */

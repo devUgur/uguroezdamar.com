@@ -5,6 +5,7 @@ import type { Caller } from "../apps/api/src/auth.ts";
 import type { Env } from "../apps/api/src/env.ts";
 import { APP_KINDS, APP_TARGETS, parseManifest, PLATFORM_SCHEMA } from "../apps/api/src/environments/manifest.ts";
 import { placeDeployment } from "../apps/api/src/environments/placement.ts";
+import { previewLine } from "../apps/api/src/environments/task-previews.ts";
 import { handleEnvironments } from "../apps/api/src/environments/routes.ts";
 import { trimPayload } from "../apps/api/src/github/inbox.ts";
 import { ensureProjectKeys } from "../apps/api/src/trace/keys.ts";
@@ -191,6 +192,34 @@ describe("environments from webhooks", () => {
     expect(await slot("site", "pr-7")).toBeUndefined();
   });
 
+  it("gives a ticket the preview of its open pull request, and says when it shows an older commit", async () => {
+    const { gh, h, hook, push, ticket, deploy } = await setup();
+    const c0 = gh.commit("c0", "Start");
+    gh.contents.set(`${MANIFEST}@${c0}`, platform);
+    await push("dev", c0, { added: [MANIFEST] });
+    const work = await ticket("Karte mit Vorschau");
+    const c1 = gh.commit("c1", "Karte", [c0]);
+    gh.branches.set("feature/karte", c1);
+    const pull = { number: 8, title: "Karte", body: `Closes ${work.key}\nRefs ${work.key}`, state: "open", head: { ref: "feature/karte", sha: c1 }, base: { ref: "dev" }, html_url: `https://github.com/${REPO}/pull/8` };
+    await hook("pull_request", { action: "opened", pull_request: pull });
+    await deploy(300, "office-preview", c1, c1, [{ state: "success", environment_url: "https://pr-8-uguroezdamar-office-dev.uguroezdamar.workers.dev" }]);
+    type Where = { previews: { app: string; url: string; state: string; current: boolean; pull: { number: number; url: string } }[] };
+    const where = async () => (await h.request(`/api/tasks/${work.id}/environments`)).body as Where;
+    // Linked twice (Closes and Refs), shown once.
+    expect((await where()).previews).toEqual([
+      expect.objectContaining({ app: "office", url: "https://pr-8-uguroezdamar-office-dev.uguroezdamar.workers.dev", state: "active", current: true, pull: expect.objectContaining({ number: 8, url: pull.html_url }) }),
+    ]);
+
+    // A new push the preview does not have yet: still the address, but marked as an older commit.
+    const c2 = gh.commit("c2", "Karte, zweiter Versuch", [c1]);
+    await hook("pull_request", { action: "synchronize", pull_request: { ...pull, head: { ref: "feature/karte", sha: c2 } } });
+    expect((await where()).previews[0]).toMatchObject({ current: false, url: "https://pr-8-uguroezdamar-office-dev.uguroezdamar.workers.dev" });
+
+    // Closed, the preview is gone from the ticket as it is from Cloudflare.
+    await hook("pull_request", { action: "closed", pull_request: { ...pull, state: "closed" } });
+    expect((await where()).previews).toEqual([]);
+  });
+
   it("keeps the last good apps when the manifest breaks, and observes when it is gone", async () => {
     const { gh, push, deploy, environments } = await setup();
     const c0 = gh.commit("c0", "Start");
@@ -212,6 +241,15 @@ describe("environments from webhooks", () => {
     const observed = await environments();
     expect(observed.manifest.state).toBe("absent");
     expect(observed.apps.map((app) => [app.id, app.source, app.environments.map((entry) => entry.slot)])).toEqual([["uguroezdamar-com", "observed", ["production"]]]);
+  });
+});
+
+describe("the note that a ticket waits for Ugur", () => {
+  const preview = { projectId: "mnp", app: "web", url: "https://pr-26-mnp-web-dev.uguroezdamar.workers.dev", state: "active", sha: "c1", updatedAt: 0, current: true, pull: { number: 26, title: "Test", url: null } };
+  it("brings the preview as a link, says when it is older, and leaves out failed ones", () => {
+    expect(previewLine([preview])).toBe("Vorschau: [web · PR #26](https://pr-26-mnp-web-dev.uguroezdamar.workers.dev)");
+    expect(previewLine([{ ...preview, current: false }])).toContain("(älterer Stand, der neue folgt)");
+    expect(previewLine([{ ...preview, state: "failed" }, { ...preview, url: null }])).toBe("");
   });
 });
 

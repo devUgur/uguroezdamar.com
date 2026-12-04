@@ -599,11 +599,13 @@ export async function loadEnvironmentOverview(): Promise<EnvironmentOverview[]> 
   }
 }
 
-/** Where a ticket's work is deployed (R8); null when the API cannot say. */
+/** Where a ticket's work is deployed (R8) and its previews; null when the API cannot say. */
 export async function loadTaskEnvironments(taskId: string): Promise<TaskEnvironments | null> {
   if (!isAgentsApiId(taskId)) return null;
   try {
-    return await agentsApi<TaskEnvironments>(`/api/tasks/${taskId}/environments`, await actor(), { quiet: true });
+    const answer = await agentsApi<TaskEnvironments>(`/api/tasks/${taskId}/environments`, await actor(), { quiet: true });
+    // An API from before the ticket's previews answers without them.
+    return { apps: answer.apps ?? [], previews: answer.previews ?? [] };
   } catch {
     return null;
   }

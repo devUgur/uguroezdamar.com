@@ -9,6 +9,7 @@ import { AcceptancePanel } from "./AcceptancePanel";
 import { DeliveryProgress } from "./DeliveryProgress";
 import { STATUS_LABEL } from "./board";
 import { TaskEnvironments } from "./TaskEnvironments";
+import { useTaskEnvironments } from "./useTaskEnvironments";
 import { PRIORITIES, PRIORITY_LABEL } from "./filter";
 import { MOVES } from "./transitions";
 
@@ -27,6 +28,7 @@ const VERDICT: Record<string, string> = { pass: "bestanden", changes_requested: 
 /** One task on the board: what it is about and everything Ugur can do with it, each step checked again by the API. */
 export function TaskDetail({ task, agents, delivery, onChanged }: TaskDetailProps) {
   const [pending, startTransition] = useTransition();
+  const deployed = useTaskEnvironments(task.id, task.updatedAt);
 
   function run(work: () => Promise<{ ok: boolean; error?: string; threadId?: string }>, success: string) {
     startTransition(async () => {
@@ -56,13 +58,13 @@ export function TaskDetail({ task, agents, delivery, onChanged }: TaskDetailProp
   return (
     <>
       {/* What waits for Ugur comes first, above the ticket's long text. */}
-      {task.status === "qa" ? <AcceptancePanel task={task} viaTeam={delivery?.status === "awaiting_acceptance"} pending={pending} run={run} /> : null}
+      {task.status === "qa" ? <AcceptancePanel task={task} viaTeam={delivery?.status === "awaiting_acceptance"} previews={deployed?.previews ?? []} pending={pending} run={run} /> : null}
       {task.description ? <p className="whitespace-pre-line text-sm text-muted-foreground">{task.description}</p> : null}
       <section className="flex flex-col gap-1">
         <h3 className="font-sans text-sm font-medium">Abnahmekriterien</h3>
         <p className="whitespace-pre-line text-sm">{task.acceptanceCriteria ?? "Keine. Ohne Kriterien kann QA nicht bestehen."}</p>
       </section>
-      <TaskEnvironments taskId={task.id} version={task.updatedAt} />
+      <TaskEnvironments deployed={deployed} />
       {task.latestReview ? (
         <p className="text-sm">
           QA: {task.latestReview.verdict ? VERDICT[task.latestReview.verdict] : task.latestReview.status === "running" ? "läuft" : task.latestReview.status}

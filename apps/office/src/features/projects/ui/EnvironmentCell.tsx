@@ -1,11 +1,38 @@
 import { ExternalLinkIcon } from "lucide-react";
 import { cn } from "@ugur/core";
-import { EnvironmentDot, environmentLabel, hostOf } from "@/src/ui/environment";
+import { EnvironmentDot, environmentLabel, hostOf, PREVIEW_STALE_DAYS as STALE_DAYS } from "@/src/ui/environment";
 import { textLink } from "@/src/ui/parts";
 import { ago, short, when } from "@/src/lib/time";
 import type { EnvironmentSlot } from "../types";
 
 const MAX_TICKETS = 3;
+
+/** How long a preview lives: until its pull request is closed, and whether it was left standing. */
+function PreviewLife({ slot }: { slot: EnvironmentSlot }) {
+  if (slot.stage !== "preview") return null;
+  const days = Math.floor((Date.now() / 1000 - slot.updatedAt) / 86_400);
+  const pull = slot.pull ? `PR #${slot.pull.number}` : null;
+  return (
+    <span className="pl-4 text-xs text-muted-foreground">
+      {pull ? (
+        <>
+          bis{" "}
+          {slot.pull?.url ? (
+            <a href={slot.pull.url} target="_blank" rel="noreferrer" className={textLink}>
+              {pull}
+            </a>
+          ) : (
+            pull
+          )}{" "}
+          geschlossen ist
+        </>
+      ) : (
+        `ohne offenen Pull Request, verschwindet nach ${STALE_DAYS} Tagen aus der Liste`
+      )}
+      {days >= STALE_DAYS ? <span className="text-chart-4"> · seit {days} Tagen unverändert</span> : null}
+    </span>
+  );
+}
 
 /** The tickets a deployment brought, as keys; the rest as a count. */
 function Tickets({ tickets }: { tickets: EnvironmentSlot["tickets"] }) {
@@ -51,6 +78,7 @@ export function EnvironmentCell({ slot, label }: { slot: EnvironmentSlot | undef
           </a>
         ) : null}
       </span>
+      <PreviewLife slot={slot} />
       <span className="pl-4">
         <Tickets tickets={slot.tickets} />
       </span>

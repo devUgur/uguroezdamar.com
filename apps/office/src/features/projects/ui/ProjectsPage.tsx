@@ -19,13 +19,14 @@ interface ProjectsPageProps {
 
 const WRITES: Record<Project["writeMode"], string> = { "dev-first": "Pull Requests nach dev", "pr-only": "nur Pull Requests" };
 
-/** Dev and production of the project's first app, each a link to the running app (ADR 0063, E2). */
-function StageLinks({ overview }: { overview: EnvironmentOverview | undefined }) {
+/** Dev and production of the project's first app, each a link to the running app, and the open previews (ADR 0063, E2). */
+function StageLinks({ projectId, overview }: { projectId: string; overview: EnvironmentOverview | undefined }) {
   const stages = [
     { label: "Dev", cell: overview?.dev },
     { label: "Prod", cell: overview?.production },
   ].filter((stage) => stage.cell?.url);
-  if (!stages.length) return null;
+  const previews = overview?.previews ?? 0;
+  if (!stages.length && !previews) return null;
   return (
     // Above the card's own link, which covers the whole card.
     <span className="relative z-10 flex items-center gap-3 text-xs" aria-label={`Umgebungen von ${overview?.app}`}>
@@ -35,6 +36,11 @@ function StageLinks({ overview }: { overview: EnvironmentOverview | undefined })
           {label}
         </a>
       ))}
+      {previews ? (
+        <Link href={`/settings/projects/${projectId}#umgebungen`} prefetch={false} className={textLink}>
+          {previews === 1 ? "1 Vorschau" : `${previews} Vorschauen`}
+        </Link>
+      ) : null}
     </span>
   );
 }
@@ -64,7 +70,7 @@ function ProjectTile({ project, overview }: { project: Project; overview: Enviro
         {more.length ? <Badge variant="secondary">+{more.length} {more.length === 1 ? "Repository" : "Repositories"}</Badge> : null}
         <span>· {WRITES[project.writeMode]} · Ziel {project.defaultBranch}</span>
         <span className="ml-auto">
-          <StageLinks overview={overview} />
+          <StageLinks projectId={project.id} overview={overview} />
         </span>
       </div>
     </li>
