@@ -800,6 +800,38 @@ CREATE TABLE pull_requests (
   PRIMARY KEY (tenant_id, project_id, number)
 );
 
+CREATE TABLE retrieval_cases (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  question TEXT NOT NULL,
+  
+  expected TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed', 'confirmed', 'rejected')),
+  origin TEXT NOT NULL DEFAULT 'owner' CHECK (origin IN ('owner', 'run')),
+  source_run_id TEXT,
+  created_by TEXT NOT NULL,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  decided_at BIGINT
+);
+
+CREATE TABLE retrieval_rounds (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  label TEXT NOT NULL,
+  cases BIGINT NOT NULL,
+  recall_at_8 DOUBLE PRECISION,
+  mrr DOUBLE PRECISION,
+  mean_ms BIGINT,
+  
+  with_vectors BIGINT NOT NULL DEFAULT 0,
+  
+  results TEXT NOT NULL DEFAULT '[]',
+  created_by TEXT NOT NULL,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
+);
+
 CREATE TABLE runs (
   id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL REFERENCES tenants(id),
@@ -1267,6 +1299,7 @@ CREATE INDEX idx_threads_task_updated ON threads(task_id, archived, updated_at D
 CREATE INDEX idx_threads_tenant ON threads(tenant_id, archived, updated_at);
 CREATE INDEX idx_threads_tenant_agent ON threads(tenant_id, agent_id, archived, updated_at DESC);
 CREATE INDEX idx_tool_calls_run ON tool_calls(tenant_id, run_id);
+CREATE INDEX idx_tool_calls_tool_ts ON tool_calls (tool, ts);
 CREATE INDEX idx_trace_rules_waiting ON trace_rules (state, created_at);
 CREATE UNIQUE INDEX idx_workflow_runs_open_task ON workflow_runs(tenant_id, task_id) WHERE status IN ('running', 'waiting_owner', 'awaiting_acceptance');
 CREATE INDEX idx_workflow_runs_tenant_updated ON workflow_runs(tenant_id, updated_at DESC);
@@ -1275,6 +1308,8 @@ CREATE INDEX idx_workflow_steps_status ON workflow_steps(status, tenant_id);
 CREATE UNIQUE INDEX idx_workflow_steps_thread ON workflow_steps(thread_id);
 CREATE INDEX mcp_tokens_tenant ON mcp_tokens (tenant_id, created_at);
 CREATE UNIQUE INDEX projects_tenant_key ON projects (tenant_id, key);
+CREATE UNIQUE INDEX retrieval_cases_question ON retrieval_cases (tenant_id, project_id, question);
+CREATE INDEX retrieval_rounds_project ON retrieval_rounds (tenant_id, project_id, created_at);
 CREATE INDEX task_transitions_task ON task_transitions (tenant_id, task_id, id);
 CREATE UNIQUE INDEX tasks_project_number ON tasks (tenant_id, project_id, number);
 CREATE INDEX trace_rules_ci ON trace_rules (tenant_id, project_id, ci_sha, state);

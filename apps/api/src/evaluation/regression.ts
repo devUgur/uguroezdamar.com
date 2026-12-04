@@ -6,6 +6,7 @@ import { createTask } from "../work/tasks.ts";
 import { transitionStatements } from "../work/transition.ts";
 import { pullRequestBranch } from "../workflow/branch.ts";
 import { cancelWorkflow, startDelivery, WorkflowError } from "../workflow/engine.ts";
+import { argument } from "./retrieval.ts";
 import { type Outcome, outcomeOf, type StepRow } from "./scorecard.ts";
 
 /**
@@ -241,6 +242,12 @@ export interface CaseResult {
   costUsd: number;
   minutes: number | null;
   threadId: string | null;
+  /**
+   * Tool calls and distinct files read with repo_read_file over all runs of the ticket (knowledge plan, W1): what a
+   * better search should lower. Null where the implementation ran on a machine, whose CLI reads without our tools.
+   */
+  toolCalls: number | null;
+  filesRead: number | null;
 }
 
 export interface RoundView {
@@ -255,6 +262,9 @@ export interface RoundView {
   firstPass: number | null;
   finalPass: number | null;
   costUsd: number;
+  /** Means over the cases measured in the cloud; null while there is none. */
+  meanToolCalls: number | null;
+  meanFilesRead: number | null;
 }
 
 interface ResultRow {
@@ -276,8 +286,27 @@ interface ResultRow {
   cost_usd: number | null;
 }
 
-/** The result of every case of a round, from the steps its ticket took. */
-export function caseResults(rows: readonly ResultRow[]): CaseResult[] {
+export interface RunMeasure {
+  toolCalls: number;
+  filesRead: number;
+}
+
+/** Tool calls and distinct files read per ticket, from the tool calls of its runs. */
+export function runMeasures(rows: readonly { task_id: string; tool: string; args_preview: string | null }[]): Map<string, RunMeasure> {
+  const calls = new Map<string, number>();
+  const files = new Map<string, Set<string>>();
+  for (const row of rows) {
+    calls.set(row.task_id, (calls.get(row.task_id) ?? 0) + 1);
+    const path = row.tool === "repo_read_file" ? argument(row.args_preview, "path")?.replace(/^\.?\/+/, "") : null;
+    if (path) files.set(row.task_id, (files.get(row.task_id) ?? new Set()).add(path));
+  }
+  return new Map([...calls].map(([taskId, toolCalls]) => [taskId, { toolCalls, filesRead: files.get(taskId)?.size ?? 0 }]));
+}
+
+const meanOf = (values: number[]) => (values.length ? Math.round((values.reduce((sum, value) => sum + value, 0) / values.length) * 10) / 10 : null);
+
+/** The result of every case of a round, from the steps its ticket took and the tool calls of its runs. */
+export function caseResults(rows: readonly ResultRow[], measures: ReadonlyMap<string, RunMeasure> = new Map()): CaseResult[] {
   const byCase = new Map<string, ResultRow[]>();
   for (const row of rows) byCase.set(row.case_id, [...(byCase.get(row.case_id) ?? []), row]);
   return [...byCase.values()].map((list) => {
@@ -294,6 +323,8 @@ export function caseResults(rows: readonly ResultRow[]): CaseResult[] {
     const start = implementations[0];
     const outcome: Outcome = start ? outcomeOf(start, steps.slice(steps.indexOf(start) + 1).find((entry) => entry.step === "qa")) : "open";
     const ends = steps.map((entry) => entry.finishedAt).filter((value): value is number => value !== null);
+    const place = start ? (start.seatId?.startsWith("node:") ? "machine" : "cloud") : null;
+    const measure = place === "cloud" ? (measures.get(first.task_id) ?? { toolCalls: 0, filesRead: 0 }) : null;
     return {
       caseId: first.case_id,
       title: first.title,
@@ -302,10 +333,12 @@ export function caseResults(rows: readonly ResultRow[]): CaseResult[] {
       passed: steps.some((entry) => entry.step === "qa" && entry.verdict === "pass"),
       attempts: implementations.length,
       model: start?.model ? `${start.provider ?? "?"}/${start.model}` : null,
-      place: start ? (start.seatId?.startsWith("node:") ? "machine" : "cloud") : null,
+      place,
       costUsd: Math.round(steps.reduce((sum, entry) => sum + entry.costUsd, 0) * 10_000) / 10_000,
       minutes: start && ends.length ? Math.round(((Math.max(...ends) - start.startedAt) / 60) * 10) / 10 : null,
       threadId: start?.threadId ?? null,
+      toolCalls: measure?.toolCalls ?? null,
+      filesRead: measure?.filesRead ?? null,
     };
   });
 }
@@ -329,7 +362,12 @@ export async function listRounds(env: Env, tenantId: string, projectId?: string)
          LEFT JOIN task_reviews tr ON tr.tenant_id = rc.tenant_id AND tr.thread_id = s.thread_id
         WHERE rc.tenant_id = ? AND rc.round_id = ? ORDER BY rc.position, s.started_at`,
     ).bind(tenantId, round.id).all<ResultRow>();
-    const cases = caseResults(results);
+    const { results: calls } = await env.DB.prepare(
+      `SELECT r.task_id, c.tool, c.args_preview FROM tool_calls c JOIN runs r ON r.tenant_id = c.tenant_id AND r.id = c.run_id
+        WHERE c.tenant_id = ? AND r.task_id IN (SELECT task_id FROM eval_round_cases WHERE tenant_id = ? AND round_id = ?)`,
+    ).bind(tenantId, tenantId, round.id).all<{ task_id: string; tool: string; args_preview: string | null }>();
+    const cases = caseResults(results, runMeasures(calls));
+    const measured = cases.filter((entry) => entry.toolCalls !== null && entry.outcome !== "open");
     const decided = cases.filter((entry) => entry.outcome !== "open");
     const share = (count: number) => (decided.length ? Math.round((count / decided.length) * 100) / 100 : null);
     views.push({
@@ -337,6 +375,8 @@ export async function listRounds(env: Env, tenantId: string, projectId?: string)
       firstPass: share(decided.filter((entry) => entry.outcome === "accepted").length),
       finalPass: share(decided.filter((entry) => entry.passed).length),
       costUsd: Math.round(cases.reduce((sum, entry) => sum + entry.costUsd, 0) * 10_000) / 10_000,
+      meanToolCalls: meanOf(measured.map((entry) => entry.toolCalls ?? 0)),
+      meanFilesRead: meanOf(measured.map((entry) => entry.filesRead ?? 0)),
     });
   }
   return views;

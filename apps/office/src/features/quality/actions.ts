@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { agentsApi } from "@/src/adapters/agents-api";
 import { ownerAction } from "@/src/adapters/viewer";
-import { field, PROJECT_ID, type ActionState } from "@/src/lib/action";
+import { field, lines, PROJECT_ID, type ActionState } from "@/src/lib/action";
 
 const UUID = /^[0-9a-f-]{36}$/;
 const id = (form: FormData, name: string): string => {
@@ -69,5 +69,60 @@ export async function closeRound(_: ActionState | null, form: FormData): Promise
     const closed = await agentsApi<{ left: string[] }>(`/api/regression/rounds/${id(form, "roundId")}/close`, actor, { method: "POST", scopes });
     revalidatePath("/settings/quality");
     return closed.left.length ? `Runde abgeschlossen. Diese Branches ließen sich nicht entfernen: ${closed.left.join(", ")}` : "Runde abgeschlossen: Pull Requests geschlossen, Branches entfernt.";
+  });
+}
+
+// Retrieval collection (knowledge plan, W1) ----------------------------------------------------------------------
+
+/** A question of the owner with the sources the search must find; it counts at once. */
+export async function addRetrievalCase(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction("organization:write", async ({ actor, scopes }) => {
+    const projectId = field(form, "projectId");
+    if (!PROJECT_ID.test(projectId)) throw new Error("Wähle ein Projekt.");
+    await agentsApi("/api/retrieval/cases", actor, { method: "POST", body: { projectId, question: field(form, "question"), expected: lines(form, "expected") }, scopes });
+    revalidatePath("/settings/quality");
+    return "Frage angelegt. Sie zählt in der nächsten Messung.";
+  });
+}
+
+/** Confirms a proposal (with the sources as edited) or rejects it; a rejected question is not proposed again. */
+export async function decideRetrievalCase(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction("organization:write", async ({ actor, scopes }) => {
+    const status = field(form, "status") === "rejected" ? "rejected" : "confirmed";
+    const expected = lines(form, "expected");
+    await agentsApi(`/api/retrieval/cases/${id(form, "caseId")}`, actor, { method: "PUT", body: { status, ...(expected.length ? { expected } : {}) }, scopes });
+    revalidatePath("/settings/quality");
+    return status === "rejected" ? "Verworfen. Diese Frage wird nicht wieder vorgeschlagen." : "Bestätigt. Sie zählt in der nächsten Messung.";
+  });
+}
+
+export async function removeRetrievalCase(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction("organization:write", async ({ actor, scopes }) => {
+    await agentsApi(`/api/retrieval/cases/${id(form, "caseId")}`, actor, { method: "DELETE", scopes });
+    revalidatePath("/settings/quality");
+    return "Frage entfernt. Frühere Messungen bleiben.";
+  });
+}
+
+/** Reads the runs of the last 30 days for searches after which an agent still read files. */
+export async function proposeRetrievalCases(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction("organization:write", async ({ actor, scopes }) => {
+    const projectId = field(form, "projectId");
+    if (!PROJECT_ID.test(projectId)) throw new Error("Wähle ein Projekt.");
+    const { added } = await agentsApi<{ added: number }>("/api/retrieval/propose", actor, { method: "POST", body: { projectId }, scopes });
+    revalidatePath("/settings/quality");
+    return added ? `${added} neue Vorschläge aus den Läufen.` : "Keine neuen Vorschläge in den Läufen der letzten 30 Tage.";
+  });
+}
+
+/** Measures the search now: one embedding per question, no model. */
+export async function runRetrievalRound(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction("organization:write", async ({ actor, scopes }) => {
+    const projectId = field(form, "projectId");
+    if (!PROJECT_ID.test(projectId)) throw new Error("Wähle ein Projekt.");
+    const round = await agentsApi<{ cases: number; recallAt8: number | null; mrr: number | null }>("/api/retrieval/rounds", actor, { method: "POST", body: { projectId, label: field(form, "label") }, scopes });
+    revalidatePath("/settings/quality");
+    const share = (value: number | null) => (value === null ? "–" : `${Math.round(value * 100)} %`);
+    return `Gemessen: ${round.cases} Fragen, Recall@8 ${share(round.recallAt8)}, MRR ${round.mrr === null ? "–" : round.mrr.toLocaleString("de-DE")}.`;
   });
 }

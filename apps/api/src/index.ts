@@ -29,6 +29,7 @@ import { hubObjectName, officeObjectName, threadObjectName } from "./tenancy.ts"
 import { liveTicket, readLiveTicket } from "./live/ticket.ts";
 import { toolByName } from "./tools/registry.ts";
 import { handleRegression } from "./evaluation/regression.ts";
+import { handleRetrieval } from "./evaluation/retrieval.ts";
 import { handleMemory } from "./knowledge/memory.ts";
 import { handleKnowledge } from "./knowledge/routes.ts";
 import { handleUsage } from "./usage/routes.ts";
@@ -516,6 +517,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
 
   const regression = await handleRegression(request, env, caller, path);
   if (regression) return regression;
+  const retrieval = await handleRetrieval(request, env, caller, path);
+  if (retrieval) return retrieval;
   const toolServers = await handleToolServers(request, env, caller, path);
   if (toolServers) return toolServers;
   const memory = await handleMemory(request, env, caller, path);

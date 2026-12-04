@@ -54,6 +54,7 @@ Alle Routen außer `/api/health` und `/api/live` verlangen `Authorization: Beare
 | `PUT/DELETE /api/providers/:id/key`, `POST /api/providers/:id/verify` | Scope `providers:write`: Schlüssel speichern (testet sofort und lädt die Modelle), löschen, erneut prüfen; `custom-…` mit `label`, `baseUrl`, `trainsOnData` |
 | `PUT/DELETE /api/models/defaults/:alias` | Scope `providers:write`: Standardmodell einer Rolle `{ provider, model }` |
 | `GET /api/projects/:id/knowledge`, `POST …/knowledge/reindex`, `GET …/knowledge/search?q=`, `GET /api/projects/:id/memory` | Wissensindex: Status, Neuaufbau im Hintergrund, Testsuche; Arbeitsgedächtnis der Mitarbeiter |
+| `GET /api/retrieval`, `POST /api/retrieval/cases`, `PUT/DELETE …/cases/:id`, `POST …/propose`, `POST …/rounds` | Abrufsammlung: Fragen mit erwarteten Quellen, Vorschläge aus Läufen, Messung der Suche (Recall@8, MRR) ohne Modell; Schreiben nur mit `organization:write` ([ADR 0069](../../docs/architecture/decisions/0069-knowledge-system-stage-3.md)) |
 | `GET/POST /api/projects/:id/sprints`, `PATCH /api/sprints/:id` | Sprints eines Projekts; `planned → active → done`, ein aktiver Sprint je Projekt |
 | `GET /api/approvals`, `POST /api/approvals/:id` | offene Freigaben; `{ "decision": "approve" \| "reject" }` |
 | `GET /api/events?thread=…&since=…` | Events nachladen |
