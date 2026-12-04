@@ -99,6 +99,11 @@ Nicht geändert: die Autonomie-Vorgabe. Sie bleibt „Manuell“, bis FL1 entsch
 | FL3 | Wie viele Cloud-Entwickler parallel? | Zuerst zwei, mit gemeinsamem Tagesbudget aus ADR 0053 |
 | FL4 | Darf der Chef bei „Was jetzt?“ die Empfehlung nach 60 Sekunden ohne Antwort selbst ausführen? | Nein, vorerst nicht. Der Owner wählt immer selbst; erst nach K8 neu bewerten |
 
+**Nachtrag 04.12.2026 ([ADR 0067](../architecture/decisions/0067-autopilot.md)):**
+- **FL1:** Für Projekte mit eingeschaltetem Autopiloten gilt mindestens „Hoch“; das Einschalten hebt die Stufe. Die Vorgabe für neue Projekte ohne Autopilot bleibt „Manuell“.
+- **FL4 ist ersetzt:** Nicht der Chef führt eine Empfehlung aus, sondern die Plattform geht den nächsten Schritt des Lagebilds selbst. Rückfragen beantwortet sie erst nach einer Frist (Vorgabe 30 Minuten) mit dem Vorschlag.
+- **K8:** Das Vorhaben „Nächster Meilenstein“ startet von selbst, wenn nichts mehr läuft. Den Meilenstein wählt der Planer aus `PRODUCT.md`.
+
 ## 6. Bewusst nicht
 
 - Kein zweites Fragesystem: Die Weiter-Karte ist die Form von F1 an der Schlussantwort, kein neues Datenmodell daneben.

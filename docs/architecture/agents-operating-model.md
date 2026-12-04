@@ -1,6 +1,6 @@
 # So arbeiten die Agenten
 
-> Stand: 03.12.2026, dev. Beschreibt den Ist-Zustand aus dem Code. Das Zielbild und jeder gebaute Baustein stehen in [ADR 0058](decisions/0058-agent-operating-model.md).
+> Stand: 04.12.2026, dev. Beschreibt den Ist-Zustand aus dem Code. Das Zielbild und jeder gebaute Baustein stehen in [ADR 0058](decisions/0058-agent-operating-model.md).
 
 Kurz: Ein Wunsch geht an den Assistenten. Er liest, fragt nach und gibt die Arbeit mit `delegate` an die Rolle, der sie gehört ([Orchestrierungsplan](../product/orchestration-plan.md), O2). Kleines baut der Entwickler allein als Schnellauftrag. Größeres plant der Planer in einem Lauf zu Epics, Tickets und Sprints. Nach deiner Freigabe setzt je Arbeitsplatz ein Entwickler ein Ticket um, der QA-Reviewer prüft, und du (oder ab „Maximal“ die Plattform) mergst.
 
@@ -31,6 +31,23 @@ Als Daten in `workflow/planning.ts`, `workflow/onboarding.ts`, `workflow/review.
 4. **Ticket:** Umsetzung (Rolle des Tickets: DevOps bei DevOps-Tickets, sonst Entwickler) → QA (Reviewer, bis zu zwei Nacharbeitsrunden) → Abnahme.
    **Schnellauftrag:** nur Umsetzung (Entwickler) → Abnahme. Tor ist ein Pull Request mit grüner Prüfung. Mehr als drei geänderte Dateien oder eine geschützte halten ihn an; auf dein Wort geht er als Team-Ticket zum Reviewer weiter.
 5. **Rückblick:** Endet ein Sprint eines freigegebenen Plans, gleicht der Planer ab, was geliefert ist, und antwortet mit einem Patch gegen den Plan (Tickets hinzu, verschieben, streichen, neue Epics und Sprints), nicht mit einem neuen Plan (ADR 0059, Z4). Ändert der Patch nichts, startet der nächste Sprint von selbst; sonst gibt der Owner ihn frei, verlangt Änderungen oder macht ohne Änderung weiter. Eine geänderte `PRODUCT.md` im Zielbranch liest der nächste Rückblick.
+
+## Autopilot
+
+Ohne Autopilot wartet jedes Tor der Kette auf dich. Mit eingeschaltetem Autopiloten geht die Plattform den nächsten Schritt des Lagebilds alle 15 Minuten selbst ([ADR 0067](decisions/0067-autopilot.md)):
+
+- **Freigaben:** Ziel, Entwurf, Plan und Rückblick gibt sie frei. Ein unbrauchbarer Ziel-Entwurf geht zurück; ein Patch, der nicht mehr passt, wird übersprungen.
+- **Rückfragen:** Nach einer Frist (Vorgabe 30 Minuten) beantwortet sie sie mit dem Vorschlag des Agenten.
+- **Starten:** Sie startet Sprints und bereite Tickets.
+- **Weiterplanen:** Fehlt das Ziel, startet sie es. Läuft nichts mehr, startet sie das Vorhaben „Nächster Meilenstein“ aus `PRODUCT.md`.
+- **Grenzen:**
+  - ein Schritt je Projekt und Takt;
+  - neue Modellarbeit nur im Betriebsfenster;
+  - höchstens zwei Vorhaben je Tag;
+  - Pause nach drei Fehlschlägen oder 40 Schritten in 24 Stunden.
+- **Nie:** Tickets abnehmen (Merge folgt der Autonomie), einzelne Freigaben erteilen (CI, Release und neue Repositories bleiben bei dir), Produktion ausliefern.
+
+Einschalten unter *Einstellungen → Berechtigungen* oder mit `pnpm ugur autopilot on <projekt>`. Das hebt die Autonomie auf mindestens „Hoch“.
 
 ## Lokale Rechner
 

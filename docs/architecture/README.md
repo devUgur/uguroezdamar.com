@@ -29,6 +29,8 @@ Umgebungen und URLs je Projekt (App × Stufe, gespiegelt aus GitHub-Deployments,
 
 Wie die Cloud ein Modell wählt (Modi Fest, Auto und Auto-Free, lernende Zuverlässigkeit je Modell, NVIDIA nur mit Schlüssel), legt [ADR 0066](decisions/0066-automatic-and-free-model-routing.md) fest (angenommen 04.12.2026, gebaut).
 
+Dass die Plattform den nächsten Schritt je Projekt selbst geht (Ziel, Entwurf, Plan und Rückblick freigeben, Rückfragen nach einer Frist mit dem Vorschlag beantworten, Sprints starten, nächstes Vorhaben aus `PRODUCT.md`), legt [ADR 0067](decisions/0067-autopilot.md) fest (angenommen und gebaut 04.12.2026). Merge, Release und CI bleiben bei der Autonomie und beim Owner.
+
 Ein Projekt besitzt mehrere Repositories ([ADR 0064](decisions/0064-a-project-owns-repositories.md), ersetzt ADR 0034); seine Umgebungsvariablen liegen verschlüsselt im Tresor der Agenten-API ([ADR 0065](decisions/0065-project-variables-vault.md)). Umgesetzt nach dem Plan [Projekte, Repositories und Variablen](../product/projects-plan.md).
 
 Wie die Agenten heute arbeiten (Rollen, Abläufe, Branches, Rechte, Rechner, Räume), steht zusammengefasst in [So arbeiten die Agenten](agents-operating-model.md).

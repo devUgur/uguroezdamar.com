@@ -277,6 +277,10 @@ Jeder Schritt ist für sich lieferbar und ändert nur, was er nennt.
 | **O8** | **Skalierung** | Sprint je Bereich, kein Einfrieren, Abhängigkeit bei grüner Prüfung, Plätze (K9) | O1, Entscheidung FL3 |
 | **O9** | **Takt** | Tagesbericht, gebündelte Freigaben (K6) | O6, Entscheidung FL1 |
 
+**Nachtrag 04.12.2026:** Der [Autopilot (ADR 0067)](../architecture/decisions/0067-autopilot.md) schließt die Kette für Projekte, in denen er an ist.
+- **Was er übernimmt:** die Übergänge „Ziel → Vorhaben“ und „nach dem letzten Sprint → nächstes Vorhaben“ (Teil von O6). Dazu die Tore Ziel, Entwurf, Plan und Rückblick, die sonst auf Ugur warten.
+- **Was offen bleibt:** Meilensteine als Daten (Z5), Bericht beim fertigen Meilenstein, Tagesbericht und gebündelte Freigaben (O9).
+
 **Reihenfolge:**
 
 1. O1 zuerst. Ohne Bausteine als Daten wird jeder weitere Schritt eine Sonderregel in der Engine.
