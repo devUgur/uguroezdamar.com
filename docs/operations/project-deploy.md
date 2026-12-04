@@ -60,7 +60,7 @@ Es wird keine Domain gekauft. `workers.dev` gehört Cloudflare und steht auf der
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Umgebung `<app>-production` | Produktion im Konto des Produkts (ADR 0023); überschreibt die Werte des Repositorys |
 | `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | Repository | Smoke-Test hinter Cloudflare Access (E5) |
 
-Werte setzt der Owner mit `gh secret set` oder über die CLI; sie stehen nie in Dateien oder Logs. Laufzeit-Secrets der App liegen in Cloudflare (`wrangler secret put`, für Vorschauen `wrangler preview base-config secret put`).
+Werte setzt der Owner mit `gh secret set` oder über die CLI; sie stehen nie in Dateien oder Logs. Fehlt eines der beiden Cloudflare-Secrets, bricht der Job vor dem ersten Schritt mit dem Namen und dem Ort ab, an den es gehört. Laufzeit-Secrets der App liegen in Cloudflare (`wrangler secret put`, für Vorschauen `wrangler preview base-config secret put`).
 
 ## Was ein Lauf tut
 

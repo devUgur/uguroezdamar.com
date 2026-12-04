@@ -173,6 +173,16 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
+      # Without them wrangler fails late and vaguely; this says which secret is missing and where it goes.
+      - name: Cloudflare credentials
+        run: |
+          missing=()
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || missing+=(CLOUDFLARE_API_TOKEN)
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || missing+=(CLOUDFLARE_ACCOUNT_ID)
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Es fehlen ${missing[*]}: als Secret im Repository setzen (gh secret set <name> -R $GITHUB_REPOSITORY), für Produktion in der Umgebung <app>-production."
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.SOURCE_SHA }}
@@ -242,6 +252,16 @@ jobs:
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
+      # Without them wrangler fails late and vaguely; this says which secret is missing and where it goes.
+      - name: Cloudflare credentials
+        run: |
+          missing=()
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || missing+=(CLOUDFLARE_API_TOKEN)
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || missing+=(CLOUDFLARE_ACCOUNT_ID)
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Es fehlen ${missing[*]}: als Secret im Repository setzen (gh secret set <name> -R $GITHUB_REPOSITORY), für Produktion in der Umgebung <app>-production."
+            exit 1
+          fi
       # One environment <app>-preview for all pull requests; the payload names the PR, and other PRs' previews stay
       # active (auto_inactive false). The platform places it as pr-<n> (ADR 0063, E1).
       - name: Report start
@@ -270,10 +290,14 @@ jobs:
       - name: Deploy preview
         id: deploy
         working-directory: ${{ matrix.app.path }}
+        env:
+          WRANGLER_OUTPUT_FILE_DIRECTORY: ${{ runner.temp }}/wrangler
         run: |
           set -euo pipefail
-          output=$(npx --no-install wrangler preview --env dev --name "pr-$PR" --json)
-          url=$(printf '%s' "$output" | jq -er '.preview.urls[0]')
+          npx --no-install wrangler preview --env dev --name "pr-$PR"
+          # Like deploy: the output file's preview event lists the addresses, stdout is for people.
+          url=$({ cat "$WRANGLER_OUTPUT_FILE_DIRECTORY"/*.json 2>/dev/null || true; } | jq -rs '[.[] | select(.type == "preview") | .preview_urls[]?][0] // empty')
+          if [ -z "$url" ]; then echo "::error::wrangler meldet keine Adresse für pr-$PR (preview_urls in env.dev einschalten)."; exit 1; fi
           echo "url=$url" >> "$GITHUB_OUTPUT"
       - uses: devUgur/uguroezdamar.com/.github/actions/platform-smoke@env-v1
         with:
@@ -312,6 +336,16 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
+      # Without them wrangler fails late and vaguely; this says which secret is missing and where it goes.
+      - name: Cloudflare credentials
+        run: |
+          missing=()
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || missing+=(CLOUDFLARE_API_TOKEN)
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || missing+=(CLOUDFLARE_ACCOUNT_ID)
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Es fehlen ${missing[*]}: als Secret im Repository setzen (gh secret set <name> -R $GITHUB_REPOSITORY), für Produktion in der Umgebung <app>-production."
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.SOURCE_SHA }}
