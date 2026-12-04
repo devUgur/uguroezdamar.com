@@ -77,7 +77,7 @@ export function ModelsPage({ settings }: { settings: ModelSettings }) {
             </Block>
           ) : null}
           {health ? (
-            <Block title="Gelernt je Modell" hint="Zuverlässigkeit (Bayes-Schätzung, ältere Aufrufe zählen nach drei Tagen halb), Antwortzeit und Limits. Daraus ordnen Auto und Auto-Free die Modelle.">
+            <Block title="Gelernt je Modell" hint="Zuverlässigkeit (Bayes-Schätzung, ältere Aufrufe zählen nach drei Tagen halb), Qualität aus den Urteilen der QA über die Umsetzungen des Modells (nach 14 Tagen halb), Antwortzeit und Limits. Daraus ordnen Auto und Auto-Free die Modelle.">
               <ModelHealthTable health={health.health} canManage={canManage} />
             </Block>
           ) : null}
