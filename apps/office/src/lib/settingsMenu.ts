@@ -1,4 +1,4 @@
-import { ActivityIcon, BadgeCheckIcon, ChartColumnIcon, NetworkIcon, WrenchIcon, CpuIcon, DatabaseIcon, FolderGit2Icon, LayoutDashboardIcon, MonitorIcon, PaletteIcon, ShieldCheckIcon, UsersIcon, type LucideIcon } from "lucide-react";
+import { ActivityIcon, BadgeCheckIcon, BookOpenCheckIcon, ChartColumnIcon, NetworkIcon, WrenchIcon, CpuIcon, DatabaseIcon, FolderGit2Icon, LayoutDashboardIcon, MonitorIcon, PaletteIcon, ShieldCheckIcon, UsersIcon, type LucideIcon } from "lucide-react";
 
 export interface SettingsSection {
   path: string;
@@ -36,6 +36,7 @@ export const SETTINGS: SettingsGroup[] = [
     sections: [
       { path: "/settings/models", label: "Modelle", hint: "Anbieter, ihre Schlüssel und das Standardmodell je Rolle", icon: CpuIcon },
       { path: "/settings/tools", label: "Werkzeuge", hint: "Fremde Werkzeuge über MCP-Server: wer sie bekommt und wann ein Aufruf auf dich wartet", icon: WrenchIcon },
+      { path: "/settings/skills", label: "Skills", hint: "Arbeitsanleitungen aus öffentlichen Quellen: geprüft, eingefroren, je Mitarbeiter und Projekt", icon: BookOpenCheckIcon },
       { path: "/settings/machines", label: "Rechner", hint: "Arbeitsplätze: deine Computer und die Cloud", icon: MonitorIcon },
       { path: "/settings/activity", label: "Aktivität", hint: "Was gerade läuft, an welchem Platz, mit welchem Konto, und jeder Lauf davor", icon: ActivityIcon },
       { path: "/settings/usage", label: "Verbrauch", hint: "Kosten, Limits, Kontingente und jeder Lauf", icon: ChartColumnIcon },

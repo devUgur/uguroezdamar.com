@@ -12,20 +12,28 @@ interface ActionFormProps {
   values?: Record<string, string | number>;
   /** Empties the form once it worked: for adding things. */
   clear?: boolean;
+  /** Runs once the action worked: for a form whose surroundings close or change afterwards. */
+  onSuccess?: () => void;
   className?: string;
   "aria-label"?: string;
   children: ReactNode;
 }
 
 /** A form that answers with a message and keeps what was typed when something went wrong. */
-export function ActionForm({ action, values = {}, clear = false, className, children, ...rest }: ActionFormProps) {
+export function ActionForm({ action, values = {}, clear = false, onSuccess, className, children, ...rest }: ActionFormProps) {
   const form = useRef<HTMLFormElement>(null);
   const [state, submit, pending] = useActionState(action, null);
+  // The latest callback, without running the effect again for the same answer when a new function arrives.
+  const succeeded = useRef(onSuccess);
+  useEffect(() => {
+    succeeded.current = onSuccess;
+  });
   useEffect(() => {
     if (!state) return;
     if (state.ok) toast.success(state.message);
     else toast.error(state.message);
     if (state.ok && clear) form.current?.reset();
+    if (state.ok) succeeded.current?.();
   }, [state, clear]);
 
   return (

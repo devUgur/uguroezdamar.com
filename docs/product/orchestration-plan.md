@@ -416,7 +416,7 @@ Die Auswahlen `conversation`, `retry`, `cancel`, `team` und `approve_plan` setzt
 
 ## 5e. Stand O7a (04.12.2026)
 
-**Was gebaut ist.** Der Import installierter Skills nach [ADR 0068](../architecture/decisions/0068-installed-skills.md), nur in der API. Das Office (O7b) und die Laufzeit (O7c) fehlen noch; kein Agent liest bisher einen installierten Skill.
+**Was gebaut ist.** Der Import installierter Skills nach [ADR 0068](../architecture/decisions/0068-installed-skills.md), in der API, dazu das Office (O7b): die Seite `/settings/skills` und der Reiter „Skills“ im Inspektor jedes Mitarbeiters. Die Laufzeit (O7c) fehlt noch; kein Agent liest bisher einen installierten Skill.
 
 - **Eingabe** (`skills/resolve.ts`): eine URL von skills.sh, eine GitHub-URL oder ein kopierter Befehl `npx skills add …`.
 - **Einfrieren** (`skills/import.ts`): drei Aufrufe an GitHub, dann die Dateien am Commit. `scripts/`, versteckte Dateien und Binärdateien werden nicht geladen.

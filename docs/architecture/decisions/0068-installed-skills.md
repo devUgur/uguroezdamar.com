@@ -1,6 +1,6 @@
 # ADR 0068: Installierte Skills – per URL, je Agent und Projekt, auf einen Commit eingefroren
 
-- **Status:** angenommen am 04.12.2026; O7a (Import) gebaut am 04.12.2026, O7b bis O7e folgen
+- **Status:** angenommen am 04.12.2026; O7a (Import) und O7b (Office) gebaut am 04.12.2026, O7c bis O7e folgen
 - **Datum:** 04.12.2026
 - **Bezug:** [ADR 0058](0058-agent-operating-model.md) (B6: Skills und MCP-Server), [ADR 0052](0052-coding-clis-behind-one-contract.md) (Coding-CLIs auf den Rechnern), [ADR 0065](0065-project-variables-vault.md) (Werte je Projekt), [ADR 0067](0067-autopilot.md) (Autopilot), [Orchestrierungsplan](../../product/orchestration-plan.md) (4.5, O7, OR4), [`.claude/skills/README.md`](../../../.claude/skills/README.md)
 - **Ändert:** Orchestrierungsplan 4.5 (eine Tabelle `agent_skills` wird zu vier Tabellen, Git-URL wird zu jeder öffentlichen GitHub-Quelle); entscheidet OR4
@@ -136,7 +136,7 @@ Größere Skills brauchen einen Abruf ohne eine Anfrage je Datei, etwa per Tarba
 | Schritt | Inhalt | Stand |
 | --- | --- | --- |
 | O7a Import | Migration 0076, `resolve.ts`, `import.ts`, `checks.ts`, `bundle.ts`, `installs.ts`, `routes.ts`, Tests mit GitHub-Fixtures (`tests/api-skill-installs.test.ts`) | gebaut 04.12.2026 |
-| O7b Office | eigenes Feature `src/features/skills/`: URL einfügen, Vorschau mit Befunden, Freigabe, Liste je Mitarbeiter und Projekt, Schalter je Schritt | offen |
+| O7b Office | eigenes Feature `src/features/skills/`: Seite `/settings/skills` und Reiter „Skills“ im Inspektor jedes Mitarbeiters (über den Steckplatz `src/ui/agentPanels.tsx`, weil ein Feature kein anderes importiert). URL einfügen, Vorschau mit Befunden je Art („1 Warnung an 100 Stellen“), Freigabe, Liste je Mitarbeiter und Projekt, Schalter je Schritt | gebaut 04.12.2026 |
 | O7c Cloud-Laufzeit | `resolveSkills` ersetzt `skillsFor`. Im Prompt steht je Skill eine Kurzzeile, den Volltext liefert das Werkzeug `skill_read`. Auch in Gesprächen (E4). | offen |
 | O7d Rechner und MCP | Skill-Ordner je CLI, abgelegt vor dem Baseline-Commit, damit er nie im Diff landet; `skill_get` im MCP-Server | offen |
 | O7e Updates und Vorschläge | täglicher Vergleich der Tree-SHA, Karte mit Diff, nie selbst übernommen (E2); skills.sh-API über das Portal (E5); `skill_suggest` für Agenten | offen |
