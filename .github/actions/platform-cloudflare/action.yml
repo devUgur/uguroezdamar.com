@@ -35,4 +35,13 @@ runs:
           echo "::error::Das Token darf im Konto CLOUDFLARE_ACCOUNT_ID keine Worker verwalten (HTTP $code). Nötig: Account → Workers Scripts → Edit für genau dieses Konto; die Konto-ID muss die des Kontos sein, für das das Token gilt."
           exit 1
         fi
-        echo "Cloudflare-Zugang geprüft: Token gültig, Worker im Konto verwaltbar."
+        # wrangler reads a Worker's deployments first; a Worker that does not exist yet must answer 404 (10007), which
+        # wrangler takes as a first deployment. Anything else is the token's scope, and Cloudflare's code says which.
+        probe="$RUNNER_TEMP/cloudflare-probe.json"
+        code=$(curl -s -o "$probe" -w '%{http_code}' --max-time 15 -H "Authorization: Bearer $TOKEN" "$api/accounts/$ACCOUNT/workers/scripts/platform-access-probe/deployments" || echo 000)
+        if [ "$code" != 200 ] && [ "$code" != 404 ]; then
+          errors=$(jq -r '[.errors[]? | "\(.code): \(.message)"] | join("; ")' "$probe" 2>/dev/null || true)
+          echo "::error::Das Token darf die Deployments von Workern nicht lesen (HTTP $code${errors:+, $errors}). Nötig: Account → Workers Scripts → Edit für genau dieses Konto, ohne Einschränkung auf einzelne Ressourcen."
+          exit 1
+        fi
+        echo "Cloudflare-Zugang geprüft: Token gültig, Worker und ihre Deployments im Konto lesbar."
