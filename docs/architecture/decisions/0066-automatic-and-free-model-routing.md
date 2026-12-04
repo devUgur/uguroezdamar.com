@@ -72,7 +72,7 @@ Jeder Versuch wird ein Ergebnis (`AttemptKind`): gut, kaputte Antwort, Limit, Au
 - Limit, Ausfall, Zeitüberschreitung öffnen einen Schutzschalter: Pause von 30 s (Limit), 20 s (Ausfall) oder 60 s (Zeit), verdoppelt mit jedem Fehler in Folge, höchstens 30 Minuten, oder so lange wie `Retry-After` sagt (höchstens 6 Stunden). Ein Modell unbekannt: 24 Stunden. Abgelehnter Schlüssel: der ganze Anbieter eine Stunde.
 - „Kontext zu klein“ lernt das Fenster (kleinster abgelehnter Prompt), „keine Werkzeuge“ merkt es sich; beides zählt nicht als Ausfall.
 
-Geschrieben wird ein Batch je Schritt. Zwei gleichzeitige Läufe können sich den letzten Schritt überschreiben; für eine Schätzung ist das in Ordnung und billiger als eine Sperre. Ein neuer Schlüssel beginnt ohne Vorgeschichte.
+Geschrieben wird ein Batch je Schritt. Zwei gleichzeitige Läufe können sich den letzten Schritt überschreiben; für eine Schätzung ist das in Ordnung und billiger als eine Sperre. Ein neuer Schlüssel beginnt ohne Vorgeschichte der Zuverlässigkeit; die Urteile der QA (Abschnitt 10) bleiben, denn sie gelten dem Modell, nicht dem Schlüssel.
 
 ### 6. Ausführung
 
@@ -98,19 +98,29 @@ Die Wartungsrunde (alle 15 Minuten) lädt die Modellliste jedes Schlüssels, die
 - `GET|PUT /api/models/routing`, `PUT /api/providers/:id/free-tier`, `POST /api/models/health/reset`; Schreiben braucht `providers:write`.
 - *Einstellungen → Modelle* im Office: Block „Modellauswahl“ (Modus, Vorrang, Versuche, letzte Rettung, Ausprobieren), „So wählt die Plattform gerade“, „Gelernt je Modell“; bei Anbietern Abzeichen „kostenlos“ oder „teils kostenlos“ und der Haken „kostenlose Stufe“.
 
+### 10. Nachtrag (04.12.2026): Urteile der QA je Modell
+
+Zuverlässigkeit (*p*) sagt, ob ein Modell brauchbar antwortet; ob seine Arbeit taugt, sagt erst die QA. Die Wartungsrunde schreibt deshalb jedes entschiedene Urteil über eine Umsetzung den Modellen gut, die sie geschrieben haben (`models/feedback.ts`, Migration 0074):
+
+- **Welcher Schritt:** ein `implement`-Schritt eines Lieferlaufs, der fehlschlug oder nach dem die erste QA entschied. Das Ergebnis kommt aus derselben Regel wie in der Auswertung (`outcomeOf` in `evaluation/scorecard.ts`): angenommen, zur Nacharbeit zurück, an den Owner übergeben, gescheitert. Noch offene Schritte warten; ältere als 28 Tage zählen nicht mehr.
+- **Wessen Arbeit:** die Modellaufrufe im Gesprächsfaden des Schritts während seiner Laufzeit, aufgeteilt nach ausgegebenen Tokens. Ein Schritt, der von einem Modell auf ein anderes auswich, zählt für beide nach ihrem Anteil. Ein Schritt ohne Cloud-Aufruf (die CLI eines Rechners) bekommt eine Markierung und zählt für kein Modell.
+- **Gewichte:** angenommen 1 gut; Nacharbeit 1 schlecht; an den Owner 0,25 schlecht; gescheitert 0,5 schlecht (ein Fehlschlag kann auch an der Umgebung liegen). Die Zähler zerfallen mit 14 Tagen Halbwertszeit.
+- **Rechnung:** *Q* ist der Mittelwert einer Beta-Verteilung um die Schätzung aus dem Namen, `Q = (k · q₀ + gut) / (k + gut + schlecht)` mit k = 4. Ohne Urteile bleibt es die Schätzung; nach vielen Urteilen ist es der Anteil angenommener Arbeit. Vier Urteile wiegen so viel wie die Schätzung.
+- **Einmal je Schritt:** `model_feedback` hält eine Zeile je Schritt und Modell; sie entsteht vor der Änderung an `model_stats`. Die Urteilsspalten schreibt nur die Wartungsrunde, die Zuverlässigkeit nur der Router: Keiner überschreibt die Spalten des anderen.
+- **Oberfläche:** „Gelernt je Modell“ zeigt die Spalte „Qualität“ mit angenommenen und zurückgegebenen Anteilen; die Schätzung aus dem Namen steht im Tooltip.
+
 ## Abgrenzung
 
-- **Gute Antwort heißt bisher: brauchbar geliefert.** Ob eine Antwort inhaltlich gut war, misst die Plattform noch nicht je Modell. Der nächste Schritt ist, Urteile der QA und das Ende eines Laufs (fertig, Rückgabe, abgebrochen) als Rückmeldung in `model_stats` zu schreiben. Die Rechnung hat dafür schon den Platz (Q aus Schätzung und Gelerntem).
+- **Gemessen wird die Umsetzung, nicht jede Antwort.** Gesprächsantworten, Pläne und Prüfungen der QA selbst bekommen kein Urteil; ihre Modelle lernen nur Zuverlässigkeit und Tempo.
 - **Keine parallelen Anfragen** an zwei Modelle („Hedging“): Es verdoppelt den Verbrauch der knappen kostenlosen Limits und verträgt sich nicht mit dem Live-Text.
 - **Recherche im Netz und eigenes Wissen** sind nicht Teil des Routings. Das Wissen der Agenten liegt im Wissensmodul (`apps/api/src/knowledge/`); eine Recherche-Fähigkeit ist ein Werkzeug der Agenten, kein Teil der Modellwahl.
 - **Der Verteiler aus ADR 0061** (Abo-CLI, Rechner, Cloud) bleibt eigenständig; diese ADR ordnet nur die Cloud-Sprosse.
 
 ## Belege
 
-`tests/api-model-routing.test.ts` (SQLite und Postgres): NVIDIA nur mit Schlüssel, Modellliste ohne Wächter und Einbettungen; `:free` kostet 0 $, Modal ist nie kostenlos; Schätzung aus dem Namen; Schutzschalter mit Verdopplung und `Retry-After`; Halbwertszeit; Kontextfenster und Werkzeuge aus Ablehnungen; Beta-Ziehung; Auto-Free ohne bezahlte Modelle und mit letzter Rettung; Auto ordnet nach Qualität und schiebt wartende ans Ende; Verteilung über Anbieter; der Router geht nach einem Limit weiter und beginnt den nächsten Schritt beim Anbieter, der antwortete; ein Anbieter ohne Werkzeuge beendet die Kette nicht; „kostenlose Stufe“ beim Schlüssel; die Wartungsrunde lädt veraltete Modelllisten neu.
+`tests/api-model-routing.test.ts` (SQLite und Postgres): NVIDIA nur mit Schlüssel, Modellliste ohne Wächter und Einbettungen; `:free` kostet 0 $, Modal ist nie kostenlos; Schätzung aus dem Namen; Schutzschalter mit Verdopplung und `Retry-After`; Halbwertszeit; Kontextfenster und Werkzeuge aus Ablehnungen; Beta-Ziehung; Auto-Free ohne bezahlte Modelle und mit letzter Rettung; Auto ordnet nach Qualität und schiebt wartende ans Ende; Verteilung über Anbieter; der Router geht nach einem Limit weiter und beginnt den nächsten Schritt beim Anbieter, der antwortete; ein Anbieter ohne Werkzeuge beendet die Kette nicht; „kostenlose Stufe“ beim Schlüssel; die Wartungsrunde lädt veraltete Modelllisten neu. `tests/api-model-feedback.test.ts` (SQLite und Postgres): Rechnung und Zerfall der Urteile, Anteile nach Tokens, ein angenommenes Modell steht vor einem zurückgegebenen; die Wartungsrunde schreibt jeden entschiedenen Schritt einmal gut, lässt offene warten, markiert Schritte ohne Cloud-Aufruf; ein neuer Schlüssel behält die Urteile.
 
 ## Offen
 
 - Abnahme im Office durch den Owner, mit echtem NVIDIA-Schlüssel auf dev.
-- Rückmeldung der QA je Modell (siehe Abgrenzung).
 - Ob Auto-Free für Gesprächsantworten schnell genug ist, zeigt erst der Betrieb; die Vorschau auf der Seite und „Gelernt je Modell“ machen es sichtbar.

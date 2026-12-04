@@ -14,7 +14,7 @@ import { WorkersAiModel } from "./workers-ai.ts";
 import type { SubrequestBudget } from "../runtime/budget.ts";
 import { estimateTokens, isFreeModel, profileOf } from "./capabilities.ts";
 import { isChatModel } from "./discover.ts";
-import { classifyError, coolingDown, emptyStats, loadModelStats, observe, PROVIDER_ROW, reliability, saveModelStats, statsKey, type AttemptOutcome, type ModelStats } from "./health.ts";
+import { classifyError, coolingDown, emptyStats, learnedQuality, loadModelStats, observe, PROVIDER_ROW, reliability, saveModelStats, statsKey, type AttemptOutcome, type ModelStats } from "./health.ts";
 import { ALIAS_PROFILES, DEFAULT_POLICY, loadRoutingPolicy, profileFor, type RoutingPolicy } from "./policy.ts";
 import { planRoute, PRIVATE_REASON, type Candidate, type CandidateSource, type PlannedTarget, type RouteNeed } from "./strategy.ts";
 
@@ -86,6 +86,12 @@ export interface HealthEntry {
   lastError: string | null;
   contextLimit: number | null;
   noTools: boolean;
+  /** The estimate from the model's name, 0–1. */
+  qualityPrior: number;
+  /** That estimate moved by the QA's verdicts on the model's work (ADR 0066, Nachtrag). */
+  quality: number;
+  /** Verdicts behind it, decayed: accepted and sent-back work, in shares of steps. */
+  judged: { good: number; bad: number };
   updatedAt: number;
 }
 
@@ -174,23 +180,32 @@ export class ModelRouter {
 
   /** What was learned about each model, most used first. */
   health(): HealthEntry[] {
+    const round = (value: number) => Math.round(value * 100) / 100;
     return [...this.stats.values()]
-      .map((stats) => ({
-        provider: stats.provider,
-        providerLabel: this.config.providers[stats.provider]?.label ?? stats.provider,
-        model: stats.model,
-        free: isFreeModel(this.config.providers[stats.provider], stats.model),
-        calls: stats.calls,
-        reliability: Math.round(reliability(stats) * 1000) / 1000,
-        latencyMs: stats.latencyMs === null ? null : Math.round(stats.latencyMs),
-        firstTokenMs: stats.firstTokenMs === null ? null : Math.round(stats.firstTokenMs),
-        cooldownUntil: coolingDown(stats, Date.now()) ? stats.cooldownUntil : null,
-        lastStatus: stats.lastStatus,
-        lastError: stats.lastError,
-        contextLimit: stats.contextLimit,
-        noTools: stats.noTools,
-        updatedAt: stats.updatedAt,
-      }))
+      .map((stats) => {
+        const provider = this.config.providers[stats.provider];
+        const whole = stats.model === PROVIDER_ROW;
+        const prior = whole ? 0 : profileOf(stats.provider, provider, provider?.models.find((model) => model.id === stats.model), stats.model).quality;
+        return {
+          provider: stats.provider,
+          providerLabel: provider?.label ?? stats.provider,
+          model: stats.model,
+          free: isFreeModel(provider, stats.model),
+          calls: stats.calls,
+          reliability: Math.round(reliability(stats) * 1000) / 1000,
+          latencyMs: stats.latencyMs === null ? null : Math.round(stats.latencyMs),
+          firstTokenMs: stats.firstTokenMs === null ? null : Math.round(stats.firstTokenMs),
+          cooldownUntil: coolingDown(stats, Date.now()) ? stats.cooldownUntil : null,
+          lastStatus: stats.lastStatus,
+          lastError: stats.lastError,
+          contextLimit: stats.contextLimit,
+          noTools: stats.noTools,
+          qualityPrior: round(prior),
+          quality: whole ? 0 : round(learnedQuality(stats, prior)),
+          judged: { good: round(stats.good), bad: round(stats.bad) },
+          updatedAt: stats.updatedAt,
+        };
+      })
       .sort((a, b) => b.calls - a.calls);
   }
 

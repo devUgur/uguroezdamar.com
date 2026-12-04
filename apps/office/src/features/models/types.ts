@@ -68,6 +68,12 @@ export interface HealthEntry {
   lastError: string | null;
   contextLimit: number | null;
   noTools: boolean;
+  /** Estimate from the model's name, 0–1. Optional: an older API does not send it. */
+  qualityPrior?: number;
+  /** The estimate moved by the QA's verdicts on the model's work. */
+  quality?: number;
+  /** Verdicts behind it, decayed, in shares of steps. */
+  judged?: { good: number; bad: number };
   updatedAt: number;
 }
 

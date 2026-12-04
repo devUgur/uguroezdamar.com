@@ -1,5 +1,6 @@
 import type { Env } from "./env.ts";
 import { retryInbox } from "./github/inbox.ts";
+import { creditModelOutcomes } from "./models/feedback.ts";
 import { refreshModelLists } from "./models/verify.ts";
 import { settleWaitingClosings } from "./trace/settle.ts";
 import { syncAllProjects } from "./trace/sync.ts";
@@ -9,7 +10,7 @@ import { continueSprints, expireApprovals, reapStaleSteps, resumeWaitingSteps } 
  * What the host's clock does regularly: a cron trigger on Cloudflare, the sweep on a Node host. Kept small on purpose,
  * every call costs a Worker request and a few database rows.
  */
-export async function runMaintenance(env: Env): Promise<{ expiredApprovals: number; staleSteps: number; startedTickets: number; resumedSteps: number; gitSynced: number; gitClosed: number; inboxRetried: number; modelListsRefreshed: number }> {
+export async function runMaintenance(env: Env): Promise<{ expiredApprovals: number; staleSteps: number; startedTickets: number; resumedSteps: number; gitSynced: number; gitClosed: number; inboxRetried: number; modelListsRefreshed: number; modelVerdicts: number }> {
   // First the approvals nobody decided in time: their steps wait no longer and fall under the silence limit below.
   const expiredApprovals = await expireApprovals(env);
   const staleSteps = await reapStaleSteps(env);
@@ -40,5 +41,10 @@ export async function runMaintenance(env: Env): Promise<{ expiredApprovals: numb
     console.error("[models] list refresh failed", error instanceof Error ? error.message : error);
     return 0;
   });
-  return { expiredApprovals, staleSteps, startedTickets, resumedSteps, gitSynced, gitClosed, inboxRetried: inbox.retried, modelListsRefreshed };
+  // What the QA said about an implementation counts for the models that wrote it (ADR 0066, Nachtrag).
+  const modelVerdicts = await creditModelOutcomes(env).catch((error: unknown) => {
+    console.error("[models] verdicts not credited", error instanceof Error ? error.message : error);
+    return 0;
+  });
+  return { expiredApprovals, staleSteps, startedTickets, resumedSteps, gitSynced, gitClosed, inboxRetried: inbox.retried, modelListsRefreshed, modelVerdicts };
 }

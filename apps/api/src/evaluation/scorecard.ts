@@ -78,7 +78,7 @@ export interface Scorecard {
 const MISSES = 30;
 
 /** What became of an implementation: the verdict of the QA step that followed it in the same run, or its own end. */
-export function outcomeOf(step: StepRow, next: StepRow | undefined): Outcome {
+export function outcomeOf(step: Pick<StepRow, "status">, next: Pick<StepRow, "status" | "verdict"> | undefined): Outcome {
   if (step.status === "failed") return "failed";
   if (!next) return "open";
   if (next.verdict === "pass") return "accepted";

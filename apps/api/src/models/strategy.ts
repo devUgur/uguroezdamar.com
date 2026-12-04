@@ -1,5 +1,5 @@
 import type { ModelProfile } from "./capabilities.ts";
-import { coolingDown, PROVIDER_ROW, reliability, sampleReliability, statsKey, type ModelStats } from "./health.ts";
+import { coolingDown, learnedQuality, PROVIDER_ROW, reliability, sampleReliability, statsKey, type ModelStats } from "./health.ts";
 import type { AliasProfile, RoutingMode } from "./policy.ts";
 import type { ModelPrice } from "./pricing.ts";
 
@@ -12,7 +12,8 @@ import type { ModelPrice } from "./pricing.ts";
  *     score(m) = p(m) · u(m) / (1 + λ · t(m))
  *
  * - p: probability of a good answer, drawn from the Beta posterior of its record (Thompson sampling) or its mean;
- * - u = w_q · Q + w_s · S + w_c · C, the role's weights over quality, speed and cost, each in [0, 1];
+ * - u = w_q · Q + w_s · S + w_c · C, the role's weights over quality, speed and cost, each in [0, 1]; Q is the estimate
+ *   from the name, moved by the QA's verdicts on the model's work (a Beta posterior, health.ts);
  *   below the role's quality floor u is halved, so weak models only fill in at the end;
  * - t: expected time of one attempt in units of ten seconds, λ the role's weight on speed.
  *
@@ -139,7 +140,8 @@ export function scoreOf(candidate: Candidate, record: ModelStats | undefined, ne
   const p = random ? sampleReliability(record, random) : reliability(record);
   const observed = (record?.ok ?? 0) + (record?.failed ?? 0);
   const badRate = observed ? (record?.badOutput ?? 0) / (observed + 1) : 0;
-  let quality = profile.quality * (1 - 0.5 * badRate);
+  // The estimate from the name, moved by the QA's verdicts on the model's work (health.ts, learnedQuality).
+  let quality = learnedQuality(record, profile.quality) * (1 - 0.5 * badRate);
   if (weights.coding && profile.coding) quality += 0.04;
   if (weights.effort === "high" && profile.reasoning) quality += 0.03;
   quality = Math.min(1, quality);

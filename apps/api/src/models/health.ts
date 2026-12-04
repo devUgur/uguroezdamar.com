@@ -78,12 +78,52 @@ export interface ModelStats {
   noTools: boolean;
   calls: number;
   updatedAt: number;
+  /** Verdicts on finished work (QA), decaying with QUALITY_HALF_LIFE_MS: accepted, and sent back or failed. */
+  good: number;
+  bad: number;
+  /** When the last verdict came; the decay of good and bad counts from here. */
+  judgedAt: number | null;
 }
 
 export const statsKey = (provider: string, model: string) => `${provider}/${model}`;
 
 export function emptyStats(provider: string, model: string, now: number): ModelStats {
-  return { provider, model, ok: 0, failed: 0, badOutput: 0, latencyMs: null, firstTokenMs: null, streak: 0, cooldownUntil: null, lastStatus: null, lastError: null, contextLimit: null, noTools: false, calls: 0, updatedAt: now };
+  return { provider, model, ok: 0, failed: 0, badOutput: 0, latencyMs: null, firstTokenMs: null, streak: 0, cooldownUntil: null, lastStatus: null, lastError: null, contextLimit: null, noTools: false, calls: 0, updatedAt: now, good: 0, bad: 0, judgedAt: null };
+}
+
+/**
+ * Quality learns slower than reliability: verdicts come per ticket, not per call, and a model does not get worse
+ * overnight. Two weeks of half-life keep a month of tickets in view.
+ */
+export const QUALITY_HALF_LIFE_MS = 14 * 24 * 60 * 60 * 1000;
+/** How many verdicts the name's estimate is worth: after four real ones, evidence and estimate weigh the same. */
+export const QUALITY_PRIOR_WEIGHT = 4;
+
+/** What a verdict counts: a pass is good; work sent back is bad; handed to the owner or failed counts partly. */
+export const VERDICT_WEIGHTS = {
+  accepted: { good: 1, bad: 0 },
+  rework: { good: 0, bad: 1 },
+  owner: { good: 0, bad: 0.25 },
+  failed: { good: 0, bad: 0.5 },
+} as const;
+export type Verdict = keyof typeof VERDICT_WEIGHTS;
+
+/** The stats after one verdict on work the model did a share of (its part of the step's output). Pure. */
+export function observeVerdict(previous: ModelStats, verdict: Verdict, share: number, at: number): ModelStats {
+  const decay = previous.judgedAt === null ? 1 : 0.5 ** (Math.max(0, at - previous.judgedAt) / QUALITY_HALF_LIFE_MS);
+  const weight = VERDICT_WEIGHTS[verdict];
+  const part = Math.min(1, Math.max(0, share));
+  return { ...previous, good: previous.good * decay + weight.good * part, bad: previous.bad * decay + weight.bad * part, judgedAt: at };
+}
+
+/**
+ * Quality as a Beta posterior centred on the estimate from the name: α = k · q₀ + good, β = k · (1 − q₀) + bad.
+ * Without verdicts it is the estimate; with many it is the share of accepted work.
+ */
+export function learnedQuality(stats: ModelStats | undefined, prior: number): number {
+  const good = stats?.good ?? 0;
+  const bad = stats?.bad ?? 0;
+  return (QUALITY_PRIOR_WEIGHT * prior + good) / (QUALITY_PRIOR_WEIGHT + good + bad);
 }
 
 /** Names what went wrong in a way routing can act on. */
@@ -235,6 +275,9 @@ interface StatsRow {
   no_tools: number;
   calls: number;
   updated_at: number;
+  good: number | null;
+  bad: number | null;
+  judged_at: number | null;
 }
 
 function fromRow(row: StatsRow): ModelStats {
@@ -254,6 +297,9 @@ function fromRow(row: StatsRow): ModelStats {
     noTools: Number(row.no_tools) === 1,
     calls: Number(row.calls),
     updatedAt: Number(row.updated_at),
+    good: Number(row.good ?? 0),
+    bad: Number(row.bad ?? 0),
+    judgedAt: row.judged_at === null || row.judged_at === undefined ? null : Number(row.judged_at),
   };
 }
 
@@ -265,6 +311,8 @@ export async function loadModelStats(env: Env, tenantId: string): Promise<Map<st
 /**
  * Writes the rows a call changed, in one batch. Two runs at the same moment may overwrite each other's last step:
  * acceptable for an estimate, and cheaper than a lock. Never throws: learning must not break a run.
+ * The verdict columns (good, bad, judged_at) are set only on a new row: they belong to saveVerdicts, so a run that
+ * loaded the stats before a verdict came in cannot write the old counts back.
  */
 export async function saveModelStats(env: Env, tenantId: string, rows: ModelStats[]): Promise<void> {
   if (!rows.length) return;
@@ -272,8 +320,8 @@ export async function saveModelStats(env: Env, tenantId: string, rows: ModelStat
     await env.DB.batch(
       rows.map((row) =>
         env.DB.prepare(
-          `INSERT INTO model_stats (tenant_id, provider_id, model, ok, failed, bad_output, latency_ms, first_token_ms, streak, cooldown_until, last_status, last_error, context_limit, no_tools, calls, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `INSERT INTO model_stats (tenant_id, provider_id, model, ok, failed, bad_output, latency_ms, first_token_ms, streak, cooldown_until, last_status, last_error, context_limit, no_tools, calls, updated_at, good, bad, judged_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT (tenant_id, provider_id, model) DO UPDATE SET ok = excluded.ok, failed = excluded.failed, bad_output = excluded.bad_output,
              latency_ms = excluded.latency_ms, first_token_ms = excluded.first_token_ms, streak = excluded.streak, cooldown_until = excluded.cooldown_until,
              last_status = excluded.last_status, last_error = excluded.last_error, context_limit = excluded.context_limit, no_tools = excluded.no_tools,
@@ -282,7 +330,7 @@ export async function saveModelStats(env: Env, tenantId: string, rows: ModelStat
           tenantId, row.provider, row.model, row.ok, row.failed, row.badOutput,
           row.latencyMs === null ? null : Math.round(row.latencyMs), row.firstTokenMs === null ? null : Math.round(row.firstTokenMs),
           row.streak, row.cooldownUntil, row.lastStatus, row.lastError, row.contextLimit === null ? null : Math.round(row.contextLimit),
-          row.noTools ? 1 : 0, row.calls, row.updatedAt,
+          row.noTools ? 1 : 0, row.calls, row.updatedAt, row.good, row.bad, row.judgedAt,
         ),
       ),
     );
@@ -293,6 +341,27 @@ export async function saveModelStats(env: Env, tenantId: string, rows: ModelStat
 
 /** Forgets what was learned about one model or all of a tenant (after a key change or on request). */
 export async function resetModelStats(env: Env, tenantId: string, provider?: string): Promise<void> {
-  if (provider) await env.DB.prepare("DELETE FROM model_stats WHERE tenant_id = ? AND provider_id = ?").bind(tenantId, provider).run();
+  // A new key changes what a provider answers, not how good its models' work is: the verdicts stay.
+  if (provider)
+    await env.DB.prepare(
+      `UPDATE model_stats SET ok = 0, failed = 0, bad_output = 0, latency_ms = NULL, first_token_ms = NULL, streak = 0, cooldown_until = NULL,
+         last_status = NULL, last_error = NULL, context_limit = NULL, no_tools = 0, calls = 0 WHERE tenant_id = ? AND provider_id = ?`,
+    ).bind(tenantId, provider).run();
   else await env.DB.prepare("DELETE FROM model_stats WHERE tenant_id = ?").bind(tenantId).run();
+}
+
+/**
+ * Writes the verdict columns only (feedback.ts), so a run's saveModelStats and this never overwrite each other's
+ * columns. A new row starts with empty reliability.
+ */
+export async function saveVerdicts(env: Env, tenantId: string, rows: ModelStats[]): Promise<void> {
+  if (!rows.length) return;
+  await env.DB.batch(
+    rows.map((row) =>
+      env.DB.prepare(
+        `INSERT INTO model_stats (tenant_id, provider_id, model, updated_at, good, bad, judged_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (tenant_id, provider_id, model) DO UPDATE SET good = excluded.good, bad = excluded.bad, judged_at = excluded.judged_at`,
+      ).bind(tenantId, row.provider, row.model, row.updatedAt, row.good, row.bad, row.judgedAt),
+    ),
+  );
 }

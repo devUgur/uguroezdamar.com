@@ -44,12 +44,27 @@ function State({ entry }: { entry: HealthEntry }) {
   return <span className="flex items-center gap-1.5"><Dot tone={entry.reliability >= 0.6 ? "good" : "quiet"} />bereit</span>;
 }
 
-/** What the platform learned per model: reliability, speed, limits. It feeds the automatic order above. */
+const share = (value: number) => value.toLocaleString("de-DE", { maximumFractionDigits: 1 });
+
+/** Quality as the QA judged the model's work; without verdicts the estimate from its name. */
+function Quality({ entry }: { entry: HealthEntry }) {
+  if (!entry.model || entry.quality === undefined) return <>–</>;
+  const judged = entry.judged ?? { good: 0, bad: 0 };
+  const verdicts = judged.good + judged.bad >= 0.05;
+  return (
+    <span className="flex flex-col items-end" title={entry.qualityPrior === undefined ? undefined : `Schätzung aus dem Namen: ${percent.format(entry.qualityPrior)}`}>
+      {percent.format(entry.quality)}
+      <span className="text-muted-foreground">{verdicts ? `${share(judged.good)} angenommen · ${share(judged.bad)} zurück` : "geschätzt"}</span>
+    </span>
+  );
+}
+
+/** What the platform learned per model: reliability, speed, limits and the QA's verdicts. It feeds the automatic order above. */
 export function ModelHealthTable({ health, canManage }: { health: HealthEntry[]; canManage: boolean }) {
   if (!health.length) return <Nothing>Noch nichts gelernt: Die Werte entstehen mit den ersten Modellaufrufen.</Nothing>;
   return (
     <div className="flex flex-col gap-2">
-      <Table caption="Gelerntes je Modell" columns={[{ label: "Modell" }, { label: "Zustand" }, { label: "Zuverlässig", right: true }, { label: "Antwortzeit", right: true }, { label: "Aufrufe", right: true }]}>
+      <Table caption="Gelerntes je Modell" columns={[{ label: "Modell" }, { label: "Zustand" }, { label: "Zuverlässig", right: true }, { label: "Qualität", right: true }, { label: "Antwortzeit", right: true }, { label: "Aufrufe", right: true }]}>
         {health.slice(0, 40).map((entry) => (
           <tr key={`${entry.provider}/${entry.model}`}>
             <td className="max-w-80">
@@ -63,6 +78,9 @@ export function ModelHealthTable({ health, canManage }: { health: HealthEntry[];
               <State entry={entry} />
             </td>
             <td className="text-right font-mono text-xs tabular-nums">{percent.format(entry.reliability)}</td>
+            <td className="text-right font-mono text-xs tabular-nums whitespace-nowrap">
+              <Quality entry={entry} />
+            </td>
             <td className="text-right font-mono text-xs tabular-nums">{seconds(entry.latencyMs)}</td>
             <td className="text-right font-mono text-xs tabular-nums">{entry.calls}</td>
           </tr>

@@ -493,6 +493,20 @@ CREATE TABLE model_calls (
   ts BIGINT NOT NULL
 , planned_tier TEXT, effective_alias TEXT, escalated BIGINT NOT NULL DEFAULT 0, cache_read_usd_per_m DOUBLE PRECISION, cache_write_usd_per_m DOUBLE PRECISION, price_tier TEXT, uncached_usd DOUBLE PRECISION NOT NULL DEFAULT 0);
 
+CREATE TABLE model_feedback (
+  tenant_id TEXT NOT NULL REFERENCES tenants(id),
+  step_id TEXT NOT NULL,
+  
+  provider_id TEXT NOT NULL,
+  model TEXT NOT NULL,
+  
+  outcome TEXT NOT NULL,
+  
+  share DOUBLE PRECISION NOT NULL,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  PRIMARY KEY (tenant_id, step_id, provider_id, model)
+);
+
 CREATE TABLE model_stats (
   tenant_id TEXT NOT NULL REFERENCES tenants(id),
   provider_id TEXT NOT NULL,
@@ -513,7 +527,7 @@ CREATE TABLE model_stats (
   context_limit BIGINT,
   no_tools BIGINT NOT NULL DEFAULT 0,
   calls BIGINT NOT NULL DEFAULT 0,
-  updated_at BIGINT NOT NULL,
+  updated_at BIGINT NOT NULL, good DOUBLE PRECISION NOT NULL DEFAULT 0, bad DOUBLE PRECISION NOT NULL DEFAULT 0, judged_at BIGINT,
   PRIMARY KEY (tenant_id, provider_id, model)
 );
 
@@ -1113,6 +1127,7 @@ CREATE INDEX idx_memories_tenant ON memories(tenant_id, project_id);
 CREATE INDEX idx_model_calls_run ON model_calls(tenant_id, run_id);
 CREATE INDEX idx_model_calls_task ON model_calls(tenant_id, task_id);
 CREATE INDEX idx_model_calls_tenant_ts ON model_calls(tenant_id, ts DESC);
+CREATE INDEX idx_model_feedback_model ON model_feedback(tenant_id, provider_id, model);
 CREATE INDEX idx_node_enrollment_attempts_window ON node_enrollment_attempts(window_start);
 CREATE INDEX idx_node_enrollments_expiry ON node_enrollments(expires_at);
 CREATE INDEX idx_node_link_requests_expiry ON node_link_requests(expires_at);
