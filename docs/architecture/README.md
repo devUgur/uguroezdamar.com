@@ -33,6 +33,8 @@ Dass die Plattform den nächsten Schritt je Projekt selbst geht (Ziel, Entwurf, 
 
 Wie Skills per URL installiert werden (skills.sh, GitHub oder `npx skills add`; eingefroren auf einen Commit, ohne Modell geprüft, je Agent und Projekt, nie automatisch aktualisiert), legt [ADR 0068](decisions/0068-installed-skills.md) fest (angenommen 04.12.2026; O7a gebaut, O7b bis O7e offen).
 
+Wie die Wissenssuche gemessen und auf Stufe 3 gebracht wird (Abrufsammlung mit Recall@8 und MRR ohne Modell, dann Reranker, Kontext je Abschnitt, Code-Graph; kein Vertex, keine Graphdatenbank), legt [ADR 0069](decisions/0069-knowledge-system-stage-3.md) fest (angenommen 04.12.2026; W1 gebaut), nach dem Plan [Wissenssystem](../product/knowledge-plan.md).
+
 Ein Projekt besitzt mehrere Repositories ([ADR 0064](decisions/0064-a-project-owns-repositories.md), ersetzt ADR 0034); seine Umgebungsvariablen liegen verschlüsselt im Tresor der Agenten-API ([ADR 0065](decisions/0065-project-variables-vault.md)). Umgesetzt nach dem Plan [Projekte, Repositories und Variablen](../product/projects-plan.md).
 
 Wie die Agenten heute arbeiten (Rollen, Abläufe, Branches, Rechte, Rechner, Räume), steht zusammengefasst in [So arbeiten die Agenten](agents-operating-model.md).

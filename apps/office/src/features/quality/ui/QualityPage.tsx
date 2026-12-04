@@ -4,12 +4,14 @@ import { chatHref } from "@/src/lib/place";
 import { Block, Nothing, Notice, Page, Table, textLink } from "@/src/ui/parts";
 import { ActionForm, Submit } from "@/src/ui/ActionForm";
 import { adoptCase } from "../actions";
-import type { Quality, Regression } from "../types";
+import type { Quality, Regression, Retrieval } from "../types";
 import { RegressionBlock } from "./RegressionBlock";
+import { RetrievalBlock } from "./RetrievalBlock";
 
 interface QualityPageProps {
   quality: Quality | null;
   regression: Regression | null;
+  retrieval: Retrieval | null;
   canManage: boolean;
   days: number;
   names: Record<string, string>;
@@ -26,7 +28,7 @@ const usd = (value: number | null) => (value === null ? "–" : `${value.toLocal
 const when = (seconds: number) => new Date(seconds * 1000).toLocaleString("de-DE", { timeZone: "Europe/Berlin", dateStyle: "short", timeStyle: "short" });
 
 /** /settings/quality: what became of the agents' work, by role, model and place, and what did not pass. */
-export function QualityPage({ quality, regression, canManage, days, names, projects, error }: QualityPageProps) {
+export function QualityPage({ quality, regression, retrieval, canManage, days, names, projects, error }: QualityPageProps) {
   const name = (id: string) => names[id] ?? id;
   /** Tickets that already are a case: no second button for them. */
   const adopted = new Set((regression?.cases ?? []).map((entry) => entry.sourceTaskId));
@@ -139,6 +141,7 @@ export function QualityPage({ quality, regression, canManage, days, names, proje
             )}
           </Block>
           {regression ? <RegressionBlock regression={regression} projects={projects} canManage={canManage} /> : null}
+          {retrieval ? <RetrievalBlock retrieval={retrieval} projects={projects} canManage={canManage} /> : null}
         </>
       ) : null}
     </Page>

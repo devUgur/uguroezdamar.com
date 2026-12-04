@@ -90,6 +90,8 @@ export const DATA_TABLES: readonly DataTable[] = [
   table("Arbeit", "eval_cases", "Regression: Aufgaben", "created_at"),
   table("Arbeit", "eval_rounds", "Regression: Runden", "created_at"),
   table("Arbeit", "eval_round_cases", "Regression: Tickets je Runde", "task_id"),
+  table("Wissen", "retrieval_cases", "Abrufsammlung: Fragen", "created_at"),
+  table("Wissen", "retrieval_rounds", "Abrufsammlung: Runden", "created_at"),
   table("Infrastruktur", "execution_nodes", "Gekoppelte Rechner", "created_at"),
   table("Infrastruktur", "node_enrollments", "Kopplungscodes", "created_at"),
   table("Infrastruktur", "node_enrollment_attempts", "Kopplungsversuche", "window_start", false),

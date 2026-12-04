@@ -11,6 +11,7 @@ const OUTCOME: Record<CaseResult["outcome"], string> = { accepted: "im ersten An
 const percent = (value: number | null) => (value === null ? "–" : `${Math.round(value * 100)} %`);
 const usd = (value: number) => `${value.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 4 })} $`;
 const when = (seconds: number) => new Date(seconds * 1000).toLocaleString("de-DE", { timeZone: "Europe/Berlin", dateStyle: "short", timeStyle: "short" });
+const decimal = (value: number | null) => (value === null ? "–" : value.toLocaleString("de-DE", { maximumFractionDigits: 1 }));
 const label = "flex flex-col gap-1 text-sm";
 
 /**
@@ -100,7 +101,7 @@ export function RegressionBlock({ regression, projects, canManage }: { regressio
         ) : null}
       </Block>
 
-      <Block title="Runden" hint="Je Runde: wie viele Aufgaben im ersten Anlauf durch die QA kamen, wie viele am Ende, und was es gekostet hat. Eine Runde über das Abo steht mit 0 $.">
+      <Block title="Runden" hint="Je Runde: wie viele Aufgaben im ersten Anlauf durch die QA kamen, wie viele am Ende, und was es gekostet hat. Eine Runde über das Abo steht mit 0 $. Werkzeuge und Dateien: Aufrufe und gelesene Dateien je Ticket in der Cloud; sie sollen sinken, wenn die Suche besser wird. Auf einem Rechner liest das CLI selbst, dort steht –.">
         {canManage ? (
           <Box>
             {withCases.length ? (
@@ -136,10 +137,11 @@ export function RegressionBlock({ regression, projects, canManage }: { regressio
                 </span>
                 <span className="ml-auto tabular-nums">
                   im ersten Anlauf {percent(round.firstPass)} · am Ende {percent(round.finalPass)} · {usd(round.costUsd)}
+                  {round.meanToolCalls == null ? null : ` · Ø ${decimal(round.meanToolCalls)} Werkzeuge, ${decimal(round.meanFilesRead ?? null)} Dateien`}
                 </span>
               </summary>
               <div className="flex flex-col gap-3 border-t border-border/60 p-4">
-                <Table caption={`Ergebnisse der Runde ${round.label}`} columns={[{ label: "Aufgabe" }, { label: "Ergebnis" }, { label: "Am Ende" }, { label: "Durchgänge", right: true }, { label: "Modell" }, { label: "Wo" }, { label: "Kosten", right: true }, { label: "Dauer", right: true }]}>
+                <Table caption={`Ergebnisse der Runde ${round.label}`} columns={[{ label: "Aufgabe" }, { label: "Ergebnis" }, { label: "Am Ende" }, { label: "Durchgänge", right: true }, { label: "Modell" }, { label: "Wo" }, { label: "Kosten", right: true }, { label: "Dauer", right: true }, { label: "Werkzeuge", right: true }, { label: "Dateien", right: true }]}>
                   {round.results.map((result) => (
                     <tr key={result.caseId}>
                       <td>
@@ -158,6 +160,8 @@ export function RegressionBlock({ regression, projects, canManage }: { regressio
                       <td>{result.place === "machine" ? "Rechner" : result.place === "cloud" ? "Cloud" : "–"}</td>
                       <td className="text-right tabular-nums">{usd(result.costUsd)}</td>
                       <td className="text-right tabular-nums">{result.minutes === null ? "–" : `${result.minutes.toLocaleString("de-DE")} min`}</td>
+                      <td className="text-right tabular-nums">{result.toolCalls ?? "–"}</td>
+                      <td className="text-right tabular-nums">{result.filesRead ?? "–"}</td>
                     </tr>
                   ))}
                 </Table>

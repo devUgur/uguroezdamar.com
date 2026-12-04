@@ -1,6 +1,6 @@
 # Wissenssystem: RAG und Graph für die Agenten-Plattform
 
-- **Stand:** 04.12.2026, Vorschlag; die Entscheidungen E1 bis E6 sind offen (Abschnitt 12)
+- **Stand:** 04.12.2026, angenommen; E1 bis E6 entschieden wie empfohlen ([ADR 0069](../architecture/decisions/0069-knowledge-system-stage-3.md)); W1 gebaut am 04.12.2026, W2 bis W7 offen
 - **Autor:** Ugur Özdamar
 - **Baut auf:** [ADR 0037](../architecture/decisions/0037-agent-memory-and-knowledge.md) (Gedächtnis und Wissen), [ADR 0056](../architecture/decisions/0056-agent-building-blocks-like-mastra.md) G1 (Wissensgraph aus Bestandsdaten), [Audit vom 02.12.2026](../architecture/agent-platform-audit-2026-12.md)
 - **Verwandt:** [Graphify-Pilot](../operations/graphify.md) (lokaler Code-Graph dieses Repositorys), [Masterplan](office-master-plan.md) E4 vom 30.11.2026 („neu bauen erst, wenn eine Messung zeigt, dass Kontext fehlt“)
@@ -209,7 +209,7 @@ Sieben Pull Requests nach `dev`, in dieser Reihenfolge. W1 bis W4 bringen Stufe 
 
 | Schritt | Inhalt | Fertig, wenn |
 | --- | --- | --- |
-| W1 Messen | Abrufsammlung je Projekt (Tabelle, Office-Ansicht zum Bestätigen), Recall@8 und MRR als Runde ohne Modell; Werkzeugaufrufe und gelesene Dateien je Ticket in der Regressionsrunde | Es gibt einen Ausgangswert für uguroezdamar |
+| W1 Messen (**gebaut 04.12.2026**) | Abrufsammlung je Projekt (Tabelle, Office-Ansicht zum Bestätigen), Recall@8 und MRR als Runde ohne Modell; Werkzeugaufrufe und gelesene Dateien je Ticket in der Regressionsrunde | Es gibt einen Ausgangswert für uguroezdamar (offen: Fragen bestätigen, erste Messung) |
 | W2 Präziser finden | Reranker in `search()`; Kontext je Abschnitt beim Indexieren; ADRs als `decision` mit `supersedes` | Recall@8 steigt gegenüber W1; ein Treffer in einer ersetzten ADR trägt den Hinweis |
 | W3 Code-Graph | Befehl `index` im Workstation-Container (TypeScript-Compiler, Tree-Sitter für andere Sprachen); `code_symbols`, `code_edges`; Symbolabschnitte im Index; Werkzeuge `code_explore`, `code_impact`; Neuparsen beim Push wie der Dokumentindex | Bei Tickets der Regressionsrunde sinken Werkzeugaufrufe oder gelesene Dateien, ohne schlechteres Ergebnis |
 | W4 Rechner und Node-Host | `.platform/context.md` vor dem Baseline-Commit; Adapter pgvector für `VectorIndexPort` auf dem Node-Host | Ein Rechner-Ticket zeigt die Datei im Transkript; der Node-Host findet per Vektor |
@@ -221,11 +221,13 @@ Sieben Pull Requests nach `dev`, in dieser Reihenfolge. W1 bis W4 bringen Stufe 
 
 **Korrektur gegenüber dem Entwurf vom 04.12.2026:** Der Entwurf nannte als Lücke des Indexers „Start nur per Knopf“ und plante in W2 die Neuindexierung beim Push. Die gibt es schon: `github/events/push.ts` startet den Indexer bei jedem Push auf den Integrationsbranch. Der Punkt entfällt in W2; W3 nutzt denselben Auslöser für den Code-Graphen.
 
-## 12. Offene Entscheidungen
+**W1, wie gebaut (04.12.2026):** Tabellen `retrieval_cases` und `retrieval_rounds` (Migration `0077`), Modul `apps/api/src/evaluation/retrieval.ts`, Routen unter `/api/retrieval`. Vorschläge liest der Wartungslauf einmal am Tag aus `tool_calls`, der Owner kann sie per Klick für 30 Tage holen. Die Regressionsrunde zeigt Werkzeugaufrufe und gelesene Dateien je Ticket, außer bei Umsetzungen auf einem Rechner. Im Office unter *Einstellungen → Qualität*. Einzelheiten in ADR 0069.
 
-Sechs Fragen entscheidet der Owner vor W1. Zu jeder steht eine Empfehlung.
+## 12. Entscheidungen
 
-| # | Frage | Empfehlung | Warum |
+Sechs Fragen hat der Owner vor W1 entschieden. Am 04.12.2026 hat er alle Empfehlungen übernommen ([ADR 0069](../architecture/decisions/0069-knowledge-system-stage-3.md)).
+
+| # | Frage | Entscheidung | Warum |
 | --- | --- | --- | --- |
 | E1 | Vertex AI einbinden? | Nein. Cloudflare bleibt Kern, pgvector als zweiter Adapter. | Dauerkosten der Spanner-Instanz, zweiter Anbieter, kein Qualitätsgewinn |
 | E2 | Graphdatenbank (Neo4j, FalkorDB)? | Nein, Graph in D1 und SQLite. | Audit vom 02.12.2026; Abfragetiefe 1 bis 3 reicht; Codebase-Memory zeigt, dass SQLite trägt |

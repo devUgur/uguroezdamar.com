@@ -55,6 +55,9 @@ export interface CaseResult {
   costUsd: number;
   minutes: number | null;
   threadId: string | null;
+  /** Tool calls and files read over all runs of the ticket; null on a machine. Missing from an older API. */
+  toolCalls?: number | null;
+  filesRead?: number | null;
 }
 
 export interface Round {
@@ -68,12 +71,57 @@ export interface Round {
   firstPass: number | null;
   finalPass: number | null;
   costUsd: number;
+  meanToolCalls?: number | null;
+  meanFilesRead?: number | null;
 }
 
 export interface Regression {
   cases: EvalCase[];
   rounds: Round[];
   limit: number;
+}
+
+/** The retrieval collection (apps/api/src/evaluation/retrieval.ts, knowledge plan W1). */
+export interface RetrievalCase {
+  id: string;
+  projectId: string;
+  question: string;
+  expected: { source: string; indexed: boolean }[];
+  status: "proposed" | "confirmed" | "rejected";
+  origin: "owner" | "run";
+  sourceRunId: string | null;
+  createdAt: number;
+}
+
+export interface RetrievalScore {
+  caseId: string;
+  question: string;
+  recall: number;
+  rank: number | null;
+  found: string[];
+  missed: string[];
+  ms: number;
+  vectors: boolean;
+}
+
+export interface RetrievalRound {
+  id: string;
+  projectId: string;
+  label: string;
+  cases: number;
+  recallAt8: number | null;
+  mrr: number | null;
+  meanMs: number | null;
+  withVectors: number;
+  results: RetrievalScore[];
+  createdAt: number;
+}
+
+export interface Retrieval {
+  cases: RetrievalCase[];
+  rounds: RetrievalRound[];
+  limit: number;
+  topK: number;
 }
 
 export interface Quality {
