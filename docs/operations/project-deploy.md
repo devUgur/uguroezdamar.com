@@ -60,7 +60,7 @@ Es wird keine Domain gekauft. `workers.dev` gehört Cloudflare und steht auf der
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Umgebung `<app>-production` | Produktion im Konto des Produkts (ADR 0023); überschreibt die Werte des Repositorys |
 | `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | Repository | Smoke-Test hinter Cloudflare Access (E5) |
 
-Werte setzt der Owner mit `gh secret set` oder über die CLI; sie stehen nie in Dateien oder Logs. Vor wrangler prüft `platform-cloudflare` den Zugang und bricht mit der Ursache ab: Secret fehlt (Name und Ort), Token ungültig, oder das Token darf im Konto keine Worker verwalten. Das Token braucht *Account → Workers Scripts → Edit* für genau das Konto aus `CLOUDFLARE_ACCOUNT_ID`. Laufzeit-Secrets der App liegen in Cloudflare (`wrangler secret put`, für Vorschauen `wrangler preview base-config secret put`).
+Werte setzt der Owner mit `gh secret set` oder über die CLI; sie stehen nie in Dateien oder Logs. Vor wrangler prüft `platform-cloudflare` den Zugang und bricht mit der Ursache ab: Secret fehlt (Name und Ort), Token ungültig, oder das Token darf im Konto keine Worker verwalten. Das Token braucht *Account → Workers Scripts → Edit* für genau das Konto aus `CLOUDFLARE_ACCOUNT_ID`. Angelegt wird es unter *Manage Account → Account API Tokens* (oder *My Profile → API Tokens*), Vorlage *Edit Cloudflare Workers*, Konto eingeschränkt auf das Plattformkonto. Nicht geeignet ist *API token for external CI/CD* in den Einstellungen eines Workers: Dieses Token gilt nur für diesen einen Worker, und neue Worker wie `<projekt>-<app>-dev` kann es nicht anlegen. Laufzeit-Secrets der App liegen in Cloudflare (`wrangler secret put`, für Vorschauen `wrangler preview base-config secret put`).
 
 ## Was ein Lauf tut
 
