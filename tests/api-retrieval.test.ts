@@ -111,6 +111,15 @@ describe("the retrieval collection", () => {
     expect(round.body).toMatchObject({ label: "Ausgangswert", cases: 2, recallAt8: 0.5, mrr: 0.5, withVectors: 0 });
     expect((await view(h)).rounds).toHaveLength(1);
   });
+
+  it("takes a written proposal without confirming it and without overwriting a question", async () => {
+    const h = apiHarness();
+    await project(h);
+    const propose = (question: string) => h.request("/api/retrieval/cases", { method: "POST", headers: owner, body: { projectId: "mnp", question, expected: ["docs/a.md"], propose: true } });
+    expect((await propose("Wo steht a")).status).toBe(201);
+    expect((await propose("Wo steht a")).status).toBe(409);
+    expect((await view(h)).cases).toEqual([expect.objectContaining({ question: "Wo steht a", status: "proposed", origin: "owner" })]);
+  });
 });
 
 describe("run measures of a regression round", () => {

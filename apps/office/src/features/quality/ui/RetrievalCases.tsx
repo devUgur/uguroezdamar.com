@@ -27,7 +27,7 @@ function Proposal({ entry, project, canManage }: { entry: RetrievalCase; project
   return (
     <li className="flex flex-col gap-2 p-3 text-sm">
       <span className="font-medium">{entry.question}</span>
-      <span className="text-xs text-muted-foreground">{project} · aus einem Lauf: nach dieser Suche las der Agent noch diese Dateien</span>
+      <span className="text-xs text-muted-foreground">{project} · {entry.origin === "run" ? "aus einem Lauf: nach dieser Suche las der Agent noch diese Dateien" : "Vorschlag zum Prüfen: stimmen die Quellen?"}</span>
       {canManage ? (
         <ActionForm action={decideRetrievalCase} values={{ caseId: entry.id }} className="flex flex-col gap-2">
           <label className={label}>

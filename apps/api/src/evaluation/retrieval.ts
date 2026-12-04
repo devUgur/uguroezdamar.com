@@ -319,6 +319,16 @@ async function createCase(env: Env, caller: Caller, input: Record<string, unknow
   const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM retrieval_cases WHERE tenant_id = ? AND project_id = ? AND status <> 'rejected'").bind(caller.tenantId, projectId).first<{ n: number }>();
   if (Number(count?.n ?? 0) >= MAX_CASES) return { error: `Höchstens ${MAX_CASES} Fragen je Projekt; entferne zuerst eine.`, status: 400 };
   const id = crypto.randomUUID();
+  if (input.propose === true) {
+    // A proposal written for the owner to check (e.g. a starting set): it counts once he confirms it, and it never
+    // overwrites a question that already exists, confirmed or rejected.
+    const inserted = await env.DB.prepare(
+      `INSERT INTO retrieval_cases (id, tenant_id, project_id, question, expected, status, origin, created_by) VALUES (?, ?, ?, ?, ?, 'proposed', 'owner', ?)
+       ON CONFLICT (tenant_id, project_id, question) DO NOTHING`,
+    ).bind(id, caller.tenantId, projectId, question, JSON.stringify(expected), caller.actor).run();
+    if (!inserted.meta.changes) return { error: "Diese Frage gibt es in dem Projekt schon.", status: 409 };
+    return { id };
+  }
   // The owner's own question counts at once; one he rejected before comes back confirmed.
   await env.DB.prepare(
     `INSERT INTO retrieval_cases (id, tenant_id, project_id, question, expected, status, origin, created_by, decided_at) VALUES (?, ?, ?, ?, ?, 'confirmed', 'owner', ?, unixepoch())
@@ -342,7 +352,8 @@ async function changeCase(env: Env, caller: Caller, caseId: string, input: Recor
 
 /**
  * GET    /api/retrieval                  questions and the latest rounds (?project=)
- * POST   /api/retrieval/cases            a question of the owner ({ projectId, question, expected }), confirmed at once
+ * POST   /api/retrieval/cases            a question of the owner ({ projectId, question, expected }), confirmed at once;
+ *                                        with { propose: true } a proposal for him to check instead
  * PUT    /api/retrieval/cases/:id        confirm or reject a proposal, change its sources ({ status?, expected? })
  * DELETE /api/retrieval/cases/:id        remove a question; past rounds keep their results
  * POST   /api/retrieval/propose          read proposals from the runs of the last 30 days ({ projectId })
