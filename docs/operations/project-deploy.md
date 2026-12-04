@@ -12,6 +12,26 @@ Wie ein Projekt Produktion, Dev und eine Vorschau je Pull Request bekommt, mit L
 
 Es wird keine Domain gekauft. `workers.dev` gehört Cloudflare und steht auf der Public Suffix List; keine Umgebung teilt Cookies mit einer anderen.
 
+## Wie lange eine Adresse gilt
+
+| Stufe | Lebensdauer | Was sie zeigt |
+| --- | --- | --- |
+| Produktion, Dev | dauerhaft, die Adresse ändert sich nie | den zuletzt erfolgreich ausgelieferten Stand von `main` bzw. `dev` |
+| Vorschau | solange der Pull Request offen ist; Merge oder Schließen löscht sie (Job `teardown`), danach antwortet die Adresse 404 | immer den neuesten Stand des Pull Requests; ein neuer Push ersetzt ihn unter derselben Adresse |
+
+Cloudflare setzt Vorschauen keine Frist. Es begrenzt sie auf 100 je Worker (500 mit Workers Paid) und löscht bei Erreichen die am längsten nicht ausgelieferte. Das Office markiert eine Vorschau, die 14 Tage keine neue Auslieferung bekam, als „seit n Tagen unverändert“: Der Pull Request hängt wohl, und man schließt ihn oder bringt ihn weiter. Eine Vorschau ohne zugehörigen Pull Request verschwindet nach 14 Tagen aus der Liste.
+
+## Wo man die Umgebungen sieht
+
+| Ort | Was |
+| --- | --- |
+| Ticket, Abschnitt *Umgebungen* | „Vorschau öffnen“ für den offenen PR des Tickets, mit dem Hinweis, ob sie den neuesten Stand zeigt; Dev und Produktion seit wann, jeweils als Link |
+| Abnahme am Ticket (QA) | die Vorschau über „Passt – mergen und weiter“: erst ansehen, dann abnehmen |
+| Chat, Meldung „… ist fertig und wartet auf dich“ | die Vorschau als Link |
+| Projektseite, Block *Umgebungen* (`#umgebungen`) | je App Produktion, Dev und alle offenen Vorschauen mit PR, Commit, Alter und Tickets |
+| Projektkarte im Office, Projektliste | Prod, Dev und „n Vorschauen“ |
+| Pull Request auf GitHub | „View deployment“ aus dem GitHub-Deployment `<app>-preview` |
+
 ## Was ins Projekt gehört
 
 1. **`.github/platform.json`:**
