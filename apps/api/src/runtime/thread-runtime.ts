@@ -737,7 +737,12 @@ export class ThreadRuntime implements AgentRuntimePort {
             if (held && !spoken) onDelta(held);
             return cheap;
           }
-          if (spoken && held.trim()) return callModel(effectiveAlias, request, () => undefined);
+          if (spoken && held.trim()) {
+            const strong = await callModel(effectiveAlias, request, () => undefined);
+            // One text per step: beside the strong model's tool calls stands what was said, not a second wording of
+            // it that nobody heard ("Ich schau kurz über alle Projekte." said, "... in die Projektlage." stored).
+            return strong.message.toolCalls?.length ? { ...strong, message: { ...strong.message, content: held.trim() } } : strong;
+          }
         }
         return callModel(effectiveAlias, request, onDelta);
       },

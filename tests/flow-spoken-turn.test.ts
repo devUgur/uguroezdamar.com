@@ -18,7 +18,7 @@ const model = vi.hoisted(() => ({
   /** What the talk model does: answer with text, or announce and reach for a tool. */
   talk: "text" as "text" | "tool",
   /** What the role's model does, call by call; the last one repeats. */
-  role: [] as ("text" | "tool")[],
+  role: [] as ("text" | "tool" | "aside")[],
   /** Runs inside the role's model call, as the owner speaking into the run. */
   during: null as (() => Promise<void>) | null,
 }));
@@ -46,6 +46,7 @@ vi.mock("../apps/api/src/models/router.ts", async (original) => ({
         const during = model.during;
         model.during = null;
         await during?.();
+        if (turn === "aside") return done({ role: "assistant", content: "Ich seh mal in die Tickets.", toolCalls: [{ id: `c${model.calls.length}`, name: "team_status", arguments: "{}" }] });
         if (turn === "tool") return done({ role: "assistant", content: null, toolCalls: [{ id: `c${model.calls.length}`, name: "team_status", arguments: "{}" }] });
         say("Stark");
         return done({ role: "assistant", content: "Antwort des starken Modells." });
@@ -139,6 +140,18 @@ describe("a spoken turn", () => {
     expect(live).not.toContain("Stark");
     // What it answers is stored and reaches the Office as the message.
     expect(live).toContain("Antwort des starken Modells.");
+  });
+
+  it("keeps one wording of the announcement: what was said, not what the role's model wrote unheard", async () => {
+    const h = setup();
+    const threadId = await thread(h);
+    model.talk = "tool";
+    model.role = ["aside", "text"];
+    await say(h, threadId, { text: "Was machst du gerade?", spoken: true });
+    const view = (await h.request(`/api/threads/${threadId}`)).body as { messages: { role: string; content: string | null }[] };
+    const written = view.messages.filter((message) => message.role === "assistant").map((message) => message.content);
+    expect(written).toEqual(["Moin, ich schau kurz nach.", "Antwort des starken Modells."]);
+    expect(h.live.join("\n")).not.toContain("Ich seh mal in die Tickets.");
   });
 
   it("hands what the owner says into a run to the agent at its next step, with where he cut it off", async () => {
