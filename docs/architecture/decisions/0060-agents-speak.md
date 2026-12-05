@@ -107,3 +107,4 @@ Der Anbietermarkt ändert sich also im Monatstakt, und Austauschbarkeit ist Pfli
 - `DeltaBuffer` flusht für Threads mit Zuhörer alle 200 ms statt jede Sekunde, damit der erste Satz früher klingt.
 - Auf dem Free-Plan zählt jede Sprachverbindung als Durable-Object-Dauer. Mit viel Vorlesen wird E1 (Workers Paid) dringender.
 - Reihenfolge V1 bis V6 und Abnahmen stehen im [Entwurf](../agent-voice.md#7-reihenfolge).
+- Stand 05.12.2026: Der Gesprächsmodus (V5) ist im Office mit der Stimme des Browsers gebaut (`ui/talk/`, Knopf im Eingabefeld), ohne Server, Anbieter und Schlüssel. Er ändert an dieser Entscheidung nichts: Die Stimme vom Server (V1) ersetzt später nur den Teil, der spricht. Einzelheiten und Abweichungen im [Entwurf](../agent-voice.md#5-im-office).

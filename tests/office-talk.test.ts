@@ -1,0 +1,492 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SentTo } from "../apps/office/src/features/agents/types";
+import type { Recognition } from "../apps/office/src/features/agents/ui/chat/useVoiceInput";
+import { ANSWER_CHARS, APPROVAL_NOTE, FAILED_NOTE, heardEvent, heardText, interrupted, LIMIT_NOTE, newAnswer, REST_NOTE, type Answer } from "../apps/office/src/features/agents/ui/talk/answer";
+import { Conversation } from "../apps/office/src/features/agents/ui/talk/conversation";
+import { Listener, spokenOf, TURN_SILENCE_MS, type ListenerHandlers } from "../apps/office/src/features/agents/ui/talk/listener";
+import type { SpeakerHandlers } from "../apps/office/src/features/agents/ui/talk/speaker";
+import { CODE_NOTE, NO_SPEECH, sayable, sentencesOf, TABLE_NOTE, takeSpeech } from "../apps/office/src/features/agents/ui/talk/speechText";
+import { pickVoice } from "../apps/office/src/features/agents/ui/talk/voices";
+import type { WorldAgent } from "../apps/office/src/features/agents/world/floorplan";
+import { OfficeSimulation } from "../apps/office/src/features/agents/world/simulation";
+
+/** Text as it comes in while it is written: pieces of any size. */
+function written(pieces: string[], final = true): string[] {
+  let state = NO_SPEECH;
+  const said: string[] = [];
+  for (const piece of pieces) {
+    const taken = takeSpeech(state, piece);
+    state = taken.state;
+    said.push(...taken.say);
+  }
+  return final ? [...said, ...takeSpeech(state, "", true).say] : said;
+}
+
+describe("what of an answer is said aloud", () => {
+  it("says a line without its markup", () => {
+    expect(sayable("## Das **wichtigste** zuerst")).toBe("Das wichtigste zuerst");
+    expect(sayable("- [ADR 0060](docs/architecture/decisions/0060.md) gilt weiter")).toBe("ADR 0060 gilt weiter");
+    expect(sayable("3. Siehe https://www.example.com/a/b?c=d für mehr")).toBe("Siehe example.com für mehr");
+    expect(sayable("Fertig 🎉 und _sauber_ ✅")).toBe("Fertig und sauber");
+    expect(sayable("---")).toBe("");
+  });
+
+  it("says short names in code and leaves out what is for reading", () => {
+    expect(sayable("Starte `pnpm dev` im Terminal")).toBe("Starte pnpm dev im Terminal");
+    expect(sayable("Der Fehler lag in `sendToAgents(recipients === \"all\" ? \"all\" : ids)`.")).toBe("Der Fehler lag in .");
+    expect(sayable("Commit 31c04b6 ist auf dev")).toBe("Commit ist auf dev");
+  });
+
+  it("ends a sentence at its mark, not at a date, a list number or an abbreviation", () => {
+    expect(sentencesOf("Das geht am 5. Dezember live. Vorher z. B. die Tests, bzw. der Build! Passt das?")).toEqual(["Das geht am 5. Dezember live.", "Vorher z. B. die Tests, bzw. der Build!", "Passt das?"]);
+    expect(sentencesOf("…")).toEqual([]);
+  });
+
+  it("cuts a sentence nobody says in one breath", () => {
+    const long = `${Array.from({ length: 30 }, (_, index) => `Punkt ${index + 1} ist erledigt`).join(", ")}.`;
+    const parts = sentencesOf(long);
+    expect(parts.length).toBeGreaterThan(1);
+    for (const part of parts) expect(part.length).toBeLessThanOrEqual(220);
+    expect(parts.join(" ")).toBe(long);
+  });
+
+  it("says a sentence once it has ended, however the text is cut", () => {
+    expect(written(["Ich schaue ", "nach. Das dau", "ert einen Mo"], false)).toEqual(["Ich schaue nach."]);
+    expect(written(["Ich schaue ", "nach. Das dau", "ert einen Mo", "ment"])).toEqual(["Ich schaue nach.", "Das dauert einen Moment"]);
+    // The same sentences, letter by letter.
+    expect(written([..."Erstens: fertig.\nZweitens läuft der Test. "], false)).toEqual(["Erstens:", "fertig.", "Zweitens läuft der Test."]);
+  });
+
+  it("waits while a link or inline code is still open", () => {
+    expect(written(["Lies [den Plan. Er "], false)).toEqual([]);
+    expect(written(["Lies [den Plan. Er ", "ist kurz](docs/plan.md). Dann "], false)).toEqual(["Lies den Plan.", "Er ist kurz."]);
+    expect(written(["Nimm `a. b` dafür. Und "], false)).toEqual(["Nimm a. b dafür."]);
+  });
+
+  it("makes one remark of a block of code and one of a table", () => {
+    const said = written(["So sieht es aus:\n```ts\nconst a = 1;\n", "console.log(a);\n```\n```sh\npnpm check\n```\nDas war es.\n"]);
+    expect(said).toEqual(["So sieht es aus:", CODE_NOTE, "Das war es."]);
+    expect(written(["| Schritt | Stand |\n| --- | --- |\n| G0 | fertig |\n\nMehr nicht.\n| a | b |\n"])).toEqual([TABLE_NOTE, "Mehr nicht.", TABLE_NOTE]);
+  });
+
+  it("says nothing of a block of code that never closed", () => {
+    expect(written(["Hier:\n```\nrm -rf node_modules\nund noch mehr"])).toEqual(["Hier:", CODE_NOTE]);
+  });
+});
+
+/** An answer after these pieces and events, and everything that was said. */
+function heard(steps: Array<string | [type: string, data?: Record<string, unknown>]>, from: Answer = newAnswer("t1")): { answer: Answer; said: string[] } {
+  let answer = from;
+  const said: string[] = [];
+  for (const step of steps) {
+    const next = typeof step === "string" ? heardText(answer, step) : heardEvent(answer, step[0], step[1] ?? {});
+    answer = next.answer;
+    said.push(...next.say);
+  }
+  return { answer, said };
+}
+
+describe("one answer in a spoken conversation", () => {
+  it("is said while it is written and ends when it is stored", () => {
+    const { answer, said } = heard([["thinking"], "Ja, das ", "geht. Ich habe ", "es geprüft", ["message", { text: "Ja, das geht. Ich habe es geprüft" }]]);
+    expect(said).toEqual(["Ja, das geht.", "Ich habe es geprüft"]);
+    expect(answer.done).toBe(true);
+  });
+
+  it("says a stored answer as a whole when nothing of it came live", () => {
+    const { answer, said } = heard([["message", { text: "Alles grün. **Zwei** Tickets sind offen." }]]);
+    expect(said).toEqual(["Alles grün.", "Zwei Tickets sind offen."]);
+    expect(answer.done).toBe(true);
+  });
+
+  it("says the end of a stored answer when the live text broke off", () => {
+    const { said } = heard(["Der Build läuft. Danach ", ["message", { text: "Der Build läuft. Danach kommt der Deploy." }]]);
+    expect(said).toEqual(["Der Build läuft.", "Danach", "kommt der Deploy."]);
+  });
+
+  it("goes on after a tool call: the turn stays the partner's", () => {
+    const { answer, said } = heard(["Ich sehe nach", ["tool_call", { name: "read_file" }], ["thinking"], "Gefunden. "]);
+    expect(said).toEqual(["Ich sehe nach", "Gefunden."]);
+    expect(answer.done).toBe(false);
+  });
+
+  it("stops after what anybody listens to and points to the chat", () => {
+    const sentence = "Das ist ein Satz von genau fünfzig Zeichen Länge!!! ";
+    const { answer, said } = heard(Array.from({ length: 40 }, () => sentence));
+    expect(said.at(-1)).toBe(REST_NOTE);
+    expect(said.filter((line) => line === REST_NOTE)).toHaveLength(1);
+    expect(said.slice(0, -1).join("").length).toBeLessThan(ANSWER_CHARS + sentence.length);
+    expect(answer.muted).toBe(true);
+    expect(heard(["Noch mehr. ", ["message", { text: "Noch mehr." }]], answer).said).toEqual([]);
+  });
+
+  it("says nothing more once the owner interrupted, and still ends", () => {
+    const begun = heard(["Zuerst das eine. Dann "]);
+    const { answer, said } = heard(["das andere. ", ["message", { text: "Zuerst das eine. Dann das andere." }]], interrupted(begun.answer));
+    expect(said).toEqual([]);
+    expect(answer.done).toBe(true);
+  });
+
+  it("says why the turn ended where no answer comes", () => {
+    expect(heard([["approval_requested"]])).toMatchObject({ said: [APPROVAL_NOTE], answer: { done: true } });
+    expect(heard(["Moment. ", ["error", { message: "boom" }]]).said).toEqual(["Moment.", FAILED_NOTE]);
+    expect(heard([["budget_blocked"]]).said).toEqual([LIMIT_NOTE]);
+    expect(heard([["stopped"]])).toMatchObject({ said: [], answer: { done: true } });
+    // What the owner said himself, and anything unknown, is not the partner's turn.
+    expect(heard([["user_message", { text: "Hallo" }], ["cost"]])).toMatchObject({ said: [], answer: { done: false } });
+  });
+});
+
+/** A conversation with ears and a mouth the test drives. */
+function talking(send: (text: string) => Promise<SentTo | null> = async () => ({ to: "chef", ok: true, threadId: "t1" })) {
+  const errors: string[] = [];
+  const waiting: string[] = [];
+  const room = { listening: false, unlocked: false, ears: null as ListenerHandlers | null, mouth: null as SpeakerHandlers | null };
+  const conversation = new Conversation({
+    partner: "chef",
+    ears: (handlers) => {
+      room.ears = handlers;
+      return { start: () => void (room.listening = true), stop: () => void (room.listening = false) };
+    },
+    mouth: (handlers) => {
+      room.mouth = handlers;
+      return {
+        get speaking() {
+          return waiting.length > 0;
+        },
+        unlock: () => void (room.unlocked = true),
+        say: (text) => void waiting.push(text),
+        cancel: () => void (waiting.length = 0),
+      };
+    },
+    send,
+    onError: (message) => errors.push(message),
+    onChange: () => undefined,
+  });
+  return {
+    conversation,
+    errors,
+    waiting,
+    room,
+    /** The owner says this and pauses; the message is on its way or has arrived. */
+    owner: async (text: string) => {
+      room.ears?.onHeard(text);
+      room.listening = false;
+      room.ears?.onTurn(text);
+      await Promise.resolve();
+      await Promise.resolve();
+    },
+    /** The mouth says all that waits. */
+    said: () => {
+      const all = waiting.splice(0);
+      for (const sentence of all) room.mouth?.onSaying(sentence);
+      if (all.length) room.mouth?.onDrained();
+      return all;
+    },
+  };
+}
+
+describe("whose turn it is in a spoken conversation", () => {
+  it("goes from the owner to the partner and back", async () => {
+    const { conversation, room, waiting, owner, said } = talking();
+    expect(conversation.state.phase).toBe("off");
+    conversation.start();
+    expect(conversation.state.phase).toBe("listening");
+    expect(room).toMatchObject({ listening: true, unlocked: true });
+
+    room.ears?.onHeard("Wie weit");
+    expect(conversation.state.heard).toBe("Wie weit");
+    await owner("Wie weit ist der Build");
+    expect(conversation.state).toMatchObject({ phase: "thinking", heard: "Wie weit ist der Build" });
+
+    conversation.happened("thinking", { step: 1 }, "chef", "t1");
+    conversation.wrote("Der Build ist grün. Der Deploy ", "chef", "t1");
+    expect(conversation.state.phase).toBe("speaking");
+    expect(waiting).toEqual(["Der Build ist grün."]);
+    expect(room.listening).toBe(false);
+
+    conversation.wrote("läuft noch.", "chef", "t1");
+    conversation.happened("message", { text: "Der Build ist grün. Der Deploy läuft noch." }, "chef", "t1");
+    // Not the owner's turn before all of it is said.
+    expect(conversation.state.phase).toBe("speaking");
+    expect(said()).toEqual(["Der Build ist grün.", "Der Deploy läuft noch."]);
+    expect(conversation.state).toMatchObject({ phase: "listening", heard: "", saying: "" });
+    expect(room.listening).toBe(true);
+  });
+
+  it("hears only its partner, and only in the conversation the message went to", async () => {
+    const { conversation, waiting, owner } = talking();
+    conversation.start();
+    // Before the owner has said anything, nothing is an answer.
+    conversation.wrote("Ich bin fertig. ", "chef", "t1");
+    await owner("Hallo");
+    conversation.wrote("Ich bin es nicht. ", "developer", "t1");
+    conversation.wrote("Anderes Gespräch. ", "chef", "t2");
+    conversation.happened("message", { text: "Fertig." }, "developer", "t1");
+    expect(waiting).toEqual([]);
+    expect(conversation.state.phase).toBe("thinking");
+  });
+
+  it("waits while the partner uses a tool, and goes on with the next step", async () => {
+    const { conversation, owner, said } = talking();
+    conversation.start();
+    await owner("Schau nach");
+    conversation.wrote("Ich sehe nach. ", "chef", "t1");
+    conversation.happened("tool_call", { tool: "read_file" }, "chef", "t1");
+    expect(said()).toEqual(["Ich sehe nach."]);
+    expect(conversation.state.phase).toBe("thinking");
+    conversation.happened("thinking", { step: 2 }, "chef", "t1");
+    conversation.happened("message", { text: "Alles da." }, "chef", "t1");
+    expect(said()).toEqual(["Alles da."]);
+    expect(conversation.state.phase).toBe("listening");
+  });
+
+  it("is the owner's turn at once when he interrupts, and the cut-off step is not said later", async () => {
+    const { conversation, room, waiting, owner, said } = talking(async () => ({ to: "chef", ok: true, threadId: "t1", busy: true }));
+    conversation.start();
+    await owner("Erzähl");
+    conversation.wrote("Erstens das. Zweitens ", "chef", "t1");
+    conversation.interrupt();
+    expect(waiting).toEqual([]);
+    expect(conversation.state.phase).toBe("listening");
+    expect(room.listening).toBe(true);
+    conversation.wrote("jenes. Drittens mehr. ", "chef", "t1");
+    expect(waiting).toEqual([]);
+
+    // The partner is still at that step: it reads the next message at its next one.
+    await owner("Kürzer bitte");
+    conversation.wrote("Viertens noch mehr. ", "chef", "t1");
+    conversation.happened("tool_call", { tool: "read_file" }, "chef", "t1");
+    expect(waiting).toEqual([]);
+    expect(conversation.state.phase).toBe("thinking");
+    conversation.happened("thinking", { step: 2 }, "chef", "t1");
+    conversation.wrote("Kurz: es läuft. ", "chef", "t1");
+    expect(said()).toEqual(["Kurz:", "es läuft."]);
+  });
+
+  it("never leaves the owner waiting when the cut-off run ends without another step", async () => {
+    const { conversation, waiting, owner } = talking(async () => ({ to: "chef", ok: true, threadId: "t1", busy: true }));
+    conversation.start();
+    await owner("Erzähl");
+    conversation.wrote("Erstens das. ", "chef", "t1");
+    conversation.interrupt();
+    await owner("Stopp");
+    conversation.happened("message", { text: "Erstens das. Zweitens jenes." }, "chef", "t1");
+    expect(waiting).toEqual([]);
+    expect(conversation.state.phase).toBe("listening");
+  });
+
+  it("does not talk over the owner once he has begun to speak", async () => {
+    const { conversation, room, waiting, owner, said } = talking();
+    conversation.start();
+    await owner("Hallo");
+    conversation.happened("message", { text: "Hallo Ugur." }, "chef", "t1");
+    said();
+    // Nobody speaks: what the partner adds is still said.
+    conversation.wrote("Noch etwas. ", "chef", "t1");
+    expect(said()).toEqual(["Noch etwas."]);
+    conversation.happened("message", { text: "Noch etwas." }, "chef", "t1");
+    expect(conversation.state.phase).toBe("listening");
+    room.ears?.onHeard("Und");
+    conversation.wrote("Und noch etwas. ", "chef", "t1");
+    expect(waiting).toEqual([]);
+    expect(conversation.state).toMatchObject({ phase: "listening", heard: "Und" });
+  });
+
+  it("says so when a message did not arrive, and listens again", async () => {
+    const refused = talking(async () => ({ to: "chef", ok: false, error: "Tageslimit erreicht." }));
+    refused.conversation.start();
+    await refused.owner("Hallo");
+    expect(refused.errors).toEqual(["Tageslimit erreicht."]);
+    expect(refused.conversation.state.phase).toBe("listening");
+    expect(refused.room.listening).toBe(true);
+    refused.conversation.wrote("Text von früher. ", "chef", "t1");
+    expect(refused.waiting).toEqual([]);
+
+    const broken = talking(async () => {
+      throw new Error("Keine Verbindung.");
+    });
+    broken.conversation.start();
+    await broken.owner("Hallo");
+    expect(broken.errors).toEqual(["Keine Verbindung."]);
+    expect(broken.conversation.state.phase).toBe("listening");
+  });
+
+  it("ends for good: nothing that comes back later starts it again", async () => {
+    let arrive: (sent: SentTo) => void = () => undefined;
+    const { conversation, room, waiting, errors, owner } = talking(() => new Promise<SentTo>((resolve) => (arrive = resolve)));
+    conversation.start();
+    await owner("Hallo");
+    conversation.stop();
+    arrive({ to: "chef", ok: false, error: "zu spät" });
+    await Promise.resolve();
+    await Promise.resolve();
+    conversation.wrote("Hallo Ugur. ", "chef", "t1");
+    conversation.happened("message", { text: "Hallo Ugur." }, "chef", "t1");
+    expect(conversation.state).toEqual({ phase: "off", heard: "", saying: "" });
+    expect(room.listening).toBe(false);
+    expect(waiting).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it("ends when the browser cannot listen, and says why", () => {
+    const { conversation, room, errors } = talking();
+    conversation.start();
+    room.ears?.onError("Das Mikrofon ist nicht erlaubt.");
+    expect(conversation.state.phase).toBe("off");
+    expect(errors).toEqual(["Das Mikrofon ist nicht erlaubt."]);
+  });
+});
+
+describe("the voice of a person", () => {
+  const voices = [
+    { name: "Microsoft Katja Online (Natural) - German (Germany)", lang: "de-DE" },
+    { name: "Microsoft Conrad Online (Natural) - German (Germany)", lang: "de-DE" },
+    { name: "Microsoft Hedda - German (Germany)", lang: "de-DE" },
+    { name: "Google US English", lang: "en-US" },
+    { name: "Zarvox", lang: "de_DE" },
+  ];
+
+  it("is one of the better voices of the language, the same one every time", () => {
+    const chef = pickVoice(voices, "de-DE", "chef");
+    expect(chef?.name).toMatch(/Natural/);
+    expect(pickVoice([...voices].reverse(), "de", "chef")).toBe(chef);
+    expect(new Set(["chef", "developer", "reviewer", "devops", "tech-lead"].map((id) => pickVoice(voices, "de-DE", id)?.name)).size).toBe(2);
+  });
+
+  it("takes any voice of the language before none, and never one made for effect", () => {
+    expect(pickVoice(voices.slice(2), "de-DE", "chef")?.name).toBe("Microsoft Hedda - German (Germany)");
+    expect(pickVoice(voices.slice(3), "de-DE", "chef")).toBeNull();
+    expect(pickVoice(voices, "fr-FR", "chef")).toBeNull();
+  });
+});
+
+/** A speech recognition as browsers have it, driven by the test. */
+class FakeRecognition implements Recognition {
+  static made: FakeRecognition[] = [];
+  lang = "";
+  continuous = false;
+  interimResults = false;
+  onresult: Recognition["onresult"] = null;
+  onerror: Recognition["onerror"] = null;
+  onend: Recognition["onend"] = null;
+  started = false;
+  constructor() {
+    FakeRecognition.made.push(this);
+  }
+  start = () => void (this.started = true);
+  stop = () => this.onend?.();
+  abort = () => this.onend?.();
+  hears(...transcripts: string[]) {
+    this.onresult?.({ resultIndex: 0, results: transcripts.map((transcript) => Object.assign([{ transcript }], { isFinal: false })) });
+  }
+}
+
+describe("listening to the owner", () => {
+  const events: string[] = [];
+  const listener = () => new Listener({ onHeard: (text) => events.push(`heard:${text}`), onTurn: (text) => events.push(`turn:${text}`), onError: (message) => events.push(`error:${message}`) }, () => "de-DE");
+  const latest = () => FakeRecognition.made.at(-1)!;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    events.length = 0;
+    FakeRecognition.made = [];
+    vi.stubGlobal("window", { webkitSpeechRecognition: FakeRecognition });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("joins what a recognition understood, also where a browser repeats itself", () => {
+    expect(spokenOf(["Wie weit ", " ist der Build", ""])).toBe("Wie weit ist der Build");
+    // Chrome on Android: every result says everything again.
+    expect(spokenOf(["wie", "wie weit", "Wie weit ist der Build"])).toBe("Wie weit ist der Build");
+    expect(spokenOf([])).toBe("");
+  });
+
+  it("takes a pause as the end of a turn", () => {
+    const ears = listener();
+    ears.start();
+    expect(latest()).toMatchObject({ started: true, lang: "de-DE", continuous: true, interimResults: true });
+    latest().hears("Wie weit ");
+    vi.advanceTimersByTime(TURN_SILENCE_MS - 100);
+    latest().hears("Wie weit ", "ist der Build");
+    vi.advanceTimersByTime(TURN_SILENCE_MS - 100);
+    expect(events).toEqual(["heard:Wie weit", "heard:Wie weit ist der Build"]);
+    vi.advanceTimersByTime(100);
+    expect(events.at(-1)).toBe("turn:Wie weit ist der Build");
+    expect(ears.listening).toBe(false);
+  });
+
+  it("starts again when the browser ends on its own, and keeps what was said", () => {
+    const ears = listener();
+    ears.start();
+    latest().hears("Erstens");
+    vi.advanceTimersByTime(500);
+    latest().onend?.();
+    expect(FakeRecognition.made).toHaveLength(2);
+    latest().hears("zweitens");
+    vi.advanceTimersByTime(TURN_SILENCE_MS);
+    expect(events.at(-1)).toBe("turn:Erstens zweitens");
+  });
+
+  it("does not take silence as a turn and goes on listening", () => {
+    const ears = listener();
+    ears.start();
+    vi.advanceTimersByTime(10_000);
+    latest().onerror?.({ error: "no-speech" });
+    latest().onend?.();
+    expect(events).toEqual([]);
+    expect(ears.listening).toBe(true);
+    expect(FakeRecognition.made).toHaveLength(2);
+  });
+
+  it("says so when the microphone is refused or the browser will not listen", () => {
+    const refused = listener();
+    refused.start();
+    latest().onerror?.({ error: "not-allowed" });
+    expect(events).toEqual(["error:Das Mikrofon ist nicht erlaubt. Erlaube es in den Einstellungen des Browsers."]);
+    expect(refused.listening).toBe(false);
+
+    events.length = 0;
+    const deaf = listener();
+    deaf.start();
+    for (let ends = 0; ends < 3; ends += 1) latest().onend?.();
+    expect(events).toEqual(["error:Der Browser hört nicht zu. Tippe noch einmal auf Sprechen."]);
+    expect(deaf.listening).toBe(false);
+  });
+
+  it("hears nothing after it was stopped", () => {
+    const ears = listener();
+    ears.start();
+    const recognition = latest();
+    recognition.hears("Halt");
+    ears.stop();
+    recognition.hears("Halt stopp");
+    vi.advanceTimersByTime(TURN_SILENCE_MS * 2);
+    expect(events).toEqual(["heard:Halt"]);
+    expect(FakeRecognition.made).toHaveLength(1);
+  });
+});
+
+describe("the partner of a spoken conversation in the world", () => {
+  const agent = (id: string, role: string, x = 1): WorldAgent => ({ id, role, desk: { x, y: 1 } });
+  const T0 = 1_790_000_000_000;
+
+  it("speaks and listens where it sits, whatever it does otherwise, until the conversation ends", () => {
+    const simulation = new OfficeSimulation([agent("chef", "ceo"), agent("developer", "coding-agent", 2)], { chef: { activity: "working" }, developer: { activity: "working" } }, T0);
+    simulation.advance(T0);
+    expect(simulation.view("chef")?.posture).toBe("type");
+    simulation.converse("chef", "talk");
+    expect(simulation.view("chef")?.posture).toBe("talk");
+    expect(simulation.view("developer")?.posture).toBe("type");
+    simulation.converse("chef", "listen");
+    expect(simulation.view("chef")?.posture).toBe("listen");
+    // Ending somebody else's conversation ends nothing.
+    simulation.converse("developer", null);
+    expect(simulation.view("chef")?.posture).toBe("listen");
+    simulation.converse("chef", null);
+    expect(simulation.view("chef")?.posture).toBe("type");
+  });
+});

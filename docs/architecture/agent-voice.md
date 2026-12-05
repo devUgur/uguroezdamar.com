@@ -226,6 +226,26 @@ Bedienung:
 - **Einstellungen → Darstellung:** Vorlesen an oder aus; Umfang (Chat, gewählte Person, ganzes Büro); Lautstärke; Tempo; Zwischentexte; stumme Personen (wie `bubbleMuted`). Diese Werte stehen in `StagePrefs`, also localStorage.
 - **Einstellungen → Stimmen:** Stimme je Mitarbeiter mit Probehören, Lexikon, Tagesgrenze. Die Schlüssel der Sprachanbieter stehen in *Modelle und Schlüssel*, im selben Katalog wie die Modellanbieter.
 
+### Gebaut: Gespräch mit der Stimme des Browsers (05.12.2026)
+
+Der Gesprächsmodus (V5) ist mit der Stimme ohne Anbieter vorgezogen, ohne Änderung am Server: `apps/office/src/features/agents/ui/talk/`. Er spricht mit dem Agenten selbst, mit dessen Werkzeugen, Freigaben und Gedächtnis; die Wörter des Gesprächs stehen im selben Thread wie getippte.
+
+| Teil | Aufgabe |
+| --- | --- |
+| `TalkButton`, `TalkStrip` | Knopf neben dem Mikrofon im Eingabefeld des Office (`CommandBar`), aktiv bei genau einem anwesenden Empfänger. Während des Gesprächs steht an der Stelle des Textfelds, wer dran ist, was verstanden wurde und was gesagt wird. |
+| `Conversation` | Wer dran ist: zuhören, senden (wie eine getippte Nachricht, `sendToAgents`), Antwort aus dem Live-Strom des Office mitlesen, vorlesen, wieder zuhören. Ohne React und ohne Browser testbar. |
+| `Listener` | Spracherkennung des Browsers. Ein Zug endet nach 1,4 s Stille; endet die Erkennung von selbst, beginnt sie neu und behält das Gesagte. |
+| `speechText`, `answer` | Die Textstrecke aus Abschnitt 3 im Kleinen: Satz für Satz, ohne Markdown, Code und Tabellen („Den Code findest du im Chat.“), höchstens 1500 Zeichen je Antwort, danach „Den Rest findest du im Chat.“ |
+| `Speaker`, `voices` | `BrowserSpeech`: `speechSynthesis`, ein Satz je Äußerung, je Person immer dieselbe Stimme des Geräts. |
+| `presence` | Die Figur des Gesprächspartners nimmt in der Welt die Haltung „spricht“ oder „hört zu“ ein (`OfficeSimulation.converse`), trägt die Marke am Namen, und das Office wählt sie aus. |
+
+Abweichungen vom Ziel in V5, bis der Sprachkanal aus V1 steht:
+
+- **Halbduplex.** Während der Agent spricht, hört niemand zu, sonst hielte der Browser über den Lautsprecher die Antwort für die nächste Frage. Unterbrochen wird mit dem Knopf „Unterbrechen“, nicht durch Hineinsprechen.
+- **Stimmen des Geräts.** Qualität und Auswahl hängen vom Browser ab; in Chrome geht der Ton der Erkennung an Google. Eine Stimme vom Server tritt hinter denselben vier Aufrufen an die Stelle von `Speaker`.
+- **Kein Ton im Hintergrund.** Esc, ein anderer Empfänger und das Weglegen der Seite beenden das Gespräch; es bleibt kein Mikrofon offen.
+- **Kein Verbrauch für Sprache.** Es entstehen nur die Kosten des Agentenlaufs.
+
 ## 6. Daten, Schlüssel, Verbrauch, Recht
 
 **Katalog** `apps/api/src/voice/config.ts`, gleiche Form wie `models/config.ts`. Jeder Anbieter hat:
@@ -310,7 +330,7 @@ Jeder Schritt endet mit etwas, das der Owner auf dev hört, und hat einen Szenar
 | **V2 Jede Person ihre Stimme** | `agent_voices`, Resolver mit Charakter aus der Rollendatei, *Einstellungen → Stimmen* mit Probehören, Sprachanbieter in *Modelle und Schlüssel*, Datenrichtlinie, Verbrauch und Limits | Sechs Mitarbeiter klingen verschieden. Ein privates Projekt spricht nicht über einen Anbieter, der auswertet. Eine Äußerung steht im Verbrauch. |
 | **V3 Austauschbar beweisen** | Adapter `inworld` und `deepgram` (EU), `FallbackSpeech`, `CachedSpeech`, „Vorlesen“ an jeder Nachricht | Probehören derselben Antwort mit drei Anbietern. Ein abgeschalteter Schlüssel fällt mitten in der Antwort auf den nächsten zurück. Nachhören kostet beim zweiten Mal nichts. |
 | **V4 Das Büro spricht** | Umfang „gewählte Person“ und „ganzes Büro“, Warteschlange mit Vorrang, Mundbewegung und Ring an der Figur, Wort-Hervorhebung in der Sprechblase | Zwei Agenten arbeiten, man hört sie nacheinander, und man sieht, wer spricht. |
-| **V5 Gesprächsmodus** | Diktat und Stimme zusammen: Ende der Rede sendet nach einer Pause, Sprechen des Owners unterbricht den Agenten (Barge-in), gesprochene Wörter landen im Kontext | Ein Gespräch mit dem Chef ohne Tastatur |
+| **V5 Gesprächsmodus** | Diktat und Stimme zusammen: Ende der Rede sendet nach einer Pause, Sprechen des Owners unterbricht den Agenten (Barge-in), gesprochene Wörter landen im Kontext. Seit 05.12.2026 mit der Browser-Stimme gebaut (Abschnitt 5), noch ohne Barge-in und ohne Stimme vom Server. | Ein Gespräch mit dem Chef ohne Tastatur |
 | **V6 Eigene Stimmen** | Qwen3-TTS (Apache-2.0, Deutsch, Streaming) auf Modal für Inhalte, die das Haus nicht verlassen dürfen; Stimmdesign aus Beschreibung; eigene Stimme des Owners mit Einwilligung | Ein strenges Projekt spricht ohne fremden Anbieter. |
 
 Später, mit eigener ADR: Abgriff in der Runtime für Telefon oder Telegram, Realtime-Modelle für Sprache zu Sprache.

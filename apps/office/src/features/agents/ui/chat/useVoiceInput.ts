@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /** The part of the Web Speech API used here; TypeScript's DOM types do not carry it everywhere. */
-interface Recognition {
+export interface Recognition {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
@@ -12,10 +12,11 @@ interface Recognition {
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
+  abort: () => void;
 }
 type RecognitionClass = new () => Recognition;
 
-function recognitionClass(): RecognitionClass | null {
+export function recognitionClass(): RecognitionClass | null {
   if (typeof window === "undefined") return null;
   const speech = window as unknown as { SpeechRecognition?: RecognitionClass; webkitSpeechRecognition?: RecognitionClass };
   return speech.SpeechRecognition ?? speech.webkitSpeechRecognition ?? null;

@@ -113,6 +113,8 @@ Jeder Schritt endet mit etwas, das der Owner auf dem iPhone hört, und hat ab G1
 | **G6 Persönlichkeit** | Deutsche Karte, Stimmreferenz, Abtastwerte, Probehören in *Einstellungen → Stimmen*. | Haru klingt bei jedem Start gleich und nach der gewählten Person. |
 | **G7 Später** | Opus statt PCM; WebRTC, falls Messungen im Mobilfunk es verlangen; Experiment „Textstrom erzwingen“ in einem Fork; eigener Rechner statt Modal; Haru-122B. | je eigener Entschluss |
 
+Stand 05.12.2026: Spur B hat eine erste Stufe ohne Sprachkanal. Im Office beginnt der Talk-Knopf im Eingabefeld ein Gespräch mit dem gewählten Mitarbeiter, mit Spracherkennung und Stimme des Browsers ([Stimme der Agenten, Abschnitt 5](../architecture/agent-voice.md#5-im-office)). G1 bis G5 ersetzen daran Ohr und Stimme, nicht den Ablauf.
+
 G0 kostet einen Abend und wenige Dollar GPU-Zeit und berührt die Plattform nicht. Es kann neben S2 laufen. G1 bis G3 sind ein eigener Strang und stehen damit in Konkurrenz zu S2 und S3 („ein Schritt zur Zeit“); das ist die Entscheidung G-E8.
 
 ## 7. Kosten

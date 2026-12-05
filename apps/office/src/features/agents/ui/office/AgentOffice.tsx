@@ -49,6 +49,7 @@ import { useEvent } from "./useEvent";
 import { useCompanion } from "./useCompanion";
 import { useDesk } from "./useDesk";
 import { useOfficeActions } from "./useOfficeActions";
+import { useTalkInWorld } from "../talk/presence";
 import { useOfficeData } from "./useOfficeData";
 import { useOfficeScope } from "./useOfficeScope";
 import { useOfficeEquipment } from "./useOfficeEquipment";
@@ -142,6 +143,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
     [],
   );
   const { team: crew, pick, act: actOn } = useOfficeActions({ people, states, seats: board.seats, absent, tickets, selectedId, simulation, camera, follow: prefs?.cameraFollow ?? true, select, show, showTickets });
+  useTalkInWorld(simulation, pick);
   const openSeat = useCallback((id: string) => show({ kind: "seat", id }, "work"), [show]);
   const deskSigns = useMemo(() => ({ byOwner: signs, onOpen: openSeat }), [signs, openSeat]);
   const follow = selected && !absent.includes(selected.id) ? selected.id : null;

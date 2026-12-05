@@ -73,6 +73,8 @@ export class OfficeSimulation {
   private readonly pauses: PausePlan;
   private readonly listeners = new Set<() => void>();
   private handoffs: Handoff[] = [];
+  /** Whoever the owner talks with aloud, and whether they speak or listen at this moment. */
+  private conversation: { id: string; posture: "talk" | "listen" } | null = null;
   private captions: Readonly<Record<string, Caption>> = {};
   /** Whole steps since the epoch: the same moments in every browser. */
   private tick: number;
@@ -122,6 +124,15 @@ export class OfficeSimulation {
   handOff(from: string, to: string): void {
     if (from === to || !this.actors.has(from) || !this.actors.has(to) || this.activities.get(from) !== "idle") return;
     this.handoffs = [...this.handoffs.filter((handoff) => ![handoff.from, handoff.to].some((id) => id === from || id === to)), { from, to, startedAt: this.now, metAt: null }];
+  }
+
+  /**
+   * The owner talks with `agentId` aloud: the figure speaks or listens where it stands, whatever it does otherwise.
+   * `posture` null ends it. Only this browser knows of the conversation, so only this browser draws it.
+   */
+  converse(agentId: string, posture: "talk" | "listen" | null): void {
+    if (posture) this.conversation = { id: agentId, posture };
+    else if (this.conversation?.id === agentId) this.conversation = null;
   }
 
   /** Brings the office to this time (ms). Every browser steps alike, so a slow frame costs no distance. */
@@ -307,6 +318,7 @@ export class OfficeSimulation {
 
   private postureOf(actor: Actor): Posture {
     if (actor.walking) return "walk";
+    if (this.conversation?.id === actor.id) return this.conversation.posture;
     const activity = this.activities.get(actor.id) ?? "idle";
     const { kind } = actor.station;
     if (kind === "desk") return activity === "working" ? "type" : activity === "waiting" ? "raise" : activity === "error" ? "slump" : "stand";

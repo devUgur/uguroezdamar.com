@@ -8,6 +8,9 @@ import { sendToAgents, type ActionResult } from "../../actions";
 import type { AgentSummary, OfficeScope } from "../../types";
 import { VoiceButton } from "../chat/VoiceButton";
 import type { AgentLiveState } from "../office/agentState";
+import { TalkButton } from "../talk/TalkButton";
+import { TalkStrip } from "../talk/TalkStrip";
+import { useTalk } from "../talk/useTalk";
 import { RecipientPicker } from "./RecipientPicker";
 import { defaultRecipients, followSelection, recipientIds, runsFor, type Recipients } from "./recipients";
 
@@ -38,7 +41,8 @@ function typingSomewhere(target: EventTarget | null): boolean {
 
 /**
  * The office's own input, bottom centre: speak or write to one agent, several or all. Each one answers in its
- * conversation in this scope, the one the inspector follows.
+ * conversation in this scope, the one the inspector follows. With one person chosen it also holds a spoken
+ * conversation: what is said goes the way a typed message goes, and the answer is said aloud.
  */
 export const CommandBar = memo(function CommandBar({ agents, absent, states, scope, scopeSwitch, selectedAgent, onSent, answering = null, className }: CommandBarProps) {
   const [text, setText] = useState("");
@@ -68,6 +72,20 @@ export const CommandBar = memo(function CommandBar({ agents, absent, states, sco
   }, [note]);
 
   const ids = recipientIds(recipients, agents);
+  // A conversation aloud is with one person who is there; the team as a whole is written to.
+  const only = recipients !== "all" && ids.length === 1 ? ids[0] : undefined;
+  const partner = only && !absent.includes(only) ? (agents.find((agent) => agent.id === only) ?? null) : null;
+  const talk = useTalk({
+    partner: partner?.id ?? null,
+    send: async (said) => {
+      if (!partner) return null;
+      const [sent] = await sendToAgents([partner.id], scope, said);
+      if (sent?.ok) onSent?.();
+      return sent ?? null;
+    },
+    onError: (message) => toast.error(message),
+  });
+  const talking = talk.phase !== "off" && partner !== null;
 
   async function answer(value: string, onAnswer: (text: string) => Promise<ActionResult>) {
     setSending(true);
@@ -131,6 +149,7 @@ export const CommandBar = memo(function CommandBar({ agents, absent, states, sco
     >
       {scopeSwitch}
       {answering ? null : <RecipientPicker agents={agents} absent={absent} states={states} value={recipients} onChange={setRecipients} />}
+      {talking ? <TalkStrip talk={talk} partner={partner} className="order-first flex-1 basis-full @xl/stage:order-none @xl/stage:basis-0" /> : null}
       <label htmlFor="office-command" className="sr-only">
         Nachricht
       </label>
@@ -150,17 +169,18 @@ export const CommandBar = memo(function CommandBar({ agents, absent, states, sco
           }
         }}
         placeholder={placeholder}
-        className="order-first max-h-40 min-h-9 min-w-0 flex-1 basis-full resize-none border-0 bg-transparent px-2 py-2 shadow-none focus-visible:ring-0 @xl/stage:order-none @xl/stage:basis-0 dark:bg-transparent"
+        className={cn("order-first max-h-40 min-h-9 min-w-0 flex-1 basis-full resize-none border-0 bg-transparent px-2 py-2 shadow-none focus-visible:ring-0 @xl/stage:order-none @xl/stage:basis-0 dark:bg-transparent", talking && "hidden")}
       />
       {/* Where the stage is narrow the field has the first row to itself; project and recipient stay left below it, voice and send right. */}
       <span aria-hidden className="flex-1 @xl/stage:hidden" />
-      {text ? null : (
+      {text || talking ? null : (
         <Kbd className="mb-2 hidden lg:inline-flex" title="Mit / ins Eingabefeld">
           /
         </Kbd>
       )}
-      <VoiceButton value={text} onChange={setText} disabled={sending} className="rounded-full" />
-      <Button type="submit" size="icon" className="rounded-full" aria-label="Senden" title="Senden (Enter)" disabled={sending || !text.trim() || (!answering && !ids.length)}>
+      {talking ? null : <VoiceButton value={text} onChange={setText} disabled={sending} className="rounded-full" />}
+      <TalkButton talk={talk} partnerName={partner?.name ?? null} disabled={sending} />
+      <Button type="submit" size="icon" className={cn("rounded-full", talking && "hidden")} aria-label="Senden" title="Senden (Enter)" disabled={sending || talking || !text.trim() || (!answering && !ids.length)}>
         <SendHorizontalIcon />
       </Button>
     </form>
