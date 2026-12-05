@@ -169,6 +169,15 @@ describe("the owner's voice and the partner's own", () => {
     expect(overheard("einen Moment", "Einen Moment, ich sehe nach.").owner).toBe(false);
   });
 
+  it("does not take two of the partner's own words in another order for the owner (dev, 05.12.2026)", () => {
+    const answer = "Bei mir ist alles gut, danke, ruhig hier. Es arbeitet gerade niemand, und auf deine Freigabe wartet auch nichts. Die Auswahl von eben steht noch offen.";
+    // What the recognition made of the loudspeaker's "und auf deine": it became a message, and the agent answered it.
+    expect(overheard("und die", answer).owner).toBe(false);
+    expect(overheard("und die Auswahl", answer).owner).toBe(false);
+    // A word the partner did not say makes it the owner again.
+    expect(overheard("und die Projekte", answer)).toEqual({ owner: true, words: "und die Projekte" });
+  });
+
   it("hears anything as the owner while the partner has said nothing yet", () => {
     expect(overheard("und noch etwas", "")).toEqual({ owner: true, words: "und noch etwas" });
     expect(overheard("äh", "").owner).toBe(false);

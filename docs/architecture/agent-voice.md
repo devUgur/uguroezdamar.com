@@ -402,11 +402,13 @@ Nach dem zweiten Gespräch des Owners: besser, aber er hörte Reaktionen doppelt
 
 **Kurze Sätze ohne Wartezeit.** Was das Office selbst sagt („Okay.“, „Einen Moment.“, die Werkzeug-Ansagen), schickt es dem Dienst beim Aufwachen (`prepare`). Der erzeugt den Ton, solange nichts anderes zu sagen ist, und behält ihn je Stimme (bis 48 Zeichen, 256 Einträge, auch jeden kurzen Satz, der einmal gesprochen wurde). Wird einer gebraucht, beginnt er sofort statt nach der Synthese.
 
-**Eigene Stimmen mit Sprechmelodie.** Bisher bekam die Synthese nur die Klangfarbe eines Clips, den Haru erzeugt hatte (`x_vector_only`); wie gesprochen wird, kam allein vom Modell, und das klang gleichförmig. Die Autoren von Qwen3-TTS nennen diesen Modus selbst den schwächeren. Jetzt:
+**Eigene Stimmen, gleichbleibend von Satz zu Satz.** Bisher bekam die Synthese die Klangfarbe eines Clips, den Haru erzeugt hatte. Jetzt lässt `voice.py::design` das Modell *VoiceDesign* (Qwen3-TTS 1.7B, Apache-2.0) je Sprache vier Stimmen aus einer Beschreibung sprechen: zwei Männer, zwei Frauen, im Gesprächston. Niemandes Stimme. Von drei Versuchen bleibt der, den die Erkennung am genauesten zurückliest (Deutsch: 0,997 bis 1,0).
 
-- `voice.py::design` lässt das Modell *VoiceDesign* (Qwen3-TTS 1.7B, Apache-2.0) je Sprache vier Stimmen aus einer Beschreibung sprechen: zwei Männer, zwei Frauen, im Gesprächston, mit einem Text aus Reaktion, Aussage und Frage. Niemandes Stimme. Von drei Versuchen bleibt der, den die Erkennung am genauesten zurückliest (Deutsch: 0,997 bis 1,0).
-- Der Dienst gibt der Synthese Clip und Text mit (ICL): Sie übernimmt Melodie und Tempo des Clips, nicht nur die Klangfarbe. Fehlt für eine Stimme ein solcher Clip, gilt der alte Weg.
-- Gemessen auf der A10 (Stimme `de-4`, sechs Sätze): erster Ton nach 223 bis 228 ms, die Synthese 1,4- bis 1,9-mal schneller als gesprochen wird, zurückgelesen 0,98 bis 1,0. Mit halber Stückgröße wären es 161 ms, aber kurze Sätze entstünden nur noch knapp schneller als Echtzeit; es bleibt bei Stückgröße 4.
+Der erste Wurf dieser Stufe war ein Fehler und ist am selben Tag zurückgenommen: Die Synthese bekam Clip und Text in den Prompt (ICL), wie es die Autoren für die beste Ähnlichkeit empfehlen. Im Gespräch hörte der Owner „zwei Stimmen“. Gemessen: Dieselbe tiefe Männerstimme (Referenz 112 Hz) sprach „Okay.“ mit 279 Hz und den Satz danach mit 92 Hz; über elf Sätze streute die Tonhöhe um 54 Hz. Mit dem Clip im Prompt setzt das Modell den Clip fort und rät bei jedem Satz neu, wie, bei kurzen Sätzen am wildesten. Eine niedrigere Temperatur half nicht verlässlich (29 bis 41 Hz Streuung).
+
+Seitdem nimmt der Dienst von den neuen Clips wieder nur den Sprecher (`x_vector_only`): 12 Hz Streuung bei der Männerstimme, erster Ton nach 173 statt 229 ms, und jede Sprache behält ihre Aussprache. Am ausgerollten Dienst nachgemessen: 86 bis 133 Hz über dieselben elf Sätze, davor 72 bis 178 Hz. Der Text neben jedem Clip (`.txt`) bleibt liegen, wird aber nicht benutzt.
+
+**Das eigene Echo ist nicht der Owner.** Im selben Gespräch kam beim Chef die Nachricht „und die“ an, und er antwortete ein zweites Mal („Der Satz ist bei mir abgebrochen …“). Niemand hatte das gesagt: Die Erkennung hatte aus dem Lautsprecher „und auf deine“ gehört. Der Wortvergleich (`echo.ts`) hielt zwei Wörter in anderer Reihenfolge für den Owner, obwohl der Agent beide in dieser Antwort gesagt hatte. Jetzt braucht es dafür ein Wort, das der Agent nicht gesagt hat; nur aus dessen eigenen Wörtern müssen es vier sein.
 
 Recherche, kurz (Quellen im Verlauf der Sitzung, nicht alle unabhängig bestätigt):
 
@@ -419,7 +421,8 @@ Recherche, kurz (Quellen im Verlauf der Sitzung, nicht alle unabhängig bestäti
 
 Grenzen dieser Stufe:
 
-- **Nicht nach Gehör abgenommen.** Die neuen Stimmen sind gemessen, nicht beurteilt. Hörproben alt gegen neu hat der Owner bekommen; gefällt eine Stimme nicht, erzeugt `design_voices` sie neu, und ohne den Ordner `voices/speech` spricht der Dienst wie zuvor.
+- **Nicht nach Gehör abgenommen.** Die neuen Stimmen sind gemessen, nicht beurteilt; ob sie echter klingen als die alten, entscheidet das Ohr des Owners. Gefällt eine Stimme nicht, erzeugt `design_voices` sie neu, und ohne den Ordner `voices/speech` spricht der Dienst mit den alten Clips.
+- **Die Sprechmelodie kommt vom Modell.** Mehr Ausdruck als jetzt braucht ein anderes Modell (Kandidaten in der Tabelle) oder einen Weg, den Clip im Prompt zu halten, ohne dass die Stimme springt; beides ist nicht gebaut.
 - **Die Satzende-Erkennung liest Text, nicht Tonfall.** Ein Satz, der fertig klingt, aber weitergeht („Ich hab eine Frage.“ … „Und zwar …“), endet nach 0,55 s; der Rest ist dann die nächste Nachricht und erreicht den Agenten am nächsten Schritt.
 - **Der Agent antwortet nicht schneller.** Die Zeit vom Zug bis zum ersten Satz ist die des Modells; ein Start auf den Teiltext hin ist nicht gebaut.
 - **Tonfall je Satz** (freudig, bedauernd) steuert noch niemand; `instruct` im Klon-Modus ist laut Bibliothek möglich, aber ungeprüft.

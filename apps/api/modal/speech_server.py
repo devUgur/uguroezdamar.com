@@ -350,24 +350,16 @@ class QwenSpeech:
     def _reference(self, name: str) -> dict[str, Any] | None:
         """How the synthesis is told whose voice it is, or None where there is no such voice."""
         if name not in self._voices:
-            own = self._voice_dir / "speech" / f"{name}.flac"
-            script = own.with_suffix(".txt")
-            borrowed = self._voice_dir / f"{name}.flac"
-            if name and own.is_file() and script.is_file():
-                # The clip and its exact words in the prompt: the voice takes over how the clip speaks, its melody and
-                # its pace, and not only its timbre. The clip is of the language it is used for (voice.py, design).
-                told: dict[str, Any] | None = {"ref_audio": str(own), "ref_text": script.read_text(encoding="utf-8").strip(), "xvec_only": False}
-            elif name and borrowed.is_file():
-                # A clip without its words: the speaker alone. The timbre is kept, the melody is the model's own.
-                told = {"voice_clone_prompt": self._tts.model.create_voice_clone_prompt(ref_audio=str(borrowed), ref_text="", x_vector_only_mode=True)}
-            else:
-                told = None
-            self._voices[name] = told
-            if told is not None:
-                # Reads the clip once, so that the first sentence of a conversation does not pay for it.
-                stream = self._tts.generate_voice_clone_streaming(text="Hm.", language="German", chunk_size=self._chunk_size, **told)
-                next(stream, None)
-                stream.close()
+            # The voice designed for the agent (voice.py, design), or the one borrowed from the chat lane.
+            clip = next((path for path in (self._voice_dir / "speech" / f"{name}.flac", self._voice_dir / f"{name}.flac") if name and path.is_file()), None)
+            # The speaker alone, not the clip in the prompt. With the clip and its words in the prompt the model
+            # continues the clip, and every sentence is a new guess at how: measured on 2026-12-05, the same low voice
+            # said "Okay." at 279 Hz and the next sentence at 92, which is heard as two people. The speaker alone
+            # stays one voice (98 to 129 Hz over the same sentences), begins 50 ms sooner, and keeps each language its
+            # own pronunciation.
+            self._voices[name] = (
+                None if clip is None else {"voice_clone_prompt": self._tts.model.create_voice_clone_prompt(ref_audio=str(clip), ref_text="", x_vector_only_mode=True)}
+            )
         return self._voices[name]
 
     def voice(self, ticket: Ticket) -> str:

@@ -8,6 +8,11 @@
 const TAIL_WORDS = 10;
 /** This many words of the owner's own make it his turn. One alone may be a word the recognition got wrong. */
 const OWN_WORDS = 2;
+/**
+ * So many, where the partner said every one of them in this answer and they only come in another order: the
+ * recognition makes "und die" of the loudspeaker's "und auf deine", and two such words are not the owner yet.
+ */
+const OWN_KNOWN_WORDS = 4;
 /** One of these is enough, where the partner did not just say it. */
 export const STOP_WORDS = new Set(["stopp", "stop", "halt", "warte", "moment", "sekunde", "ruhe"]);
 /** An echo comes back in order; the recognition drops or adds a word now and then. */
@@ -77,7 +82,8 @@ export function overheard(heard: string, spoken: string): Overheard {
   };
   const own = tail.flatMap((word, index) => (word.length > 1 && !echoed(index) ? [index] : []));
   const stop = own.find((index) => STOP_WORDS.has(tail[index] ?? "") && !(places[index] ?? []).length);
-  if (own.length < OWN_WORDS && stop === undefined) return ECHO;
+  const unsaid = own.some((index) => !(places[index] ?? []).length);
+  if (own.length < (unsaid ? OWN_WORDS : OWN_KNOWN_WORDS) && stop === undefined) return ECHO;
   const first = own[0] ?? 0;
   const words = raw.slice(from + first);
   // Only told to be silent: that is no message to the partner.

@@ -263,7 +263,7 @@ PERSONAS = [
     "A young woman with a bright, friendly, energetic voice. She talks casually and naturally to a colleague, with expressive intonation and a smile in the voice. Close microphone, quiet room.",
 ]
 # What the clip says: a few sentences as they fall in a conversation, with a reaction, a statement and a question,
-# because the clone speaks the way its reference does. The text is kept beside the clip; the clone needs it word for word.
+# so that the speaker is taken from a voice that talks. The text is kept beside the clip.
 SCRIPTS = {
     "de": "Ah, gute Frage! Ich hab mir das gerade angesehen. Im Grunde läuft alles, nur an einer Stelle hakt es noch ein bisschen. Soll ich dir kurz erzählen, woran das liegt, oder willst du erst das Ergebnis sehen?",
     "en": "Oh, good question! I just had a look at that. Basically everything works, there's just one spot that's still a little rough. Do you want me to explain what's going on, or would you rather see the result first?",
@@ -281,10 +281,11 @@ SCRIPTS = {
 def design(languages: list[str], candidates: int = 3) -> dict:
     """The voices the agent speaks with: made up from a description, so nobody's, and saying a known text.
 
-    Qwen3-TTS clones best with the reference clip and its exact words in the prompt; then it takes over how the clip
-    speaks, not only what the voice sounds like. Haru's clips (`voices`) have no text and no such melody. For every
-    language and persona the design model speaks the script a few times; the take that speech recognition reads back
-    most exactly is kept as `speech/<language>-<n>.flac` with its `.txt`, the third also as `speech/<language>`.
+    The service takes the speaker from the clip, not the clip itself (speech_server.py, _reference: with the clip in
+    the prompt the voice changed from sentence to sentence). Haru's clips (`voices`) are what that model happened to
+    make up; these are described, two men and two women, clean and close. For every language and persona the design
+    model speaks the script a few times; the take that speech recognition reads back most exactly is kept as
+    `speech/<language>-<n>.flac`, the third also as `speech/<language>`. The `.txt` beside it is what the clip says.
     """
     import difflib
     import json
