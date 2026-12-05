@@ -28,6 +28,8 @@ Agenten-Backend des Admin-Portals: Threads, Agentenschleife, Modelle, Werkzeuge,
 | `src/organization/` | Organisationskatalog und owner-geschützte Verwaltung über die D1-Control-Plane |
 | `migrations/` | D1-Schema für Organisation, Work-Items, Review- und Organisationsaudit |
 | `modal/llm.py` | eigene Open-Weight-Modelle auf Modal (vLLM, OpenAI-kompatibel), nicht Teil des Worker-Bundles |
+| `modal/voice.py`, `modal/voice_server.py` | Sprachdienst für Gespräche mit menschlicher Stimme (Haru-4B), nicht Teil des Worker-Bundles ([Stimme der Agenten](../../docs/architecture/agent-voice.md)) |
+| `src/voice/` | Ticket und Rollenkarte eines gesprochenen Gesprächs; der Ton selbst läuft nie über die API |
 
 ## API
 
@@ -96,6 +98,8 @@ Eigene Modelle laufen auf Modal (Workspace `ugur44ist`), App `uguroezdamar-llm`.
 
 Warum Kaltstart: Modal fährt die GPU nach fünf Minuten ohne Anfrage herunter, und der nächste Start lädt die Gewichte neu in den GPU-Speicher. Eine dauerhaft warme GPU (`min_containers=1`) kostet bei der L40S rund 1.400 $ im Monat. Für Chat und Agenten sind bezahlte APIs (Claude, OpenAI, DeepSeek …) deshalb günstiger und schneller. Modal ist für Batch-Arbeit, Bild-, Audio- und Videoerzeugung und eigene Modelle gedacht ([ADR 0033](../../docs/architecture/decisions/0033-model-providers-and-tenant-keys.md)).
 
+Der Sprachdienst ist eine eigene App, `uguroezdamar-voice` (`modal/voice.py`): Haru-4B auf einer A10 in Region `eu`, ein Gespräch zur Zeit, drei Minuten Nachlauf, rund 2 Cent je Gesprächsminute. Einrichten: `modal run apps/api/modal/voice.py::download`, `modal run apps/api/modal/voice.py::make_voices` (vier Stimmen je Sprache; `--languages de --candidates 24` holt eine Sprache nach), `modal deploy apps/api/modal/voice.py`, jeweils mit `MODAL_PROFILE=ugur44ist`. Eingeschaltet ist er je Umgebung, sobald `VOICE_URL` in `wrangler.jsonc` steht und `VOICE_TICKET_SECRET` gesetzt ist; abschalten mit `modal app stop uguroezdamar-voice`. Lokal ohne GPU: `python apps/api/modal/voice_server.py --fake --secret <beliebig>` antwortet als Echo.
+
 Freigeschaltet wird Modal mit der Variable `MODAL_ENABLED` in `wrangler.jsonc` (je Umgebung), erst wenn die Modelle laufen. Abgerechnet wird pro Sekunde; nach 5 Minuten ohne Anfrage fährt die GPU herunter. Die erste Anfrage danach wartet auf einen Kaltstart von 1 bis 3 Minuten. Modal-Modelle stehen in keiner Alias-Kette, sie laufen nur auf ausdrückliche Wahl im Thread. Schlüssel: Modal-Secret `uguroezdamar-llm` (`LLM_API_KEY`), gleicher Wert als GitHub-Secret `MODAL_LLM_API_KEY`. Deploy: `MODAL_PROFILE=ugur44ist modal deploy apps/api/modal/llm.py`. Details im Skill `.claude/skills/modal-llm`.
 
 ## Erweitern
@@ -122,6 +126,7 @@ Jeder Push auf `dev`, der `apps/api/**` ändert, deployt nach Dev; der Merge `de
 | `AGENT_GH_APP_ID`, `AGENT_GH_APP_PRIVATE_KEY` | Repository | nein | GitHub App der Agenten ([ADR 0031](../../docs/architecture/decisions/0031-github-app-access.md)); ersetzt den Token, wo sie installiert ist |
 | `AGENT_GITHUB_TOKEN` | Repository | nein | Rückfall zur App und Anlegen von Repositories |
 | `MODAL_LLM_API_KEY` | Repository, gleicher Wert im Modal-Secret `uguroezdamar-llm` | nein | eigene Modelle auf Modal |
+| `VOICE_TICKET_SECRET` | Repository, erzeugt von `pnpm ugur api secrets --apply`, Quelle in Infisical (prod), gleicher Wert im Modal-Secret `uguroezdamar-voice` | nein | signiert die Tickets für Gespräche mit menschlicher Stimme; ohne ihn oder ohne `VOICE_URL` bleibt die Stimme aus |
 | `AGENT_CF_PREVIEW_TOKEN` | Repository, Sicherung in Infisical (prod) | nein | Preview-Uploads der Workstations (Workers Scripts: Edit); bleibt im Worker ([ADR 0036](../../docs/architecture/decisions/0036-isolated-workstations-and-previews.md)) |
 | `PROVIDER_KEYS_SECRET` | Repository, erzeugt von `pnpm ugur api secrets --apply`, Sicherung in Infisical (prod) | für `/models` | verschlüsselt die im Portal hinterlegten Modellschlüssel; nie rotieren |
 

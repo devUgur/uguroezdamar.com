@@ -4,8 +4,11 @@ import { overheard } from "./echo";
 import type { ListenerHandlers } from "./listener";
 import type { SpeakerHandlers } from "./speaker";
 
-/** off: no conversation. listening: the owner's turn. thinking: the partner works on an answer. speaking: it is said. */
-export type TalkPhase = "off" | "listening" | "thinking" | "speaking";
+/**
+ * off: no conversation. waking: the voice is on its way (a human voice wakes up first). listening: the owner's turn.
+ * thinking: the partner works on an answer. speaking: it is said.
+ */
+export type TalkPhase = "off" | "waking" | "listening" | "thinking" | "speaking";
 
 export interface TalkState {
   phase: TalkPhase;

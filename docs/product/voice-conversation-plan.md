@@ -113,6 +113,16 @@ Jeder Schritt endet mit etwas, das der Owner auf dem iPhone hört, und hat ab G1
 | **G6 Persönlichkeit** | Deutsche Karte, Stimmreferenz, Abtastwerte, Probehören in *Einstellungen → Stimmen*. | Haru klingt bei jedem Start gleich und nach der gewählten Person. |
 | **G7 Später** | Opus statt PCM; WebRTC, falls Messungen im Mobilfunk es verlangen; Experiment „Textstrom erzwingen“ in einem Fork; eigener Rechner statt Modal; Haru-122B. | je eigener Entschluss |
 
+Stand 05.12.2026, später am Tag: Spur A ist gebaut und auf `dev` ausgeliefert, auf Wunsch des Owners vor S2 (G-E8). Der Talk-Knopf im Office spricht mit Haru: `apps/api/modal/voice.py` und `voice_server.py`, `apps/api/src/voice/`, `apps/office/…/ui/talk/duplex/`, neun Sprachen, erzeugte Stimmen je Rolle ([Stimme der Agenten, Abschnitt 5](../architecture/agent-voice.md#gebaut-gespräch-mit-menschlicher-stimme-05122026)). Das deckt G2 und den Kern von G1 und G3 ab, mit drei Abweichungen von diesem Plan:
+
+- **Kein Umweg über die API** (Festlegung 1): Der Browser spricht direkt mit dem Dienst auf Modal, mit einem signierten Ticket. Ein Durable Object je Gespräch hätte auf dem Free-Plan gegen die Tagesgrenze gezählt. Grenzen und Zählung liegen im Dienst.
+- **Eigener Server statt vLLM-Omni**: `voice_server.py` treibt `DuplexSession` direkt und spricht rohes PCM; so braucht der Browser keinen Opus-Codec. Der `DuplexPort` in der API entfällt damit vorerst.
+- **Im Eingabefeld statt auf `/talk`** (G-E4): Das Gespräch beginnt dort, wo der Mitarbeiter gewählt ist, und die Welt zeigt es. Manifest und Home-Bildschirm (G3) fehlen noch.
+
+Zwei Befunde aus den Testgesprächen ändern Abschnitt 5: Haru eröffnet nicht brauchbar gegen Stille, also spricht der Anrufer zuerst; und die Karte wirkt nur, wenn sie wie Harus eigene Karten geschrieben ist, als Person und Szene, nicht als Regelwerk. Die offene Frage aus Abschnitt 10, ob sich Haru an eine eigene Karte hält, ist damit beantwortet: an Name, Rolle und Aufgabe ja, in zehn von elf Gesprächen.
+
+Offen bleiben: Mitschrift und Gedächtnis (G4), die Übergabe an den Agenten mit menschlicher Stimme (G5, Spur B), Stimmen nach Gehör und die eigene Stimme (G6), Verbrauch im Office, die Freigabe für Produktion.
+
 Stand 05.12.2026: Spur B hat eine erste Stufe ohne Sprachkanal. Im Office beginnt der Talk-Knopf im Eingabefeld ein Gespräch mit dem gewählten Mitarbeiter, mit Spracherkennung und Stimme des Browsers ([Stimme der Agenten, Abschnitt 5](../architecture/agent-voice.md#5-im-office)). G1 bis G5 ersetzen daran Ohr und Stimme, nicht den Ablauf.
 
 G0 kostet einen Abend und wenige Dollar GPU-Zeit und berührt die Plattform nicht. Es kann neben S2 laufen. G1 bis G3 sind ein eigener Strang und stehen damit in Konkurrenz zu S2 und S3 („ein Schritt zur Zeit“); das ist die Entscheidung G-E8.

@@ -4,7 +4,7 @@ import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { SendHorizontalIcon } from "lucide-react";
 import { cn } from "@ugur/core";
 import { Button, Kbd, Textarea, toast } from "@ugur/ui";
-import { sendToAgents, type ActionResult } from "../../actions";
+import { openVoice, sendToAgents, type ActionResult } from "../../actions";
 import type { AgentSummary, OfficeScope } from "../../types";
 import { VoiceButton } from "../chat/VoiceButton";
 import { useStagePrefs } from "../hud/useStagePrefs";
@@ -43,7 +43,7 @@ function typingSomewhere(target: EventTarget | null): boolean {
 /**
  * The office's own input, bottom centre: speak or write to one agent, several or all. Each one answers in its
  * conversation in this scope, the one the inspector follows. With one person chosen it also holds a spoken
- * conversation: what is said goes the way a typed message goes, and the answer is said aloud.
+ * conversation, in the voice chosen under Settings → Darstellung.
  */
 export const CommandBar = memo(function CommandBar({ agents, absent, states, scope, scopeSwitch, selectedAgent, onSent, answering = null, className }: CommandBarProps) {
   const [text, setText] = useState("");
@@ -79,7 +79,9 @@ export const CommandBar = memo(function CommandBar({ agents, absent, states, sco
   const [prefs] = useStagePrefs();
   const talk = useTalk({
     partner: partner?.id ?? null,
+    voice: prefs?.talkVoice,
     talkOver: prefs?.talkOver,
+    session: (to) => openVoice(to, prefs?.talkLanguage ?? "de"),
     send: async (said) => {
       if (!partner) return null;
       const [sent] = await sendToAgents([partner.id], scope, said);

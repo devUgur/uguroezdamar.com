@@ -14,10 +14,14 @@ interface TalkStripProps {
 }
 
 const PHASE: Record<Exclude<TalkPhase, "off">, { label: (name: string) => string; hint: string }> = {
+  waking: { label: (name) => `${name} wacht auf`, hint: "Die Stimme startet. Nach einer Pause dauert das bis zu einer Minute." },
   listening: { label: (name) => `${name} hört zu`, hint: "Sprich einfach. Eine Pause schickt es ab." },
   thinking: { label: (name) => `${name} denkt nach`, hint: "" },
   speaking: { label: (name) => `${name} spricht`, hint: "" },
 };
+
+/** With the human voice nothing is sent and nobody takes turns: both simply talk. The caller opens (routes.ts). */
+const HUMAN_LISTENING = "Sag einfach hallo. Du kannst jederzeit dazwischenreden.";
 
 /**
  * The conversation where the text field was: who has the turn, what was understood, what is being said. The words of
@@ -26,25 +30,28 @@ const PHASE: Record<Exclude<TalkPhase, "off">, { label: (name: string) => string
 export function TalkStrip({ talk, partner, className }: TalkStripProps) {
   if (talk.phase === "off") return null;
   const phase = PHASE[talk.phase];
-  const words = talk.phase === "speaking" ? talk.saying : talk.heard;
-  const line = words || phase.hint;
+  const human = talk.voice === "human";
+  // The human voice shows what the partner says and keeps it while the owner answers; nothing is written down of him.
+  const words = human ? (talk.phase === "waking" ? "" : talk.saying) : talk.phase === "speaking" ? talk.saying : talk.heard;
+  const line = words || (human && talk.phase === "listening" ? HUMAN_LISTENING : phase.hint);
+  const busy = talk.phase === "thinking" || talk.phase === "waking";
   return (
     <div className={cn("flex min-h-9 min-w-0 items-center gap-2 px-2 py-1", className)}>
       <AgentAvatar agent={partner} size="sm" />
       <span aria-hidden className={cn("flex size-6 shrink-0 items-center justify-center rounded-full", talk.phase === "listening" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>
         {talk.phase === "listening" ? <EarIcon className="size-3.5 motion-safe:animate-pulse" /> : null}
-        {talk.phase === "thinking" ? <LoaderIcon className="size-3.5 motion-safe:animate-spin" /> : null}
+        {busy ? <LoaderIcon className="size-3.5 motion-safe:animate-spin" /> : null}
         {talk.phase === "speaking" ? <Volume2Icon className="size-3.5 motion-safe:animate-pulse" /> : null}
       </span>
       <div className="grid min-w-0 flex-1 leading-tight">
         <span role="status" className="truncate text-xs text-muted-foreground">
           {phase.label(partner.name)}
         </span>
-        <span aria-hidden className={cn("line-clamp-2 text-sm", (talk.phase === "thinking" || !words) && "text-muted-foreground", !line && "invisible")}>
+        <span aria-hidden className={cn("line-clamp-2 text-sm", (busy || !words || (human && talk.phase === "listening")) && "text-muted-foreground", !line && "invisible")}>
           {line || "…"}
         </span>
       </div>
-      {talk.phase === "listening" ? null : (
+      {human || talk.phase === "listening" ? null : (
         <Button type="button" variant="outline" size="sm" className="shrink-0 rounded-full" onClick={talk.interrupt}>
           Unterbrechen
         </Button>

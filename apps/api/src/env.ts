@@ -66,6 +66,11 @@ export interface Env {
   STORAGE: { d1: string; d1Region: string; kv: string; r2: string };
   /** "true" once the models in apps/api/modal/llm.py are deployed; until then Modal stays unselectable. */
   MODAL_ENABLED?: string;
+  /**
+   * WebSocket address of the voice service (apps/api/modal/voice.py, ADR 0060). Spoken conversations with a human
+   * voice are on where this and VOICE_TICKET_SECRET are set.
+   */
+  VOICE_URL?: string;
   /** workers.dev subdomain of the account; preview URLs are built from it (ADR 0036). */
   CF_WORKERS_SUBDOMAIN?: string;
 
@@ -93,6 +98,8 @@ export interface Env {
   PROVIDER_KEYS_SECRET?: string;
   /** Key of the vLLM servers on Modal (apps/api/modal/llm.py); same value as the Modal secret uguroezdamar-llm. */
   MODAL_LLM_API_KEY?: string;
+  /** Signs the tickets of spoken conversations; same value as the Modal secret uguroezdamar-voice. */
+  VOICE_TICKET_SECRET?: string;
   /** Cloudflare token for preview uploads (Workers Scripts: Edit). Stays in the Worker; the container never sees it. */
   AGENT_CF_PREVIEW_TOKEN?: string;
   /** Cloudflare token with Account Analytics: Read only; feeds INFRA_USAGE. */

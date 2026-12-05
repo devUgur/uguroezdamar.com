@@ -1,18 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 import type { SentTo } from "../../types";
-import type { TalkOver } from "../hud/stagePrefs";
-import { useLiveFeed } from "../stream/feed";
-import { Conversation, SILENT, type TalkState } from "./conversation";
-import { Listener } from "./listener";
+import type { TalkOver, TalkVoice } from "../hud/stagePrefs";
+import type { TalkState } from "./conversation";
+import type { VoiceSession } from "./duplex/call";
 import { setTalkPresence } from "./presence";
-import { Speaker } from "./speaker";
+import { useBrowserTalk } from "./useBrowserTalk";
+import { useVoiceTalk } from "./useVoiceTalk";
 
 export type { TalkPhase } from "./conversation";
 
-export interface Talk extends TalkState {
-  /** Null until known; false where the browser cannot listen or speak, or nothing comes in live. */
+/** What either way of talking offers the input. */
+export interface TalkEngine extends TalkState {
+  /** Null until known; false where this browser cannot hold such a conversation. */
   supported: boolean | null;
   start: () => void;
   stop: () => void;
@@ -20,13 +21,24 @@ export interface Talk extends TalkState {
   interrupt: () => void;
 }
 
+export interface Talk extends TalkEngine {
+  /**
+   * human: a speech model with a human voice, both sides speak at once; it only talks.
+   * browser: the agent itself answers, with its tools, read aloud by the device's voice.
+   */
+  voice: TalkVoice;
+}
+
 interface Options {
   /** The person of the office to talk with; null: nobody can be talked with now. */
   partner: string | null;
-  /** Sends what the owner said, as the input would; null or not ok: it did not arrive. */
+  /** Which voice the owner chose (Settings → Darstellung); undefined until the choice is read. */
+  voice?: TalkVoice;
+  /** Human voice: asks the agent API for a conversation with the partner. */
+  session: (partner: string) => Promise<VoiceSession | { error: string }>;
+  /** Browser voice: sends what the owner said, as the input would. */
   send: (text: string) => Promise<SentTo | null>;
   onError: (message: string) => void;
-  /** The owner may speak into the partner's words (Settings → Darstellung); undefined: as the device suggests. */
   talkOver?: TalkOver;
 }
 
@@ -34,65 +46,8 @@ interface ScreenLock {
   release: () => Promise<void>;
 }
 
-const language = () => document.documentElement.lang || "de-DE";
-
-/** Whether the ears stay open while the partner speaks: as chosen, else only where a mouse says it is a computer. */
-export function overhears(talkOver: TalkOver | undefined, coarse: boolean): boolean {
-  return talkOver === "on" || (talkOver !== "off" && !coarse);
-}
-
-/**
- * The spoken conversation of the office's input (see `Conversation`), with the browser's own ears and voice: its
- * speech recognition and its speech synthesis, the voice without a provider of ADR 0060. The answer comes over the
- * office's one live connection. The conversation ends with Esc, with another recipient, and when the page is put away:
- * no microphone stays open behind the owner's back.
- */
-export function useTalk({ partner, send, onError, talkOver }: Options): Talk {
-  const feed = useLiveFeed();
-  const [supported, setSupported] = useState<boolean | null>(null);
-  const [state, setState] = useState<TalkState>(SILENT);
-  const latest = useRef({ send, onError, talkOver });
-  latest.current = { send, onError, talkOver };
-  const conversation = useRef<Conversation | null>(null);
-  const active = state.phase !== "off";
-
-  useEffect(() => setSupported(Boolean(feed) && Listener.supported() && Speaker.supported()), [feed]);
-
-  // A conversation is with one person: another recipient ends it.
-  useEffect(() => {
-    if (!partner) return;
-    const talk = new Conversation({
-      partner,
-      ears: (handlers) => new Listener(handlers, language),
-      mouth: (handlers) => new Speaker(handlers, language),
-      send: (text) => latest.current.send(text),
-      onError: (message) => latest.current.onError(message),
-      overhears: () => overhears(latest.current.talkOver, window.matchMedia?.("(pointer: coarse)").matches ?? false),
-      onChange: (next) => {
-        setState(next);
-        setTalkPresence(next.phase === "off" ? null : { partner, part: next.phase === "speaking" ? "talk" : "listen" });
-      },
-    });
-    conversation.current = talk;
-    return () => {
-      talk.stop();
-      conversation.current = null;
-    };
-  }, [partner]);
-
-  const start = useCallback(() => conversation.current?.start(), []);
-  const stop = useCallback(() => conversation.current?.stop(), []);
-  const interrupt = useCallback(() => conversation.current?.interrupt(), []);
-
-  useEffect(() => {
-    if (!feed || !active) return;
-    return feed.subscribe({
-      onDelta: (delta, speaker) => conversation.current?.wrote(delta.text, speaker, delta.threadId),
-      onEvent: (event, speaker) => conversation.current?.happened(event.type, event.data ?? {}, speaker ?? event.agentId ?? null, event.threadId),
-    });
-  }, [feed, active]);
-
-  // The screen stays on while the conversation lasts.
+/** While a conversation lasts the screen stays on; Esc ends it, and so does putting the page away: no microphone stays open behind the owner's back. */
+function useTalkGuard(active: boolean, stop: () => void): void {
   useEffect(() => {
     if (!active) return;
     let lock: ScreenLock | null = null;
@@ -120,6 +75,29 @@ export function useTalk({ partner, send, onError, talkOver }: Options): Talk {
       document.removeEventListener("visibilitychange", away);
     };
   }, [active, stop]);
+}
 
-  return { ...state, supported, start, stop, interrupt };
+/**
+ * The spoken conversation of the office's input, in the voice the owner chose. Both ways are kept ready and one is
+ * used; neither opens a microphone before the owner starts. Choosing the other voice ends a running conversation.
+ */
+export function useTalk({ partner, voice = "human", session, send, onError, talkOver }: Options): Talk {
+  const human = useVoiceTalk({ partner, session, onError });
+  const browser = useBrowserTalk({ partner, send, onError, talkOver });
+  const engine = voice === "human" ? human : browser;
+  const other = voice === "human" ? browser : human;
+  const { phase, stop } = engine;
+  const { phase: otherPhase, stop: stopOther } = other;
+  const active = phase !== "off";
+
+  useEffect(() => {
+    if (otherPhase !== "off") stopOther();
+  }, [otherPhase, stopOther]);
+
+  useEffect(() => setTalkPresence(partner && active ? { partner, part: phase === "speaking" ? "talk" : "listen" } : null), [partner, active, phase]);
+  useEffect(() => () => setTalkPresence(null), []);
+
+  useTalkGuard(active, stop);
+
+  return { ...engine, voice };
 }

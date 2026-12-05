@@ -1,4 +1,7 @@
 import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { has, run } from "../lib/exec.ts";
 import { listSecretNames, secretValues, setSecret as setInfisicalSecret } from "../lib/infisical.ts";
 import { askHidden } from "../lib/prompt.ts";
@@ -75,6 +78,12 @@ const REPO_SECRETS: RepoSecret[] = [
     purpose: "Verschlüsselt die im Portal hinterlegten Modellschlüssel (wird von diesem Befehl erzeugt, ADR 0033)",
   },
   {
+    name: "VOICE_TICKET_SECRET",
+    required: false,
+    fromInfisical: true,
+    purpose: "Signiert die Tickets für Gespräche mit menschlicher Stimme (wird von diesem Befehl erzeugt; gleicher Wert im Modal-Secret uguroezdamar-voice, ADR 0060)",
+  },
+  {
     name: "AGENT_CF_PREVIEW_TOKEN",
     required: false,
     fromInfisical: true,
@@ -119,6 +128,35 @@ function names(args: string[]): Set<string> | null {
 function setGhSecret(name: string, value: string, environment?: string): boolean {
   const args = ["secret", "set", name, "--repo", REPO, ...(environment ? ["--env", environment] : [])];
   return run("gh", args, { capture: true, input: value }).code === 0;
+}
+
+/** The voice service on Modal (apps/api/modal/voice.py) reads its key from this secret; always the owner's own workspace. */
+const MODAL_VOICE = { workspace: "ugur44ist", secret: "uguroezdamar-voice" };
+
+function modal(args: string[]): { code: number; stdout: string } {
+  return run("modal", args, { capture: true, env: { MODAL_PROFILE: MODAL_VOICE.workspace, PYTHONUTF8: "1" } });
+}
+
+function modalHasSecret(name: string): boolean | null {
+  const listed = modal(["secret", "list", "--json"]);
+  if (listed.code !== 0) return null;
+  try {
+    return (JSON.parse(listed.stdout) as { name?: string }[]).some((entry) => entry.name === name);
+  } catch {
+    return null;
+  }
+}
+
+/** The values go through a file only this user can read, never through the command line, and the file is removed. */
+function createModalSecret(name: string, values: Record<string, string>): boolean {
+  const folder = mkdtempSync(join(tmpdir(), "ugur-modal-"));
+  const file = join(folder, "secret.json");
+  try {
+    writeFileSync(file, JSON.stringify(values), { mode: 0o600 });
+    return modal(["secret", "create", name, "--from-json", file]).code === 0;
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 }
 
 function ensureEnvironment(environment: string): boolean {
@@ -270,6 +308,43 @@ ${keysSecret} neu erzeugt (Infisical prod und GitHub). Im Portal lassen sich jet
     changedDev = true;
     console.log(`
 ${keysSecret}: aus Infisical (prod) nach GitHub kopiert.`);
+  }
+
+  // The key that signs voice tickets (ADR 0060): made once, kept in Infisical (prod), copied to GitHub for the API
+  // Worker and to the Modal secret the voice service checks tickets with. A new value would only cut off
+  // conversations that are being started; --rotate still leaves it alone, so the three places never disagree.
+  const voiceSecret = "VOICE_TICKET_SECRET";
+  let voiceValue = secretValues("prod", [voiceSecret])?.[voiceSecret];
+  if (!voiceValue) {
+    const created = randomBytes(32).toString("hex");
+    if (!setInfisicalSecret("prod", voiceSecret, created).ok) {
+      console.error(`${voiceSecret} konnte nicht in Infisical (prod) gesetzt werden.`);
+      return 1;
+    }
+    voiceValue = created;
+    console.log(`
+${voiceSecret} neu erzeugt (Infisical prod).`);
+  }
+  if (!repo.has(voiceSecret)) {
+    if (!setGhSecret(voiceSecret, voiceValue)) {
+      console.error(`${voiceSecret} konnte nicht von Infisical nach GitHub kopiert werden.`);
+      return 1;
+    }
+    changedDev = true;
+    console.log(`
+${voiceSecret}: aus Infisical (prod) nach GitHub kopiert.`);
+  }
+  const onModal = modalHasSecret(MODAL_VOICE.secret);
+  if (onModal === null) {
+    console.log(`
+Modal nicht erreichbar (CLI fehlt oder Profil ${MODAL_VOICE.workspace} nicht angemeldet): Das Secret ${MODAL_VOICE.secret} wurde nicht geprüft.`);
+  } else if (!onModal) {
+    if (!createModalSecret(MODAL_VOICE.secret, { [voiceSecret]: voiceValue })) {
+      console.error(`Modal-Secret ${MODAL_VOICE.secret} konnte nicht angelegt werden.`);
+      return 1;
+    }
+    console.log(`
+Modal-Secret ${MODAL_VOICE.secret} angelegt (Workspace ${MODAL_VOICE.workspace}).`);
   }
 
   for (const secret of REPO_SECRETS.filter((entry) => !entry.required && !entry.fromInfisical && !repo.has(entry.name))) {

@@ -25,7 +25,7 @@ export function TalkButton({ talk, partnerName, disabled, className }: TalkButto
       size="icon"
       aria-label={label}
       aria-pressed={active}
-      title={active ? `${label} (Esc)` : partnerName ? `${label} (Erkennung und Stimme macht der Browser)` : label}
+      title={active ? `${label} (Esc)` : partnerName ? `${label} (${talk.voice === "human" ? "menschliche Stimme, nur zum Reden" : "Erkennung und Stimme macht der Browser"})` : label}
       disabled={!active && (disabled || !partnerName)}
       onClick={active ? talk.stop : talk.start}
       className={cn("rounded-full", className)}

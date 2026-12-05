@@ -8,7 +8,7 @@ import type { Talk } from "../apps/office/src/features/agents/ui/talk/useTalk";
 /** The talk button beside the microphone, and the conversation where the text field was. */
 const chef: AgentSummary = { id: "chef", name: "Chef-Agent", role: "ceo", summary: "", modelAlias: "", dailyBudgetUsd: 0, desk: { x: 0, y: 0 }, lastEvent: null, lastEventAt: null, lastThreadId: null };
 const nothing = () => undefined;
-const talk = (more: Partial<Talk> = {}): Talk => ({ supported: true, phase: "off", heard: "", saying: "", start: nothing, stop: nothing, interrupt: nothing, ...more });
+const talk = (more: Partial<Talk> = {}): Talk => ({ voice: "browser", supported: true, phase: "off", heard: "", saying: "", start: nothing, stop: nothing, interrupt: nothing, ...more });
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
 describe("the talk button of the office's input", () => {
@@ -27,6 +27,11 @@ describe("the talk button of the office's input", () => {
     expect(html).toContain('title="Mit Chef-Agent sprechen (Erkennung und Stimme macht der Browser)"');
   });
 
+  it("says of the human voice that it only talks", () => {
+    const html = renderToStaticMarkup(<TalkButton talk={talk({ voice: "human" })} partnerName="Chef-Agent" />);
+    expect(html).toContain('title="Mit Chef-Agent sprechen (menschliche Stimme, nur zum Reden)"');
+  });
+
   it("asks for one person where nobody or several are chosen", () => {
     const html = renderToStaticMarkup(<TalkButton talk={talk()} partnerName={null} />);
     expect(html).toContain('aria-label="Zum Sprechen eine Person wählen"');
@@ -38,6 +43,30 @@ describe("the talk button of the office's input", () => {
     expect(html).toContain('aria-label="Gespräch beenden"');
     expect(html).toContain('aria-pressed="true"');
     expect(html).toContain('title="Gespräch beenden (Esc)"');
+  });
+});
+
+describe("the conversation with the human voice in the input", () => {
+  const human = (more: Partial<Talk>) => talk({ voice: "human", ...more });
+
+  it("says that the voice is waking up, which can take a minute", () => {
+    const html = renderToStaticMarkup(<TalkStrip talk={human({ phase: "waking" })} partner={chef} />);
+    expect(text(html)).toContain("Chef-Agent wacht auf Die Stimme startet. Nach einer Pause dauert das bis zu einer Minute.");
+    expect(html).toContain('role="status"');
+    expect(html).not.toContain("Unterbrechen");
+  });
+
+  it("invites the owner to simply talk, into the partner's words too, and needs no button for that", () => {
+    const listening = renderToStaticMarkup(<TalkStrip talk={human({ phase: "listening" })} partner={chef} />);
+    expect(text(listening)).toContain("Chef-Agent hört zu Sag einfach hallo. Du kannst jederzeit dazwischenreden.");
+    const speaking = renderToStaticMarkup(<TalkStrip talk={human({ phase: "speaking", saying: "Hallo Ugur, was gibt es?" })} partner={chef} />);
+    expect(text(speaking)).toContain("Chef-Agent spricht Hallo Ugur, was gibt es?");
+    expect(speaking).not.toContain("Unterbrechen");
+  });
+
+  it("keeps what the partner said on the screen while the owner answers", () => {
+    const html = renderToStaticMarkup(<TalkStrip talk={human({ phase: "listening", saying: "Hallo Ugur, was gibt es?" })} partner={chef} />);
+    expect(text(html)).toContain("Chef-Agent hört zu Hallo Ugur, was gibt es?");
   });
 });
 

@@ -241,6 +241,24 @@ export async function loadChat(threadId: string): Promise<ChatView> {
   return chatView(threadId, await actor());
 }
 
+/**
+ * A spoken conversation with a human voice (ADR 0060): where the voice service is and a ticket for one conversation
+ * with this person of the office. The browser then talks to the service directly; the audio never passes this server.
+ */
+export async function openVoice(to: string, language: string): Promise<{ url: string; ticket: string } | { error: string }> {
+  try {
+    const who = await organizationAccess();
+    const { agentId, seatId } = addressOf(to);
+    assertSeat(seatId);
+    if (!/^[a-z]{2}$/.test(language)) throw new Error("Ungültige Sprache.");
+    const body = { agentId, language };
+    const { url, ticket } = await agentsApi<{ url: string; ticket: string }>("/api/voice/session", who.actor, { method: "POST", body, name: who.name, quiet: true });
+    return { url, ticket };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Das Gespräch konnte nicht beginnen." };
+  }
+}
+
 /** One-time ticket for the live WebSocket; valid for 60 seconds, consumed on connect. */
 export async function liveTicket(): Promise<string> {
   const { ticket } = await agentsApi<{ ticket: string }>("/api/live-ticket", await actor(), { method: "POST" });

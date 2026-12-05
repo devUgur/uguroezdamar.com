@@ -63,6 +63,7 @@ import { createMcpToken, listMcpDevices, revokeMcpToken } from "./mcp/tokens.ts"
 import { handleNodeLinks, handlePublicNodeLinkPoll, handlePublicNodeLinkStart } from "./nodes/link.ts";
 import { handleNodes, handlePublicNodeEnroll, handlePublicNodeSource, handlePublicNodeState } from "./nodes/routes.ts";
 import { nodeSessionName } from "./nodes/port.ts";
+import { handleVoice } from "./voice/routes.ts";
 
 // Containers of the agents (ADR 0036). Exported so activation is configuration only; unused until wrangler.jsonc binds them.
 
@@ -503,6 +504,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     const secret = await env.HUB.get(hubObjectName(caller.tenantId)).issueTicket();
     return json({ ticket: liveTicket(caller.tenantId, secret) });
   }
+  const voice = await handleVoice(request, env, caller, path);
+  if (voice) return voice;
   const nodeLinks = await handleNodeLinks(request, env, caller, path);
   if (nodeLinks) return nodeLinks;
   const nodes = await handleNodes(request, env, caller, path);

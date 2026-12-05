@@ -1,0 +1,185 @@
+"""The voice of the office on Modal: Haru-4B behind voice_server.py (ADR 0060, voice-conversation-plan.md, G2).
+
+One GPU, one conversation at a time, asleep when nobody talks. The office's browser connects directly, with a ticket
+the agent API signs; the shared key is the Modal secret `uguroezdamar-voice` (key VOICE_TICKET_SECRET, the same value
+as the GitHub secret of that name, which the API Worker gets at its deploy).
+
+Set up once (workspace ugur44ist, never viralsync-io):
+  MODAL_PROFILE=ugur44ist modal run    apps/api/modal/voice.py::download     # weights into the volume, ~10 GB
+  MODAL_PROFILE=ugur44ist modal run    apps/api/modal/voice.py::make_voices  # reference voices, a few minutes of GPU
+  MODAL_PROFILE=ugur44ist modal deploy apps/api/modal/voice.py
+Switch off:  MODAL_PROFILE=ugur44ist modal app stop uguroezdamar-voice
+
+URL: wss://ugur44ist--uguroezdamar-voice-talk.eu-west.modal.run/talk   (VOICE_URL in apps/api/wrangler.jsonc)
+"""
+
+import subprocess
+from pathlib import Path
+
+import modal
+
+HARU_COMMIT = "69442f20726c72d72c43e8ed09328dfe2aec1772"  # github.com/higurashi-ai/Haru, 2026-12-04
+WEIGHTS_REPO = "higurashi-ai/Haru-4B"
+WEIGHTS_REVISION = "8d6e83bcd3701a76fc27a764965665da1df7da78"  # huggingface.co, 2026-11-13, 10.5 GB
+MODEL_DIR = "/models/haru-4b"
+VOICE_DIR = "/models/voices"
+USAGE_DICT = "uguroezdamar-voice-usage"
+
+MINUTES = 60
+PORT = 8998
+# Measured 2026-12-05 (voice-conversation-plan.md, section 10): an A10 computes a 133 ms frame in 51 to 66 ms. An L4
+# only keeps up with the Triton codec, and not on every host.
+GPU = "A10"
+# Triton kernels where they can be used, PyTorch otherwise. They compile while the model loads.
+CODEC = "auto"
+# A frame is 133 ms; a round trip across the Atlantic would eat most of one.
+REGION = "eu"
+# Billing stops this long after the last conversation. Short: a cold start is announced on the screen ("wacht auf"),
+# an idle GPU is only paid for.
+SCALEDOWN = 3 * MINUTES
+# Longest life of one connection; voice_server.py ends a conversation earlier, as its ticket says.
+TALK_LIMIT = 60 * MINUTES
+
+image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .apt_install("git", "ffmpeg")
+    .uv_pip_install(f"haru-speech @ git+https://github.com/higurashi-ai/Haru@{HARU_COMMIT}#subdirectory=haru")
+    .env({"HF_XET_HIGH_PERFORMANCE": "1"})
+    .add_local_file(Path(__file__).parent / "voice_server.py", "/root/voice_server.py")
+)
+
+models = modal.Volume.from_name("uguroezdamar-voice", create_if_missing=True)
+
+app = modal.App("uguroezdamar-voice")
+
+
+@app.function(image=image, volumes={"/models": models}, timeout=30 * MINUTES)
+def download() -> str:
+    from huggingface_hub import snapshot_download
+
+    snapshot_download(
+        WEIGHTS_REPO,
+        revision=WEIGHTS_REVISION,
+        local_dir=MODEL_DIR,
+        allow_patterns=["config.json", "model.safetensors", "model.safetensors.index.json", "model-*.safetensors", "tokenizer.json"],
+    )
+    models.commit()
+    return ", ".join(sorted(f"{entry.name} {entry.stat().st_size / 1e9:.2f} GB" for entry in Path(MODEL_DIR).iterdir() if entry.is_file()))
+
+
+@app.function(
+    image=image,
+    gpu=GPU,
+    region=REGION,
+    # Where requests enter Modal. The default is us-east, which would send every frame across the Atlantic twice.
+    # Fixed at the first deploy of a function: to change it, rename the function.
+    routing_region="eu-west",
+    volumes={"/models": models},
+    secrets=[modal.Secret.from_name("uguroezdamar-voice")],
+    scaledown_window=SCALEDOWN,
+    # One conversation at a time on one GPU: a second container would only double the bill.
+    max_containers=1,
+    timeout=TALK_LIMIT,
+)
+@modal.concurrent(max_inputs=16)
+@modal.web_server(port=PORT, startup_timeout=5 * MINUTES)
+def talk() -> None:
+    # The server listens at once and loads the model behind it: the browser's socket opens within seconds and is told
+    # "loading" until the model is there.
+    subprocess.Popen([
+        "python", "/root/voice_server.py",
+        "--host", "0.0.0.0", "--port", str(PORT),
+        "--model", MODEL_DIR, "--voices", VOICE_DIR,
+        "--codec", CODEC,
+        "--usage-dict", USAGE_DICT,
+    ])
+
+
+def _pitch(audio, sample_rate: int) -> tuple[float, float]:
+    """Median pitch in Hz of the voiced parts and how much of the clip is voiced, by autocorrelation."""
+    import numpy as np
+
+    window = sample_rate // 25  # 40 ms
+    low, high = sample_rate // 400, sample_rate // 70  # lags of 400 Hz down to 70 Hz
+    pitches, loud = [], 0
+    count = len(audio) // window
+    for index in range(count):
+        part = audio[index * window : (index + 1) * window]
+        if float(np.sqrt(np.mean(part**2))) < 0.02:
+            continue
+        loud += 1
+        part = part - part.mean()
+        correlation = np.correlate(part, part, mode="full")[window - 1 :]
+        if correlation[0] <= 0:
+            continue
+        lag = low + int(np.argmax(correlation[low:high]))
+        if correlation[lag] / correlation[0] > 0.45:
+            pitches.append(sample_rate / lag)
+    return (float(np.median(pitches)) if pitches else 0.0), (loud / count if count else 0.0)
+
+
+@app.function(image=image, gpu=GPU, region=REGION, volumes={"/models": models}, timeout=60 * MINUTES)
+def voices(languages: list[str], candidates: int = 8, keep: int = 4, seconds: int = 22) -> dict:
+    """Reference voices nobody owns: Haru speaks without a reference, each seed in another voice it makes up.
+
+    Per language the clips with enough speech are sorted by pitch and `keep` of them, spread from low to high, become
+    `<language>-1.flac` (lowest) to `<language>-<keep>.flac`; the middle one is also `<language>.flac`, the default.
+    A real person's voice never gets here this way (plan, G-E7).
+    """
+    import json
+    from importlib import resources
+
+    import numpy as np
+    import soundfile
+    from haru.audio import SAMPLE_RATE, trim_silence
+    from haru.models import load_model
+    from haru.prompt import card_templates, render_card
+    from haru.session import DuplexConfig, DuplexSession
+
+    model = load_model(MODEL_DIR)
+    templates = card_templates()["templates"]
+    frame_samples = model.config.frame_samples
+    count = seconds * SAMPLE_RATE // frame_samples
+    silence = np.zeros(frame_samples, dtype=np.float32)
+    Path(VOICE_DIR).mkdir(parents=True, exist_ok=True)
+    listing = Path(f"{VOICE_DIR}/voices.json")
+    # A run for some languages keeps what earlier runs wrote for the others.
+    report: dict[str, list[dict]] = json.loads(listing.read_text(encoding="utf-8")) if listing.exists() else {}
+    for language in languages:
+        cards = json.loads((resources.files("haru") / "assets" / "cards" / f"{language}.json").read_text(encoding="utf-8"))
+        clips = []
+        for seed in range(1, candidates + 1):
+            card = dict(cards["chat"], gender="female" if seed % 2 else "male")
+            config = DuplexConfig(speak_first=True, max_frames=count + 1, seed=seed, codec_backend="torch")
+            session = DuplexSession(model, render_card(card, templates[language]), None, config)
+            frames = [session.start()] + [session.step(silence) for _ in range(count - 1)]
+            audio = trim_silence(np.concatenate([frame.audio for frame in frames]))
+            pitch, voiced = _pitch(audio, SAMPLE_RATE)
+            clips.append({"seed": seed, "audio": audio, "pitch": pitch, "voiced": voiced, "seconds": len(audio) / SAMPLE_RATE, "text": "".join(frame.text for frame in frames).strip()})
+        # Speech has pauses: a third of the clip above the noise floor is a clip that talks. Measured 2026-12-05: Haru's
+        # clips against silence lie between 0.3 and 0.6.
+        good = sorted((clip for clip in clips if clip["voiced"] >= 0.3 and clip["seconds"] >= 8 and clip["pitch"] > 0), key=lambda clip: clip["pitch"])
+        if not good:
+            # Nothing usable this time: the language keeps the voices it has.
+            continue
+        for stale in Path(VOICE_DIR).glob(f"{language}-*.flac"):
+            stale.unlink()
+        picks = [good[round(index * (len(good) - 1) / max(1, keep - 1))] for index in range(min(keep, len(good)))]
+        chosen = list({clip["seed"]: clip for clip in picks}.values())
+        entries = []
+        for number, clip in enumerate(chosen, start=1):
+            soundfile.write(f"{VOICE_DIR}/{language}-{number}.flac", clip["audio"], SAMPLE_RATE)
+            entries.append({"voice": f"{language}-{number}", "seed": clip["seed"], "pitch_hz": round(clip["pitch"]), "voiced": round(clip["voiced"], 2), "seconds": round(clip["seconds"], 1), "text": clip["text"][:160]})
+        soundfile.write(f"{VOICE_DIR}/{language}.flac", chosen[len(chosen) // 2]["audio"], SAMPLE_RATE)
+        report[language] = entries
+    listing.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+    models.commit()
+    return report
+
+
+@app.local_entrypoint()
+def make_voices(languages: str = "de,en,es,fr,pt,ru,ja,ko,zh", candidates: int = 8) -> None:
+    """`--languages de --candidates 24` tries again for one language where too few clips were good enough."""
+    import json
+
+    print(json.dumps(voices.remote(languages.split(","), candidates=candidates), ensure_ascii=False, indent=1))

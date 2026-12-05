@@ -33,6 +33,10 @@ export interface StagePrefs {
   textSize: TextSize;
   /** In a spoken conversation: whether the owner may speak into the partner's words. */
   talkOver: TalkOver;
+  /** Who speaks in a spoken conversation: a human voice that only talks, or the agent itself in the device's voice. */
+  talkVoice: TalkVoice;
+  /** The language of a conversation with the human voice. */
+  talkLanguage: TalkLanguage;
 }
 
 /** Who wears a name tag: whoever is selected or under the pointer, also who works or waits, everybody, nobody. */
@@ -45,6 +49,28 @@ export type NameTags = (typeof NAME_TAGS)[number];
  */
 export const TALK_OVER = ["auto", "on", "off"] as const;
 export type TalkOver = (typeof TALK_OVER)[number];
+
+/**
+ * human: a speech model with a human voice on the platform's own GPU; both sides speak at once, and it only talks.
+ * browser: the agent itself, with its tools, read aloud by the device's voice.
+ */
+export const TALK_VOICES = ["human", "browser"] as const;
+export type TalkVoice = (typeof TALK_VOICES)[number];
+
+/** The languages the human voice speaks (apps/api/src/voice/card.ts), each by its own name. */
+export const TALK_LANGUAGES = [
+  { code: "de", label: "Deutsch" },
+  { code: "en", label: "English" },
+  { code: "es", label: "Español" },
+  { code: "fr", label: "Français" },
+  { code: "pt", label: "Português" },
+  { code: "ru", label: "Русский" },
+  { code: "ja", label: "日本語" },
+  { code: "ko", label: "한국어" },
+  { code: "zh", label: "中文" },
+] as const;
+export type TalkLanguage = (typeof TALK_LANGUAGES)[number]["code"];
+const TALK_LANGUAGE_CODES = TALK_LANGUAGES.map((language) => language.code);
 
 export const TEXT_SIZES = ["compact", "normal", "large"] as const;
 export type TextSize = (typeof TEXT_SIZES)[number];
@@ -61,7 +87,7 @@ export function withSpeakers(speakers: Speakers): Partial<StagePrefs> {
   return { bubbles: speakers === "all", bubbleOnlySelected: false, bubbleSelected: speakers === "selected" };
 }
 
-export const DEFAULT_PREFS: StagePrefs = { mode: "3d", names: "selected", quality: "auto", inspectorOpen: true, inspectorWidth: 384, bubbles: false, bubbleKinds: [...BUBBLE_KINDS], bubbleMuted: [], bubbleOnlySelected: false, bubbleSelected: true, bubbleWriting: true, bubbleLong: false, stream: true, cameraFollow: true, textSize: "normal", talkOver: "auto" };
+export const DEFAULT_PREFS: StagePrefs = { mode: "3d", names: "selected", quality: "auto", inspectorOpen: true, inspectorWidth: 384, bubbles: false, bubbleKinds: [...BUBBLE_KINDS], bubbleMuted: [], bubbleOnlySelected: false, bubbleSelected: true, bubbleWriting: true, bubbleLong: false, stream: true, cameraFollow: true, textSize: "normal", talkOver: "auto", talkVoice: "human", talkLanguage: "de" };
 
 /** An agent, or the developer of one seat ("developer@node:…"). */
 const AGENT_ID = /^[A-Za-z0-9-]{1,60}(?:@[A-Za-z0-9:-]{1,70})?$/;
@@ -96,5 +122,7 @@ export function parsePrefs(stored: string | null): StagePrefs {
     cameraFollow: value.cameraFollow !== false,
     textSize: oneOf(value.textSize, TEXT_SIZES, DEFAULT_PREFS.textSize),
     talkOver: oneOf(value.talkOver, TALK_OVER, DEFAULT_PREFS.talkOver),
+    talkVoice: oneOf(value.talkVoice, TALK_VOICES, DEFAULT_PREFS.talkVoice),
+    talkLanguage: oneOf(value.talkLanguage, TALK_LANGUAGE_CODES, DEFAULT_PREFS.talkLanguage),
   };
 }

@@ -248,6 +248,61 @@ Abweichungen vom Ziel in V5, bis der Sprachkanal aus V1 steht:
 - **Kein Ton im Hintergrund.** Esc, ein anderer Empfänger und das Weglegen der Seite beenden das Gespräch; es bleibt kein Mikrofon offen.
 - **Kein Verbrauch für Sprache.** Es entstehen nur die Kosten des Agentenlaufs.
 
+### Gebaut: Gespräch mit menschlicher Stimme (05.12.2026)
+
+Der Owner hat die Stimme des Browsers gehört und abgelehnt. Seitdem ist die menschliche Stimme der Standard des Talk-Knopfs: Haru-4B (Apache-2.0, [Plan](../product/voice-conversation-plan.md)) auf einer eigenen GPU. Beide Seiten sprechen gleichzeitig; das Modell hört den Owner, während es redet, und verstummt von selbst. Die Browser-Stimme von oben bleibt als zweite Wahl, weil nur sie mit dem Agenten selbst spricht.
+
+```text
+Office (Browser)                                   apps/api (Worker oder Node-Host)
+  Talk-Knopf ── Server Action openVoice ─────────> POST /api/voice/session {agentId, language}
+                                                     Rollenkarte aus Rolle, Owner, letzten Gesprächstiteln
+                <──────── {url, ticket} ───────────  Ticket: HMAC-SHA256 mit VOICE_TICKET_SECRET, 3 Minuten gültig
+  Mikrofon ─ AudioWorklet ─ PCM 24 kHz ─┐
+                                        ▼
+        wss://…modal.run/talk   ein WebSocket, direkt zum Sprachdienst      apps/api/modal/voice_server.py
+                                        ▲                                     prüft das Ticket, lädt Haru, zählt Sekunden
+  Lautsprecher ─ AudioWorklet ─ PCM ────┘
+```
+
+| Teil | Aufgabe |
+| --- | --- |
+| `apps/api/modal/voice.py` | Modal-App `uguroezdamar-voice` im Workspace `ugur44ist`: A10, Region `eu`, Eingang `eu-west`, höchstens ein Container, drei Minuten Nachlauf. Dazu `download` (Gewichte, fester Commit) und `make_voices` (Stimmen). |
+| `apps/api/modal/voice_server.py` | Der Dienst: nimmt sofort Verbindungen an und lädt das Modell dahinter (ein Browser gibt einen Socket auf, der eine Minute nicht aufgeht). Prüft das Ticket, öffnet je Ticket genau ein Gespräch, eines zur Zeit, beantwortet jeden Mikrofonrahmen (3200 Abtastwerte, 133 ms) mit einem Rahmen der Stimme und dem gesprochenen Text. Hält die Grenzen und zählt die Sekunden je Mandant und Tag in einem `modal.Dict`. Mit `--fake` läuft er ohne GPU als Echo, für Tests der Oberfläche. |
+| `apps/api/src/voice/` | `ticket.ts` signiert, `card.ts` schreibt die Rollenkarte in neun Sprachen, `routes.ts` gibt Adresse und Ticket aus (`/api/voice`, `/api/voice/session`). Kein Cloudflare-Code; der Node-Host kann dasselbe. |
+| `apps/office/public/voice/worklets.js` | Der Audio-Thread: Mikrofon in Rahmen schneiden, Stimme über einen kleinen Puffer abspielen (Start bei zwei Rahmen, Verwerfen ab fünf), Pegel melden. |
+| `ui/talk/duplex/` | `BrowserAudio` (ein `AudioContext` mit 24 kHz für Aufnahme und Wiedergabe, Echounterdrückung des Browsers), `VoiceCall` (Ablauf eines Gesprächs, ohne Browser testbar), `protocol`. |
+| `ui/talk/useTalk` | Wählt nach `StagePrefs.talkVoice` zwischen `useVoiceTalk` (menschlich) und `useBrowserTalk`; hält den Bildschirm wach, beendet mit Esc und beim Weglegen der Seite. |
+| *Einstellungen → Darstellung* | *Stimme im Gespräch* (Menschlich, Browser) und *Sprache im Gespräch* (Deutsch, English, Español, Français, Português, Русский, 日本語, 한국어, 中文). |
+
+Protokoll des Sockets (Version im Ticket, `v1`): Die erste Nachricht des Browsers ist `{"type":"start","ticket":…}`; das Ticket steht nie in einer Adresse. Der Dienst antwortet mit `status` (`loading` beim Kaltstart, `preparing`), dann `ready`. Danach in beide Richtungen Binärnachrichten: PCM, 16 Bit, mono, 24 kHz. Dazu vom Dienst `text` (was die Stimme gerade sagt) und am Schluss `end` mit Grund und Dauer; vom Browser `stop`. Ohne Kompression: Hinter Modals Eingang gingen komprimierte Nachrichten verloren.
+
+Grenzen, alle im Dienst durchgesetzt und nicht im Browser: 30 Minuten je Gespräch und 60 Minuten je Tag (beides steht im Ticket, G-E5), Auflegen nach 90 s ohne ein Wort von beiden, nach 15 s ohne Mikrofon, ein Gespräch zur Zeit. Kosten: A10 in `eu` etwa 1,14 $ je Stunde, also rund 2 Cent je Gesprächsminute, plus drei Minuten Nachlauf je Gespräch. Der erste Anruf nach einer Pause wartet 45 bis 60 s auf den Kaltstart; das Office zeigt so lange „wacht auf“.
+
+Gemessen am 05.12.2026 gegen den ausgelieferten Dienst, mit Ton hinein und Ton heraus (17 Testgespräche, davon 11 in der endgültigen Einstellung; die Frage des Owners spricht eine Stimme von Windows: „Hallo, hier ist Ugur. Na, wie läuft es bei dir gerade? Erzähl mal, woran arbeitest du im Moment?“):
+
+| Größe | Ergebnis |
+| --- | --- |
+| Kaltstart bis `ready` | 46 bis 67 s; bei warmem Dienst 0,7 bis 1,5 s |
+| Antwort je Rahmen | im Mittel 116 bis 140 ms nach dem Senden, 95 %: 134 bis 184 ms; kein verlorener Rahmen |
+| Wartet, bis man es anspricht | in 9 von 11 Gesprächen kein Laut, solange der Owner nichts gesagt hat; einmal ein „Na, ja“, einmal ein Geräusch ohne Worte |
+| Antwortet passend zur Karte | in 10 von 11: grüßt mit Namen, fragt zurück, nennt Rolle und Arbeit („Hallo Ugur, wie geht's dir“, „ich bin gerade im Büro von Ugur und ich arbeite als Entwickler“, „ich ändere Code und ich öffne Pull Requests“); einmal blieb es bei „wie geht's? Ja“ |
+| Hineinsprechen | Der Owner spricht nach sechs Sekunden in die Antwort hinein (3 Gespräche): Haru verstummt nach spätestens fünf Sekunden; in einem der drei redete es gegen Ende wieder mit |
+| Alle vier deutschen Stimmen | je ein Gespräch, alle mit der verlangten Stimme bestätigt (`ready` nennt sie) |
+
+Zwei Einstellungen folgen aus diesen Messungen und stehen im Code:
+
+- **Der Anrufer spricht zuerst** (`speakFirst: false` in `routes.ts`). Soll Haru gegen Stille eröffnen, beginnt es mitten in einem Gespräch, das es nie gab („was gibt es zu essen“, „ich glaube das war's“): 6 von 6 Eröffnungen waren so. Angesprochen grüßt es. Das Office sagt deshalb „Sag einfach hallo“.
+- **Die Karte ist geschrieben wie Harus eigene** (`card.ts`, Vorbild `haru/assets/cards/<sprache>.json`): erst wer die Person ist, dann wie sie redet, dann die Situation als kleine Szene. Eine Karte aus Regeln („keine Werkzeuge, nimmt keine Aufträge an“) brachte Haru dazu, über die Regeln zu reden.
+
+Was diese Stufe nicht ist, und im Office auch so steht:
+
+- **Die Stimme ist nicht der Agent.** Haru lässt sich nach Gesprächsbeginn nicht steuern, hat keine Werkzeuge und kein Gedächtnis. Es weiß nur, was die Karte sagt: Rolle, Owner, Titel der letzten Gespräche. Es plaudert, auf Deutsch umgangssprachlich, versteht Namen manchmal falsch („Hallo Hugo“) und kann Unsinn erzählen. Aufträge gehen weiter über den Chat oder über die Browser-Stimme. Den Agenten selbst mit menschlicher Stimme sprechen zu lassen, ist Spur B des Plans (ASR, Agent, eigene Sprachsynthese) und noch nicht gebaut.
+- **Der Ton geht direkt zum Dienst, nicht über die API.** Das weicht von Punkt 1 der Entscheidung und von Festlegung 1 des Plans ab. Grund: Ein Durable Object je Gespräch zählt auf dem Free-Plan gegen die Tagesgrenze, die den Chat schon zweimal angehalten hat, und jeder Rahmen ginge zweimal durch den Worker. Was die Mitte leisten sollte, leistet jetzt das Ticket (wer, wie lange) und der Dienst (Grenzen, Zählung). Es fehlt dadurch die Mitschrift der Nutzerseite; die Wörter der Stimme zeigt das Office, speichert sie aber nicht.
+- **Stimmen sind erzeugt, nicht geliehen.** `make_voices` lässt Haru ohne Vorlage sprechen und behält je Sprache vier Stimmen, nach Tonhöhe geordnet (`<sprache>-1`, die tiefste, bis `-4`); alle neun Sprachen haben vier (Deutsch: 107, 166, 183 und 209 Hz). Reichen acht Versuche nicht, wie zuerst im Deutschen, holt `make_voices --languages de --candidates 24` nach, ohne die anderen Sprachen anzufassen. Jede Rolle hat je Sprache immer dieselbe. Die Stimme eines echten Menschen kommt so nie in den Dienst; eine eigene Stimme mit Einwilligung bleibt G6. Ausgewählt wurde nach Messwerten (Sprechanteil, Tonhöhe), nicht nach Gehör.
+- **Verbrauch steht noch nicht im Office.** Der Dienst zählt die Sekunden und hält die Tagesgrenze; unter *Verbrauch & Limits* erscheint das Gespräch noch nicht.
+- **Nur Entwicklung.** `VOICE_URL` steht in `wrangler.jsonc` nur unter `env.dev`. Produktion bekommt die Adresse, wenn der Owner die Stimme gehört und freigegeben hat.
+- **Nicht am echten Gerät gehört.** Geprüft sind der Dienst mit Ton über das Netz und das Office im Browser gegen den Echo-Dienst mit einem künstlichen Mikrofon. Ob die Echounterdrückung am iPhone über den Lautsprecher reicht, zeigt erst das Gerät; mit Kopfhörern ist es sicher.
+
 ## 6. Daten, Schlüssel, Verbrauch, Recht
 
 **Katalog** `apps/api/src/voice/config.ts`, gleiche Form wie `models/config.ts`. Jeder Anbieter hat:

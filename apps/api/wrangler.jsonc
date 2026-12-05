@@ -72,7 +72,10 @@
         "API_ENV": "dev",
         "OFFICE_ORIGIN": "https://office-dev.uguroezdamar.com",
         "STORAGE": { "d1": "uguroezdamar-dev", "d1Region": "WEUR", "kv": "uguroezdamar-config-dev", "r2": "uguroezdamar" },
-        "MODAL_ENABLED": "true"
+        "MODAL_ENABLED": "true",
+        // Spoken conversations with a human voice (apps/api/modal/voice.py, ADR 0060). Set here only: production
+        // gets the address once the owner has heard and released it.
+        "VOICE_URL": "wss://ugur44ist--uguroezdamar-voice-talk.eu-west.modal.run/talk"
       },
       "d1_databases": [
         {

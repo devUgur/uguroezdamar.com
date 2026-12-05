@@ -6,6 +6,7 @@ import { Block, listBox, Page } from "@/src/ui/parts";
 import { NAME_TAG_CHOICES } from "../hud/nameTags";
 import { NAME_TAGS, speakersOf, TALK_OVER, TEXT_SIZES, withSpeakers, type Speakers, type StagePrefs } from "../hud/stagePrefs";
 import { useStagePrefs } from "../hud/useStagePrefs";
+import { TalkChoices } from "./TalkChoices";
 
 interface AppearancePageProps {
   email: string;
@@ -93,9 +94,10 @@ export function AppearancePage({ email, owner, portalUrl }: AppearancePageProps)
             ]}
             onChange={(follow) => setPrefs({ cameraFollow: follow === "on" })}
           />
+          <TalkChoices prefs={prefs} setPrefs={setPrefs} />
           <Choice
             label="Im Gespräch hineinsprechen"
-            hint="Der Mitarbeiter hört auch zu, während er spricht, und verstummt, sobald du redest. Automatisch: am Computer an, am Telefon aus."
+            hint="Nur für die Browser-Stimme: Der Mitarbeiter hört auch zu, während er spricht, und verstummt, sobald du redest. Automatisch: am Computer an, am Telefon aus."
             value={prefs?.talkOver}
             options={[
               { value: "auto", label: "Automatisch" },
