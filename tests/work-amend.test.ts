@@ -50,8 +50,22 @@ describe("open work a new initiative would repeat", () => {
     expect(similarTo("Zu UGR-3: der Titel soll größer sein.", [STARTSEITE, UNTERSUCHEN]).map((work) => work.key)).toEqual(["UGR-3"]);
   });
 
-  it("compares stems, not common words", () => {
+  it("compares stems, not common words, and a path by its file name", () => {
     expect(stems("Die Schublade und die Schubladen werden nicht geschlossen")).toEqual(new Set(["schubl", "geschl"]));
+    expect(stems("Siehe apps/office/src/ui/window/StageWindow.tsx und C:\\x\\useDesk.ts")).toEqual(new Set(["siehe", "stagew", "usedes"]));
+  });
+
+  it("does not count what most of the project's open work shares (calibrated on dev, 05.12.2026)", () => {
+    // MNP-10, a home page that links the README, against the README's epic and its siblings: all say "Projekt" and "README".
+    const project = (key: string, text: string) => ({ id: key, key, kind: "task", title: text.split("\n")[0]!, status: "backlog", text });
+    const open = [
+      project("MNP-3", "Epic: README beschreibt Projekt und Entwicklung\nDas Repository soll eine README haben, die in ein bis zwei Sätzen sagt, was das Projekt ist."),
+      project("MNP-4", "AGENTS.md für das Projekt\nAGENTS.md beschreibt Zweck des Projekts, Sprache und Markdown-Regeln; README verlinkt sie."),
+      project("MNP-6", "Arbeitsweise in der README\nDer Abschnitt in der README nennt die Arbeitsweise des Projekts."),
+      project("MNP-9", "Projektgrundlagen: .gitignore, README-Entwicklungshinweise und CI für Markdown-Check\nREADME.md um einen Abschnitt Entwicklung erweitern; GitHub-Actions-Workflow prüft Markdown mit markdownlint bei push und pull_request."),
+    ];
+    expect(similarTo("Startseite für das Projekt\nEine einfache Startseite (statisches HTML, index.html), die in zwei Sätzen sagt, was das Projekt ist, auf README und Issues verlinkt.", open)).toEqual([]);
+    expect(similarTo("README und CI\nErweitere die README um einen Abschnitt Entwicklung. Lege eine GitHub-Actions-CI an, die bei jedem push und pull_request die Markdown-Dateien mit markdownlint prüft.", open).map((work) => work.key)).toEqual(["MNP-9"]);
   });
 });
 
@@ -66,6 +80,13 @@ describe("work only Ugur can do", () => {
     expect(ownerOnly("Die neue Zustandsregel hat Vitest-Tests in tests/office-stage.test.ts; pnpm test ist grün.")).toBeNull();
     expect(ownerOnly("Bestehende Tickets sind unverändert; Merge und Deploy bleiben bei Ugur.")).toBeNull();
     expect(ownerOnly("Die Seite zeigt auf dem iPhone keinen waagrechten Scrollbalken (Playwright, 390 px).")).toBeNull();
+    // The way of working, met by not merging (MNP-4, MNP-6, MNP-8 on dev).
+    expect(ownerOnly("Der PR ist gegen main gerichtet und wird nicht gemergt (Merge durch Ugur).")).toBeNull();
+    expect(ownerOnly("AGENTS.md beschreibt das Branch-Modell (main + agent/…, PR durch Ugur).")).toBeNull();
+    expect(ownerOnly("Wie Ugur entschieden hat, prüft der Test nur die schmale Ansicht.")).toBeNull();
+    expect(ownerOnly("Die Gestaltung folgt dem von Ugur freigegebenen Entwurf.")).toBeNull();
+    expect(ownerOnly("Die Farben sind durch Ugur am Gerät bestätigt.")).toMatch(/nur Ugur/);
+    expect(ownerOnly("Sichtprüfung durch Ugur auf dem Telefon.")).toMatch(/nur Ugur/);
   });
 
   it("stops a plan with such a criterion and says where it belongs", () => {
@@ -151,6 +172,22 @@ describe("work_amend and the duplicate check", () => {
     expect(task?.status).toBe("in_progress");
     expect(await h.run(created.id)).toMatchObject({ status: "running" });
     expect(h.chats.at(-1)?.text).toContain("Ugur hat das Ticket ergänzt");
+  });
+
+  it("keeps a ticket that waits for Ugur's acceptance where it is and tells how it goes back", async () => {
+    const h = office();
+    const created = (await h.request("/api/tasks", { method: "POST", body: { title: "Footer verlinken", description: "Impressum fehlt", projectId: "uguroezdamar" } })).body as { id: string };
+    await h.request(`/api/tasks/${created.id}`, { method: "PATCH", body: { status: "ready" } });
+    await h.request(`/api/tasks/${created.id}/delivery`, { method: "POST" });
+    await h.db.prepare("UPDATE workflow_steps SET status = 'done'").run();
+    await h.db.prepare("UPDATE workflow_runs SET status = 'awaiting_acceptance' WHERE task_id = ?").bind(created.id).run();
+    const prompts = h.chats.length;
+
+    const done = await h.tool("work_amend").run({ target: created.id, text: "Den Datenschutz bitte auch verlinken." }, h.context()) as { ok: boolean; note: string };
+    expect(done.note).toContain("„Ändern lassen“");
+    expect(await h.run(created.id)).toMatchObject({ status: "awaiting_acceptance" });
+    expect(h.chats.length).toBe(prompts);
+    expect((await h.db.prepare("SELECT description FROM tasks WHERE id = ?").bind(created.id).first<{ description: string }>())?.description).toContain("Den Datenschutz bitte auch verlinken.");
   });
 
   it("answers what a waiting planning asked with Ugur's words and lets it go on", async () => {

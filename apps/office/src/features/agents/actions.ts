@@ -185,7 +185,9 @@ function forGroup(text: string, names: string[], self: string): string {
 
 /** For the whole team: one run of the chef, who answers or hands on, instead of one run per agent. */
 function forTeam(text: string, team: string[], inProject: boolean): string {
-  const handOn = inProject ? "braucht es das Team, starte initiative_start" : "braucht es das Team, sag Ugur, wen er ansprechen soll";
+  const handOn = inProject
+    ? "betrifft es laufende Arbeit, ergänze sie mit work_amend; braucht es neue Arbeit des Teams, starte initiative_start"
+    : "braucht es das Team, sag Ugur, wen er ansprechen soll";
   return `${text}\n\n(An das ganze Team gerichtet. Du verteilst: beantworte selbst, was du kannst; ${handOn}. Team: ${team.join(", ")}.)`;
 }
 

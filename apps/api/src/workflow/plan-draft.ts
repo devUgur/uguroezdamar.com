@@ -85,14 +85,17 @@ export function planProblems(plan: PlanDraft): string[] {
  * waited for him after every round. A ticket is finished by the team alone; what only Ugur can check stands in the
  * description as "Bei der Abnahme durch Ugur:", and what he has to supply is asked before (ask_owner).
  */
-const BY_OWNER = /\b(?:durch|von)\s+(?:Ugur|dem Owner)\b/i;
-const OWNER_DOES = /\b(?:Ugur|der Owner)\b[^.;]{0,40}?\b(?:misst|messen|exportiert|fotografiert|bestätigt|prüft|testet|liefert|protokolliert|meldet|probiert|abnimmt|freigibt)\b/i;
+// Only a check or a delivery of his counts: "Merge durch Ugur" or "PR durch Ugur" describe the way of working, which
+// the team meets by not merging (calibrated on the 122 criteria on dev, 05.12.2026).
+const CHECK_BY_OWNER = /\b(?:Abnahme|Prüfung|Sichtprüfung|Messung|Bestätigung|Protokoll|Test|Einschätzung)\s+(?:durch|von)\s+(?:Ugur|dem Owner)\b/i;
+const DONE_BY_OWNER = /\b(?:durch|von)\s+(?:Ugur|dem Owner)\s+(?:[^\s.;,]+\s+){0,3}?(?:gemessen|bestätigt|geprüft|getestet|protokolliert|abgenommen|geliefert|ausgeführt|durchgeführt)\b/i;
+const OWNER_DOES = /\b(?:Ugur|der Owner)\b[^.;,]{0,40}?\b(?:misst|messen|exportiert|fotografiert|bestätigt|prüft|testet|liefert|protokolliert|meldet|probiert|abnimmt)\b/i;
 const ON_DEVICE = /\b(?:iPhone|iPad|Android|am Gerät|auf dem Gerät|echten Gerät|Web Inspector)\b/i;
 const MEASURED = /\b(?:gemessen\w*|Messwert\w*|Messung\w*)/i;
 
 /** Why the team cannot meet this criterion alone, or null. */
 export function ownerOnly(criterion: string): string | null {
-  if (BY_OWNER.test(criterion) || OWNER_DOES.test(criterion)) return "verlangt etwas, das nur Ugur tun kann";
+  if (CHECK_BY_OWNER.test(criterion) || DONE_BY_OWNER.test(criterion) || OWNER_DOES.test(criterion)) return "verlangt etwas, das nur Ugur tun kann";
   if (ON_DEVICE.test(criterion) && MEASURED.test(criterion)) return "verlangt eine Messung an einem Gerät, die das Team nicht machen kann";
   return null;
 }

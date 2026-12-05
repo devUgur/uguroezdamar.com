@@ -142,6 +142,8 @@ async function amendTicket(env: Env, caller: Caller, row: TargetRow, text: strin
       if (!(error instanceof WorkflowError)) throw error;
     }
   }
+  // Finished work that waits for his acceptance has no next step: only he sends it back.
+  if (run?.status === "awaiting_acceptance") return { ...base, how: `${name} ist ergänzt, wartet aber schon auf Ugurs Abnahme. Soll das Team nachbessern, drückt er bei der Abnahme „Ändern lassen“; die nächste Runde liest den Nachtrag.` };
   return { ...base, how: run ? `${name} ist ergänzt; der nächste Schritt seines Ablaufs liest den Nachtrag.` : `${name} ist ergänzt; wer es beginnt, liest den Nachtrag.` };
 }
 
