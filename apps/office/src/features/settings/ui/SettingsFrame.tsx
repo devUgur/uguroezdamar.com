@@ -6,8 +6,10 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@ugur/core";
 import { Settings2Icon } from "lucide-react";
-import { StageBackdrop } from "@ugur/ui";
+import { StageBackdrop, useIsMobile } from "@ugur/ui";
 import { lastPlace, onCloseSettings } from "@/src/lib/place";
+import { showSettings } from "@/src/lib/settingsShown";
+import { DRAWER_MS } from "@/src/ui/menuFrame";
 import { useStage } from "@/src/ui/stage";
 import { soleWindow } from "@/src/ui/window/control";
 import { StageWindow } from "@/src/ui/window/StageWindow";
@@ -46,7 +48,7 @@ function Menu({ pathname }: { pathname: string }) {
   );
 }
 
-/** As long as a window takes to go (ui/window/motion.ts). */
+/** As long as a window takes to go (ui/window/motion.ts); on a phone the drawer from below (ui/menuFrame.ts). */
 const CLOSING_MS = 180;
 
 /** How long to wait for the office before the settings open without it (it could not be loaded). */
@@ -73,13 +75,19 @@ export function SettingsFrame({ stage, children }: { stage: string; children: Re
   const scroller = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(true);
   const close = useCallback(() => setOpen(false), []);
+  const phone = useIsMobile();
   useEffect(() => onCloseSettings(close), [close]);
-  // One leaves the page once the window has gone.
+  // The office knows at once that they go: what lies beneath comes back as they leave, not once the page has changed.
+  useEffect(() => {
+    showSettings(open);
+    return () => showSettings(false);
+  }, [open]);
+  // One leaves the page once the window has gone; on a phone the drawer slides away to the end and is not cut off.
   useEffect(() => {
     if (open) return;
-    const timer = setTimeout(() => router.push(lastPlace()), CLOSING_MS);
+    const timer = setTimeout(() => router.push(lastPlace()), phone ? DRAWER_MS : CLOSING_MS);
     return () => clearTimeout(timer);
-  }, [open, router]);
+  }, [open, phone, router]);
   useEffect(() => {
     scroller.current?.scrollTo({ top: 0 });
   }, [pathname]);

@@ -5,3 +5,6 @@
  */
 export const menuDrawer =
   "data-[vaul-drawer-direction=bottom]:inset-x-(--stage-edge) data-[vaul-drawer-direction=bottom]:top-(--stage-top) data-[vaul-drawer-direction=bottom]:bottom-(--stage-edge)";
+
+/** As long as such a drawer takes to slide away: vaul's own duration. */
+export const DRAWER_MS = 500;

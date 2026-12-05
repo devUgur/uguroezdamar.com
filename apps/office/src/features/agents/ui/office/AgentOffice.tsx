@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@ugur/core";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle, StageBackdrop, useIsMobile } from "@ugur/ui";
+import { useSettingsShown } from "@/src/lib/settingsShown";
+import { DRAWER_MS } from "@/src/ui/menuFrame";
 import { useStage } from "@/src/ui/stage";
 import { equipmentOf, type OfficeOutside } from "../../links";
 import type { OfficeBoard, OfficeRoom } from "../../types";
@@ -81,8 +83,8 @@ function glide(away: boolean, from: "right" | "below", delay: "delay-0" | "delay
     away ? cn(off, "opacity-0 duration-200 ease-in") : cn("duration-500 ease-glide", delay),
   );
 }
-/** As long as a drawer from below takes to slide away (vaul's 500 ms), and the moment after it in which its content goes. */
-const DRAWER_MS = 560;
+/** As long as a drawer from below takes to slide away, and the moment after it in which its content goes. */
+const DRAWER_GONE_MS = DRAWER_MS + 60;
 
 /**
  * The office like a game: the world fills the stage, and bar, board and inspector lie over it. Scope (?project=),
@@ -110,10 +112,13 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
   // Windows lie over the world, side by side; on a phone one menu at a time. The world goes on beneath them.
   const phone = useIsMobile();
   const desk = useDesk({ windowed: !phone, active, view });
-  // On a phone a menu is a drawer from below; closing it, it still slides away. Only once it has gone does what lay
-  // beneath come back, one after the other and not into the moving drawer: the world goes on, the row fades in.
-  const drawer = useLinger(phone && desk.visible, DRAWER_MS);
-  const covered = desk.visible || drawer || !active;
+  // On a phone a menu is a drawer from below, the settings too; closing it, it still slides away. Only once it has gone
+  // does what lay beneath come back, one after the other and not into the moving drawer: the world goes on, the row
+  // fades in.
+  const settings = useSettingsShown();
+  const drawer = useLinger(phone && (desk.visible || settings), DRAWER_GONE_MS);
+  // Wider, the settings are a window and the address says when they are gone.
+  const covered = desk.visible || drawer || (!active && !phone);
   // It covers the world from the bar to the edge: the world stands still beneath, and the drawer moves alone.
   useEffect(() => {
     holdWorld("menu", drawer);
@@ -141,7 +146,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
   const open = desktop ? (prefs?.inspectorOpen ?? false) : sheet && active && view !== "chats";
   // The drawer from below lies over the whole bottom row: what would show beside it only gets in the way, and comes
   // back once the drawer has gone.
-  const sheetShown = useLinger(open && !desktop, DRAWER_MS);
+  const sheetShown = useLinger(open && !desktop, DRAWER_GONE_MS);
   const docked = covered || sheetShown;
   const selectedId = useCompanion(selection, board.seats);
   const selected = people.find((person) => person.id === selectedId) ?? null;
