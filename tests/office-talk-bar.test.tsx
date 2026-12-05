@@ -27,9 +27,11 @@ describe("the talk button of the office's input", () => {
     expect(html).toContain('title="Mit Chef-Agent sprechen (Erkennung und Stimme macht der Browser)"');
   });
 
-  it("says of the human voice that it only talks", () => {
-    const html = renderToStaticMarkup(<TalkButton talk={talk({ voice: "human" })} partnerName="Chef-Agent" />);
-    expect(html).toContain('title="Mit Chef-Agent sprechen (menschliche Stimme, nur zum Reden)"');
+  it("says of the speech model that it only chats, and of the agent that it answers itself", () => {
+    const chat = renderToStaticMarkup(<TalkButton talk={talk({ voice: "chat" })} partnerName="Chef-Agent" />);
+    expect(chat).toContain('title="Mit Chef-Agent sprechen (menschliche Stimme, nur zum Plaudern)"');
+    const agent = renderToStaticMarkup(<TalkButton talk={talk({ voice: "agent" })} partnerName="Chef-Agent" />);
+    expect(agent).toContain('title="Mit Chef-Agent sprechen (antwortet selbst, mit menschlicher Stimme)"');
   });
 
   it("asks for one person where nobody or several are chosen", () => {
@@ -46,8 +48,35 @@ describe("the talk button of the office's input", () => {
   });
 });
 
-describe("the conversation with the human voice in the input", () => {
-  const human = (more: Partial<Talk>) => talk({ voice: "human", ...more });
+describe("the conversation with the agent in a human voice in the input", () => {
+  const agent = (more: Partial<Talk>) => talk({ voice: "agent", ...more });
+
+  it("says that the voice is waking up, and offers nothing to interrupt yet", () => {
+    const html = renderToStaticMarkup(<TalkStrip talk={agent({ phase: "waking" })} partner={chef} />);
+    expect(text(html)).toContain("Chef-Agent wacht auf Die Stimme startet. Nach einer Pause dauert das bis zu einer Minute.");
+    expect(html).not.toContain("Unterbrechen");
+  });
+
+  it("says that a pause sends it and that the owner can speak into the answer", () => {
+    const html = renderToStaticMarkup(<TalkStrip talk={agent({ phase: "listening" })} partner={chef} />);
+    expect(text(html)).toContain("Chef-Agent hört zu Sprich einfach. Eine Pause schickt es ab, und du kannst jederzeit dazwischenreden.");
+    expect(html).not.toContain("Unterbrechen");
+  });
+
+  it("shows what was understood, then what is said, and keeps the button to cut in", () => {
+    const heard = renderToStaticMarkup(<TalkStrip talk={agent({ phase: "listening", heard: "Wie weit ist der Build" })} partner={chef} />);
+    expect(text(heard)).toContain("Chef-Agent hört zu Wie weit ist der Build");
+    const thinking = renderToStaticMarkup(<TalkStrip talk={agent({ phase: "thinking", heard: "Wie weit ist der Build" })} partner={chef} />);
+    expect(text(thinking)).toContain("Chef-Agent denkt nach Wie weit ist der Build");
+    expect(thinking).toContain("Unterbrechen");
+    const speaking = renderToStaticMarkup(<TalkStrip talk={agent({ phase: "speaking", heard: "Wie weit ist der Build", saying: "Er ist grün." })} partner={chef} />);
+    expect(text(speaking)).toContain("Chef-Agent spricht Er ist grün.");
+    expect(speaking).toContain("Unterbrechen");
+  });
+});
+
+describe("the conversation with the speech model that chats in the input", () => {
+  const human = (more: Partial<Talk>) => talk({ voice: "chat", ...more });
 
   it("says that the voice is waking up, which can take a minute", () => {
     const html = renderToStaticMarkup(<TalkStrip talk={human({ phase: "waking" })} partner={chef} />);

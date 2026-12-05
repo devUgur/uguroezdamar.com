@@ -9,7 +9,7 @@ interface TalkChoicesProps {
   setPrefs: (change: Partial<StagePrefs>) => void;
 }
 
-/** Settings → Darstellung: which voice a spoken conversation has, and which language the human voice speaks. */
+/** Settings → Darstellung: who speaks in a spoken conversation, and which language the human voices speak and understand. */
 export function TalkChoices({ prefs, setPrefs }: TalkChoicesProps) {
   return (
     <>
@@ -17,8 +17,8 @@ export function TalkChoices({ prefs, setPrefs }: TalkChoicesProps) {
         <div className="min-w-0 flex-1 basis-64">
           <p className="text-sm font-medium">Stimme im Gespräch</p>
           <p className="text-xs text-muted-foreground">
-            Menschlich: ein Sprachmodell auf eigener GPU. Ihr redet wie am Telefon und könnt euch ins Wort fallen; es plaudert nur und hat keine Werkzeuge. Browser: der Mitarbeiter selbst
-            antwortet mit seinen Werkzeugen, vorgelesen von der Stimme des Geräts.
+            Mitarbeiter: Er antwortet selbst, mit seinen Werkzeugen und seinem Gedächtnis, in einer menschlichen Stimme, und du kannst ihm ins Wort fallen. Plaudern: ein Sprachmodell, das nur
+            redet; ihr sprecht gleichzeitig wie am Telefon. Browser: der Mitarbeiter selbst, erkannt und vorgelesen vom Gerät.
           </p>
         </div>
         <ToggleGroup
@@ -32,8 +32,11 @@ export function TalkChoices({ prefs, setPrefs }: TalkChoicesProps) {
           }}
           aria-label="Stimme im Gespräch"
         >
-          <ToggleGroupItem value="human" className="px-2.5">
-            Menschlich
+          <ToggleGroupItem value="agent" className="px-2.5">
+            Mitarbeiter
+          </ToggleGroupItem>
+          <ToggleGroupItem value="chat" className="px-2.5">
+            Plaudern
           </ToggleGroupItem>
           <ToggleGroupItem value="browser" className="px-2.5">
             Browser
@@ -45,7 +48,9 @@ export function TalkChoices({ prefs, setPrefs }: TalkChoicesProps) {
           <p id="talk-language" className="text-sm font-medium">
             Sprache im Gespräch
           </p>
-          <p className="text-xs text-muted-foreground">Gilt für die menschliche Stimme. Die Stimmen sind erzeugt und gehören niemandem; jede Sprache hat ihre eigenen.</p>
+          <p className="text-xs text-muted-foreground">
+            Gilt für die menschlichen Stimmen: In dieser Sprache wird gesprochen und verstanden. Die Stimmen sind erzeugt und gehören niemandem; jede Sprache hat ihre eigenen.
+          </p>
         </div>
         <Select
           value={prefs?.talkLanguage ?? ""}
@@ -53,7 +58,7 @@ export function TalkChoices({ prefs, setPrefs }: TalkChoicesProps) {
             const language = TALK_LANGUAGES.find((option) => option.code === next);
             if (language) setPrefs({ talkLanguage: language.code });
           }}
-          disabled={!prefs || prefs.talkVoice !== "human"}
+          disabled={!prefs || prefs.talkVoice === "browser"}
         >
           <SelectTrigger aria-labelledby="talk-language" className="h-9 w-40">
             <SelectValue />

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { voiceCard, voiceLanguage, voiceOf, VOICE_LANGUAGES } from "../apps/api/src/voice/card.ts";
 import { VOICE_DAILY_SECONDS, VOICE_SESSION_SECONDS, VOICE_TICKET_SECONDS } from "../apps/api/src/voice/routes.ts";
 import { signVoiceTicket, type VoiceTicket } from "../apps/api/src/voice/ticket.ts";
+import { AGENTS } from "../apps/api/src/agents/registry.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
 /**
@@ -12,6 +13,7 @@ import { apiHarness } from "./_helpers/api-env.ts";
  */
 const SECRET = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const URL_OF_SERVICE = "wss://voice.test/talk";
+const URL_OF_SPEECH = "wss://speech.test/talk";
 
 function payloadOf(ticket: string): VoiceTicket {
   return JSON.parse(Buffer.from(ticket.split(".")[1] ?? "", "base64url").toString("utf8")) as VoiceTicket;
@@ -122,12 +124,13 @@ describe("/api/voice", () => {
     const [version, payload, signature] = body.ticket.split(".");
     expect(signature).toBe(createHmac("sha256", SECRET).update(`${version}.${payload}`).digest("base64url"));
     const ticket = payloadOf(body.ticket);
-    expect(ticket).toMatchObject({ tenant: "owner", language: "en", voice: body.voice, speakFirst: false, maxSeconds: VOICE_SESSION_SECONDS, dailySeconds: VOICE_DAILY_SECONDS });
+    expect(ticket).toMatchObject({ lane: "chat", tenant: "owner", language: "en", voice: body.voice, speakFirst: false, maxSeconds: VOICE_SESSION_SECONDS, dailySeconds: VOICE_DAILY_SECONDS });
     expect(ticket.sid).toMatch(/^[0-9a-f-]{36}$/);
     expect(ticket.exp).toBeGreaterThanOrEqual(before + VOICE_TICKET_SECONDS);
     expect(ticket.exp).toBeLessThanOrEqual(before + VOICE_TICKET_SECONDS + 5);
-    expect(ticket.card.other_name).toBe("Ugur");
-    expect(ticket.card.persona).toContain("Ugur's office");
+    expect(ticket.card?.other_name).toBe("Ugur");
+    expect(ticket.card?.persona).toContain("Ugur's office");
+    expect(ticket.hints).toBeUndefined();
     // The key itself never travels.
     expect(JSON.stringify(opened.body)).not.toContain(SECRET);
   });
@@ -137,7 +140,45 @@ describe("/api/voice", () => {
     const thread = (await h.request("/api/threads", { method: "POST", body: { agentId: "developer" } })).body as { id: string };
     await h.env.DB.prepare("UPDATE threads SET title = ? WHERE id = ?").bind("Kontaktformular prüfen", thread.id).run();
     const opened = await h.request("/api/voice/session", { method: "POST", body: { agentId: "developer" } });
-    expect(payloadOf((opened.body as { ticket: string }).ticket).card.situation).toContain("„Kontaktformular prüfen“");
+    expect(payloadOf((opened.body as { ticket: string }).ticket).card?.situation).toContain("„Kontaktformular prüfen“");
+  });
+
+  it("gives the agent itself ears and a voice in its own lane, at its own service", async () => {
+    const both = apiHarness({ VOICE_URL: URL_OF_SERVICE, VOICE_SPEECH_URL: URL_OF_SPEECH, VOICE_TICKET_SECRET: SECRET });
+    expect((await both.request("/api/voice")).body).toMatchObject({ enabled: true, agent: true });
+
+    const opened = await both.request("/api/voice/session", { method: "POST", body: { agentId: "developer", language: "de", lane: "agent" }, headers: { "x-portal-actor-name": "Ugur" } });
+    expect(opened.status).toBe(200);
+    const body = opened.body as { url: string; ticket: string; lane: string; language: string; voice: string };
+    expect(body).toMatchObject({ url: URL_OF_SPEECH, lane: "agent", language: "de" });
+    // The same person has the same voice in both lanes.
+    const chat = (await both.request("/api/voice/session", { method: "POST", body: { agentId: "developer", language: "de" } })).body as { url: string; voice: string; lane: string };
+    expect(chat).toMatchObject({ url: URL_OF_SERVICE, lane: "chat", voice: body.voice });
+
+    const ticket = payloadOf(body.ticket);
+    expect(ticket).toMatchObject({ lane: "agent", tenant: "owner", language: "de", voice: body.voice, maxSeconds: VOICE_SESSION_SECONDS, dailySeconds: VOICE_DAILY_SECONDS });
+    // The agent knows who it is: its ears only learn how the names around it are written.
+    expect(ticket.card).toBeUndefined();
+    expect(ticket.speakFirst).toBeUndefined();
+    expect(ticket.hints).toContain("Ugur");
+    expect(ticket.hints).toContain(AGENTS.developer!.name);
+    expect((ticket.hints ?? "").length).toBeLessThanOrEqual(200);
+    const [version, payload, signature] = body.ticket.split(".");
+    expect(signature).toBe(createHmac("sha256", SECRET).update(`${version}.${payload}`).digest("base64url"));
+  });
+
+  it("switches each lane on by its own address, and knows no third", async () => {
+    const chatOnly = apiHarness({ VOICE_URL: URL_OF_SERVICE, VOICE_TICKET_SECRET: SECRET });
+    expect((await chatOnly.request("/api/voice")).body).toMatchObject({ enabled: true, agent: false });
+    expect((await chatOnly.request("/api/voice/session", { method: "POST", body: { agentId: "developer", lane: "agent" } })).status).toBe(503);
+    expect((await chatOnly.request("/api/voice/session", { method: "POST", body: { agentId: "developer", lane: "chat" } })).status).toBe(200);
+
+    const agentOnly = apiHarness({ VOICE_SPEECH_URL: URL_OF_SPEECH, VOICE_TICKET_SECRET: SECRET });
+    expect((await agentOnly.request("/api/voice")).body).toMatchObject({ enabled: false, agent: true });
+    expect((await agentOnly.request("/api/voice/session", { method: "POST", body: { agentId: "developer", lane: "agent" } })).status).toBe(200);
+    expect((await agentOnly.request("/api/voice/session", { method: "POST", body: { agentId: "developer" } })).status).toBe(503);
+    expect((await agentOnly.request("/api/voice/session", { method: "POST", body: { agentId: "developer", lane: "phone" } })).status).toBe(400);
+    expect((await agentOnly.request("/api/voice/session", { method: "POST", body: { agentId: "developer", lane: 7 } })).status).toBe(400);
   });
 
   it("refuses an unknown person, a broken body, another method and a caller without the service token", async () => {

@@ -245,13 +245,14 @@ export async function loadChat(threadId: string): Promise<ChatView> {
  * A spoken conversation with a human voice (ADR 0060): where the voice service is and a ticket for one conversation
  * with this person of the office. The browser then talks to the service directly; the audio never passes this server.
  */
-export async function openVoice(to: string, language: string): Promise<{ url: string; ticket: string } | { error: string }> {
+export async function openVoice(to: string, language: string, lane: "chat" | "agent" = "chat"): Promise<{ url: string; ticket: string } | { error: string }> {
   try {
     const who = await organizationAccess();
     const { agentId, seatId } = addressOf(to);
     assertSeat(seatId);
     if (!/^[a-z]{2}$/.test(language)) throw new Error("Ungültige Sprache.");
-    const body = { agentId, language };
+    if (lane !== "chat" && lane !== "agent") throw new Error("Unbekannte Art von Gespräch.");
+    const body = { agentId, language, lane };
     const { url, ticket } = await agentsApi<{ url: string; ticket: string }>("/api/voice/session", who.actor, { method: "POST", body, name: who.name, quiet: true });
     return { url, ticket };
   } catch (error) {

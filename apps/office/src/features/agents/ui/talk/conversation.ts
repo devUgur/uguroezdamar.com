@@ -47,6 +47,12 @@ export interface ConversationParts {
   onError: (message: string) => void;
   onChange: (state: TalkState) => void;
   /**
+   * Ears and mouth that have to be woken first (a voice on a GPU that sleeps): the conversation waits for it before
+   * the owner's first turn, and `rest` lets them sleep again when it ends. Called inside the tap that starts it.
+   */
+  wake?: () => Promise<void>;
+  rest?: () => void;
+  /**
    * The owner may speak into the partner's words: the ears stay open while the partner has the turn. Without it
    * nobody listens then, and the owner interrupts with a button.
    */
@@ -99,13 +105,26 @@ export class Conversation {
     this.answer = null;
     this.stale = false;
     this.voiced = "";
-    this.listen();
+    if (!this.parts.wake) return this.listen();
+    const turn = (this.turns += 1);
+    this.set({ phase: "waking", heard: "", saying: "" });
+    this.parts.wake().then(
+      () => {
+        if (turn === this.turns && this.current.phase === "waking") this.listen();
+      },
+      (error: unknown) => {
+        if (turn !== this.turns) return;
+        this.stop();
+        this.parts.onError(error instanceof Error && error.message ? error.message : "Das Gespräch konnte nicht beginnen.");
+      },
+    );
   }
 
   stop(): void {
     this.turns += 1;
     this.ears.stop();
     this.mouth.cancel();
+    this.parts.rest?.();
     this.answer = null;
     this.set(SILENT);
   }

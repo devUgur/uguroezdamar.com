@@ -1,16 +1,23 @@
-"""The voice of the office on Modal: Haru-4B behind voice_server.py (ADR 0060, voice-conversation-plan.md, G2).
+"""The voices of the office on Modal (ADR 0060, voice-conversation-plan.md). Two services, each its own GPU:
 
-One GPU, one conversation at a time, asleep when nobody talks. The office's browser connects directly, with a ticket
+  talk   lane A: Haru-4B behind voice_server.py. A speech model that chats; both sides speak at once.
+  speak  lane B: the agent's own ears and voice behind speech_server.py. Whisper listens, Qwen3-TTS speaks the
+         agent's sentences with the same reference voices.
+
+One conversation at a time each, asleep when nobody talks. The office's browser connects directly, with a ticket
 the agent API signs; the shared key is the Modal secret `uguroezdamar-voice` (key VOICE_TICKET_SECRET, the same value
 as the GitHub secret of that name, which the API Worker gets at its deploy).
 
 Set up once (workspace ugur44ist, never viralsync-io):
-  MODAL_PROFILE=ugur44ist modal run    apps/api/modal/voice.py::download     # weights into the volume, ~10 GB
-  MODAL_PROFILE=ugur44ist modal run    apps/api/modal/voice.py::make_voices  # reference voices, a few minutes of GPU
+  MODAL_PROFILE=ugur44ist modal run    apps/api/modal/voice.py::download         # Haru's weights into the volume, ~10 GB
+  MODAL_PROFILE=ugur44ist modal run    apps/api/modal/voice.py::make_voices      # reference voices, a few minutes of GPU
+  MODAL_PROFILE=ugur44ist modal run    apps/api/modal/voice.py::download_speech  # Whisper and Qwen3-TTS, ~6 GB
   MODAL_PROFILE=ugur44ist modal deploy apps/api/modal/voice.py
 Switch off:  MODAL_PROFILE=ugur44ist modal app stop uguroezdamar-voice
 
-URL: wss://ugur44ist--uguroezdamar-voice-talk.eu-west.modal.run/talk   (VOICE_URL in apps/api/wrangler.jsonc)
+URLs (apps/api/wrangler.jsonc):
+  VOICE_URL         wss://ugur44ist--uguroezdamar-voice-talk.eu-west.modal.run/talk
+  VOICE_SPEECH_URL  wss://ugur44ist--uguroezdamar-voice-speak.eu-west.modal.run/talk
 """
 
 import subprocess
@@ -25,8 +32,19 @@ MODEL_DIR = "/models/haru-4b"
 VOICE_DIR = "/models/voices"
 USAGE_DICT = "uguroezdamar-voice-usage"
 
+
+# Lane B. Measured 2026-12-05 on an A10 (agent-voice.md): Qwen3-TTS 1.7B gives its first audio after 0.18 s and makes
+# speech twice as fast as it is spoken; Whisper turbo writes down eight seconds of German in 0.15 s. Both hold 6 GB.
+TTS_REPO = "Qwen/Qwen3-TTS-12Hz-1.7B-Base"  # Apache-2.0
+TTS_REVISION = "fd4b254389122332181a7c3db7f27e918eec64e3"  # huggingface.co, 2026-01-23
+TTS_DIR = "/models/qwen3-tts"
+ASR_REPO = "openai/whisper-large-v3-turbo"  # MIT
+ASR_REVISION = "41f01f3fe87f28c78e2fbf8b568835947dd65ed9"  # huggingface.co, 2024-10-04
+ASR_DIR = "/models/whisper"
+
 MINUTES = 60
 PORT = 8998
+SPEECH_PORT = 8997
 # Measured 2026-12-05 (voice-conversation-plan.md, section 10): an A10 computes a 133 ms frame in 51 to 66 ms. An L4
 # only keeps up with the Triton codec, and not on every host.
 GPU = "A10"
@@ -46,6 +64,18 @@ image = (
     .uv_pip_install(f"haru-speech @ git+https://github.com/higurashi-ai/Haru@{HARU_COMMIT}#subdirectory=haru")
     .env({"HF_XET_HIGH_PERFORMANCE": "1"})
     .add_local_file(Path(__file__).parent / "voice_server.py", "/root/voice_server.py")
+)
+
+# Its own image: Haru and Qwen3-TTS each pin their own version of transformers.
+speech_image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .apt_install("ffmpeg", "libsndfile1", "sox")
+    # faster-qwen3-tts replays the synthesis from CUDA graphs. transformers 5.15.1 is the version its Qwen3-TTS build
+    # was made for; 5.24 no longer loads it.
+    .uv_pip_install("faster-qwen3-tts==0.5.4", "transformers==5.15.1", "silero-vad==6.3", "aiohttp", "soundfile", "numpy")
+    .env({"HF_XET_HIGH_PERFORMANCE": "1"})
+    .add_local_file(Path(__file__).parent / "voice_server.py", "/root/voice_server.py")
+    .add_local_file(Path(__file__).parent / "speech_server.py", "/root/speech_server.py")
 )
 
 models = modal.Volume.from_name("uguroezdamar-voice", create_if_missing=True)
@@ -91,6 +121,40 @@ def talk() -> None:
         "--host", "0.0.0.0", "--port", str(PORT),
         "--model", MODEL_DIR, "--voices", VOICE_DIR,
         "--codec", CODEC,
+        "--usage-dict", USAGE_DICT,
+    ])
+
+
+@app.function(image=speech_image, volumes={"/models": models}, timeout=30 * MINUTES)
+def download_speech() -> str:
+    from huggingface_hub import snapshot_download
+
+    snapshot_download(TTS_REPO, revision=TTS_REVISION, local_dir=TTS_DIR)
+    snapshot_download(ASR_REPO, revision=ASR_REVISION, local_dir=ASR_DIR, ignore_patterns=["*.md", ".gitattributes"])
+    models.commit()
+    return ", ".join(
+        f"{folder}: {sum(entry.stat().st_size for entry in Path(folder).rglob('*') if entry.is_file()) / 1e9:.2f} GB" for folder in (TTS_DIR, ASR_DIR)
+    )
+
+
+@app.function(
+    image=speech_image,
+    gpu=GPU,
+    region=REGION,
+    routing_region="eu-west",
+    volumes={"/models": models},
+    secrets=[modal.Secret.from_name("uguroezdamar-voice")],
+    scaledown_window=SCALEDOWN,
+    max_containers=1,
+    timeout=TALK_LIMIT,
+)
+@modal.concurrent(max_inputs=16)
+@modal.web_server(port=SPEECH_PORT, startup_timeout=5 * MINUTES)
+def speak() -> None:
+    subprocess.Popen([
+        "python", "/root/speech_server.py",
+        "--host", "0.0.0.0", "--port", str(SPEECH_PORT),
+        "--tts", TTS_DIR, "--asr", ASR_DIR, "--voices", VOICE_DIR,
         "--usage-dict", USAGE_DICT,
     ])
 

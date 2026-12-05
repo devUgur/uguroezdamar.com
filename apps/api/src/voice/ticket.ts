@@ -18,17 +18,29 @@ export interface VoiceCard {
   backchannel: "low" | "mid" | "high";
 }
 
+/**
+ * chat: a speech model talks (Haru, voice_server.py); it knows its card and nothing else.
+ * agent: the agent itself is given ears and a voice (speech_server.py); the conversation stays the office's.
+ */
+export const VOICE_LANES = ["chat", "agent"] as const;
+export type VoiceLane = (typeof VOICE_LANES)[number];
+
 export interface VoiceTicket {
   /** One conversation; the service opens each id once. */
   sid: string;
+  /** A ticket opens the lane it was signed for and no other. */
+  lane: VoiceLane;
   /** Unix seconds until which the conversation may begin. */
   exp: number;
   tenant: string;
   language: string;
   /** A reference voice of the service, or "" for the language's own. */
   voice: string;
-  card: VoiceCard;
-  speakFirst: boolean;
+  /** Lane chat: who the speech model is. */
+  card?: VoiceCard;
+  speakFirst?: boolean;
+  /** Lane agent: names the conversation is likely to hold, for the speech recognition. */
+  hints?: string;
   /** Longest conversation and the day's allowance, both in seconds; the service keeps them. */
   maxSeconds: number;
   dailySeconds: number;

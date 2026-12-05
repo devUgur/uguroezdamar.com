@@ -25,11 +25,24 @@ function refusal(error: unknown): Error {
  * without a headset. Capture and playout live in one AudioContext at 24 kHz and share its clock, so they never drift
  * apart.
  */
+export interface AudioTuning {
+  /** Samples in a microphone frame; shorter frames tell sooner that the owner speaks. */
+  frameSamples?: number;
+  /** Playing begins once this much waits, and more than `mostSamples` waiting is dropped as lag. */
+  startSamples?: number;
+  mostSamples?: number;
+}
+
+/** How loud the partner stays while somebody may be speaking into it. */
+const DUCKED = 0.25;
+
 export class BrowserAudio implements CallAudio {
   private context: AudioContext | null = null;
   private stream: MediaStream | null = null;
   private playout: AudioWorkletNode | null = null;
   private closed = false;
+
+  constructor(private readonly tuning: AudioTuning = {}) {}
 
   static supported(): boolean {
     return (
@@ -69,7 +82,12 @@ export class BrowserAudio implements CallAudio {
       return;
     }
     this.stream = stream;
-    const capture = new AudioWorkletNode(context, "voice-capture", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+    const capture = new AudioWorkletNode(context, "voice-capture", {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
+      processorOptions: { frameSamples: this.tuning.frameSamples ?? VOICE_FRAME_SAMPLES },
+    });
     capture.port.onmessage = (event: MessageEvent<{ type: string; pcm: ArrayBuffer }>) => {
       if (event.data.type === "frame") handlers.onFrame(event.data.pcm);
     };
@@ -80,10 +98,10 @@ export class BrowserAudio implements CallAudio {
       numberOfInputs: 0,
       numberOfOutputs: 1,
       outputChannelCount: [1],
-      processorOptions: { startSamples: 2 * VOICE_FRAME_SAMPLES, mostSamples: 5 * VOICE_FRAME_SAMPLES },
+      processorOptions: { startSamples: this.tuning.startSamples ?? 2 * VOICE_FRAME_SAMPLES, mostSamples: this.tuning.mostSamples ?? 5 * VOICE_FRAME_SAMPLES },
     });
-    playout.port.onmessage = (event: MessageEvent<{ type: string; level: number }>) => {
-      if (event.data.type === "level") handlers.onLevel(event.data.level);
+    playout.port.onmessage = (event: MessageEvent<{ type: string; level: number; waiting: number }>) => {
+      if (event.data.type === "level") handlers.onLevel(event.data.level, event.data.waiting);
     };
     playout.connect(context.destination);
     this.playout = playout;
@@ -91,6 +109,14 @@ export class BrowserAudio implements CallAudio {
 
   play(pcm: ArrayBuffer): void {
     this.playout?.port.postMessage({ type: "frame", pcm }, [pcm]);
+  }
+
+  clear(): void {
+    this.playout?.port.postMessage({ type: "clear" });
+  }
+
+  duck(on: boolean): void {
+    this.playout?.port.postMessage({ type: "gain", value: on ? DUCKED : 1 });
   }
 
   close(): void {

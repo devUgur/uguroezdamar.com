@@ -97,7 +97,7 @@ export function AppearancePage({ email, owner, portalUrl }: AppearancePageProps)
           <TalkChoices prefs={prefs} setPrefs={setPrefs} />
           <Choice
             label="Im Gespräch hineinsprechen"
-            hint="Nur für die Browser-Stimme: Der Mitarbeiter hört auch zu, während er spricht, und verstummt, sobald du redest. Automatisch: am Computer an, am Telefon aus."
+            hint="Der Mitarbeiter hört auch zu, während er spricht, und verstummt, sobald du redest. Automatisch: mit menschlicher Stimme an; mit der Browser-Stimme am Computer an, am Telefon aus."
             value={prefs?.talkOver}
             options={[
               { value: "auto", label: "Automatisch" },

@@ -71,6 +71,8 @@ export interface Env {
    * voice are on where this and VOICE_TICKET_SECRET are set.
    */
   VOICE_URL?: string;
+  /** The same for the lane in which the agent itself listens and speaks (apps/api/modal/speech_server.py). */
+  VOICE_SPEECH_URL?: string;
   /** workers.dev subdomain of the account; preview URLs are built from it (ADR 0036). */
   CF_WORKERS_SUBDOMAIN?: string;
 

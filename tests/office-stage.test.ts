@@ -87,10 +87,13 @@ describe("how somebody likes to see the office", () => {
     expect(DEFAULT_PREFS.talkOver).toBe("auto");
     expect(parsePrefs(JSON.stringify({ talkOver: "on" })).talkOver).toBe("on");
     expect(parsePrefs(JSON.stringify({ talkOver: "always" })).talkOver).toBe("auto");
-    // The human voice is the default; the browser's is the choice for work with tools.
-    expect(DEFAULT_PREFS.talkVoice).toBe("human");
+    // The agent itself in a human voice is the default; the speech model that only chats and the device's voice are choices.
+    expect(DEFAULT_PREFS.talkVoice).toBe("agent");
     expect(parsePrefs(JSON.stringify({ talkVoice: "browser" })).talkVoice).toBe("browser");
-    expect(parsePrefs(JSON.stringify({ talkVoice: "robot" })).talkVoice).toBe("human");
+    expect(parsePrefs(JSON.stringify({ talkVoice: "chat" })).talkVoice).toBe("chat");
+    // What an earlier version stored ("human": the speech model) and anything unknown fall back to the default.
+    expect(parsePrefs(JSON.stringify({ talkVoice: "human" })).talkVoice).toBe("agent");
+    expect(parsePrefs(JSON.stringify({ talkVoice: "robot" })).talkVoice).toBe("agent");
     expect(DEFAULT_PREFS.talkLanguage).toBe("de");
     expect(parsePrefs(JSON.stringify({ talkLanguage: "ja" })).talkLanguage).toBe("ja");
     expect(parsePrefs(JSON.stringify({ talkLanguage: "tlh" })).talkLanguage).toBe("de");

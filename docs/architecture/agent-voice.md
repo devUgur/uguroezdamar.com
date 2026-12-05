@@ -250,7 +250,7 @@ Abweichungen vom Ziel in V5, bis der Sprachkanal aus V1 steht:
 
 ### Gebaut: Gespräch mit menschlicher Stimme (05.12.2026)
 
-Der Owner hat die Stimme des Browsers gehört und abgelehnt. Seitdem ist die menschliche Stimme der Standard des Talk-Knopfs: Haru-4B (Apache-2.0, [Plan](../product/voice-conversation-plan.md)) auf einer eigenen GPU. Beide Seiten sprechen gleichzeitig; das Modell hört den Owner, während es redet, und verstummt von selbst. Die Browser-Stimme von oben bleibt als zweite Wahl, weil nur sie mit dem Agenten selbst spricht.
+Der Owner hat die Stimme des Browsers gehört und abgelehnt. Die erste menschliche Stimme des Talk-Knopfs war Haru-4B (Apache-2.0, [Plan](../product/voice-conversation-plan.md)) auf einer eigenen GPU. Beide Seiten sprechen gleichzeitig; das Modell hört den Owner, während es redet, und verstummt von selbst. Seit dem [nächsten Abschnitt](#gebaut-der-agent-selbst-mit-menschlicher-stimme-05122026) heißt diese Wahl *Plaudern*; Standard ist der Agent selbst mit menschlicher Stimme.
 
 ```text
 Office (Browser)                                   apps/api (Worker oder Node-Host)
@@ -271,8 +271,8 @@ Office (Browser)                                   apps/api (Worker oder Node-Ho
 | `apps/api/src/voice/` | `ticket.ts` signiert, `card.ts` schreibt die Rollenkarte in neun Sprachen, `routes.ts` gibt Adresse und Ticket aus (`/api/voice`, `/api/voice/session`). Kein Cloudflare-Code; der Node-Host kann dasselbe. |
 | `apps/office/public/voice/worklets.js` | Der Audio-Thread: Mikrofon in Rahmen schneiden, Stimme über einen kleinen Puffer abspielen (Start bei zwei Rahmen, Verwerfen ab fünf), Pegel melden. |
 | `ui/talk/duplex/` | `BrowserAudio` (ein `AudioContext` mit 24 kHz für Aufnahme und Wiedergabe, Echounterdrückung des Browsers), `VoiceCall` (Ablauf eines Gesprächs, ohne Browser testbar), `protocol`. |
-| `ui/talk/useTalk` | Wählt nach `StagePrefs.talkVoice` zwischen `useVoiceTalk` (menschlich) und `useBrowserTalk`; hält den Bildschirm wach, beendet mit Esc und beim Weglegen der Seite. |
-| *Einstellungen → Darstellung* | *Stimme im Gespräch* (Menschlich, Browser) und *Sprache im Gespräch* (Deutsch, English, Español, Français, Português, Русский, 日本語, 한국어, 中文). |
+| `ui/talk/useTalk` | Wählt nach `StagePrefs.talkVoice` zwischen `useAgentTalk` (der Agent selbst, nächster Abschnitt), `useVoiceTalk` (Plaudern mit Haru) und `useBrowserTalk`; hält den Bildschirm wach, beendet mit Esc und beim Weglegen der Seite. |
+| *Einstellungen → Darstellung* | *Stimme im Gespräch* (Mitarbeiter, Plaudern, Browser) und *Sprache im Gespräch* (Deutsch, English, Español, Français, Português, Русский, 日本語, 한국어, 中文). |
 
 Protokoll des Sockets (Version im Ticket, `v1`): Die erste Nachricht des Browsers ist `{"type":"start","ticket":…}`; das Ticket steht nie in einer Adresse. Der Dienst antwortet mit `status` (`loading` beim Kaltstart, `preparing`), dann `ready`. Danach in beide Richtungen Binärnachrichten: PCM, 16 Bit, mono, 24 kHz. Dazu vom Dienst `text` (was die Stimme gerade sagt) und am Schluss `end` mit Grund und Dauer; vom Browser `stop`. Ohne Kompression: Hinter Modals Eingang gingen komprimierte Nachrichten verloren.
 
@@ -296,12 +296,75 @@ Zwei Einstellungen folgen aus diesen Messungen und stehen im Code:
 
 Was diese Stufe nicht ist, und im Office auch so steht:
 
-- **Die Stimme ist nicht der Agent.** Haru lässt sich nach Gesprächsbeginn nicht steuern, hat keine Werkzeuge und kein Gedächtnis. Es weiß nur, was die Karte sagt: Rolle, Owner, Titel der letzten Gespräche. Es plaudert, auf Deutsch umgangssprachlich, versteht Namen manchmal falsch („Hallo Hugo“) und kann Unsinn erzählen. Aufträge gehen weiter über den Chat oder über die Browser-Stimme. Den Agenten selbst mit menschlicher Stimme sprechen zu lassen, ist Spur B des Plans (ASR, Agent, eigene Sprachsynthese) und noch nicht gebaut.
+- **Die Stimme ist nicht der Agent.** Haru lässt sich nach Gesprächsbeginn nicht steuern, hat keine Werkzeuge und kein Gedächtnis. Es weiß nur, was die Karte sagt: Rolle, Owner, Titel der letzten Gespräche. Es plaudert, auf Deutsch umgangssprachlich, versteht Namen manchmal falsch („Hallo Hugo“) und kann Unsinn erzählen. Aufträge gehen über den Chat oder über die Wahl *Mitarbeiter*: Dort spricht der Agent selbst mit menschlicher Stimme (Spur B des Plans, nächster Abschnitt).
 - **Der Ton geht direkt zum Dienst, nicht über die API.** Das weicht von Punkt 1 der Entscheidung und von Festlegung 1 des Plans ab. Grund: Ein Durable Object je Gespräch zählt auf dem Free-Plan gegen die Tagesgrenze, die den Chat schon zweimal angehalten hat, und jeder Rahmen ginge zweimal durch den Worker. Was die Mitte leisten sollte, leistet jetzt das Ticket (wer, wie lange) und der Dienst (Grenzen, Zählung). Es fehlt dadurch die Mitschrift der Nutzerseite; die Wörter der Stimme zeigt das Office, speichert sie aber nicht.
 - **Stimmen sind erzeugt, nicht geliehen.** `make_voices` lässt Haru ohne Vorlage sprechen und behält je Sprache vier Stimmen, nach Tonhöhe geordnet (`<sprache>-1`, die tiefste, bis `-4`); alle neun Sprachen haben vier (Deutsch: 107, 166, 183 und 209 Hz). Reichen acht Versuche nicht, wie zuerst im Deutschen, holt `make_voices --languages de --candidates 24` nach, ohne die anderen Sprachen anzufassen. Jede Rolle hat je Sprache immer dieselbe. Die Stimme eines echten Menschen kommt so nie in den Dienst; eine eigene Stimme mit Einwilligung bleibt G6. Ausgewählt wurde nach Messwerten (Sprechanteil, Tonhöhe), nicht nach Gehör.
 - **Verbrauch steht noch nicht im Office.** Der Dienst zählt die Sekunden und hält die Tagesgrenze; unter *Verbrauch & Limits* erscheint das Gespräch noch nicht.
 - **Nur Entwicklung.** `VOICE_URL` steht in `wrangler.jsonc` nur unter `env.dev`. Produktion bekommt die Adresse, wenn der Owner die Stimme gehört und freigegeben hat.
 - **Nicht am echten Gerät gehört.** Geprüft sind der Dienst mit Ton über das Netz und das Office im Browser gegen den Echo-Dienst mit einem künstlichen Mikrofon. Ob die Echounterdrückung am iPhone über den Lautsprecher reicht, zeigt erst das Gerät; mit Kopfhörern ist es sicher.
+
+### Gebaut: Der Agent selbst mit menschlicher Stimme (05.12.2026)
+
+Haru klingt menschlich, ist aber nicht der Agent. Der Owner will beides: mit dem Mitarbeiter selbst reden, der seine Werkzeuge und sein Gedächtnis hat, in einer menschlichen Stimme, und ihm ins Wort fallen können. Das ist Spur B des [Plans](../product/voice-conversation-plan.md) und seit diesem Tag der Standard des Talk-Knopfs (*Stimme im Gespräch: Mitarbeiter*).
+
+Der Ablauf des Gesprächs bleibt der von oben (`Conversation`): Eine Pause schickt das Gesagte als Nachricht, wie getippt; die Antwort kommt über die eine Live-Verbindung des Office und wird Satz für Satz gesprochen. Ausgetauscht sind nur Ohr und Mund. Statt des Browsers hören und sprechen zwei Modelle auf der eigenen GPU:
+
+```text
+Office (Browser)                                       apps/api
+  Talk-Knopf ── openVoice(…, "agent") ───────────────> POST /api/voice/session {agentId, language, lane: "agent"}
+                <──────── {url, ticket} ─────────────   Ticket mit lane "agent" und Namen für die Erkennung
+  Mikrofon ─ PCM 24 kHz, ohne Pause ─┐
+  Sätze der Antwort als Text ────────┤
+                                     ▼
+       wss://…-speak…modal.run/talk     ein WebSocket             apps/api/modal/speech_server.py
+                                     ▲                               Silero VAD ─ Whisper large-v3-turbo   (Ohr)
+  verstandener Text, Stimme als PCM ─┘                               Qwen3-TTS 1.7B, Stimme aus Vorlage    (Mund)
+
+  verstandener Satz ── sendToAgents ──> der Agent, wie im Chat ──> Live-Text ──> Sätze (answer.ts, speechText.ts)
+```
+
+| Teil | Aufgabe |
+| --- | --- |
+| `apps/api/modal/speech_server.py` | Der Dienst der Spur B. Erbt Ticketprüfung, Grenzen, Zählung und den Ablauf einer Verbindung von `voice_server.py`. Ohr: Silero VAD schneidet Äußerungen (Beginn nach 160 ms Sprache, Ende nach 1,0 s Pause, 0,4 s Vorlauf), Whisper large-v3-turbo schreibt sie mit, schon während gesprochen wird (erstes Zwischenergebnis nach 0,25 s, dann alle 0,5 s). Namen aus dem Ticket gehen als Hinweis an die Erkennung. Mund: Qwen3-TTS 1.7B (`faster-qwen3-tts`, Streaming), Stimme aus derselben Vorlage wie bei Haru; der Ton wird in Echtzeit mit 0,45 s Vorsprung gesendet, damit nach einem Abbruch nichts mehr unterwegs ist. Ohr und Mund haben je einen Thread: Der Owner wird gehört, während gesprochen wird. `--fake` läuft ohne GPU. |
+| `apps/api/modal/voice.py` | Zweite Funktion `speak` derselben Modal-App (A10, Region `eu`, ein Container, drei Minuten Nachlauf) und `download_speech` für die Gewichte (Qwen3-TTS und Whisper, feste Commits). Feste Versionen: `faster-qwen3-tts==0.5.4`, `transformers==5.15.1` (5.24.1 lädt Qwen3-TTS nicht), `silero-vad==6.3`. |
+| `apps/api/src/voice/routes.ts` | `lane: "agent"` gibt die Adresse aus `VOICE_SPEECH_URL` und ein Ticket ohne Rollenkarte, dafür mit `hints` (Owner, Name des Mitarbeiters, Wörter des Hauses). `GET /api/voice` meldet beide Spuren (`enabled`, `agent`). Jede Spur ist an, sobald ihre Adresse gesetzt ist. |
+| `ui/talk/duplex/line.ts` | `SpeechLine`: Ohr und Mund der `Conversation` über einen Socket. Hält auseinander, was der Owner in seinem Zug sagt und was während der Antwort gehört wird, und macht aus einer Äußerung, die mitten in der Antwort begann, seinen Zug ab seinem ersten Wort (`since`). |
+| `ui/talk/useAgentTalk.ts` | Der Haken dazu: `Conversation` mit `wake` (Leitung öffnen, im Tipp auf den Knopf) und `rest` (auflegen). |
+| `public/voice/worklets.js` | Kürzere Mikrofonrahmen für diese Spur (1600 Abtastwerte, 67 ms) und eine Lautstärke mit Rampe (40 ms). |
+
+Protokoll, zusätzlich zu `start`, `status`, `ready`, `end` und `stop` von oben. Vom Browser: Binärnachrichten mit dem Mikrofon (PCM, 16 Bit, 24 kHz, beliebige Länge), `{"type":"say","id":n,"text":…}` je Satz, `{"type":"cancel"}`. Vom Dienst: `speech` (jemand beginnt oder hört auf zu sprechen), `heard` (Zwischenstand einer Äußerung), `turn` (die Äußerung nach der Pause), `saying` und `said` je Satz, dazwischen die Stimme als Binärnachrichten, `cancelled` als Antwort auf `cancel`.
+
+Dazwischenreden, in drei Stufen, jede schneller als die nächste und unschärfer:
+
+1. **`speech on`** (rund 0,4 s nach dem ersten Laut): Die Stimme wird leiser (ein Viertel), mehr nicht. Es kann auch ihr eigener Ton aus dem Lautsprecher sein.
+2. **Erstes `heard`** (rund 0,9 s): `overheard()` vergleicht das Verstandene mit dem, was der Agent gerade sagt. Sind es eigene Wörter des Owners oder ein Stoppwort, schweigt die Stimme sofort: Der Browser leert den Lautsprecher und schickt `cancel`; was noch ankommt, wird bis `cancelled` verworfen. Der Agent schreibt weiter, gesagt wird davon nichts mehr.
+3. **`turn`**: Was der Owner hineingesprochen hat, geht als seine nächste Nachricht an den Agenten, ohne das Echo davor. War es nur „Stopp“, geht nichts ab und er hat das Wort.
+
+Der Knopf *Unterbrechen* bleibt, für laute Räume. *Hineinsprechen: Aus* schaltet die Stufen 2 und 3 ab.
+
+Gemessen am 05.12.2026 auf einer A10, gegen den ausgelieferten Dienst, mit Ton hinein und Ton heraus (die Frage des Owners spricht dieselbe Windows-Stimme wie oben):
+
+| Größe | Ergebnis |
+| --- | --- |
+| Kaltstart bis `ready` | 22 s mit Gewichten im Zwischenspeicher des Volumes (Laden Qwen3-TTS 11,5 s, Whisper 11,3 s, Aufwärmen 2,5 s); warm unter 1 s |
+| Erkennung | alle vier deutschen Testsätze wortgenau, 0,08 bis 0,18 s je Äußerung; der Owner-Satz kam als „Hallo, hier ist Ugur. Na, wie läuft es bei dir gerade? Erzahel mal, woran arbeitest du im Moment?“ (die Windows-Stimme verschluckt das „ä“; mit dem Namenshinweis stimmt „Ugur“) |
+| Ende der Äußerung | `turn` 0,5 s nach Ende der Aufnahme, also 1,0 s nach dem letzten Wort |
+| Erster Ton nach `say` | 576 ms beim ersten Satz eines Gesprächs, 237 ms danach; die Synthese läuft 2,0- bis 2,2-mal schneller als gesprochen wird |
+| Dazwischenreden | `speech on` nach 416 bis 444 ms, erstes `heard` und Abbruch 874 ms nach dem ersten Laut, `cancelled` 55 ms später; danach kamen noch 0,10 s Ton an, die der Browser verwirft |
+| GPU-Speicher | 6,3 GB für beide Modelle |
+| Im Browser (Office-Labor, Testdienst ohne GPU, künstliches Mikrofon) | aufwachen, zuhören, verstandener Text in der Leiste, Nachricht geht ab, zwei Sätze werden gesprochen und der Zug geht zurück; Hineinsprechen: still nach 0,47 s, kein Ton danach, das Hineingesprochene geht als Nachricht ab |
+
+Der Agent selbst antwortet nicht schneller als im Chat: Zwischen `turn` und dem ersten Satz liegt die Zeit, die das Modell des Mitarbeiters bis zum ersten Satz braucht. Damit dieser Satz nicht noch eine Sekunde im Puffer wartet, schickt `DeltaBuffer` den ersten Satz jedes Schritts sofort (eine Nachricht mehr je Schritt); der Rest geht weiter im Sekundentakt. Die 200 ms aus ADR 0060 für Zuhörer sind damit nicht gebaut: Sie hätten die Zahl der Hub-Aufrufe verfünffacht, und die zählen auf dem Free-Plan.
+
+Was diese Stufe nicht ist:
+
+- **Nicht nach Gehör abgenommen.** Erkennung, Zeiten und Abbruch sind gemessen; wie die Stimme klingt, hat noch niemand beurteilt. Die Vorlagen sind dieselben erzeugten Stimmen wie bei Haru, die Synthese übernimmt von ihnen nur die Klangfarbe (`x_vector_only`).
+- **Nicht am echten Gerät geprüft.** Kein echtes Mikrofon, kein iPhone. Über Lautsprecher hört das Mikrofon die Stimme mit; dagegen stehen die Echounterdrückung des Browsers und der Wortvergleich. Mit Kopfhörern ist es sicher.
+- **Eine GPU für beide Spuren je Gespräch, nicht zusammen.** `talk` (Haru) und `speak` sind zwei Funktionen mit je einer A10; läuft nur eine Spur, kostet nur sie: rund 2 Cent je Gesprächsminute plus drei Minuten Nachlauf. Grenzen wie oben: 30 Minuten je Gespräch, 60 Minuten je Tag über beide Spuren, ein Gespräch zur Zeit je Dienst.
+- **Antworten sind für das Lesen geschrieben.** Der Agent weiß nicht, dass er spricht. `speechText.ts` lässt Code, Tabellen und Adressen weg und `answer.ts` bricht nach 1500 Zeichen mit einem Hinweis auf den Chat ab; kürzer und mündlicher antwortet er dadurch nicht.
+- **Sprache.** Erkennung und Synthese folgen *Sprache im Gespräch*; der Agent antwortet in der Sprache, in der man ihn anspricht. Geprüft ist Deutsch.
+- **Mitschrift** steht im Chat, weil jede Äußerung eine Nachricht ist. Der Ton wird nirgends gespeichert. Verbrauch steht noch nicht im Office.
+- **Nur Entwicklung.** `VOICE_SPEECH_URL` steht nur unter `env.dev`.
 
 ## 6. Daten, Schlüssel, Verbrauch, Recht
 
@@ -387,8 +450,8 @@ Jeder Schritt endet mit etwas, das der Owner auf dev hört, und hat einen Szenar
 | **V2 Jede Person ihre Stimme** | `agent_voices`, Resolver mit Charakter aus der Rollendatei, *Einstellungen → Stimmen* mit Probehören, Sprachanbieter in *Modelle und Schlüssel*, Datenrichtlinie, Verbrauch und Limits | Sechs Mitarbeiter klingen verschieden. Ein privates Projekt spricht nicht über einen Anbieter, der auswertet. Eine Äußerung steht im Verbrauch. |
 | **V3 Austauschbar beweisen** | Adapter `inworld` und `deepgram` (EU), `FallbackSpeech`, `CachedSpeech`, „Vorlesen“ an jeder Nachricht | Probehören derselben Antwort mit drei Anbietern. Ein abgeschalteter Schlüssel fällt mitten in der Antwort auf den nächsten zurück. Nachhören kostet beim zweiten Mal nichts. |
 | **V4 Das Büro spricht** | Umfang „gewählte Person“ und „ganzes Büro“, Warteschlange mit Vorrang, Mundbewegung und Ring an der Figur, Wort-Hervorhebung in der Sprechblase | Zwei Agenten arbeiten, man hört sie nacheinander, und man sieht, wer spricht. |
-| **V5 Gesprächsmodus** | Diktat und Stimme zusammen: Ende der Rede sendet nach einer Pause, Sprechen des Owners unterbricht den Agenten (Barge-in), gesprochene Wörter landen im Kontext. Seit 05.12.2026 mit der Browser-Stimme gebaut (Abschnitt 5), noch ohne Barge-in und ohne Stimme vom Server. | Ein Gespräch mit dem Chef ohne Tastatur |
-| **V6 Eigene Stimmen** | Qwen3-TTS (Apache-2.0, Deutsch, Streaming) auf Modal für Inhalte, die das Haus nicht verlassen dürfen; Stimmdesign aus Beschreibung; eigene Stimme des Owners mit Einwilligung | Ein strenges Projekt spricht ohne fremden Anbieter. |
+| **V5 Gesprächsmodus** | Diktat und Stimme zusammen: Ende der Rede sendet nach einer Pause, Sprechen des Owners unterbricht den Agenten (Barge-in), gesprochene Wörter landen im Kontext. Seit 05.12.2026 gebaut (Abschnitt 5): mit der Browser-Stimme und mit eigener Erkennung und Stimme auf Modal, mit Barge-in. | Ein Gespräch mit dem Chef ohne Tastatur |
+| **V6 Eigene Stimmen** | Qwen3-TTS (Apache-2.0, Deutsch, Streaming) auf Modal für Inhalte, die das Haus nicht verlassen dürfen (läuft seit 05.12.2026 als Mund des Gesprächsmodus, Abschnitt 5); Stimmdesign aus Beschreibung; eigene Stimme des Owners mit Einwilligung | Ein strenges Projekt spricht ohne fremden Anbieter. |
 
 Später, mit eigener ADR: Abgriff in der Runtime für Telefon oder Telegram, Realtime-Modelle für Sprache zu Sprache.
 

@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { SentTo } from "../../types";
 import type { TalkOver, TalkVoice } from "../hud/stagePrefs";
 import type { TalkState } from "./conversation";
 import type { VoiceSession } from "./duplex/call";
 import { setTalkPresence } from "./presence";
+import { useAgentTalk } from "./useAgentTalk";
 import { useBrowserTalk } from "./useBrowserTalk";
 import { useVoiceTalk } from "./useVoiceTalk";
 
@@ -23,8 +24,9 @@ export interface TalkEngine extends TalkState {
 
 export interface Talk extends TalkEngine {
   /**
-   * human: a speech model with a human voice, both sides speak at once; it only talks.
-   * browser: the agent itself answers, with its tools, read aloud by the device's voice.
+   * agent: the agent itself answers, with its tools, in a human voice; the owner can speak into it.
+   * chat: a speech model with a human voice, both sides speak at once; it only talks.
+   * browser: the agent itself answers, heard and read aloud by the device.
    */
   voice: TalkVoice;
 }
@@ -34,9 +36,9 @@ interface Options {
   partner: string | null;
   /** Which voice the owner chose (Settings → Darstellung); undefined until the choice is read. */
   voice?: TalkVoice;
-  /** Human voice: asks the agent API for a conversation with the partner. */
-  session: (partner: string) => Promise<VoiceSession | { error: string }>;
-  /** Browser voice: sends what the owner said, as the input would. */
+  /** The human voices: asks the agent API for a conversation with the partner, in one of its two lanes. */
+  session: (partner: string, lane: "chat" | "agent") => Promise<VoiceSession | { error: string }>;
+  /** Where the agent itself answers: sends what the owner said, as the input would. */
   send: (text: string) => Promise<SentTo | null>;
   onError: (message: string) => void;
   talkOver?: TalkOver;
@@ -78,21 +80,29 @@ function useTalkGuard(active: boolean, stop: () => void): void {
 }
 
 /**
- * The spoken conversation of the office's input, in the voice the owner chose. Both ways are kept ready and one is
- * used; neither opens a microphone before the owner starts. Choosing the other voice ends a running conversation.
+ * The spoken conversation of the office's input, in the voice the owner chose. All ways are kept ready and one is
+ * used; none opens a microphone before the owner starts. Choosing another voice ends a running conversation.
  */
-export function useTalk({ partner, voice = "human", session, send, onError, talkOver }: Options): Talk {
-  const human = useVoiceTalk({ partner, session, onError });
+export function useTalk({ partner, voice = "agent", session, send, onError, talkOver }: Options): Talk {
+  const latest = useRef(session);
+  latest.current = session;
+  const asAgent = useCallback((to: string) => latest.current(to, "agent"), []);
+  const asChat = useCallback((to: string) => latest.current(to, "chat"), []);
+  const agent = useAgentTalk({ partner, session: asAgent, send, onError, talkOver });
+  const chat = useVoiceTalk({ partner, session: asChat, onError });
   const browser = useBrowserTalk({ partner, send, onError, talkOver });
-  const engine = voice === "human" ? human : browser;
-  const other = voice === "human" ? browser : human;
+  const engine = voice === "agent" ? agent : voice === "chat" ? chat : browser;
   const { phase, stop } = engine;
-  const { phase: otherPhase, stop: stopOther } = other;
   const active = phase !== "off";
+  const { phase: agentPhase, stop: stopAgent } = agent;
+  const { phase: chatPhase, stop: stopChat } = chat;
+  const { phase: browserPhase, stop: stopBrowser } = browser;
 
   useEffect(() => {
-    if (otherPhase !== "off") stopOther();
-  }, [otherPhase, stopOther]);
+    if (voice !== "agent" && agentPhase !== "off") stopAgent();
+    if (voice !== "chat" && chatPhase !== "off") stopChat();
+    if (voice !== "browser" && browserPhase !== "off") stopBrowser();
+  }, [voice, agentPhase, chatPhase, browserPhase, stopAgent, stopChat, stopBrowser]);
 
   useEffect(() => setTalkPresence(partner && active ? { partner, part: phase === "speaking" ? "talk" : "listen" } : null), [partner, active, phase]);
   useEffect(() => () => setTalkPresence(null), []);

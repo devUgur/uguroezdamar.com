@@ -81,7 +81,7 @@ export const CommandBar = memo(function CommandBar({ agents, absent, states, sco
     partner: partner?.id ?? null,
     voice: prefs?.talkVoice,
     talkOver: prefs?.talkOver,
-    session: (to) => openVoice(to, prefs?.talkLanguage ?? "de"),
+    session: (to, lane) => openVoice(to, prefs?.talkLanguage ?? "de", lane),
     send: async (said) => {
       if (!partner) return null;
       const [sent] = await sendToAgents([partner.id], scope, said);

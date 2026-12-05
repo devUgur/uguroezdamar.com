@@ -22,6 +22,16 @@ describe("what the voice service says", () => {
     for (const garbage of ["", "{", "null", "[]", '{"type":"dance"}', '"text"']) expect(readVoiceMessage(garbage)).toBeNull();
   });
 
+  it("reads what the agent's ears and voice say as well", () => {
+    expect(readVoiceMessage('{"type":"speech","on":true}')).toEqual({ type: "speech", on: true });
+    expect(readVoiceMessage('{"type":"speech"}')).toEqual({ type: "speech", on: false });
+    expect(readVoiceMessage('{"type":"heard","id":3,"text":"Wie weit"}')).toEqual({ type: "heard", id: 3, text: "Wie weit" });
+    expect(readVoiceMessage('{"type":"turn","id":3,"text":"Wie weit ist der Build?"}')).toEqual({ type: "turn", id: 3, text: "Wie weit ist der Build?" });
+    expect(readVoiceMessage('{"type":"saying","id":7}')).toEqual({ type: "saying", id: 7 });
+    expect(readVoiceMessage('{"type":"said","id":7}')).toEqual({ type: "said", id: 7 });
+    expect(readVoiceMessage('{"type":"cancelled"}')).toEqual({ type: "cancelled" });
+  });
+
   it("ends without a word when the owner hung up, with a reason otherwise", () => {
     expect(endNote("stop")).toBeNull();
     expect(endNote("daily")).toContain("für heute");
@@ -71,6 +81,12 @@ class FakeAudio implements CallAudio {
   }
   play(pcm: ArrayBuffer) {
     this.played.push(pcm);
+  }
+  clear() {
+    /* the chat lane never cuts the partner off: the model falls silent by itself */
+  }
+  duck() {
+    /* nor does it get quieter */
   }
   close() {
     this.closed = true;
@@ -143,7 +159,7 @@ describe("a call with the human voice", () => {
     socket.onmessage?.({ data: theirs });
     expect(audio.played).toEqual([theirs]);
     // While the partner is heard the microphone still goes up: that is how the owner speaks into it.
-    audio.handlers?.onLevel(0.2);
+    audio.handlers?.onLevel(0.2, 0);
     audio.handlers?.onFrame(frame());
     expect(socket.sent).toHaveLength(3);
   });
@@ -151,28 +167,28 @@ describe("a call with the human voice", () => {
   it("shows who speaks from how loud the partner is, and gives the turn back after a short quiet", async () => {
     const { call, audio, ready } = setup();
     await ready();
-    audio.handlers?.onLevel(0.001);
+    audio.handlers?.onLevel(0.001, 0);
     expect(call.state.phase).toBe("listening");
-    audio.handlers?.onLevel(0.2);
+    audio.handlers?.onLevel(0.2, 0);
     expect(call.state.phase).toBe("speaking");
     // A breath between two words is not the end of the sentence.
     vi.advanceTimersByTime(300);
-    audio.handlers?.onLevel(0.001);
+    audio.handlers?.onLevel(0.001, 0);
     expect(call.state.phase).toBe("speaking");
     vi.advanceTimersByTime(400);
-    audio.handlers?.onLevel(0.001);
+    audio.handlers?.onLevel(0.001, 0);
     expect(call.state.phase).toBe("listening");
   });
 
   it("writes what the partner says as it says it, and begins anew after a pause", async () => {
     const { call, audio, ready } = setup();
     const socket = await ready();
-    audio.handlers?.onLevel(0.2);
+    audio.handlers?.onLevel(0.2, 0);
     socket.say({ type: "text", text: "Hallo " });
     socket.say({ type: "text", text: "Ugur, " });
     expect(call.state.saying).toBe("Hallo Ugur,");
     vi.advanceTimersByTime(700);
-    audio.handlers?.onLevel(0.001);
+    audio.handlers?.onLevel(0.001, 0);
     // Still shown while the owner answers.
     expect(call.state).toMatchObject({ phase: "listening", saying: "Hallo Ugur," });
     vi.advanceTimersByTime(3_000);
@@ -201,7 +217,7 @@ describe("a call with the human voice", () => {
     expect(call.state).toEqual({ phase: "off", heard: "", saying: "" });
     // What the closed socket still brings belongs to nothing.
     socket.onclose?.();
-    audio.handlers?.onLevel(0.5);
+    audio.handlers?.onLevel(0.5, 0);
     expect(errors).toEqual([]);
     expect(call.state.phase).toBe("off");
   });
@@ -308,6 +324,16 @@ describe("the audio thread of a conversation", () => {
     expect(new Int16Array(capture.port.posted[1]!.pcm!)[0]).toBe(32767);
   });
 
+  it("cuts shorter frames where it is asked to: the agent's ears hear sooner that somebody speaks", () => {
+    const Capture = worklets(24_000)["voice-capture"]!;
+    const capture = new Capture({ processorOptions: { frameSamples: 1600 } });
+    for (let index = 0; index < 12; index += 1) capture.process(block(0.5), []);
+    expect(capture.port.posted).toHaveLength(0);
+    capture.process(block(0.5), []);
+    expect(capture.port.posted).toHaveLength(1);
+    expect(new Int16Array(capture.port.posted[0]!.pcm!)).toHaveLength(1600);
+  });
+
   it("converts a microphone at 48 kHz to the conversation's 24 kHz", () => {
     const Capture = worklets(48_000)["voice-capture"]!;
     const capture = new Capture();
@@ -351,6 +377,30 @@ describe("the audio thread of a conversation", () => {
     expect(out()[0]).toBe(0);
     playout.port.onmessage?.({ data: { type: "frame", pcm: pcm(16384) } });
     expect(out()[0]).toBeCloseTo(0.5, 3);
+  });
+
+  it("gets quieter and loud again without a jump, and is silent at once when cleared", () => {
+    const Playout = worklets(24_000)["voice-playout"]!;
+    const playout = new Playout({ processorOptions: { startSamples: 3200, mostSamples: 64_000 } });
+    const out = () => {
+      const output = [[new Float32Array(128)]];
+      playout.process([], output);
+      return output[0]![0]!;
+    };
+    for (let index = 0; index < 6; index += 1) playout.port.onmessage?.({ data: { type: "frame", pcm: pcm(16384) } });
+    expect(out()[0]).toBeCloseTo(0.5, 3);
+    playout.port.onmessage?.({ data: { type: "gain", value: 0.25 } });
+    const falling = out();
+    // No click: the first sample is nearly as loud as before, and each one a little quieter.
+    expect(falling[0]).toBeGreaterThan(0.49);
+    expect(falling[127]).toBeLessThan(falling[0]!);
+    for (let index = 0; index < 10; index += 1) out();
+    expect(out()[0]).toBeCloseTo(0.125, 3);
+    playout.port.onmessage?.({ data: { type: "gain", value: 1 } });
+    for (let index = 0; index < 10; index += 1) out();
+    expect(out()[0]).toBeCloseTo(0.5, 3);
+    playout.port.onmessage?.({ data: { type: "clear" } });
+    expect(out().every((sample) => sample === 0)).toBe(true);
   });
 
   it("drops the oldest audio when too much waits: the conversation stays in the present", () => {

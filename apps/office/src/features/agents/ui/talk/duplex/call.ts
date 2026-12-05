@@ -20,8 +20,8 @@ export interface CallSocket {
 export interface CallAudioHandlers {
   /** One frame of the microphone: 3200 samples, 16 bit, 24 kHz. */
   onFrame: (pcm: ArrayBuffer) => void;
-  /** How loud the partner is at this moment (RMS of what is being played). */
-  onLevel: (level: number) => void;
+  /** How loud the partner is at this moment (RMS of what is being played), and how many samples wait to be played. */
+  onLevel: (level: number, waiting: number) => void;
 }
 
 /** Microphone and loudspeaker of the conversation. */
@@ -29,6 +29,10 @@ export interface CallAudio {
   /** Has to begin inside a tap or a key press: browsers give the microphone and sound only then. */
   open: (handlers: CallAudioHandlers) => Promise<void>;
   play: (pcm: ArrayBuffer) => void;
+  /** Silence at once: what waits to be played is dropped. */
+  clear: () => void;
+  /** Quieter while somebody may be speaking into it, and back. */
+  duck: (on: boolean) => void;
   close: () => void;
 }
 

@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SILENT, type TalkState } from "./conversation";
 import { BrowserAudio } from "./duplex/audio";
-import { VoiceCall, type CallSocket, type VoiceSession } from "./duplex/call";
+import { VoiceCall, type VoiceSession } from "./duplex/call";
+import { openSocket } from "./duplex/socket";
 import type { TalkEngine } from "./useTalk";
 
 interface Options {
@@ -14,34 +15,12 @@ interface Options {
   onError: (message: string) => void;
 }
 
-/** The browser's socket behind the few things a call needs of it. */
-function openSocket(url: string): CallSocket {
-  const socket = new WebSocket(url);
-  socket.binaryType = "arraybuffer";
-  const call: CallSocket = {
-    get bufferedAmount() {
-      return socket.bufferedAmount;
-    },
-    onopen: null,
-    onmessage: null,
-    onclose: null,
-    onerror: null,
-    send: (data) => socket.send(data),
-    close: () => socket.close(),
-  };
-  socket.onopen = () => call.onopen?.();
-  socket.onmessage = (event) => call.onmessage?.({ data: event.data });
-  socket.onclose = () => call.onclose?.();
-  socket.onerror = () => call.onerror?.();
-  return call;
-}
-
 const nothing = () => undefined;
 
 /**
- * The spoken conversation with a human voice (see `VoiceCall`): microphone and loudspeaker stay open, both sides can
- * speak at once, and the partner falls silent by itself when the owner talks into it. The voice is a speech model on
- * the platform's own GPU; it knows what its card says about the person of the office and has none of their tools.
+ * The spoken conversation with a speech model that chats (see `VoiceCall`): microphone and loudspeaker stay open,
+ * both sides can speak at once, and the partner falls silent by itself when the owner talks into it. The model runs
+ * on the platform's own GPU; it knows what its card says about the person of the office and has none of their tools.
  */
 export function useVoiceTalk({ partner, session, onError }: Options): TalkEngine {
   const [supported, setSupported] = useState<boolean | null>(null);

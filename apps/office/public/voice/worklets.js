@@ -3,7 +3,9 @@
  * as an AudioWorklet module). Two processors:
  *
  *   voice-capture  microphone -> frames of 3200 samples at 24 kHz, 16 bit, posted to the page
+ *                  (processorOptions.frameSamples: shorter frames where every 100 ms count)
  *   voice-playout  frames from the page -> loudspeaker, through a small buffer that rides out the network
+ *                  ("clear": silence at once; "gain": quieter or back to full, without a click)
  *
  * The conversation's format is fixed (24 kHz mono); the context runs at 24 kHz wherever the browser allows it.
  * Where it does not, both processors convert by linear interpolation. Plain JavaScript: a worklet has no bundler.
@@ -14,10 +16,15 @@ const FRAME = 3200;
 /** How often the page is told how loud it is, in seconds. */
 const LEVEL_SECONDS = 0.05;
 
+/** A change of loudness takes this long: fast enough to be at once, slow enough not to click. */
+const GAIN_SECONDS = 0.04;
+
 class VoiceCapture extends AudioWorkletProcessor {
-  constructor() {
+  constructor(options) {
     super();
-    this.frame = new Int16Array(FRAME);
+    const settings = (options && options.processorOptions) || {};
+    this.size = settings.frameSamples || FRAME;
+    this.frame = new Int16Array(this.size);
     this.filled = 0;
     this.sum = 0;
     /** Position of the next output sample in the input, in input samples; negative: between two blocks. */
@@ -31,10 +38,10 @@ class VoiceCapture extends AudioWorkletProcessor {
     this.frame[this.filled] = Math.round(clipped * 32767);
     this.sum += clipped * clipped;
     this.filled += 1;
-    if (this.filled < FRAME) return;
+    if (this.filled < this.size) return;
     const pcm = this.frame.buffer;
-    this.port.postMessage({ type: "frame", pcm, level: Math.sqrt(this.sum / FRAME) }, [pcm]);
-    this.frame = new Int16Array(FRAME);
+    this.port.postMessage({ type: "frame", pcm, level: Math.sqrt(this.sum / this.size) }, [pcm]);
+    this.frame = new Int16Array(this.size);
     this.filled = 0;
     this.sum = 0;
   }
@@ -79,6 +86,9 @@ class VoicePlayout extends AudioWorkletProcessor {
     this.count = 0;
     this.reportEvery = Math.round(sampleRate * LEVEL_SECONDS);
     this.dropped = 0;
+    this.gain = 1;
+    this.wanted = 1;
+    this.gainStep = 1 / (sampleRate * GAIN_SECONDS);
     this.port.onmessage = (event) => {
       const message = event.data;
       if (message.type === "frame") this.take(new Int16Array(message.pcm));
@@ -86,6 +96,7 @@ class VoicePlayout extends AudioWorkletProcessor {
         this.waiting = 0;
         this.playing = false;
       }
+      if (message.type === "gain") this.wanted = Math.min(1, Math.max(0, Number(message.value) || 0));
     };
   }
 
@@ -123,6 +134,8 @@ class VoicePlayout extends AudioWorkletProcessor {
         // Ran dry: wait until enough is there again instead of stuttering sample by sample.
         this.playing = false;
       }
+      if (this.gain !== this.wanted) this.gain = this.gain < this.wanted ? Math.min(this.wanted, this.gain + this.gainStep) : Math.max(this.wanted, this.gain - this.gainStep);
+      sample *= this.gain;
       output[index] = sample;
       this.sum += sample * sample;
     }

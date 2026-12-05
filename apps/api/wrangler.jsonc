@@ -75,7 +75,8 @@
         "MODAL_ENABLED": "true",
         // Spoken conversations with a human voice (apps/api/modal/voice.py, ADR 0060). Set here only: production
         // gets the address once the owner has heard and released it.
-        "VOICE_URL": "wss://ugur44ist--uguroezdamar-voice-talk.eu-west.modal.run/talk"
+        "VOICE_URL": "wss://ugur44ist--uguroezdamar-voice-talk.eu-west.modal.run/talk",
+        "VOICE_SPEECH_URL": "wss://ugur44ist--uguroezdamar-voice-speak.eu-west.modal.run/talk"
       },
       "d1_databases": [
         {

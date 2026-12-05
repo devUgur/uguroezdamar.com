@@ -113,6 +113,8 @@ Jeder Schritt endet mit etwas, das der Owner auf dem iPhone hört, und hat ab G1
 | **G6 Persönlichkeit** | Deutsche Karte, Stimmreferenz, Abtastwerte, Probehören in *Einstellungen → Stimmen*. | Haru klingt bei jedem Start gleich und nach der gewählten Person. |
 | **G7 Später** | Opus statt PCM; WebRTC, falls Messungen im Mobilfunk es verlangen; Experiment „Textstrom erzwingen“ in einem Fork; eigener Rechner statt Modal; Haru-122B. | je eigener Entschluss |
 
+Stand 05.12.2026, am Abend: Spur B ist gebaut und auf `dev` ausgeliefert, und sie ist der Standard des Talk-Knopfs. Der Mitarbeiter selbst antwortet, mit Werkzeugen und Gedächtnis, in einer menschlichen Stimme, und der Owner kann ihm ins Wort fallen ([Stimme der Agenten, Abschnitt 5](../architecture/agent-voice.md#gebaut-der-agent-selbst-mit-menschlicher-stimme-05122026)). Anders als in Abschnitt 4 gedacht, braucht es dafür weder Haru noch einen Knopf „Frag den Chef“ (G5): Der Ablauf ist der des Gesprächs mit der Browser-Stimme; Ohr und Mund sind ein eigener Dienst auf Modal (`speech_server.py`: Silero VAD, Whisper large-v3-turbo, Qwen3-TTS 1.7B), mit denselben Tickets, Grenzen und Stimmen wie Spur A. G-E9 ist damit entschieden: kein fremder Anbieter. Haru bleibt als Wahl *Plaudern*. Gemessen: Äußerung erkannt 1,0 s nach dem letzten Wort, erster Ton 0,24 bis 0,58 s nach dem Satz, still 0,9 s nach dem ersten Laut des Owners. Offen: Abnahme nach Gehör und am iPhone, Verbrauch im Office, Freigabe für Produktion.
+
 Stand 05.12.2026, später am Tag: Spur A ist gebaut und auf `dev` ausgeliefert, auf Wunsch des Owners vor S2 (G-E8). Der Talk-Knopf im Office spricht mit Haru: `apps/api/modal/voice.py` und `voice_server.py`, `apps/api/src/voice/`, `apps/office/…/ui/talk/duplex/`, neun Sprachen, erzeugte Stimmen je Rolle ([Stimme der Agenten, Abschnitt 5](../architecture/agent-voice.md#gebaut-gespräch-mit-menschlicher-stimme-05122026)). Das deckt G2 und den Kern von G1 und G3 ab, mit drei Abweichungen von diesem Plan:
 
 - **Kein Umweg über die API** (Festlegung 1): Der Browser spricht direkt mit dem Dienst auf Modal, mit einem signierten Ticket. Ein Durable Object je Gespräch hätte auf dem Free-Plan gegen die Tagesgrenze gezählt. Grenzen und Zählung liegen im Dienst.
@@ -121,7 +123,7 @@ Stand 05.12.2026, später am Tag: Spur A ist gebaut und auf `dev` ausgeliefert, 
 
 Zwei Befunde aus den Testgesprächen ändern Abschnitt 5: Haru eröffnet nicht brauchbar gegen Stille, also spricht der Anrufer zuerst; und die Karte wirkt nur, wenn sie wie Harus eigene Karten geschrieben ist, als Person und Szene, nicht als Regelwerk. Die offene Frage aus Abschnitt 10, ob sich Haru an eine eigene Karte hält, ist damit beantwortet: an Name, Rolle und Aufgabe ja, in zehn von elf Gesprächen.
 
-Offen bleiben: Mitschrift und Gedächtnis (G4), die Übergabe an den Agenten mit menschlicher Stimme (G5, Spur B), Stimmen nach Gehör und die eigene Stimme (G6), Verbrauch im Office, die Freigabe für Produktion.
+Offen bleiben für Spur A: Mitschrift und Gedächtnis (G4), Stimmen nach Gehör und die eigene Stimme (G6), Verbrauch im Office, die Freigabe für Produktion. Die Übergabe an den Agenten (G5) hat Spur B am selben Tag anders gelöst, siehe oben.
 
 Stand 05.12.2026: Spur B hat eine erste Stufe ohne Sprachkanal. Im Office beginnt der Talk-Knopf im Eingabefeld ein Gespräch mit dem gewählten Mitarbeiter, mit Spracherkennung und Stimme des Browsers ([Stimme der Agenten, Abschnitt 5](../architecture/agent-voice.md#5-im-office)). G1 bis G5 ersetzen daran Ohr und Stimme, nicht den Ablauf.
 
@@ -165,7 +167,7 @@ Dazu kommt bei Spur B, was Chat und Vorlesen heute schon kosten. Die Durable-Obj
 | G-E6 | Mitschrift speichern? | Ja, als Gespräch wie jeder Chat; Ton nie. Abschaltbar je Gespräch. |
 | G-E7 | Stimme | Eine erzeugte Referenz zum Start; die eigene Stimme erst in G6 mit Einwilligung. |
 | G-E8 | Rang gegenüber S2 und S3 | G0 sofort und nebenher; G1 bis G3 erst nach der Abnahme von S2, es sei denn, der Owner zieht das Gespräch vor. |
-| G-E9 | Erster Anbieter für Spur B (ist V-E1 aus ADR 0060) | Offen lassen bis G4. Eine eigene Stimme auf Modal (Qwen3-TTS, V6) läge auf derselben GPU-Infrastruktur und käme ohne fremden Anbieter aus. |
+| G-E9 | Erster Anbieter für Spur B (ist V-E1 aus ADR 0060) | Entschieden am 05.12.2026 durch den Bau: eigene Erkennung und eigene Stimme auf Modal (Whisper large-v3-turbo, Qwen3-TTS), kein fremder Anbieter. |
 
 ## 10. G0: Stand und Messwerte (05.12.2026)
 

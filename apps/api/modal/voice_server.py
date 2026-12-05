@@ -64,6 +64,7 @@ KEPT_WAITING = 2
 # Upper bounds whatever a ticket says.
 MOST_SECONDS = 60 * 60
 CARD_CHARS = 4_000
+HINT_CHARS = 300
 LANGUAGE = re.compile(r"^[a-z]{2}$")
 VOICE = re.compile(r"^[a-z0-9-]{1,40}$")
 CARD_FIELDS = ("persona", "name", "gender", "backchannel", "other_name", "relationship", "situation")
@@ -99,6 +100,10 @@ class Ticket:
     speak_first: bool
     max_seconds: int
     daily_seconds: int
+    # chat: Haru talks (this file). agent: the agent itself is given ears and a voice (speech_server.py).
+    lane: str = "chat"
+    # Names the conversation is likely to hold, for the speech recognition of the agent lane.
+    hints: str = ""
 
 
 def read_ticket(ticket: Any, secret: str, now: float) -> Ticket | None:
@@ -128,6 +133,10 @@ def read_ticket(ticket: Any, secret: str, now: float) -> Ticket | None:
     if not isinstance(language, str) or not LANGUAGE.fullmatch(language):
         return None
     voice = payload.get("voice")
+    lane = payload.get("lane", "chat")
+    if lane not in ("chat", "agent"):
+        return None
+    hints = payload.get("hints")
     raw_card = payload.get("card")
     card = {key: str(raw_card.get(key) or "")[:CARD_CHARS] for key in CARD_FIELDS} if isinstance(raw_card, dict) else {}
     return Ticket(
@@ -139,6 +148,8 @@ def read_ticket(ticket: Any, secret: str, now: float) -> Ticket | None:
         speak_first=payload.get("speakFirst") is not False,
         max_seconds=_seconds(payload.get("maxSeconds"), 30 * 60),
         daily_seconds=_seconds(payload.get("dailySeconds"), 60 * 60),
+        lane=lane,
+        hints=" ".join(hints.split())[:HINT_CHARS] if isinstance(hints, str) else "",
     )
 
 
@@ -346,7 +357,10 @@ def from_pcm(data: bytes) -> np.ndarray:
 
 
 class VoiceServer:
-    def __init__(self, engine: Engine, secret: str, usage: Usage | None = None) -> None:
+    # A ticket opens the lane it was signed for and no other.
+    LANE = "chat"
+
+    def __init__(self, engine: Any, secret: str, usage: Usage | None = None) -> None:
         self._engine = engine
         self._secret = secret
         self._usage: Usage = usage or MemoryUsage()
@@ -426,7 +440,7 @@ class VoiceServer:
             return None
         now = time.time()
         ticket = read_ticket(message.get("ticket"), self._secret, now)
-        if not ticket or ticket.session_id in self._seen:
+        if not ticket or ticket.lane != self.LANE or ticket.session_id in self._seen:
             return None
         self._seen = {sid: until for sid, until in self._seen.items() if until > now}
         # Kept longer than any ticket lives.
@@ -456,22 +470,26 @@ class VoiceServer:
             if self._failed:
                 return await self._end(socket, "failed", 0.0)
             await self._say(socket, {"type": "status", "state": "preparing"})
-            dialogue, voice = await self._run(self._engine.open, ticket)
-            first = await self._run(dialogue.start)
             started = time.monotonic()
             reason = "failed"
             try:
-                await self._say(socket, {
-                    "type": "ready", "sampleRate": SAMPLE_RATE, "frameSamples": FRAME_SAMPLES,
-                    "maxSeconds": int(allowed), "voice": voice, "language": ticket.language,
-                })
-                await self._speak(socket, first)
-                reason = await self._exchange(socket, dialogue, allowed, started)
+                reason = await self._serve(socket, ticket, allowed, started)
             finally:
                 seconds = time.monotonic() - started
                 await asyncio.shield(asyncio.to_thread(self._usage.add, key, seconds))
                 logger.info("conversation %s ended: %s after %.0f s", ticket.session_id, reason, seconds)
             await self._end(socket, reason, seconds)
+
+    async def _serve(self, socket: web.WebSocketResponse, ticket: Ticket, allowed: float, started: float) -> str:
+        """One admitted conversation, from "ready" to the reason it ended."""
+        dialogue, voice = await self._run(self._engine.open, ticket)
+        first = await self._run(dialogue.start)
+        await self._say(socket, {
+            "type": "ready", "sampleRate": SAMPLE_RATE, "frameSamples": FRAME_SAMPLES,
+            "maxSeconds": int(allowed), "voice": voice, "language": ticket.language,
+        })
+        await self._speak(socket, first)
+        return await self._exchange(socket, dialogue, allowed, started)
 
     async def _speak(self, socket: web.WebSocketResponse, spoken: Spoken) -> None:
         await socket.send_bytes(to_pcm(spoken.audio))

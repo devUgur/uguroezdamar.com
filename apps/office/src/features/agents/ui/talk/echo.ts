@@ -9,7 +9,7 @@ const TAIL_WORDS = 10;
 /** This many words of the owner's own make it his turn. One alone may be a word the recognition got wrong. */
 const OWN_WORDS = 2;
 /** One of these is enough, where the partner did not just say it. */
-const STOP_WORDS = new Set(["stopp", "stop", "halt", "warte", "moment", "sekunde", "ruhe"]);
+export const STOP_WORDS = new Set(["stopp", "stop", "halt", "warte", "moment", "sekunde", "ruhe"]);
 /** An echo comes back in order; the recognition drops or adds a word now and then. */
 const REACH = 2;
 

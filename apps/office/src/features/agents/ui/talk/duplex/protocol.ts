@@ -1,6 +1,7 @@
 /**
- * What the voice service says on the socket of a spoken conversation, besides the audio (apps/api/modal/voice_server.py).
- * Audio goes both ways as binary messages: mono PCM, 16 bit, 24 kHz, 3200 samples (133 ms) a frame.
+ * What the voice services say on the socket of a spoken conversation, besides the audio (apps/api/modal/voice_server.py
+ * for the speech model that chats, speech_server.py for the agent's own ears and voice).
+ * Audio goes both ways as binary messages: mono PCM, 16 bit, 24 kHz; the chat lane in frames of 3200 samples (133 ms).
  */
 export const VOICE_RATE = 24_000;
 export const VOICE_FRAME_SAMPLES = 3_200;
@@ -11,7 +12,18 @@ export type VoiceMessage =
   | { type: "ready"; maxSeconds: number; voice: string; language: string }
   /** What the partner says, as it says it. */
   | { type: "text"; text: string }
-  | { type: "end"; reason: string; seconds: number };
+  | { type: "end"; reason: string; seconds: number }
+  // The agent lane only, from here on.
+  /** Somebody begins or stops speaking at the microphone. */
+  | { type: "speech"; on: boolean }
+  /** What is understood of utterance `id` so far, and all of it once a pause ended it. */
+  | { type: "heard"; id: number; text: string }
+  | { type: "turn"; id: number; text: string }
+  /** The audio of sentence `id` begins, and all of it is sent. */
+  | { type: "saying"; id: number }
+  | { type: "said"; id: number }
+  /** The answer to "cancel": audio after this is of what was asked for since. */
+  | { type: "cancelled" };
 
 export function readVoiceMessage(data: string): VoiceMessage | null {
   let value: unknown;
@@ -33,6 +45,16 @@ export function readVoiceMessage(data: string): VoiceMessage | null {
       return { type: "text", text: text("text") };
     case "end":
       return { type: "end", reason: text("reason"), seconds: number("seconds") };
+    case "speech":
+      return { type: "speech", on: message.on === true };
+    case "heard":
+    case "turn":
+      return { type: message.type, id: number("id"), text: text("text") };
+    case "saying":
+    case "said":
+      return { type: message.type, id: number("id") };
+    case "cancelled":
+      return { type: "cancelled" };
     default:
       return null;
   }
