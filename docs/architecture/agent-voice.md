@@ -234,14 +234,16 @@ Der Gesprächsmodus (V5) ist mit der Stimme ohne Anbieter vorgezogen, ohne Ände
 | --- | --- |
 | `TalkButton`, `TalkStrip` | Knopf neben dem Mikrofon im Eingabefeld des Office (`CommandBar`), aktiv bei genau einem anwesenden Empfänger. Während des Gesprächs steht an der Stelle des Textfelds, wer dran ist, was verstanden wurde und was gesagt wird. |
 | `Conversation` | Wer dran ist: zuhören, senden (wie eine getippte Nachricht, `sendToAgents`), Antwort aus dem Live-Strom des Office mitlesen, vorlesen, wieder zuhören. Ohne React und ohne Browser testbar. |
-| `Listener` | Spracherkennung des Browsers. Ein Zug endet nach 1,4 s Stille; endet die Erkennung von selbst, beginnt sie neu und behält das Gesagte. |
+| `Listener` | Spracherkennung des Browsers. Ein Zug endet nach 1,4 s Stille; endet die Erkennung von selbst, beginnt sie neu und behält das Gesagte. Während der Agent dran ist, hört sie weiter mit, ohne dass daraus ein Zug wird. |
+| `echo` | Hineinsprechen: Das Mikrofon hört auch den Lautsprecher. Was die Erkennung mithört, wird mit dem verglichen, was der Agent gerade sagt. Wörter, die in seiner Reihenfolge zurückkommen, sind Echo (auch mit einem Buchstaben Abweichung oder als halbes Kompositum). Zwei eigene Wörter des Owners oder ein „Stopp“ lassen den Agenten sofort verstummen; der Zug des Owners beginnt mit dem, was er hineingesagt hat. |
 | `speechText`, `answer` | Die Textstrecke aus Abschnitt 3 im Kleinen: Satz für Satz, ohne Markdown, Code und Tabellen („Den Code findest du im Chat.“), höchstens 1500 Zeichen je Antwort, danach „Den Rest findest du im Chat.“ |
 | `Speaker`, `voices` | `BrowserSpeech`: `speechSynthesis`, ein Satz je Äußerung, je Person immer dieselbe Stimme des Geräts. |
 | `presence` | Die Figur des Gesprächspartners nimmt in der Welt die Haltung „spricht“ oder „hört zu“ ein (`OfficeSimulation.converse`), trägt die Marke am Namen, und das Office wählt sie aus. |
 
 Abweichungen vom Ziel in V5, bis der Sprachkanal aus V1 steht:
 
-- **Halbduplex.** Während der Agent spricht, hört niemand zu, sonst hielte der Browser über den Lautsprecher die Antwort für die nächste Frage. Unterbrochen wird mit dem Knopf „Unterbrechen“, nicht durch Hineinsprechen.
+- **Hineinsprechen über den Textvergleich, nicht über den Ton.** Der Owner kann dem Agenten ins Wort fallen (`echo`); der Knopf „Unterbrechen“ bleibt. Getrennt wird am erkannten Text, weil der Browser weder den Ton seiner Stimme noch eine Echounterdrückung für seine Erkennung herausgibt. Die ersten ein bis zwei Wörter des Owners können dabei verloren gehen oder Wörter des Agenten enthalten. Erst der Sprachkanal aus V1 mit eigenem Mikrofonstrom, Echounterdrückung und Spracherkennung auf dem Server macht daraus Vollduplex wie bei einem Realtime-Modell.
+- **Am Telefon zunächst aus.** *Einstellungen → Darstellung → Im Gespräch hineinsprechen* (`StagePrefs.talkOver`): Automatisch heißt am Computer an, auf Geräten mit Fingerbedienung aus. Dort verstummen manche Browser, sobald das Mikrofon offen ist; auf dem iPhone ist das nicht geprüft. Mit „An“ lässt es sich dort ausprobieren. Ohne Hineinsprechen hört niemand zu, während der Agent spricht.
 - **Stimmen des Geräts.** Qualität und Auswahl hängen vom Browser ab; in Chrome geht der Ton der Erkennung an Google. Eine Stimme vom Server tritt hinter denselben vier Aufrufen an die Stelle von `Speaker`.
 - **Kein Ton im Hintergrund.** Esc, ein anderer Empfänger und das Weglegen der Seite beenden das Gespräch; es bleibt kein Mikrofon offen.
 - **Kein Verbrauch für Sprache.** Es entstehen nur die Kosten des Agentenlaufs.

@@ -3,6 +3,7 @@ import type { SentTo } from "../apps/office/src/features/agents/types";
 import type { Recognition } from "../apps/office/src/features/agents/ui/chat/useVoiceInput";
 import { ANSWER_CHARS, APPROVAL_NOTE, FAILED_NOTE, heardEvent, heardText, interrupted, LIMIT_NOTE, newAnswer, REST_NOTE, type Answer } from "../apps/office/src/features/agents/ui/talk/answer";
 import { Conversation } from "../apps/office/src/features/agents/ui/talk/conversation";
+import { overheard } from "../apps/office/src/features/agents/ui/talk/echo";
 import { Listener, spokenOf, TURN_SILENCE_MS, type ListenerHandlers } from "../apps/office/src/features/agents/ui/talk/listener";
 import type { SpeakerHandlers } from "../apps/office/src/features/agents/ui/talk/speaker";
 import { CODE_NOTE, NO_SPEECH, sayable, sentencesOf, TABLE_NOTE, takeSpeech } from "../apps/office/src/features/agents/ui/talk/speechText";
@@ -137,16 +138,56 @@ describe("one answer in a spoken conversation", () => {
   });
 });
 
+describe("the owner's voice and the partner's own", () => {
+  const spoken = "Der Build ist grün. Der Deploy läuft noch, danach prüfe ich die Buildstatus-Seite.";
+
+  it("lets the partner's own words pass when they come back over the loudspeaker", () => {
+    expect(overheard("der Build ist grün", spoken).owner).toBe(false);
+    expect(overheard("Der Build ist grün der Deploy läuft noch", spoken).owner).toBe(false);
+    // As a recognition hears it: a letter off, a word missing, a compound in two.
+    expect(overheard("der Bild ist grün", spoken).owner).toBe(false);
+    expect(overheard("der Deploy läuft danach prüfe ich die Build Status Seite", spoken).owner).toBe(false);
+    // One word it got wrong altogether is not the owner yet.
+    expect(overheard("der Build ist Grimm der Deploy läuft noch", spoken).owner).toBe(false);
+    expect(overheard("", spoken).owner).toBe(false);
+  });
+
+  it("hears the owner when he speaks into it, also with words the partner used", () => {
+    expect(overheard("der Build ist grün nein das ist falsch", spoken)).toEqual({ owner: true, words: "nein das ist falsch" });
+    expect(overheard("Warte mal, ich habe eine Frage", spoken)).toEqual({ owner: true, words: "Warte mal, ich habe eine Frage" });
+    // One word of his own may be a mistake of the recognition; the second makes it him.
+    expect(overheard("der Build ist grün aber", spoken).owner).toBe(false);
+    expect(overheard("der Build ist grün aber wieso", spoken)).toEqual({ owner: true, words: "aber wieso" });
+  });
+
+  it("takes one word that tells the partner to stop, and sends nothing for it", () => {
+    expect(overheard("Stopp", spoken)).toEqual({ owner: true, words: "" });
+    expect(overheard("der Deploy läuft noch Stopp!", spoken)).toEqual({ owner: true, words: "" });
+    expect(overheard("Moment, wie lange noch", spoken)).toEqual({ owner: true, words: "Moment, wie lange noch" });
+    // Not when the partner says the word itself.
+    expect(overheard("einen Moment", "Einen Moment, ich sehe nach.").owner).toBe(false);
+  });
+
+  it("hears anything as the owner while the partner has said nothing yet", () => {
+    expect(overheard("und noch etwas", "")).toEqual({ owner: true, words: "und noch etwas" });
+    expect(overheard("äh", "").owner).toBe(false);
+  });
+});
+
 /** A conversation with ears and a mouth the test drives. */
-function talking(send: (text: string) => Promise<SentTo | null> = async () => ({ to: "chef", ok: true, threadId: "t1" })) {
+function talking(send: (text: string) => Promise<SentTo | null> = async () => ({ to: "chef", ok: true, threadId: "t1" }), overhears = false) {
   const errors: string[] = [];
   const waiting: string[] = [];
-  const room = { listening: false, unlocked: false, ears: null as ListenerHandlers | null, mouth: null as SpeakerHandlers | null };
+  const room = { listening: false, overhearing: false, begun: "", unlocked: false, ears: null as ListenerHandlers | null, mouth: null as SpeakerHandlers | null };
   const conversation = new Conversation({
     partner: "chef",
     ears: (handlers) => {
       room.ears = handlers;
-      return { start: () => void (room.listening = true), stop: () => void (room.listening = false) };
+      return {
+        start: (said = "") => void Object.assign(room, { listening: true, overhearing: false, begun: said }),
+        overhear: () => void Object.assign(room, { listening: false, overhearing: true }),
+        stop: () => void Object.assign(room, { listening: false, overhearing: false }),
+      };
     },
     mouth: (handlers) => {
       room.mouth = handlers;
@@ -162,6 +203,7 @@ function talking(send: (text: string) => Promise<SentTo | null> = async () => ({
     send,
     onError: (message) => errors.push(message),
     onChange: () => undefined,
+    overhears: () => overhears,
   });
   return {
     conversation,
@@ -329,6 +371,70 @@ describe("whose turn it is in a spoken conversation", () => {
     expect(errors).toEqual([]);
   });
 
+  it("stays open while the partner speaks, and the owner speaking into it has the turn", async () => {
+    const { conversation, room, waiting, owner, said } = talking(async () => ({ to: "chef", ok: true, threadId: "t1", busy: true }), true);
+    conversation.start();
+    await owner("Wie weit ist der Build");
+    // The partner has the turn: listening goes on, without turns.
+    expect(room).toMatchObject({ listening: false, overhearing: true });
+    conversation.wrote("Der Build ist grün. Der Deploy läuft noch. Danach ", "chef", "t1");
+    expect(waiting).toEqual(["Der Build ist grün.", "Der Deploy läuft noch."]);
+    expect(room.overhearing).toBe(true);
+
+    // Its own words over the loudspeaker change nothing.
+    room.ears?.onOverheard("der Bild ist grün der Deploy");
+    expect(conversation.state.phase).toBe("speaking");
+    expect(waiting).toHaveLength(2);
+
+    room.ears?.onOverheard("der Bild ist grün der Deploy nein warte ich meinte");
+    expect(waiting).toEqual([]);
+    expect(conversation.state).toMatchObject({ phase: "listening", heard: "nein warte ich meinte" });
+    expect(room).toMatchObject({ listening: true, overhearing: false, begun: "nein warte ich meinte" });
+
+    // The rest of the step that was cut off is not said; the answer to what he said is.
+    conversation.wrote("kommt der Test. ", "chef", "t1");
+    await owner("nein warte ich meinte den von gestern");
+    conversation.wrote("Und dann noch mehr. ", "chef", "t1");
+    expect(waiting).toEqual([]);
+    conversation.happened("thinking", { step: 2 }, "chef", "t1");
+    conversation.wrote("Der von gestern war rot. ", "chef", "t1");
+    expect(said()).toEqual(["Der von gestern war rot."]);
+  });
+
+  it("is silent at a word and sends nothing for it", async () => {
+    const { conversation, room, waiting, owner } = talking(undefined, true);
+    conversation.start();
+    await owner("Erzähl");
+    conversation.wrote("Erstens das. Zweitens jenes. ", "chef", "t1");
+    room.ears?.onOverheard("erstens das Stopp");
+    expect(waiting).toEqual([]);
+    expect(conversation.state).toMatchObject({ phase: "listening", heard: "" });
+    expect(room.begun).toBe("");
+  });
+
+  it("hears the owner go on while the partner still thinks", async () => {
+    const { conversation, room, owner } = talking(undefined, true);
+    conversation.start();
+    await owner("Schau nach dem Build");
+    expect(conversation.state.phase).toBe("thinking");
+    room.ears?.onOverheard("und nach");
+    expect(conversation.state).toMatchObject({ phase: "listening", heard: "und nach" });
+    // What is overheard in his own turn is nothing new.
+    room.ears?.onOverheard("irgendwas ganz anderes");
+    expect(conversation.state.heard).toBe("und nach");
+  });
+
+  it("listens to nobody while the partner speaks where speaking into it is switched off", async () => {
+    const { conversation, room, waiting, owner } = talking();
+    conversation.start();
+    await owner("Erzähl");
+    expect(room).toMatchObject({ listening: false, overhearing: false });
+    conversation.wrote("Erstens das. ", "chef", "t1");
+    room.ears?.onOverheard("nein warte ich meinte");
+    expect(waiting).toEqual(["Erstens das."]);
+    expect(conversation.state.phase).toBe("speaking");
+  });
+
   it("ends when the browser cannot listen, and says why", () => {
     const { conversation, room, errors } = talking();
     conversation.start();
@@ -384,7 +490,7 @@ class FakeRecognition implements Recognition {
 
 describe("listening to the owner", () => {
   const events: string[] = [];
-  const listener = () => new Listener({ onHeard: (text) => events.push(`heard:${text}`), onTurn: (text) => events.push(`turn:${text}`), onError: (message) => events.push(`error:${message}`) }, () => "de-DE");
+  const listener = () => new Listener({ onHeard: (text) => events.push(`heard:${text}`), onTurn: (text) => events.push(`turn:${text}`), onOverheard: (text) => events.push(`overheard:${text}`), onError: (message) => events.push(`error:${message}`) }, () => "de-DE");
   const latest = () => FakeRecognition.made.at(-1)!;
 
   beforeEach(() => {
@@ -455,6 +561,42 @@ describe("listening to the owner", () => {
     for (let ends = 0; ends < 3; ends += 1) latest().onend?.();
     expect(events).toEqual(["error:Der Browser hört nicht zu. Tippe noch einmal auf Sprechen."]);
     expect(deaf.listening).toBe(false);
+  });
+
+  it("passes on what it hears while the partner has the turn, and takes none of it as a turn", () => {
+    const ears = listener();
+    ears.overhear();
+    latest().hears("der Build ist grün");
+    vi.advanceTimersByTime(TURN_SILENCE_MS * 3);
+    expect(events).toEqual(["overheard:der Build ist grün"]);
+    // The browser ends on its own: it goes on, and only what is heard now counts.
+    latest().onend?.();
+    latest().hears("der Deploy läuft");
+    expect(events.at(-1)).toBe("overheard:der Deploy läuft");
+    expect(ears.listening).toBe(true);
+  });
+
+  it("begins the owner's turn with what he said into the partner's words", () => {
+    const ears = listener();
+    ears.overhear();
+    const overhearing = latest();
+    overhearing.hears("der Build ist grün nein warte");
+    ears.start("nein warte");
+    // A new recognition: what the old one heard of the partner is not his.
+    expect(FakeRecognition.made).toHaveLength(2);
+    overhearing.hears("der Build ist grün nein warte ich");
+    latest().hears("ich meinte gestern");
+    expect(events.at(-1)).toBe("heard:nein warte ich meinte gestern");
+    vi.advanceTimersByTime(TURN_SILENCE_MS);
+    expect(events.at(-1)).toBe("turn:nein warte ich meinte gestern");
+  });
+
+  it("sends what he said into it also when he says no more", () => {
+    const ears = listener();
+    ears.overhear();
+    ears.start("das reicht");
+    vi.advanceTimersByTime(TURN_SILENCE_MS);
+    expect(events).toEqual(["turn:das reicht"]);
   });
 
   it("hears nothing after it was stopped", () => {

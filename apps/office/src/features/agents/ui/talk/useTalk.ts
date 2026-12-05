@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SentTo } from "../../types";
+import type { TalkOver } from "../hud/stagePrefs";
 import { useLiveFeed } from "../stream/feed";
 import { Conversation, SILENT, type TalkState } from "./conversation";
 import { Listener } from "./listener";
@@ -25,6 +26,8 @@ interface Options {
   /** Sends what the owner said, as the input would; null or not ok: it did not arrive. */
   send: (text: string) => Promise<SentTo | null>;
   onError: (message: string) => void;
+  /** The owner may speak into the partner's words (Settings → Darstellung); undefined: as the device suggests. */
+  talkOver?: TalkOver;
 }
 
 interface ScreenLock {
@@ -33,18 +36,23 @@ interface ScreenLock {
 
 const language = () => document.documentElement.lang || "de-DE";
 
+/** Whether the ears stay open while the partner speaks: as chosen, else only where a mouse says it is a computer. */
+export function overhears(talkOver: TalkOver | undefined, coarse: boolean): boolean {
+  return talkOver === "on" || (talkOver !== "off" && !coarse);
+}
+
 /**
  * The spoken conversation of the office's input (see `Conversation`), with the browser's own ears and voice: its
  * speech recognition and its speech synthesis, the voice without a provider of ADR 0060. The answer comes over the
  * office's one live connection. The conversation ends with Esc, with another recipient, and when the page is put away:
  * no microphone stays open behind the owner's back.
  */
-export function useTalk({ partner, send, onError }: Options): Talk {
+export function useTalk({ partner, send, onError, talkOver }: Options): Talk {
   const feed = useLiveFeed();
   const [supported, setSupported] = useState<boolean | null>(null);
   const [state, setState] = useState<TalkState>(SILENT);
-  const latest = useRef({ send, onError });
-  latest.current = { send, onError };
+  const latest = useRef({ send, onError, talkOver });
+  latest.current = { send, onError, talkOver };
   const conversation = useRef<Conversation | null>(null);
   const active = state.phase !== "off";
 
@@ -59,6 +67,7 @@ export function useTalk({ partner, send, onError }: Options): Talk {
       mouth: (handlers) => new Speaker(handlers, language),
       send: (text) => latest.current.send(text),
       onError: (message) => latest.current.onError(message),
+      overhears: () => overhears(latest.current.talkOver, window.matchMedia?.("(pointer: coarse)").matches ?? false),
       onChange: (next) => {
         setState(next);
         setTalkPresence(next.phase === "off" ? null : { partner, part: next.phase === "speaking" ? "talk" : "listen" });

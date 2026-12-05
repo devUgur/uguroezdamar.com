@@ -31,11 +31,20 @@ export interface StagePrefs {
   cameraFollow: boolean;
   /** All text of the office a step smaller or larger; small steps, so nothing breaks. */
   textSize: TextSize;
+  /** In a spoken conversation: whether the owner may speak into the partner's words. */
+  talkOver: TalkOver;
 }
 
 /** Who wears a name tag: whoever is selected or under the pointer, also who works or waits, everybody, nobody. */
 export const NAME_TAGS = ["selected", "work", "all", "none"] as const;
 export type NameTags = (typeof NAME_TAGS)[number];
+
+/**
+ * auto: at a computer, where listening and speaking at once is known to work; not on a phone or tablet, where some
+ * browsers fall silent as soon as the microphone is open.
+ */
+export const TALK_OVER = ["auto", "on", "off"] as const;
+export type TalkOver = (typeof TALK_OVER)[number];
 
 export const TEXT_SIZES = ["compact", "normal", "large"] as const;
 export type TextSize = (typeof TEXT_SIZES)[number];
@@ -52,7 +61,7 @@ export function withSpeakers(speakers: Speakers): Partial<StagePrefs> {
   return { bubbles: speakers === "all", bubbleOnlySelected: false, bubbleSelected: speakers === "selected" };
 }
 
-export const DEFAULT_PREFS: StagePrefs = { mode: "3d", names: "selected", quality: "auto", inspectorOpen: true, inspectorWidth: 384, bubbles: false, bubbleKinds: [...BUBBLE_KINDS], bubbleMuted: [], bubbleOnlySelected: false, bubbleSelected: true, bubbleWriting: true, bubbleLong: false, stream: true, cameraFollow: true, textSize: "normal" };
+export const DEFAULT_PREFS: StagePrefs = { mode: "3d", names: "selected", quality: "auto", inspectorOpen: true, inspectorWidth: 384, bubbles: false, bubbleKinds: [...BUBBLE_KINDS], bubbleMuted: [], bubbleOnlySelected: false, bubbleSelected: true, bubbleWriting: true, bubbleLong: false, stream: true, cameraFollow: true, textSize: "normal", talkOver: "auto" };
 
 /** An agent, or the developer of one seat ("developer@node:…"). */
 const AGENT_ID = /^[A-Za-z0-9-]{1,60}(?:@[A-Za-z0-9:-]{1,70})?$/;
@@ -86,5 +95,6 @@ export function parsePrefs(stored: string | null): StagePrefs {
     stream: value.stream !== false,
     cameraFollow: value.cameraFollow !== false,
     textSize: oneOf(value.textSize, TEXT_SIZES, DEFAULT_PREFS.textSize),
+    talkOver: oneOf(value.talkOver, TALK_OVER, DEFAULT_PREFS.talkOver),
   };
 }

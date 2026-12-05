@@ -7,6 +7,7 @@ import { Button, Kbd, Textarea, toast } from "@ugur/ui";
 import { sendToAgents, type ActionResult } from "../../actions";
 import type { AgentSummary, OfficeScope } from "../../types";
 import { VoiceButton } from "../chat/VoiceButton";
+import { useStagePrefs } from "../hud/useStagePrefs";
 import type { AgentLiveState } from "../office/agentState";
 import { TalkButton } from "../talk/TalkButton";
 import { TalkStrip } from "../talk/TalkStrip";
@@ -75,8 +76,10 @@ export const CommandBar = memo(function CommandBar({ agents, absent, states, sco
   // A conversation aloud is with one person who is there; the team as a whole is written to.
   const only = recipients !== "all" && ids.length === 1 ? ids[0] : undefined;
   const partner = only && !absent.includes(only) ? (agents.find((agent) => agent.id === only) ?? null) : null;
+  const [prefs] = useStagePrefs();
   const talk = useTalk({
     partner: partner?.id ?? null,
+    talkOver: prefs?.talkOver,
     send: async (said) => {
       if (!partner) return null;
       const [sent] = await sendToAgents([partner.id], scope, said);

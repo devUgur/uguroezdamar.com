@@ -4,7 +4,7 @@ import { ExternalLinkIcon, LogOutIcon, MonitorIcon, MoonIcon, SunIcon } from "lu
 import { Button, ToggleGroup, ToggleGroupItem, useThemeChoice } from "@ugur/ui";
 import { Block, listBox, Page } from "@/src/ui/parts";
 import { NAME_TAG_CHOICES } from "../hud/nameTags";
-import { NAME_TAGS, speakersOf, TEXT_SIZES, withSpeakers, type Speakers, type StagePrefs } from "../hud/stagePrefs";
+import { NAME_TAGS, speakersOf, TALK_OVER, TEXT_SIZES, withSpeakers, type Speakers, type StagePrefs } from "../hud/stagePrefs";
 import { useStagePrefs } from "../hud/useStagePrefs";
 
 interface AppearancePageProps {
@@ -92,6 +92,17 @@ export function AppearancePage({ email, owner, portalUrl }: AppearancePageProps)
               { value: "off", label: "Aus" },
             ]}
             onChange={(follow) => setPrefs({ cameraFollow: follow === "on" })}
+          />
+          <Choice
+            label="Im Gespräch hineinsprechen"
+            hint="Der Mitarbeiter hört auch zu, während er spricht, und verstummt, sobald du redest. Automatisch: am Computer an, am Telefon aus."
+            value={prefs?.talkOver}
+            options={[
+              { value: "auto", label: "Automatisch" },
+              { value: "on", label: "An" },
+              { value: "off", label: "Aus" },
+            ]}
+            onChange={(choice) => setPrefs({ talkOver: TALK_OVER.find((option) => option === choice) ?? "auto" })}
           />
           <Choice
             label="Bildschärfe"

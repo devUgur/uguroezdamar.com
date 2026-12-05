@@ -83,6 +83,10 @@ describe("how somebody likes to see the office", () => {
   it("starts with name tags only for the selection and a camera that follows", () => {
     expect(DEFAULT_PREFS.names).toBe("selected");
     expect(DEFAULT_PREFS.cameraFollow).toBe(true);
+    // Speaking into the partner's words: as the device suggests, until somebody chooses; anything else stored falls back.
+    expect(DEFAULT_PREFS.talkOver).toBe("auto");
+    expect(parsePrefs(JSON.stringify({ talkOver: "on" })).talkOver).toBe("on");
+    expect(parsePrefs(JSON.stringify({ talkOver: "always" })).talkOver).toBe("auto");
     // What the older field stored, also unchosen, is not taken over: everybody starts once with the quiet default.
     expect(parsePrefs(JSON.stringify({ labels: "all" })).names).toBe("selected");
     expect(parsePrefs(JSON.stringify({ names: "work", cameraFollow: false }))).toMatchObject({ names: "work", cameraFollow: false });

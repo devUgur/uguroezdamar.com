@@ -1,5 +1,6 @@
 import type { SentTo } from "../../types";
 import { heardEvent, heardText, interrupted, newAnswer, type Answer } from "./answer";
+import { overheard } from "./echo";
 import type { ListenerHandlers } from "./listener";
 import type { SpeakerHandlers } from "./speaker";
 
@@ -18,7 +19,10 @@ export const SILENT: TalkState = { phase: "off", heard: "", saying: "" };
 
 /** What listens to the owner, one turn at a time. */
 export interface Ears {
-  start: () => void;
+  /** The owner's turn; `said` is what he said already. */
+  start: (said?: string) => void;
+  /** The partner's turn: what is heard is passed on, nothing of it is a turn. */
+  overhear: () => void;
   stop: () => void;
 }
 
@@ -39,19 +43,30 @@ export interface ConversationParts {
   send: (text: string) => Promise<SentTo | null>;
   onError: (message: string) => void;
   onChange: (state: TalkState) => void;
+  /**
+   * The owner may speak into the partner's words: the ears stay open while the partner has the turn. Without it
+   * nobody listens then, and the owner interrupts with a button.
+   */
+  overhears?: () => boolean;
 }
 
 /**
  * A spoken conversation with one person of the office, turn by turn: the owner speaks, a pause sends it as a message,
  * the answer is said aloud while it is written, then it is the owner's turn again. The partner is the agent itself,
  * with its tools and its memory; this only decides whose turn it is and what of the answer is said (ADR 0060, stage V5).
- * While the partner speaks nobody listens: over a loudspeaker the answer would be heard as the next question.
+ *
+ * The owner can speak into the partner's words. The microphone hears the loudspeaker too, so what is heard while the
+ * partner speaks is compared with what the partner says (`overheard`): its own words coming back are let pass, the
+ * owner's silence it at once and begin his turn with what he said. Where that is switched off, nobody listens while
+ * the partner speaks.
  */
 export class Conversation {
   private current: TalkState = SILENT;
   private answer: Answer | null = null;
   /** The partner still writes the step the owner cut off: none of that is said, the next step is. */
   private stale = false;
+  /** Everything of this answer handed to the mouth: what may come back over the loudspeaker. */
+  private voiced = "";
   /** Counts turns and endings: what an earlier one still brings back belongs to nothing. */
   private turns = 0;
   private readonly ears: Ears;
@@ -61,6 +76,7 @@ export class Conversation {
     this.ears = parts.ears({
       onHeard: (heard) => this.ownerSaid(heard),
       onTurn: (text) => void this.turn(text),
+      onOverheard: (text) => this.meanwhile(text),
       onError: (message) => {
         this.stop();
         parts.onError(message);
@@ -79,6 +95,7 @@ export class Conversation {
     this.mouth.unlock();
     this.answer = null;
     this.stale = false;
+    this.voiced = "";
     this.listen();
   }
 
@@ -93,9 +110,7 @@ export class Conversation {
   /** Cuts the partner off; it is the owner's turn. What the partner goes on to write is in the chat. */
   interrupt(): void {
     if (this.current.phase === "off" || this.current.phase === "listening") return;
-    this.mouth.cancel();
-    if (this.answer) this.answer = interrupted(this.answer);
-    this.listen();
+    this.silence();
   }
 
   /** `speaker` wrote `text` live in the conversation `threadId`. */
@@ -132,9 +147,30 @@ export class Conversation {
     this.parts.onChange(next);
   }
 
-  private listen(): void {
-    this.set({ phase: "listening", heard: "", saying: "" });
-    this.ears.start();
+  private listen(said = ""): void {
+    this.set({ phase: "listening", heard: said, saying: "" });
+    this.ears.start(said);
+  }
+
+  /** The partner is cut off and the turn is the owner's, beginning with what he said into it. */
+  private silence(said = ""): void {
+    this.mouth.cancel();
+    if (this.answer) this.answer = interrupted(this.answer);
+    this.listen(said);
+  }
+
+  /** Heard while the partner has the turn: nothing, unless it is the owner. */
+  private meanwhile(text: string): void {
+    const { phase } = this.current;
+    if ((phase !== "speaking" && phase !== "thinking") || !this.parts.overhears?.()) return;
+    const heard = overheard(text, this.voiced);
+    if (heard.owner) this.silence(heard.words);
+  }
+
+  /** The ears while the partner has the turn. */
+  private yieldTurn(): void {
+    if (this.parts.overhears?.()) this.ears.overhear();
+    else this.ears.stop();
   }
 
   /** The owner has begun to speak: the turn is his, and nothing the partner still writes is said over him. */
@@ -146,9 +182,12 @@ export class Conversation {
 
   private voice(sentences: string[]): void {
     if (!sentences.length || this.current.phase === "off") return;
-    this.ears.stop();
+    this.yieldTurn();
     this.set({ phase: "speaking" });
-    for (const sentence of sentences) this.mouth.say(sentence, this.parts.partner);
+    for (const sentence of sentences) {
+      this.voiced += ` ${sentence}`;
+      this.mouth.say(sentence, this.parts.partner);
+    }
   }
 
   /** After anything that may have ended the partner's turn: the owner's begins once all of it is said. */
@@ -164,7 +203,9 @@ export class Conversation {
     // An answer that has not ended is still being written: the partner reads this message at its next step.
     this.stale = this.answer !== null && !this.answer.done;
     this.answer = newAnswer();
+    this.voiced = "";
     this.set({ phase: "thinking", heard: text, saying: "" });
+    this.yieldTurn();
     let sent: SentTo | null = null;
     let failure = "";
     try {
