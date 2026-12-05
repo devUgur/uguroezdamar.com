@@ -10,6 +10,11 @@ export interface Answer {
   threadId: string | null;
   /** What the current step wrote live, to know it again when it is stored. */
   live: string;
+  /**
+   * What the step wrote whose tool calls began: an answer with a tool beside it (the choices it offers) is stored
+   * after that tool ran, and is the same text, not a new one.
+   */
+  closed: string;
   speech: SpeechText;
   /** Letters said so far. */
   spoken: number;
@@ -27,7 +32,7 @@ export const FAILED_NOTE = "Das hat gerade nicht geklappt. Der Grund steht im Ch
 export const LIMIT_NOTE = "Das Limit für heute ist erreicht.";
 
 export function newAnswer(threadId: string | null = null): Answer {
-  return { threadId, live: "", speech: NO_SPEECH, spoken: 0, muted: false, done: false };
+  return { threadId, live: "", closed: "", speech: NO_SPEECH, spoken: 0, muted: false, done: false };
 }
 
 interface Heard {
@@ -58,20 +63,24 @@ export function heardText(answer: Answer, text: string): Heard {
 /** What is written but not said is said as far as it got: the step that wrote it is over. */
 function closeStep(answer: Answer): Heard {
   const taken = takeSpeech(answer.speech, "", true);
-  return saying({ ...answer, live: "", speech: NO_SPEECH }, taken.say);
+  return saying({ ...answer, live: "", closed: answer.live || answer.closed, speech: NO_SPEECH }, taken.say);
 }
 
 /** An event of the answer's conversation. */
 export function heardEvent(answer: Answer, type: string, data: Record<string, unknown>): Heard {
   switch (type) {
-    case "thinking":
-    case "tool_call":
+    case "thinking": {
       // A new step: what the last one wrote beside its tool calls was said; the next text is another one.
+      const closed = closeStep(answer);
+      return { answer: { ...closed.answer, closed: "" }, say: closed.say };
+    }
+    case "tool_call":
+      // The step's text is over and said. It is remembered: stored with this step, it is not said again.
       return closeStep(answer);
     case "message": {
       // The answer is stored. Said is only what was not written live: all of it when the connection came late.
       const stored = typeof data.text === "string" ? data.text : "";
-      const missing = unsaid(answer.live, stored);
+      const missing = unsaid(answer.live || answer.closed, stored);
       const before = closeStep(answer);
       const more = takeSpeech(NO_SPEECH, missing ?? stored, true);
       const after = saying(before.answer, more.say);

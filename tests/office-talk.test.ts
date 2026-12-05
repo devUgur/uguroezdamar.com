@@ -886,3 +886,46 @@ describe("one reaction, not two", () => {
     expect(waiting).toEqual(["Der Build ist grün."]);
   });
 });
+
+describe("an answer is said once (dev, 05.12.2026)", () => {
+  // As the live connection brought it: the answer's own step also offers choices, so its text is stored after a tool.
+  const first = "Am meisten hängt gerade bei den Lieferungen, dort warten zwei auf dein Okay.";
+  const second = "Daneben wartet das Ziel auf deine Freigabe.";
+
+  it("does not say the answer again when it is stored after the tool that came with it", () => {
+    let answer = newAnswer();
+    const said: string[] = [];
+    const take = (heard: { answer: Answer; say: string[] }) => {
+      answer = heard.answer;
+      said.push(...heard.say);
+    };
+    take(heardEvent(answer, "thinking", { step: 1 }));
+    take(heardText(answer, "Ich schau kurz nach, was gerade ansteht."));
+    take(heardEvent(answer, "model_result", { step: 1 }));
+    take(heardEvent(answer, "tool_call", { tool: "situation", step: 1 }));
+    take(heardEvent(answer, "tool_result", { tool: "situation", step: 1 }));
+    take(heardEvent(answer, "thinking", { step: 2 }));
+    take(heardText(answer, `${first} Daneben wartet`));
+    take(heardText(answer, " das Ziel auf deine Freigabe."));
+    take(heardEvent(answer, "model_result", { step: 2 }));
+    take(heardEvent(answer, "tool_call", { tool: "offer_choices", step: 2 }));
+    take(heardEvent(answer, "tool_result", { tool: "offer_choices", step: 2 }));
+    take(heardEvent(answer, "message", { text: `${first} ${second}`, step: 2 }));
+    expect(said).toEqual(["Ich schau kurz nach, was gerade ansteht.", first, second]);
+    expect(answer.done).toBe(true);
+  });
+
+  it("still says an answer of a later step that was not written live", () => {
+    let answer = newAnswer();
+    const said: string[] = [];
+    const take = (heard: { answer: Answer; say: string[] }) => {
+      answer = heard.answer;
+      said.push(...heard.say);
+    };
+    take(heardText(answer, "Ich schau kurz nach."));
+    take(heardEvent(answer, "tool_call", { tool: "situation", step: 1 }));
+    take(heardEvent(answer, "thinking", { step: 2 }));
+    take(heardEvent(answer, "message", { text: "Ich schau kurz nach. Zwei Tickets sind offen.", step: 2 }));
+    expect(said).toEqual(["Ich schau kurz nach.", "Ich schau kurz nach.", "Zwei Tickets sind offen."]);
+  });
+});

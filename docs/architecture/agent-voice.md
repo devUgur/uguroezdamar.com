@@ -410,6 +410,8 @@ Seitdem nimmt der Dienst von den neuen Clips wieder nur den Sprecher (`x_vector_
 
 **Das eigene Echo ist nicht der Owner.** Im selben Gespräch kam beim Chef die Nachricht „und die“ an, und er antwortete ein zweites Mal („Der Satz ist bei mir abgebrochen …“). Niemand hatte das gesagt: Die Erkennung hatte aus dem Lautsprecher „und auf deine“ gehört. Der Wortvergleich (`echo.ts`) hielt zwei Wörter in anderer Reihenfolge für den Owner, obwohl der Agent beide in dieser Antwort gesagt hatte. Jetzt braucht es dafür ein Wort, das der Agent nicht gesagt hat; nur aus dessen eigenen Wörtern müssen es vier sein.
 
+**Eine Antwort wird einmal gesagt.** Der Owner hörte Antworten doppelt. Mitgeschnitten auf `dev`: Der Schritt, der die Antwort schreibt, ruft daneben oft ein Werkzeug auf (die Auswahl, `offer_choices`, zu der die Sprechregel selbst rät). Beim `tool_call` galt der live geschriebene Text als erledigt und wurde vergessen; die gespeicherte Antwort kam erst nach dem Werkzeug, war nicht mehr als dieselbe zu erkennen und wurde ganz noch einmal gesprochen. `answer.ts` merkt sich jetzt, was der Schritt schrieb, dessen Werkzeuge begannen, bis der nächste Schritt anfängt. Der Fehler bestand seit dem ersten Gespräch mit Stimme und traf seit Stufe 1 häufiger, weil der Agent öfter eine Auswahl anbietet.
+
 Recherche, kurz (Quellen im Verlauf der Sitzung, nicht alle unabhängig bestätigt):
 
 | Frage | Ergebnis |
