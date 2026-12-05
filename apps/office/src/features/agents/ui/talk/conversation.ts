@@ -1,7 +1,7 @@
 import type { SentTo } from "../../types";
 import { heardEvent, heardText, interrupted, newAnswer, type Answer } from "./answer";
 import { overheard } from "./echo";
-import { pick, toolKind, type Fillers } from "./fillers";
+import { pick, toolKind, withoutEcho, type FillerKind, type Fillers } from "./fillers";
 import type { ListenerHandlers } from "./listener";
 import type { SpeakerHandlers } from "./speaker";
 
@@ -101,6 +101,10 @@ export class Conversation {
   /** Fillers said so far in this conversation, so no two in a row are the same; and reminders in this answer. */
   private filled = 0;
   private reminded = 0;
+  /** What the office said for the partner last; the partner's next sentence is not said where it repeats that. */
+  private echo: FillerKind | null = null;
+  /** The partner is writing: a sentence is on its way, and nothing is said into it. */
+  private writing = false;
   private patience: ReturnType<typeof setTimeout> | null = null;
   private readonly ears: Ears;
   private readonly mouth: Mouth;
@@ -166,8 +170,8 @@ export class Conversation {
     if (!this.answer || this.stale || !this.mine(speaker, threadId)) return;
     const next = heardText(this.answer, text);
     this.answer = next.answer;
-    if (next.say.length) this.quiet = false;
-    this.voice(next.say);
+    this.writing = true;
+    this.voice(this.own(next.say));
   }
 
   /** An event about `speaker` in the conversation `threadId`. */
@@ -180,16 +184,31 @@ export class Conversation {
     }
     const next = heardEvent(this.answer, type, data);
     this.answer = next.answer;
-    const say = this.stale ? [] : next.say;
-    if (say.length) this.quiet = false;
+    if (type === "thinking" || type === "tool_call") this.writing = false;
+    const say = this.stale ? [] : this.own(next.say);
     // A tool begins and the partner has not said a word: it says what it is doing, as a person would.
     const fillers = type === "tool_call" && this.quiet && !this.answer.muted ? this.parts.fillers?.() : null;
     if (fillers) {
       this.quiet = false;
+      this.echo = "hold";
       say.push(pick(fillers.tools[toolKind(typeof data.tool === "string" ? data.tool : "")], (this.filled += 1)));
     }
     this.voice(say);
     this.settle();
+  }
+
+  /**
+   * The partner's sentences as they are said: its first one after a remark of the office is left out where it says
+   * the same again ("Okay." twice, "Moment" twice).
+   */
+  private own(sentences: string[]): string[] {
+    if (!sentences.length) return sentences;
+    const echo = this.echo;
+    this.echo = null;
+    this.quiet = false;
+    if (!echo) return sentences;
+    const first = withoutEcho(sentences[0] ?? "", echo);
+    return first ? [first, ...sentences.slice(1)] : sentences.slice(1);
   }
 
   private mine(speaker: string | null, threadId: string | null | undefined): boolean {
@@ -225,7 +244,10 @@ export class Conversation {
       () => {
         this.patience = null;
         if (this.current.phase !== "thinking" || !this.answer || this.answer.done || this.answer.muted) return;
+        // Its sentence is being written: saying "one moment" now would be said into the answer.
+        if (this.writing) return this.wait();
         this.reminded += 1;
+        this.echo = "hold";
         this.voice([pick(first ? fillers.moment : fillers.still, (this.filled += 1))]);
       },
       first ? MOMENT_MS : STILL_MS,
@@ -289,14 +311,20 @@ export class Conversation {
     this.voiced = "";
     this.quiet = true;
     this.reminded = 0;
+    this.echo = null;
+    this.writing = false;
     const spoken: SpokenTurn = this.cut === null ? {} : { cutOff: this.cut };
     this.cut = null;
     this.set({ phase: "thinking", heard: text, saying: "" });
     this.yieldTurn();
     // He cut in and has said what he wants: that it was heard is said at once, the answer takes longer.
     const fillers = spoken.cutOff === undefined ? null : this.parts.fillers?.();
-    if (fillers) this.voice([pick(fillers.cutIn, (this.filled += 1))]);
-    else this.wait();
+    if (fillers) {
+      // That one word is the reaction: "one moment" does not follow it, only "still at it" much later.
+      this.reminded = 1;
+      this.echo = "ack";
+      this.voice([pick(fillers.cutIn, (this.filled += 1))]);
+    } else this.wait();
     let sent: SentTo | null = null;
     let failure = "";
     try {

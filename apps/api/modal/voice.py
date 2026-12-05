@@ -12,6 +12,7 @@ Set up once (workspace ugur44ist, never viralsync-io):
   MODAL_PROFILE=ugur44ist modal run    apps/api/modal/voice.py::download         # Haru's weights into the volume, ~10 GB
   MODAL_PROFILE=ugur44ist modal run    apps/api/modal/voice.py::make_voices      # reference voices, a few minutes of GPU
   MODAL_PROFILE=ugur44ist modal run    apps/api/modal/voice.py::download_speech  # Whisper and Qwen3-TTS, ~6 GB
+  MODAL_PROFILE=ugur44ist modal run    apps/api/modal/voice.py::design_voices    # lane B's own reference voices, with their text
   MODAL_PROFILE=ugur44ist modal deploy apps/api/modal/voice.py
 Switch off:  MODAL_PROFILE=ugur44ist modal app stop uguroezdamar-voice
 
@@ -41,6 +42,11 @@ TTS_DIR = "/models/qwen3-tts"
 ASR_REPO = "openai/whisper-large-v3-turbo"  # MIT
 ASR_REVISION = "41f01f3fe87f28c78e2fbf8b568835947dd65ed9"  # huggingface.co, 2024-10-04
 ASR_DIR = "/models/whisper"
+# Only to make the reference voices of lane B (`design`); the service itself never loads it.
+DESIGN_REPO = "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"  # Apache-2.0
+DESIGN_REVISION = "5ecdb67327fd37bb2e042aab12ff7391903235d3"  # huggingface.co, 2026-01-29
+DESIGN_DIR = "/models/qwen3-tts-design"
+SPEECH_VOICE_DIR = f"{VOICE_DIR}/speech"
 
 MINUTES = 60
 PORT = 8998
@@ -247,3 +253,100 @@ def make_voices(languages: str = "de,en,es,fr,pt,ru,ja,ko,zh", candidates: int =
     import json
 
     print(json.dumps(voices.remote(languages.split(","), candidates=candidates), ensure_ascii=False, indent=1))
+
+# What each of the four voices of a language is like, lowest first, as the voice design model is told (it reads
+# English and Chinese). All of them talk, none of them reads aloud: the clone takes its melody from the clip.
+PERSONAS = [
+    "A man in his forties with a deep, warm, calm voice. He talks casually to a colleague he likes, at an easy pace, with lively, natural intonation and small pauses. Close microphone, quiet room.",
+    "A man around thirty with a clear, friendly, mid-pitched voice. Relaxed and natural, like chatting with a colleague over coffee; lively intonation, a smile in the voice, never like reading aloud. Close microphone, quiet room.",
+    "A woman in her thirties with a warm, slightly low, confident voice. She talks naturally and attentively to a colleague, with lively intonation and an easy pace. Close microphone, quiet room.",
+    "A young woman with a bright, friendly, energetic voice. She talks casually and naturally to a colleague, with expressive intonation and a smile in the voice. Close microphone, quiet room.",
+]
+# What the clip says: a few sentences as they fall in a conversation, with a reaction, a statement and a question,
+# because the clone speaks the way its reference does. The text is kept beside the clip; the clone needs it word for word.
+SCRIPTS = {
+    "de": "Ah, gute Frage! Ich hab mir das gerade angesehen. Im Grunde läuft alles, nur an einer Stelle hakt es noch ein bisschen. Soll ich dir kurz erzählen, woran das liegt, oder willst du erst das Ergebnis sehen?",
+    "en": "Oh, good question! I just had a look at that. Basically everything works, there's just one spot that's still a little rough. Do you want me to explain what's going on, or would you rather see the result first?",
+    "es": "¡Ah, buena pregunta! Acabo de mirarlo. En principio todo funciona, solo hay un punto que todavía falla un poco. ¿Quieres que te cuente a qué se debe, o prefieres ver primero el resultado?",
+    "fr": "Ah, bonne question ! Je viens de regarder ça. En gros tout fonctionne, il y a juste un endroit qui coince encore un peu. Tu veux que je t'explique d'où ça vient, ou tu préfères voir d'abord le résultat ?",
+    "pt": "Ah, boa pergunta! Acabei de dar uma olhada nisso. No geral está tudo funcionando, só tem um ponto que ainda trava um pouco. Quer que eu explique o motivo, ou prefere ver o resultado primeiro?",
+    "ru": "О, хороший вопрос! Я как раз это посмотрел. В целом всё работает, только в одном месте пока немного не ладится. Рассказать коротко, в чём дело, или сначала хочешь увидеть результат?",
+    "ja": "あ、いい質問ですね。ちょうど今それを見ていたところです。基本的には全部動いていて、一か所だけまだ少し引っかかっています。原因を簡単に説明しましょうか、それとも先に結果を見ますか?",
+    "ko": "아, 좋은 질문이에요! 방금 그걸 살펴봤어요. 전체적으로는 다 잘 돌아가는데, 한 군데만 아직 조금 걸려요. 이유를 간단히 설명해 드릴까요, 아니면 결과부터 보실래요?",
+    "zh": "啊,好问题!我刚刚看了一下。基本上都没问题,只有一个地方还有点卡。要我简单说一下原因,还是你想先看结果?",
+}
+
+
+@app.function(image=speech_image, gpu=GPU, region=REGION, volumes={"/models": models}, timeout=60 * MINUTES)
+def design(languages: list[str], candidates: int = 3) -> dict:
+    """The voices the agent speaks with: made up from a description, so nobody's, and saying a known text.
+
+    Qwen3-TTS clones best with the reference clip and its exact words in the prompt; then it takes over how the clip
+    speaks, not only what the voice sounds like. Haru's clips (`voices`) have no text and no such melody. For every
+    language and persona the design model speaks the script a few times; the take that speech recognition reads back
+    most exactly is kept as `speech/<language>-<n>.flac` with its `.txt`, the third also as `speech/<language>`.
+    """
+    import difflib
+    import json
+    import re
+
+    import numpy as np
+    import soundfile
+    import torch
+    from faster_qwen3_tts import FasterQwen3TTS
+    from huggingface_hub import snapshot_download
+    from transformers import AutoProcessor, WhisperForConditionalGeneration
+
+    from speech_server import QWEN_LANGUAGE
+
+    snapshot_download(DESIGN_REPO, revision=DESIGN_REVISION, local_dir=DESIGN_DIR)
+    tts = FasterQwen3TTS.from_pretrained(DESIGN_DIR)
+    processor = AutoProcessor.from_pretrained(ASR_DIR)
+    asr = WhisperForConditionalGeneration.from_pretrained(ASR_DIR, dtype=torch.float16).to("cuda").eval()
+
+    def plain(text: str) -> str:
+        return " ".join(re.sub(r"[^\w\s]", " ", text.lower()).split())
+
+    def read_back(audio: np.ndarray, rate: int, language: str) -> str:
+        # Speech recognition takes 16 kHz; the clip has 24.
+        position = np.arange(0, len(audio), rate / 16_000)
+        heard = np.interp(position, np.arange(len(audio)), audio).astype(np.float32)
+        features = processor(heard, sampling_rate=16_000, return_tensors="pt").input_features.to("cuda", torch.float16)
+        with torch.no_grad():
+            ids = asr.generate(features, language=language, task="transcribe", max_new_tokens=200)
+        return processor.batch_decode(ids, skip_special_tokens=True)[0].strip()
+
+    folder = Path(SPEECH_VOICE_DIR)
+    folder.mkdir(parents=True, exist_ok=True)
+    report: dict = {}
+    for language in languages:
+        script = SCRIPTS[language]
+        report[language] = []
+        for number, persona in enumerate(PERSONAS, start=1):
+            takes = []
+            for _ in range(candidates):
+                wavs, rate = tts.generate_voice_design(text=script, instruct=persona, language=QWEN_LANGUAGE[language])
+                audio = np.asarray(wavs[0], dtype=np.float32).reshape(-1)
+                seconds = len(audio) / rate
+                exact = difflib.SequenceMatcher(None, plain(script), plain(read_back(audio, rate, language))).ratio()
+                # A take that is far too short or too long lost or made up words.
+                takes.append({"audio": audio, "rate": rate, "seconds": round(seconds, 1), "exact": round(exact if 6 <= seconds <= 30 else 0.0, 3)})
+            best = max(takes, key=lambda take: take["exact"])
+            report[language].append({"voice": f"{language}-{number}", "seconds": best["seconds"], "exact": best["exact"], "takes": [take["exact"] for take in takes]})
+            if best["exact"] < 0.85:
+                # Not what the script says: the voice keeps what it had.
+                continue
+            names = [f"{language}-{number}"] + ([language] if number == 3 else [])
+            for name in names:
+                soundfile.write(folder / f"{name}.flac", best["audio"], best["rate"])
+                (folder / f"{name}.txt").write_text(script, encoding="utf-8")
+    (folder / "voices.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+    models.commit()
+    return report
+
+
+@app.local_entrypoint()
+def design_voices(languages: str = "de,en,es,fr,pt,ru,ja,ko,zh", candidates: int = 3) -> None:
+    import json
+
+    print(json.dumps(design.remote(languages.split(","), candidates=candidates), ensure_ascii=False, indent=1))

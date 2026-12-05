@@ -12,6 +12,8 @@ export interface LineParts {
   session: () => Promise<VoiceSession | { error: string }>;
   /** The line ended though nobody hung up. */
   onLost: (message: string) => void;
+  /** Short remarks that may be said in this conversation: the service makes them ahead. */
+  prepare?: () => string[];
 }
 
 /** The owner spoke into the partner's words and then said no more: after this long, what he said is his turn. */
@@ -273,6 +275,8 @@ export class SpeechLine {
         if (!waking) return;
         clearTimeout(waking.timer);
         this.live = true;
+        const texts = this.parts.prepare?.() ?? [];
+        if (texts.length) this.socket?.send(JSON.stringify({ type: "prepare", texts }));
         return waking.resolve();
       }
       case "end": {

@@ -9,7 +9,7 @@ import { BrowserAudio, type AudioTuning } from "./duplex/audio";
 import type { VoiceSession } from "./duplex/call";
 import { SpeechLine } from "./duplex/line";
 import { VOICE_FRAME_SAMPLES, VOICE_RATE } from "./duplex/protocol";
-import { fillersOf } from "./fillers";
+import { fillersOf, phrasesOf } from "./fillers";
 import { openSocket } from "./duplex/socket";
 import type { TalkEngine } from "./useTalk";
 
@@ -57,6 +57,10 @@ export function useAgentTalk({ partner, session, send, onError, talkOver, langua
       audio: () => new BrowserAudio(AUDIO),
       socket: openSocket,
       session: () => latest.current.session(partner),
+      prepare: () => {
+        const fillers = fillersOf(latest.current.language);
+        return fillers ? phrasesOf(fillers) : [];
+      },
       onLost: (message) => {
         conversation.current?.stop();
         latest.current.onError(message);

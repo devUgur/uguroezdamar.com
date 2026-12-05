@@ -153,6 +153,29 @@ describe("the line to the speech service", () => {
     expect(socket.frames).toBe(2);
   });
 
+  it("hands the service the short remarks of the conversation as soon as it listens, to be made ahead", async () => {
+    const sockets: FakeSocket[] = [];
+    const line = new SpeechLine({
+      audio: () => new FakeAudio(""),
+      socket: (url) => {
+        const socket = new FakeSocket(url);
+        sockets.push(socket);
+        return socket;
+      },
+      session: async () => SESSION,
+      onLost: () => undefined,
+      prepare: () => ["Okay.", "Einen Moment."],
+    });
+    const opening = line.open();
+    await vi.advanceTimersByTimeAsync(0);
+    const socket = sockets[0] as FakeSocket;
+    socket.onopen?.();
+    expect(socket.told).toHaveLength(1);
+    socket.say(READY);
+    await opening;
+    expect(socket.told.at(-1)).toEqual({ type: "prepare", texts: ["Okay.", "Einen Moment."] });
+  });
+
   it("says why it did not open: no ticket, no microphone, a service that never wakes or is taken", async () => {
     const refused = wired({ error: "Die menschliche Stimme ist in dieser Umgebung nicht eingerichtet." });
     const first = refused.line.open().catch((error: Error) => error.message);

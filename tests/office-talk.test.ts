@@ -3,7 +3,7 @@ import type { SentTo } from "../apps/office/src/features/agents/types";
 import type { Recognition } from "../apps/office/src/features/agents/ui/chat/useVoiceInput";
 import { ANSWER_CHARS, APPROVAL_NOTE, FAILED_NOTE, heardEvent, heardText, interrupted, LIMIT_NOTE, newAnswer, REST_NOTE, type Answer } from "../apps/office/src/features/agents/ui/talk/answer";
 import { Conversation, MOMENT_MS, STILL_MS, type SpokenTurn } from "../apps/office/src/features/agents/ui/talk/conversation";
-import { fillersOf, pick, toolKind, type Fillers } from "../apps/office/src/features/agents/ui/talk/fillers";
+import { fillersOf, pick, toolKind, withoutEcho, type Fillers } from "../apps/office/src/features/agents/ui/talk/fillers";
 import { overheard } from "../apps/office/src/features/agents/ui/talk/echo";
 import { Listener, spokenOf, TURN_SILENCE_MS, type ListenerHandlers } from "../apps/office/src/features/agents/ui/talk/listener";
 import type { SpeakerHandlers } from "../apps/office/src/features/agents/ui/talk/speaker";
@@ -787,5 +787,93 @@ describe("the small things a person says while it works", () => {
     expect(errors).toEqual(["Keine Verbindung."]);
     expect(waiting).toEqual([]);
     expect(conversation.state.phase).toBe("listening");
+  });
+});
+
+describe("one reaction, not two", () => {
+  const de = fillersOf("de") as Fillers;
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it("knows the partner's own words for what the office just said", () => {
+    expect(withoutEcho("Ah, okay.", "ack")).toBe("");
+    expect(withoutEcho("Alles klar!", "ack")).toBe("");
+    expect(withoutEcho("Okay, der Build von gestern ist rot.", "ack")).toBe("Der Build von gestern ist rot.");
+    expect(withoutEcho("Ah, verstehe, du meinst den Deploy.", "ack")).toBe("Du meinst den Deploy.");
+    expect(withoutEcho("Der Build ist rot.", "ack")).toBe("Der Build ist rot.");
+    expect(withoutEcho("Klar ist das noch nicht.", "ack")).toBe("Klar ist das noch nicht.");
+    expect(withoutEcho("Got it.", "ack")).toBe("");
+
+    expect(withoutEcho("Moment, ich schau kurz nach.", "hold")).toBe("");
+    expect(withoutEcho("Einen Moment bitte.", "hold")).toBe("");
+    expect(withoutEcho("Ich schau kurz in die Tickets.", "hold")).toBe("");
+    expect(withoutEcho("Okay, ich seh mir das mal kurz an.", "hold")).toBe("");
+    expect(withoutEcho("Lass mich kurz nachsehen.", "hold")).toBe("");
+    expect(withoutEcho("Let me check the board.", "hold")).toBe("");
+    // What says something is kept, also where it begins alike.
+    expect(withoutEcho("Ich sehe drei offene Tickets.", "hold")).toBe("Ich sehe drei offene Tickets.");
+    expect(withoutEcho("Ich schau mir das an und melde mich, sobald die Tests durch sind, in Ordnung?", "hold")).not.toBe("");
+    expect(withoutEcho("Der Build ist grün.", "hold")).toBe("Der Build ist grün.");
+    expect(withoutEcho("Okay.", "hold")).toBe("Okay.");
+  });
+
+  it("does not say okay twice after an interruption, and no moment after it", async () => {
+    const { conversation, room, waiting, owner, said } = talking(undefined, false, de);
+    conversation.start();
+    await owner("Wie weit ist der Build");
+    conversation.wrote("Der Build ist grün. ", "chef", "t1");
+    room.mouth?.onSaying("Der Build ist grün.");
+    conversation.interrupt();
+    await owner("Nein, den von gestern");
+    expect(de.cutIn).toContain(said()[0]);
+    expect(conversation.state.phase).toBe("thinking");
+
+    // No "one moment" a few seconds after the "okay".
+    vi.advanceTimersByTime(MOMENT_MS + 500);
+    expect(waiting).toEqual([]);
+
+    conversation.happened("thinking", { step: 2 }, "chef", "t1");
+    conversation.wrote("Ah, okay. Der von gestern ist rot. ", "chef", "t1");
+    expect(waiting).toEqual(["Der von gestern ist rot."]);
+  });
+
+  it("keeps only the news of a sentence that begins with the same reaction", async () => {
+    const { conversation, room, waiting, owner, said } = talking(undefined, false, de);
+    conversation.start();
+    await owner("Wie weit ist der Build");
+    conversation.wrote("Der Build ist grün. ", "chef", "t1");
+    room.mouth?.onSaying("Der Build ist grün.");
+    conversation.interrupt();
+    await owner("Nein, den von gestern");
+    said();
+    conversation.happened("message", { text: "Alles klar, der von gestern ist rot. Okay?" }, "chef", "t1");
+    expect(waiting).toEqual(["Der von gestern ist rot.", "Okay?"]);
+  });
+
+  it("leaves out the partner's own moment after the office said one, once", async () => {
+    const { conversation, waiting, owner, said } = talking(undefined, false, de);
+    conversation.start();
+    await owner("Wie weit ist der Build");
+    vi.advanceTimersByTime(MOMENT_MS);
+    expect(de.moment).toContain(said()[0]);
+    conversation.wrote("Moment, ich schau kurz nach. ", "chef", "t1");
+    expect(waiting).toEqual([]);
+    conversation.happened("tool_call", { tool: "repo_read_file" }, "chef", "t1");
+    expect(waiting).toEqual([]);
+    conversation.happened("thinking", { step: 2 }, "chef", "t1");
+    conversation.wrote("Moment, das dauert länger als gedacht. Der Build ist grün. ", "chef", "t1");
+    expect(waiting).toEqual(["Moment, das dauert länger als gedacht.", "Der Build ist grün."]);
+  });
+
+  it("does not say one moment into a sentence that is being written", async () => {
+    const { conversation, waiting, owner } = talking(undefined, false, de);
+    conversation.start();
+    await owner("Wie weit ist der Build");
+    vi.advanceTimersByTime(MOMENT_MS - 200);
+    conversation.wrote("Der Build ist", "chef", "t1");
+    vi.advanceTimersByTime(400);
+    expect(waiting).toEqual([]);
+    conversation.wrote(" grün. ", "chef", "t1");
+    expect(waiting).toEqual(["Der Build ist grün."]);
   });
 });

@@ -376,7 +376,7 @@ Nach dem ersten Gespräch des Owners: Die Stimme war in Ordnung, das Verhalten n
 | Stille, wenn er es trotzdem nicht sagt | Nichts füllte die Lücke. | Beginnt ein Werkzeug, bevor ein Wort gesagt ist, sagt das Office selbst einen kurzen Satz in der Stimme des Mitarbeiters, passend zur Art des Werkzeugs („Moment, ich seh mir den Code an.“). Kommt 3,5 s nichts, „Einen Moment.“; danach alle 11 s „Ich bin noch dran.“, höchstens dreimal je Antwort. Die Sätze wechseln (`ui/talk/fillers.ts`), werden nicht gespeichert und nicht gesendet. |
 | Erster Satz spät | Der erste Schritt läuft auf dem günstigen Gesprächsmodell, dessen Text zurückgehalten wurde, bis feststand, dass es kein Werkzeug will. | Im gesprochenen Gespräch geht dieser Text sofort hinaus. Wollte das kleine Modell danach ein Werkzeug, war das Gesagte die Ansage; das Modell der Rolle macht den Schritt, ohne seine eigene Ansage mitzuschreiben. Getippt bleibt es wie zuvor. |
 | Unterbrechung ohne Wirkung | Eine Nachricht in einen laufenden Lauf wartete im Eingang bis zum Ende des Laufs; der Agent schrieb die alte Antwort zu Ende und wusste nicht, dass er unterbrochen wurde. | Eine gesprochene Nachricht erreicht den laufenden Lauf vor seinem nächsten Modellaufruf (`interjection` in `runtime/loop.ts`): Sie kommt in den Verlauf, und für diesen einen Aufruf steht dahinter ein Hinweis der Plattform, dass der Owner ins Wort gefallen ist und welchen Satz er zuletzt gehört hat (`cutOff`). Der Hinweis wird nicht gespeichert. Derselbe Lauf antwortet; es startet kein zweiter. |
-| Keine Reaktion auf die Unterbrechung | Nach dem Abbruch war es still bis zur neuen Antwort. | Sobald das Hineingesprochene als Nachricht abgeht, sagt das Office ein Wort („Okay.“, „Verstehe.“); die Sprechregel verlangt vom Agenten danach ebenfalls eine kurze Reaktion, bevor er auf das Neue eingeht. |
+| Keine Reaktion auf die Unterbrechung | Nach dem Abbruch war es still bis zur neuen Antwort. | Sobald das Hineingesprochene als Nachricht abgeht, sagt das Office ein Wort („Okay.“, „Verstehe.“). Dass der Agent danach selbst noch einmal reagieren sollte, hat [Stufe 2](#gebaut-eine-reaktion-schneller-am-zug-eigene-stimmen-stufe-2-05122026) zurückgenommen: Man hörte es doppelt. |
 
 Geprüft: Tests für die Füllsätze, die Geduld, die Abbruchstelle und den Fehlerfall (`tests/office-talk.test.ts`), für Sprechmodus, sofortigen ersten Satz und Hineinsprechen in einen Lauf (`tests/flow-spoken-turn.test.ts`, `tests/api-agent-loop.test.ts`). Im Office-Labor mit dem Testdienst ohne GPU: Werkzeug vor dem ersten Wort ergibt „Moment, ich seh mir den Code an.“, 3,55 s Stille ergeben „Moment, ich überlege.“, Hineinsprechen ergibt Abbruch, „Verstehe.“ und eine Nachricht mit dem zuletzt gehörten Satz.
 
@@ -387,6 +387,42 @@ Grenzen dieser Stufe:
 - **Füllsätze gibt es auf Deutsch und Englisch.** In den anderen Sprachen sagt das Office nichts Eigenes.
 - **Doppelte Ansage möglich.** Sagt das kleine Modell „ich schau nach“ und antwortet das Modell der Rolle dann doch ohne Werkzeug, hört man beides.
 - **Der Tonfall ist derselbe.** Die Stimme klingt bei „Okay.“ wie bei jedem Satz. Ausdruck, vorab erzeugte kurze Laute und ein schnelleres Ende der Äußerung sind Stufe 2; Zuhörlaute, während der Owner spricht, und eine Messung der Zeit bis zum ersten Ton sind Stufe 3. Beides ist nicht gebaut.
+
+### Gebaut: Eine Reaktion, schneller am Zug, eigene Stimmen, Stufe 2 (05.12.2026)
+
+Nach dem zweiten Gespräch des Owners: besser, aber er hörte Reaktionen doppelt („aha, okay“, gleich darauf fast dasselbe und dann die Antwort), und die Stimme klang nicht echt genug. Dazu eine Recherche der offenen Modelle und Gesprächs-Frameworks (Stand 05.12.2026, unten).
+
+**Eine Reaktion statt zwei.** Die Ursache lag in Stufe 1 selbst: Nach einer Unterbrechung sagte das Office „Okay.“, der Hinweis der Plattform verlangte vom Agenten zusätzlich eine Reaktion, und 3,5 s später konnte noch „Einen Moment.“ folgen.
+
+- Das Wort nach der Unterbrechung sagt nur noch das Office. Der Hinweis an den Agenten (`interjectionNote`) sagt ihm, dass das schon gesagt ist und er sofort auf das Neue eingeht; die Sprechregel verbietet eine bloße Bestätigung am Anfang und erlaubt die Ansage vor einem Werkzeug nur einmal je Antwort.
+- Hält sich das Modell nicht daran, lässt das Office die Wiederholung weg (`withoutEcho` in `ui/talk/fillers.ts`): Nach seinem „Okay.“ wird ein „Ah, okay.“ des Agenten nicht gesprochen, und von „Okay, der Build ist rot.“ nur „Der Build ist rot.“; nach „Einen Moment.“ oder einer Werkzeug-Ansage des Office entfällt ein „Moment, ich schau kurz nach.“ des Agenten. Geprüft wird nur der erste Satz danach, und ein Satz, der mehr sagt, bleibt ganz.
+- Nach dem „Okay.“ einer Unterbrechung kommt kein „Einen Moment.“ mehr, erst nach 11 s „Ich bin noch dran.“. Und wird gerade ein Satz geschrieben, sagt das Office nichts hinein.
+
+**Schneller am Zug.** Bisher endete eine Äußerung nach 1,0 s Pause, immer. Jetzt liest der Dienst nach 0,3 s Pause, was gesagt wurde: Ist es ein fertiger Satz (Satzzeichen am Ende, kein hängendes Wort wie „und“, „weil“, „dass“), endet der Zug nach 0,55 s; sonst bleibt es bei 1,1 s, weil der Owner nachdenkt. Der gelesene Text ist zugleich das Ergebnis, die zweite Erkennung entfällt. Gemessen mit dem Testdienst: 563 ms statt 984 ms vom letzten Laut bis zum Zug. Vorbild ist die satzzeichenabhängige Pause in RealtimeVoiceChat; ein Modell dafür (Smart Turn v3.2, BSD-2, 23 Sprachen, 8 MB auf der CPU) ist der nächste Schritt und nicht gebaut.
+
+**Kurze Sätze ohne Wartezeit.** Was das Office selbst sagt („Okay.“, „Einen Moment.“, die Werkzeug-Ansagen), schickt es dem Dienst beim Aufwachen (`prepare`). Der erzeugt den Ton, solange nichts anderes zu sagen ist, und behält ihn je Stimme (bis 48 Zeichen, 256 Einträge, auch jeden kurzen Satz, der einmal gesprochen wurde). Wird einer gebraucht, beginnt er sofort statt nach der Synthese.
+
+**Eigene Stimmen mit Sprechmelodie.** Bisher bekam die Synthese nur die Klangfarbe eines Clips, den Haru erzeugt hatte (`x_vector_only`); wie gesprochen wird, kam allein vom Modell, und das klang gleichförmig. Die Autoren von Qwen3-TTS nennen diesen Modus selbst den schwächeren. Jetzt:
+
+- `voice.py::design` lässt das Modell *VoiceDesign* (Qwen3-TTS 1.7B, Apache-2.0) je Sprache vier Stimmen aus einer Beschreibung sprechen: zwei Männer, zwei Frauen, im Gesprächston, mit einem Text aus Reaktion, Aussage und Frage. Niemandes Stimme. Von drei Versuchen bleibt der, den die Erkennung am genauesten zurückliest (Deutsch: 0,997 bis 1,0).
+- Der Dienst gibt der Synthese Clip und Text mit (ICL): Sie übernimmt Melodie und Tempo des Clips, nicht nur die Klangfarbe. Fehlt für eine Stimme ein solcher Clip, gilt der alte Weg.
+- Gemessen auf der A10 (Stimme `de-4`, sechs Sätze): erster Ton nach 223 bis 228 ms, die Synthese 1,4- bis 1,9-mal schneller als gesprochen wird, zurückgelesen 0,98 bis 1,0. Mit halber Stückgröße wären es 161 ms, aber kurze Sätze entstünden nur noch knapp schneller als Echtzeit; es bleibt bei Stückgröße 4.
+
+Recherche, kurz (Quellen im Verlauf der Sitzung, nicht alle unabhängig bestätigt):
+
+| Frage | Ergebnis |
+| --- | --- |
+| Besseres offenes Modell für Deutsch? | Kein unabhängiger Hörtest. Kandidaten für einen Vergleich: ZONOS3-Mini (Apache-2.0, 43 Sprachen, Betonung bis zum einzelnen Wort, Herstellerangabe 80 ms auf einer H100) und VoxCPM2 (Apache-2.0, 48 kHz). Nicht nutzbar wegen Lizenz: Voxtral TTS, Higgs Audio, Fish Speech, IndexTTS. Chatterbox wird nicht mehr gepflegt. |
+| Günstigere GPU? | Nein: Auf einer T4 ist Qwen3-TTS 1.7B langsamer als Echtzeit; für die L4 gibt es keine Zahlen. Die A10 bleibt. |
+| Bessere Erkennung? | Für Deutsch nicht belegt. Ein strömendes Modell brächte nur etwas, wenn der Agent schon auf Teiltexte hin beginnt. |
+| Was Frameworks anders machen | erster Teilsatz statt erster Satz an die Synthese (RealtimeVoiceChat), Start des Modells schon auf den Teiltext (LiveKit, Pipecat), Füllsatz als Teil des Verlaufs, damit das Modell daran anschließt (LiveKit) |
+
+Grenzen dieser Stufe:
+
+- **Nicht nach Gehör abgenommen.** Die neuen Stimmen sind gemessen, nicht beurteilt. Hörproben alt gegen neu hat der Owner bekommen; gefällt eine Stimme nicht, erzeugt `design_voices` sie neu, und ohne den Ordner `voices/speech` spricht der Dienst wie zuvor.
+- **Die Satzende-Erkennung liest Text, nicht Tonfall.** Ein Satz, der fertig klingt, aber weitergeht („Ich hab eine Frage.“ … „Und zwar …“), endet nach 0,55 s; der Rest ist dann die nächste Nachricht und erreicht den Agenten am nächsten Schritt.
+- **Der Agent antwortet nicht schneller.** Die Zeit vom Zug bis zum ersten Satz ist die des Modells; ein Start auf den Teiltext hin ist nicht gebaut.
+- **Tonfall je Satz** (freudig, bedauernd) steuert noch niemand; `instruct` im Klon-Modus ist laut Bibliothek möglich, aber ungeprüft.
 
 ## 6. Daten, Schlüssel, Verbrauch, Recht
 

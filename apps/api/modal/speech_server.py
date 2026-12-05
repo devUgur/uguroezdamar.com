@@ -16,6 +16,7 @@ Ticket, limits and the day's seconds are those of voice_server.py; a ticket open
       client: binary: the microphone, mono PCM, 16 bit little endian, 24 kHz, without a pause
               {"type": "say", "id": n, "text": "..."}     a sentence to say, after those already waiting
               {"type": "cancel"}                           silence at once: nothing waiting is said
+              {"type": "prepare", "texts": ["..."]}       short remarks that may be said soon: made while nothing else is
               {"type": "stop"}                             hang up
       server: {"type": "speech", "on": true | false}      somebody begins or stops speaking at the microphone
               {"type": "heard", "id": u, "text": "..."}   what is understood of utterance u so far
@@ -76,8 +77,12 @@ SPEECH_GOES_ON = 0.35
 # This much speech in a row opens an utterance; what came just before it belongs to it.
 OPEN_SECONDS = 0.16
 BEFORE_SECONDS = 0.4
-# A pause this long ends the utterance: the owner has finished his turn.
-PAUSE_SECONDS = 1.0
+# A pause this long ends the utterance: the owner has finished his turn. After the shorter one, what he said is
+# read: where it is a finished sentence, the turn ends after the middle one; a sentence left hanging ("und dann",
+# "weil ...") gets the long one, because he is thinking and not done.
+PAUSE_SECONDS = 1.1
+PAUSE_DONE_SECONDS = 0.55
+CHECK_SECONDS = 0.3
 # While somebody speaks, what is understood so far is written down this often; the first time sooner, because the
 # first words are what tells the office that the owner speaks into the agent's answer.
 PARTIAL_SECONDS = 0.5
@@ -92,6 +97,11 @@ MOST_WAITING_FRAMES = 150
 # Nobody spoke and nothing was said for this long: hang up. Longer than in the chat lane, because an agent at work
 # may be silent for minutes.
 IDLE_SECONDS = 5 * 60
+# Remarks this short are kept as audio once they were made ("Okay.", "Einen Moment."): said again, they begin at
+# once. So many of them, and so many may be asked for ahead in one conversation.
+KEEP_CHARS = 48
+MOST_KEPT = 256
+MOST_PREPARED = 48
 # One sentence, and how many may wait: an answer is cut by the office long before this.
 SAY_CHARS = 600
 MOST_SAYS = 60
@@ -146,6 +156,25 @@ class Downsampler:
 Event = tuple[Any, ...]
 
 
+# A sentence that ends on one of these goes on: the pause after it is a thought, not the end of the turn.
+HANGING = frozenset(
+    "und oder aber weil dass denn also wenn ob als wie bis mit für fuer von zu zum zur in im auf an bei nach aus um über ueber "
+    "der die das den dem des ein eine einen einem einer mein meine dein deine ich du wir ihr sie er es äh ähm aeh ehm hm "
+    "sondern damit obwohl während sodass falls sehr noch auch nicht kein keine "
+    "and or but because that so if when to the a an of for with in on at by from my your i we you he she it um uh er like "
+    "although while than is are was not".split()
+)
+
+
+def finished(text: str) -> bool:
+    """Whether what was understood is a finished sentence, as far as its end tells."""
+    said = text.strip()
+    if not said or said.endswith(("...", "\u2026", ",", "-", "\u2013", ":")) or said[-1] not in ".!?":
+        return False
+    words = re.findall(r"[^\W\d_]+", said.lower())
+    return bool(words) and words[-1] not in HANGING
+
+
 class Utterances:
     """Cuts the microphone into utterances by how likely each 32 ms of it is speech. Knows no model: testable as it is."""
 
@@ -160,6 +189,9 @@ class Utterances:
         self._since_partial = 0
         self._open_chunks = round(OPEN_SECONDS / CHUNK_SECONDS)
         self._pause_chunks = round(pause_seconds / CHUNK_SECONDS)
+        self._done_chunks = min(self._pause_chunks, round(PAUSE_DONE_SECONDS / CHUNK_SECONDS))
+        self._check_chunks = min(self._done_chunks, round(CHECK_SECONDS / CHUNK_SECONDS))
+        self._ends_after = self._pause_chunks
         self._partial_chunks = round(PARTIAL_SECONDS / CHUNK_SECONDS)
         self._most_chunks = round(MOST_UTTERANCE_SECONDS / CHUNK_SECONDS)
 
@@ -175,6 +207,7 @@ class Utterances:
             self._before.clear()
             self._speech = self._run
             self._run = self._quiet = 0
+            self._ends_after = self._pause_chunks
             self._since_partial = self._partial_chunks - round(FIRST_PARTIAL_SECONDS / CHUNK_SECONDS)
             return [("on", self.id)]
         self._audio.append(chunk)
@@ -182,9 +215,10 @@ class Utterances:
         if probability >= SPEECH_GOES_ON:
             self._quiet = 0
             self._speech += 1
+            self._ends_after = self._pause_chunks
         else:
             self._quiet += 1
-        if self._quiet >= self._pause_chunks or len(self._audio) >= self._most_chunks:
+        if self._quiet >= self._ends_after or len(self._audio) >= self._most_chunks:
             # The pause itself is not part of what was said, but a breath of it is.
             keep = len(self._audio) - max(0, self._quiet - 6)
             audio = np.concatenate(self._audio[:keep])
@@ -193,10 +227,19 @@ class Utterances:
             self._audio = []
             self._run = 0
             return [event, ("off", self.id)]
+        if self._quiet == self._check_chunks and self._check_chunks < self._pause_chunks:
+            # He paused: what he said so far is read, and `settle` says whether that was all of it.
+            return [("check", self.id, np.concatenate(self._audio[: len(self._audio) - max(0, self._quiet - 6)]), self._speech * CHUNK_SECONDS)]
         if self._since_partial >= self._partial_chunks and self._quiet < 6:
             self._since_partial = 0
             return [("partial", self.id, np.concatenate(self._audio))]
         return []
+
+
+    def settle(self, done: bool) -> None:
+        """After a check: what was said is a finished sentence, or it is not. He speaks on: the long pause again."""
+        if self.open and self._quiet >= self._check_chunks:
+            self._ends_after = self._done_chunks if done else self._pause_chunks
 
 
 def said_nothing(text: str) -> bool:
@@ -266,7 +309,7 @@ QWEN_LANGUAGE = {
 
 
 class QwenSpeech:
-    """Whisper listens, Silero tells speech from silence, Qwen3-TTS speaks in the office's reference voices."""
+    """Whisper listens, Silero tells speech from silence, Qwen3-TTS speaks in the office's voices."""
 
     def __init__(self, tts_dir: str, asr_dir: str, voice_dir: str, chunk_size: int = 4) -> None:
         self._tts_dir = tts_dir
@@ -304,17 +347,27 @@ class QwenSpeech:
         self._tts.warmup(prefill_len=100)
         logger.info("voice loaded in %.1f s", time.perf_counter() - started)
 
-    def _reference(self, name: str) -> Any:
-        """The speaker of a reference clip, or None where there is no such clip."""
+    def _reference(self, name: str) -> dict[str, Any] | None:
+        """How the synthesis is told whose voice it is, or None where there is no such voice."""
         if name not in self._voices:
-            path = self._voice_dir / f"{name}.flac"
-            # The speaker alone, not the clip in the prompt: the voice keeps its timbre and each language its own
-            # pronunciation, and nothing of what the clip says leaks into the sentence.
-            self._voices[name] = (
-                self._tts.model.create_voice_clone_prompt(ref_audio=str(path), ref_text="", x_vector_only_mode=True)
-                if name and path.is_file()
-                else None
-            )
+            own = self._voice_dir / "speech" / f"{name}.flac"
+            script = own.with_suffix(".txt")
+            borrowed = self._voice_dir / f"{name}.flac"
+            if name and own.is_file() and script.is_file():
+                # The clip and its exact words in the prompt: the voice takes over how the clip speaks, its melody and
+                # its pace, and not only its timbre. The clip is of the language it is used for (voice.py, design).
+                told: dict[str, Any] | None = {"ref_audio": str(own), "ref_text": script.read_text(encoding="utf-8").strip(), "xvec_only": False}
+            elif name and borrowed.is_file():
+                # A clip without its words: the speaker alone. The timbre is kept, the melody is the model's own.
+                told = {"voice_clone_prompt": self._tts.model.create_voice_clone_prompt(ref_audio=str(borrowed), ref_text="", x_vector_only_mode=True)}
+            else:
+                told = None
+            self._voices[name] = told
+            if told is not None:
+                # Reads the clip once, so that the first sentence of a conversation does not pay for it.
+                stream = self._tts.generate_voice_clone_streaming(text="Hm.", language="German", chunk_size=self._chunk_size, **told)
+                next(stream, None)
+                stream.close()
         return self._voices[name]
 
     def voice(self, ticket: Ticket) -> str:
@@ -352,8 +405,8 @@ class QwenSpeech:
         stream = self._tts.generate_voice_clone_streaming(
             text=text,
             language=QWEN_LANGUAGE.get(language, "German"),
-            voice_clone_prompt=self._reference(voice),
             chunk_size=self._chunk_size,
+            **(self._reference(voice) or {}),
         )
         for audio, rate, _timing in stream:
             piece = np.asarray(audio, dtype=np.float32).reshape(-1)
@@ -387,6 +440,9 @@ class _Conversation:
         self._utterances = Utterances()
         self._probability = self._engine.listener()
         self._last_heard = ""
+        # What was read at the last pause, and how much speech that was: no more since then, and it is the turn.
+        self._checked: tuple[int, float, str] | None = None
+        self._prepare: deque[str] = deque()
 
     async def _tell(self, message: dict[str, Any]) -> None:
         if not self._socket.closed:
@@ -409,13 +465,22 @@ class _Conversation:
                     told.append({"type": "speech", "on": True})
                 elif kind == "off":
                     told.append({"type": "speech", "on": False})
+                elif kind == "check":
+                    text = self._engine.hear(event[2], self._ticket.language, self._ticket.hints)
+                    self._checked = (utterance, event[3], text)
+                    self._utterances.settle(not said_nothing(text) and finished(text))
+                    if not said_nothing(text) and text != self._last_heard:
+                        self._last_heard = text
+                        told.append({"type": "heard", "id": utterance, "text": text})
                 elif kind == "partial" and not behind:
                     text = self._engine.hear(event[2], self._ticket.language, self._ticket.hints)
                     if not said_nothing(text) and text != self._last_heard:
                         self._last_heard = text
                         told.append({"type": "heard", "id": utterance, "text": text})
                 elif kind == "final" and event[3] >= LEAST_SPEECH_SECONDS:
-                    text = self._engine.hear(event[2], self._ticket.language, self._ticket.hints)
+                    checked = self._checked
+                    same = checked is not None and checked[0] == utterance and checked[1] == event[3]
+                    text = checked[2] if same and checked else self._engine.hear(event[2], self._ticket.language, self._ticket.hints)
                     if not said_nothing(text):
                         told.append({"type": "turn", "id": utterance, "text": text})
         self._rest = audio[position:]
@@ -436,24 +501,66 @@ class _Conversation:
         """Turns the sentences waiting into audio, never far ahead of what is being sent."""
         loop = asyncio.get_running_loop()
         worker = self._server.mouth
+        kept = self._server.kept
         while True:
-            epoch, number, text = await self._says.get()
+            if self._says.empty() and self._prepare:
+                await self._ahead(self._prepare.popleft())
+                continue
+            try:
+                epoch, number, text = await asyncio.wait_for(self._says.get(), timeout=0.5)
+            except asyncio.TimeoutError:
+                continue
             if epoch != self._epoch:
                 continue
             await self._pieces.put((epoch, "saying", number))
-            stream = self._engine.speak(text, self._ticket.language, self._voice)
-            try:
-                while epoch == self._epoch:
-                    piece = await loop.run_in_executor(worker, next, stream, None)
-                    if piece is None:
-                        break
-                    await self._pieces.put((epoch, "audio", piece))
-            finally:
-                # A generator is closed on the thread that runs it.
-                await loop.run_in_executor(worker, getattr(stream, "close", lambda: None))
+            key = (self._voice, self._ticket.language, text)
+            ready = kept.get(key)
+            if ready is not None:
+                await self._pieces.put((epoch, "audio", ready))
+            else:
+                made: list[np.ndarray] = []
+                whole = False
+                stream = self._engine.speak(text, self._ticket.language, self._voice)
+                try:
+                    while epoch == self._epoch:
+                        piece = await loop.run_in_executor(worker, next, stream, None)
+                        if piece is None:
+                            whole = True
+                            break
+                        made.append(piece)
+                        await self._pieces.put((epoch, "audio", piece))
+                finally:
+                    # A generator is closed on the thread that runs it.
+                    await loop.run_in_executor(worker, getattr(stream, "close", lambda: None))
+                if whole and made and len(text) <= KEEP_CHARS:
+                    kept.put(key, np.concatenate(made))
             if epoch == self._epoch:
                 await self._pieces.put((epoch, "audio", np.zeros(round(BREATH_SECONDS * SAMPLE_RATE), dtype=np.float32)))
                 await self._pieces.put((epoch, "said", number))
+
+    async def _ahead(self, text: str) -> None:
+        """Makes a short remark before it is asked for; gives way the moment a sentence is."""
+        key = (self._voice, self._ticket.language, text)
+        if self._server.kept.get(key) is not None:
+            return
+        loop = asyncio.get_running_loop()
+        worker = self._server.mouth
+        made: list[np.ndarray] = []
+        whole = False
+        stream = self._engine.speak(text, self._ticket.language, self._voice)
+        try:
+            while self._says.empty():
+                piece = await loop.run_in_executor(worker, next, stream, None)
+                if piece is None:
+                    whole = True
+                    break
+                made.append(piece)
+        finally:
+            await loop.run_in_executor(worker, getattr(stream, "close", lambda: None))
+        if whole and made:
+            self._server.kept.put(key, np.concatenate(made))
+        elif not whole:
+            self._prepare.appendleft(text)
 
     async def _send(self) -> None:
         """Sends the audio as fast as it is played, a little ahead."""
@@ -498,6 +605,13 @@ class _Conversation:
         kind = message.get("type")
         if kind == "stop":
             return "stop"
+        if kind == "prepare":
+            texts = message.get("texts")
+            for text in texts if isinstance(texts, list) else []:
+                if isinstance(text, str) and text.strip() and len(self._prepare) < MOST_PREPARED:
+                    plain = " ".join(text.split())
+                    if len(plain) <= KEEP_CHARS and plain not in self._prepare:
+                        self._prepare.append(plain)
         if kind == "say":
             number, text = message.get("id"), message.get("text")
             if isinstance(number, int) and isinstance(text, str) and text.strip() and self._says.qsize() < MOST_SAYS:
@@ -542,6 +656,26 @@ class _Conversation:
                     await task
 
 
+class Kept:
+    """Audio of short remarks by voice, language and text; the ones not said for longest make room."""
+
+    def __init__(self, most: int = MOST_KEPT) -> None:
+        self._most = most
+        self._audio: dict[tuple[str, str, str], np.ndarray] = {}
+
+    def get(self, key: tuple[str, str, str]) -> np.ndarray | None:
+        audio = self._audio.pop(key, None)
+        if audio is not None:
+            self._audio[key] = audio
+        return audio
+
+    def put(self, key: tuple[str, str, str], audio: np.ndarray) -> None:
+        self._audio.pop(key, None)
+        self._audio[key] = audio
+        while len(self._audio) > self._most:
+            self._audio.pop(next(iter(self._audio)))
+
+
 class SpeechServer(VoiceServer):
     LANE = "agent"
 
@@ -551,6 +685,7 @@ class SpeechServer(VoiceServer):
         # Listening and speaking each have a thread: the owner is heard while the voice is being made.
         self.mouth = self._worker
         self.ears = ThreadPoolExecutor(max_workers=1, thread_name_prefix="speech-ears")
+        self.kept = Kept()
 
     async def _serve(self, socket: web.WebSocketResponse, ticket: Ticket, allowed: float, started: float) -> str:
         voice = await self._run(self.engine.voice, ticket)
