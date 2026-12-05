@@ -98,7 +98,7 @@ export function ownerOnly(criterion: string): string | null {
 }
 
 const OWNER_ONLY_HELP =
-  "Das Team schließt jedes Ticket allein ab: Was nur Ugur prüfen kann, steht als „Bei der Abnahme durch Ugur:“ in der Beschreibung, was er liefern muss, fragst du vorher mit ask_owner, und eine Untersuchung belegt die Ursache mit dem, was das Team selbst messen kann (Code, Tests, ein Trace im Browser der Plattform).";
+  "Das Team schließt jedes Ticket allein ab: Was nur Ugur prüfen kann, steht als „Bei der Abnahme durch Ugur:“ in der Beschreibung, was er liefern muss, fragst du vorher mit ask_owner, und eine Untersuchung belegt die Ursache mit dem, was das Team selbst prüfen kann (Code mit Dateipfad und Zeile, Tests, Logs); ein Gerät oder einen Browser hat es nicht.";
 
 export function findCycle(tickets: { key: string; dependsOn?: string[] }[]): string[] | null {
   const edges = new Map(tickets.map((ticket) => [ticket.key, ticket.dependsOn ?? []]));
