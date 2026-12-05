@@ -1,0 +1,47 @@
+name: Platform Cloudflare credentials
+description: Checks the Cloudflare secrets before wrangler runs (ADR 0063, E4). wrangler only says "no access"; this names the cause.
+inputs:
+  api-token:
+    description: CLOUDFLARE_API_TOKEN of the stage.
+    default: ""
+  account-id:
+    description: CLOUDFLARE_ACCOUNT_ID of the stage.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        TOKEN: ${{ inputs.api-token }}
+        ACCOUNT: ${{ inputs.account-id }}
+      run: |
+        set -uo pipefail
+        missing=()
+        [ -n "$TOKEN" ] || missing+=(CLOUDFLARE_API_TOKEN)
+        [ -n "$ACCOUNT" ] || missing+=(CLOUDFLARE_ACCOUNT_ID)
+        if [ ${#missing[@]} -gt 0 ]; then
+          echo "::error::Es fehlen ${missing[*]}: als Secret im Repository setzen (gh secret set <name> -R $GITHUB_REPOSITORY), für Produktion in der Umgebung <app>-production."
+          exit 1
+        fi
+        api=https://api.cloudflare.com/client/v4
+        status() { curl -s -o /dev/null -w '%{http_code}' --max-time 15 -H "Authorization: Bearer $TOKEN" "$1" || echo 000; }
+        # User tokens verify at /user, account tokens at the account.
+        if [ "$(status "$api/user/tokens/verify")" != 200 ] && [ "$(status "$api/accounts/$ACCOUNT/tokens/verify")" != 200 ]; then
+          echo "::error::CLOUDFLARE_API_TOKEN ist ungültig oder abgelaufen, oder ein Konto-Token eines anderen Kontos als CLOUDFLARE_ACCOUNT_ID."
+          exit 1
+        fi
+        code=$(status "$api/accounts/$ACCOUNT/workers/scripts")
+        if [ "$code" != 200 ]; then
+          echo "::error::Das Token darf im Konto CLOUDFLARE_ACCOUNT_ID keine Worker verwalten (HTTP $code). Nötig: Account → Workers Scripts → Edit für genau dieses Konto; die Konto-ID muss die des Kontos sein, für das das Token gilt."
+          exit 1
+        fi
+        # wrangler reads a Worker's deployments first; a Worker that does not exist yet must answer 404 (10007), which
+        # wrangler takes as a first deployment. Anything else is the token's scope, and Cloudflare's code says which.
+        probe="$RUNNER_TEMP/cloudflare-probe.json"
+        code=$(curl -s -o "$probe" -w '%{http_code}' --max-time 15 -H "Authorization: Bearer $TOKEN" "$api/accounts/$ACCOUNT/workers/scripts/platform-access-probe/deployments" || echo 000)
+        if [ "$code" != 200 ] && [ "$code" != 404 ]; then
+          errors=$(jq -r '[.errors[]? | if .code then "\(.code): \(.message)" else .message end] | join("; ")' "$probe" 2>/dev/null || true)
+          echo "::error::Das Token darf die Deployments von Workern nicht lesen (HTTP $code${errors:+, $errors}). Nötig: Account → Workers Scripts → Edit für genau dieses Konto, ohne Einschränkung auf einzelne Ressourcen."
+          exit 1
+        fi
+        echo "Cloudflare-Zugang geprüft: Token gültig, Worker und ihre Deployments im Konto lesbar."

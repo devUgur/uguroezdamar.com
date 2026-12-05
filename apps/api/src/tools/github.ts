@@ -1,0 +1,492 @@
+import type { Tool, ToolContext } from "./port.ts";
+import { githubToken } from "../github/credentials.ts";
+import { allowedOwnersFor } from "../github/tenants.ts";
+import { ToolInputError } from "./port.ts";
+import { z } from "zod";
+import { defineTool, repoInput, text } from "../core/tool.ts";
+import { actorNode, recordEdges } from "../knowledge/graph.ts";
+import { taskBaseSha } from "../work/base.ts";
+import { foreignTicketKey, ticketBranch, ticketOf, ticketPullBody, ticketPullTitle, withTicketTrailer, type TicketInGit } from "../trace/convention.ts";
+
+const API = "https://api.github.com";
+const MAX_FILE_CHARS = 60_000;
+/**
+ * People work on dev (it deploys to the dev environment); main changes only through a pull request from dev. Agents
+ * commit only to their own agent/... branches and open a pull request (AGENTS.md; owner, 03.12.2026): in a dev-first
+ * project the branch starts from dev and its pull request goes into dev, and a release pull request dev -> main is the
+ * one thing they may open from dev.
+ */
+export const WORK_BRANCH = "dev";
+export const BRANCH_PREFIX = "agent/";
+
+type WriteMode = "dev-first" | "pr-only";
+
+/** How agents may write to the repository of a project: set per project (migration 0009). */
+interface RepoPolicy {
+  defaultBranch: string;
+  /** dev-first: agent/... branches from dev, pull requests into dev, release dev -> default branch. pr-only: agent/... branches into the default branch. */
+  writeMode: WriteMode;
+}
+
+const policies = new WeakMap<ToolContext, Promise<RepoPolicy>>();
+
+/** The registered project's rules for this repository; an unregistered repository gets the strictest ones. */
+function policyOf(context: ToolContext): Promise<RepoPolicy> {
+  let policy = policies.get(context);
+  if (!policy) {
+    policy = context.env.DB.prepare("SELECT default_branch, write_mode FROM projects WHERE tenant_id = ? AND repo = ? AND status = 'active'")
+      .bind(context.tenantId, context.repo)
+      .first<{ default_branch: string; write_mode: string }>()
+      .then((row) => ({ defaultBranch: row?.default_branch ?? "main", writeMode: row?.write_mode === "dev-first" ? "dev-first" : "pr-only" }));
+    policies.set(context, policy);
+  }
+  return policy;
+}
+
+/** Branch that reading and new agent branches start from: dev in dev-first projects, otherwise the default branch. */
+const baseBranch = (policy: RepoPolicy): string => (policy.writeMode === "dev-first" ? WORK_BRANCH : policy.defaultBranch);
+
+async function readRef(context: ToolContext): Promise<string> {
+  return baseBranch(await policyOf(context));
+}
+
+/** Where a pull request from `branch` goes: dev-first releases dev into the default branch, everything else lands on dev. */
+function pullBase(policy: RepoPolicy, branch: string): string {
+  return policy.writeMode === "dev-first" && branch !== WORK_BRANCH ? WORK_BRANCH : policy.defaultBranch;
+}
+
+/** Commits go to agent/... only; a pull request may also release dev in a dev-first project. */
+function assertWritableBranch(branch: string, policy: RepoPolicy, purpose: "commit" | "pull"): void {
+  const allowed = branch.startsWith(BRANCH_PREFIX) || (purpose === "pull" && policy.writeMode === "dev-first" && branch === WORK_BRANCH);
+  if (allowed) return;
+  throw new ToolInputError(
+    policy.writeMode === "dev-first"
+      ? `Commits nur auf Branches "${BRANCH_PREFIX}…" (sie starten von ${WORK_BRANCH}), nie direkt auf ${WORK_BRANCH} oder ${policy.defaultBranch}; danach Pull Request nach ${WORK_BRANCH} öffnen.`
+      : `In diesem Projekt nur auf Branches "${BRANCH_PREFIX}…" schreiben, nie auf ${policy.defaultBranch}; danach Pull Request öffnen.`,
+  );
+}
+
+/** A ticket's work goes on its own branch, never on the branch of another ticket of the project (ADR 0062, N4). */
+function assertOwnTicketBranch(branch: string, ticket: TicketInGit | null): void {
+  const foreign = ticket ? foreignTicketKey(branch, ticket) : null;
+  if (foreign && ticket) {
+    throw new ToolInputError(`"${branch}" gehört zu ${foreign}, nicht zu deinem Ticket ${ticket.key}. Arbeite auf ${ticketBranch(ticket)}; die Arbeit an ${foreign} gehört nicht in dieses Ticket.`);
+  }
+}
+
+/** The account a GitHub path belongs to (/repos/owner/name/...), which selects the app installation. */
+function ownerOfPath(path: string, fallback: string): string {
+  return path.match(/^\/repos\/([^/]+)\//)?.[1] ?? fallback.split("/")[0] ?? "";
+}
+
+export async function gh<T>(context: ToolContext, path: string, init: RequestInit = {}, owner?: string): Promise<T> {
+  const token = await githubToken(context.env, context.tenantId, owner ?? ownerOfPath(path, context.repo), () => context.budget.take());
+  context.budget.take();
+  const response = await fetch(`${API}${path}`, {
+    ...init,
+    headers: {
+      accept: "application/vnd.github+json",
+      authorization: `Bearer ${token}`,
+      "user-agent": "uguroezdamar-api",
+      "x-github-api-version": "2022-11-28",
+      ...(init.body ? { "content-type": "application/json" } : {}),
+      ...init.headers,
+    },
+  });
+  if (response.status === 404) throw new Error(`GitHub: nicht gefunden (${path})`);
+  if (!response.ok) throw new Error(`GitHub ${response.status}: ${(await response.text()).slice(0, 400)}`);
+  return (await response.json()) as T;
+}
+
+function decodeBase64(content: string): string {
+  const binary = atob(content.replace(/\n/g, ""));
+  return new TextDecoder().decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
+}
+
+const REPO_FORMAT = /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/;
+
+interface RepoMeta {
+  full_name: string;
+  private: boolean;
+  default_branch: string;
+}
+
+const foreignRepos = new WeakMap<ToolContext, Map<string, Promise<RepoMeta>>>();
+
+/** Name, visibility and default branch of a repository, fetched once per run. */
+export function repoMeta(context: ToolContext, repo: string): Promise<RepoMeta> {
+  let cache = foreignRepos.get(context);
+  if (!cache) foreignRepos.set(context, (cache = new Map()));
+  let meta = cache.get(repo.toLowerCase());
+  if (!meta) cache.set(repo.toLowerCase(), (meta = gh<RepoMeta>(context, `/repos/${repo}`)));
+  return meta;
+}
+
+/**
+ * Which repository a read tool looks at. Reading reaches every repository of an allowed owner, registered
+ * or not; writing stays with the registered project of the chat (ADR 0029). Private content is only
+ * returned after the thread has been marked private, so only models without evaluation see it.
+ */
+export async function readTarget(args: { repo?: unknown }, context: ToolContext): Promise<{ repo: string; ref: string }> {
+  const requested = typeof args.repo === "string" ? args.repo.trim() : "";
+  if (!requested && !context.repo) {
+    throw new ToolInputError("Kein Projekt in diesem Gespräch (Firmenebene): gib repo=owner/name an.");
+  }
+  if (!requested || requested.toLowerCase() === context.repo.toLowerCase()) return { repo: context.repo, ref: await readRef(context) };
+  if (!REPO_FORMAT.test(requested)) throw new ToolInputError("Repository im Format owner/name angeben.");
+  const owner = requested.split("/")[0] ?? "";
+  if (!(await allowedOwnersFor(context.env, context.tenantId)).includes(owner.toLowerCase())) {
+    throw new ToolInputError(`Auf Repositories von „${owner}“ hat dieser Agent keinen Zugriff.`);
+  }
+  const info = await repoMeta(context, requested);
+  if (info.private) await context.markPrivate?.([info.full_name]);
+  return { repo: info.full_name, ref: info.default_branch };
+}
+
+const listFiles = defineTool({
+  name: "repo_list_files",
+  description: "Dateien und Ordner unter path (leer = Wurzel); recursive=true listet alles darunter (max. 400).",
+  input: z.object({
+    repo: repoInput(),
+    path: z.string().optional().describe("z. B. apps/site"),
+    ref: z.string().optional().describe("Branch/Commit, Standard dev"),
+    recursive: z.boolean().optional(),
+  }),
+  async run(args, context) {
+    const { repo, ref: defaultRef } = await readTarget(args, context);
+    const path = (args.path ?? "").replace(/^\/+|\/+$/g, "");
+    const ref = args.ref || defaultRef;
+    if (args.recursive === true) {
+      const tree = await gh<{ tree: { path: string; type: string }[]; truncated: boolean }>(
+        context,
+        `/repos/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`,
+      );
+      const files = tree.tree
+        .filter((entry) => entry.type === "blob" && (!path || entry.path.startsWith(`${path}/`)))
+        .map((entry) => entry.path);
+      return { repo: repo, ref, count: files.length, files: files.slice(0, 400), truncated: files.length > 400 || tree.truncated };
+    }
+    const entries = await gh<{ name: string; type: string; size: number }[] | { type: string }>(
+      context,
+      `/repos/${repo}/contents/${path}?ref=${encodeURIComponent(ref)}`,
+    );
+    if (!Array.isArray(entries)) return { repo: repo, ref, note: `${path} ist eine Datei, kein Ordner.` };
+    return { repo: repo, ref, entries: entries.map((entry) => `${entry.type === "dir" ? "📁" : "📄"} ${entry.name}`) };
+  },
+});
+
+const readFile = defineTool({
+  name: "repo_read_file",
+  description: "Liest eine Textdatei (bis 60.000 Zeichen).",
+  input: z.object({
+    repo: repoInput(),
+    path: text(),
+    ref: z.string().optional().describe("Branch/Commit, Standard dev"),
+  }),
+  async run(args, context) {
+    const { repo, ref: defaultRef } = await readTarget(args, context);
+    const path = args.path.replace(/^\/+/, "");
+    const ref = args.ref || defaultRef;
+    const file = await gh<{ content?: string; encoding?: string; size: number; sha: string; type: string }>(
+      context,
+      `/repos/${repo}/contents/${path}?ref=${encodeURIComponent(ref)}`,
+    );
+    if (file.type !== "file" || file.encoding !== "base64" || file.content === undefined) {
+      return { path, note: "Keine lesbare Textdatei (Ordner, zu groß oder binär)." };
+    }
+    const content = decodeBase64(file.content);
+    return {
+      repo: repo,
+      path,
+      ref,
+      sha: file.sha,
+      truncated: content.length > MAX_FILE_CHARS,
+      content: content.slice(0, MAX_FILE_CHARS),
+    };
+  },
+});
+
+const searchCode = defineTool({
+  name: "repo_search_code",
+  description: "Codesuche im Standardbranch; liefert Dateipfade.",
+  input: z.object({ repo: repoInput(), query: text() }),
+  async run(args, context) {
+    const { repo } = await readTarget(args, context);
+    const query = `${args.query} repo:${repo}`;
+    const result = await gh<{ total_count: number; items: { path: string }[] }>(
+      context,
+      `/search/code?per_page=30&q=${encodeURIComponent(query)}`,
+      {},
+      repo.split("/")[0],
+    );
+    return { total: result.total_count, paths: result.items.map((item) => item.path) };
+  },
+});
+
+interface FileChange {
+  path: string;
+  content?: string;
+  delete?: boolean;
+}
+
+/** What a commit needs before anyone is asked to approve it. */
+export function commitProblem(args: Record<string, unknown>): string | null {
+  if (typeof args.message !== "string" || !args.message.trim()) return "Commit-Nachricht fehlt (message).";
+  const files = Array.isArray(args.files) ? (args.files as Partial<FileChange>[]) : [];
+  if (!files.length) return "Keine Dateien angegeben (files). Jede Datei braucht path und den vollständigen neuen Inhalt (content) oder delete: true.";
+  for (const [index, file] of files.entries()) {
+    if (!file || typeof file.path !== "string" || !file.path.trim()) return `Datei ${index + 1}: path fehlt.`;
+    if (file.delete !== true && typeof file.content !== "string") return `Datei ${file.path}: content fehlt (vollständiger neuer Inhalt) oder delete: true.`;
+  }
+  return null;
+}
+
+const commitFiles = defineTool({
+  name: "repo_commit_files",
+  description:
+    "Commit auf agent/… (wird von dev angelegt), nie direkt auf dev oder main; danach Pull Request. Jede Datei mit vollständigem neuem Inhalt. Braucht Ugurs Freigabe.",
+  // Files are checked by commitProblem: it says what is missing in the words that help the model most.
+  input: z.object({
+    branch: z.string().describe("agent/…"),
+    message: z.string().describe("Deutsch, Imperativ"),
+    files: z.array(
+      z.object({
+        path: z.string(),
+        content: z.string().optional().describe("vollständiger neuer Inhalt"),
+        delete: z.boolean().optional(),
+      }),
+    ),
+  }),
+  requiresApproval: true,
+  requiresProject: true,
+  check: commitProblem,
+  async run(args, context) {
+    const policy = await policyOf(context);
+    const problem = commitProblem(args);
+    if (problem) throw new ToolInputError(problem);
+    const { branch } = args;
+    assertWritableBranch(branch, policy, "commit");
+    // The ticket's key goes into every commit as a trailer, written by the platform (ADR 0062, N4).
+    const ticket = await ticketOf(context.env, context.tenantId, context.taskId);
+    assertOwnTicketBranch(branch, ticket);
+    const message = ticket ? withTicketTrailer(args.message, ticket.key) : args.message;
+    const files: FileChange[] = args.files;
+
+    const base = baseBranch(policy);
+    let headSha: string;
+    try {
+      headSha = (await gh<{ object: { sha: string } }>(context, `/repos/${context.repo}/git/ref/heads/${branch}`)).object.sha;
+    } catch {
+      // A new branch starts at the head of the target branch; a task of the regression collection at its fixed commit.
+      headSha = (await taskBaseSha(context.env, context.tenantId, context.taskId)) ?? (await gh<{ object: { sha: string } }>(context, `/repos/${context.repo}/git/ref/heads/${base}`)).object.sha;
+      await gh(context, `/repos/${context.repo}/git/refs`, {
+        method: "POST",
+        body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: headSha }),
+      });
+    }
+
+    const headCommit = await gh<{ tree: { sha: string } }>(context, `/repos/${context.repo}/git/commits/${headSha}`);
+    const tree = await gh<{ sha: string }>(context, `/repos/${context.repo}/git/trees`, {
+      method: "POST",
+      body: JSON.stringify({
+        base_tree: headCommit.tree.sha,
+        tree: files.map((file) =>
+          file.delete
+            ? { path: file.path, mode: "100644", type: "blob", sha: null }
+            : { path: file.path, mode: "100644", type: "blob", content: file.content ?? "" },
+        ),
+      }),
+    });
+    // Repeating a commit is harmless: the same files on the same head give the same tree, and then there is nothing
+    // to commit. This is what makes a stage that runs twice after a crash safe (office master plan, phase 1).
+    if (tree.sha === headCommit.tree.sha) {
+      return { branch, commit: headSha, url: `https://github.com/${context.repo}/commit/${headSha}`, files: files.map((file) => file.path), unchanged: true, note: "Der Branch enthält diese Änderungen schon; es wurde kein neuer Commit angelegt." };
+    }
+    const commit = await gh<{ sha: string; html_url: string }>(context, `/repos/${context.repo}/git/commits`, {
+      method: "POST",
+      body: JSON.stringify({ message, tree: tree.sha, parents: [headSha] }),
+    });
+    await gh(context, `/repos/${context.repo}/git/refs/heads/${branch}`, {
+      method: "PATCH",
+      body: JSON.stringify({ sha: commit.sha }),
+    });
+    await recordCommit(context, commit.sha, message, commit.html_url, files);
+    return { branch, commit: commit.sha, url: commit.html_url, files: files.map((file) => file.path) };
+  },
+});
+
+/** Into the knowledge graph (ADR 0056, G1): the ticket made this commit, and the commit touched these files. */
+async function recordCommit(context: ToolContext, sha: string, message: string, url: string, files: FileChange[]): Promise<void> {
+  const commit = `commit:${sha}`;
+  await recordEdges(context.env.DB, {
+    tenantId: context.tenantId,
+    projectId: context.projectId,
+    origin: "tool:repo_commit_files",
+    edges: [
+      { from: actorNode(context), type: "committed", to: commit, toLabel: `${sha.slice(0, 7)} ${message.split("\n")[0]?.slice(0, 120) ?? ""}`.trim(), evidence: url },
+      ...files.slice(0, 50).map((file) => ({ from: commit, type: "touches" as const, to: `file:${file.path.replace(/^\/+/, "")}`, evidence: url })),
+    ],
+  });
+}
+
+/** Into the knowledge graph: the ticket opened this pull request. */
+async function recordPull(context: ToolContext, pull: { number: number; url: string }, title: string): Promise<void> {
+  await recordEdges(context.env.DB, {
+    tenantId: context.tenantId,
+    projectId: context.projectId,
+    origin: "tool:repo_open_pull_request",
+    edges: [{ from: actorNode(context), type: "opened", to: `pr:${pull.number}`, toLabel: `#${pull.number} ${title.slice(0, 120)}`, evidence: pull.url }],
+  });
+}
+
+/** The open pull request of a branch into its base, as the tool returns it; null without one. */
+async function openPull(context: ToolContext, branch: string, base: string): Promise<{ number: number; url: string; existing: true } | null> {
+  const owner = context.repo.split("/")[0] ?? "";
+  const open = await gh<{ number: number; html_url: string }[]>(context, `/repos/${context.repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}&base=${encodeURIComponent(base)}&per_page=1`);
+  return open[0] ? { number: open[0].number, url: open[0].html_url, existing: true } : null;
+}
+
+const openPullRequest = defineTool({
+  name: "repo_open_pull_request",
+  description: "Pull Request von agent/… nach dev oder von dev nach main (Release). Kein Merge, kein Deploy. Braucht Ugurs Freigabe.",
+  input: z.object({
+    branch: text(),
+    title: text(),
+    body: text().describe("Was, warum, wie prüfen"),
+  }),
+  requiresApproval: true,
+  requiresProject: true,
+  async already(args, context) {
+    const policy = await policyOf(context);
+    assertWritableBranch(args.branch, policy, "pull");
+    assertOwnTicketBranch(args.branch, await ticketOf(context.env, context.tenantId, context.taskId));
+    return openPull(context, args.branch, pullBase(policy, args.branch));
+  },
+  async run(args, context) {
+    const policy = await policyOf(context);
+    const { branch } = args;
+    assertWritableBranch(branch, policy, "pull");
+    // A ticket's pull request carries its key in the title and closes it in the text (ADR 0062, N4); a release does not.
+    const ticket = branch.startsWith(BRANCH_PREFIX) ? await ticketOf(context.env, context.tenantId, context.taskId) : null;
+    assertOwnTicketBranch(branch, ticket);
+    const base = pullBase(policy, branch);
+    // Repeating the call is harmless: an open pull request of this branch into the same base is returned as it is.
+    const open = await openPull(context, branch, base).catch(() => null);
+    if (open) {
+      await recordPull(context, open, args.title);
+      return open;
+    }
+    const title = ticket ? ticketPullTitle(args.title, ticket.key) : args.title;
+    const body = ticket ? ticketPullBody(args.body, ticket.key, context.env.OFFICE_ORIGIN, ticket.closes) : args.body;
+    const pull = await gh<{ number: number; html_url: string }>(context, `/repos/${context.repo}/pulls`, {
+      method: "POST",
+      body: JSON.stringify({
+        head: branch,
+        base,
+        title,
+        body: `${body}\n\n---\nErstellt vom ${context.agentId}-Agenten der Plattform.`,
+      }),
+    });
+    await recordPull(context, { number: pull.number, url: pull.html_url }, title);
+    return { number: pull.number, url: pull.html_url };
+  },
+});
+
+const listPullRequests = defineTool({
+  name: "repo_list_pull_requests",
+  description: "Pull Requests mit Status.",
+  input: z.object({ repo: repoInput(), state: z.enum(["open", "closed", "all"]).optional() }),
+  async run(args, context) {
+    const { repo } = await readTarget(args, context);
+    const state = args.state ?? "open";
+    const pulls = await gh<{ number: number; title: string; head: { ref: string }; html_url: string; draft: boolean }[]>(
+      context,
+      `/repos/${repo}/pulls?state=${state}&per_page=30`,
+    );
+    return pulls.map((pull) => ({ number: pull.number, title: pull.title, branch: pull.head.ref, url: pull.html_url }));
+  },
+});
+
+const LOCK_FILES = new Set(["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "cargo.lock", "go.sum", "poetry.lock", "uv.lock", "composer.lock", "gemfile.lock", "pubspec.lock"]);
+const LOCK_NOTE = "Lockfile des Paketmanagers: Diff nicht gezeigt. Ob es zu den Abhängigkeiten passt, belegt eine Installation im code_verify-Lauf (z. B. npm ci).";
+
+export function isLockFile(path: string): boolean {
+  return LOCK_FILES.has((path.split("/").pop() ?? "").toLowerCase());
+}
+
+const readPullRequest = defineTool({
+  name: "repo_read_pull_request",
+  description: "Liest Metadaten, geänderte Dateien und verfügbare Patch-Diffs eines Pull Requests. Ausschließlich lesend; maximal 20 Dateien und begrenzte Patch-Größe.",
+  input: z.object({ repo: repoInput(), number: z.coerce.number().int().describe("Pull-Request-Nummer") }),
+  // The reviewer judges the diff; the transcript shows it in full.
+  previewChars: 40_000,
+  async run(args, context) {
+    const { repo } = await readTarget(args, context);
+    const { number } = args;
+    if (number < 1) throw new ToolInputError("Ungültige Pull-Request-Nummer.");
+    const [pull, files] = await Promise.all([
+      gh<{ number: number; title: string; body: string | null; state: string; draft: boolean; head: { ref: string; sha: string }; base: { ref: string } }>(context, `/repos/${repo}/pulls/${number}`),
+      gh<{ filename: string; status: string; additions: number; deletions: number; patch?: string }[]>(context, `/repos/${repo}/pulls/${number}/files?per_page=21`),
+    ]);
+    let remainingPatchChars = 30_000;
+    const boundedFiles = files.slice(0, 20).map((file) => {
+      // A lock file is written by the package manager: its diff takes the whole budget and says nothing a review needs
+      // (MNP-12: package-lock.json hid package.json and held a pass back, 03.12.2026). An install in code_verify proves it.
+      if (isLockFile(file.filename)) {
+        return { path: file.filename, status: file.status, additions: file.additions, deletions: file.deletions, patch: LOCK_NOTE, patchTruncated: false, generated: true };
+      }
+      const sourcePatch = file.patch ?? "Diff nicht verfügbar.";
+      const patch = sourcePatch.slice(0, Math.max(0, remainingPatchChars));
+      remainingPatchChars -= patch.length;
+      return {
+        path: file.filename,
+        status: file.status,
+        additions: file.additions,
+        deletions: file.deletions,
+        patch,
+        patchTruncated: file.patch === undefined || patch.length < sourcePatch.length,
+      };
+    });
+    return {
+      number: pull.number,
+      title: pull.title,
+      body: (pull.body ?? "").slice(0, 6_000),
+      state: pull.state,
+      draft: pull.draft,
+      base: pull.base.ref,
+      head: { branch: pull.head.ref, sha: pull.head.sha },
+      files: boundedFiles,
+      truncated: files.length > 20 || boundedFiles.some((file) => file.patchTruncated),
+    };
+  },
+});
+
+const checkStatus = defineTool({
+  name: "repo_check_status",
+  description: "CI-Status (GitHub Checks) eines Branches oder Commits.",
+  input: z.object({ repo: repoInput(), ref: text() }),
+  previewChars: 40_000,
+  async run(args, context) {
+    const { repo } = await readTarget(args, context);
+    const { ref } = args;
+    const checks = await gh<{ check_runs: { name: string; status: string; conclusion: string | null; html_url: string }[] }>(
+      context,
+      `/repos/${repo}/commits/${encodeURIComponent(ref)}/check-runs?per_page=50`,
+    );
+    return {
+      ref,
+      checks: checks.check_runs.map((run) => ({ name: run.name, status: run.status, conclusion: run.conclusion, url: run.html_url })),
+    };
+  },
+});
+
+export const githubTools: Tool[] = [
+  listFiles,
+  readFile,
+  searchCode,
+  commitFiles,
+  openPullRequest,
+  listPullRequests,
+  readPullRequest,
+  checkStatus,
+];

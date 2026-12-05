@@ -1,0 +1,44 @@
+name: Platform smoke test
+description: HTTP check of a freshly deployed environment (ADR 0063, E4). Passes Cloudflare Access with the service token when one is given.
+inputs:
+  url:
+    description: Address of the environment.
+    required: true
+  health:
+    description: Health path; without it the root. It must answer 2xx (a redirect only passes, with a warning, behind Access without a token).
+    default: ""
+  access-client-id:
+    description: Cloudflare Access service token (id), for environments behind Access.
+    default: ""
+  access-client-secret:
+    description: Cloudflare Access service token (secret).
+    default: ""
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        URL: ${{ inputs.url }}
+        HEALTH: ${{ inputs.health }}
+        CF_ACCESS_CLIENT_ID: ${{ inputs.access-client-id }}
+        CF_ACCESS_CLIENT_SECRET: ${{ inputs.access-client-secret }}
+      run: |
+        set -uo pipefail
+        target="${URL%/}${HEALTH:-/}"
+        headers=()
+        if [ -n "$CF_ACCESS_CLIENT_ID" ] && [ -n "$CF_ACCESS_CLIENT_SECRET" ]; then
+          headers=(-H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET")
+        fi
+        # A redirect is no answer: behind Access without a token it leads to the login page.
+        for attempt in 1 2 3 4 5 6; do
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "${headers[@]}" "$target" || echo 000)
+          if [ "${code:0:1}" = 2 ]; then echo "$target: $code"; exit 0; fi
+          if [ "${code:0:1}" = 3 ] && [ ${#headers[@]} -eq 0 ]; then
+            echo "::warning::$target leitet um ($code), vermutlich Cloudflare Access. Für einen echten Smoke-Test CF_ACCESS_CLIENT_ID und CF_ACCESS_CLIENT_SECRET setzen."
+            exit 0
+          fi
+          echo "Versuch $attempt: $target antwortet $code"
+          sleep 10
+        done
+        echo "::error::Smoke-Test fehlgeschlagen: $target"
+        exit 1

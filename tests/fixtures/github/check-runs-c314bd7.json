@@ -1,0 +1,24 @@
+{
+  "check_runs": [
+    {
+      "app": {
+        "id": 8329,
+        "slug": "vercel"
+      },
+      "conclusion": "success",
+      "name": "Vercel Preview Comments",
+      "status": "completed"
+    },
+    {
+      "app": {
+        "id": 15368,
+        "slug": "github-actions"
+      },
+      "conclusion": "success",
+      "name": "validate",
+      "status": "completed"
+    }
+  ],
+  "sha": "c314bd7944e577619e750835094062eb3a2aa54b",
+  "source": "GET /repos/devUgur/uguroezdamar.com/commits/c314bd7944e577619e750835094062eb3a2aa54b/check-runs, gekürzt auf name, status, conclusion, app"
+}

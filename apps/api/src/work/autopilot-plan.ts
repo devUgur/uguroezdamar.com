@@ -1,0 +1,108 @@
+import type { NextStep } from "./situation.ts";
+
+/**
+ * The autopilot's decision (ADR 0067), pure: from the situation's next steps of one project (K3) and a few facts, the
+ * moves it would make, in the order it tries them. The situation already ranks what is due; the autopilot only adds
+ * which of those steps the platform may take in Ugur's place, and when it must wait.
+ *
+ * What it never takes: accepting a ticket (merging follows the autonomy, ADR 0040), the approvals of single tool calls
+ * (the policy decides those), blocked tickets and raising the autonomy. Those stay Ugur's.
+ */
+export type AutopilotMove =
+  | { kind: "answer"; initiativeId: string }
+  | { kind: "accept"; initiativeId: string; on: "goal" | "initiative" }
+  | { kind: "start_sprint"; sprintId: string }
+  | { kind: "start_task"; taskId: string }
+  | { kind: "start_goal" }
+  | { kind: "next_initiative" };
+
+export interface AutopilotFacts {
+  now: number;
+  /** Seconds since the oldest open question of each initiative was asked. */
+  questionAge: Record<string, number>;
+  graceSeconds: number;
+  /** Inside Ugur's operating window (ADR 0059, E4): only then does the autopilot start new model work by itself. */
+  withinHours: boolean;
+  hasGoal: boolean;
+  /** Initiatives the autopilot started in this project over the last 24 hours, and its daily cap. */
+  initiativesToday: number;
+  initiativesPerDay: number;
+}
+
+export interface AutopilotDecision {
+  moves: AutopilotMove[];
+  /** Why it waits when it has no move, in Ugur's words; the first reason that held something back. */
+  waiting: string | null;
+}
+
+export function decide(steps: readonly NextStep[], facts: AutopilotFacts): AutopilotDecision {
+  const moves: AutopilotMove[] = [];
+  let waiting: string | null = null;
+  const hold = (reason: string) => {
+    waiting ??= reason;
+  };
+  for (const step of steps) {
+    switch (step.kind) {
+      case "answer_questions": {
+        if (!step.targetId) break;
+        const age = facts.questionAge[step.targetId] ?? 0;
+        if (age >= facts.graceSeconds) moves.push({ kind: "answer", initiativeId: step.targetId });
+        else hold(`Rückfragen warten noch ${Math.ceil((facts.graceSeconds - age) / 60)} Min. auf Ugur, danach nimmt der Autopilot die Vorschläge.`);
+        break;
+      }
+      case "accept":
+        // A ticket waiting for acceptance is a merge: that follows the autonomy, never the autopilot.
+        if (step.targetId && (step.on === "goal" || step.on === "initiative")) moves.push({ kind: "accept", initiativeId: step.targetId, on: step.on });
+        else hold("Ein Ticket wartet auf deine Abnahme (Merge folgt der Autonomie).");
+        break;
+      case "start_sprint":
+        if (step.targetId) moves.push({ kind: "start_sprint", sprintId: step.targetId });
+        break;
+      case "start_task":
+        if (step.targetId) moves.push({ kind: "start_task", taskId: step.targetId });
+        break;
+      case "goal":
+        if (facts.withinHours) moves.push({ kind: "start_goal" });
+        else hold("Außerhalb des Betriebsfensters startet der Autopilot keine neue Arbeit.");
+        break;
+      case "plan":
+        // Without a goal there is nothing to plan against; the goal step comes first.
+        if (!facts.hasGoal) break;
+        if (facts.initiativesToday >= facts.initiativesPerDay) hold(`Heute schon ${facts.initiativesToday} Vorhaben gestartet; das nächste folgt morgen.`);
+        else if (!facts.withinHours) hold("Außerhalb des Betriebsfensters startet der Autopilot keine neue Arbeit.");
+        else moves.push({ kind: "next_initiative" });
+        break;
+      case "approvals":
+        hold("Einzelne Freigaben warten auf dich (Abhängigkeiten, CI oder Release fragen immer).");
+        break;
+      case "unblock":
+        hold("Ein blockiertes Ticket braucht dich.");
+        break;
+      case "autonomy":
+        break;
+    }
+  }
+  return { moves, waiting };
+}
+
+/** The brief of an initiative the autopilot starts when nothing is planned: the next milestone of PRODUCT.md. */
+export const NEXT_INITIATIVE_TITLE = "Nächster Meilenstein";
+export const NEXT_INITIATIVE_BRIEF = [
+  "Der Autopilot startet dieses Vorhaben, weil im Projekt nichts mehr läuft oder geplant ist.",
+  "Lies PRODUCT.md und wähle den nächsten Meilenstein, dessen Abnahmekriterien noch offen sind. Prüfe im Repository und in den bisherigen Vorhaben, was davon schon geliefert ist, und plane nichts doppelt.",
+  "Plane ihn klein: den ersten Sprint fein mit prüfbaren Tickets, folgende Sprints grob. Benenne das Vorhaben im Plan nach dem Meilenstein.",
+  "Ist jeder Meilenstein erfüllt, lege keinen Plan an. Stelle stattdessen mit ask_owner eine Frage, welches Ziel als Nächstes gilt, mit deinem Vorschlag.",
+].join("\n\n");
+
+/** How a question is answered when Ugur let the grace period pass: the proposal, else the first option, else a rule. */
+export const DEFAULT_ANSWER = "Keine Vorgabe von Ugur: Entscheide selbst nach PRODUCT.md und AGENTS.md, nimm die einfachste tragfähige Lösung und halte die Annahme im Plan fest.";
+
+export function autopilotAnswer(question: { proposal: string | null; options: string[] }): string {
+  const proposal = question.proposal?.trim();
+  if (proposal) return proposal;
+  return question.options[0] ?? DEFAULT_ANSWER;
+}
+
+/** Circuit breakers (ADR 0067): failures and steps per day after which a project's autopilot pauses until Ugur resumes. */
+export const FAILURES_PER_DAY = 3;
+export const MOVES_PER_DAY = 40;

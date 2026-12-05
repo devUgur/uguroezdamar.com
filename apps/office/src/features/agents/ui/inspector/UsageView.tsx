@@ -1,0 +1,68 @@
+import Link from "next/link";
+import type { OfficeBoard, OfficeScope, ThreadProject } from "../../types";
+import { usd } from "@/src/lib/format";
+import { groupTitle, Panel, textLink } from "./frame";
+
+interface UsageViewProps {
+  scope: OfficeScope;
+  usage: OfficeBoard["usage"];
+  projects: ThreadProject[];
+  onBack: () => void;
+}
+
+/** Today's spend: the scope's total, and on the company level each project's share. */
+export function UsageView({ scope, usage, projects, onBack }: UsageViewProps) {
+  const total = usage ? (scope ? (usage.byProject[scope] ?? { costUsd: 0, calls: 0 }) : usage) : null;
+  const names = new Map(projects.map((project) => [project.id, project.name]));
+  const rows = usage && !scope ? Object.entries(usage.byProject).sort(([, left], [, right]) => right.costUsd - left.costUsd) : [];
+
+  return (
+    <Panel title="Verbrauch heute" kicker={scope ? (names.get(scope) ?? scope) : "alle Projekte"} onBack={onBack}>
+      {total && usage ? (
+        <dl className="grid grid-cols-3 gap-3 rounded-lg border border-border bg-card p-3">
+          {[
+            ["Kosten", usd(total.costUsd)],
+            ["Modellaufrufe", String(total.calls)],
+            ["Läufe aktiv", String(usage.running)],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <dt className="text-xs text-muted-foreground">{label}</dt>
+              <dd className="font-mono text-lg">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="text-sm text-muted-foreground">Der Verbrauch ist gerade nicht lesbar.</p>
+      )}
+
+      {rows.length ? (
+        <table className="w-full text-sm">
+          <caption className={`${groupTitle} pb-1 text-left`}>Je Projekt</caption>
+          <thead className="sr-only">
+            <tr>
+              <th scope="col">Projekt</th>
+              <th scope="col">Aufrufe</th>
+              <th scope="col">Kosten</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {rows.map(([id, row]) => (
+              <tr key={id}>
+                <th scope="row" className="py-2 text-left font-normal">
+                  {names.get(id) ?? id}
+                </th>
+                <td className="py-2 text-right font-mono text-xs text-muted-foreground">{row.calls}</td>
+                <td className="py-2 text-right font-mono">{usd(row.costUsd)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+
+      <p className="text-xs text-muted-foreground">Läufe von Claude Code auf deinem Rechner gehen über dein Abo und stehen hier mit 0 $.</p>
+      <Link href={`/settings/usage${scope ? `?project=${encodeURIComponent(scope)}` : ""}`} className={textLink}>
+        Verlauf, Aufschlüsselung und Limits
+      </Link>
+    </Panel>
+  );
+}

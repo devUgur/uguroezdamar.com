@@ -26,12 +26,28 @@ export function parseStage(value: string | undefined, fallback: Stage = "dev"): 
 export const LOCAL_ORIGINS = {
   site: "http://localhost:3100",
   portal: "http://localhost:3101",
+  office: "http://localhost:3102",
+  // The agent API on Node, without Cloudflare (ADR 0045, R1); starts with portal or office.
+  "node-host": "http://localhost:3103",
 } as const;
+
+/**
+ * Where portal and office of a local run find the agent API: api-dev on Cloudflare, so a local run shows the same
+ * projects, tickets and usage as office-dev (office master plan, S1: one place to look). `UGUR_API=local` asks for
+ * the local Node host on purpose, with its own empty database (ADR 0045), e.g. to work without a network.
+ */
+export function remoteApi(): boolean {
+  return process.env.UGUR_API !== "local";
+}
 
 /** The address variables of a local run, replacing the hosted values of the `dev` stage. */
 export function localEnv(): Record<string, string> {
   return {
     NEXT_PUBLIC_SITE_URL: LOCAL_ORIGINS.site,
     APP_URL: LOCAL_ORIGINS.portal,
+    // Portal and office of a local run find each other here (ADR 0039).
+    OFFICE_URL: LOCAL_ORIGINS.office,
+    PORTAL_URL: LOCAL_ORIGINS.portal,
+    ...(remoteApi() ? {} : { API_URL: LOCAL_ORIGINS["node-host"] }),
   };
 }

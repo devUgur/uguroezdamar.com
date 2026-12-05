@@ -152,3 +152,12 @@ package-lock.json
 .vercel
 .env*
 !.env.example
+graphify-out/
+
+# Node host data (ADR 0045): local agent threads, never in Git
+apps/node-host/.data/
+
+# Local skill installs (npx skills); versioned skills live in .claude/skills
+/.agents/
+/skills-lock.json
+/.impeccable/

@@ -1,0 +1,105 @@
+// Agent backend of uguroezdamar.com (ADR 0024). The admin portal is its only client.
+// Deployed by .github/workflows/api-deploy.yml:
+//   top level = production (branch main, api.uguroezdamar.com)
+//   env.dev   = dev environment (branch dev, api-dev.uguroezdamar.com, own D1 and KV)
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "uguroezdamar-api",
+  "main": "src/cloudflare/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // Only the custom domains serve the API; no *.workers.dev address.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "api.uguroezdamar.com", "custom_domain": true }],
+  // Every 15 minutes: close workflow steps that stopped reporting (src/maintenance.ts). 96 Worker requests a day.
+  "triggers": { "crons": ["*/15 * * * *"] },
+  "observability": { "enabled": true },
+  "vars": {
+    "DEFAULT_REPO": "devUgur/uguroezdamar.com",
+    "GITHUB_OWNERS": "devUgur",
+    "CF_ACCOUNT_ID": "4a35dadb67f662616fe6911bfbeecc0b",
+    "AI_GATEWAY_ID": "uguroezdamar",
+    // "true" routes Gemini and OpenRouter through the AI Gateway (logs, caching). Off until the gateway exists.
+    "MODEL_VIA_GATEWAY": "false",
+    "API_ENV": "production",
+    // Links to tickets in the agents' pull requests (ADR 0062, N4).
+    "OFFICE_ORIGIN": "https://office.uguroezdamar.com",
+    "STORAGE": { "d1": "uguroezdamar", "d1Region": "WEUR", "kv": "uguroezdamar-config", "r2": "uguroezdamar" },
+    // "true" once apps/api/modal/llm.py is deployed and tested (see .claude/skills/modal-llm).
+    "MODAL_ENABLED": "false"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "uguroezdamar",
+      "database_id": "4706a06a-a2f0-4845-8294-b93bab6f4355",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "kv_namespaces": [{ "binding": "CONFIG", "id": "8617ca2de82b4812b9a4861d3a834260" }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "uguroezdamar" }],
+  "ai": { "binding": "AI" },
+  "durable_objects": {
+    "bindings": [
+      { "name": "AGENTS", "class_name": "AgentRuntime" },
+      { "name": "HUB", "class_name": "LiveHub" },
+      { "name": "OFFICE", "class_name": "OfficePresence" },
+      { "name": "INDEXER", "class_name": "KnowledgeIndexer" },
+      { "name": "NODE_SESSIONS", "class_name": "NodeSession" }
+    ]
+  },
+  // Knowledge index (ADR 0037). The deploy workflow creates it in the deploy account if missing (1024 dimensions,
+  // cosine, metadata indexes "tenant" and "project"); never create it with a local wrangler login of another account.
+  "vectorize": [{ "binding": "KNOWLEDGE", "index_name": "uguroezdamar-knowledge" }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["AgentRuntime", "LiveHub"] },
+    { "tag": "v2", "new_sqlite_classes": ["OfficePresence"] },
+    { "tag": "v3", "new_sqlite_classes": ["KnowledgeIndexer"] },
+    { "tag": "v4", "new_sqlite_classes": ["NodeSession"] }
+  ],
+  "env": {
+    "dev": {
+      "name": "uguroezdamar-api-dev",
+      "routes": [{ "pattern": "api-dev.uguroezdamar.com", "custom_domain": true }],
+      "triggers": { "crons": ["*/15 * * * *"] },
+      "vars": {
+        "DEFAULT_REPO": "devUgur/uguroezdamar.com",
+        "GITHUB_OWNERS": "devUgur",
+        "CF_ACCOUNT_ID": "4a35dadb67f662616fe6911bfbeecc0b",
+        "AI_GATEWAY_ID": "uguroezdamar",
+        "MODEL_VIA_GATEWAY": "false",
+        "API_ENV": "dev",
+        "OFFICE_ORIGIN": "https://office-dev.uguroezdamar.com",
+        "STORAGE": { "d1": "uguroezdamar-dev", "d1Region": "WEUR", "kv": "uguroezdamar-config-dev", "r2": "uguroezdamar" },
+        "MODAL_ENABLED": "true",
+        // Spoken conversations with a human voice (apps/api/modal/voice.py, ADR 0060). Set here only: production
+        // gets the address once the owner has heard and released it.
+        "VOICE_URL": "wss://ugur44ist--uguroezdamar-voice-talk.eu-west.modal.run/talk",
+        "VOICE_SPEECH_URL": "wss://ugur44ist--uguroezdamar-voice-speak.eu-west.modal.run/talk"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "uguroezdamar-dev",
+          "database_id": "e8935627-816e-4703-b5cc-f408999005f9",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "kv_namespaces": [{ "binding": "CONFIG", "id": "2baae316bfb7430dae22f403a518528a" }],
+      // Shared bucket; dev files go under api-dev/ once something writes files.
+      "r2_buckets": [{ "binding": "FILES", "bucket_name": "uguroezdamar" }],
+      "ai": { "binding": "AI" },
+      "durable_objects": {
+        "bindings": [
+          { "name": "AGENTS", "class_name": "AgentRuntime" },
+          { "name": "HUB", "class_name": "LiveHub" },
+          { "name": "OFFICE", "class_name": "OfficePresence" },
+          { "name": "INDEXER", "class_name": "KnowledgeIndexer" },
+          { "name": "NODE_SESSIONS", "class_name": "NodeSession" }
+        ]
+      },
+      "vectorize": [{ "binding": "KNOWLEDGE", "index_name": "uguroezdamar-knowledge-dev" }]
+    }
+  }
+}

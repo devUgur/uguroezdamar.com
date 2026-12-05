@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, dev ]
   # Every pull request, also one stacked on another branch.
   pull_request:
 
@@ -28,5 +28,8 @@ jobs:
         run: pnpm typecheck
       - name: Tests
         run: pnpm test
+      # The agent API's tests again on Postgres (PGlite), as the Node host runs (ADR 0045).
+      - name: Tests on Postgres
+        run: pnpm test:pg
       - name: Build
         run: pnpm build

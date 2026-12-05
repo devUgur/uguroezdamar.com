@@ -1,0 +1,319 @@
+import { timingSafeEqual } from "node:crypto";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import api from "../apps/api/src/index.ts";
+import type { Env } from "../apps/api/src/env.ts";
+import { isFreeModel, parameterCount, profileOf, qualityOf } from "../apps/api/src/models/capabilities.ts";
+import { DEFAULT_MODEL_CONFIG } from "../apps/api/src/models/config.ts";
+import { classifyError, emptyStats, observe, reliability, sampleBeta, type ModelStats } from "../apps/api/src/models/health.ts";
+import { profileFor } from "../apps/api/src/models/policy.ts";
+import { ModelError, NO_CAPABLE_MODEL } from "../apps/api/src/models/port.ts";
+import { ModelRouter, priceOf } from "../apps/api/src/models/router.ts";
+import { BELOW_FLOOR, planRoute, type Candidate } from "../apps/api/src/models/strategy.ts";
+import { runMaintenance } from "../apps/api/src/maintenance.ts";
+import { pgliteSql } from "../apps/api/src/node/postgres.ts";
+import { sqliteD1 } from "./_helpers/sqlite-d1.ts";
+
+(crypto.subtle as unknown as { timingSafeEqual?: unknown }).timingSafeEqual ??= (a: ArrayBuffer, b: ArrayBuffer) => timingSafeEqual(Buffer.from(a), Buffer.from(b));
+
+const SECRET = "0123456789abcdef0123456789abcdef0123456789abcdef";
+const NVIDIA_KEY = "nvapi-test-key-1234";
+const OPENROUTER_KEY = "sk-or-test-key-5678";
+const providers = DEFAULT_MODEL_CONFIG.providers;
+
+function setup(overrides: Partial<Env> = {}) {
+  // API_TEST_SQL=postgres (pnpm test:pg) runs the same tests on Postgres (ADR 0045).
+  const db = process.env.API_TEST_SQL === "postgres" ? pgliteSql() : sqliteD1();
+  const env = {
+    API_SERVICE_TOKEN: "service-token",
+    API_ENV: "test",
+    DEFAULT_REPO: "devUgur/uguroezdamar.com",
+    GITHUB_OWNERS: "devUgur",
+    STORAGE: { d1: "test", d1Region: "test", kv: "test", r2: "test" },
+    PROVIDER_KEYS_SECRET: SECRET,
+    DB: db,
+    CONFIG: { get: async () => null },
+    AGENTS: { get: () => ({}) },
+    OFFICE: { get: () => ({ recordEvent: async () => undefined }) },
+    HUB: { get: () => ({ broadcast: async () => undefined }) },
+    AI: { run: async () => ({ response: "von Workers AI" }) },
+    ...overrides,
+  } as unknown as Env;
+
+  async function call(path: string, init: { method?: string; body?: unknown; scopes?: string } = {}) {
+    const response = await api.fetch(
+      new Request(`https://api.test${path}`, {
+        method: init.method ?? "GET",
+        headers: {
+          authorization: "Bearer service-token",
+          "content-type": "application/json",
+          "x-portal-actor": "owner@test",
+          ...(init.scopes ? { "x-portal-scopes": init.scopes } : {}),
+        },
+        body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    return { status: response.status, body: (await response.json()) as never };
+  }
+  return { db, env, call };
+}
+
+const answer = (text: string) => new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: text } }], usage: { prompt_tokens: 10, completion_tokens: 3 } }), { status: 200, headers: { "content-type": "application/json" } });
+
+/** A provider stand-in: model lists per host, and a chat answer chosen per model. */
+function stubProviders(chat: (model: string, host: string) => Response) {
+  const calls: { host: string; model: string; body: Record<string, unknown> }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input instanceof Request ? input.url : input));
+    if (url.pathname.endsWith("/models")) {
+      const ids = url.host === "integrate.api.nvidia.com" ? ["meta/llama-3.3-70b-instruct", "moonshotai/kimi-k2-instruct", "nvidia/llama-3.1-nemoguard-8b-content-safety", "nvidia/nv-embedqa-e5-v5"] : ["deepseek/deepseek-r1:free", "qwen/qwen3-235b-a22b:free", "anthropic/claude-sonnet-5-5"];
+      return new Response(JSON.stringify({ data: ids.map((id) => ({ id })) }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    calls.push({ host: url.host, model: String(body.model), body });
+    return chat(String(body.model), url.host);
+  }));
+  return calls;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+const candidate = (provider: string, model: string, extra: Partial<Candidate> = {}): Candidate => ({
+  provider,
+  model,
+  free: isFreeModel(providers[provider], model),
+  price: priceOf(providers[provider], undefined, model),
+  profile: profileOf(provider, providers[provider], undefined, model),
+  trainsOnData: providers[provider]?.trainsOnData !== false,
+  source: "catalog",
+  ...extra,
+});
+
+describe("NVIDIA needs only a key", () => {
+  it("knows the fixed address and treats every model as free", () => {
+    expect(providers.nvidia).toMatchObject({ baseUrl: "https://integrate.api.nvidia.com/v1", kind: "openai-compatible", free: "all", discoverModels: true });
+    expect(priceOf(providers.nvidia, undefined, "meta/llama-3.3-70b-instruct")).toEqual({ inputUsdPerM: 0, outputUsdPerM: 0 });
+  });
+
+  it("saves the key, lists its chat models at NVIDIA and leaves guards and embeddings out", async () => {
+    const calls = stubProviders(() => answer("x"));
+    const { call } = setup();
+    const saved = (await call("/api/providers/nvidia/key", { method: "PUT", body: { apiKey: NVIDIA_KEY }, scopes: "providers:write" })) as { status: number; body: { credential: { ok: boolean; models: string[] } } };
+    expect(saved.status).toBe(200);
+    expect(saved.body.credential.ok).toBe(true);
+    expect(saved.body.credential.models).toEqual(["meta/llama-3.3-70b-instruct", "moonshotai/kimi-k2-instruct"]);
+    expect(calls).toEqual([]);
+    const catalog = (await call("/api/models")).body as { providers: { id: string; available: boolean; free: string; models: { id: string; free: boolean }[] }[] };
+    const nvidia = catalog.providers.find((provider) => provider.id === "nvidia");
+    expect(nvidia).toMatchObject({ available: true, free: "all" });
+    expect(nvidia?.models.every((model) => model.free)).toBe(true);
+  });
+});
+
+describe("free rules and prices", () => {
+  it("counts OpenRouter's :free models at 0 $ and its other models at the safe default", () => {
+    expect(isFreeModel(providers.openrouter, "deepseek/deepseek-r1:free")).toBe(true);
+    expect(isFreeModel(providers.openrouter, "anthropic/claude-sonnet-5-5")).toBe(false);
+    expect(priceOf(providers.openrouter, undefined, "deepseek/deepseek-r1:free")).toEqual({ inputUsdPerM: 0, outputUsdPerM: 0 });
+    expect(priceOf(providers.openrouter, undefined, "anthropic/claude-sonnet-5-5").inputUsdPerM).toBeGreaterThan(0);
+  });
+
+  it("never calls Modal's own GPUs free, although their token price is 0", () => {
+    expect(isFreeModel(providers.modal, providers.modal!.models[0]!.id)).toBe(false);
+    expect(providers.modal?.autoRoute).toBe(false);
+  });
+});
+
+describe("capabilities from the name", () => {
+  it("reads sizes and ranks known strong models above small unknown ones", () => {
+    expect(parameterCount("qwen/qwen3-235b-a22b:free")).toBe(235);
+    expect(parameterCount("meta/llama-3.1-8b-instruct")).toBe(8);
+    expect(qualityOf("moonshotai/kimi-k2-instruct")).toBeGreaterThan(qualityOf("meta/llama-3.1-8b-instruct"));
+    expect(qualityOf("some-lab/unknown-405b")).toBeGreaterThan(qualityOf("some-lab/unknown-7b"));
+    expect(profileOf("groq", providers.groq, undefined, "llama-3.3-70b-versatile").speed).toBeGreaterThan(profileOf("together", providers.together, undefined, "llama-3.3-70b-versatile").speed);
+  });
+});
+
+describe("learned health", () => {
+  const start = Date.UTC(2026, 11, 3, 12);
+  it("opens a circuit after a rate limit, doubles it per failure in a row and honours Retry-After", () => {
+    let stats = emptyStats("nvidia", "m", start);
+    stats = observe(stats, { provider: "nvidia", model: "m", kind: "rate_limit", status: 429, at: start });
+    expect(stats.cooldownUntil).toBe(start + 30_000);
+    stats = observe(stats, { provider: "nvidia", model: "m", kind: "rate_limit", status: 429, at: start + 31_000 });
+    expect(stats.cooldownUntil).toBe(start + 31_000 + 60_000);
+    stats = observe(stats, { provider: "nvidia", model: "m", kind: "rate_limit", status: 429, retryAfterMs: 600_000, at: start + 100_000 });
+    expect(stats.cooldownUntil).toBe(start + 100_000 + 600_000);
+    stats = observe(stats, { provider: "nvidia", model: "m", kind: "ok", latencyMs: 2_000, at: start + 800_000 });
+    expect(stats).toMatchObject({ cooldownUntil: null, streak: 0, latencyMs: 2_000 });
+  });
+
+  it("lets old evidence fade with a half-life of three days", () => {
+    const failed = observe(emptyStats("a", "m", start), { provider: "a", model: "m", kind: "outage", at: start });
+    const later = observe(failed, { provider: "a", model: "m", kind: "ok", at: start + 3 * 24 * 3600 * 1000 });
+    expect(later.failed).toBeCloseTo(0.5);
+    expect(reliability(later)).toBeGreaterThan(reliability(failed));
+  });
+
+  it("learns a context window and a missing tool ability from refusals, without counting them as outages", () => {
+    const tooLong = classifyError(new ModelError("groq 400: Please reduce the length of the messages", "groq", 400));
+    expect(tooLong.kind).toBe("context");
+    const stats = observe(emptyStats("groq", "m", start), { provider: "groq", model: "m", ...tooLong, promptTokens: 9_000, at: start });
+    expect(stats).toMatchObject({ contextLimit: 9_000, failed: 0, cooldownUntil: null });
+    expect(classifyError(new ModelError("x 400: tools are not supported for this model", "x", 400)).kind).toBe("no_tools");
+    expect(classifyError(new ModelError("x 401: invalid key", "x", 401)).kind).toBe("auth");
+  });
+
+  it("draws Beta samples around the posterior mean", () => {
+    let seed = 7;
+    const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const draws = Array.from({ length: 4_000 }, () => sampleBeta(9, 3, random));
+    expect(draws.reduce((sum, value) => sum + value, 0) / draws.length).toBeCloseTo(0.75, 1);
+  });
+});
+
+describe("strategy", () => {
+  const now = Date.UTC(2026, 11, 3, 12);
+  const need = { profile: profileFor("coder", "balanced"), withTools: true, promptTokens: 2_000, privateContent: false };
+  const base = { stats: new Map<string, ModelStats>(), need, paidFallback: false, explore: false, now, random: Math.random };
+
+  it("free mode keeps paid models out unless the owner allows them as a last resort", () => {
+    const candidates = [candidate("anthropic", "claude-sonnet-5-5"), candidate("nvidia", "moonshotai/kimi-k2-instruct"), candidate("openrouter", "qwen/qwen3-235b-a22b:free")];
+    const strict = planRoute({ ...base, mode: "free", candidates });
+    expect(strict.targets.map((target) => target.provider)).toEqual(["nvidia", "openrouter"]);
+    expect(strict.skipped[0]).toMatchObject({ provider: "anthropic", reason: "kostenpflichtig (Free-Modus)" });
+    const fallback = planRoute({ ...base, mode: "free", candidates, paidFallback: true });
+    expect(fallback.targets.at(-1)?.provider).toBe("anthropic");
+  });
+
+  it("auto ranks a strong model above a weak one for the coder, and a waiting model last", () => {
+    const strong = candidate("nvidia", "qwen/qwen3-coder-480b-a35b-instruct");
+    const weak = candidate("nvidia", "meta/llama-3.1-8b-instruct");
+    const limited = candidate("openrouter", "moonshotai/kimi-k2:free");
+    const stats = new Map<string, ModelStats>([["openrouter/moonshotai/kimi-k2:free", { ...emptyStats("openrouter", "moonshotai/kimi-k2:free", now), cooldownUntil: now + 60_000 }]]);
+    const plan = planRoute({ ...base, stats, mode: "auto", candidates: [weak, limited, strong] });
+    expect(plan.targets.map((target) => target.model)).toEqual([strong.model, weak.model, limited.model]);
+    expect(plan.targets[2]?.note).toContain("wartet bis");
+  });
+
+  it("keeps an explicit choice first and private content away from evaluating providers", () => {
+    const pinned = candidate("workers-ai", "@cf/meta/llama-3.1-8b-instruct-fast", { source: "pinned" });
+    const plan = planRoute({ ...base, mode: "free", need: { ...need, privateContent: true }, candidates: [candidate("nvidia", "moonshotai/kimi-k2-instruct"), pinned] });
+    expect(plan.targets.map((target) => target.provider)).toEqual(["workers-ai"]);
+    expect(plan.skipped[0]?.provider).toBe("nvidia");
+  });
+
+  it("leaves a model below the role's floor out of a step of work, unless it was chosen", () => {
+    const weak = candidate("workers-ai", "@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+    const strong = candidate("gemini", "gemini-flash-latest");
+    const planner = { ...need, profile: profileFor("planner-strong", "balanced") };
+    const conversation = planRoute({ ...base, mode: "manual", need: planner, candidates: [strong, weak] });
+    expect(conversation.targets.map((target) => target.provider)).toEqual(["gemini", "workers-ai"]);
+    const work = planRoute({ ...base, mode: "manual", need: { ...planner, floor: true }, candidates: [strong, weak] });
+    expect(work.targets.map((target) => target.provider)).toEqual(["gemini"]);
+    expect(work.skipped[0]).toMatchObject({ provider: "workers-ai", reason: expect.stringContaining(BELOW_FLOOR) });
+    const chosen = planRoute({ ...base, mode: "manual", need: { ...planner, floor: true }, candidates: [{ ...weak, source: "pinned" }] });
+    expect(chosen.targets.map((target) => target.provider)).toEqual(["workers-ai"]);
+    // Text only: the floor guards work with tools.
+    expect(planRoute({ ...base, mode: "manual", need: { ...planner, floor: true, withTools: false }, candidates: [weak] }).targets).toHaveLength(1);
+  });
+
+  it("spreads the first attempts over providers, so one exhausted account does not take them all", () => {
+    const nvidia = ["moonshotai/kimi-k2-instruct", "qwen/qwen3-coder-480b-a35b-instruct", "openai/gpt-oss-120b"].map((model) => candidate("nvidia", model));
+    const plan = planRoute({ ...base, mode: "auto", candidates: [...nvidia, candidate("openrouter", "z-ai/glm-4.6:free")] });
+    expect(plan.targets.slice(0, 3).map((target) => target.provider)).toContain("openrouter");
+  });
+});
+
+describe("router for a step of work", () => {
+  const tools = [{ name: "t", description: "", parameters: {} }];
+
+  it("says no capable model is reachable instead of handing the step to a weak one", async () => {
+    stubProviders(() => answer("x"));
+    const { env } = setup();
+    const router = await ModelRouter.load(env, "owner", { random: () => 0.5 });
+    // No key for Claude or Gemini: only Workers AI's Llama is left, below the planner's floor.
+    await expect(router.chat("planner-strong", { messages: [{ role: "user", content: "Entwirf" }], tools }, { floor: true })).rejects.toThrow(NO_CAPABLE_MODEL);
+    // A conversation still gets an answer from it.
+    expect((await router.chat("planner-strong", { messages: [{ role: "user", content: "Hallo" }], tools })).target.provider).toBe("workers-ai");
+  });
+
+  it("lets a strong catalog model with a key stand in when the manual chain runs dry above the floor", async () => {
+    const calls = stubProviders((model) => answer(`von ${model}`));
+    const { call, env } = setup();
+    await call("/api/providers/nvidia/key", { method: "PUT", body: { apiKey: NVIDIA_KEY }, scopes: "providers:write" });
+    const router = await ModelRouter.load(env, "owner", { random: () => 0.5 });
+    const result = await router.chat("planner-strong", { messages: [{ role: "user", content: "Entwirf" }], tools }, { floor: true });
+    expect(result.target.provider).toBe("nvidia");
+    expect(calls.every((entry) => entry.host === "integrate.api.nvidia.com")).toBe(true);
+  });
+});
+
+describe("router in free mode", () => {
+  it("tries the free models of all keyed providers, moves on after a rate limit and remembers it for the next step", async () => {
+    const calls = stubProviders((model, host) => (host === "integrate.api.nvidia.com" ? new Response('{"error":"rate"}', { status: 429, headers: { "retry-after": "120" } }) : answer(`von ${model}`)));
+    const { call, env } = setup();
+    for (const [id, apiKey] of [["nvidia", NVIDIA_KEY], ["openrouter", OPENROUTER_KEY]] as const) {
+      expect((await call(`/api/providers/${id}/key`, { method: "PUT", body: { apiKey }, scopes: "providers:write" })).status).toBe(200);
+    }
+    expect((await call("/api/models/routing", { method: "PUT", body: { mode: "free", priority: "quality" } })).status).toBe(403);
+    const saved = (await call("/api/models/routing", { method: "PUT", body: { mode: "free", priority: "quality", maxAttempts: 5 }, scopes: "providers:write" })) as { status: number; body: { mode: string } };
+    expect(saved.body.mode).toBe("free");
+
+    const router = await ModelRouter.load(env, "owner", { random: () => 0.5 });
+    const result = await router.chat("coder", { messages: [{ role: "user", content: "Hallo" }] });
+    expect(result.costUsd).toBe(0);
+    expect(result.priceSource).toBe("free");
+    expect(result.target.provider).not.toBe("anthropic");
+    expect(calls.every((entry) => entry.host === "integrate.api.nvidia.com" || entry.host === "openrouter.ai")).toBe(true);
+    // OpenRouter only got free models; its paid Claude never.
+    expect(calls.filter((entry) => entry.host === "openrouter.ai").every((entry) => entry.model.endsWith(":free"))).toBe(true);
+    // Effort comes from the role's profile and goes to OpenRouter in its own field.
+    expect(calls.find((entry) => entry.host === "openrouter.ai")?.body.reasoning).toEqual({ effort: "medium" });
+
+    const health = (await call("/api/models/health")).body as { health: { provider: string; cooldownUntil: number | null }[]; preview: { alias: string; targets: { provider: string; note: string }[] }[] };
+    const nvidia = health.health.filter((entry) => entry.provider === "nvidia");
+    if (calls.some((entry) => entry.host === "integrate.api.nvidia.com")) expect(nvidia.every((entry) => entry.cooldownUntil !== null)).toBe(true);
+
+    // The next step starts where the last one succeeded: no NVIDIA model before the free OpenRouter ones.
+    calls.length = 0;
+    const next = await (await ModelRouter.load(env, "owner", { random: () => 0.5 })).chat("coder", { messages: [{ role: "user", content: "Weiter" }] });
+    expect(next.target.provider).toBe("openrouter");
+    expect(calls[0]?.host).toBe("openrouter.ai");
+    expect(health.preview.find((entry) => entry.alias === "coder")?.targets.every((target) => target.provider !== "anthropic")).toBe(true);
+  });
+
+  it("goes on to the next provider when one refuses a request it cannot serve", async () => {
+    stubProviders((model, host) => (host === "integrate.api.nvidia.com" ? new Response('{"error":"tools are not supported"}', { status: 400 }) : answer(`von ${model}`)));
+    const { call, env } = setup();
+    for (const [id, apiKey] of [["nvidia", NVIDIA_KEY], ["openrouter", OPENROUTER_KEY]] as const) await call(`/api/providers/${id}/key`, { method: "PUT", body: { apiKey }, scopes: "providers:write" });
+    await call("/api/models/routing", { method: "PUT", body: { mode: "free" }, scopes: "providers:write" });
+    const router = await ModelRouter.load(env, "owner", { random: () => 0.99 });
+    const result = await router.chat("coder", { messages: [{ role: "user", content: "x" }], tools: [{ name: "t", description: "", parameters: {} }] });
+    expect(result.target.provider).toBe("openrouter");
+  });
+
+  it("a key marked as free tier makes a paid provider's models free for this tenant", async () => {
+    stubProviders(() => answer("x"));
+    const { call } = setup();
+    await call("/api/providers/groq/key", { method: "PUT", body: { apiKey: "gsk-test-key-0000", freeTier: true }, scopes: "providers:write" });
+    const catalog = (await call("/api/models")).body as { providers: { id: string; free: string; paid: boolean }[] };
+    expect(catalog.providers.find((provider) => provider.id === "groq")).toMatchObject({ free: "all", paid: false });
+    expect((await call("/api/providers/groq/free-tier", { method: "PUT", body: { freeTier: false }, scopes: "providers:write" })).status).toBe(200);
+    const after = (await call("/api/models")).body as { providers: { id: string; free: string }[] };
+    expect(after.providers.find((provider) => provider.id === "groq")?.free).toBe("none");
+  });
+});
+
+describe("the platform grows with its providers", () => {
+  it("reloads a key's model list once a day in the maintenance round", async () => {
+    stubProviders(() => answer("x"));
+    const { call, env } = setup();
+    await call("/api/providers/nvidia/key", { method: "PUT", body: { apiKey: NVIDIA_KEY }, scopes: "providers:write" });
+    await env.DB.prepare("UPDATE provider_credentials SET verified_at = unixepoch() - 90000, models = '[]' WHERE provider_id = 'nvidia'").run();
+    expect(await runMaintenance(env)).toMatchObject({ modelListsRefreshed: 1 });
+    const row = (await env.DB.prepare("SELECT models FROM provider_credentials WHERE provider_id = 'nvidia'").first()) as { models: string };
+    expect(JSON.parse(row.models)).toContain("moonshotai/kimi-k2-instruct");
+  });
+});

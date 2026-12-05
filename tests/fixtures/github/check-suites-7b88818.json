@@ -1,0 +1,77 @@
+{
+  "source": "GET /repos/devUgur/uguroezdamar.com/commits/7b88818…/check-suites (03.12.2026)",
+  "check_suites": [
+    {
+      "head_sha": "7b88818e1154b7fbae71972677985d5db3c6393d",
+      "status": "completed",
+      "conclusion": "success",
+      "latest_check_runs_count": 1,
+      "app": {
+        "slug": "vercel"
+      }
+    },
+    {
+      "head_sha": "7b88818e1154b7fbae71972677985d5db3c6393d",
+      "status": "queued",
+      "conclusion": null,
+      "latest_check_runs_count": 0,
+      "app": {
+        "slug": "claude"
+      }
+    },
+    {
+      "head_sha": "7b88818e1154b7fbae71972677985d5db3c6393d",
+      "status": "queued",
+      "conclusion": null,
+      "latest_check_runs_count": 0,
+      "app": {
+        "slug": "cursor"
+      }
+    },
+    {
+      "head_sha": "7b88818e1154b7fbae71972677985d5db3c6393d",
+      "status": "queued",
+      "conclusion": null,
+      "latest_check_runs_count": 0,
+      "app": {
+        "slug": "northflank-cloud-build-run"
+      }
+    },
+    {
+      "head_sha": "7b88818e1154b7fbae71972677985d5db3c6393d",
+      "status": "completed",
+      "conclusion": "success",
+      "latest_check_runs_count": 1,
+      "app": {
+        "slug": "github-actions"
+      }
+    },
+    {
+      "head_sha": "7b88818e1154b7fbae71972677985d5db3c6393d",
+      "status": "completed",
+      "conclusion": "success",
+      "latest_check_runs_count": 1,
+      "app": {
+        "slug": "github-actions"
+      }
+    },
+    {
+      "head_sha": "7b88818e1154b7fbae71972677985d5db3c6393d",
+      "status": "completed",
+      "conclusion": "success",
+      "latest_check_runs_count": 1,
+      "app": {
+        "slug": "github-actions"
+      }
+    },
+    {
+      "head_sha": "7b88818e1154b7fbae71972677985d5db3c6393d",
+      "status": "completed",
+      "conclusion": "success",
+      "latest_check_runs_count": 1,
+      "app": {
+        "slug": "github-actions"
+      }
+    }
+  ]
+}

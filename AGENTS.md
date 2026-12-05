@@ -17,14 +17,14 @@ Diese Datei ist die einzige Regelquelle für Menschen und Agenten. Editor-spezif
 
 | Verantwortung | Verbindliche Quelle |
 | --- | --- |
-| Code und Versionen | GitHub: Commits und Pull Requests, kein direkter Push auf `main` |
+| Code und Versionen | GitHub: Arbeit auf `dev`, Releases per Pull Request `dev` → `main`, kein direkter Push auf `main` |
 | Architekturentscheidungen | [`docs/architecture/`](docs/architecture/README.md) und gültige ADRs |
 | Fortschritt | [`PLAN.md`](PLAN.md) und die verlinkten GitHub-Issues |
 | Datenbankschema | `packages/server/src/db/schema.ts` und die Migrationen in `packages/server/drizzle/` |
 | Daten | Neon PostgreSQL, Branches `dev` und `prod` |
-| Secret-Werte | Infisical (eu), nie Dateien |
+| Secret-Werte | Infisical (eu), nie Dateien; Ausnahme `apps/api`: GitHub-Actions-Secrets, beim Deploy als Worker-Secrets gesetzt (ADR 0024) |
 | Variablennamen | `tooling/cli/src/secrets-manifest.ts` |
-| Deployment | Vercel, zwei Projekte aus diesem Repository ([`docs/operations/preview.md`](docs/operations/preview.md), ADR 0020) |
+| Deployment | Vercel, zwei Projekte aus diesem Repository ([`docs/operations/preview.md`](docs/operations/preview.md), ADR 0020); `apps/api` als Cloudflare Worker ([ADR 0024](docs/architecture/decisions/0024-agent-platform-on-cloudflare.md)); `apps/office` als Cloudflare Worker per OpenNext, `office-dev.` und `office.uguroezdamar.com` ([ADR 0039](docs/architecture/decisions/0039-office-as-own-app-on-workers.md)) |
 | Gestaltung | [`docs/product/r2-design-brief.md`](docs/product/r2-design-brief.md), Tokens in `apps/site/app/globals.css` |
 
 ## Befehle
@@ -32,22 +32,38 @@ Diese Datei ist die einzige Regelquelle für Menschen und Agenten. Editor-spezif
 ```bash
 pnpm ugur setup     # einmalig: Infisical und Neon im Browser anmelden
 pnpm dev            # Site :3100 mit dev-Secrets
-pnpm dev:portal     # Portal :3101
+pnpm dev:portal     # Portal :3101 gegen api-dev: dieselben Projekte und Daten wie auf dev
+pnpm dev:office     # Portal :3101 und Office :3102 gegen api-dev (Anmeldung über das Portal)
+                    # UGUR_API=local: statt api-dev der lokale Node-Host :3103 mit eigener, leerer Datenbank
 pnpm dev:all        # beide
 pnpm dev:clean      # blockierte Ports freigeben und dev starten
 pnpm kill:ports     # blockierte Ports (3100, 3101 etc.) beenden
 pnpm check          # Lint, Migrationscheck, Typecheck, Tests
+pnpm test:pg        # API-Tests auf Postgres (PGlite) statt SQLite (ADR 0045)
 pnpm build          # Produktionsbuild beider Apps
 pnpm ugur smoke --site <url> --portal <url>   # Deployment über HTTP prüfen
 pnpm ugur hosting status                      # Vercel-Projekte gegen das Repository prüfen
+pnpm ugur cf login | whoami                   # Cloudflare: eigenes Wrangler-Profil für diesen Checkout, Konto wird geprüft
+pnpm ugur cf usage | sync                     # Cloudflare: Plan und Auslastung; Plan an die Agenten-API geben (ADR 0053)
+pnpm ugur ticket UGR-42                       # Ticket dieses Checkouts; mit dem Hook (pnpm ugur hooks on) bekommt jeder Commit "Refs: UGR-42"
+pnpm ugur trace status [projekt] | sync <projekt>   # Nachverfolgung je Projekt: Webhook, Kopf bei GitHub und im Spiegel, Eingang, wartende Abschlüsse
+pnpm ugur trace retry | dismiss <zustellung>        # gescheiterte Zustellung von GitHub erneut verarbeiten oder aufgeben
 pnpm ugur --help    # Secrets, Datenbank, Admin-Konten
 ```
 
 Details: [`docs/operations/secrets.md`](docs/operations/secrets.md).
 
+## Skills und Framework-Doku
+
+- Projekt-Skills liegen in [`.claude/skills/`](.claude/skills/README.md) und sind versioniert. Dort steht auch, woher jeder Skill stammt und was lokal geändert ist. Eigene: `design-system` (vor jeder UI-Arbeit), `release` (vor jedem Push). Diese Datei hat Vorrang vor jedem Skill.
+- Next.js bringt versionsgleiche Doku für Agenten mit: `apps/site/node_modules/next/dist/docs/`. Bei Framework-Fragen zuerst dort nachlesen.
+- Neue Skills nur nach Prüfung und mit festem Commit-Stand; nichts automatisch nachladen.
+
 ## Struktur
 
-- `apps/site` – öffentliche Website. `apps/portal` – Admin-Portal. Beide Next.js App Router.
+- `apps/site` – öffentliche Website. `apps/portal` – Admin-Portal. `apps/office` – das Office: 3D-Büro, Mitarbeiter und Chats der Agenten, ohne Datenbank, nur über `apps/api`, Anmeldung über das Portal (ADR 0039). Alle drei Next.js App Router.
+- `apps/api` – Agenten-Backend von Portal und Office (Chat im Office). Der Kern spricht nur mit Ports (`src/platform/ports.ts`); Cloudflare-Code steht ausschließlich in `src/cloudflare/` (ADR 0040, Wächter in `pnpm guard`), die Adapter des Node-Hosts in `src/node/` (ADR 0045). Cloudflare Worker mit eigener D1-Datenbank und eigenen Secrets (ADR 0024). Es importiert keine anderen Workspace-Pakete; Agenten ändern dieses Repository nur nach Freigabe des Owners, per Commit auf `dev` oder `agent/…` und per Pull Request, nie auf `main`.
+- `apps/node-host` – dieselbe Agenten-API als Node-24-Prozess ohne Cloudflare (ADR 0045, R1): Server, WebSocket und Start; Daten in `apps/node-host/.data/` (nicht in Git).
 - `packages/server` – Datenzugriff, Validierung, Auth-Logik. `packages/ui` – app-neutrale Bausteine. `packages/core` – reine Hilfsfunktionen.
 - Die Pakete werden als TypeScript-Quellcode eingebunden: kein Build, kein `dist`, Exporte nur aus `src` (ADR 0017). `@/…` ist in jeder App der Alias auf die eigene Wurzel.
 - `tooling/cli` – die `pnpm ugur`-CLI. `tests/` – Vitest, Repository-Tests gegen In-Memory-Postgres.
@@ -62,6 +78,7 @@ Details: [`docs/operations/secrets.md`](docs/operations/secrets.md).
 **Daten**
 - Datenbankzugriff nur in `packages/server` über `getDb()`. Apps sind Adapter: Seite → Query/Action der App → Repository im Paket → Postgres.
 - Jede Schemaänderung bekommt eine Migration (`pnpm db:generate`); angewendete Migrationen werden nicht editiert.
+- Eine neue D1-Migration in `apps/api/migrations` zieht das Postgres-Schema nach: `pnpm --filter @ugur/node-host pg:schema` (ADR 0045). Ein Test meldet ein veraltetes Schema.
 - IDs aus URLs vor der Abfrage mit `isUuid()` prüfen. Mehrschrittige Schreibvorgänge laufen in einer Transaktion.
 - Ein Datenbankfehler ist kein leeres Ergebnis: Ursache loggen (`describeDbError`), nicht verschlucken.
 
@@ -82,7 +99,9 @@ Details: [`docs/operations/secrets.md`](docs/operations/secrets.md).
 - Metadata-API, `next/image`, selbst gehostete Fonts, Sitemap.
 
 **Arbeitsweise**
-- Kleine, nachvollziehbare Commits auf einem Branch; Merge nach `main` nur per Pull Request mit grüner CI.
+- Gearbeitet wird direkt auf `dev`, ohne Feature-Branches: kleine, nachvollziehbare Commits. Das gilt für Menschen und Owner-Sitzungen; die Agenten der Plattform arbeiten auf `agent/…` und öffnen Pull Requests nach `dev` ([So arbeiten die Agenten](docs/architecture/agents-operating-model.md)). `dev` hat eine eigene Umgebung (Agenten-API: `api-dev.uguroezdamar.com`, Site und Portal: Vercel-Preview). `main` ist Produktion und ändert sich nur per Pull Request von `dev` mit grüner CI.
+- Sichtbare Arbeit entsteht live: Wer Oberfläche ändert, arbeitet in dem Checkout, aus dem der Owner `pnpm dev` laufen hat; jede Änderung ist dort sofort zu sehen. Das tut immer nur eine Sitzung zur Zeit, sie staged einzelne Dateien und committet in kleinen Schritten. Alle anderen Sitzungen arbeiten in eigenen Worktrees; was sie pushen, holt der laufende Dev-Server von selbst (`tooling/cli/src/lib/follow-dev.ts`, `UGUR_FOLLOW=off` schaltet es ab).
+- Während der Arbeit genügen Typecheck und die betroffenen Tests. `pnpm check` läuft einmal vor dem Push, Builds macht die CI.
 - Veröffentlichen, Mergen und Ausliefern sind drei Entscheidungen. Vor einem Push nennen, wie viele Commits er enthält und ob er ein Deployment auslösen kann.
 - Kein Produktions-Deploy ohne Freigabe des Owners. Grüne Checks sind keine visuelle Freigabe.
 - Änderungen an Deployment, Datenmodell, Auth, Publishing oder Paketgrenzen aktualisieren die betroffene Doku im selben Pull Request. Überholte ADRs bleiben erhalten und werden als ersetzt markiert.
