@@ -148,7 +148,7 @@ Das Zeitlimit von 40 Minuten bleibt als Fangnetz für Schritte in der Cloud, der
 | Menü | gebaut: `/settings` als Menü auf der Bühne des Büros, erreichbar über die Seitenleiste, Strg + Komma, den Serverraum (Menü „Räume“ und Klick auf ein Rack) |
 | Aus dem Portal übernommen | gebaut: Modelle und Schlüssel, Standardmodell je Rolle, Verbrauch mit Läufen, Limits (neu: auch je Projekt), Projekte mit GitHub, Sprints und Wissen, Mitarbeiter und Rollen, Autonomie, Rechner mit Freigabe im Browser |
 | Datenbank | gebaut: `GET /api/data`, Umgebung, Zeilen je Tabelle, Zeilen ansehen; nur lesend, Geheimnisse verdeckt |
-| Tafel | Glasfläche; die Welt läuft darunter weiter |
+| Tafel | am Desktop Glasfläche, die Welt läuft darunter weiter. Auf dem Handy sind die Menüs deckende Schubladen von unten (seit 05.12.2026): unter Tafel, Chats und Projekten steht die Welt still, die Simulation läuft weiter; Eingabe und Knöpfe kommen erst zurück, wenn die Schublade ganz weg ist, die Knöpfe von rechts, die Eingabe von unten |
 | Bleibt im Portal | Team und Einladungen, Anfragen der Website, Portfolio (Neon) |
 | Offen | Abnahme durch den Owner; danach Entscheidung, ob die Portal-Seiten entfallen. Schreibende Aktionen sind nicht gegen dev ausgelöst, nur getestet |
 
