@@ -4,6 +4,7 @@ import { handleAgentSettings } from "./agents/settings.ts";
 import { AGENTS } from "./agents/registry.ts";
 import { authorize, type Caller } from "./auth.ts";
 import type { Env } from "./env.ts";
+import { voiceTurn } from "./runtime/port.ts";
 import { emit, recentEvents } from "./events.ts";
 import { ModelRouter } from "./models/router.ts";
 import { handleModels, PROVIDERS_WRITE } from "./models/routes.ts";
@@ -388,7 +389,7 @@ async function handleThreads(request: Request, env: Env, caller: Caller, path: s
   }
 
   if (action === "chat" && method === "POST") {
-    const input = await body<{ text: string }>(request);
+    const input = await body<{ text: string; spoken?: unknown; cutOff?: unknown }>(request);
     const text = input.text?.trim();
     if (!text) return json({ error: "Leere Nachricht" }, 400);
     const activeAgent = await env.DB.prepare("SELECT 1 FROM agents WHERE id = ? AND active = 1").bind(thread.agent_id).first();
@@ -402,7 +403,7 @@ async function handleThreads(request: Request, env: Env, caller: Caller, path: s
       .bind(text.replace(/\s+/g, " ").slice(0, 80), threadId)
       .run();
     return json(
-      await stub.chat({ tenantId: caller.tenantId, threadId, agentId: thread.agent_id, projectId: thread.project_id ?? "", taskId: thread.task_id ?? undefined, text: text.slice(0, 20_000) }),
+      await stub.chat({ tenantId: caller.tenantId, threadId, agentId: thread.agent_id, projectId: thread.project_id ?? "", taskId: thread.task_id ?? undefined, text: text.slice(0, 20_000), ...voiceTurn(input) }),
     );
   }
 

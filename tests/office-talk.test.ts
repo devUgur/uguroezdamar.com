@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SentTo } from "../apps/office/src/features/agents/types";
 import type { Recognition } from "../apps/office/src/features/agents/ui/chat/useVoiceInput";
 import { ANSWER_CHARS, APPROVAL_NOTE, FAILED_NOTE, heardEvent, heardText, interrupted, LIMIT_NOTE, newAnswer, REST_NOTE, type Answer } from "../apps/office/src/features/agents/ui/talk/answer";
-import { Conversation } from "../apps/office/src/features/agents/ui/talk/conversation";
+import { Conversation, MOMENT_MS, STILL_MS, type SpokenTurn } from "../apps/office/src/features/agents/ui/talk/conversation";
+import { fillersOf, pick, toolKind, type Fillers } from "../apps/office/src/features/agents/ui/talk/fillers";
 import { overheard } from "../apps/office/src/features/agents/ui/talk/echo";
 import { Listener, spokenOf, TURN_SILENCE_MS, type ListenerHandlers } from "../apps/office/src/features/agents/ui/talk/listener";
 import type { SpeakerHandlers } from "../apps/office/src/features/agents/ui/talk/speaker";
@@ -175,7 +176,11 @@ describe("the owner's voice and the partner's own", () => {
 });
 
 /** A conversation with ears and a mouth the test drives. */
-function talking(send: (text: string) => Promise<SentTo | null> = async () => ({ to: "chef", ok: true, threadId: "t1" }), overhears = false) {
+function talking(
+  send: (text: string, turn: SpokenTurn) => Promise<SentTo | null> = async () => ({ to: "chef", ok: true, threadId: "t1" }),
+  overhears = false,
+  fillers: Fillers | null = null,
+) {
   const errors: string[] = [];
   const waiting: string[] = [];
   const room = { listening: false, overhearing: false, begun: "", unlocked: false, ears: null as ListenerHandlers | null, mouth: null as SpeakerHandlers | null };
@@ -204,6 +209,7 @@ function talking(send: (text: string) => Promise<SentTo | null> = async () => ({
     onError: (message) => errors.push(message),
     onChange: () => undefined,
     overhears: () => overhears,
+    fillers: () => fillers,
   });
   return {
     conversation,
@@ -630,5 +636,156 @@ describe("the partner of a spoken conversation in the world", () => {
     expect(simulation.view("chef")?.posture).toBe("listen");
     simulation.converse("chef", null);
     expect(simulation.view("chef")?.posture).toBe("type");
+  });
+});
+
+describe("the small things a person says while it works", () => {
+  const de = fillersOf("de") as Fillers;
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it("knows what a tool is for, and says another phrase each time", () => {
+    expect(toolKind("repo_read_file")).toBe("code");
+    expect(toolKind("github_search")).toBe("code");
+    expect(toolKind("sandbox_run")).toBe("run");
+    expect(toolKind("repo_commit_files")).toBe("hand");
+    expect(toolKind("delegate")).toBe("hand");
+    expect(toolKind("tasks_list")).toBe("work");
+    expect(toolKind("team_status")).toBe("team");
+    expect(toolKind("memory_search")).toBe("memory");
+    expect(toolKind("offer_choices")).toBe("other");
+    expect(pick(["a", "b", "c"], 1)).toBe("b");
+    expect(pick(["a", "b", "c"], 3)).toBe("a");
+    expect(pick([], 2)).toBe("");
+    expect(fillersOf("en")?.cutIn.length).toBeGreaterThan(2);
+    expect(fillersOf("tr")).toBeNull();
+  });
+
+  it("says what it is doing when a tool begins before it said a word", async () => {
+    const { conversation, waiting, owner, said } = talking(undefined, false, de);
+    conversation.start();
+    await owner("Wie weit ist der Build");
+    conversation.happened("thinking", { step: 1 }, "chef", "t1");
+    conversation.happened("tool_call", { tool: "repo_read_file" }, "chef", "t1");
+    expect(waiting).toHaveLength(1);
+    expect(de.tools.code).toContain(waiting[0]);
+    expect(conversation.state.phase).toBe("speaking");
+    const first = said()[0];
+
+    // The second tool of the same answer is not announced again.
+    conversation.happened("tool_call", { tool: "tasks_list" }, "chef", "t1");
+    expect(waiting).toEqual([]);
+    conversation.happened("message", { text: "Der Build ist grün." }, "chef", "t1");
+    expect(said()).toEqual(["Der Build ist grün."]);
+
+    // The next time it is another phrase.
+    await owner("Und der Deploy");
+    conversation.happened("tool_call", { tool: "repo_list_files" }, "chef", "t1");
+    expect(de.tools.code).toContain(waiting[0]);
+    expect(waiting[0]).not.toBe(first);
+  });
+
+  it("leaves the announcement to the partner when it made one itself", async () => {
+    const { conversation, waiting, owner } = talking(undefined, false, de);
+    conversation.start();
+    await owner("Wie weit ist der Build");
+    conversation.wrote("Ich schau kurz nach. ", "chef", "t1");
+    conversation.happened("tool_call", { tool: "repo_read_file" }, "chef", "t1");
+    expect(waiting).toEqual(["Ich schau kurz nach."]);
+  });
+
+  it("says that it needs a moment, then that it is still at it, and then lets it be", async () => {
+    const { conversation, waiting, owner, said } = talking(undefined, false, de);
+    conversation.start();
+    await owner("Wie weit ist der Build");
+    vi.advanceTimersByTime(MOMENT_MS - 1);
+    expect(waiting).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(de.moment).toContain(waiting[0]);
+    said();
+    expect(conversation.state.phase).toBe("thinking");
+
+    vi.advanceTimersByTime(STILL_MS);
+    expect(de.still).toContain(waiting[0]);
+    said();
+    vi.advanceTimersByTime(STILL_MS);
+    expect(de.still).toContain(waiting[0]);
+    said();
+    vi.advanceTimersByTime(STILL_MS * 3);
+    expect(waiting).toEqual([]);
+  });
+
+  it("does not ask for patience once the answer is there, nor after the owner took the turn", async () => {
+    const { conversation, waiting, owner, said } = talking(undefined, false, de);
+    conversation.start();
+    await owner("Wie weit ist der Build");
+    conversation.happened("message", { text: "Der Build ist grün." }, "chef", "t1");
+    said();
+    expect(conversation.state.phase).toBe("listening");
+    vi.advanceTimersByTime(STILL_MS * 2);
+    expect(waiting).toEqual([]);
+
+    await owner("Und der Deploy");
+    conversation.interrupt();
+    vi.advanceTimersByTime(STILL_MS * 2);
+    expect(waiting).toEqual([]);
+  });
+
+  it("says nothing of its own in a language it has no phrases for", async () => {
+    const { conversation, waiting, owner } = talking();
+    conversation.start();
+    await owner("Wie weit ist der Build");
+    conversation.happened("tool_call", { tool: "repo_read_file" }, "chef", "t1");
+    vi.advanceTimersByTime(STILL_MS * 2);
+    expect(waiting).toEqual([]);
+  });
+
+  it("tells the partner where it was cut off, and says at once that it heard", async () => {
+    const turns: SpokenTurn[] = [];
+    const { conversation, room, waiting, owner } = talking(
+      async (_text, turn) => {
+        turns.push(turn);
+        return { to: "chef", ok: true, threadId: "t1", busy: turns.length > 1 };
+      },
+      false,
+      de,
+    );
+    conversation.start();
+    await owner("Wie weit ist der Build");
+    expect(turns).toEqual([{}]);
+    conversation.wrote("Der Build ist grün. Der Deploy läuft noch. ", "chef", "t1");
+    room.mouth?.onSaying("Der Build ist grün.");
+    conversation.interrupt();
+    expect(waiting).toEqual([]);
+    expect(conversation.state.phase).toBe("listening");
+
+    await owner("Nein, ich meine den von gestern");
+    expect(turns[1]).toEqual({ cutOff: "Der Build ist grün." });
+    expect(waiting).toHaveLength(1);
+    expect(de.cutIn).toContain(waiting[0]);
+
+    // Only the one after the interruption carries it.
+    conversation.happened("thinking", { step: 2 }, "chef", "t1");
+    conversation.happened("message", { text: "Ach so, der von gestern ist rot." }, "chef", "t1");
+    room.mouth?.onSaying("Ach so, der von gestern ist rot.");
+    waiting.length = 0;
+    room.mouth?.onDrained();
+    await owner("Danke");
+    expect(turns[2]).toEqual({});
+  });
+
+  it("is quiet again when the message after an interruption does not arrive", async () => {
+    let fail = false;
+    const { conversation, room, waiting, errors, owner } = talking(async () => (fail ? { to: "chef", ok: false, error: "Keine Verbindung." } : { to: "chef", ok: true, threadId: "t1" }), false, de);
+    conversation.start();
+    await owner("Wie weit ist der Build");
+    conversation.wrote("Der Build ist grün. ", "chef", "t1");
+    room.mouth?.onSaying("Der Build ist grün.");
+    conversation.interrupt();
+    fail = true;
+    await owner("Nein, warte");
+    expect(errors).toEqual(["Keine Verbindung."]);
+    expect(waiting).toEqual([]);
+    expect(conversation.state.phase).toBe("listening");
   });
 });

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import type { SentTo } from "../../types";
 import type { TalkOver, TalkVoice } from "../hud/stagePrefs";
-import type { TalkState } from "./conversation";
+import type { SpokenTurn, TalkState } from "./conversation";
 import type { VoiceSession } from "./duplex/call";
 import { setTalkPresence } from "./presence";
 import { useAgentTalk } from "./useAgentTalk";
@@ -38,10 +38,12 @@ interface Options {
   voice?: TalkVoice;
   /** The human voices: asks the agent API for a conversation with the partner, in one of its two lanes. */
   session: (partner: string, lane: "chat" | "agent") => Promise<VoiceSession | { error: string }>;
-  /** Where the agent itself answers: sends what the owner said, as the input would. */
-  send: (text: string) => Promise<SentTo | null>;
+  /** Where the agent itself answers: sends what the owner said, as the input would, marked as spoken. */
+  send: (text: string, turn: SpokenTurn) => Promise<SentTo | null>;
   onError: (message: string) => void;
   talkOver?: TalkOver;
+  /** The language of the human voices. */
+  language?: string;
 }
 
 interface ScreenLock {
@@ -83,12 +85,12 @@ function useTalkGuard(active: boolean, stop: () => void): void {
  * The spoken conversation of the office's input, in the voice the owner chose. All ways are kept ready and one is
  * used; none opens a microphone before the owner starts. Choosing another voice ends a running conversation.
  */
-export function useTalk({ partner, voice = "agent", session, send, onError, talkOver }: Options): Talk {
+export function useTalk({ partner, voice = "agent", session, send, onError, talkOver, language }: Options): Talk {
   const latest = useRef(session);
   latest.current = session;
   const asAgent = useCallback((to: string) => latest.current(to, "agent"), []);
   const asChat = useCallback((to: string) => latest.current(to, "chat"), []);
-  const agent = useAgentTalk({ partner, session: asAgent, send, onError, talkOver });
+  const agent = useAgentTalk({ partner, session: asAgent, send, onError, talkOver, language });
   const chat = useVoiceTalk({ partner, session: asChat, onError });
   const browser = useBrowserTalk({ partner, send, onError, talkOver });
   const engine = voice === "agent" ? agent : voice === "chat" ? chat : browser;

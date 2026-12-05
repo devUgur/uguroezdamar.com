@@ -4,11 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { SentTo } from "../../types";
 import type { TalkOver } from "../hud/stagePrefs";
 import { useLiveFeed } from "../stream/feed";
-import { Conversation, SILENT, type TalkState } from "./conversation";
+import { Conversation, SILENT, type SpokenTurn, type TalkState } from "./conversation";
 import { BrowserAudio, type AudioTuning } from "./duplex/audio";
 import type { VoiceSession } from "./duplex/call";
 import { SpeechLine } from "./duplex/line";
 import { VOICE_FRAME_SAMPLES, VOICE_RATE } from "./duplex/protocol";
+import { fillersOf } from "./fillers";
 import { openSocket } from "./duplex/socket";
 import type { TalkEngine } from "./useTalk";
 
@@ -18,10 +19,12 @@ interface Options {
   /** Asks the agent API for ears and a voice for a conversation with the partner; an `error` says why there are none. */
   session: (partner: string) => Promise<VoiceSession | { error: string }>;
   /** Sends what the owner said, as the input would; null or not ok: it did not arrive. */
-  send: (text: string) => Promise<SentTo | null>;
+  send: (text: string, turn: SpokenTurn) => Promise<SentTo | null>;
   onError: (message: string) => void;
   /** "off": nobody listens while the partner speaks; the owner interrupts with the button. */
   talkOver?: TalkOver;
+  /** The language of the conversation, for the small things said while the partner works. */
+  language?: string;
 }
 
 /**
@@ -36,12 +39,12 @@ const AUDIO: AudioTuning = { frameSamples: VOICE_FRAME_SAMPLES / 2, startSamples
  * the office's one live connection. Only the listening and the speaking are done elsewhere: by speech recognition and
  * speech synthesis on the platform's own GPU, which hear the owner while the partner speaks.
  */
-export function useAgentTalk({ partner, session, send, onError, talkOver }: Options): TalkEngine {
+export function useAgentTalk({ partner, session, send, onError, talkOver, language = "de" }: Options): TalkEngine {
   const feed = useLiveFeed();
   const [supported, setSupported] = useState<boolean | null>(null);
   const [state, setState] = useState<TalkState>(SILENT);
-  const latest = useRef({ session, send, onError, talkOver });
-  latest.current = { session, send, onError, talkOver };
+  const latest = useRef({ session, send, onError, talkOver, language });
+  latest.current = { session, send, onError, talkOver, language };
   const conversation = useRef<Conversation | null>(null);
   const active = state.phase !== "off";
 
@@ -65,7 +68,8 @@ export function useAgentTalk({ partner, session, send, onError, talkOver }: Opti
       mouth: (handlers) => line.mouth(handlers),
       wake: () => line.open(),
       rest: () => line.close(),
-      send: (text) => latest.current.send(text),
+      send: (text, turn) => latest.current.send(text, turn),
+      fillers: () => fillersOf(latest.current.language),
       onError: (message) => latest.current.onError(message),
       overhears: () => latest.current.talkOver !== "off",
       onChange: setState,

@@ -51,6 +51,11 @@ export interface LoopDeps {
   emit(event: LoopEvent): Promise<void>;
   /** Live-only text of the answer being written; not stored. */
   delta(step: number, text: string): void;
+  /**
+   * Asked before every model call: what the owner said into the run by voice. The host has stored his words in the
+   * history by then; the message returned only steers this one call and is not stored.
+   */
+  interjection?: () => Promise<ChatMessage | null>;
   /** Steps already taken in earlier stages of this run. */
   stepsDone: number;
   /**
@@ -123,7 +128,9 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
 
     let turn: ModelTurn;
     try {
-      const reminder = last ? [FINAL] : nudgeNext ? [NUDGE] : [];
+      const cutIn = (await deps.interjection?.()) ?? null;
+      // The owner spoke into the run: his words count, not the reminder to do what was announced before them.
+      const reminder = [...(last ? [FINAL] : nudgeNext && !cutIn ? [NUDGE] : []), ...(cutIn ? [cutIn] : [])];
       nudgeNext = false;
       turn = await deps.model(
         { messages: [deps.system, ...(await deps.history.recent()), ...reminder], tools: specs, ...(last ? { toolChoice: "none" as const } : {}) },

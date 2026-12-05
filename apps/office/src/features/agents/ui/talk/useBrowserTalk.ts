@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { SentTo } from "../../types";
 import type { TalkOver } from "../hud/stagePrefs";
 import { useLiveFeed } from "../stream/feed";
-import { Conversation, SILENT, type TalkState } from "./conversation";
+import { Conversation, SILENT, type SpokenTurn, type TalkState } from "./conversation";
+import { fillersOf } from "./fillers";
 import { Listener } from "./listener";
 import { Speaker } from "./speaker";
 import type { TalkEngine } from "./useTalk";
@@ -13,7 +14,7 @@ interface Options {
   /** The person of the office to talk with; null: nobody can be talked with now. */
   partner: string | null;
   /** Sends what the owner said, as the input would; null or not ok: it did not arrive. */
-  send: (text: string) => Promise<SentTo | null>;
+  send: (text: string, turn: SpokenTurn) => Promise<SentTo | null>;
   onError: (message: string) => void;
   /** The owner may speak into the partner's words (Settings → Darstellung); undefined: as the device suggests. */
   talkOver?: TalkOver;
@@ -50,7 +51,8 @@ export function useBrowserTalk({ partner, send, onError, talkOver }: Options): T
       partner,
       ears: (handlers) => new Listener(handlers, language),
       mouth: (handlers) => new Speaker(handlers, language),
-      send: (text) => latest.current.send(text),
+      send: (text, turn) => latest.current.send(text, turn),
+      fillers: () => fillersOf(language().slice(0, 2).toLowerCase()),
       onError: (message) => latest.current.onError(message),
       overhears: () => overhears(latest.current.talkOver, window.matchMedia?.("(pointer: coarse)").matches ?? false),
       onChange: setState,

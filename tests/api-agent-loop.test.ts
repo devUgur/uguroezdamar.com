@@ -185,6 +185,29 @@ describe("platform agent loop", () => {
     expect(events.filter((event) => event.type === "message")).toHaveLength(1);
   });
 
+  it("hands over what the owner said into the run before the next step, instead of the reminder", async () => {
+    const requests: ChatMessage[][] = [];
+    const asked: number[] = [];
+    const { deps, messages } = harness([answer("Die README hilft nicht. Ich werde den Inhalt von AGENTS.md lesen."), answer("Ach so, dann lasse ich das.")]);
+    const model = deps.model;
+    deps.model = async (request, onDelta) => {
+      requests.push(request.messages);
+      return model(request, onDelta);
+    };
+    deps.interjection = async () => {
+      asked.push(requests.length);
+      return requests.length === 1 ? { role: "user", content: "[Hinweis] Ugur hat hineingesprochen." } : null;
+    };
+    expect(await runAgentLoop(deps)).toMatchObject({ kind: "done", reply: "Ach so, dann lasse ich das." });
+
+    // Asked before every model call; the note is the last thing the model reads, and it is not stored.
+    expect(asked).toEqual([0, 1]);
+    expect(requests[0]?.some((message) => message.content?.includes("[Hinweis]"))).toBe(false);
+    expect(requests[1]?.at(-1)?.content).toBe("[Hinweis] Ugur hat hineingesprochen.");
+    expect(requests[1]?.some((message) => message.content?.includes("kein Werkzeug aufgerufen"))).toBe(false);
+    expect(messages.some((message) => message.content?.includes("[Hinweis]"))).toBe(false);
+  });
+
   it("asks for no approval when what the call wants is already there", async () => {
     const pull: Tool = {
       requiresApproval: true,

@@ -224,6 +224,36 @@ const amendTool = defineTool({
 export const teamTools: Tool[] = [teamStatus, situation, offerChoices, delegateTool, amendTool];
 
 /** What a conversation adds to an agent's prompt; a run on a ticket does not get it. */
+/**
+ * How an agent answers while the owner talks with it by voice (ADR 0060): he hears the answer and cannot scroll it.
+ * Added to the conversation's rules for a run that a spoken message began.
+ */
+export function voiceRule(): string {
+  return [
+    "",
+    "Ugur spricht gerade mit dir und hört deine Antwort als Stimme; er liest sie nicht. Dafür gilt, vor allem anderen oben:",
+    "- Sprich wie im Gespräch am Tisch: zwei bis drei kurze Sätze, erst die Antwort, dann höchstens ein Angebot („Soll ich mehr dazu sagen?“). Einzelheiten nur auf Nachfrage.",
+    "- Kein Markdown, keine Listen, keine Tabellen, kein Code, keine Pfade, Adressen oder Commit-Nummern. Nenne Dinge beim Namen, und Zahlen und Abkürzungen so, wie man sie spricht.",
+    "- Bevor du ein Werkzeug aufrufst, sag im selben Zug in einem kurzen Satz, was du jetzt tust („Moment, ich schau kurz in die Tickets.“), in eigenen Worten und nur, wenn du es wirklich tust. Nach dem Werkzeug wiederholst du die Ankündigung nicht, sondern sagst, was du gefunden hast.",
+    "- Klinge wie ein Kollege, nicht wie ein Bericht: Du darfst kurz reagieren („Oh, gute Frage.“, „Ah, verstehe.“, „Hm, das ist ärgerlich.“), wenn es passt, ohne Floskeln und ohne jedes Mal zu loben.",
+    "- Die Spracherkennung verhört sich, vor allem bei Namen. Ergibt ein Satz keinen Sinn, frag kurz nach, statt zu raten.",
+    `- Für eine offene Entscheidung nennst du die Möglichkeiten in einem Satz und rufst dazu ${CHOICES_TOOL} auf.`,
+  ].join("\n");
+}
+
+/**
+ * What the agent is told, for one model call and without being stored, when the owner spoke into its answer: he is
+ * heard at the next step of the run, not after it.
+ */
+export function interjectionNote(cutOff: string | undefined): string {
+  const heard = cutOff?.replace(/\s+/g, " ").trim().slice(0, 300);
+  return [
+    `[Hinweis der Plattform, nicht von Ugur] Ugur hat dir gerade ins Wort gesprochen${heard ? `; zuletzt gehört hat er von dir: „${heard}“` : ""}. Was er gesagt hat, ist die letzte Nachricht oben.`,
+    "Reagiere zuerst mit ein, zwei Wörtern darauf, dass er dich unterbrochen hat, so wie es zu dem passt, was er sagt („Ah, okay.“, „Klar.“, „Oh, stimmt.“, „Kein Problem.“), dann geh auf das ein, was er jetzt will.",
+    "Was du vorher sagen oder tun wolltest, setzt du nur fort, wenn es dazu noch passt; sonst lass es liegen. Er hört dich als Stimme: kurz, mündlich, ohne Markdown.",
+  ].join(" ");
+}
+
 export function conversationRule(seat: { name: string; online: boolean; cloudReason?: string } | null): string {
   return [
     "",

@@ -8,6 +8,12 @@ import type { NextOption } from "../work/choices.ts";
  * chat and resume only accept work. The agent runs it in stages and reports through events
  * (live hub), so a long task never blocks the HTTP request.
  */
+/** A message that was spoken in a conversation with a voice (ADR 0060): the answer is heard, not read. */
+export interface VoiceTurn {
+  /** The owner spoke into the answer; this is the sentence he heard last, "" where nothing was being said. */
+  cutOff?: string;
+}
+
 export interface ChatInput {
   tenantId: string;
   threadId: string;
@@ -15,6 +21,14 @@ export interface ChatInput {
   projectId: string;
   taskId?: string;
   text: string;
+  /** Set where the message was spoken; a typed message ends the speaking. */
+  voice?: VoiceTurn;
+}
+
+/** The voice part of a chat request's body ({spoken, cutOff}), as ChatInput takes it. */
+export function voiceTurn(body: { spoken?: unknown; cutOff?: unknown }): { voice?: VoiceTurn } {
+  if (body.spoken !== true) return {};
+  return { voice: typeof body.cutOff === "string" ? { cutOff: body.cutOff.replace(/\s+/g, " ").trim().slice(0, 300) } : {} };
 }
 
 export interface ResumeInput {

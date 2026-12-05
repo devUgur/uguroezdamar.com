@@ -1,6 +1,7 @@
 import type { SentTo } from "../../types";
 import { heardEvent, heardText, interrupted, newAnswer, type Answer } from "./answer";
 import { overheard } from "./echo";
+import { pick, toolKind, type Fillers } from "./fillers";
 import type { ListenerHandlers } from "./listener";
 import type { SpeakerHandlers } from "./speaker";
 
@@ -37,13 +38,28 @@ export interface Mouth {
   cancel: () => void;
 }
 
+/** What goes with a message that was spoken (the agent API's VoiceTurn). */
+export interface SpokenTurn {
+  /** The owner spoke into the answer: the sentence he heard last, "" where nothing was being said. */
+  cutOff?: string;
+}
+
+/** Nothing came for this long after the owner's turn: the partner says that it needs a moment. */
+export const MOMENT_MS = 3_500;
+/** And this long after anything it said, while it still works: that it is still at it. */
+export const STILL_MS = 11_000;
+/** More often than this in one answer it would be a waiting loop, not a person. */
+const MOST_REMINDERS = 3;
+
 export interface ConversationParts {
   /** The person of the office the owner talks with. */
   partner: string;
   ears: (handlers: ListenerHandlers) => Ears;
   mouth: (handlers: SpeakerHandlers) => Mouth;
-  /** Sends what the owner said, as the input would; null or not ok: it did not arrive. */
-  send: (text: string) => Promise<SentTo | null>;
+  /** Sends what the owner said, as the input would, marked as spoken; null or not ok: it did not arrive. */
+  send: (text: string, turn: SpokenTurn) => Promise<SentTo | null>;
+  /** The small things said while the partner works (fillers.ts); null: only what the partner writes is said. */
+  fillers?: () => Fillers | null;
   onError: (message: string) => void;
   onChange: (state: TalkState) => void;
   /**
@@ -78,6 +94,14 @@ export class Conversation {
   private voiced = "";
   /** Counts turns and endings: what an earlier one still brings back belongs to nothing. */
   private turns = 0;
+  /** The owner cut the partner off: the sentence he heard last. Null: his turn began in the ordinary way. */
+  private cut: string | null = null;
+  /** The partner has said nothing of its own in this answer yet. */
+  private quiet = true;
+  /** Fillers said so far in this conversation, so no two in a row are the same; and reminders in this answer. */
+  private filled = 0;
+  private reminded = 0;
+  private patience: ReturnType<typeof setTimeout> | null = null;
   private readonly ears: Ears;
   private readonly mouth: Mouth;
 
@@ -105,6 +129,7 @@ export class Conversation {
     this.answer = null;
     this.stale = false;
     this.voiced = "";
+    this.cut = null;
     if (!this.parts.wake) return this.listen();
     const turn = (this.turns += 1);
     this.set({ phase: "waking", heard: "", saying: "" });
@@ -122,6 +147,7 @@ export class Conversation {
 
   stop(): void {
     this.turns += 1;
+    this.calm();
     this.ears.stop();
     this.mouth.cancel();
     this.parts.rest?.();
@@ -140,6 +166,7 @@ export class Conversation {
     if (!this.answer || this.stale || !this.mine(speaker, threadId)) return;
     const next = heardText(this.answer, text);
     this.answer = next.answer;
+    if (next.say.length) this.quiet = false;
     this.voice(next.say);
   }
 
@@ -153,7 +180,15 @@ export class Conversation {
     }
     const next = heardEvent(this.answer, type, data);
     this.answer = next.answer;
-    this.voice(this.stale ? [] : next.say);
+    const say = this.stale ? [] : next.say;
+    if (say.length) this.quiet = false;
+    // A tool begins and the partner has not said a word: it says what it is doing, as a person would.
+    const fillers = type === "tool_call" && this.quiet && !this.answer.muted ? this.parts.fillers?.() : null;
+    if (fillers) {
+      this.quiet = false;
+      say.push(pick(fillers.tools[toolKind(typeof data.tool === "string" ? data.tool : "")], (this.filled += 1)));
+    }
+    this.voice(say);
     this.settle();
   }
 
@@ -170,12 +205,36 @@ export class Conversation {
   }
 
   private listen(said = ""): void {
+    this.calm();
     this.set({ phase: "listening", heard: said, saying: "" });
     this.ears.start(said);
   }
 
+  private calm(): void {
+    if (this.patience) clearTimeout(this.patience);
+    this.patience = null;
+  }
+
+  /** The partner works and says nothing: after a while it says so, a few times at most. */
+  private wait(): void {
+    this.calm();
+    const fillers = this.parts.fillers?.();
+    if (!fillers || this.reminded >= MOST_REMINDERS) return;
+    const first = this.quiet && this.reminded === 0;
+    this.patience = setTimeout(
+      () => {
+        this.patience = null;
+        if (this.current.phase !== "thinking" || !this.answer || this.answer.done || this.answer.muted) return;
+        this.reminded += 1;
+        this.voice([pick(first ? fillers.moment : fillers.still, (this.filled += 1))]);
+      },
+      first ? MOMENT_MS : STILL_MS,
+    );
+  }
+
   /** The partner is cut off and the turn is the owner's, beginning with what he said into it. */
   private silence(said = ""): void {
+    this.cut = this.current.saying;
     this.mouth.cancel();
     if (this.answer) this.answer = interrupted(this.answer);
     this.listen(said);
@@ -204,6 +263,7 @@ export class Conversation {
 
   private voice(sentences: string[]): void {
     if (!sentences.length || this.current.phase === "off") return;
+    this.calm();
     this.yieldTurn();
     this.set({ phase: "speaking" });
     for (const sentence of sentences) {
@@ -216,8 +276,9 @@ export class Conversation {
   private settle(): void {
     const { phase } = this.current;
     if (phase === "off" || phase === "listening" || this.mouth.speaking) return;
-    if (this.answer?.done) this.listen();
-    else this.set({ phase: "thinking", saying: "" });
+    if (this.answer?.done) return this.listen();
+    this.set({ phase: "thinking", saying: "" });
+    if (!this.patience) this.wait();
   }
 
   private async turn(text: string): Promise<void> {
@@ -226,12 +287,20 @@ export class Conversation {
     this.stale = this.answer !== null && !this.answer.done;
     this.answer = newAnswer();
     this.voiced = "";
+    this.quiet = true;
+    this.reminded = 0;
+    const spoken: SpokenTurn = this.cut === null ? {} : { cutOff: this.cut };
+    this.cut = null;
     this.set({ phase: "thinking", heard: text, saying: "" });
     this.yieldTurn();
+    // He cut in and has said what he wants: that it was heard is said at once, the answer takes longer.
+    const fillers = spoken.cutOff === undefined ? null : this.parts.fillers?.();
+    if (fillers) this.voice([pick(fillers.cutIn, (this.filled += 1))]);
+    else this.wait();
     let sent: SentTo | null = null;
     let failure = "";
     try {
-      sent = await this.parts.send(text);
+      sent = await this.parts.send(text, spoken);
       if (!sent?.ok) failure = sent?.error ?? sent?.message ?? "Die Nachricht ist nicht angekommen.";
     } catch (error) {
       failure = error instanceof Error ? error.message : "Die Nachricht konnte nicht gesendet werden.";
@@ -241,7 +310,10 @@ export class Conversation {
       this.parts.onError(failure);
       this.answer = null;
       this.stale = false;
-      if (this.current.phase === "thinking") this.listen();
+      if (this.current.phase === "thinking" || this.current.phase === "speaking") {
+        this.mouth.cancel();
+        this.listen();
+      }
       return;
     }
     if (this.answer) this.answer = { ...this.answer, threadId: sent?.threadId ?? null };

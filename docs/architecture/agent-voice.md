@@ -361,10 +361,32 @@ Was diese Stufe nicht ist:
 - **Nicht nach Gehör abgenommen.** Erkennung, Zeiten und Abbruch sind gemessen; wie die Stimme klingt, hat noch niemand beurteilt. Die Vorlagen sind dieselben erzeugten Stimmen wie bei Haru, die Synthese übernimmt von ihnen nur die Klangfarbe (`x_vector_only`).
 - **Nicht am echten Gerät geprüft.** Kein echtes Mikrofon, kein iPhone. Über Lautsprecher hört das Mikrofon die Stimme mit; dagegen stehen die Echounterdrückung des Browsers und der Wortvergleich. Mit Kopfhörern ist es sicher.
 - **Eine GPU für beide Spuren je Gespräch, nicht zusammen.** `talk` (Haru) und `speak` sind zwei Funktionen mit je einer A10; läuft nur eine Spur, kostet nur sie: rund 2 Cent je Gesprächsminute plus drei Minuten Nachlauf. Grenzen wie oben: 30 Minuten je Gespräch, 60 Minuten je Tag über beide Spuren, ein Gespräch zur Zeit je Dienst.
-- **Antworten sind für das Lesen geschrieben.** Der Agent weiß nicht, dass er spricht. `speechText.ts` lässt Code, Tabellen und Adressen weg und `answer.ts` bricht nach 1500 Zeichen mit einem Hinweis auf den Chat ab; kürzer und mündlicher antwortet er dadurch nicht.
+- **Antworten waren für das Lesen geschrieben.** Der Agent wusste nicht, dass er spricht; seit [Stufe 1](#gebaut-menschlicher-sprechen-stufe-1-05122026) sagt es ihm das Office. `speechText.ts` lässt weiter Code, Tabellen und Adressen weg, und `answer.ts` bricht nach 1500 Zeichen mit einem Hinweis auf den Chat ab.
 - **Sprache.** Erkennung und Synthese folgen *Sprache im Gespräch*; der Agent antwortet in der Sprache, in der man ihn anspricht. Geprüft ist Deutsch.
 - **Mitschrift** steht im Chat, weil jede Äußerung eine Nachricht ist. Der Ton wird nirgends gespeichert. Verbrauch steht noch nicht im Office.
 - **Nur Entwicklung.** `VOICE_SPEECH_URL` steht nur unter `env.dev`.
+
+### Gebaut: Menschlicher sprechen, Stufe 1 (05.12.2026)
+
+Nach dem ersten Gespräch des Owners: Die Stimme war in Ordnung, das Verhalten nicht. Während der Agent Werkzeuge ausführte, war es still; fiel der Owner ihm ins Wort, kam keine Reaktion, und die Antwort ging weiter, als wäre nichts gewesen. Fünf Ursachen, alle im Verhalten, keine im Sprachmodell. Diese Stufe ändert deshalb nur Verhalten, kein Modell.
+
+| Was fehlte | Ursache | Jetzt |
+| --- | --- | --- |
+| „Ich schau mal nach“ vor einem Werkzeug | Der Agent wusste nicht, dass er gehört wird, und rief Werkzeuge ohne ein Wort auf. | Das Office schickt gesprochene Nachrichten mit `spoken: true`. Der Thread merkt sich das (`VOICE`), und der Systemprompt bekommt die Sprechregel (`voiceRule` in `apps/api/src/tools/team.ts`): zwei, drei kurze Sätze, mündlich, keine Listen, kein Code, vor jedem Werkzeug ein kurzer Satz, was er tut. Eine getippte Nachricht beendet das Sprechen; der Thread eines Tickets spricht nie. |
+| Stille, wenn er es trotzdem nicht sagt | Nichts füllte die Lücke. | Beginnt ein Werkzeug, bevor ein Wort gesagt ist, sagt das Office selbst einen kurzen Satz in der Stimme des Mitarbeiters, passend zur Art des Werkzeugs („Moment, ich seh mir den Code an.“). Kommt 3,5 s nichts, „Einen Moment.“; danach alle 11 s „Ich bin noch dran.“, höchstens dreimal je Antwort. Die Sätze wechseln (`ui/talk/fillers.ts`), werden nicht gespeichert und nicht gesendet. |
+| Erster Satz spät | Der erste Schritt läuft auf dem günstigen Gesprächsmodell, dessen Text zurückgehalten wurde, bis feststand, dass es kein Werkzeug will. | Im gesprochenen Gespräch geht dieser Text sofort hinaus. Wollte das kleine Modell danach ein Werkzeug, war das Gesagte die Ansage; das Modell der Rolle macht den Schritt, ohne seine eigene Ansage mitzuschreiben. Getippt bleibt es wie zuvor. |
+| Unterbrechung ohne Wirkung | Eine Nachricht in einen laufenden Lauf wartete im Eingang bis zum Ende des Laufs; der Agent schrieb die alte Antwort zu Ende und wusste nicht, dass er unterbrochen wurde. | Eine gesprochene Nachricht erreicht den laufenden Lauf vor seinem nächsten Modellaufruf (`interjection` in `runtime/loop.ts`): Sie kommt in den Verlauf, und für diesen einen Aufruf steht dahinter ein Hinweis der Plattform, dass der Owner ins Wort gefallen ist und welchen Satz er zuletzt gehört hat (`cutOff`). Der Hinweis wird nicht gespeichert. Derselbe Lauf antwortet; es startet kein zweiter. |
+| Keine Reaktion auf die Unterbrechung | Nach dem Abbruch war es still bis zur neuen Antwort. | Sobald das Hineingesprochene als Nachricht abgeht, sagt das Office ein Wort („Okay.“, „Verstehe.“); die Sprechregel verlangt vom Agenten danach ebenfalls eine kurze Reaktion, bevor er auf das Neue eingeht. |
+
+Geprüft: Tests für die Füllsätze, die Geduld, die Abbruchstelle und den Fehlerfall (`tests/office-talk.test.ts`), für Sprechmodus, sofortigen ersten Satz und Hineinsprechen in einen Lauf (`tests/flow-spoken-turn.test.ts`, `tests/api-agent-loop.test.ts`). Im Office-Labor mit dem Testdienst ohne GPU: Werkzeug vor dem ersten Wort ergibt „Moment, ich seh mir den Code an.“, 3,55 s Stille ergeben „Moment, ich überlege.“, Hineinsprechen ergibt Abbruch, „Verstehe.“ und eine Nachricht mit dem zuletzt gehörten Satz.
+
+Grenzen dieser Stufe:
+
+- **Nicht mit einem echten Agenten im Gespräch abgenommen.** Ob die Modelle die Sprechregel einhalten (kurz, Ansage vor dem Werkzeug, Reaktion auf die Unterbrechung), zeigt erst das Hören; die Tests prüfen, dass die Regel und der Hinweis beim Modell ankommen.
+- **Die Unterbrechung wirkt an der Schrittgrenze.** Ein laufendes Werkzeug oder ein laufender Modellaufruf wird nicht abgebrochen; der Agent liest das Hineingesprochene danach. Die Stimme schweigt sofort, wie zuvor.
+- **Füllsätze gibt es auf Deutsch und Englisch.** In den anderen Sprachen sagt das Office nichts Eigenes.
+- **Doppelte Ansage möglich.** Sagt das kleine Modell „ich schau nach“ und antwortet das Modell der Rolle dann doch ohne Werkzeug, hört man beides.
+- **Der Tonfall ist derselbe.** Die Stimme klingt bei „Okay.“ wie bei jedem Satz. Ausdruck, vorab erzeugte kurze Laute und ein schnelleres Ende der Äußerung sind Stufe 2; Zuhörlaute, während der Owner spricht, und eine Messung der Zeit bis zum ersten Ton sind Stufe 3. Beides ist nicht gebaut.
 
 ## 6. Daten, Schlüssel, Verbrauch, Recht
 

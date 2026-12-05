@@ -199,10 +199,12 @@ function forTeam(text: string, team: string[], inProject: boolean): string {
  * Tokens decide the routing: every recipient is a run of its own with prompt, tools and context. So "everybody" goes
  * to the chef alone, who answers or plans with the team; only agents chosen by name get a copy each.
  */
-export async function sendToAgents(target: "all" | string[], projectId: string | null, text: string): Promise<SentTo[]> {
+export async function sendToAgents(target: "all" | string[], projectId: string | null, text: string, spoken?: { cutOff?: string }): Promise<SentTo[]> {
   const who = await actor();
   const trimmed = text.trim();
   if (!trimmed) throw new Error("Leere Nachricht.");
+  // Said in a spoken conversation (ADR 0060): the agent answers to be heard, and learns where it was cut off.
+  const voice = spoken === undefined ? {} : { spoken: true, ...(typeof spoken?.cutOff === "string" ? { cutOff: spoken.cutOff.slice(0, 300) } : {}) };
   if (projectId !== null && !isProjectId(projectId)) throw new Error("Ungültiges Projekt.");
   if (target !== "all" && !(Array.isArray(target) && target.every((id) => typeof id === "string"))) throw new Error("Ungültige Empfänger.");
   const [agents, threads] = await Promise.all([agentsApi<AgentSummary[]>("/api/agents", who), agentsApi<Thread[]>("/api/threads", who)]);
@@ -225,7 +227,7 @@ export async function sendToAgents(target: "all" | string[], projectId: string |
       try {
         const existing = conversation(threads, agent.id, projectId, seatId);
         const threadId = existing?.id ?? (await agentsApi<Thread>("/api/threads", who, { method: "POST", body: { agentId: agent.id, projectId, seatId } })).id;
-        const body = { text: message(agent).slice(0, 20_000) };
+        const body = { text: message(agent).slice(0, 20_000), ...voice };
         const result = await agentsApi<{ accepted: boolean; busy?: boolean; message?: string }>(`/api/threads/${threadId}/chat`, who, { method: "POST", body });
         return { to, ok: result.accepted, threadId, message: result.message, busy: result.busy === true };
       } catch (error) {

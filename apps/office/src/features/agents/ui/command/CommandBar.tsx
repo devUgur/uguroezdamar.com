@@ -82,9 +82,10 @@ export const CommandBar = memo(function CommandBar({ agents, absent, states, sco
     voice: prefs?.talkVoice,
     talkOver: prefs?.talkOver,
     session: (to, lane) => openVoice(to, prefs?.talkLanguage ?? "de", lane),
-    send: async (said) => {
+    language: prefs?.talkLanguage,
+    send: async (said, turn) => {
       if (!partner) return null;
-      const [sent] = await sendToAgents([partner.id], scope, said);
+      const [sent] = await sendToAgents([partner.id], scope, said, turn);
       if (sent?.ok) onSent?.();
       return sent ?? null;
     },

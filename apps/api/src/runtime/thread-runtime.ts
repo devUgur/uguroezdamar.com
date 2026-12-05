@@ -35,7 +35,7 @@ import { nodeSeat } from "../work/seats.ts";
 import { projectMemories } from "../tools/workspace.ts";
 import type { ToolContext } from "../tools/port.ts";
 import { toolsByName } from "../tools/registry.ts";
-import { conversationRule, DELEGATE, SITUATION, TEAM_STATUS, WORK_AMEND } from "../tools/team.ts";
+import { conversationRule, DELEGATE, interjectionNote, SITUATION, TEAM_STATUS, voiceRule, WORK_AMEND } from "../tools/team.ts";
 import { CHOICES_TOOL, optionsFromSituation, type NextOption } from "../work/choices.ts";
 import { reportConversation } from "../work/delegation-report.ts";
 import type { NextStep } from "../work/situation.ts";
@@ -92,6 +92,16 @@ export const cloudNotice = (reason: string) => `Aus der Cloud beantwortet: ${rea
 
 const RUN = "run";
 const INBOX = "inbox";
+/** How the owner talks with this thread at the moment (ADR 0060); see VoiceState. */
+const VOICE = "voice";
+interface VoiceState {
+  /** His last message was spoken: the answer is heard, not read. */
+  spoken: boolean;
+  /** He spoke into a run: it reads his words at its next step, not after its end. */
+  cutIn?: boolean;
+  /** The sentence he heard last when he cut in. */
+  cutOff?: string;
+}
 /** Notes of the platform that came while a run was going (orchestration plan O2); they follow its answer. */
 const NOTICES = "notices";
 /** Private repositories whose content entered this thread (legacy: true); see ToolContext.markPrivate. */
@@ -130,9 +140,31 @@ export class ThreadRuntime implements AgentRuntimePort {
       projectId: input.projectId,
       taskId: input.taskId,
       type: "user_message",
-      data: { text: input.text },
+      data: { text: input.text, ...(input.voice ? { spoken: true } : {}) },
     });
+    // Spoken into a run, or after the owner cut the voice off: the agent is told so at its next step. A typed message
+    // ends the speaking; the thread of a ticket never speaks. Stored before the run can begin.
+    if (input.voice && !input.taskId) {
+      const cutIn = input.voice.cutOff !== undefined || Boolean(await this.activeRun());
+      await this.state.put<VoiceState>(VOICE, { spoken: true, ...(cutIn ? { cutIn: true, cutOff: input.voice.cutOff ?? "" } : {}) });
+    } else if ((await this.state.get<VoiceState>(VOICE))?.spoken) {
+      await this.state.put<VoiceState>(VOICE, { spoken: false });
+    }
     return this.enqueue(input.tenantId, input.threadId, input.agentId, input.projectId, input.text, input.taskId);
+  }
+
+  /**
+   * The owner spoke into the run (see VoiceState): his words go into the history now, between two steps, where a tool
+   * call and its result stay together; the note that he cut in is for one model call and is not stored.
+   */
+  private async interjection(): Promise<ChatMessage | null> {
+    const voice = await this.state.get<VoiceState>(VOICE);
+    if (!voice?.cutIn) return null;
+    const inbox = (await this.state.get<string[]>(INBOX)) ?? [];
+    for (const text of inbox) await this.append({ role: "user", content: text });
+    if (inbox.length) await this.state.delete(INBOX);
+    await this.state.put<VoiceState>(VOICE, { spoken: voice.spoken });
+    return { role: "user", content: interjectionNote(voice.cutOff) };
   }
 
   /**
@@ -217,7 +249,7 @@ export class ThreadRuntime implements AgentRuntimePort {
   async reset(): Promise<void> {
     await this.stop();
     await this.state.messages.clear();
-    await this.state.delete([PRIVATE_THREAD, SUMMARY]);
+    await this.state.delete([PRIVATE_THREAD, SUMMARY, VOICE]);
   }
 
   /** Messages wait in the inbox until a stage boundary, so tool-call sequences stay intact. */
@@ -666,6 +698,8 @@ export class ThreadRuntime implements AgentRuntimePort {
       };
     };
     // A conversation's first step talks on the cheap model when nobody pinned one and the alias has a usable target.
+    // The owner talks by voice (ADR 0060): the answer is written to be heard, and its first words leave at once.
+    const spoken = !run.taskId && !planTalk && (await this.state.get<VoiceState>(VOICE))?.spoken === true;
     const talkFirst = !run.taskId && !planTalk && run.steps === 0 && !(pinned && router.offers(pinned)) && router.chain(TALK_ALIAS).some((target) => target.available);
     let talked = false;
 
@@ -676,7 +710,7 @@ export class ThreadRuntime implements AgentRuntimePort {
           repo,
           projectName: project?.name ?? projectId,
           memories: definition.useProjectMemory === false ? [] : await projectMemories(this.env.DB, tenantId, projectId),
-        }) + (run.taskId ? (planTalk ?? "") : conversationRule(seat ? { ...seat, cloudReason: run.cloudReason } : null)),
+        }) + (run.taskId ? (planTalk ?? "") : conversationRule(seat ? { ...seat, cloudReason: run.cloudReason } : null) + (spoken ? voiceRule() : "")),
       },
       history: {
         recent: () => this.memory.context(run.historyFrom),
@@ -686,19 +720,24 @@ export class ThreadRuntime implements AgentRuntimePort {
         // Talking is cheap, working is strong (flow-plan.md, K2): the first step of a conversation goes to the talk
         // model. Its answer counts only when it is plain text; when it wants a tool, the role's model takes the step
         // from the start, so no tool call is ever made by the small model. Its text is held back until it counts.
+        // In a spoken conversation it is said while it is written: a listener waits for the first word, not for the
+        // last. Where the small model then wanted a tool, what it said was the announcement ("ich schau kurz nach");
+        // the role's model does the step without saying its own, and its answer, if that is one, comes when stored.
         if (talkFirst && !talked) {
           talked = true;
           let held = "";
           const cheap = await callModel(TALK_ALIAS, request, (text) => {
             held += text;
+            if (spoken) onDelta(text);
           }).catch((error: unknown) => {
             if (error instanceof BudgetExhausted) throw error;
             return null;
           });
           if (cheap && (cheap.message.toolCalls ?? []).every((call) => call.name === CHOICES_TOOL)) {
-            if (held) onDelta(held);
+            if (held && !spoken) onDelta(held);
             return cheap;
           }
+          if (spoken && held.trim()) return callModel(effectiveAlias, request, () => undefined);
         }
         return callModel(effectiveAlias, request, onDelta);
       },
@@ -778,6 +817,7 @@ export class ThreadRuntime implements AgentRuntimePort {
         }
       },
       delta: (step, text) => deltas.push(step, text),
+      interjection: run.taskId ? undefined : () => this.interjection(),
       stepsDone: run.steps,
       maxSteps: stepsOf(settings),
       finalTools: conversation ? [CHOICES_TOOL] : [],
@@ -810,7 +850,7 @@ export class ThreadRuntime implements AgentRuntimePort {
 }
 
 /** The keyed values a thread keeps besides its messages; moved along when a thread changes host (R6a). */
-export const THREAD_VALUES = [RUN, INBOX, SUMMARY, PRIVATE_THREAD, NOTICES] as const;
+export const THREAD_VALUES = [RUN, INBOX, SUMMARY, PRIVATE_THREAD, NOTICES, VOICE] as const;
 
 /** The window the portal shows: the last messages, never opening with tool results whose call fell outside it. */
 function visibleWindow(messages: ChatMessage[]): ChatMessage[] {
