@@ -926,6 +926,31 @@ describe("an answer is said once (dev, 05.12.2026)", () => {
     take(heardEvent(answer, "tool_call", { tool: "situation", step: 1 }));
     take(heardEvent(answer, "thinking", { step: 2 }));
     take(heardEvent(answer, "message", { text: "Ich schau kurz nach. Zwei Tickets sind offen.", step: 2 }));
-    expect(said).toEqual(["Ich schau kurz nach.", "Ich schau kurz nach.", "Zwei Tickets sind offen."]);
+    expect(said).toEqual(["Ich schau kurz nach.", "Zwei Tickets sind offen."]);
+    take(heardEvent(newAnswer(), "message", { text: "Zwei Tickets sind offen.", step: 2 }));
+    expect(said.at(-1)).toBe("Zwei Tickets sind offen.");
+  });
+
+  it("does not say the answer again when its choice was refused and came rounds later", () => {
+    // dev, 05.12.2026: the choice beside the answer was refused three times, the answer stored with the fourth call.
+    let answer = newAnswer();
+    const said: string[] = [];
+    const take = (heard: { answer: Answer; say: string[] }) => {
+      answer = heard.answer;
+      said.push(...heard.say);
+    };
+    take(heardEvent(answer, "thinking", { step: 2 }));
+    take(heardText(answer, `${first} ${second}`));
+    take(heardEvent(answer, "tool_call", { tool: "offer_choices", step: 2 }));
+    take(heardEvent(answer, "tool_result", { tool: "offer_choices", ok: true, step: 2 }));
+    for (const step of [3, 4]) {
+      take(heardEvent(answer, "thinking", { step }));
+      take(heardEvent(answer, "model_result", { step }));
+      take(heardEvent(answer, "tool_call", { tool: "offer_choices", step }));
+      take(heardEvent(answer, "tool_result", { tool: "offer_choices", ok: true, step }));
+    }
+    take(heardEvent(answer, "message", { text: `${first} ${second}`, step: 4 }));
+    expect(said).toEqual([first, second]);
+    expect(answer.done).toBe(true);
   });
 });

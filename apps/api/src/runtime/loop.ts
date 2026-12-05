@@ -111,6 +111,17 @@ const FINAL: ChatMessage = {
     "Letzte Runde dieses Laufs: Es gibt keine Werkzeuge mehr. Liefere jetzt dein Ergebnis vollständig und in der Form, die dein Auftrag verlangt, aus dem, was du bisher gelesen hast. Was du nicht mehr prüfen konntest, nennst du ausdrücklich als offen.",
 };
 const NO_TOOLS_LEFT = JSON.stringify({ error: "In der letzten Runde gibt es keine Werkzeuge mehr." });
+/**
+ * So often a refused final call (a choice with a wrong action) is offered again. On dev a run needed three more rounds
+ * for it (05.12.2026): four seconds in which the owner, who had heard the answer, waited for nothing.
+ */
+export const FINAL_RETRIES = 2;
+/** Not stored: the answer beside the refused call stands, and the round after it only corrects the call. */
+const OFFER_AGAIN: ChatMessage = {
+  role: "user",
+  content:
+    "Deine Antwort steht schon und ist bei Ugur angekommen. Schreib sie nicht noch einmal und schreib auch sonst keinen Text: Ruf nur das abgelehnte Werkzeug mit berichtigten Angaben auf. Geht das nicht, antworte leer.",
+};
 
 export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
   const specs = deps.tools.map((tool) => tool.spec);
@@ -118,6 +129,9 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
   let nudges = 0;
   let nudgeNext = false;
   let wrapUp = false;
+  // The answer written beside a final call that was refused, and how often that call was offered again.
+  let answered = "";
+  let offeredAgain = 0;
   const repeats = new Map<string, number>();
 
   while (step < deps.maxSteps) {
@@ -130,11 +144,12 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
     try {
       const cutIn = (await deps.interjection?.()) ?? null;
       // The owner spoke into the run: his words count, not the reminder to do what was announced before them.
-      const reminder = [...(last ? [FINAL] : nudgeNext && !cutIn ? [NUDGE] : []), ...(cutIn ? [cutIn] : [])];
+      const reminder = [...(last ? [FINAL] : nudgeNext && !cutIn ? [NUDGE] : []), ...(answered && !cutIn ? [OFFER_AGAIN] : []), ...(cutIn ? [cutIn] : [])];
       nudgeNext = false;
       turn = await deps.model(
         { messages: [deps.system, ...(await deps.history.recent()), ...reminder], tools: specs, ...(last ? { toolChoice: "none" as const } : {}) },
-        (text) => deps.delta(step, text),
+        // An answer that stands is not written a second time: nobody reads or hears the round that corrects its call.
+        answered ? () => undefined : (text) => deps.delta(step, text),
       );
     } catch (error) {
       if (error instanceof BudgetExhausted) return { kind: "paused", steps: step - 1 };
@@ -143,6 +158,8 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
       return { kind: "failed", reply: `Das Modell hat nicht geantwortet: ${message}`, steps: step };
     }
 
+    // The round after a refused final call repeats the answer it corrects (seen on dev). The answer is kept once.
+    if (answered && turn.message.toolCalls?.length && turn.message.content) turn = { ...turn, message: { ...turn.message, content: null } };
     // Text written next to tool calls is the agent thinking aloud. It is kept with the step, so the transcript still
     // shows it after the run (ADR 0049); a final answer is its own `message` event and is not repeated here.
     const aside = turn.message.toolCalls?.length && typeof turn.message.content === "string" ? turn.message.content.trim() : "";
@@ -181,10 +198,16 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
         refused ||= output.startsWith('{"error"');
         await deps.history.append({ role: "tool", toolCallId: call.id, content: output.slice(0, TOOL_RESULT_CHARS) });
       }
-      // A refused final call (a choice with a wrong action) gets one more round: the model reads why and offers again.
-      if (refused) continue;
       const content: unknown = turn.message.content;
-      const reply = (typeof content === "string" ? content : content == null ? "" : JSON.stringify(content)).trim() || "Wie soll es weitergehen?";
+      const text = (typeof content === "string" ? content : content == null ? "" : JSON.stringify(content)).trim();
+      // A refused final call (a choice with a wrong action) gets another round: the model reads why and offers again.
+      // What it wrote beside the call is the answer and stays it; without the choice, when that never comes right.
+      if (refused && offeredAgain < FINAL_RETRIES && !last) {
+        offeredAgain += 1;
+        answered ||= text;
+        continue;
+      }
+      const reply = answered || text || "Wie soll es weitergehen?";
       await deps.emit({ type: "message", data: { text: reply, step } });
       return { kind: "done", reply, steps: step };
     }
@@ -196,7 +219,7 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
         continue;
       }
       const content: unknown = turn.message.content;
-      const reply = (typeof content === "string" ? content : content == null ? "" : JSON.stringify(content)).trim() || "(keine Antwort)";
+      const reply = (typeof content === "string" ? content : content == null ? "" : JSON.stringify(content)).trim() || answered || "(keine Antwort)";
       await deps.emit({ type: "message", data: { text: reply, step } });
       return { kind: "done", reply, steps: step };
     }

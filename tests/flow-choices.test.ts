@@ -118,4 +118,32 @@ describe("the choice under an answer (flow plan K4)", () => {
     expect(model.aliases).toHaveLength(2);
     expect(answer.next?.[0]).toMatchObject({ label: "Planen", action: { kind: "plan", projectId: "uguroezdamar" } });
   });
+
+  it("keeps the answer that stood beside a refused choice, once, when the corrected call comes without text (dev, 05.12.2026)", async () => {
+    const h = setup();
+    await h.db.exec("INSERT INTO tasks (id, tenant_id, project_id, title, status, kind) VALUES ('ini', 'owner', 'uguroezdamar', 'Shop', 'in_progress', 'initiative')");
+    const wrong = [{ label: "Starten", action: { kind: "start_task", project: "uguroezdamar", target: "ini" } }, { label: "Reden" }];
+    const right = [{ label: "Planen", action: { kind: "plan", project: "uguroezdamar" } }, { label: "Reden" }];
+    model.script.push({ content: "Zwei Lieferungen warten auf dich.", toolCalls: [call("offer_choices", { options: wrong })] }, { content: null, toolCalls: [call("offer_choices", { options: right })] });
+    const threadId = ((await h.request("/api/threads", { method: "POST", body: { agentId: "developer" } })).body as { id: string }).id;
+    await h.request(`/api/threads/${threadId}/chat`, { method: "POST", body: { text: "Was jetzt?" } });
+    await h.runtime(threadId).alarm();
+    const answers = ((await h.request(`/api/threads/${threadId}`)).body as { messages: Answer[] }).messages.filter((message) => message.role === "assistant" && message.content);
+    expect(answers.map((message) => message.content)).toEqual(["Zwei Lieferungen warten auf dich."]);
+    expect(answers[0]?.next?.[0]).toMatchObject({ label: "Planen" });
+  });
+
+  it("writes the answer once when the corrected call repeats it, and gives the choice up after two more rounds", async () => {
+    const h = setup();
+    await h.db.exec("INSERT INTO tasks (id, tenant_id, project_id, title, status, kind) VALUES ('ini', 'owner', 'uguroezdamar', 'Shop', 'in_progress', 'initiative')");
+    const wrong = { content: "Los?", toolCalls: [call("offer_choices", { options: [{ label: "Starten", action: { kind: "start_task", project: "uguroezdamar", target: "ini" } }, { label: "Reden" }] })] };
+    model.script.push(wrong, wrong, wrong, wrong);
+    const threadId = ((await h.request("/api/threads", { method: "POST", body: { agentId: "developer" } })).body as { id: string }).id;
+    await h.request(`/api/threads/${threadId}/chat`, { method: "POST", body: { text: "Was jetzt?" } });
+    await h.runtime(threadId).alarm();
+    const answers = ((await h.request(`/api/threads/${threadId}`)).body as { messages: Answer[] }).messages.filter((message) => message.role === "assistant" && message.content);
+    expect(model.aliases).toHaveLength(3);
+    expect(answers.map((message) => message.content)).toEqual(["Los?"]);
+    expect(answers[0]?.next).toBeUndefined();
+  });
 });

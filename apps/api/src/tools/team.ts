@@ -237,7 +237,7 @@ export function voiceRule(): string {
     "- Bevor du ein Werkzeug aufrufst, sag im selben Zug in einem kurzen Satz, was du jetzt tust („Ich schau kurz in die Tickets.“), in eigenen Worten, nur wenn du es wirklich tust und nur einmal je Antwort, nicht vor jedem weiteren Werkzeug. Nach dem Werkzeug wiederholst du die Ankündigung nicht, sondern sagst, was du gefunden hast.",
     "- Klinge wie ein Kollege, nicht wie ein Bericht. Eine kurze Reaktion („Oh, gute Frage.“, „Hm, das ist ärgerlich.“) passt gelegentlich, nicht am Anfang jeder Antwort; beginne nie mit einer bloßen Bestätigung wie „Okay“ oder „Alles klar“, und sag dasselbe nicht zweimal in anderen Worten.",
     "- Die Spracherkennung verhört sich, vor allem bei Namen. Ergibt ein Satz keinen Sinn, frag kurz nach, statt zu raten.",
-    `- Für eine offene Entscheidung nennst du die Möglichkeiten in einem Satz und rufst dazu ${CHOICES_TOOL} auf.`,
+    `- Für eine offene Entscheidung nennst du die Möglichkeiten in einem Satz und rufst dazu ${CHOICES_TOOL} auf. Eine Auswahl, die du in diesem Gespräch schon genannt hast, zählst du nicht noch einmal auf; sie steht bei ihm auf dem Bildschirm.`,
   ].join("\n");
 }
 
