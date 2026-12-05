@@ -22,7 +22,7 @@ export const ApprovalStrip = memo(function ApprovalStrip({ asks, people, selecte
   if (!person || !first) return null;
   const more = Object.values(asks).reduce((sum, list) => sum + list.length, 0) - 1;
   return (
-    <section aria-label="Freigabe nötig" className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-destructive bg-background/95 py-1.5 pr-1.5 pl-2.5 shadow-lg backdrop-blur-sm">
+    <section aria-label="Freigabe nötig" className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-destructive bg-background/95 py-1.5 pr-1.5 pl-2.5 shadow-lg">
       <AgentAvatar agent={person} activity="waiting" size="sm" />
       <p className="grid min-w-0 flex-1 text-xs leading-tight">
         <span className="flex items-center gap-1.5 font-medium text-destructive">

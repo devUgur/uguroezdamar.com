@@ -47,11 +47,24 @@ export function readWorldColors(): WorldColors {
   return { ...colors, dark: colors.app.background.getHSL({ h: 0, s: 0, l: 0 }).l < 0.4 };
 }
 
-/** The design tokens as three.js colors; follows the light/dark switch of the app. */
+/** Every color in one string: two readings with the same one are the same palette. */
+function signature(colors: WorldColors): string {
+  const groups = [colors.app, colors.world, colors.rooms, colors.projects, colors.skins, colors.hairs, colors.cloths];
+  return groups.map((group) => Object.values<Color>(group).map((color) => color.getHexString()).join()).join("|");
+}
+
+/**
+ * The design tokens as three.js colors; follows the light/dark switch of the app. Other changes to the root's style
+ * (a drawer sets its scroll behaviour on opening and closing) keep the palette as it is: a new one renders the whole
+ * scene anew.
+ */
 export function useWorldColors(): WorldColors {
   const [colors, setColors] = useState<WorldColors>(readWorldColors);
   useEffect(() => {
-    const observer = new MutationObserver(() => setColors(readWorldColors()));
+    const observer = new MutationObserver(() => {
+      const next = readWorldColors();
+      setColors((current) => (signature(current) === signature(next) ? current : next));
+    });
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-theme"] });
     return () => observer.disconnect();
   }, []);

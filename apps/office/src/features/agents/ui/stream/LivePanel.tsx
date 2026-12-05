@@ -47,7 +47,7 @@ export const LivePanel = memo(function LivePanel({ person, seat, state, tasks, o
 
   const activity = state?.activity ?? "idle";
   return (
-    <section aria-label={`Stream von ${person.name}`} className="pointer-events-auto flex flex-col overflow-hidden rounded-2xl border border-border bg-background/95 shadow-lg backdrop-blur-sm">
+    <section aria-label={`Stream von ${person.name}`} className="pointer-events-auto flex flex-col overflow-hidden rounded-2xl border border-border bg-background/95 shadow-lg">
       <header className="flex items-center gap-2 border-b border-border py-1 pr-1 pl-3 text-xs">
         <span aria-hidden className={cn("size-2 shrink-0 rounded-full bg-muted-foreground/40", activity === "working" && "bg-primary motion-safe:animate-pulse", (activity === "waiting" || activity === "error") && "bg-destructive")} />
         <span className="shrink-0 font-medium">{person.name}</span>

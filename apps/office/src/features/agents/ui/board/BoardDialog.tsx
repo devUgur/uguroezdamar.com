@@ -60,8 +60,8 @@ export const BoardDialog = memo(function BoardDialog({ control, container, title
 
 type BoardContentProps = Pick<BoardDialogProps, "tasks" | "projects" | "agents" | "company" | "deliveries" | "selectedId" | "filter" | "onFilter" | "onSelect"> & { chosen: Layout | null; onChoose: (layout: Layout) => void };
 
-/** Filters and tickets; a part of its own, so a closed board costs nothing. */
-function BoardContent({ tasks, projects, agents, company, deliveries, selectedId, filter, onFilter, onSelect, chosen, onChoose }: BoardContentProps) {
+/** Filters and tickets; a part of its own, so a closed board costs nothing, and opening or closing renders none of it anew. */
+const BoardContent = memo(function BoardContent({ tasks, projects, agents, company, deliveries, selectedId, filter, onFilter, onSelect, chosen, onChoose }: BoardContentProps) {
   const mobile = useIsMobile();
   const layout = chosen ?? (mobile ? "list" : "columns");
   const applied = useDeferredValue(filter);
@@ -124,4 +124,4 @@ function BoardContent({ tasks, projects, agents, company, deliveries, selectedId
       />
     </>
   );
-}
+});

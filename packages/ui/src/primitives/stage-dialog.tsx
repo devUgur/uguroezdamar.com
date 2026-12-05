@@ -25,7 +25,14 @@ interface StageDialogProps {
   children: React.ReactNode
 }
 
-const surface = "pointer-events-auto absolute flex flex-col overflow-hidden border border-border/60 bg-background/80 text-foreground shadow-2xl outline-none backdrop-blur-md contrast-more:bg-background"
+const surface = "pointer-events-auto absolute flex flex-col overflow-hidden border border-border/60 text-foreground shadow-2xl outline-none"
+/** Frosted where the world beside it goes on moving. */
+const glass = "bg-background/80 backdrop-blur-md contrast-more:bg-background"
+/**
+ * The drawer is solid: it covers its region all but entirely, and a frosted surface that a finger moves has its blur
+ * drawn anew in every frame, over whatever moves beneath; on a phone that is what makes it stutter.
+ */
+const solid = "bg-background"
 
 /** The phone's frame: from below the bar to just above the edge, and down to put it away. */
 const drawerFrame =
@@ -33,7 +40,7 @@ const drawerFrame =
 
 /**
  * A dialog over one region instead of the whole page: what lies beneath stays mounted, and everything outside of the
- * region stays usable. Only its own surface is frosted, and lightly, because what lies beneath may move; StageBackdrop darkens what lies around it. Escape, the close
+ * region stays usable. Only its own surface is frosted, and lightly, because what lies beneath may move (on a phone it is solid); StageBackdrop darkens what lies around it. Escape, the close
  * button and a click beside it close it; it takes the focus and gives it back. On a phone it is a drawer from below
  * that one drags down to close.
  */
@@ -65,7 +72,7 @@ function StageDialog({ open, onOpenChange, container, title, description, toolba
           onInteractOutside={(event) => event.preventDefault()}
           onOpenAutoFocus={onOpenAutoFocus}
           onCloseAutoFocus={onCloseAutoFocus}
-          className={cn(surface, drawerFrame, drawerClassName)}
+          className={cn(surface, solid, drawerFrame, drawerClassName)}
         >
           <Header title={<DrawerTitle className={titleClass}>{title}</DrawerTitle>} description={<DrawerDescription className="sr-only">{description}</DrawerDescription>} toolbar={toolbar} close={<DrawerClose asChild>{closeButton}</DrawerClose>} narrow />
           {/* Dragged by its grip and header, not by its text: vaul captures the pointer on every press, and a captured pointer selects nothing; with a mouse its style makes the drawer unselectable. */}
@@ -88,6 +95,7 @@ function StageDialog({ open, onOpenChange, container, title, description, toolba
           onCloseAutoFocus={onCloseAutoFocus}
           className={cn(
             surface,
+            glass,
             "rounded-2xl",
             "data-[state=open]:animate-in data-[state=open]:duration-300 data-[state=open]:ease-out data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=open]:slide-in-from-bottom-4",
             "data-[state=closed]:pointer-events-none data-[state=closed]:animate-out data-[state=closed]:duration-200 data-[state=closed]:ease-in data-[state=closed]:fill-mode-forwards data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=closed]:slide-out-to-bottom-4",

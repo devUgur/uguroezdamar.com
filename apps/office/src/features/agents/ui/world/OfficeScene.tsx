@@ -19,6 +19,7 @@ import { FigureShadows, Ground } from "./Ground";
 import type { Insets } from "./framing";
 import { LabelProjector } from "./LabelProjector";
 import type { FigureRegistry, LabelElements } from "./labels";
+import { useWorldHeld } from "./hold";
 import { Lights } from "./Lights";
 import { useWorldColors } from "./palette";
 import { createRenderer } from "./renderer";
@@ -74,6 +75,34 @@ function Compile({ onDone }: { onDone: () => void }) {
   return null;
 }
 
+/** How often the office goes on while it is not drawn: little at a time, so letting it go costs no frame. */
+const HELD_STEP_MS = 200;
+
+/**
+ * Holds the drawing while the world is held (hold.ts). Only the loop is told, as R3F itself does when the canvas goes:
+ * a changed frameloop would be state, and every part of the scene that reads the state would render anew, just as the
+ * drawer starts to move. Held, the office still goes on, a few steps at a time: caught up all at once it would cost the
+ * first frame a whole replay. Going on, the clock forgets the pause, so nothing moves by its length in one frame.
+ */
+function Hold({ simulation, reducedMotion }: { simulation: OfficeSimulation; reducedMotion: boolean }) {
+  const get = useThree((state) => state.get);
+  const held = useWorldHeld();
+  useEffect(() => {
+    if (!held) return;
+    const { internal } = get();
+    internal.active = false;
+    const timer = setInterval(() => (reducedMotion ? simulation.settle(Date.now()) : simulation.advance(Date.now())), HELD_STEP_MS);
+    return () => {
+      clearInterval(timer);
+      const state = get();
+      state.internal.active = true;
+      state.clock.getDelta();
+      state.invalidate();
+    };
+  }, [get, held, simulation, reducedMotion]);
+  return null;
+}
+
 /** Until then every material has been drawn once (fixtures warm up). */
 const READY_FRAMES = 6;
 
@@ -114,6 +143,7 @@ function OfficeScene({ team, simulation, selectedId, onSelect, onMenu, onHover, 
   return (
     <Canvas gl={createRenderer as GLProps} frameloop={compiled ? "always" : "never"} shadows="percentage" dpr={quality.dpr} camera={{ position: [4, 26, 28], fov: 27, near: 0.5, far: 160 }} className="touch-none" aria-label="Agenten-Büro in 3D">
       <Compile onDone={markCompiled} />
+      <Hold simulation={simulation} reducedMotion={reducedMotion} />
       <color attach="background" args={[colors.world.ground.getStyle()]} />
       {wanted === "auto" ? <PerformanceMonitor ms={300} iterations={8} threshold={0.75} bounds={quality.bounds} onDecline={quality.decline} onIncline={quality.incline} /> : null}
       <Clock simulation={simulation} reducedMotion={reducedMotion} onReady={onReady} />

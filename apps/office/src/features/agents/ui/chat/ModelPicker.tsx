@@ -1,6 +1,6 @@
 "use client";
 
-import { useTransition } from "react";
+import { memo, useMemo, useState, useTransition } from "react";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue, toast } from "@ugur/ui";
 import { chooseModel } from "../../actions";
 import type { ModelCatalog, ModelChoice } from "../../types";
@@ -19,26 +19,27 @@ interface ModelPickerProps {
 const DEFAULT = "default";
 const SEPARATOR = "::";
 
-/** Provider and model for this thread. Only providers with a key list their models; keys are set under /models. */
-export function ModelPicker({ threadId, value, catalog, defaultAlias, privateContent, onChanged }: ModelPickerProps) {
+/** What the trigger says: the select itself would need every option rendered to know it. */
+function labelOf(catalog: ModelCatalog, value: ModelChoice | null, defaultAlias: string): string {
+  if (!value) return `Automatisch (${defaultAlias})`;
+  const provider = catalog.providers.find((entry) => entry.id === value.provider);
+  const model = provider?.models.find((entry) => entry.id === value.model);
+  return `${provider?.shortLabel ?? value.provider} · ${model?.label ?? value.model}`;
+}
+
+/**
+ * Provider and model for this thread. Only providers with a key list their models; keys are set under /models.
+ * Radix renders every option even while the select is closed, to know their labels, and renders them anew whenever it
+ * renders: with many models that cost a frame of every drawer it lies in. So the options exist only while it is open,
+ * and the trigger says the label itself. The picker renders only when what it shows changes.
+ */
+export const ModelPicker = memo(function ModelPicker({ threadId, value, catalog, defaultAlias, privateContent, onChanged }: ModelPickerProps) {
   const [pending, startTransition] = useTransition();
+  const [open, setOpen] = useState(false);
   const current = value ? `${value.provider}${SEPARATOR}${value.model}` : DEFAULT;
-
-  function change(next: string) {
-    const [provider, model] = next === DEFAULT ? [] : next.split(SEPARATOR);
-    startTransition(async () => {
-      const result = await chooseModel(threadId, provider && model ? { provider, model } : null);
-      if (!result.ok) toast.error(result.error ?? "Modell konnte nicht gesetzt werden.");
-      else onChanged();
-    });
-  }
-
-  return (
-    <Select value={current} onValueChange={change} disabled={pending}>
-      <SelectTrigger className="h-8 w-auto max-w-40 min-w-0 justify-start gap-1 rounded-md border-0 bg-transparent px-2 text-xs text-muted-foreground shadow-none hover:bg-accent hover:text-foreground" aria-label="Modell">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
+  const options = useMemo(
+    () => (
+      <>
         <SelectGroup>
           <SelectItem value={DEFAULT}>Automatisch ({defaultAlias})</SelectItem>
         </SelectGroup>
@@ -63,7 +64,26 @@ export function ModelPicker({ threadId, value, catalog, defaultAlias, privateCon
             <SelectLabel className="font-normal text-muted-foreground">Weitere Anbieter: Schlüssel unter „Modelle &amp; Schlüssel“ hinterlegen</SelectLabel>
           </SelectGroup>
         ) : null}
-      </SelectContent>
+      </>
+    ),
+    [catalog, defaultAlias, privateContent],
+  );
+
+  function change(next: string) {
+    const [provider, model] = next === DEFAULT ? [] : next.split(SEPARATOR);
+    startTransition(async () => {
+      const result = await chooseModel(threadId, provider && model ? { provider, model } : null);
+      if (!result.ok) toast.error(result.error ?? "Modell konnte nicht gesetzt werden.");
+      else onChanged();
+    });
+  }
+
+  return (
+    <Select value={current} onValueChange={change} disabled={pending} open={open} onOpenChange={setOpen}>
+      <SelectTrigger className="h-8 w-auto max-w-40 min-w-0 justify-start gap-1 rounded-md border-0 bg-transparent px-2 text-xs text-muted-foreground shadow-none hover:bg-accent hover:text-foreground" aria-label="Modell">
+        <SelectValue>{labelOf(catalog, value, defaultAlias)}</SelectValue>
+      </SelectTrigger>
+      <SelectContent>{open ? options : null}</SelectContent>
     </Select>
   );
-}
+});

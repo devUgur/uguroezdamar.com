@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useDeferredValue, useEffect, useState, type ReactNode } from "react";
+import { memo, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "react";
 import { cn } from "@ugur/core";
 import { FolderGit2Icon, LayoutGridIcon, LayersIcon, PlugZapIcon, SearchIcon } from "lucide-react";
 import { Button, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle, Input, ToggleGroup, ToggleGroupItem } from "@ugur/ui";
@@ -54,33 +54,12 @@ export const ProjectsDialog = memo(function ProjectsDialog({ control, container,
   const [text, setText] = useState("");
   const wanted = useDeferredValue(text).trim().toLocaleLowerCase("de");
   const tab = chosen ?? (states.length ? "overview" : "connect");
-  const visible = states.filter((state) => QUICK[quick].matches(state) && `${state.project.name} ${state.project.repo ?? ""}`.toLocaleLowerCase("de").includes(wanted));
+  const visible = useMemo(() => states.filter((state) => QUICK[quick].matches(state) && `${state.project.name} ${state.project.repo ?? ""}`.toLocaleLowerCase("de").includes(wanted)), [states, quick, wanted]);
 
-  return (
-    <StageWindow
-      id="projects"
-      control={control}
-      container={container}
-      icon={FolderGit2Icon}
-      title="Projekte"
-      description="Alle Repositories, an denen das Team arbeitet"
-      toolbar={
-        connect ? (
-          <ToggleGroup type="single" size="sm" value={tab} onValueChange={(value) => value && setChosen(value === "connect" ? "connect" : "overview")} aria-label="Ansicht" className={segmentTrack}>
-            <ToggleGroupItem value="overview" aria-label="Übersicht" title="Übersicht" className={segmentItem}>
-              <LayoutGridIcon />
-              <span className="hidden @xl:inline">Übersicht</span>
-              <span className={segmentCount}>{states.length}</span>
-            </ToggleGroupItem>
-            <ToggleGroupItem value="connect" aria-label="Repository verbinden" title="Repository verbinden" className={segmentItem}>
-              <PlugZapIcon />
-              <span className="hidden @xl:inline">Verbinden</span>
-            </ToggleGroupItem>
-          </ToggleGroup>
-        ) : null
-      }
-    >
-      {tab === "connect" && connect ? (
+  // What it shows depends on its data only: opening and closing the window or drawer renders none of it anew.
+  const body = useMemo(
+    () => (
+      tab === "connect" && connect ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-4 [scrollbar-width:thin] @4xl:p-6">{connect}</div>
       ) : (
         <>
@@ -148,7 +127,36 @@ export const ProjectsDialog = memo(function ProjectsDialog({ control, container,
             </Empty>
           )}
         </>
-      )}
+      )
+    ),
+    [tab, connect, quick, states, visible, text, scope, people, environments, onScope, onAction],
+  );
+
+  return (
+    <StageWindow
+      id="projects"
+      control={control}
+      container={container}
+      icon={FolderGit2Icon}
+      title="Projekte"
+      description="Alle Repositories, an denen das Team arbeitet"
+      toolbar={
+        connect ? (
+          <ToggleGroup type="single" size="sm" value={tab} onValueChange={(value) => value && setChosen(value === "connect" ? "connect" : "overview")} aria-label="Ansicht" className={segmentTrack}>
+            <ToggleGroupItem value="overview" aria-label="Übersicht" title="Übersicht" className={segmentItem}>
+              <LayoutGridIcon />
+              <span className="hidden @xl:inline">Übersicht</span>
+              <span className={segmentCount}>{states.length}</span>
+            </ToggleGroupItem>
+            <ToggleGroupItem value="connect" aria-label="Repository verbinden" title="Repository verbinden" className={segmentItem}>
+              <PlugZapIcon />
+              <span className="hidden @xl:inline">Verbinden</span>
+            </ToggleGroupItem>
+          </ToggleGroup>
+        ) : null
+      }
+    >
+      {body}
     </StageWindow>
   );
 });

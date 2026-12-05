@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { cn } from "@ugur/core";
 import { MessagesSquareIcon, PlusIcon } from "lucide-react";
 import { Button, Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, toast } from "@ugur/ui";
@@ -64,16 +64,19 @@ export const ChatsDialog = memo(function ChatsDialog({ control, container, title
   // On the company level the owner picks the project himself; inside a project the office has picked it already.
   const [picked, setPicked] = useState<string>(ALL);
   const filter = scope ?? (picked === ALL ? null : picked);
-  const shown = threads && filter ? threads.filter((thread) => (filter === NONE ? !thread.projectId : thread.projectId === filter)) : threads;
+  const shown = useMemo(() => (threads && filter ? threads.filter((thread) => (filter === NONE ? !thread.projectId : thread.projectId === filter)) : threads), [threads, filter]);
   const current = threadId ?? shown?.[0]?.id ?? null;
   const heading = current ? (titles[current] ?? threads?.find((thread) => thread.id === current)?.title ?? "Neuer Chat") : "Chats";
 
-  function select(id: string) {
-    setListOpen(false);
-    onThread(id);
-  }
-
-  function begin() {
+  // Stable, as everything the list and the conversation get: opening and closing the menu renders neither anew.
+  const select = useCallback(
+    (id: string) => {
+      setListOpen(false);
+      onThread(id);
+    },
+    [onThread],
+  );
+  const begin = useCallback(() => {
     start(async () => {
       const result = await startThread(scope);
       if (!result.threadId) {
@@ -84,7 +87,15 @@ export const ChatsDialog = memo(function ChatsDialog({ control, container, title
       onThread(result.threadId);
       reload();
     });
-  }
+  }, [scope, onThread, reload]);
+  const archived = useCallback(
+    (id: string) => {
+      seen.current.delete(id);
+      onThread(null);
+      reload();
+    },
+    [onThread, reload],
+  );
 
   const panel = <ThreadPanel threads={threads} shown={shown} scope={scope} picked={picked} onPick={setPicked} current={current} starting={starting} onSelect={select} onStart={begin} />;
 
@@ -133,11 +144,7 @@ export const ChatsDialog = memo(function ChatsDialog({ control, container, title
               known={seen.current.get(current) ?? null}
               onLoaded={keep}
               bar={bar}
-              onArchived={() => {
-                seen.current.delete(current);
-                onThread(null);
-                reload();
-              }}
+              onArchived={archived}
             />
           </section>
         ) : shown === null ? null : (
@@ -173,7 +180,7 @@ interface ThreadPanelProps {
 }
 
 /** The filter over the projects and the list below it: the same beside the conversation and in the sheet. */
-function ThreadPanel({ threads, shown, scope, picked, onPick, current, starting, onSelect, onStart }: ThreadPanelProps) {
+const ThreadPanel = memo(function ThreadPanel({ threads, shown, scope, picked, onPick, current, starting, onSelect, onStart }: ThreadPanelProps) {
   const names = useProjectNames();
   const choices = scope || !threads ? [] : [...new Set(threads.map((thread) => thread.projectId ?? NONE))];
   return (
@@ -195,4 +202,4 @@ function ThreadPanel({ threads, shown, scope, picked, onPick, current, starting,
       </div>
     </div>
   );
-}
+});

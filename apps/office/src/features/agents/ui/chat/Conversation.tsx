@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, useTransition } from "react";
+import { memo, useCallback, useEffect, useState, useTransition } from "react";
 import { Button, Skeleton, toast } from "@ugur/ui";
 import { archiveThread, loadChat } from "../../actions";
 import type { ChatView } from "../../types";
@@ -11,13 +11,13 @@ interface ConversationProps {
   /** What was seen of it before: it is there at once and gets fresh in the background. */
   known: ChatView | null;
   onLoaded: (view: ChatView) => void;
-  onArchived: () => void;
+  onArchived: (threadId: string) => void;
   /** The bar of the chats menu, where its controls go. */
   bar: HTMLElement | null;
 }
 
-/** One conversation, loaded in place. Mounted anew for each thread. */
-export function Conversation({ threadId, known, onLoaded, onArchived, bar }: ConversationProps) {
+/** One conversation, loaded in place. Mounted anew for each thread; renders only with its own data, not with the menu around it. */
+export const Conversation = memo(function Conversation({ threadId, known, onLoaded, onArchived, bar }: ConversationProps) {
   const [view, setView] = useState(known);
   const [failed, setFailed] = useState(false);
   const [archiving, startArchive] = useTransition();
@@ -34,6 +34,16 @@ export function Conversation({ threadId, known, onLoaded, onArchived, bar }: Con
     [threadId, onLoaded],
   );
   useEffect(() => void load(), [load]);
+  const refresh = useCallback(() => void load(), [load]);
+  const archive = useCallback(
+    () =>
+      startArchive(async () => {
+        const result = await archiveThread(threadId);
+        if (result.ok) onArchived(threadId);
+        else toast.error(result.error ?? "Archivieren fehlgeschlagen.");
+      }),
+    [threadId, onArchived],
+  );
 
   if (!view) {
     return failed ? (
@@ -59,16 +69,10 @@ export function Conversation({ threadId, known, onLoaded, onArchived, bar }: Con
       detail={view.detail}
       catalog={view.catalog}
       liveOrigin={view.liveOrigin}
-      onRefresh={() => void load()}
+      onRefresh={refresh}
       bar={bar}
       archiving={archiving}
-      onArchive={() =>
-        startArchive(async () => {
-          const result = await archiveThread(threadId);
-          if (result.ok) onArchived();
-          else toast.error(result.error ?? "Archivieren fehlgeschlagen.");
-        })
-      }
+      onArchive={archive}
     />
   );
-}
+});

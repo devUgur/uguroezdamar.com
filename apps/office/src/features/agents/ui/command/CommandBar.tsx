@@ -146,7 +146,7 @@ export const CommandBar = memo(function CommandBar({ agents, absent, states, sco
   return (
     <form
       aria-label={answering ? `Antwort an ${answering.to}` : "Nachricht an die Agenten"}
-      className={cn("pointer-events-auto flex flex-wrap items-end gap-1 rounded-2xl border border-border bg-background/95 p-1.5 shadow-lg backdrop-blur-sm @xl/stage:flex-nowrap", className)}
+      className={cn("pointer-events-auto flex flex-wrap items-end gap-1 rounded-2xl border border-border bg-background/95 p-1.5 shadow-lg @xl/stage:flex-nowrap", className)}
       onSubmit={(event) => {
         event.preventDefault();
         void submit();

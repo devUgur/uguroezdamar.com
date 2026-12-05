@@ -48,7 +48,7 @@ export function CommandDock({ initiatives, onInitiative, ...bar }: CommandDockPr
   return (
     <>
       {current ? (
-        <section aria-label="Rückfrage an dich" className="pointer-events-auto flex items-start gap-2.5 rounded-2xl border border-primary bg-background/95 p-2.5 shadow-lg backdrop-blur-sm">
+        <section aria-label="Rückfrage an dich" className="pointer-events-auto flex items-start gap-2.5 rounded-2xl border border-primary bg-background/95 p-2.5 shadow-lg">
           {asker ? <AgentAvatar agent={asker} activity="waiting" size="sm" className="mt-0.5" /> : null}
           <div className="grid min-w-0 flex-1 gap-1 text-xs leading-snug">
             <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">

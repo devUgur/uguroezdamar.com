@@ -41,6 +41,7 @@ import { ScopeSwitch } from "../projects/ScopeSwitch";
 import { projectStates } from "../projects/summary";
 import type { CameraApi } from "../world/CameraRig";
 import type { Insets } from "../world/framing";
+import { holdWorld } from "../world/hold";
 import { LiveFeedProvider } from "../stream/feed";
 import { ApprovalStrip } from "../stream/ApprovalStrip";
 import { LivePanel } from "../stream/LivePanel";
@@ -48,6 +49,7 @@ import { seatOf } from "./seats";
 import { useEvent } from "./useEvent";
 import { useCompanion } from "./useCompanion";
 import { useDesk } from "./useDesk";
+import { useLinger } from "./useLinger";
 import { useOfficeActions } from "./useOfficeActions";
 import { useTalkInWorld } from "../talk/presence";
 import { useOfficeData } from "./useOfficeData";
@@ -68,6 +70,19 @@ interface AgentOfficeProps {
 
 /** The bar with its distance to the edge: the camera keeps this strip free. */
 const BAR = 56;
+/**
+ * How a part of the bottom row comes and goes: in with a long, soft glide from its own edge, out quickly towards it.
+ * Only opacity and translate change, which the browser moves without the main thread. Reduced motion only fades.
+ */
+function glide(away: boolean, from: "right" | "below", delay: "delay-0" | "delay-75"): string {
+  const off = from === "right" ? "translate-x-[calc(100%+var(--stage-edge))]" : "translate-y-[calc(100%+var(--stage-edge))]";
+  return cn(
+    "transition-[opacity,translate] motion-reduce:translate-none motion-reduce:transition-opacity",
+    away ? cn(off, "opacity-0 duration-200 ease-in") : cn("duration-500 ease-glide", delay),
+  );
+}
+/** As long as a drawer from below takes to slide away (vaul's 500 ms), and the moment after it in which its content goes. */
+const DRAWER_MS = 560;
 
 /**
  * The office like a game: the world fills the stage, and bar, board and inspector lie over it. Scope (?project=),
@@ -95,7 +110,15 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
   // Windows lie over the world, side by side; on a phone one menu at a time. The world goes on beneath them.
   const phone = useIsMobile();
   const desk = useDesk({ windowed: !phone, active, view });
-  const covered = desk.visible || !active;
+  // On a phone a menu is a drawer from below; closing it, it still slides away. Only once it has gone does what lay
+  // beneath come back, one after the other and not into the moving drawer: the world goes on, the row fades in.
+  const drawer = useLinger(phone && desk.visible, DRAWER_MS);
+  const covered = desk.visible || drawer || !active;
+  // It covers the world from the bar to the edge: the world stands still beneath, and the drawer moves alone.
+  useEffect(() => {
+    holdWorld("menu", drawer);
+    return () => holdWorld("menu", false);
+  }, [drawer]);
   const desktop = useDesktop();
   // The developer behind the seats is no figure, but the author of tickets: his face is needed too.
   const everybody = useMemo(() => [...people, ...agents.filter((agent) => !people.includes(agent))], [people, agents]);
@@ -116,8 +139,10 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
   const project = projects.find((entry) => entry.id === scope) ?? null;
   const title = project?.name ?? "Firma";
   const open = desktop ? (prefs?.inspectorOpen ?? false) : sheet && active && view !== "chats";
-  // The drawer from below lies over the whole bottom row: what would show beside it only gets in the way.
-  const docked = covered || (open && !desktop);
+  // The drawer from below lies over the whole bottom row: what would show beside it only gets in the way, and comes
+  // back once the drawer has gone.
+  const sheetShown = useLinger(open && !desktop, DRAWER_MS);
+  const docked = covered || sheetShown;
   const selectedId = useCompanion(selection, board.seats);
   const selected = people.find((person) => person.id === selectedId) ?? null;
   if (chosen !== selectedId) setChosen(selectedId);
@@ -279,7 +304,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
             </TopBar>
             {/* Who is selected, under the bar on the right: the way to the inspector, where it opens. It steps aside
                 while a window is to be seen, as the row at the bottom does: it would lie over the window. */}
-            {open ? null : (
+            {open || sheetShown ? null : (
               <div
                 inert={covered}
                 className={cn(
@@ -298,16 +323,19 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
           <div
             inert={docked}
             className={cn(
-              "absolute inset-x-(--stage-edge) bottom-(--stage-edge) grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-2 transition-[opacity,translate] duration-300 ease-out motion-reduce:transition-none @5xl/stage:grid-cols-[1fr_minmax(0,42rem)_1fr]",
-              docked && "pointer-events-none translate-y-4 opacity-0",
+              "absolute inset-x-(--stage-edge) bottom-(--stage-edge) grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-2 @5xl/stage:grid-cols-[1fr_minmax(0,42rem)_1fr]",
+              docked && "pointer-events-none",
             )}
           >
-            <div className="pointer-events-auto col-start-3 row-start-1 flex flex-col items-end gap-2 justify-self-end">
+            {/* Each part comes from its own edge: places and camera from the right, the input from below, a moment later. */}
+            <div className={cn("pointer-events-auto col-start-3 row-start-1 flex flex-col items-end gap-2 justify-self-end", glide(docked, "right", "delay-0"))}>
               <PlacesMenu simulation={simulation} agents={people} camera={camera} onSelect={pick} onAction={act} />
               {prefs?.mode === "2d" || canDraw === false ? null : <CameraDock camera={camera} />}
             </div>
-            {open || !agents.length ? null : (
-              <div className="col-span-3 row-start-2 flex w-full min-w-0 flex-col gap-2 justify-self-center @5xl/stage:col-span-1 @5xl/stage:col-start-2 @5xl/stage:row-start-1">
+            {/* Beside the world the inspector's conversation is the input. As a drawer from below it only covers this row,
+                which stays: closing it brings the row back as it was, without building it anew while the drawer moves. */}
+            {(open && desktop !== false) || !agents.length ? null : (
+              <div className={cn("col-span-3 row-start-2 flex w-full min-w-0 flex-col gap-2 justify-self-center @5xl/stage:col-span-1 @5xl/stage:col-start-2 @5xl/stage:row-start-1", glide(docked, "below", "delay-75"))}>
                 <ApprovalStrip asks={asks} people={people} selectedId={selectedId} onOpen={openApprovals} />
                 {selected && prefs?.stream ? <LivePanel key={selected.id} person={selected} seat={seatOf(board.seats, selected.id)} state={states[selected.id]} tasks={board.tasks} onOpen={openLog} onHide={hideStream} /> : null}
                 <CommandDock agents={people} absent={absent} states={states} scope={scope} scopeSwitch={chip} selectedAgent={selectedId} onSent={reload} initiatives={board.initiatives} onInitiative={openInitiative} />

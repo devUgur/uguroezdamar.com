@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { cn } from "@ugur/core";
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "@ugur/ui";
+import { holdWhilePressed } from "../world/hold";
 
 /** Half the screen: the world stays to be seen and touched above it. */
 const LOW = 0.55;
@@ -39,8 +40,10 @@ export function InspectorDrawer({ container, open, onOpenChange, children }: Ins
       modal={false}
       container={container}
     >
+      {/* Pressed on its grip, the world above stands still until the finger lets go: the drawer follows it alone. */}
       <DrawerContent
         aria-label="Inspector"
+        onPointerDown={() => holdWhilePressed("drawer")}
         className="absolute h-[calc(92dvh-var(--stage-edge))] gap-1 overflow-hidden border border-border shadow-lg data-[vaul-drawer-direction=bottom]:inset-x-(--stage-edge) data-[vaul-drawer-direction=bottom]:bottom-(--stage-edge) data-[vaul-drawer-direction=bottom]:mx-auto data-[vaul-drawer-direction=bottom]:mt-0 data-[vaul-drawer-direction=bottom]:max-h-none data-[vaul-drawer-direction=bottom]:max-w-2xl data-[vaul-drawer-direction=bottom]:rounded-2xl data-[vaul-drawer-direction=bottom]:border"
       >
         <DrawerTitle className="sr-only">Inspector</DrawerTitle>

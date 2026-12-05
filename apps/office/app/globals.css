@@ -90,6 +90,11 @@
 
 /* Speech bubbles over the figures: a new one opens beneath the others and pushes them up; the oldest leaves at the
    top. The length of bubble-out is BUBBLE_EXIT_MS in ui/bubbles/bubbles.ts. */
+/* What comes onto the stage glides in fast and settles softly; what goes leaves quickly (ease-in). */
+@theme {
+	--ease-glide: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 @theme {
 	--animate-bubble-in: bubble-in 0.35s ease-out both;
 	--animate-bubble-out: bubble-out 0.9s ease-in forwards;
