@@ -35,7 +35,7 @@ export const PLAN_TICKETS = 60;
 
 /**
  * What is wrong with a plan beyond its shape, in the words the planner reads: unknown or doubled keys, cycles, a ticket
- * in no sprint or in two, a dependency in a later sprint. Empty when the plan can be filed.
+ * in no sprint or in two, a dependency in a later sprint, a criterion only Ugur can meet. Empty when the plan can be filed.
  */
 export function planProblems(plan: PlanDraft): string[] {
   const problems: string[] = [];
@@ -69,8 +69,36 @@ export function planProblems(plan: PlanDraft): string[] {
   }
   const cycle = findCycle(tickets);
   if (cycle) problems.push(`Abhängigkeiten im Kreis: ${cycle.join(" → ")}`);
+  const owners = tickets.flatMap((ticket) =>
+    ticket.acceptanceCriteria.flatMap((criterion) => {
+      const why = ownerOnly(criterion);
+      return why ? [`${ticket.key}: „${criterion.length > 90 ? `${criterion.slice(0, 89)}…` : criterion}“ ${why}.`] : [];
+    }),
+  );
+  if (owners.length) problems.push(`${owners.slice(0, 4).join(" ")} ${OWNER_ONLY_HELP}`);
   return problems;
 }
+
+/**
+ * Work only Ugur can do, written as an acceptance criterion (05.12.2026). UGR-11 was to find a hang with measurements
+ * in Safari's Web Inspector on his iPhone: the team could not take them, its QA could not confirm them, and the ticket
+ * waited for him after every round. A ticket is finished by the team alone; what only Ugur can check stands in the
+ * description as "Bei der Abnahme durch Ugur:", and what he has to supply is asked before (ask_owner).
+ */
+const BY_OWNER = /\b(?:durch|von)\s+(?:Ugur|dem Owner)\b/i;
+const OWNER_DOES = /\b(?:Ugur|der Owner)\b[^.;]{0,40}?\b(?:misst|messen|exportiert|fotografiert|bestätigt|prüft|testet|liefert|protokolliert|meldet|probiert|abnimmt|freigibt)\b/i;
+const ON_DEVICE = /\b(?:iPhone|iPad|Android|am Gerät|auf dem Gerät|echten Gerät|Web Inspector)\b/i;
+const MEASURED = /\b(?:gemessen\w*|Messwert\w*|Messung\w*)/i;
+
+/** Why the team cannot meet this criterion alone, or null. */
+export function ownerOnly(criterion: string): string | null {
+  if (BY_OWNER.test(criterion) || OWNER_DOES.test(criterion)) return "verlangt etwas, das nur Ugur tun kann";
+  if (ON_DEVICE.test(criterion) && MEASURED.test(criterion)) return "verlangt eine Messung an einem Gerät, die das Team nicht machen kann";
+  return null;
+}
+
+const OWNER_ONLY_HELP =
+  "Das Team schließt jedes Ticket allein ab: Was nur Ugur prüfen kann, steht als „Bei der Abnahme durch Ugur:“ in der Beschreibung, was er liefern muss, fragst du vorher mit ask_owner, und eine Untersuchung belegt die Ursache mit dem, was das Team selbst messen kann (Code, Tests, ein Trace im Browser der Plattform).";
 
 export function findCycle(tickets: { key: string; dependsOn?: string[] }[]): string[] | null {
   const edges = new Map(tickets.map((ticket) => [ticket.key, ticket.dependsOn ?? []]));

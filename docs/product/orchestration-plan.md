@@ -408,7 +408,7 @@ Die Auswahlen `conversation`, `retry`, `cancel`, `team` und `approve_plan` setzt
 - Ändern lassen: Der Wunsch wird als „Zum Entwurf: …“ gespeichert, der Designer zeichnet neu. Den Plan freizugeben lehnt die Plattform ab, solange der Entwurf wartet.
 - Im Ursprungsgespräch meldet sich der Entwurf mit „Entwurf ansehen“, „Freigeben“ und „Ändern lassen“.
 
-**Im Office.** Die Vorhaben-Ansicht zeigt Text und Wireframes in einer Sandbox ohne Skripte (`iframe sandbox=""`), schmal oder breit, und am Tor die Entscheidung. „Neues Vorhaben“ hat den Schalter „Mit Entwurf“, vorbelegt nach dem Profil des Projekts. `delegate` an den Product Owner nimmt `design` an; `delegate` an den Designer selbst bleibt ein Gespräch, denn ein Entwurf gehört zu einem Vorhaben.
+**Im Office.** Die Vorhaben-Ansicht zeigt Text und Wireframes in einer Sandbox ohne Skripte (`iframe sandbox=""`), schmal oder breit, und am Tor die Entscheidung. „Neues Vorhaben“ hat den Schalter „Mit Entwurf“, vorbelegt nach dem Profil des Projekts; bleibt er offen, entscheidet seit 05.12.2026 der Eingang (5g). `delegate` an den Product Owner nimmt `design` an; `delegate` an den Designer selbst bleibt ein Gespräch, denn ein Entwurf gehört zu einem Vorhaben.
 
 **Noch nicht:** Der Reviewer prüft nicht ausdrücklich gegen den Entwurf; der Planer nennt die Datei in den Tickets, die Oberfläche bauen. Design-Tickets an den Designer (O3) folgen, wenn der Designer selbst baut.
 
@@ -441,9 +441,27 @@ Die Auswahlen `conversation`, `retry`, `cancel`, `team` und `approve_plan` setzt
 - **Ergebnis je Baustein** (`workflow/recovery.ts`): Ein Schritt ist erst fertig, wenn er liefert, was er herstellt: Text für jedes Artefakt, Wireframes für einen Entwurf, ein Backlog für einen Plan. Ein Ziel behält seinen Weg: Eine lückenhafte PRODUCT.md sieht der Owner mit ihren Mängeln und schickt sie zurück (ADR 0059). Was fehlt, ist ein gescheiterter Durchgang; es wird weder Artefakt noch Übergabe.
 - **Automatische Wiederholung** (`workflow/engine.ts`, `recover`): Ein gescheiterter oder unvollständiger Durchgang läuft bis zu zweimal in Folge von selbst erneut, mit dem Grund im Auftrag. Erst danach wartet der Ablauf auf den Owner, und der Hinweis sagt, wie oft schon wiederholt wurde. Die QA geht weiter über ihr Urteil; ein Schritt ohne geeignetes Modell wartet sofort (ADR 0066, Abschnitt 11).
 
-**Offen.** Der Assistent legt für eine Antwort auf eine offene Frage noch ein neues Vorhaben an, statt laufende Arbeit zu ergänzen, und der Entwurfsschritt folgt dem Profil statt dem Inhalt; ein Ticket, das nur der Owner abschließen kann (Messung am Gerät), kann nicht automatisch durchlaufen.
+**Offen** blieben drei Ursachen vor der Pipeline; sie sind in 5g gelöst.
 
 **Tests:** `tests/api-agent-loop.test.ts`, `tests/api-model-routing.test.ts`, `tests/delivery-workflow.test.ts`, `tests/design-step.test.ts`.
+
+## 5g. Laufende Arbeit ergänzen statt wiederholen (05.12.2026)
+
+**Anlass.** Ugur beantwortete im Gespräch die offene Messfrage zu UGR-11. Der Assistent legte dafür ein neues Vorhaben an („Nachtrag zu den Tickets …“). Es bekam eine eigene Planung und, weil das Projekt eine Web-App ist, einen Entwurfsschritt für eine Fehlerbehebung. UGR-11 selbst wartete weiter auf ihn: Seine Kriterien verlangten Messungen im Web Inspector an Ugurs iPhone, die weder das Team noch die QA machen konnten.
+
+**Was gebaut ist.**
+
+- **`work_amend`** (`work/amend.ts`, nur im Gespräch wie `delegate`): Ugurs Antwort, Messwert oder Ergänzung kommt dorthin, wo die Arbeit ist.
+  - Ein Ticket (Schlüssel wie UGR-11) bekommt den Nachtrag datiert am Ende der Beschreibung, auf Wunsch neue Abnahmekriterien, und sein Issue wird nachgezogen. Wartet sein Ablauf auf Ugur, läuft er damit weiter.
+  - Ein Vorhaben in Planung bekommt ihn als Änderungswunsch, den jeder weitere Schritt liest. Ein Plan oder Entwurf, der auf Freigabe wartet, wird damit neu erstellt (`revisePlanning`). Eine Planung, die auf Antworten wartet, hat ihre offenen Fragen damit beantwortet und läuft weiter.
+  - Ein erledigtes Ticket oder eine abgeschlossene Planung lehnt es ab und nennt die offenen Tickets.
+- **Dublettenprüfung** (`work/similar.ts`): Vor `initiative_start` und `delegate` an den Product Owner wird der Text mit der offenen Arbeit des Projekts verglichen: Tickets, die nicht erledigt sind, und Vorhaben, deren Planung läuft. Ein genannter Schlüssel (UGR-11) zählt allein; sonst gilt der Anteil gemeinsamer Wortstämme am kürzeren Text, mindestens fünf und 30 Prozent, ohne Modell. Ein Treffer lehnt ab und verweist auf `work_amend`; `separate: true` plant trotzdem. Der Nachtrag vom 05.12. trifft UGR-11, die Startseite nicht (`tests/work-amend.test.ts`).
+- **Entwurf nach Inhalt** (`workflow/design.ts`, `designDecision`): Der Eingang endet mit „Entwurf: ja“ oder „Entwurf: nein“. Ugurs Wahl beim Vorhaben geht vor, dann diese Zeile, erst ohne beide das Projektprofil. Das Office zeigt dieselbe Entscheidung.
+- **Tickets, die das Team allein abschließt** (`workflow/plan-draft.ts`, `ownerOnly`): `plan_submit` lehnt Kriterien ab, die Ugur etwas tun lassen („durch Ugur“, „Ugur misst/bestätigt/liefert …“) oder eine Messung an einem Gerät verlangen. Was nur er prüfen kann, steht als „Bei der Abnahme durch Ugur:“ in der Beschreibung, was er liefern muss, fragt die Planung vorher, und eine Untersuchung belegt die Ursache mit dem, was das Team selbst messen kann (Code, Tests, Trace im Browser der Plattform).
+
+**Grenzen.** Die Dublettenprüfung ist eine Wortprüfung: Umformulierte Wünsche ohne gemeinsame Begriffe erkennt sie nicht. Ein Nachtrag zu einem Schritt, der gerade läuft, wirkt erst im nächsten Schritt. Die Formular-Route im Office prüft nicht auf Dubletten, dort entscheidet Ugur selbst.
+
+**Tests:** `tests/work-amend.test.ts`, `tests/design-step.test.ts`.
 
 ## 6. Entscheidungen des Owners
 

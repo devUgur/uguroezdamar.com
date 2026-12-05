@@ -1,5 +1,6 @@
 import { createTask, TASK_STATUSES } from "../work/tasks.ts";
 import { createInitiative } from "../work/initiatives.ts";
+import { duplicateNote } from "../work/similar.ts";
 import { revisePlanning, WorkflowError } from "../workflow/engine.ts";
 import { z } from "zod";
 import { defineTool, text } from "../core/tool.ts";
@@ -227,10 +228,12 @@ const sprintPropose = defineTool({
 
 const initiativeStart = defineTool({
   name: "initiative_start",
-  description: "Startet die Teamplanung eines Vorhabens bis Backlog und Sprint.",
-  input: z.object({ title: text(), brief: text() }),
+  description: "Startet die Teamplanung eines neuen Vorhabens bis Backlog und Sprint; Nachträge: work_amend.",
+  input: z.object({ title: text(), brief: text(), separate: z.boolean().optional().describe("trotz ähnlicher Arbeit") }),
   requiresProject: true,
   async run(args, context) {
+    const repeats = args.separate ? null : await duplicateNote(context.env, context.tenantId, context.projectId, args.title, args.brief);
+    if (repeats) throw new ToolInputError(repeats);
     const result = await createInitiative(context.env, { actor: `agent:${context.agentId}`, tenantId: context.tenantId, scopes: [] }, {
       projectId: context.projectId,
       title: args.title,

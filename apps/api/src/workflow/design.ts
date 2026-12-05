@@ -5,15 +5,15 @@ import { isProfileId, PROFILES } from "../profiles/catalog.ts";
 import { SubrequestBudget } from "../runtime/budget.ts";
 import type { ToolContext } from "../tools/port.ts";
 import { toolByName } from "../tools/registry.ts";
-import { FLOW_DEFINITIONS } from "./flows.ts";
+import { FLOW_DEFINITIONS, producedBy } from "./flows.ts";
 import type { WorkflowRunRow } from "./steps.ts";
 
 /**
  * The design of an initiative (orchestration plan O4, decided 03.12.2026). Before an initiative with a user interface
  * is planned, the Designer answers with a text and one HTML wireframe per screen. Ugur approves it on its own, before
  * the plan; the platform then commits it as docs/design/<slug>.md with the wireframes beside it and opens a pull
- * request, as it does for PRODUCT.md. Whether an initiative gets the step follows the project's profile, unless Ugur
- * chose otherwise for this initiative (tasks.design).
+ * request, as it does for PRODUCT.md. Whether an initiative gets the step: Ugur's choice for it (tasks.design), else
+ * the intake's "Entwurf: ja|nein", else the project's profile (designDecision).
  */
 
 /** The role that draws the design; the commit and the pull request carry its name. */
@@ -68,14 +68,51 @@ export function designSummary(answer: string): string {
   return answer.replace(SCREEN_BLOCK, (_, name: string) => `[Wireframe: ${name.trim()}]`).trim();
 }
 
-/** Whether this initiative is designed before it is planned: Ugur's choice, else its project's profile. */
+/**
+ * The line with which the intake says whether the initiative changes what a user sees (05.12.2026): "Entwurf: ja" or
+ * "Entwurf: nein". A fix of a hang or a note to tickets needs no Designer, even in a project whose profile draws.
+ */
+const DESIGN_MARK = /^[\s*_>-]*Entwurf[\s*_]*:[\s*_]*(ja|nein)\b/gim;
+
+/** The intake's decision in one artifact text: the last mark counts; null without one. */
+export function designMarked(text: string): boolean | null {
+  let found: boolean | null = null;
+  for (const match of text.matchAll(DESIGN_MARK)) found = (match[1] ?? "").toLowerCase() === "ja";
+  return found;
+}
+
+/**
+ * Whether an initiative is designed before it is planned. Ugur's choice first (tasks.design), then what the written
+ * steps before the design said (the intake's mark, the newest counts), and only without either the project's profile.
+ */
+export function designDecision(choice: number | null, notes: readonly string[], profile: string | null | undefined): boolean {
+  if (choice !== null) return choice === 1;
+  for (const text of [...notes].reverse()) {
+    const marked = designMarked(text);
+    if (marked !== null) return marked;
+  }
+  return profileWantsDesign(profile);
+}
+
+/** Whether this initiative is designed before it is planned (designDecision), read from the database. */
 export async function designWanted(env: Env, tenantId: string, initiativeId: string): Promise<boolean> {
   const row = await env.DB.prepare("SELECT t.design, p.profile FROM tasks t LEFT JOIN projects p ON p.tenant_id = t.tenant_id AND p.id = t.project_id WHERE t.tenant_id = ? AND t.id = ?")
     .bind(tenantId, initiativeId)
     .first<{ design: number | null; profile: string | null }>();
   if (!row) return false;
   if (row.design !== null) return row.design === 1;
-  return profileWantsDesign(row.profile);
+  const { results } = await env.DB.prepare(
+    `SELECT a.kind, a.content FROM planning_artifacts a
+      WHERE a.tenant_id = ? AND a.initiative_id = ?
+        AND a.version = (SELECT MAX(b.version) FROM planning_artifacts b WHERE b.tenant_id = a.tenant_id AND b.initiative_id = a.initiative_id AND b.kind = a.kind)
+      ORDER BY a.created_at, a.id`,
+  ).bind(tenantId, initiativeId).all<{ kind: string; content: string }>();
+  return designDecision(null, notesOf(results), row.profile);
+}
+
+/** The texts of the written steps of the planning (notes), in order; the design and the plan say nothing about it. */
+export function notesOf(artifacts: readonly { kind: string; content: string }[]): string[] {
+  return artifacts.filter((artifact) => producedBy("planning", artifact.kind) === "notes").map((artifact) => artifact.content);
 }
 
 export function profileWantsDesign(profile: string | null | undefined): boolean {

@@ -8,8 +8,8 @@ import { apiHarness } from "./_helpers/api-env.ts";
 /**
  * Orchestration plan O4 (03.12.2026): before an initiative with a user interface is planned, the Designer draws it as
  * HTML wireframes. The flow holds at the design until Ugur approves it or asks for changes; on approval the platform
- * opens a pull request with docs/design/, and the plan is told where it lies. The project's profile decides whether
- * the design runs, unless Ugur chose for the initiative. Agent runs and GitHub are stubbed.
+ * opens a pull request with docs/design/, and the plan is told where it lies. Whether the design runs: Ugur's choice,
+ * else the intake's "Entwurf: ja|nein", else the project's profile. Agent runs and GitHub are stubbed.
  */
 afterEach(() => vi.unstubAllGlobals());
 
@@ -172,6 +172,20 @@ describe("the design before the plan (orchestration plan O4)", () => {
     // No artifact of the claims: nothing to approve, and the plan never reads them.
     expect((await h.db.prepare("SELECT COUNT(*) AS n FROM planning_artifacts WHERE initiative_id = ? AND kind = 'design'").bind(id).first<{ n: number }>())?.n).toBe(0);
     expect((await h.request(`/api/initiatives/${id}/approve`, { method: "POST", headers: OWNER })).status).toBe(409);
+  });
+
+  it("lets the intake decide when Ugur did not: a fix in a web app goes straight to the plan (05.12.2026)", async () => {
+    const fix = await office("web-app");
+    const id = await fix.start();
+    await fix.finish("Ziel: den Hänger beheben, die Oberfläche bleibt wie sie ist.\nÜbergabe:\n- Ursache belegen\n\nEntwurf: nein");
+    expect(await fix.running()).toMatchObject({ step: "plan" });
+    const listed = ((await fix.request("/api/initiatives?project=tb")).body as { id: string; design: { wanted: boolean; chosen: boolean } }[]).find((entry) => entry.id === id)!;
+    expect(listed.design).toMatchObject({ wanted: false, chosen: false });
+
+    const screens = await office("service");
+    await screens.start();
+    await screens.finish("Ziel: eine Statusseite für Kunden.\nÜbergabe:\n- neue Seite\n\n**Entwurf:** ja");
+    expect(await screens.running()).toMatchObject({ step: "design" });
   });
 
   it("follows the project's profile unless Ugur chose for the initiative", async () => {

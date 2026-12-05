@@ -35,7 +35,7 @@ import { nodeSeat } from "../work/seats.ts";
 import { projectMemories } from "../tools/workspace.ts";
 import type { ToolContext } from "../tools/port.ts";
 import { toolsByName } from "../tools/registry.ts";
-import { conversationRule, DELEGATE, SITUATION, TEAM_STATUS } from "../tools/team.ts";
+import { conversationRule, DELEGATE, SITUATION, TEAM_STATUS, WORK_AMEND } from "../tools/team.ts";
 import { CHOICES_TOOL, optionsFromSituation, type NextOption } from "../work/choices.ts";
 import { reportConversation } from "../work/delegation-report.ts";
 import type { NextStep } from "../work/situation.ts";
@@ -706,7 +706,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       // conversation about a plan the planner reads and sends the plan back; it does not write the draft itself. The
       // developer of a machine can also file what the owner wants built: the ticket then belongs to that machine (tools/work.ts).
       tools: [
-        ...toolsByName(planTalk ? planConversationTools(definition.tools) : run.taskId ? definition.tools : [...new Set([...definition.tools, TEAM_STATUS, SITUATION, ...(planTalk ? [] : [CHOICES_TOOL, DELEGATE]), ...(seat ? ["task_create"] : [])])]),
+        ...toolsByName(planTalk ? planConversationTools(definition.tools) : run.taskId ? definition.tools : [...new Set([...definition.tools, TEAM_STATUS, SITUATION, ...(planTalk ? [] : [CHOICES_TOOL, DELEGATE, WORK_AMEND]), ...(seat ? ["task_create"] : [])])]),
         // The conversation about a plan only reads and sends the plan back; it gets no tools from outside.
         ...(planTalk ? [] : serverTools),
       ],

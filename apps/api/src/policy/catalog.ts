@@ -89,6 +89,7 @@ const TOOL_CLASSES: Record<string, ActionClass[]> = {
   plan_submit: ["work"],
   initiative_start: ["work"],
   plan_revise: ["work"],
+  work_amend: ["work"],
   repo_commit_files: ["branch", "deps", "pipeline"],
   repo_open_pull_request: ["pr", "release"],
   preview_deploy: ["preview"],
@@ -137,6 +138,8 @@ export function classify(tool: string, args: Record<string, unknown>, writeMode:
       return { class: "work", detail: `Vorhaben planen: ${String(args.title ?? "")}` };
     case "plan_revise":
       return { class: "work", detail: "Plan mit Änderungswünschen zurück in die Planung" };
+    case "work_amend":
+      return { class: "work", detail: `Nachtrag zu ${String(args.target ?? "")}` };
     case "repo_commit_files": {
       const paths = commitPaths(args);
       const branch = typeof args.branch === "string" && args.branch ? args.branch : "?";

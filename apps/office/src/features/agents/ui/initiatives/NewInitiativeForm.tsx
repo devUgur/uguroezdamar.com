@@ -18,7 +18,8 @@ export function NewInitiativeForm({ scope, projects, onCreated }: NewInitiativeF
   const [pending, startTransition] = useTransition();
   const [chosen, setChosen] = useState(projects[0]?.id ?? "");
   const projectId = scope ?? chosen;
-  // The project's profile decides whether the Designer draws it first (O4); Ugur may choose otherwise.
+  // Untouched, the intake decides whether the Designer draws it first, else the project's profile (O4, 05.12.2026);
+  // the box starts as the profile says.
   const profile = projects.find((project) => project.id === projectId)?.profile ?? null;
   const byProfile = profile !== null && DESIGN_PROFILES.includes(profile);
   const [design, setDesign] = useState<boolean | null>(null);
@@ -58,7 +59,7 @@ export function NewInitiativeForm({ scope, projects, onCreated }: NewInitiativeF
             Mit Entwurf: Der Designer zeichnet die Oberfläche, du gibst sie frei, dann wird geplant.
           </FieldLabel>
         </Field>
-        <FieldDescription className="-mt-3">{design === null ? (byProfile ? "Vorgabe des Projektprofils: mit Entwurf." : "Vorgabe des Projektprofils: ohne Entwurf.") : "Deine Wahl für dieses Vorhaben."}</FieldDescription>
+        <FieldDescription className="-mt-3">{design === null ? `Ohne deine Wahl entscheidet der Eingang nach dem Inhalt; das Projektprofil sieht ${byProfile ? "einen Entwurf" : "keinen Entwurf"} vor.` : "Deine Wahl für dieses Vorhaben."}</FieldDescription>
         <Button type="submit" disabled={pending || !projectId} className="self-start">
           {pending ? <Spinner data-icon="inline-start" /> : null}
           Team planen lassen

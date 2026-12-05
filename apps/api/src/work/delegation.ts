@@ -6,6 +6,7 @@ import { threadObjectName } from "../tenancy.ts";
 import { startDelivery, WorkflowError } from "../workflow/engine.ts";
 import { type DelegationRow, reportTaken, roleName } from "./delegation-report.ts";
 import { createInitiative } from "./initiatives.ts";
+import { duplicateNote } from "./similar.ts";
 import { createTask, loadTask, startTaskReview } from "./tasks.ts";
 import { transitionTask } from "./transition.ts";
 
@@ -27,8 +28,10 @@ export interface DelegateInput {
   ticket?: string;
   /** For the developer: a small job alone, without review. */
   quick?: boolean;
-  /** For the product owner: whether the Designer draws it first; left out, the project's profile decides (O4). */
+  /** For the product owner: whether the Designer draws it first; left out, the intake decides, else the profile (O4). */
   design?: boolean;
+  /** For the product owner: plan it even though open work of the project looks the same (work/similar.ts). */
+  separate?: boolean;
 }
 
 export interface DelegateFrom {
@@ -71,6 +74,8 @@ export function refusal(from: string, to: string, depth: number, chain: readonly
 
 async function startFlow(env: Env, caller: Caller, from: DelegateFrom, input: DelegateInput): Promise<{ kind: DelegationRow["kind"]; taskId: string; threadId: string | null; runId: string | null } | { error: string }> {
   if (input.role === "product-owner") {
+    const repeats = input.separate ? null : await duplicateNote(env, from.tenantId, from.projectId, title(input.task), input.task);
+    if (repeats) return { error: repeats };
     const created = await createInitiative(env, caller, { projectId: from.projectId, title: title(input.task), brief: input.task, design: input.design ?? null });
     if ("error" in created) return created;
     const run = await env.DB.prepare("SELECT id FROM workflow_runs WHERE tenant_id = ? AND task_id = ? ORDER BY created_at DESC LIMIT 1").bind(from.tenantId, created.initiativeId).first<{ id: string }>();

@@ -17,7 +17,9 @@ import { ToolInputError, type ToolContext } from "../apps/api/src/tools/port.ts"
 // comes in the same model round as the answer instead of a second one: 14,384.
 // +delegate (orchestration plan O2, 03.12.2026), only in conversations: the Assistent hands work on instead of writing
 // it himself, and lost his writing tools for it: 15,054.
-const SPEC_BUDGET_CHARS = 15_100;
+// +work_amend (05.12.2026), only in conversations: an answer of Ugur goes into the running ticket or initiative instead
+// of a new initiative; with separate on initiative_start and delegate: 15,885.
+const SPEC_BUDGET_CHARS = 15_950;
 
 describe("tool contract", () => {
   it("every registered tool is defined with a schema and a unique name", () => {

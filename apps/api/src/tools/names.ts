@@ -36,6 +36,7 @@ export const TOOL_NAMES = [
   "situation",
   "offer_choices",
   "delegate",
+  "work_amend",
 ] as const;
 
 export type ToolName = (typeof TOOL_NAMES)[number];

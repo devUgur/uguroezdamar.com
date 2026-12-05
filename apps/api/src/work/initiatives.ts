@@ -1,7 +1,7 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { approveGate, approvePlanning, approveReview, atGate, cancelWorkflow, listWorkflows, publishBacklog, retryWorkflow, revisePlanning, skipReview, startPlanning, WorkflowError } from "../workflow/engine.ts";
-import { designIn, designSlug, DESIGN_DIR, profileWantsDesign } from "../workflow/design.ts";
+import { designDecision, designIn, designSlug, DESIGN_DIR, notesOf } from "../workflow/design.ts";
 import { producedBy } from "../workflow/flows.ts";
 import { REVIEW_STEP, patchIn } from "../workflow/review.ts";
 import { patchLines, patchProblems } from "./plan-patch.ts";
@@ -71,7 +71,7 @@ interface InitiativeRow {
 /** The design of an initiative as the office shows it (O4): whether it gets one, and the newest draft with its screens. */
 export interface DesignView {
   wanted: boolean;
-  /** Ugur chose it for this initiative; false when the project's profile decided. */
+  /** Ugur chose it for this initiative; false when the intake or the project's profile decided. */
   chosen: boolean;
   version: number | null;
   text: string | null;
@@ -82,10 +82,10 @@ export interface DesignView {
   pullRequest: string | null;
 }
 
-function designView(row: InitiativeRow, artifact: { version: number; content: string } | undefined): DesignView {
+function designView(row: InitiativeRow, artifact: { version: number; content: string } | undefined, notes: readonly string[]): DesignView {
   const draft = artifact ? designIn(artifact.content) : null;
   return {
-    wanted: row.design !== null ? row.design === 1 : profileWantsDesign(row.profile),
+    wanted: designDecision(row.design, notes, row.profile),
     chosen: row.design !== null,
     version: artifact?.version ?? null,
     text: draft?.text ?? null,
@@ -156,7 +156,11 @@ export async function handleInitiatives(request: Request, env: Env, caller: Call
       review: reviews.find((workflow) => workflow.taskId === row.id) ?? null,
       patch: patches.get(row.id) ?? null,
       sprint: row.sprint ?? null,
-      design: designView(row, artifacts.results.find((artifact) => artifact.initiative_id === row.id && producedBy("planning", artifact.kind) === "design")),
+      design: designView(
+        row,
+        artifacts.results.find((artifact) => artifact.initiative_id === row.id && producedBy("planning", artifact.kind) === "design"),
+        notesOf(artifacts.results.filter((artifact) => artifact.initiative_id === row.id).sort((a, b) => a.created_at - b.created_at)),
+      ),
       questions: questions.results
         .filter((question) => question.initiative_id === row.id)
         .map((question) => ({
