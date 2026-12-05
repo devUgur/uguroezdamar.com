@@ -75,6 +75,7 @@ export class OpenAICompatibleModel implements ModelPort {
       model: request.model,
       messages: request.messages.map((message) => toWire(message, this.options.shortToolCallIds ? shortId : undefined)),
       tools: request.tools?.length ? request.tools.map((tool) => ({ type: "function", function: tool })) : undefined,
+      tool_choice: request.toolChoice === "none" && request.tools?.length ? "none" : undefined,
       temperature: request.temperature,
       max_tokens: request.maxTokens,
       ...this.effort(request.effort),

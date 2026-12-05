@@ -109,6 +109,19 @@ Zuverlässigkeit (*p*) sagt, ob ein Modell brauchbar antwortet; ob seine Arbeit 
 - **Einmal je Schritt:** `model_feedback` hält eine Zeile je Schritt und Modell; sie entsteht vor der Änderung an `model_stats`. Die Urteilsspalten schreibt nur die Wartungsrunde, die Zuverlässigkeit nur der Router: Keiner überschreibt die Spalten des anderen.
 - **Oberfläche:** „Gelernt je Modell“ zeigt die Spalte „Qualität“ mit angenommenen und zurückgegebenen Anteilen; die Schätzung aus dem Namen steht im Tooltip.
 
+### 11. Nachtrag (05.12.2026): Mindestqualität für Arbeit mit Werkzeugen
+
+**Anlass.** Auf dev hatte der Entwurfsschritt eines Vorhabens (UGR-11) keinen Schlüssel für Claude, Gemini lief in die Zeitgrenze, und die Kette fiel auf Llama 3.3 70B (Workers AI) zurück. Das Modell rief 24-mal dasselbe `memory_update` auf, bis die Schrittgrenze griff; sechs Runden endeten so. Die Mindestqualität halbierte nur den Wert, ein schwaches Modell blieb als letzter Platz.
+
+**Entscheidung.** Für Arbeit an einer Aufgabe (ein Schritt eines Ablaufs, ein Ticket) mit Werkzeugen ist die Mindestqualität der Rolle eine Grenze, kein Abschlag (`RouteNeed.floor`, `strategy.ts`):
+
+- Ein Modell, dessen gelernte Qualität darunter liegt, wird nicht versucht; der Plan nennt es mit „unter der Mindestqualität der Rolle“. Eine Wahl im Gespräch oder beim Mitarbeiter (`pinned`, `preferred`) gilt weiter.
+- Im manuellen Modus treten nach der Kette der Rolle höchstens drei Modelle des Katalogs ein, die einen Schlüssel haben und die Grenze erreichen, die stärksten zuerst (`ModelRouter.rescue`).
+- Bleibt kein Modell, das versucht werden darf, endet der Aufruf mit `NO_CAPABLE_MODEL` („Kein geeignetes Modell erreichbar“). Die Ablauf-Engine gibt einen solchen Schritt sofort an den Owner, mit der Bitte um einen Schlüssel oder den Rechner, statt ihn zu wiederholen.
+- Gespräche behalten das Auffüllen am Ende: Dort wartet jemand auf eine Antwort, und eine schwache ist besser als keine.
+
+Die Klasse des Tickets verschiebt die Grenze wie bisher: Ein T0-Ticket darf ein kleines Modell nehmen, ein T4-Ticket nicht.
+
 ## Abgrenzung
 
 - **Gemessen wird die Umsetzung, nicht jede Antwort.** Gesprächsantworten, Pläne und Prüfungen der QA selbst bekommen kein Urteil; ihre Modelle lernen nur Zuverlässigkeit und Tempo.

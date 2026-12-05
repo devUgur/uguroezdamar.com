@@ -37,7 +37,15 @@ export interface RouteNeed {
   withTools: boolean;
   promptTokens: number;
   privateContent: boolean;
+  /**
+   * A step of work with tools (a workflow step, a ticket): a model below the role's quality floor is left out instead of
+   * filling in at the end. A weak model there does not answer worse, it loops (24 identical calls of Llama 3.3 in the
+   * design step, UGR-11, 05.12.2026) and the run is lost. A conversation keeps the fill-in: someone waits for an answer.
+   */
+  floor?: boolean;
 }
+
+export const BELOW_FLOOR = "unter der Mindestqualität der Rolle";
 
 export interface PlannedTarget extends Candidate {
   /** Null in manual order. */
@@ -100,6 +108,13 @@ export function planRoute(input: PlanInput): RoutePlan {
     if (need.promptTokens >= window && !(candidate.source === "pinned")) {
       skipped.push({ provider: candidate.provider, model: candidate.model, reason: `Kontext zu klein (${Math.round(window / 1000)} Tsd. Tokens)` });
       continue;
+    }
+    if (need.floor && need.withTools && !explicit(candidate)) {
+      const quality = learnedQuality(record, candidate.profile.quality);
+      if (quality < need.profile.minQuality) {
+        skipped.push({ provider: candidate.provider, model: candidate.model, reason: `${BELOW_FLOOR} (${quality.toFixed(2)} < ${need.profile.minQuality.toFixed(2)})` });
+        continue;
+      }
     }
     const auto = input.mode !== "manual";
     if (input.mode === "free" && !candidate.free && candidate.source !== "pinned") {

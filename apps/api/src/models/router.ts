@@ -8,7 +8,7 @@ import { DEFAULT_MODEL_CONFIG, DEFAULT_PAID_PRICE } from "./config.ts";
 import { listModelDefaults, loadTenantKeys, type ModelDefault, type TenantKey } from "./credentials.ts";
 import { OpenAICompatibleModel } from "./openai-compatible.ts";
 import type { ChatRequest, ChatResult, ModelPort, Usage } from "./port.ts";
-import { EmptyResponseError, ModelError } from "./port.ts";
+import { EmptyResponseError, ModelError, NO_CAPABLE_MODEL } from "./port.ts";
 import { addUsage, costOf, effectivePrice, type EffectivePrice, type ModelPrice } from "./pricing.ts";
 import { WorkersAiModel } from "./workers-ai.ts";
 import type { SubrequestBudget } from "../runtime/budget.ts";
@@ -16,7 +16,7 @@ import { estimateTokens, isFreeModel, profileOf } from "./capabilities.ts";
 import { isChatModel } from "./discover.ts";
 import { classifyError, coolingDown, emptyStats, learnedQuality, loadModelStats, observe, PROVIDER_ROW, reliability, saveModelStats, statsKey, type AttemptOutcome, type ModelStats } from "./health.ts";
 import { ALIAS_PROFILES, DEFAULT_POLICY, loadRoutingPolicy, profileFor, type RoutingPolicy } from "./policy.ts";
-import { planRoute, PRIVATE_REASON, type Candidate, type CandidateSource, type PlannedTarget, type RouteNeed } from "./strategy.ts";
+import { BELOW_FLOOR, planRoute, PRIVATE_REASON, type Candidate, type CandidateSource, type PlannedTarget, type RouteNeed } from "./strategy.ts";
 
 /** Marker in the attempts of a run: the target was left out because the content is private. The portal reads it. */
 export const PRIVATE_BLOCK = PRIVATE_REASON;
@@ -36,7 +36,12 @@ export interface RouteOptions {
   preferred?: PinnedModel;
   /** The ticket's class (T0–T4, ADR 0043): raises or lowers the quality the automatic modes ask for. */
   tier?: string | null;
+  /** A step of work with tools: no model below the role's quality floor (strategy.ts, RouteNeed.floor). */
+  floor?: boolean;
 }
+
+/** How many models of the catalog may stand in for a manual chain whose own models are all below the floor. */
+const FLOOR_RESCUE = 3;
 
 export interface PinnedModel {
   provider: string;
@@ -286,6 +291,9 @@ export class ModelRouter {
       if (options.privateContent && plan.skipped.some((entry) => entry.reason === PRIVATE_BLOCK)) {
         throw new ModelError(`Dieses Projekt ist privat: Es darf nur ein Modell ohne Datenauswertung antworten (z. B. Claude, OpenAI, Workers AI oder Modal), und keines davon ist für diese Rolle eingetragen. ${attempts.join(" | ")}`, "router", 400);
       }
+      if (plan.skipped.some((entry) => entry.reason.startsWith(BELOW_FLOOR))) {
+        throw new ModelError(`${NO_CAPABLE_MODEL} für "${alias}": Jedes Modell mit Schlüssel liegt ${BELOW_FLOOR}. ${attempts.join(" | ")}`, "router", 503);
+      }
       throw new ModelError(`Kein Modell für "${alias}" im Modus ${this.policy.mode}. ${attempts.join(" | ")}`, "router", 400);
     }
 
@@ -367,6 +375,8 @@ export class ModelRouter {
       }
     }
     await this.learn(outcomes);
+    // Nothing was tried at all: no key for any model that may take the step.
+    if (!tried) throw new ModelError(`${NO_CAPABLE_MODEL} für "${alias}": Für kein zulässiges Modell ist ein Schlüssel hinterlegt. ${attempts.join(" | ")}`, "router", 503);
     throw new ModelError(`All models for "${alias}" failed. ${attempts.join(" | ")}`, "router", lastError instanceof ModelError ? lastError.status : undefined);
   }
 
@@ -392,6 +402,7 @@ export class ModelRouter {
       withTools: Boolean(request.tools?.length),
       promptTokens: estimateTokens([...texts, ...tools]),
       privateContent: options.privateContent === true,
+      floor: options.floor === true,
     };
   }
 
@@ -404,7 +415,8 @@ export class ModelRouter {
     const list = explicit.filter(([choice]) => choice && this.offers(choice)).map(([choice, source]) => this.candidate(choice!, source));
     if (this.policy.mode === "manual") {
       const chosen = this.defaults.find((entry) => entry.alias === alias);
-      return [...list, ...this.ordered(alias).map((target) => this.candidate(target, chosen && sameTarget(target, chosen) ? "default" : "chain"))];
+      const chain = this.ordered(alias).map((target) => this.candidate(target, chosen && sameTarget(target, chosen) ? "default" : "chain"));
+      return [...list, ...chain, ...(options.floor ? this.rescue(alias, options, chain) : [])];
     }
     const chain = (this.config.aliases[alias] ?? []).filter((target) => this.hasCredentials(target.provider)).map((target) => this.candidate(target, "chain"));
     const catalog = Object.entries(this.config.providers)
@@ -412,6 +424,25 @@ export class ModelRouter {
       // A list stored before a filter existed can still hold non-chat ids; they never become candidates.
       .flatMap(([id, provider]) => (provider.models ?? []).filter((model) => isChatModel(model.id)).map((model) => this.candidate({ provider: id, model: model.id }, "catalog")));
     return [...list, ...chain, ...catalog];
+  }
+
+  /**
+   * A step of work in manual mode whose chain may run dry above the floor (no key for the strong models, the rest too
+   * weak): the strongest models of the catalog that have a key and reach the floor stand in after the chain, at most
+   * FLOOR_RESCUE of them. Better a capable model the owner did not list than a weak one that loops.
+   */
+  private rescue(alias: string, options: RouteOptions, chain: Candidate[]): Candidate[] {
+    const floor = profileFor(alias, this.policy.priority, options.tier).minQuality;
+    const listed = new Set(chain.map((candidate) => statsKey(candidate.provider, candidate.model)));
+    return Object.entries(this.config.providers)
+      .filter(([id, provider]) => provider.autoRoute !== false && this.hasCredentials(id))
+      .flatMap(([id, provider]) => (provider.models ?? []).filter((model) => isChatModel(model.id)).map((model) => this.candidate({ provider: id, model: model.id }, "catalog")))
+      .filter((candidate) => !listed.has(statsKey(candidate.provider, candidate.model)) && candidate.profile.tools)
+      .map((candidate) => ({ candidate, quality: learnedQuality(this.stats.get(statsKey(candidate.provider, candidate.model)), candidate.profile.quality) }))
+      .filter((entry) => entry.quality >= floor)
+      .sort((a, b) => b.quality - a.quality)
+      .slice(0, FLOOR_RESCUE)
+      .map((entry) => entry.candidate);
   }
 
   private candidate(choice: PinnedModel, source: CandidateSource): Candidate {

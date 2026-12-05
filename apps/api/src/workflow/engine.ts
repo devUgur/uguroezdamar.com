@@ -27,6 +27,7 @@ import { type MachineProgress, machineProgress } from "./progress.ts";
 import { startStep, type WorkflowRunRow } from "./steps.ts";
 import { parkStep, SeatWait, takeWait, waitingSteps } from "./waits.ts";
 import { OPEN, workflowRuns } from "./run-store.ts";
+import { AUTO_PREFIX, AUTO_RETRIES, GAP_PREFIX, noModelNote, resultGap, retryHelps, retryNote } from "./recovery.ts";
 
 /**
  * The workflow engine on SQL (ADR 0040 P3, ADR 0041). A step is an agent run; when the run ends, the runtime reports
@@ -287,21 +288,28 @@ export async function stepFinished(env: Env, input: { tenantId: string; threadId
     return true;
   }
 
-  // Read once: the handoff names them and the scorers rate them.
   const produced = producedBy(run.kind, step.step);
-  const facts = input.outcome === "done" && produced === "code" && run.project_id
+  const artifacts = writesArtifacts(run.kind);
+  // Questions to Ugur come first: with his answers the step runs again anyway.
+  const asks = input.outcome === "done" && artifacts ? await openQuestions(env, run) : 0;
+  // A step is done only when it delivered what it produces (recovery.ts); a gap is a failed pass, not a result.
+  const gap = input.outcome === "done" && !asks ? await resultGap(env, run, produced, input.output) : null;
+  const delivered = input.outcome === "done" && !gap;
+  // Read once: the handoff names them and the scorers rate them.
+  const facts = delivered && produced === "code" && run.project_id
     ? await deliveryFacts(env.DB, run.tenant_id, run.project_id, run.task_id).catch(() => null)
     : null;
-  const summary = input.outcome === "done" ? stepSummary(input.output, facts) : input.output.slice(0, 2_000);
+  const summary = delivered ? stepSummary(input.output, facts) : `${gap ? `${GAP_PREFIX} ${gap}\n\n` : ""}${input.output}`.slice(0, 2_000);
   const closed = await env.DB.prepare(
     "UPDATE workflow_steps SET status = ?, summary = ?, finished_at = unixepoch() WHERE tenant_id = ? AND id = ? AND status IN ('running', 'waiting_approval')",
   )
-    .bind(input.outcome === "done" ? "done" : "failed", summary, input.tenantId, step.id)
+    .bind(delivered ? "done" : "failed", summary, input.tenantId, step.id)
     .run();
   if (!closed.meta.changes) return true;
 
-  if (input.outcome !== "done") {
-    await waitForOwner(env, run, `${stepLabel(run.kind, step.step)} ist nicht durchgelaufen: ${input.output.slice(0, 500)}`, true);
+  if (!delivered) {
+    if (input.outcome === "cancelled") await waitForOwner(env, run, `${stepLabel(run.kind, step.step)} wurde abgebrochen: ${input.output.slice(0, 500)}`, true);
+    else await recover(env, run, { id: step.id, step: step.step }, input.output, gap);
     return true;
   }
   await scoreStep(env.DB, { tenantId: run.tenant_id, stepId: step.id, runId: run.id, agentId: step.agent_id }, {
@@ -312,7 +320,7 @@ export async function stepFinished(env: Env, input: { tenantId: string; threadId
     facts,
     review: produced === "verdict" ? await latestReview(env.DB, run.task_id) : null,
   });
-  if (writesArtifacts(run.kind)) {
+  if (artifacts) {
     // The full answer is the step's artifact; the next roles read it, Ugur sees it in the office.
     await env.DB.prepare(
       `INSERT INTO planning_artifacts (tenant_id, initiative_id, kind, version, content, agent_id, thread_id)
@@ -320,9 +328,8 @@ export async function stepFinished(env: Env, input: { tenantId: string; threadId
     )
       .bind(input.tenantId, run.task_id, step.step, input.tenantId, run.task_id, step.step, input.output.slice(0, 60_000), step.agent_id, input.threadId)
       .run();
-    const open = await env.DB.prepare("SELECT COUNT(*) AS n FROM owner_questions WHERE tenant_id = ? AND initiative_id = ? AND answer IS NULL").bind(input.tenantId, run.task_id).first<{ n: number }>();
-    if (open?.n) {
-      await waitForOwner(env, run, `${open.n} Rückfrage(n) an dich. Mit deinen Antworten läuft „${stepLabel(run.kind, step.step)}“ erneut.`);
+    if (asks) {
+      await waitForOwner(env, run, `${asks} Rückfrage(n) an dich. Mit deinen Antworten läuft „${stepLabel(run.kind, step.step)}“ erneut.`);
       return true;
     }
     // A gated step holds the flow until Ugur approves its result or asks for changes (O4: the design before the plan).
@@ -334,6 +341,46 @@ export async function stepFinished(env: Env, input: { tenantId: string; threadId
   }
   await advance(env, run, step.step, input.output);
   return true;
+}
+
+async function openQuestions(env: Env, run: WorkflowRunRow): Promise<number> {
+  const open = await env.DB.prepare("SELECT COUNT(*) AS n FROM owner_questions WHERE tenant_id = ? AND initiative_id = ? AND answer IS NULL").bind(run.tenant_id, run.task_id).first<{ n: number }>();
+  return Number(open?.n ?? 0);
+}
+
+/**
+ * A pass failed or did not deliver: it runs again by itself, told why, at most AUTO_RETRIES times in a row (recovery.ts).
+ * QA has its own way back through its verdict, and a step no capable model can take waits for Ugur at once.
+ */
+async function recover(env: Env, run: WorkflowRunRow, row: { id: string; step: string }, output: string, gap: string | null): Promise<void> {
+  const label = stepLabel(run.kind, row.step);
+  const why = gap ? `${label} ist unvollständig: ${gap}` : `${label} ist nicht durchgelaufen: ${output.slice(0, 500)}`;
+  if (!gap && !retryHelps(output)) {
+    await waitForOwner(env, run, noModelNote(label, output), true);
+    return;
+  }
+  if (producedBy(run.kind, row.step) === "verdict") {
+    await waitForOwner(env, run, why, true);
+    return;
+  }
+  // The passes of this step before this one, newest first: those the engine already repeated, in a row, count.
+  const { results } = await env.DB.prepare("SELECT id, summary FROM workflow_steps WHERE tenant_id = ? AND run_id = ? AND step = ? ORDER BY started_at DESC, rowid DESC LIMIT 10")
+    .bind(run.tenant_id, run.id, row.step).all<{ id: string; summary: string | null }>();
+  const before = results.filter((entry) => entry.id !== row.id);
+  const repeated = before.findIndex((entry) => !entry.summary?.startsWith(AUTO_PREFIX));
+  const retries = repeated === -1 ? before.length : repeated;
+  if (retries >= AUTO_RETRIES) {
+    await waitForOwner(env, run, `${why} Die Plattform hat den Schritt schon ${retries}-mal selbst wiederholt.`, true);
+    return;
+  }
+  await env.DB.prepare("UPDATE workflow_steps SET summary = ? || COALESCE(summary, '') WHERE tenant_id = ? AND id = ?").bind(`${AUTO_PREFIX} `, run.tenant_id, row.id).run();
+  const hint = retryNote(gap, output);
+  try {
+    const again = await startOrWait(env, workflowCaller(run.tenant_id), run, row.step, row.step === codeStep(run.kind) ? await withBranch(env, run, hint) : hint, (await attemptsOf(env, run, row.step)) + 1);
+    if (again) await changed(env, run, "running", row.step, `neuer Durchgang (${retries + 1}. automatische Wiederholung)`);
+  } catch (error) {
+    await waitForOwner(env, run, `${why} Der neue Durchgang konnte nicht starten: ${error instanceof Error ? error.message : String(error)}`, true);
+  }
 }
 
 /** Rounds of implementation before Ugur decides; a QA rework also counts as a round. */

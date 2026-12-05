@@ -124,6 +124,46 @@ describe("platform agent loop", () => {
     expect(await runAgentLoop(deps)).toMatchObject({ kind: "step_limit", steps: 24 });
   });
 
+  it("lets the last round answer in text instead of stopping empty-handed", async () => {
+    const requests: { messages: ChatMessage[]; toolChoice?: string }[] = [];
+    const { deps, messages } = harness([toolTurn("repo_read_file", { path: "a" }), toolTurn("repo_read_file", { path: "b" }), answer("Entwurf: …")], { maxSteps: 3 });
+    const model = deps.model;
+    deps.model = async (request, onDelta) => {
+      requests.push({ messages: request.messages, toolChoice: request.toolChoice });
+      return model(request, onDelta);
+    };
+    expect(await runAgentLoop(deps)).toEqual({ kind: "done", reply: "Entwurf: …", steps: 3 });
+    expect(requests.map((request) => request.toolChoice)).toEqual([undefined, undefined, "none"]);
+    expect(requests[2]?.messages.at(-1)?.content).toContain("Letzte Runde");
+    // The reminder steers only that call; the chat keeps no message Ugur did not write.
+    expect(messages.some((message) => message.role === "user" && message.content?.includes("Letzte Runde"))).toBe(false);
+  });
+
+  it("runs no tool in the last round even when the provider ignores the ban", async () => {
+    const { deps, messages, events } = harness([toolTurn("repo_read_file", { path: "a" })], { maxSteps: 1 });
+    expect(await runAgentLoop(deps)).toMatchObject({ kind: "step_limit", steps: 1 });
+    expect(events.some((event) => event.type === "tool_call")).toBe(false);
+    // Every call has its result, so the conversation can go on.
+    expect(messages.at(-1)).toMatchObject({ role: "tool", toolCallId: "c1" });
+  });
+
+  it("refuses a call repeated with the same arguments and wraps the run up when it keeps repeating", async () => {
+    const same = () => toolTurn("repo_read_file", { path: "AGENTS.md" });
+    const choices: (string | undefined)[] = [];
+    let runs = 0;
+    const { deps, messages } = harness([same(), same(), same(), same(), same(), answer("Ergebnis aus dem Gelesenen.")]);
+    deps.tools = deps.tools.map((tool) => (tool.spec.name === "repo_read_file" ? { ...tool, run: async () => ((runs += 1), { content: "x" }) } : tool));
+    const model = deps.model;
+    deps.model = async (request, onDelta) => {
+      choices.push(request.toolChoice);
+      return model(request, onDelta);
+    };
+    expect(await runAgentLoop(deps)).toMatchObject({ kind: "done", reply: "Ergebnis aus dem Gelesenen.", steps: 6 });
+    expect(runs).toBe(2);
+    expect(messages.filter((message) => message.role === "tool" && message.content?.includes("schon mehrmals")).length).toBe(3);
+    expect(choices).toEqual([undefined, undefined, undefined, undefined, undefined, "none"]);
+  });
+
   it("sends a reminder when a turn only announces work, without storing it as a chat message", async () => {
     const requests: ChatMessage[][] = [];
     const { deps, messages, events } = harness([

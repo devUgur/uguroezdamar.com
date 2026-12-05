@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Env } from "../apps/api/src/env.ts";
+import { NO_CAPABLE_MODEL } from "../apps/api/src/models/port.ts";
 import { stepFinished } from "../apps/api/src/workflow/engine.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
@@ -156,17 +157,28 @@ describe("delivery workflow", () => {
     expect(chats.at(-1)?.text).toContain("Grund, warum der Ablauf wartete");
   });
 
-  it("hands a failed step to Ugur, lets him retry it, and can be cancelled", async () => {
-    const { request, env, db } = setup();
+  it("repeats a failed step by itself twice, then hands it to Ugur, lets him retry it, and can be cancelled", async () => {
+    const { request, env, db, chats } = setup();
     const taskId = await readyTask(request);
     await request(`/api/tasks/${taskId}/delivery`, { method: "POST" });
-    const first = await openStep(db);
-    await stepFinished(env, { tenantId: "owner", threadId: first!.thread_id, outcome: "failed", output: "Modell nicht erreichbar" });
-    expect(await db.prepare("SELECT status, note FROM workflow_runs WHERE task_id = ?").bind(taskId).first()).toMatchObject({ status: "waiting_owner" });
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      const open = await openStep(db);
+      expect(open).toMatchObject({ step: "implement", attempt });
+      await stepFinished(env, { tenantId: "owner", threadId: open!.thread_id, outcome: "failed", output: "Ich habe nach 24 Schritten angehalten, damit nichts aus dem Ruder läuft." });
+      // The engine runs it again itself and tells the new pass why.
+      expect(await db.prepare("SELECT status FROM workflow_runs WHERE task_id = ?").bind(taskId).first()).toMatchObject({ status: "running" });
+      expect(chats.at(-1)?.text).toContain("Schrittlimit erreicht");
+    }
+    const third = await openStep(db);
+    expect(third).toMatchObject({ step: "implement", attempt: 3 });
+    await stepFinished(env, { tenantId: "owner", threadId: third!.thread_id, outcome: "failed", output: "Modell nicht erreichbar" });
+    const held = await db.prepare("SELECT status, note FROM workflow_runs WHERE task_id = ?").bind(taskId).first<{ status: string; note: string }>();
+    expect(held).toMatchObject({ status: "waiting_owner" });
+    expect(held?.note).toContain("2-mal selbst wiederholt");
     expect((await db.prepare("SELECT status FROM tasks WHERE id = ?").bind(taskId).first())?.status).toBe("blocked");
 
     expect((await request(`/api/tasks/${taskId}/delivery/retry`, { method: "POST" })).status).toBe(200);
-    expect(await openStep(db)).toMatchObject({ step: "implement", attempt: 2 });
+    expect(await openStep(db)).toMatchObject({ step: "implement", attempt: 4 });
     expect((await db.prepare("SELECT status FROM tasks WHERE id = ?").bind(taskId).first())?.status).toBe("in_progress");
 
     const retried = await openStep(db);
@@ -178,6 +190,18 @@ describe("delivery workflow", () => {
     expect((await db.prepare("SELECT status FROM workflow_runs WHERE task_id = ?").bind(taskId).first())?.status).toBe("cancelled");
     // a run that ends after the cancel changes nothing
     expect(await stepFinished(env, { tenantId: "owner", threadId: "unbekannt", outcome: "done", output: "" })).toBe(false);
+  });
+
+  it("hands a step no capable model can take to Ugur at once, without repeating it", async () => {
+    const { request, env, db } = setup();
+    const taskId = await readyTask(request);
+    await request(`/api/tasks/${taskId}/delivery`, { method: "POST" });
+    const first = await openStep(db);
+    await stepFinished(env, { tenantId: "owner", threadId: first!.thread_id, outcome: "failed", output: `Das Modell hat nicht geantwortet: ${NO_CAPABLE_MODEL} für "coder": …` });
+    const held = await db.prepare("SELECT status, note FROM workflow_runs WHERE task_id = ?").bind(taskId).first<{ status: string; note: string }>();
+    expect(held).toMatchObject({ status: "waiting_owner" });
+    expect(held?.note).toContain("Hinterlege einen Schlüssel");
+    expect(await openStep(db)).toBeNull();
   });
 
   it("only takes tasks that are ready", async () => {

@@ -153,16 +153,25 @@ describe("the design before the plan (orchestration plan O4)", () => {
     expect(await designForTicket(h.env as Env, "owner", "tk", 22_000)).toBe("");
   });
 
-  it("refuses to approve the plan while the design waits, and a design that cannot be used", async () => {
+  it("never puts a design without wireframes before Ugur: it is drawn again, then he hears why", async () => {
     const h = await office("website");
     const id = await h.start();
     await h.finish("Ziel klar.\nÜbergabe:\n- ok");
-    await h.finish("Nur ein Satz.");
-    expect(await h.run(id)).toEqual({ status: "awaiting_acceptance", step: "design" });
-    const refused = await h.request(`/api/initiatives/${id}/approve`, { method: "POST", headers: OWNER });
-    expect(refused.status).toBe(409);
-    expect((refused.body as { error: string }).error).toMatch(/Kein Wireframe/);
-    expect(await h.run(id)).toEqual({ status: "awaiting_acceptance", step: "design" });
+    // The answer of the looping model of UGR-11 (05.12.2026): it claims a design it never drew.
+    const claim = "Übergabe:\n- Der Entwurf ist in docs/design/ abgelegt\n- Die Plattform hat den Entwurf als docs/design/ ins Repository gelegt";
+    for (let attempt = 2; attempt <= 3; attempt += 1) {
+      await h.finish(claim);
+      expect(await h.run(id)).toEqual({ status: "running", step: "design" });
+      expect(h.prompts.at(-1)?.agentId).toBe("designer");
+      expect(h.prompts.at(-1)?.text).toContain("Kein Wireframe");
+    }
+    await h.finish(claim);
+    expect(await h.run(id)).toEqual({ status: "waiting_owner", step: "design" });
+    const note = await h.db.prepare("SELECT note FROM workflow_runs WHERE task_id = ?").bind(id).first<{ note: string }>();
+    expect(note?.note).toContain("Entwurf ist unvollständig");
+    // No artifact of the claims: nothing to approve, and the plan never reads them.
+    expect((await h.db.prepare("SELECT COUNT(*) AS n FROM planning_artifacts WHERE initiative_id = ? AND kind = 'design'").bind(id).first<{ n: number }>())?.n).toBe(0);
+    expect((await h.request(`/api/initiatives/${id}/approve`, { method: "POST", headers: OWNER })).status).toBe(409);
   });
 
   it("follows the project's profile unless Ugur chose for the initiative", async () => {

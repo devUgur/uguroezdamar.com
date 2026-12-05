@@ -628,6 +628,8 @@ export class ThreadRuntime implements AgentRuntimePort {
             privateContent: strict,
             // The ticket's class steers how much quality the automatic modes ask for (ADR 0066).
             tier: own ? (taskIntelligence?.model_tier ?? null) : null,
+            // Work on a task (a workflow step, a ticket) needs a model that can work with tools; a weak one loops.
+            floor: own && Boolean(run.taskId),
           },
         );
       } catch (error) {

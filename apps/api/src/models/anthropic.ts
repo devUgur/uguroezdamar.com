@@ -51,6 +51,7 @@ export class AnthropicModel implements ModelPort {
           description: tool.description,
           input_schema: tool.parameters as Anthropic.Beta.Messages.BetaTool.InputSchema,
         })),
+        ...(request.toolChoice === "none" && request.tools?.length ? { tool_choice: { type: "none" as const } } : {}),
         ...(fallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
       });
       if (onDelta) stream.on("text", (text) => onDelta(text));

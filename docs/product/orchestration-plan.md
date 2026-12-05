@@ -430,6 +430,21 @@ Die Auswahlen `conversation`, `retry`, `cancel`, `team` und `approve_plan` setzt
 
 **Tests:** `tests/api-skill-installs.test.ts`, auf SQLite und Postgres.
 
+## 5f. Selbstheilung der Schritte (05.12.2026)
+
+**Anlass.** Ein Nachtrag zu zwei Tickets wurde ein eigenes Vorhaben mit Entwurfsschritt. Der Designer lief auf einem zu schwachen Modell und hielt sechsmal an der Schrittgrenze an; jede Runde landete als „wartet auf dich“ beim Owner, und „Erneut versuchen“ wiederholte denselben Fehler.
+
+**Was gebaut ist.**
+
+- **Letzte Runde ohne Werkzeuge** (`runtime/loop.ts`): Der letzte Schritt eines Laufs ruft das Modell mit `toolChoice: "none"` und dem Hinweis, jetzt das Ergebnis zu liefern. Ein Lauf an der Grenze endet mit dem, was er hat, statt leer.
+- **Wiederholte Aufrufe** (`runtime/loop.ts`): Derselbe Aufruf mit denselben Argumenten wird ab dem dritten Mal nicht ausgeführt und mit einem Hinweis beantwortet; ab dem fünften geht der Lauf in seine letzte Runde.
+- **Ergebnis je Baustein** (`workflow/recovery.ts`): Ein Schritt ist erst fertig, wenn er liefert, was er herstellt: Text für jedes Artefakt, Wireframes für einen Entwurf, ein Backlog für einen Plan. Ein Ziel behält seinen Weg: Eine lückenhafte PRODUCT.md sieht der Owner mit ihren Mängeln und schickt sie zurück (ADR 0059). Was fehlt, ist ein gescheiterter Durchgang; es wird weder Artefakt noch Übergabe.
+- **Automatische Wiederholung** (`workflow/engine.ts`, `recover`): Ein gescheiterter oder unvollständiger Durchgang läuft bis zu zweimal in Folge von selbst erneut, mit dem Grund im Auftrag. Erst danach wartet der Ablauf auf den Owner, und der Hinweis sagt, wie oft schon wiederholt wurde. Die QA geht weiter über ihr Urteil; ein Schritt ohne geeignetes Modell wartet sofort (ADR 0066, Abschnitt 11).
+
+**Offen.** Der Assistent legt für eine Antwort auf eine offene Frage noch ein neues Vorhaben an, statt laufende Arbeit zu ergänzen, und der Entwurfsschritt folgt dem Profil statt dem Inhalt; ein Ticket, das nur der Owner abschließen kann (Messung am Gerät), kann nicht automatisch durchlaufen.
+
+**Tests:** `tests/api-agent-loop.test.ts`, `tests/api-model-routing.test.ts`, `tests/delivery-workflow.test.ts`, `tests/design-step.test.ts`.
+
 ## 6. Entscheidungen des Owners
 
 | # | Frage | Vorschlag oder Entscheidung |

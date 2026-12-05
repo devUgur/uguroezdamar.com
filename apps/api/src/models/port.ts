@@ -34,6 +34,11 @@ export interface ChatRequest {
   model: string;
   messages: ChatMessage[];
   tools?: ToolSpec[];
+  /**
+   * "none": the model must answer in text although tools are listed (the last round of a run). The tools stay in the
+   * request because earlier turns used them; a provider that cannot forbid them gets none.
+   */
+  toolChoice?: "auto" | "none";
   temperature?: number;
   maxTokens?: number;
   /** How hard the model should think, where the provider supports it; otherwise ignored. */
@@ -66,6 +71,13 @@ export interface ModelPort {
   /** With onDelta the adapter streams and reports the answer text as it arrives, if it can. */
   chat(request: ChatRequest, onDelta?: (text: string) => void): Promise<ChatResult>;
 }
+
+/**
+ * The router found no model it may try: none has a key, or every one that has is below the quality a step of work
+ * needs (strategy.ts, floor). Retrying the same step changes nothing until a key or a model is added, so the workflow
+ * engine hands such a step to Ugur at once and says why.
+ */
+export const NO_CAPABLE_MODEL = "Kein geeignetes Modell erreichbar";
 
 export class ModelError extends Error {
   constructor(

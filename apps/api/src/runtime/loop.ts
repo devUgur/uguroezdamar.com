@@ -40,7 +40,7 @@ export interface LoopDeps {
   system: ChatMessage;
   /** The thread so far; a store may answer later (shared SQL, ADR 0045). */
   history: { recent(): ChatMessage[] | Promise<ChatMessage[]>; append(message: ChatMessage): void | Promise<void> };
-  model(request: { messages: ChatMessage[]; tools: ToolSpec[] }, onDelta: (text: string) => void): Promise<ModelTurn>;
+  model(request: { messages: ChatMessage[]; tools: ToolSpec[]; toolChoice?: "auto" | "none" }, onDelta: (text: string) => void): Promise<ModelTurn>;
   /** Tools this agent may use. */
   tools: Tool[];
   context: ToolContext;
@@ -88,22 +88,47 @@ export function preview(value: unknown, maxChars = PREVIEW_CHARS): string {
   return text.length > maxChars ? `${text.slice(0, maxChars)}…` : text;
 }
 
+/**
+ * A call repeated with the same arguments brings nothing new (24 identical memory_update calls of a weak model, UGR-11,
+ * 05.12.2026). From the third time it is refused with a hint; from the fifth the run goes to its last round.
+ */
+export const REPEAT_REFUSE = 3;
+export const REPEAT_STOP = 5;
+const REPEATED =
+  "Diesen Aufruf hast du mit denselben Argumenten schon mehrmals gemacht; sein Ergebnis steht oben und ändert sich nicht. Mach mit etwas anderem weiter oder liefere dein Ergebnis.";
+/**
+ * The last round of a run answers in text (the model is told so and, where the provider allows it, may call no tool):
+ * a run that reached its step limit still delivers what it has instead of stopping empty-handed.
+ */
+const FINAL: ChatMessage = {
+  role: "user",
+  content:
+    "Letzte Runde dieses Laufs: Es gibt keine Werkzeuge mehr. Liefere jetzt dein Ergebnis vollständig und in der Form, die dein Auftrag verlangt, aus dem, was du bisher gelesen hast. Was du nicht mehr prüfen konntest, nennst du ausdrücklich als offen.",
+};
+const NO_TOOLS_LEFT = JSON.stringify({ error: "In der letzten Runde gibt es keine Werkzeuge mehr." });
+
 export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
   const specs = deps.tools.map((tool) => tool.spec);
   let step = deps.stepsDone;
   let nudges = 0;
   let nudgeNext = false;
+  let wrapUp = false;
+  const repeats = new Map<string, number>();
 
   while (step < deps.maxSteps) {
     if (deps.budget.remaining < STEP_RESERVE) return { kind: "paused", steps: step };
     step += 1;
     await deps.emit({ type: "thinking", data: { step } });
+    const last = specs.length > 0 && (wrapUp || step === deps.maxSteps);
 
     let turn: ModelTurn;
     try {
-      const reminder = nudgeNext ? [NUDGE] : [];
+      const reminder = last ? [FINAL] : nudgeNext ? [NUDGE] : [];
       nudgeNext = false;
-      turn = await deps.model({ messages: [deps.system, ...(await deps.history.recent()), ...reminder], tools: specs }, (text) => deps.delta(step, text));
+      turn = await deps.model(
+        { messages: [deps.system, ...(await deps.history.recent()), ...reminder], tools: specs, ...(last ? { toolChoice: "none" as const } : {}) },
+        (text) => deps.delta(step, text),
+      );
     } catch (error) {
       if (error instanceof BudgetExhausted) return { kind: "paused", steps: step - 1 };
       const message = error instanceof Error ? error.message : String(error);
@@ -130,6 +155,17 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
     await deps.history.append(turn.message);
 
     const calls = turn.message.toolCalls ?? [];
+    if (last && calls.length && !calls.every((call) => (deps.finalTools ?? []).includes(call.name))) {
+      // A provider that ignored the ban: every call gets a result so the conversation stays valid, none runs.
+      for (const call of calls) await deps.history.append({ role: "tool", toolCallId: call.id, content: NO_TOOLS_LEFT });
+      const content: unknown = turn.message.content;
+      const text = (typeof content === "string" ? content : "").trim();
+      if (text) {
+        await deps.emit({ type: "message", data: { text, step } });
+        return { kind: "done", reply: text, steps: step };
+      }
+      break;
+    }
     const final = deps.finalTools ?? [];
     if (calls.length && calls.every((call) => final.includes(call.name))) {
       let refused = false;
@@ -147,7 +183,7 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
     }
     if (!calls.length) {
       // The reminder is not stored: it only steers the next model call, so the chat shows no message Ugur did not write.
-      if (nudges < MAX_NUDGES && specs.length && announcesUndoneWork(turn.message.content ?? "")) {
+      if (!last && nudges < MAX_NUDGES && specs.length && announcesUndoneWork(turn.message.content ?? "")) {
         nudges += 1;
         nudgeNext = true;
         continue;
@@ -168,6 +204,16 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
           toolCallId: call.id,
           content: JSON.stringify({ deferred: true, note: "Neue Etappe: rufe dieses Werkzeug erneut auf." }),
         });
+        continue;
+      }
+      const key = `${call.name}\u0000${call.arguments}`;
+      const seen = (repeats.get(key) ?? 0) + 1;
+      repeats.set(key, seen);
+      if (seen >= REPEAT_REFUSE) {
+        if (seen >= REPEAT_STOP) wrapUp = true;
+        await deps.emit({ type: "tool_call", data: { tool: call.name, callId: call.id, args: preview(call.arguments), step } });
+        await deps.emit({ type: "tool_result", data: { tool: call.name, callId: call.id, ok: false, preview: `${seen}. gleicher Aufruf, nicht ausgeführt`, step } });
+        await deps.history.append({ role: "tool", toolCallId: call.id, content: JSON.stringify({ error: REPEATED, repeated: seen }) });
         continue;
       }
       const output = await runTool(call, deps, step);

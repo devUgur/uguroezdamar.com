@@ -6,9 +6,9 @@ import { isFreeModel, parameterCount, profileOf, qualityOf } from "../apps/api/s
 import { DEFAULT_MODEL_CONFIG } from "../apps/api/src/models/config.ts";
 import { classifyError, emptyStats, observe, reliability, sampleBeta, type ModelStats } from "../apps/api/src/models/health.ts";
 import { profileFor } from "../apps/api/src/models/policy.ts";
-import { ModelError } from "../apps/api/src/models/port.ts";
+import { ModelError, NO_CAPABLE_MODEL } from "../apps/api/src/models/port.ts";
 import { ModelRouter, priceOf } from "../apps/api/src/models/router.ts";
-import { planRoute, type Candidate } from "../apps/api/src/models/strategy.ts";
+import { BELOW_FLOOR, planRoute, type Candidate } from "../apps/api/src/models/strategy.ts";
 import { runMaintenance } from "../apps/api/src/maintenance.ts";
 import { pgliteSql } from "../apps/api/src/node/postgres.ts";
 import { sqliteD1 } from "./_helpers/sqlite-d1.ts";
@@ -204,10 +204,49 @@ describe("strategy", () => {
     expect(plan.skipped[0]?.provider).toBe("nvidia");
   });
 
+  it("leaves a model below the role's floor out of a step of work, unless it was chosen", () => {
+    const weak = candidate("workers-ai", "@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+    const strong = candidate("gemini", "gemini-flash-latest");
+    const planner = { ...need, profile: profileFor("planner-strong", "balanced") };
+    const conversation = planRoute({ ...base, mode: "manual", need: planner, candidates: [strong, weak] });
+    expect(conversation.targets.map((target) => target.provider)).toEqual(["gemini", "workers-ai"]);
+    const work = planRoute({ ...base, mode: "manual", need: { ...planner, floor: true }, candidates: [strong, weak] });
+    expect(work.targets.map((target) => target.provider)).toEqual(["gemini"]);
+    expect(work.skipped[0]).toMatchObject({ provider: "workers-ai", reason: expect.stringContaining(BELOW_FLOOR) });
+    const chosen = planRoute({ ...base, mode: "manual", need: { ...planner, floor: true }, candidates: [{ ...weak, source: "pinned" }] });
+    expect(chosen.targets.map((target) => target.provider)).toEqual(["workers-ai"]);
+    // Text only: the floor guards work with tools.
+    expect(planRoute({ ...base, mode: "manual", need: { ...planner, floor: true, withTools: false }, candidates: [weak] }).targets).toHaveLength(1);
+  });
+
   it("spreads the first attempts over providers, so one exhausted account does not take them all", () => {
     const nvidia = ["moonshotai/kimi-k2-instruct", "qwen/qwen3-coder-480b-a35b-instruct", "openai/gpt-oss-120b"].map((model) => candidate("nvidia", model));
     const plan = planRoute({ ...base, mode: "auto", candidates: [...nvidia, candidate("openrouter", "z-ai/glm-4.6:free")] });
     expect(plan.targets.slice(0, 3).map((target) => target.provider)).toContain("openrouter");
+  });
+});
+
+describe("router for a step of work", () => {
+  const tools = [{ name: "t", description: "", parameters: {} }];
+
+  it("says no capable model is reachable instead of handing the step to a weak one", async () => {
+    stubProviders(() => answer("x"));
+    const { env } = setup();
+    const router = await ModelRouter.load(env, "owner", { random: () => 0.5 });
+    // No key for Claude or Gemini: only Workers AI's Llama is left, below the planner's floor.
+    await expect(router.chat("planner-strong", { messages: [{ role: "user", content: "Entwirf" }], tools }, { floor: true })).rejects.toThrow(NO_CAPABLE_MODEL);
+    // A conversation still gets an answer from it.
+    expect((await router.chat("planner-strong", { messages: [{ role: "user", content: "Hallo" }], tools })).target.provider).toBe("workers-ai");
+  });
+
+  it("lets a strong catalog model with a key stand in when the manual chain runs dry above the floor", async () => {
+    const calls = stubProviders((model) => answer(`von ${model}`));
+    const { call, env } = setup();
+    await call("/api/providers/nvidia/key", { method: "PUT", body: { apiKey: NVIDIA_KEY }, scopes: "providers:write" });
+    const router = await ModelRouter.load(env, "owner", { random: () => 0.5 });
+    const result = await router.chat("planner-strong", { messages: [{ role: "user", content: "Entwirf" }], tools }, { floor: true });
+    expect(result.target.provider).toBe("nvidia");
+    expect(calls.every((entry) => entry.host === "integrate.api.nvidia.com")).toBe(true);
   });
 });
 
