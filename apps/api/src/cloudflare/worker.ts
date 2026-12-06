@@ -1,5 +1,5 @@
 import api from "../index.ts";
-import { runMaintenance } from "../maintenance.ts";
+import { clockWork } from "../maintenance.ts";
 import { platformFrom, type CloudflareBindings } from "./platform.ts";
 
 /**
@@ -18,8 +18,8 @@ export default {
   fetch(request: Request, bindings: CloudflareBindings, ctx: ExecutionContext): Promise<Response> {
     return api.fetch(request, platformFrom(bindings), ctx);
   },
-  /** Cron (wrangler.jsonc "triggers"): closes workflow steps that stopped reporting. */
-  scheduled(_controller: ScheduledController, bindings: CloudflareBindings, ctx: ExecutionContext): void {
-    ctx.waitUntil(runMaintenance(platformFrom(bindings)).catch((error: unknown) => console.error("maintenance failed", error instanceof Error ? error.message : error)));
+  /** Cron (wrangler.jsonc "triggers"): the maintenance every quarter hour, the autopilot alone in between. */
+  scheduled(controller: ScheduledController, bindings: CloudflareBindings, ctx: ExecutionContext): void {
+    ctx.waitUntil(clockWork(platformFrom(bindings), controller.scheduledTime).catch((error: unknown) => console.error("maintenance failed", error instanceof Error ? error.message : error)));
   },
 } satisfies ExportedHandler<CloudflareBindings>;

@@ -63,3 +63,30 @@ export async function runMaintenance(env: Env): Promise<{ expiredApprovals: numb
   })).filter((result) => result.outcome === "done").length;
   return { expiredApprovals, staleSteps, startedTickets, resumedSteps, gitSynced, gitClosed, inboxRetried: inbox.retried, modelListsRefreshed, modelVerdicts, retrievalProposals, orphansReleased, autopilotMoves };
 }
+
+/** Every how many minutes the full maintenance runs; the cron fires more often for the autopilot alone. */
+export const MAINTENANCE_EVERY_MINUTES = 15;
+
+/**
+ * Between two runs of the maintenance, the clock only lets the autopilot go on (ADR 0067, "Ereignisse statt Takt"):
+ * a chain of goal, plan, sprint and ticket took a quarter of an hour per link. A tick without a project that has the
+ * autopilot on costs one query; leftover QA tickets are released first, so the autopilot sees the project as it is.
+ */
+export async function runAutopilotTick(env: Env): Promise<{ orphansReleased: number; autopilotMoves: number }> {
+  const orphansReleased = await releaseOrphanTickets(env).catch((error: unknown) => {
+    console.error("[workflow] orphan tickets not released", error instanceof Error ? error.message : error);
+    return 0;
+  });
+  const { runAutopilot } = await import("./work/autopilot.ts");
+  const autopilotMoves = (await runAutopilot(env).catch((error: unknown) => {
+    console.error("[autopilot] tick failed", error instanceof Error ? error.message : error);
+    return [];
+  })).filter((result) => result.outcome === "done").length;
+  return { orphansReleased, autopilotMoves };
+}
+
+/** What the clock runs at a minute: the full maintenance on every quarter hour, otherwise the autopilot alone. */
+export function clockWork(env: Env, scheduledTime: number): Promise<unknown> {
+  const minute = new Date(scheduledTime).getUTCMinutes();
+  return minute % MAINTENANCE_EVERY_MINUTES === 0 ? runMaintenance(env) : runAutopilotTick(env);
+}

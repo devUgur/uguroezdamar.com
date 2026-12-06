@@ -58,9 +58,9 @@ Gemessen lokal mit Miniflare-D1 (`meta.rows_read`) und einem erfundenen Bestand:
 
 ## Cron: hängende Schritte beenden
 
-Ein Cron-Trigger ruft den Worker alle 15 Minuten auf (`triggers.crons` in `apps/api/wrangler.jsonc`, Handler `scheduled` in `src/cloudflare/worker.ts`). Er beendet Ablaufschritte, die 40 Minuten lang nichts gemeldet haben ([Masterplan Office](../product/office-master-plan.md), Phase 1).
+Ein Cron-Trigger ruft den Worker alle 5 Minuten auf (`triggers.crons` in `apps/api/wrangler.jsonc`, Handler `scheduled` in `src/cloudflare/worker.ts`, `clockWork` in `src/maintenance.ts`). Zur vollen Viertelstunde läuft die ganze Wartung: Sie beendet Ablaufschritte, die 40 Minuten lang nichts gemeldet haben ([Masterplan Office](../product/office-master-plan.md), Phase 1), und gleicht Git, Modelllisten und Sprints ab. Dazwischen läuft nur der Autopilot ([ADR 0067](../architecture/decisions/0067-autopilot.md)), damit die Kette Ziel → Plan → Sprint nicht je Glied eine Viertelstunde wartet.
 
-- **Kosten ohne Arbeit:** 96 Worker-Requests am Tag je Umgebung und je Aufruf eine D1-Abfrage über die laufenden Schritte. Kein Durable-Objects-Request.
+- **Kosten ohne Arbeit:** 288 Worker-Requests am Tag je Umgebung. Zwischen den Viertelstunden zwei D1-Abfragen (Tickets ohne Ablauf in QA, Projekte mit Autopilot); zur Viertelstunde wie bisher die Wartung. Kein Durable-Objects-Request.
 - **Kosten bei einem Treffer:** ein Durable-Objects-Request zum Stoppen des Gesprächs und, wenn der Schritt neu startet, die Requests eines normalen Schrittstarts.
 
 ## Wer zuhört: `live_presence`

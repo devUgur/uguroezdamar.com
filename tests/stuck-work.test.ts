@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { clockWork } from "../apps/api/src/maintenance.ts";
 import { decide, OWNER_GRACE_SECONDS } from "../apps/api/src/work/autopilot-plan.ts";
 import type { Situation } from "../apps/api/src/work/situation.ts";
 import { cancelWorkflow } from "../apps/api/src/workflow/engine.ts";
@@ -84,5 +85,15 @@ describe("work that only looks busy", () => {
     const decision = decide(steps.filter((step) => step.kind === "accept"), { now: 0, questionAge: {}, graceSeconds: 1_800, withinHours: true, hasGoal: true, initiativesToday: 0, initiativesPerDay: 2, stuck: { stuck: 600 }, ownerGraceSeconds: OWNER_GRACE_SECONDS });
     expect(decision.moves).toEqual([]);
     expect(decision.waiting).toContain("kein Prüfskript");
+  });
+
+  it("lets the autopilot go on every five minutes and keeps the full maintenance to the quarter hour", async () => {
+    const h = await project();
+    const old = Math.floor(Date.now() / 1000) - ORPHAN_QUIET_SECONDS - 60;
+    await h.db.exec(`INSERT INTO tasks (id, tenant_id, project_id, title, status, kind, updated_at) VALUES ('left', 'owner', 'shop', 'Abgebrochen', 'qa', 'task', ${old})`);
+    const between = await clockWork(h.env, Date.UTC(2026, 11, 6, 9, 5));
+    expect(between).toEqual({ orphansReleased: 1, autopilotMoves: 0 });
+    const quarter = await clockWork(h.env, Date.UTC(2026, 11, 6, 9, 15));
+    expect(quarter).toMatchObject({ orphansReleased: 0, autopilotMoves: 0, staleSteps: 0 });
   });
 });

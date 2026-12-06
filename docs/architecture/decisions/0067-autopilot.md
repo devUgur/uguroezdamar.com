@@ -74,7 +74,9 @@ Ein Umbau auf eine dauerhafte Workflow-Laufzeit (Cloudflare Workflows, Temporal,
 
 ### Takt
 
-Der Autopilot läuft am Ende der Wartung alle 15 Minuten (`maintenance.ts`). Ein Durchgang ohne Projekt mit eingeschaltetem Autopiloten kostet eine Abfrage. Von Hand: `POST /api/autopilot/run` oder `pnpm ugur autopilot run`.
+Der Autopilot läuft am Ende der Wartung alle 15 Minuten (`maintenance.ts`). Ein Durchgang ohne Projekt mit eingeschaltetem Autopiloten kostet eine Abfrage.
+
+**Nachtrag 06.12.2026:** Der Cron läuft alle 5 Minuten. Zur Viertelstunde die ganze Wartung, dazwischen nur der Autopilot (`clockWork`, `runAutopilotTick`). Ein Glied der Kette wartet damit höchstens 5 statt 15 Minuten. Von Hand: `POST /api/autopilot/run` oder `pnpm ugur autopilot run`.
 
 ## Umsetzung
 
@@ -118,6 +120,17 @@ Noch nicht gebaut und im Masterplan bei R1 offen: ein vorgeschaltetes Ticket „
 - **Ereignisse statt Takt:** Heute dauert ein Schritt der Kette bis zu 15 Minuten. Der nächste Ausbau ruft den Autopiloten des Projekts direkt auf, wenn ein Ablauf auf `awaiting_acceptance` geht.
 - **Tagesbericht (O9):** Was der Autopilot entschieden hat, steht im Protokoll. Ein täglicher Bericht je Projekt, mit einem Klick zum Zurücknehmen, folgt.
 - **Meilensteine als Daten (Z5):** Der Planer liest den nächsten Meilenstein heute selbst aus `PRODUCT.md`. Eine Abdeckung je Kriterium ohne Modell folgt mit Z5.
+
+## Nachtrag 06.12.2026: Arbeit, die nur beschäftigt aussah
+
+Auf `api-dev` lief zwei Tage lang nichts, obwohl der Autopilot in Repoan-CLI und mein-neues-projekt an war. Tickets, deren Lieferung Ugur abgebrochen hatte, standen weiter in QA. Das Lagebild zählte sie als laufende Arbeit, bot weder ein Ticket noch ein Vorhaben an, und der Autopilot meldete „Es läuft, was laufen kann“.
+
+- **Abbrechen** schickt ein Ticket ins Backlog zurück (`cancelWorkflow`). Von dort startet es nichts von selbst.
+- **Aufräumen:** Ein Ticket in QA ohne offenen Ablauf und ohne laufende Prüfung geht nach einer ruhigen Stunde ins Backlog (`workflow/orphans.ts`, bei jedem Takt). In Arbeit und Review bleiben unberührt; dorthin bewegt auch Git Tickets für Arbeit außerhalb der Plattform.
+- **Wartegrund:** Hängt ein Ablauf an Ugur, trägt das Lagebild die Notiz des Ablaufs (`stuck`) statt „Hängt an einer Entscheidung oder einem Fehler“, und der Autopilot nennt sie als Grund, warum er wartet.
+- **Zusammen mit R1:** Ein Ticket, das auf Ugur wartet, bleibt zwei Stunden seins; der Autopilot nennt solange den Grund. Danach gibt er ihm eine letzte Runde und legt es sonst beiseite (`settle`). Beim Beiseitelegen bricht er den Ablauf ab, ohne das Ticket zu bewegen (`cancelWorkflow` mit `keepTicket`), damit `layAside` es mit Grund und ohne Sprint ins Backlog legt.
+
+Beleg: `tests/stuck-work.test.ts`.
 
 ## Rückprüfung
 

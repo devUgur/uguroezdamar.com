@@ -90,7 +90,7 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
   autopilot [status]         Per project on --stage: switched on, paused, last steps of the autopilot (ADR 0067)
   autopilot on|off <p|all>   The platform takes the next step itself (goal, plan, review, questions after a grace
                              period, sprints); "on" lifts the autonomy to high. Merge, release and CI stay yours
-  autopilot run [<project>]  One tick now instead of waiting for the 15-minute clock
+  autopilot run [<project>]  One tick now instead of waiting for the 5-minute clock
   api secrets [--apply]      Secrets of the agent API (names only); --apply creates one service token per
       [--rotate]             stage in GitHub and Infisical, sets API_URL, asks for optional keys, deploys dev
   db provision [--apply]     Neon project, a branch per stage, connection strings → Infisical
