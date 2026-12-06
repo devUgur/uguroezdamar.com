@@ -27,6 +27,8 @@ Es ist auch keine Sicherheitslücke. Zwischen „Ausgewogen“ und „Hoch“ ä
 
 Die Tabelle „Ausgewogene Autonomie“ des Audits beschreibt fast genau, was die Policy bei „Hoch“ tut: Recherche, Planung, Tests, Arbeitszweig und interne QA automatisch, Pull Request nach Projektpolicy, `dev` verändern, Produktion, Secrets und Rechte nur mit Freigabe. Die Entscheidung G2 des Masterplans („hoch, innerhalb fester Grenzen“) ist dieselbe Haltung.
 
+**Entscheidung des Owners, 06.12.2026:** Es bleibt bei „Hoch“. Das Einschalten des Autopiloten hebt ein Projekt weiter auf mindestens „Hoch“; die Haltung „Ausgewogen“ aus dem externen Text wird nicht übernommen (Masterplan, G2).
+
 **Folge:** keine Codeänderung. Wer in einem Projekt jeden Pull Request selbst freigeben will, lässt den Autopiloten dort aus oder stellt die Stufe nach dem Einschalten zurück; der Autopilot hebt sie erst beim nächsten Einschalten wieder an.
 
 ### 2.2 „Hybrid: lokale Laufzeit mit gemeinsamer Dev-Datenbank“ geht so nicht
@@ -65,7 +67,7 @@ Pfade wie `uguroezdamar.com/projects/video-studio` passen ebenfalls nicht: `apps
 | Epic | Phase im Masterplan |
 | --- | --- |
 | A0 Runtime Reliability | Phase 1: R1, R2, R4, R5 |
-| A1 Autonomy Correction | entfällt (2.1); Außenwirkung als P8 |
+| A1 Autonomy Correction | entfällt, „Hoch“ bleibt (2.1, Owner 06.12.2026); Außenwirkung als P8 |
 | A2 Project Autopilot | Phase 1: R1 bis R3, R7; Entscheidung D1 |
 | A3 Local Hybrid Runtime | entfällt in dieser Form (2.2) |
 | A4 Skill Execution | Phase 2: A3 (O7c) |
