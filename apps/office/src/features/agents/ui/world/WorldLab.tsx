@@ -42,6 +42,8 @@ const EXTRA = [1, 2, 3, 4].map((number) => sample(`dev-${number}`, `Entwickler $
 const ACTIVITIES = Object.keys(ACTIVITY_LABEL) as AgentActivity[];
 const NO_SIGNS = { byOwner: {}, onOpen: () => undefined };
 const NO_WORK = {};
+/** A sample of why somebody is free (masterplan R3); the lab gives it to everybody, the label shows it for the idle. */
+const SAMPLE_REASON = { code: "owner", label: "Wartet auf dich", text: "„Beispielprojekt“: Ticket abnehmen: „Login“. Wartet auf deinen Merge: QA bestanden." };
 const COUNTS = countByStatus([]);
 /** Services for the racks of the server room and providers for the model room: enough for an annex each. */
 const SAMPLE_OUTSIDE: OfficeOutside = {
@@ -58,6 +60,7 @@ function everybody(activity: AgentActivity, agents: AgentSummary[], since = 0): 
 export function WorldLab() {
   const [large, setLarge] = useState(false);
   const agents = useMemo(() => (large ? [...TEAM, ...EXTRA] : TEAM), [large]);
+  const reasons = useMemo(() => Object.fromEntries(agents.map(({ id }) => [id, SAMPLE_REASON])), [agents]);
   const [states, setStates] = useState(() => everybody("idle", [...TEAM, ...EXTRA]));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [prefs, setPrefs] = useStagePrefs();
@@ -113,7 +116,7 @@ export function WorldLab() {
           <ThemeToggle />
         </div>
         <div className="relative min-h-0 flex-1">
-          <OfficeWorld agents={agents} states={states} simulation={simulation} team={team} selectedId={selectedId} onSelect={select} onMenu={({ id }) => select(id)} board={board} projects={projects} equipment={equipment} work={NO_WORK} scope={null} signs={NO_SIGNS} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} onFailure={giveUp} bubbles={bubbles} />
+          <OfficeWorld agents={agents} states={states} simulation={simulation} team={team} selectedId={selectedId} onSelect={select} onMenu={({ id }) => select(id)} board={board} projects={projects} equipment={equipment} work={NO_WORK} reasons={reasons} scope={null} signs={NO_SIGNS} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} onFailure={giveUp} bubbles={bubbles} />
           <div className="absolute bottom-3 left-3 flex gap-2">
             <PlacesMenu simulation={simulation} agents={agents} camera={camera} onSelect={select} onAction={() => undefined} />
             <CameraDock camera={camera} />

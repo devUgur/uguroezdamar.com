@@ -54,6 +54,7 @@ import { useEvent } from "./useEvent";
 import { useCompanion } from "./useCompanion";
 import { useDesk } from "./useDesk";
 import { useLinger } from "./useLinger";
+import { reasonsOf } from "./reasons";
 import { useOfficeActions } from "./useOfficeActions";
 import { useTalkInWorld } from "../talk/presence";
 import { useOfficeData } from "./useOfficeData";
@@ -174,7 +175,9 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
     },
     [],
   );
-  const { team: crew, pick, act: actOn } = useOfficeActions({ people, states, seats: board.seats, absent, tickets, selectedId, simulation, camera, follow: prefs?.cameraFollow ?? true, select, show, showTickets });
+  // Why whoever is free has no work (masterplan R3): at the figure under the pointer, in the team menu and the inspector.
+  const reasons = useMemo(() => reasonsOf(people, board.seats, board.waits ?? null, scope), [people, board.seats, board.waits, scope]);
+  const { team: crew, pick, act: actOn } = useOfficeActions({ people, states, seats: board.seats, absent, tickets, reasons, selectedId, simulation, camera, follow: prefs?.cameraFollow ?? true, select, show, showTickets });
   useTalkInWorld(simulation, pick);
   const openSeat = useCallback((id: string) => show({ kind: "seat", id }, "work"), [show]);
   const deskSigns = useMemo(() => ({ byOwner: signs, onOpen: openSeat }), [signs, openSeat]);
@@ -259,7 +262,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
         onCover={cover}
         world={
           agents.length ? (
-            <OfficeWorld agents={people} states={states} simulation={simulation} team={team} selectedId={follow} onSelect={pick} onMenu={setClick} board={wallBoard} projects={projectWall} work={work} scope={scope} onServers={openServers} equipment={equipment} signs={deskSigns} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} onReady={markReady} onFailure={giveUp} bubbles={bubbles} onBubble={openLogOf} />
+            <OfficeWorld agents={people} states={states} simulation={simulation} team={team} selectedId={follow} onSelect={pick} onMenu={setClick} board={wallBoard} projects={projectWall} work={work} reasons={reasons} scope={scope} onServers={openServers} equipment={equipment} signs={deskSigns} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} onReady={markReady} onFailure={giveUp} bubbles={bubbles} onBubble={openLogOf} />
           ) : (
             <Empty className="h-full">
               <EmptyHeader>

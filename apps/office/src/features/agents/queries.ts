@@ -3,6 +3,7 @@ import "server-only";
 import { cache } from "react";
 import { AgentsApiError, agentsApi, agentsApiOrigin, isAgentsApiId } from "@/src/adapters/agents-api";
 import { requireSession } from "@/src/adapters/session";
+import type { OfficeWaits, WaitReason } from "@/src/lib/wait";
 import { NO_OUTSIDE, type OfficeOutside, type OutsideDevice, type OutsideProvider, type OutsideTool } from "./links";
 import type { AgentSummary, Approval, CatalogProvider, ModelCatalog, OfficeBoard, OfficeRoom, OfficeDelivery, OfficeInitiative, OfficeSnapshot, OfficeTask, PolicyCatalog, Seat, Thread, ThreadDetail, ThreadProject, UnreadAnswer } from "./types";
 
@@ -77,7 +78,7 @@ export async function loadOfficeRoom(): Promise<OfficeRoom> {
 
 /** All tasks, open approvals and today's usage; shared by the page and the background refresh (actions.ts). */
 export async function fetchOfficeBoard(actor: string): Promise<OfficeBoard> {
-  const [tasks, approvals, usage, policies, deliveries, initiatives, seats, answers] = await Promise.all([
+  const [tasks, approvals, usage, policies, deliveries, initiatives, places, answers] = await Promise.all([
     orFallback("tasks", agentsApi<OfficeTask[]>("/api/tasks", actor, { quiet: true }), []),
     orFallback("approvals", agentsApi<Approval[]>("/api/approvals", actor, { quiet: true }), []),
     orFallback(
@@ -90,12 +91,15 @@ export async function fetchOfficeBoard(actor: string): Promise<OfficeBoard> {
     orFallback("initiatives", agentsApi<OfficeInitiative[]>("/api/initiatives", actor, { quiet: true }), []),
     orFallback(
       "seats",
-      agentsApi<{ seats: Seat[] }>("/api/seats", actor, { quiet: true }).then((answer) => answer.seats),
-      [],
+      // With the seats comes why whoever is free has no work (masterplan R3); an older API sends the seats alone.
+      agentsApi<{ seats: Seat[]; idle?: WaitReason | null; projects?: OfficeWaits["projects"] }>("/api/seats", actor, { quiet: true }).then(
+        (answer): { seats: Seat[]; waits: OfficeWaits | null } => ({ seats: answer.seats, waits: answer.projects ? { idle: answer.idle ?? null, projects: answer.projects } : null }),
+      ),
+      { seats: [], waits: null },
     ),
     orFallback("answers", agentsApi<UnreadAnswer[]>("/api/delegations/unread", actor, { quiet: true }), []),
   ]);
-  return { tasks, approvals, usage, policies, deliveries, initiatives, seats, answers };
+  return { tasks, approvals, usage, policies, deliveries, initiatives, seats: places.seats, waits: places.waits, answers };
 }
 
 export async function loadOfficeBoard(): Promise<OfficeBoard> {

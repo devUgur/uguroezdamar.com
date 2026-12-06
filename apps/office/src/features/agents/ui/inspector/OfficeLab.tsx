@@ -105,6 +105,13 @@ const BOARD: OfficeBoard = {
     delivery("t2", "awaiting_acceptance", "Wartet auf deinen Merge: QA bestanden. Von selbst mergt das Team in der Betriebsart „Selbstständig“.", [step("implement", "done", "developer", "Übergabe:\n- Branch agent/check"), step("qa", "done", "reviewer", "Kriterien erfüllt.")]),
     delivery("t3", "waiting_owner", "Der Commit braucht eine Freigabe.", [step("implement", "failed", "developer")]),
   ],
+  waits: {
+    idle: { code: "owner", label: "Wartet auf dich", text: "„Beispiel A“: Ticket abnehmen: „Prüfskript für Markdown anlegen“. Wartet auf deinen Merge: QA bestanden.", projectId: "beispiel-a" },
+    projects: [
+      { id: "beispiel-a", waiting: null },
+      { id: "beispiel-b", waiting: { code: "autopilot_off", label: "Betriebsart „Aus“", text: "Neues Vorhaben für „Beispiel B“ planen: wartet auf deinen Klick. In „Begleitet“ oder „Selbstständig“ ginge es von selbst.", projectId: "beispiel-b" } },
+    ],
+  },
   seats: [
     {
       id: "node:11111111-1111-4111-8111-111111111111", kind: "node", name: "Desktop", status: "online", readiness: { state: "working", blockers: [] },

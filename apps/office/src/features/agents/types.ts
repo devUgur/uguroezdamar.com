@@ -2,6 +2,7 @@ import type { Mode } from "../../lib/mode";
 import type { Origin } from "../../lib/origin";
 import type { AgentLimit, Automation } from "../../lib/permissions";
 import type { Readiness, SeatDevice } from "../../lib/seat";
+import type { OfficeWaits, WaitReason } from "../../lib/wait";
 
 /** Shapes of the agent API (apps/api) as the portal chat uses them. */
 
@@ -380,6 +381,8 @@ export interface Seat {
   conversations?: string[];
   /** The conversation this machine's coding CLI answers right now (ADR 0055); missing from an API before it. */
   answering?: string | null;
+  /** Why this seat, ready as it is, has no ticket (masterplan R3); null while it works or cannot take one. */
+  idle?: WaitReason | null;
 }
 
 /** Times in milliseconds, as the usage ledger keeps them; jobs and lastSeenAt count in seconds. */
@@ -557,6 +560,8 @@ export interface OfficeBoard {
   initiatives: OfficeInitiative[];
   /** The workplaces; empty when they could not be read, then the office shows the one developer. */
   seats: Seat[];
+  /** Why whoever is free has no work, for the firm and per project; missing from an API before the structure plan's S2. */
+  waits?: OfficeWaits | null;
   /** Answers of handed-on conversations Ugur has not read yet (orchestration plan O2). */
   answers: UnreadAnswer[];
 }

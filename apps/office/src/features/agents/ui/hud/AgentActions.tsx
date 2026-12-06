@@ -2,6 +2,7 @@
 
 import { ActivityIcon, CirclePlusIcon, EyeIcon, HammerIcon, ListTodoIcon, MessageSquareIcon, MonitorIcon, PanelRightIcon, ShieldCheckIcon, SlidersHorizontalIcon, SquareKanbanIcon, TicketIcon, UserRoundIcon, XIcon, type LucideIcon } from "lucide-react";
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "@ugur/ui";
+import type { WaitReason } from "../../../../lib/wait";
 import type { AgentSummary, Seat } from "../../types";
 import type { Ticket } from "../board/tickets";
 import type { AgentTab } from "../inspector/selection";
@@ -20,6 +21,8 @@ export interface PersonFacts {
   ticket: Ticket | null;
   seat: Seat | null;
   selected: boolean;
+  /** Why they have no work, while they are free (masterplan R3); null when not known or not free. */
+  reason?: WaitReason | null;
 }
 
 interface AgentActionsProps {

@@ -3,6 +3,7 @@
 import { memo, useMemo, type RefObject } from "react";
 import { AudioLinesIcon, EarIcon } from "lucide-react";
 import { cn } from "@ugur/core";
+import type { WaitReason } from "../../../../lib/wait";
 import type { AgentSummary, OfficeScope } from "../../types";
 import type { OfficeSimulation } from "../../world/simulation";
 import type { ShownBubble } from "../bubbles/bubbles";
@@ -37,15 +38,18 @@ interface LabelProps {
   elsewhere: boolean;
   /** The owner talks with this person aloud: whether they speak or listen at this moment. */
   talk: TalkPart | null;
+  /** Why they have no work; shown while they are free and chosen or under the pointer (masterplan R3). */
+  reason: WaitReason | null;
 }
 
 const NONE: readonly ShownBubble[] = [];
 
 /** Agents on a pause show only their name, so work stands out. */
-const Label = memo(function Label({ agent, state, simulation, selected, hovered, elements, bubbles, names, onOpen, nameless, projectId, elsewhere, talk }: LabelProps) {
+const Label = memo(function Label({ agent, state, simulation, selected, hovered, elements, bubbles, names, onOpen, nameless, projectId, elsewhere, talk, reason }: LabelProps) {
   const caption = useCaption(simulation, agent.id);
   const activity = state?.activity ?? "idle";
   const detailed = activity !== "idle" || caption === "handoff" || caption === "toMeeting" || selected || hovered || talk !== null;
+  const why = activity === "idle" && (selected || hovered) && !talk ? reason : null;
   return (
     <div
       ref={(element) => {
@@ -67,6 +71,12 @@ const Label = memo(function Label({ agent, state, simulation, selected, hovered,
         <span className={detailed ? "font-semibold" : "text-muted-foreground"}>{agent.name}</span>
         {detailed && caption && !talk ? <span className={cn("ml-1", activity === "error" ? "rounded bg-destructive px-1 text-destructive-foreground" : "text-muted-foreground")}>{CAPTION_LABEL[caption]}</span> : null}
         {projectId && activity !== "idle" ? <ProjectName id={projectId} className="flex max-w-40 justify-center text-[0.6875rem] text-muted-foreground" /> : null}
+        {why ? (
+          <span className="mt-0.5 block w-56 whitespace-normal text-[0.6875rem] leading-snug text-muted-foreground">
+            <span className="font-medium text-foreground">{why.label}</span>
+            <span className="line-clamp-3">{why.text}</span>
+          </span>
+        ) : null}
       </div>
     </div>
   );
@@ -86,13 +96,15 @@ interface FigureLabelsProps {
   bubbles: Readonly<Record<string, readonly ShownBubble[]>> | null;
   /** The project everybody works in, by person. */
   work: Readonly<Record<string, string | null>>;
+  /** Why whoever is free has no work, by person. */
+  reasons?: Readonly<Record<string, WaitReason>>;
   scope: OfficeScope;
   /** A double click on somebody's bubble: their history is asked for. */
   onBubble?: (personId: string) => void;
 }
 
 /** Name, state and speech bubble of every figure as ordinary DOM above the 3D canvas; the scene moves them. */
-export function FigureLabels({ agents, states, simulation, selectedId, hoveredId, elements, mode, bubbles, work, scope, onBubble }: FigureLabelsProps) {
+export function FigureLabels({ agents, states, simulation, selectedId, hoveredId, elements, mode, bubbles, work, reasons, scope, onBubble }: FigureLabelsProps) {
   const talk = useTalkPresence();
   const named = (id: string) => wearsName({ mode, selected: id === selectedId, hovered: id === hoveredId, busy: (states[id]?.activity ?? "idle") !== "idle" });
   // Whoever speaks or waits for the owner is shown also without a name: then only the bubbles or the "!".
@@ -116,6 +128,7 @@ export function FigureLabels({ agents, states, simulation, selectedId, hoveredId
           nameless={!named(agent.id) && talk?.partner !== agent.id}
           projectId={work[agent.id] ?? null}
           talk={talk?.partner === agent.id ? talk.part : null}
+          reason={reasons?.[agent.id] ?? null}
           elsewhere={Boolean(scope && work[agent.id] && work[agent.id] !== scope && (states[agent.id]?.activity ?? "idle") !== "idle")}
         />
       ))}
