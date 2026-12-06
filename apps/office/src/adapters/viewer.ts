@@ -6,7 +6,7 @@ import type { ActionState } from "@/src/lib/action";
 import { getCurrentSession } from "./session";
 
 /** What the API lets the owner do; the office asserts exactly the scope one call needs (ADR 0050). */
-export type OwnerScope = "organization:write" | "providers:write" | "github:write" | "data:read";
+export type OwnerScope = "organization:write" | "providers:write" | "github:write" | "data:read" | "variables:write";
 
 export interface OwnerCall {
   actor: string;

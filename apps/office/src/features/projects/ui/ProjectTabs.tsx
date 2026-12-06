@@ -6,6 +6,7 @@ import type { ProjectTab } from "../queries";
 const LABELS: Record<ProjectTab, string> = {
   overview: "Übersicht",
   apps: "Apps und Umgebungen",
+  variables: "Variablen",
   work: "Arbeit",
   knowledge: "Wissen",
   settings: "Einstellungen",

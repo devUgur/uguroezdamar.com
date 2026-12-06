@@ -127,10 +127,10 @@ export interface ProjectDetail {
 }
 
 /**
- * The parts of a project's file (`?tab=`, structure plan 3.5); Übersicht is the default. Variablen, Team and
- * Verbindungen join with their steps (S5, S4, S6).
+ * The parts of a project's file (`?tab=`, structure plan 3.5); Übersicht is the default. Variablen is the vault
+ * (S5, variable-queries.ts); Team and Verbindungen join with their steps (S4, S6).
  */
-export const PROJECT_TABS = ["overview", "apps", "work", "knowledge", "settings"] as const;
+export const PROJECT_TABS = ["overview", "apps", "variables", "work", "knowledge", "settings"] as const;
 export type ProjectTab = (typeof PROJECT_TABS)[number];
 
 /** Addresses from before the file had these parts keep working. */
