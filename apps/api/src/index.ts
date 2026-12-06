@@ -20,6 +20,7 @@ import { githubStatus } from "./github/credentials.ts";
 import { handleInbox } from "./github/inbox.ts";
 import type { BackgroundPort } from "./platform/ports.ts";
 import { handleGithubWebhook } from "./github/webhook.ts";
+import { handleVariables, handleVariablesExport } from "./variables/routes.ts";
 import { wakeAutopilot } from "./work/wake.ts";
 import { listRepositories, ProjectError, registerProject, unregisterProject } from "./projects/repositories.ts";
 import { handleProjects } from "./projects/routes.ts";
@@ -466,6 +467,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
 
   // The platform as an MCP server for Claude Code and Claude Desktop (ADR 0058, B6): a device's own token is its authority.
   if (path === "/api/mcp") return handleMcp(request, env);
+  // The vault for a CI job (ADR 0065): a read token is the authority for one project and one stage.
+  if (path === "/api/variables/export") return handleVariablesExport(request, env);
 
   const caller = await authorize(request, env);
   if (!caller) return json({ error: "Nicht angemeldet" }, 401);
@@ -482,6 +485,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     if (device && method === "DELETE") return (await revokeMcpToken(env, caller.tenantId, device[1] ?? "")) ? json({ ok: true }) : json({ error: "Gerät nicht gefunden." }, 404);
     return json({ error: "Nicht gefunden" }, 404);
   }
+  const variables = await handleVariables(request, env, caller, path, url);
+  if (variables) return variables;
   const githubApp = await handleGithubAppRoutes(request, env, caller, path, url.origin);
   if (githubApp) return githubApp;
   const inbox = await handleInbox(request, env, caller, path, url);
