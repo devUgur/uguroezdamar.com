@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useTransition } from "react";
 import { CheckIcon, HandIcon, LockIcon, MinusIcon } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast } from "@ugur/ui";
 import { LEVEL, LEVELS, permissionsIn, writes, type Level, type ProjectPermissions } from "@/src/lib/permissions";
-import { setAgentLimit, setProjectAutonomy } from "../../actions";
+import { withScope } from "@/src/lib/scope";
+import { setAgentLimit } from "../../actions";
 import type { OfficeScope, PolicyCatalog, ThreadProject } from "../../types";
 import { groupTitle } from "../inspector/frame";
 
@@ -27,7 +29,8 @@ type Save = (work: () => Promise<{ ok: boolean; error?: string }>, done: string)
 
 /**
  * What one employee may do without the owner, project by project: the level of the project is the frame for the whole
- * team, a limit narrows it for this employee only. Both are set here, and the lists say what follows.
+ * team, a limit narrows it for this employee only. The limits are set here and nowhere else; the level of a project is
+ * shown and changed under Berechtigungen (structure plan 3.5). The lists say what follows.
  */
 export function PermissionsPanel({ agentId, name, shared, scope, projects, policies, canManage, onChanged }: PermissionsPanelProps) {
   const [pending, startTransition] = useTransition();
@@ -84,15 +87,15 @@ export function PermissionsPanel({ agentId, name, shared, scope, projects, polic
               </span>
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
+              <div className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
                 Stufe des Projekts
-                <LimitSelect
-                  label={`Stufe von ${project.name}`}
-                  value={here.projectLevel}
-                  disabled={locked}
-                  onChange={(level) => level && save(() => setProjectAutonomy(project.id, level, here.projectVersion), `${project.name}: ${LEVEL[level].label}.`)}
-                />
-              </label>
+                <span className="flex h-9 flex-wrap items-center gap-x-2 text-sm text-foreground">
+                  {LEVEL[here.projectLevel].label}
+                  <Link href={withScope("/settings/autonomy", project.id)} prefetch={false} className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
+                    unter Berechtigungen
+                  </Link>
+                </span>
+              </div>
               <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
                 Grenze nur hier
                 <LimitSelect

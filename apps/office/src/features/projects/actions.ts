@@ -33,14 +33,6 @@ export async function registerProject(_: ActionState | null, form: FormData): Pr
   });
 }
 
-export async function unregisterProject(_: ActionState | null, form: FormData): Promise<ActionState> {
-  return ownerAction(null, async ({ actor }) => {
-    await agentsApi(`/api/projects/${projectId(form)}`, actor, { method: "DELETE" });
-    revalidatePath("/", "layout");
-    return "Projekt entfernt. Gespräche und Aufgaben bleiben als Verlauf erhalten.";
-  });
-}
-
 /** A new conversation in this project's repository. */
 export async function startProjectChat(_: ActionState | null, form: FormData): Promise<ActionState> {
   return ownerAction(null, async ({ actor }) => {

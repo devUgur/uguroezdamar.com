@@ -5,7 +5,7 @@ import { RefreshCwIcon } from "lucide-react";
 import { Button, Skeleton } from "@ugur/ui";
 import type { FormAction } from "@/src/lib/action";
 import { Block, Notice } from "@/src/ui/parts";
-import { loadConnections, registerProject, unregisterProject } from "../actions";
+import { loadConnections, registerProject } from "../actions";
 import type { Connections } from "../types";
 import { GithubPanel } from "./GithubPanel";
 import { RepositoryList } from "./RepositoryList";
@@ -71,7 +71,7 @@ export function ConnectDesk() {
         }
       >
         {data.repositories.value ? (
-          <RepositoryList repositories={data.repositories.value} canManage={data.canManage} onAdd={thenLoad(registerProject)} onRemove={thenLoad(unregisterProject)} />
+          <RepositoryList repositories={data.repositories.value} canManage={data.canManage} onAdd={thenLoad(registerProject)} />
         ) : (
           <Notice tone="error">{data.repositories.error}</Notice>
         )}

@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { cn } from "@ugur/core";
+import { projectFile } from "@/src/lib/scope";
 import type { ProjectTab } from "../queries";
 
 const LABELS: Record<ProjectTab, string> = {
   overview: "Übersicht",
-  repositories: "Repositories",
-  planning: "Planung",
+  apps: "Apps und Umgebungen",
+  work: "Arbeit",
   knowledge: "Wissen",
   settings: "Einstellungen",
 };
@@ -17,7 +18,7 @@ interface ProjectTabsProps {
   counts?: Partial<Record<ProjectTab, number>>;
 }
 
-/** The parts of one project as links (`?tab=`), so every part has its own address and works without JavaScript. */
+/** The parts of a project's file as links (`?tab=`), so every part has its own address and works without JavaScript. */
 export function ProjectTabs({ projectId, active, counts = {} }: ProjectTabsProps) {
   return (
     <nav aria-label="Teile des Projekts" className="-mt-4 overflow-x-auto border-b border-border/60 [scrollbar-width:none]">
@@ -27,7 +28,7 @@ export function ProjectTabs({ projectId, active, counts = {} }: ProjectTabsProps
           return (
             <li key={tab}>
               <Link
-                href={tab === "overview" ? `/settings/projects/${projectId}` : `/settings/projects/${projectId}?tab=${tab}`}
+                href={projectFile(projectId, tab === "overview" ? undefined : tab)}
                 aria-current={current ? "page" : undefined}
                 scroll={false}
                 className={cn(

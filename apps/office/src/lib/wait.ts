@@ -12,6 +12,12 @@ export interface WaitReason {
   on?: string;
 }
 
+/** A ticket that does not run, with its reason (GET /api/situation, `waits`). */
+export interface TicketWait extends WaitReason {
+  taskId: string;
+  title: string;
+}
+
 /** Why whoever is free has no work, for the firm and per project (GET /api/seats); null from an API before S2. */
 export interface OfficeWaits {
   idle: WaitReason | null;

@@ -1,7 +1,9 @@
 "use client";
 
-import { FolderGit2Icon, LayersIcon, LockIcon } from "lucide-react";
+import Link from "next/link";
+import { BookOpenIcon, FolderGit2Icon, LayersIcon, LockIcon } from "lucide-react";
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator } from "@ugur/ui";
+import { projectFile } from "@/src/lib/scope";
 import type { OfficeScope, ThreadProject } from "../../types";
 import { ProjectDot } from "./marks";
 
@@ -16,7 +18,7 @@ interface ScopeChoicesProps {
   onManage: () => void;
 }
 
-/** What a scope menu offers: the whole company, one project, and the way to manage them. */
+/** What a scope menu offers: the whole company, one project, the file of the chosen one, and the way to manage them. */
 export function ScopeChoices({ projects, scope, onChange, onManage }: ScopeChoicesProps) {
   return (
     <>
@@ -42,6 +44,14 @@ export function ScopeChoices({ projects, scope, onChange, onManage }: ScopeChoic
       </DropdownMenuRadioGroup>
       <DropdownMenuSeparator />
       <DropdownMenuGroup>
+        {scope ? (
+          <DropdownMenuItem asChild>
+            <Link href={projectFile(scope)} prefetch={false}>
+              <BookOpenIcon />
+              Projektakte
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem onSelect={onManage}>
           <FolderGit2Icon />
           Projekte verwalten …

@@ -3,7 +3,7 @@ import type { Level } from "./permissions";
 /**
  * The mode of a project (ADR 0071, structure plan S1), in the words of the office: the one choice about how a project
  * runs. The API derives it from the autopilot's switch and the project's level (apps/api/src/policy/mode.ts); the
- * project page sets it, every other place only shows it.
+ * project's file sets it (and, as the one shortcut, the menu of its card in the office); every other place only shows it.
  */
 export type Mode = "off" | "guided" | "autonomous";
 export const MODES: readonly Mode[] = ["off", "guided", "autonomous"];

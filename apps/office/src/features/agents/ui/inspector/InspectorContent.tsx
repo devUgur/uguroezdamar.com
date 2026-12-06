@@ -90,7 +90,7 @@ export const InspectorContent = memo(function InspectorContent({ selection, tab,
     case "approvals":
       return <ApprovalsView title={title} approvals={approvals} onDecided={onDecided} onBack={back} />;
     case "autonomy":
-      return <AutonomyView scope={scope} projects={projects} policies={board.policies} canManage={canManage} onChanged={onChanged} onBack={back} />;
+      return <AutonomyView scope={scope} projects={projects} policies={board.policies} canManage={canManage} onBack={back} />;
     case "initiatives":
       return <InitiativesView scope={scope} initiatives={board.initiatives} projects={projects} onSelect={onSelect} onBack={back} />;
     case "new-task":

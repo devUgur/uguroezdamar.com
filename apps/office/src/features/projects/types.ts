@@ -1,6 +1,7 @@
 import type { Mode } from "@/src/lib/mode";
 import type { Level } from "@/src/lib/permissions";
 import type { CoderId } from "@/src/lib/seat";
+import type { TicketWait, WaitReason } from "@/src/lib/wait";
 
 /** Shapes of the agent API's project routes (apps/api/src/projects, apps/api/src/index.ts). */
 export interface Project {
@@ -212,6 +213,29 @@ export interface ProjectRun {
   pausedReason: string | null;
   lastNote: string | null;
   lastTickAt: number | null;
+}
+
+/** A step that is due in a project (GET /api/situation, apps/api/src/work/situation.ts). */
+export interface NextStep {
+  kind: string;
+  label: string;
+  detail?: string;
+  projectId: string;
+  targetId?: string;
+  /** What targetId names: ticket, initiative, goal or sprint. */
+  on?: string;
+  /** For a flow that is stuck: why it waits, as the flow wrote it. */
+  stuck?: string;
+}
+
+/** How one project stands (GET /api/situation?project=): what is due, and why it waits. */
+export interface ProjectStanding {
+  id: string;
+  next: NextStep[];
+  /** Null while somebody works in the project; missing from an API before the structure plan's S2. */
+  waiting?: WaitReason | null;
+  /** Its tickets that do not run, each with its reason; missing from an API before S2. */
+  waits?: TicketWait[];
 }
 
 export interface Connections {

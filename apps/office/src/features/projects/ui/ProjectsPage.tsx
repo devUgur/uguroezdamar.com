@@ -1,15 +1,13 @@
 import Link from "next/link";
 import { LockIcon } from "lucide-react";
 import { cn } from "@ugur/core";
-import { Badge } from "@ugur/ui";
+import { Badge, Button } from "@ugur/ui";
 import { MODE } from "@/src/lib/mode";
+import { projectFile } from "@/src/lib/scope";
 import { EnvironmentDot } from "@/src/ui/environment";
-import { Block, Nothing, Notice, Page, textLink } from "@/src/ui/parts";
-import { registerProject, unregisterProject } from "../actions";
+import { Block, Box, Nothing, Notice, Page, textLink } from "@/src/ui/parts";
 import type { Projects } from "../queries";
 import type { EnvironmentOverview, Project, ProjectRun } from "../types";
-import { GithubPanel } from "./GithubPanel";
-import { RepositoryList } from "./RepositoryList";
 
 interface ProjectsPageProps {
   data: Projects;
@@ -38,7 +36,7 @@ function StageLinks({ projectId, overview }: { projectId: string; overview: Envi
         </a>
       ))}
       {previews ? (
-        <Link href={`/settings/projects/${projectId}#umgebungen`} prefetch={false} className={textLink}>
+        <Link href={`${projectFile(projectId, "apps")}#umgebungen`} prefetch={false} className={textLink}>
           {previews === 1 ? "1 Vorschau" : `${previews} Vorschauen`}
         </Link>
       ) : null}
@@ -55,7 +53,7 @@ function ProjectTile({ project, overview, run }: { project: Project; overview: E
         <div className="min-w-0">
           <p className="font-mono text-xs text-muted-foreground">{project.key ?? "ohne Kürzel"}</p>
           <h3 className="truncate font-serif text-lg">
-            <Link href={`/settings/projects/${project.id}`} className="after:absolute after:inset-0 focus-visible:outline-none">
+            <Link href={projectFile(project.id)} className="after:absolute after:inset-0 focus-visible:outline-none">
               {project.name}
             </Link>
           </h3>
@@ -83,9 +81,12 @@ function ProjectTile({ project, overview, run }: { project: Project; overview: E
   );
 }
 
-/** /settings/projects: which repositories the agents may work on, and how they reach GitHub. */
+/**
+ * /settings/projects: every project of the firm, each the way into its file. Repositories are connected in the
+ * office's own window and nowhere else (structure plan 3.5); this page leads there.
+ */
 export function ProjectsPage({ data, notice, error }: ProjectsPageProps) {
-  const { projects, repositories, app, environments, runs, canManage } = data;
+  const { projects, environments, runs, canManage } = data;
   return (
     <Page title="Projekte" intro="Ein Projekt fasst seine Repositories, Tickets, Sprints und Einstellungen zusammen. Seine Betriebsart sagt, was das Team von selbst tut. Die Agenten schreiben nur im primären Repository eines Projekts, auf eigenen Branches; bei strenger Datenrichtlinie antworten nur Anbieter ohne Datenauswertung.">
       {notice ? <Notice>{notice}</Notice> : null}
@@ -102,10 +103,16 @@ export function ProjectsPage({ data, notice, error }: ProjectsPageProps) {
           <Nothing>Noch kein Projekt registriert.</Nothing>
         ) : null}
       </Block>
-      <Block title="GitHub-Verbindung">{app.value ? <GithubPanel app={app.value} canManage={canManage} /> : <Notice tone="error">{app.error}</Notice>}</Block>
-      <Block title="Neues Projekt aus einem Repository" hint="Alles, was die GitHub-Verbindung sieht. „Verbinden“ legt ein Projekt an; weitere Repositories ordnest du auf der Projektseite unter Repositories zu.">
-        {repositories.value ? <RepositoryList repositories={repositories.value} canManage={canManage} onAdd={registerProject} onRemove={unregisterProject} /> : <Notice tone="error">{repositories.error}</Notice>}
-      </Block>
+      {canManage ? (
+        <Block title="Neues Projekt" hint="Die GitHub-Verbindung und alle Repositories, die sie sieht, stehen im Projekte-Fenster des Büros unter „Verbinden“. Weitere Repositories eines Projekts ordnest du in seiner Akte zu, entfernt wird es dort unter „Einstellungen“.">
+          <Box className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-muted-foreground">Ein Repository verbinden macht daraus ein Projekt.</p>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/?view=projects">Im Büro verbinden</Link>
+            </Button>
+          </Box>
+        </Block>
+      ) : null}
     </Page>
   );
 }

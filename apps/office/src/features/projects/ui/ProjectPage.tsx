@@ -6,11 +6,11 @@ import { Block, Notice, Page } from "@/src/ui/parts";
 import { startProjectChat } from "../actions";
 import type { ProjectDetail, ProjectTab } from "../queries";
 import type { Project } from "../types";
+import { AppsTab } from "./AppsTab";
 import { Knowledge } from "./Knowledge";
 import { OverviewTab } from "./OverviewTab";
 import { PlanningTab } from "./PlanningTab";
 import { ProjectTabs } from "./ProjectTabs";
-import { RepositoriesTab } from "./RepositoriesTab";
 import { SettingsTab } from "./SettingsTab";
 
 function Actions({ project, canManage }: { project: Project; canManage: boolean }) {
@@ -56,9 +56,9 @@ function intro(project: Project): string {
 
 function Body({ tab, project, data }: { tab: ProjectTab; project: Project; data: ProjectDetail }) {
   switch (tab) {
-    case "repositories":
-      return <RepositoriesTab project={project} connections={data.connections} canManage={data.canManage} />;
-    case "planning":
+    case "apps":
+      return <AppsTab project={project} data={data} />;
+    case "work":
       return <PlanningTab project={project} data={data} />;
     case "knowledge":
       return (
@@ -81,7 +81,10 @@ function Body({ tab, project, data }: { tab: ProjectTab; project: Project; data:
   }
 }
 
-/** /settings/projects/[id]: one project in parts (`?tab=`): overview, repositories, planning, knowledge, settings. */
+/**
+ * /settings/projects/[id]: the file of one project (structure plan 3.5), the one page that says everything about it,
+ * in parts (`?tab=`): overview, apps and environments, work, knowledge, settings.
+ */
 export function ProjectPage({ data, tab }: { data: ProjectDetail; tab: ProjectTab }) {
   const { project, error } = data;
   const backlog = data.tasks.filter((task) => task.status !== "done").length;
@@ -94,7 +97,7 @@ export function ProjectPage({ data, tab }: { data: ProjectDetail; tab: ProjectTa
       {error ? <Notice tone="error">{error}</Notice> : null}
       {project ? (
         <>
-          <ProjectTabs projectId={project.id} active={tab} counts={{ repositories: project.repositories.length, planning: backlog }} />
+          <ProjectTabs projectId={project.id} active={tab} counts={{ work: backlog }} />
           <Body tab={tab} project={project} data={data} />
         </>
       ) : null}

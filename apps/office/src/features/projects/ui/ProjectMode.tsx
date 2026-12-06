@@ -3,6 +3,7 @@ import { CheckIcon } from "lucide-react";
 import { cn } from "@ugur/core";
 import { ALWAYS_YOURS, MODE, MODES, OWNER_MERGES } from "@/src/lib/mode";
 import { LEVEL } from "@/src/lib/permissions";
+import { withScope } from "@/src/lib/scope";
 import { ago } from "@/src/lib/time";
 import { ActionForm, InstantChoice } from "@/src/ui/ActionForm";
 import { Nothing, Notice, textLink } from "@/src/ui/parts";
@@ -17,7 +18,8 @@ interface ProjectModeProps {
 }
 
 /**
- * How this project runs (ADR 0071, structure plan S1): off, guided or autonomous, picked here and nowhere else. Below
+ * How this project runs (ADR 0071, structure plan S1): off, guided or autonomous, picked here (the card of the project
+ * in the office offers the same choice as a shortcut). Below
  * it, what the choice never changes, and what the platform last did by itself or why it stopped.
  */
 export function ProjectMode({ run, projectId, canManage }: ProjectModeProps) {
@@ -63,7 +65,7 @@ export function ProjectMode({ run, projectId, canManage }: ProjectModeProps) {
         {run.ownerMerges ? `${OWNER_MERGES} ` : null}
         {ALWAYS_YOURS}
         {run.autonomy ? ` Stufe dahinter: ${LEVEL[run.autonomy].label}. ` : " "}
-        <Link href="/settings/autonomy" className={textLink}>
+        <Link href={withScope("/settings/autonomy", projectId)} className={textLink}>
           Erweitert: Fristen und Grenzen je Mitarbeiter
         </Link>
       </p>

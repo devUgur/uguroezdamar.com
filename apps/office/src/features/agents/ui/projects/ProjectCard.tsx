@@ -6,6 +6,7 @@ import { BookOpenIcon, HammerIcon, CirclePlusIcon, EllipsisVerticalIcon, Externa
 import { AvatarGroup, Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@ugur/ui";
 import { usd } from "@/src/lib/format";
 import { isMode, MODE, MODES, type Mode } from "@/src/lib/mode";
+import { projectFile } from "@/src/lib/scope";
 import type { AgentSummary, EnvironmentOverview } from "../../types";
 import { AgentAvatar } from "../hud/AgentAvatar";
 import { EnvironmentChips } from "./EnvironmentChips";
@@ -104,9 +105,9 @@ export function ProjectCard({ state, active, people, environments, onChoose, onA
                 Berechtigungen
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
-                <Link href={`/settings/projects/${project.id}`} prefetch={false}>
+                <Link href={projectFile(project.id)} prefetch={false}>
                   <BookOpenIcon />
-                  Sprints, Wissen, Datenrichtlinie
+                  Projektakte
                 </Link>
               </DropdownMenuItem>
               {project.repo ? (

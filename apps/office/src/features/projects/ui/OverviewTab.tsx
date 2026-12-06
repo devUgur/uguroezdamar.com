@@ -1,21 +1,24 @@
 import Link from "next/link";
-import { Badge } from "@ugur/ui";
-import { Block, Nothing, Stat, textLink } from "@/src/ui/parts";
+import { projectFile } from "@/src/lib/scope";
+import { Block, Stat, textLink } from "@/src/ui/parts";
 import type { ProjectDetail } from "../queries";
-import { ROLE_LABELS, type Project } from "../types";
-import { Environments } from "./Environments";
+import type { Project } from "../types";
+import { Addresses } from "./Addresses";
 import { ProjectGoal } from "./ProjectGoal";
 import { ProjectMode } from "./ProjectMode";
+import { Standing } from "./Standing";
 
 const ACTIVE = new Set(["in_progress", "review", "qa"]);
 
-/** Tab Übersicht: what the project is, how much is going on, its goal, repositories and environments at a glance. */
+/**
+ * Part Übersicht of the project's file (structure plan 3.5): what the project is, how it runs, how it stands and why,
+ * what it is for, and where it runs. Everything else has a part of its own.
+ */
 export function OverviewTab({ project, data }: { project: Project; data: ProjectDetail }) {
   const open = data.tasks.filter((task) => task.status !== "done");
   const working = open.filter((task) => ACTIVE.has(task.status));
   const blocked = open.filter((task) => task.status === "blocked");
   const sprint = data.sprints.find((entry) => entry.status === "active");
-  const tab = (name: string) => `/settings/projects/${project.id}?tab=${name}`;
   return (
     <>
       {project.summary ? (
@@ -23,7 +26,7 @@ export function OverviewTab({ project, data }: { project: Project; data: Project
       ) : data.canManage ? (
         <p className="text-sm text-muted-foreground">
           Noch keine Kurzbeschreibung.{" "}
-          <Link href={tab("settings")} className={textLink}>
+          <Link href={projectFile(project.id, "settings")} className={textLink}>
             In den Einstellungen ergänzen
           </Link>
         </p>
@@ -37,37 +40,30 @@ export function OverviewTab({ project, data }: { project: Project; data: Project
       <Block title="Betriebsart" hint="Die eine Wahl, wie dieses Projekt läuft: was das Team von selbst tut und was auf dich wartet.">
         <ProjectMode run={data.run} projectId={project.id} canManage={data.canManage} />
       </Block>
-      <Block title="Ziel" hint="PRODUCT.md im primären Repository: wozu das Projekt da ist und woran es sich messen lässt. Jede Planung richtet sich danach.">
-        <ProjectGoal view={data.goal} projectId={project.id} hasRepo={Boolean(project.repo)} canManage={data.canManage} />
-      </Block>
       <Block
-        title="Repositories"
+        title="Lagebild"
+        hint="Was läuft, worauf das Projekt wartet und was als Nächstes dran ist. Berechnet, ohne Modell."
         aside={
-          <Link href={tab("repositories")} className={`${textLink} text-xs text-muted-foreground`}>
-            Verwalten
+          <Link href={`/?project=${encodeURIComponent(project.id)}&view=board`} className={`${textLink} text-xs text-muted-foreground`}>
+            Tafel
           </Link>
         }
       >
-        {project.repositories.length ? (
-          <ul className="flex flex-wrap gap-2">
-            {project.repositories.map((repository) => (
-              <li key={repository.id} className="flex items-center gap-2 rounded-md border border-border/60 bg-card/60 px-3 py-1.5 text-sm">
-                <span className="font-mono">{repository.repo}</span>
-                {repository.role ? <Badge variant="outline">{ROLE_LABELS[repository.role]}</Badge> : null}
-                {repository.primary ? <Badge>primär</Badge> : null}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <Nothing>Noch kein Repository.</Nothing>
-        )}
+        <Standing standing={data.standing} projectId={project.id} />
+      </Block>
+      <Block id="ziel" title="Ziel" hint="PRODUCT.md im primären Repository: wozu das Projekt da ist und woran es sich messen lässt. Jede Planung richtet sich danach.">
+        <ProjectGoal view={data.goal} projectId={project.id} hasRepo={Boolean(project.repo)} canManage={data.canManage} />
       </Block>
       <Block
-        id="umgebungen"
-        title="Umgebungen"
-        hint="Je App Produktion, Dev und die Vorschauen offener Pull Requests, mit dem laufenden Stand und den Tickets, die er brachte. Ausgeliefert wird in der CI des Repositories. Produktion und Dev bleiben; eine Vorschau lebt, solange ihr Pull Request offen ist."
+        title="Adressen"
+        hint="Produktion und Dev je App."
+        aside={
+          <Link href={projectFile(project.id, "apps")} className={`${textLink} text-xs text-muted-foreground`}>
+            Apps und Umgebungen
+          </Link>
+        }
       >
-        <Environments data={data.environments} previews={data.previews} />
+        <Addresses data={data.environments} />
       </Block>
     </>
   );

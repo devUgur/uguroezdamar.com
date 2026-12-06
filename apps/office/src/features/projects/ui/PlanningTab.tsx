@@ -5,7 +5,7 @@ import { NewSprint } from "./NewSprint";
 import { SprintBox } from "./SprintBox";
 import { TaskLine } from "./TaskLine";
 
-/** Tab Planung: open sprints, the backlog and what is done. New tickets come from the board. */
+/** Part Arbeit of the project's file: open sprints, the backlog and what is done. New tickets come from the board. */
 export function PlanningTab({ project, data }: { project: Project; data: ProjectDetail }) {
   const { sprints, tasks, canManage } = data;
   const open = sprints.filter((sprint) => sprint.status !== "done");
