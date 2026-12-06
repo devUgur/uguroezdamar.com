@@ -13,7 +13,7 @@ Es gibt genau einen Schritt unter „Jetzt“.
 | Stand | Schritt | Was der Owner danach im Office auf dev sieht |
 | --- | --- | --- |
 | erledigt 06.12.2026 | **Phase 0: Bestandsaufnahme** (Abschnitt 3) | dieser Plan |
-| **Jetzt** | **R1 Kein Tor ohne Weg** (Abschnitt 6, Phase 1) | Ein Ticket, das heute auf „wartet auf dich“ stehen bleibt, geht nach einer Frist von selbst weiter oder wird mit Grund beendet, und das Nachbarticket läuft weiter |
+| **Jetzt** | **R1 Kein Tor ohne Weg** (Abschnitt 6, Phase 1). Kern auf dev seit 06.12.2026; offen: „Prüfung einrichten“, Umplanen durch den Planer, Tickets nur für Ugur, D1 | Ein Ticket, das heute auf „wartet auf dich“ stehen bleibt, geht nach einer Frist von selbst weiter oder wird mit Grund beendet, und das Nachbarticket läuft weiter |
 | danach | R2 Weckruf nach Ereignis, R3 Grund für jedes Warten | Zwischen zwei Abläufen (Ziel → Plan → Sprint → nächstes Vorhaben) vergehen Sekunden statt bis zu 15 Minuten; an jeder freien Figur steht, worauf sie wartet |
 
 ## 2. Zielbild
@@ -107,6 +107,7 @@ Am Morgen des 06.12.2026 lief auf dev kein Ticket. Alle drei Arbeitsplätze (zwe
 | G4 | Lizenz | Apache-2.0, festgelegt mit der Veröffentlichung |
 | G5 | Eigenes Repository | erst in Phase 6, wenn Video Studio die Schnittstellen wirklich benutzt |
 | G6 | Neue Laufzeit, Temporal, Kubernetes, fremdes Agenten-Framework? | Nein. Begriffe übernehmen, eigene Laufzeit behalten (wie Masterplan Office, Abschnitt 4) |
+| D2 | Frist, nach der ein Tor ohne Antwort weitergeht (mit R1 entschieden) | 30 Minuten für Rückfragen (wie bisher), 2 Stunden für jedes Ticket, das auf Ugur wartet: übergebene QA, „nicht prüfbar“, blockiert. Danach letzte Runde, dann zurück in den Backlog (ADR 0067, Nachtrag) |
 
 Die Vorgaben G2 und G3 sind die Empfehlung, die Ugur am 06.12.2026 übernommen hat. Er kann sie jederzeit ändern; dann ändert sich hier die Zeile und, wo nötig, ADR 0070.
 
@@ -115,7 +116,6 @@ Die Vorgaben G2 und G3 sind die Empfehlung, die Ugur am 06.12.2026 übernommen h
 | # | Frage | Empfehlung | Wann |
 | --- | --- | --- | --- |
 | D1 | Autopilot je Projekt standardmäßig an? | Ja für neue Projekte und für `video-studio`, `Repoan-CLI` und `mein-neues-projekt`; aus für `uguroezdamar`, `viralsync-io` und `albiononlinepro`, bis Ugur dort ein Ziel nennt. Ohne Ziel plant der Autopilot nichts Eigenes, er erarbeitet zuerst das Ziel | mit R1 |
-| D2 | Frist, nach der ein Tor ohne Antwort weitergeht | 30 Minuten für Rückfragen (wie heute), 2 Stunden für eine Abnahme, die an Ugur übergeben wurde; danach entscheidet die Regel aus R1 | mit R1 |
 | D3 | Name des Produkts | „Agent Office“ als Arbeitsname; der endgültige Name vor Phase 6, nach Prüfung von Marken und Paketnamen | Phase 6 |
 | D4 | Wo rendert Video Studio? | Lokal auf den Rechnern (FFmpeg, Remotion im Container), Modal als zweiter Provider für GPU-Arbeit; Cloudflare nicht für Rendering | Phase 3 |
 | D5 | Welche Plattformen außer YouTube? | Erst YouTube über die offizielle Data API; weitere erst nach einem Kanal, der läuft | Phase 5 |
@@ -146,6 +146,7 @@ Jede Phase endet auf `dev` mit grünem `pnpm check`, einem Szenario-Test, der di
 | Schritt | Inhalt | Abnahme |
 | --- | --- | --- |
 | **R1 Kein Tor ohne Weg** | Ein Ticket, das auf Ugur wartet, hält nur noch die Tickets an, die von ihm abhängen, nicht mehr den ganzen Sprint (U1). Jeder Zustand „wartet auf Owner“ bekommt eine Frist und eine Regel, was danach geschieht (ADR 0067: jedes Tor braucht einen Weg, den der Autopilot gehen kann). Übergabe der QA an den Owner: nach Frist abnehmen, wenn die Prüfung grün ist und nur Hinweise offen sind, sonst eine letzte Nacharbeit mit dem Befund, sonst beenden mit Grund. Umsetzung „nach 4 Runden nicht prüfbar“: ein vorgeschaltetes Ticket „Prüfung einrichten“ statt Stillstand. Blockierte Tickets: Grund an den Planer, der umplant oder streicht. Ein Ticket, das nur Ugur erledigen kann (Messung am Gerät), wird als solches geplant und blockiert keine Abhängigen | Szenario-Test: drei der heutigen Stillstände (Abschnitt 3) laufen ohne Klick weiter oder enden mit Grund; im Office sieht Ugur die Entscheidung im Protokoll des Autopiloten |
+| ↳ Stand 06.12.2026 | **Gebaut:** Ein wartendes Ticket hält nur seine Abhängigen an. Nach 2 Stunden gibt der Autopilot dem Ticket eine letzte Runde mit dem Grund (ein schneller Ablauf geht stattdessen an das Team); kommt es wieder zu Ugur, geht es mit seinen Abhängigen zurück in den Backlog und aus dem Sprint, der dann abschließen kann (ADR 0067, Nachtrag; `tests/autopilot-settle.test.ts`). **Offen:** vorgeschaltetes Ticket „Prüfung einrichten“; Planer plant ein beiseitegelegtes Ticket sofort um statt erst im Rückblick; Planung legt Tickets, die nur Ugur erledigen kann, als solche an; QA-Übergabe nach Frist abnehmen, wenn die Prüfung grün ist; D1 | Live auf api-dev: die Stillstände in `mein-neues-projekt` gehen nach der Frist weiter oder enden mit Grund |
 | **R2 Weckruf nach Ereignis** | Innerhalb eines Ablaufs startet der nächste Schritt schon heute sofort (`stepFinished` → `advance`). Zwischen Abläufen geht nur der Autopilot weiter, und der nur im Takt. Endet ein Ablauf, wird ein Ziel, Plan oder Rückblick fertig oder schließt ein Webhook ein Ticket, ruft die Plattform den Autopiloten des Projekts sofort auf (ADR 0067, „Nicht entschieden“). Der Takt bleibt Fangnetz | Vom freigegebenen Ziel bis zum ersten laufenden Ticket vergehen Minuten statt Stunden |
 | **R3 Grund für jedes Warten** | Je Mitarbeiter, Platz, Ticket und Projekt ein maschinenlesbarer Grund: wartet auf Owner, auf Kontingent, auf Abhängigkeit, außerhalb des Betriebsfensters, Autopilot aus, kein Ziel, nichts zu tun. Im Lagebild, in `GET /api/seats` und an der Figur im Office | Jede freie Figur zeigt beim Überfahren ihren Grund; „nichts zu tun“ erscheint nur, wenn es stimmt |
 | **R4 Schlange mit Lease** | Eine Arbeitsschlange für alles, was ein Agent oder Rechner aufnimmt (Ticket, Planungsschritt, Prüfung, Indexlauf), mit Lease, Wiederholung mit Abstand und totem Briefkasten. Sie ersetzt die verstreuten Wege (Sprint-Start, Autopilot-Zug, Handstart) als einzige Quelle für „was ist dran“ | Ein abgebrochener Auftrag erscheint nach Ablauf der Lease wieder; nach drei Fehlschlägen steht er im toten Briefkasten mit Grund, sichtbar im Office |

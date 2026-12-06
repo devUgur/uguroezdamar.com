@@ -968,8 +968,8 @@ async function continueSprintOf(env: Env, tenantId: string, taskId: string): Pro
 }
 
 /**
- * Active sprints that have a ready ticket and none that waits for Ugur: each gets the chance to start what fits. A
- * sprint stands still when the team was full or a budget was used up; this lets it go on once there is room again.
+ * Active sprints that have a ready ticket: each gets the chance to start what fits. A sprint stands still when the team
+ * was full or a budget was used up; this lets it go on once there is room again.
  * Called when a ticket ends and by the host's clock. Without `tenantId` for every tenant. Returns how many sprints
  * started a ticket.
  */
@@ -978,8 +978,6 @@ export async function continueSprints(env: Env, tenantId?: string): Promise<numb
     `/* tenant:platform */ SELECT s.id, s.tenant_id FROM sprints s
       WHERE s.status = 'active' AND (? = '' OR s.tenant_id = ?)
         AND EXISTS (SELECT 1 FROM tasks t WHERE t.tenant_id = s.tenant_id AND t.sprint_id = s.id AND t.status = 'ready' AND t.kind IN ('story', 'task'))
-        AND NOT EXISTS (SELECT 1 FROM workflow_runs r JOIN tasks t ON t.id = r.task_id AND t.tenant_id = r.tenant_id
-                         WHERE r.tenant_id = s.tenant_id AND r.kind IN ${TICKET_FLOWS_SQL} AND r.status = 'waiting_owner' AND t.sprint_id = s.id)
       -- Fair share across projects (ADR 0058, B5): the project with the fewest tickets at work goes first, so with three
       -- projects none waits behind another's whole sprint; then the older sprint.
       ORDER BY (SELECT COUNT(*) FROM workflow_runs w WHERE w.tenant_id = s.tenant_id AND w.project_id = s.project_id AND w.kind IN ${TICKET_FLOWS_SQL} AND w.status = 'running'),
@@ -997,7 +995,9 @@ const SPRINT_STARTS = 6;
  * The sprint cycle. Every ready ticket whose dependencies are done may start, as far as the
  * limits of the owner let it: how many tickets run at once in the project and in total (work/limits.ts). With one per
  * project, the default, a sprint runs one ticket after the other; with two, two seats work on the same sprint side by
- * side. While a ticket of the sprint waits for Ugur nothing new starts: what stopped it may stop the next one as well.
+ * side. A ticket that waits for Ugur holds only the tickets that depend on it, not the whole sprint (platform masterplan,
+ * R1, 06.12.2026): before, one such ticket stopped every other one, and a project stood still for a day. What it waits
+ * for is settled by Ugur or, with the autopilot on, after a grace period (work/autopilot-moves.ts, `settle`).
  * Returns the first ticket that started; when nothing is left to do, the sprint is finished and the next one begins.
  *
  * A dependency is met once its ticket is done, which means merged (owner, 01.12.2026, E13): a ticket that builds on
@@ -1007,10 +1007,6 @@ const SPRINT_STARTS = 6;
 export async function continueSprint(env: Env, tenantId: string, sprintId: string): Promise<string | null> {
   const sprint = await env.DB.prepare("SELECT status FROM sprints WHERE tenant_id = ? AND id = ?").bind(tenantId, sprintId).first<{ status: string }>();
   if (sprint?.status !== "active") return null;
-  const waiting = await env.DB.prepare(
-    `SELECT 1 FROM workflow_runs r JOIN tasks t ON t.id = r.task_id AND t.tenant_id = r.tenant_id WHERE r.tenant_id = ? AND r.kind IN ${TICKET_FLOWS_SQL} AND r.status = 'waiting_owner' AND t.sprint_id = ?`,
-  ).bind(tenantId, sprintId).first();
-  if (waiting) return null;
   const { results } = await env.DB.prepare(
     `SELECT t.id FROM tasks t
       WHERE t.tenant_id = ? AND t.sprint_id = ? AND t.status = 'ready' AND t.kind IN ('story', 'task')

@@ -1,11 +1,13 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { approveGoal, reviseGoal, startGoal } from "../projects/goal.ts";
-import { approveGate, approvePlanning, approveReview, atGate, retryWorkflow, skipReview, startDelivery, startSprint, WorkflowError } from "../workflow/engine.ts";
+import { approveGate, approvePlanning, approveReview, atGate, cancelWorkflow, continueSprint, escalateToTeam, retryWorkflow, skipReview, startDelivery, startSprint, WorkflowError } from "../workflow/engine.ts";
+import { codeStep, flowDefinition, TICKET_FLOWS_SQL } from "../workflow/flows.ts";
 import type { AutopilotMoves, MoveResult } from "./autopilot.ts";
 import { type AutopilotMove, autopilotAnswer, NEXT_INITIATIVE_BRIEF, NEXT_INITIATIVE_TITLE } from "./autopilot-plan.ts";
 import { createInitiative } from "./initiatives.ts";
 import { answerOptions } from "./questions.ts";
+import { transitionTask } from "./transition.ts";
 
 /**
  * The autopilot's moves through the engine's own functions (ADR 0067): what Ugur's click runs, the autopilot runs.
@@ -97,6 +99,88 @@ async function answer(env: Env, caller: Caller, initiativeId: string): Promise<M
   return { done: true, detail: `${results.length} ${results.length === 1 ? "Rückfrage" : "Rückfragen"} mit dem Vorschlag beantwortet.` };
 }
 
+/** What the last round of a ticket is told when Ugur let its grace period pass. */
+export function lastRoundNote(reason: string): string {
+  return [
+    `Ugur hat in der Frist nicht entschieden; der Autopilot gibt diesem Ticket eine letzte Runde. Es wartete, weil: ${reason.slice(0, 1_500)}`,
+    "Liefere, was ohne Ugur geht, und erfülle die Abnahmekriterien, soweit sie ohne ihn prüfbar sind. Braucht ein Teil wirklich Ugur (eine Messung am Gerät, ein Zugang, eine Entscheidung), behaupte ihn nicht: Schreib ihn in die Übergabe, mit dem, was er tun muss.",
+    "Kommt das Ticket auch so nicht durch, legt der Autopilot es mit diesem Grund zurück ins Backlog, und der Rückblick nach dem Sprint plant es neu ein.",
+  ].join("\n\n");
+}
+
+interface SettleTask {
+  id: string;
+  title: string;
+  status: string;
+  sprint_id: string | null;
+  output: string | null;
+}
+
+/**
+ * The ticket and the tickets of its sprint that depend on it, directly or through others, go back to the backlog and
+ * out of the sprint, each with its reason. The sprint can then finish, and its review plans them again (ADR 0059, Z4).
+ * Returns how many tickets moved.
+ */
+async function layAside(env: Env, tenantId: string, task: SettleTask, reason: string): Promise<number> {
+  const note = `Vom Autopiloten zurück ins Backlog gelegt, nachdem es zu lange auf Ugur wartete: ${reason}`.slice(0, 5_000);
+  let moved = await transitionTask(env, {
+    tenantId, taskId: task.id, from: "any", to: "backlog", source: "workflow", actor: "autopilot", reason: "wartete zu lange auf Ugur",
+    set: { sql: "sprint_id = NULL, output = ?", binds: [note] },
+  });
+  if (!task.sprint_id) return moved;
+  const dependents: string[] = [];
+  let frontier = [task.id];
+  for (let depth = 0; depth < 10 && frontier.length; depth += 1) {
+    const { results } = await env.DB.prepare(
+      `SELECT DISTINCT t.id FROM task_dependencies d JOIN tasks t ON t.tenant_id = d.tenant_id AND t.id = d.task_id
+        WHERE d.tenant_id = ? AND t.sprint_id = ? AND t.status IN ('backlog', 'ready') AND d.depends_on IN (${frontier.map(() => "?").join(", ")})`,
+    ).bind(tenantId, task.sprint_id, ...frontier).all<{ id: string }>();
+    frontier = results.map((row) => row.id).filter((id) => !dependents.includes(id) && id !== task.id);
+    dependents.push(...frontier);
+  }
+  if (dependents.length) {
+    moved += await transitionTask(env, {
+      tenantId, where: { sql: `id IN (${dependents.map(() => "?").join(", ")})`, binds: dependents }, from: "any", to: "backlog", source: "workflow", actor: "autopilot",
+      reason: "hängt an einem zurückgelegten Ticket", set: { sql: "sprint_id = NULL, output = ?", binds: [`Hängt an „${task.title}“, das der Autopilot zurück ins Backlog gelegt hat.`] },
+    });
+  }
+  return moved;
+}
+
+/**
+ * A ticket waited for Ugur's decision beyond its grace period (platform masterplan, R1). A quick job that grew too big
+ * goes to the team, as his click would send it. Any other flow gets one last round with the reason; when that round
+ * ends with Ugur again, or the ticket is blocked without a flow, it goes back to the backlog with the reason.
+ */
+async function settle(env: Env, caller: Caller, taskId: string): Promise<MoveResult> {
+  const task = await env.DB.prepare("SELECT id, title, status, sprint_id, output FROM tasks WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, taskId).first<SettleTask>();
+  if (!task) return { done: false, detail: "Das Ticket gibt es nicht mehr." };
+  const run = await env.DB.prepare(
+    `SELECT id, kind, status, step, note, created_at FROM workflow_runs WHERE tenant_id = ? AND task_id = ? AND kind IN ${TICKET_FLOWS_SQL}
+       AND status IN ('running', 'waiting_owner', 'awaiting_acceptance') ORDER BY created_at DESC LIMIT 1`,
+  ).bind(caller.tenantId, taskId).first<{ id: string; kind: string; status: string; step: string; note: string | null; created_at: number }>();
+  if (run ? run.status !== "waiting_owner" : task.status !== "blocked") return { done: false, detail: "Das Ticket wartet nicht mehr auf Ugur." };
+  const reason = (run?.note ?? task.output ?? "").trim() || "ohne genannten Grund";
+  if (run) {
+    if (flowDefinition(run.kind).maxFiles && run.step === codeStep(run.kind)) {
+      await escalateToTeam(env, caller, taskId);
+      return { done: true, move: "escalate", detail: `Schnellauftrag „${task.title}“ an das Team gegeben: ${reason.slice(0, 200)}` };
+    }
+    const tried = await env.DB.prepare("SELECT 1 FROM autopilot_log WHERE tenant_id = ? AND target_id = ? AND move = 'last_round' AND outcome = 'done' AND created_at >= ?")
+      .bind(caller.tenantId, taskId, run.created_at)
+      .first();
+    if (!tried) {
+      await retryWorkflow(env, caller, taskId, lastRoundNote(reason));
+      return { done: true, move: "last_round", detail: `Letzte Runde für „${task.title}“; es wartete auf dich: ${reason.slice(0, 200)}` };
+    }
+    await cancelWorkflow(env, caller, taskId);
+  }
+  const moved = await layAside(env, caller.tenantId, task, reason);
+  if (task.sprint_id) await continueSprint(env, caller.tenantId, task.sprint_id);
+  const others = moved > 1 ? ` (mit ${moved - 1} abhängigen)` : "";
+  return { done: true, move: "lay_aside", detail: `„${task.title}“ zurück ins Backlog gelegt${others}: ${reason.slice(0, 200)}` };
+}
+
 /** The autopilot's last initiative planned nothing: the goal is reached or unclear, and planning again would only repeat it. */
 async function lastPlanWasEmpty(env: Env, tenantId: string, projectId: string): Promise<boolean> {
   const last = await env.DB.prepare(
@@ -125,6 +209,8 @@ export const engineMoves: AutopilotMoves = {
         case "start_task":
           await startDelivery(env, caller, move.taskId);
           return { done: true, detail: "Ticket an das Team gegeben (Entwickler, dann Reviewer)." };
+        case "settle":
+          return await settle(env, caller, move.taskId);
         case "start_goal":
           await startGoal(env, caller, projectId, "");
           return { done: true, detail: "Ziel und Bestandsaufnahme beim Product Owner gestartet." };

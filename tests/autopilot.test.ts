@@ -20,7 +20,7 @@ const OWNER = { "x-portal-scopes": "organization:write,github:write" };
 const MINUTE = 60_000;
 
 const facts = (over: Partial<AutopilotFacts> = {}): AutopilotFacts => ({
-  now: 0, questionAge: {}, graceSeconds: 1_800, withinHours: true, hasGoal: true, initiativesToday: 0, initiativesPerDay: 2, ...over,
+  now: 0, questionAge: {}, graceSeconds: 1_800, withinHours: true, hasGoal: true, initiativesToday: 0, initiativesPerDay: 2, stuck: {}, ownerGraceSeconds: 7_200, ...over,
 });
 const step = (kind: NextStep["kind"], extra: Partial<NextStep> = {}): NextStep => ({ kind, label: kind, projectId: "p", ...extra });
 

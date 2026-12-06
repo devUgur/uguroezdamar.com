@@ -6,7 +6,11 @@ import type { NextStep } from "./situation.ts";
  * which of those steps the platform may take in Ugur's place, and when it must wait.
  *
  * What it never takes: accepting a ticket (merging follows the autonomy, ADR 0040), the approvals of single tool calls
- * (the policy decides those), blocked tickets and raising the autonomy. Those stay Ugur's.
+ * (the policy decides those) and raising the autonomy. Those stay Ugur's.
+ *
+ * A ticket that waits for Ugur's decision (its flow is `waiting_owner`, or it is blocked without a flow) is his for a
+ * grace period. After it the autopilot settles it (platform masterplan, R1, 06.12.2026): one last round with the reason,
+ * and when that does not get it through, the ticket goes back to the backlog with the reason, out of its sprint.
  */
 export type AutopilotMove =
   | { kind: "answer"; initiativeId: string }
@@ -14,7 +18,8 @@ export type AutopilotMove =
   | { kind: "start_sprint"; sprintId: string }
   | { kind: "start_task"; taskId: string }
   | { kind: "start_goal" }
-  | { kind: "next_initiative" };
+  | { kind: "next_initiative" }
+  | { kind: "settle"; taskId: string };
 
 export interface AutopilotFacts {
   now: number;
@@ -27,7 +32,14 @@ export interface AutopilotFacts {
   /** Initiatives the autopilot started in this project over the last 24 hours, and its daily cap. */
   initiativesToday: number;
   initiativesPerDay: number;
+  /** Tickets that wait for Ugur's decision, with the seconds they have waited; a ticket awaiting acceptance is not here. */
+  stuck: Record<string, number>;
+  /** How long such a ticket is Ugur's before the autopilot settles it (D2 of the platform masterplan). */
+  ownerGraceSeconds: number;
 }
+
+/** D2 of the platform masterplan (06.12.2026): two hours for a ticket that waits for Ugur's decision. */
+export const OWNER_GRACE_SECONDS = 2 * 3_600;
 
 export interface AutopilotDecision {
   moves: AutopilotMove[];
@@ -41,6 +53,17 @@ export function decide(steps: readonly NextStep[], facts: AutopilotFacts): Autop
   const hold = (reason: string) => {
     waiting ??= reason;
   };
+  const settled = new Set<string>();
+  /** A ticket that waits for Ugur: settled after the grace period, his until then. False when it does not wait for him. */
+  const settle = (taskId: string | undefined): boolean => {
+    if (!taskId || !(taskId in facts.stuck)) return false;
+    if (settled.has(taskId)) return true;
+    settled.add(taskId);
+    const age = facts.stuck[taskId] ?? 0;
+    if (age >= facts.ownerGraceSeconds) moves.push({ kind: "settle", taskId });
+    else hold(`Ein Ticket wartet noch ${Math.ceil((facts.ownerGraceSeconds - age) / 60)} Min. auf deine Entscheidung, danach entscheidet der Autopilot.`);
+    return true;
+  };
   for (const step of steps) {
     switch (step.kind) {
       case "answer_questions": {
@@ -53,7 +76,7 @@ export function decide(steps: readonly NextStep[], facts: AutopilotFacts): Autop
       case "accept":
         // A ticket waiting for acceptance is a merge: that follows the autonomy, never the autopilot.
         if (step.targetId && (step.on === "goal" || step.on === "initiative")) moves.push({ kind: "accept", initiativeId: step.targetId, on: step.on });
-        else hold("Ein Ticket wartet auf deine Abnahme (Merge folgt der Autonomie).");
+        else if (!settle(step.targetId)) hold("Ein Ticket wartet auf deine Abnahme (Merge folgt der Autonomie).");
         break;
       case "start_sprint":
         if (step.targetId) moves.push({ kind: "start_sprint", sprintId: step.targetId });
@@ -76,7 +99,7 @@ export function decide(steps: readonly NextStep[], facts: AutopilotFacts): Autop
         hold("Einzelne Freigaben warten auf dich (Abhängigkeiten, CI oder Release fragen immer).");
         break;
       case "unblock":
-        hold("Ein blockiertes Ticket braucht dich.");
+        if (!settle(step.targetId)) hold("Ein blockiertes Ticket braucht dich.");
         break;
       case "autonomy":
         break;

@@ -31,15 +31,16 @@ export const TRANSITIONS: Record<TaskStatus, readonly TaskStatus[]> = {
 
 /**
  * What the platform's flows do: start and hand back work, send it to review and QA, return it after QA, block it on a
- * failure, and finish it with a merge (or when a regression round closes).
+ * failure, and finish it with a merge (or when a regression round closes). Back to the backlog from anywhere but done:
+ * the autopilot lays a ticket aside that waited too long for Ugur, so its sprint can finish (R1, 06.12.2026).
  */
 const WORKFLOW: Record<TaskStatus, readonly TaskStatus[]> = {
   backlog: ["ready", "done"],
   ready: ["backlog", "in_progress", "done"],
-  in_progress: ["ready", "review", "blocked", "done"],
-  review: ["in_progress", "qa", "blocked", "done"],
-  qa: ["review", "in_progress", "blocked", "done"],
-  blocked: ["in_progress", "done"],
+  in_progress: ["ready", "review", "blocked", "done", "backlog"],
+  review: ["in_progress", "qa", "blocked", "done", "backlog"],
+  qa: ["review", "in_progress", "blocked", "done", "backlog"],
+  blocked: ["in_progress", "done", "backlog"],
   done: [],
 };
 

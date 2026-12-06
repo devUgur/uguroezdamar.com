@@ -3,7 +3,8 @@ import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { withinHours } from "../usage/plan-gate.ts";
 import { planPolicy } from "../usage/plan-policy.ts";
-import { type AutopilotMove, decide, FAILURES_PER_DAY, MOVES_PER_DAY } from "./autopilot-plan.ts";
+import { TICKET_FLOWS_SQL } from "../workflow/flows.ts";
+import { type AutopilotMove, decide, FAILURES_PER_DAY, MOVES_PER_DAY, OWNER_GRACE_SECONDS } from "./autopilot-plan.ts";
 import { situationOf } from "./situation.ts";
 
 /**
@@ -199,7 +200,7 @@ async function act(
   moves: AutopilotMoves,
 ): Promise<TickResult> {
   const projectId = settings.projectId;
-  const [ledger, questions, initiatives] = await Promise.all([
+  const [ledger, questions, initiatives, stuck] = await Promise.all([
     env.DB.prepare("SELECT SUM(CASE WHEN outcome = 'failed' THEN 1 ELSE 0 END) AS failed, COUNT(*) AS n FROM autopilot_log WHERE tenant_id = ? AND project_id = ? AND created_at > ? AND move <> 'pause'")
       .bind(tenantId, projectId, now - DAY)
       .first<{ failed: number | null; n: number }>(),
@@ -210,6 +211,7 @@ async function act(
     env.DB.prepare("SELECT COUNT(*) AS n FROM autopilot_log WHERE tenant_id = ? AND project_id = ? AND move = 'next_initiative' AND outcome = 'done' AND created_at > ?")
       .bind(tenantId, projectId, now - DAY)
       .first<{ n: number }>(),
+    stuckTickets(env, tenantId, projectId),
   ]);
 
   // Circuit breakers: they pause the project, and Ugur sees why.
@@ -226,6 +228,8 @@ async function act(
     hasGoal,
     initiativesToday: Number(initiatives?.n ?? 0),
     initiativesPerDay: settings.initiativesPerDay,
+    stuck: Object.fromEntries(stuck.map((row) => [row.id, Math.max(0, now - row.since)])),
+    ownerGraceSeconds: OWNER_GRACE_SECONDS,
   });
 
   const caller = autopilotCaller(tenantId);
@@ -251,6 +255,29 @@ async function act(
   }
   const detail = decision.waiting ?? skipped[0] ?? "Nichts zu tun: Es läuft, was laufen kann.";
   return { projectId, move: null, outcome: "waiting", detail };
+}
+
+/**
+ * Tickets of a project that wait for Ugur's decision, and since when: their flow waits for him (`waiting_owner`), or
+ * they are blocked without a flow. A ticket whose flow awaits acceptance is a merge and not among them.
+ */
+async function stuckTickets(env: Env, tenantId: string, projectId: string): Promise<{ id: string; since: number }[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT t.id, t.status, t.updated_at,
+            (SELECT w.status FROM workflow_runs w WHERE w.tenant_id = t.tenant_id AND w.task_id = t.id AND w.kind IN ${TICKET_FLOWS_SQL}
+               AND w.status IN ('running', 'waiting_owner', 'awaiting_acceptance') ORDER BY w.created_at DESC LIMIT 1) AS run_status,
+            (SELECT w.updated_at FROM workflow_runs w WHERE w.tenant_id = t.tenant_id AND w.task_id = t.id AND w.kind IN ${TICKET_FLOWS_SQL}
+               AND w.status IN ('running', 'waiting_owner', 'awaiting_acceptance') ORDER BY w.created_at DESC LIMIT 1) AS run_at
+       FROM tasks t
+      WHERE t.tenant_id = ? AND t.project_id = ? AND t.kind IN ('task', 'story') AND t.status NOT IN ('done', 'backlog')
+        AND (t.status = 'blocked' OR EXISTS (SELECT 1 FROM workflow_runs w WHERE w.tenant_id = t.tenant_id AND w.task_id = t.id AND w.status = 'waiting_owner'))
+      LIMIT 50`,
+  ).bind(tenantId, projectId).all<{ id: string; status: string; updated_at: number; run_status: string | null; run_at: number | null }>();
+  return results.flatMap((row) => {
+    if (row.run_status === "waiting_owner") return [{ id: row.id, since: Number(row.run_at ?? row.updated_at) }];
+    if (row.run_status === null && row.status === "blocked") return [{ id: row.id, since: Number(row.updated_at) }];
+    return [];
+  });
 }
 
 async function pause(env: Env, tenantId: string, projectId: string, reason: string): Promise<TickResult> {

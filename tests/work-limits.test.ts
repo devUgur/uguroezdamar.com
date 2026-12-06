@@ -165,13 +165,12 @@ describe("a sprint from its start to the next one", () => {
     expect(await Promise.all([a, b, c].map((id) => statusOf(h, id)))).toEqual(["in_progress", "in_progress", "ready"]);
     expect(h.chats).toHaveLength(2);
 
-    // A ticket that waits for the owner holds the sprint: what stopped it may stop the next one as well.
+    // A ticket that waits for the owner holds only what depends on it (masterplan R1, 06.12.2026): c builds on a,
+    // which is done, so it starts while b waits.
     await finish(h, a);
     await h.db.prepare("UPDATE workflow_runs SET status = 'waiting_owner' WHERE task_id = ?").bind(b).run();
-    expect(await continueSprint(h.env, "owner", S1)).toBeNull();
-    expect(await statusOf(h, c)).toBe("ready");
-    await finish(h, b);
     expect(await continueSprint(h.env, "owner", S1)).toBe(c);
+    expect(await statusOf(h, c)).toBe("in_progress");
   });
 
   it("finishes by itself and starts the next sprint of an approved plan, not one drawn up by hand", async () => {

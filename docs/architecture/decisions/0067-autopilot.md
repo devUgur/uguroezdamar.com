@@ -52,6 +52,7 @@ Ein Umbau auf eine dauerhafte Workflow-Laufzeit (Cloudflare Workflows, Temporal,
 | Ablauf hängt (Fehler, keine Frage) | einmal je sechs Stunden erneut versuchen | `retryWorkflow` |
 | Sprint geplant, keiner aktiv | starten | `startSprint` |
 | Ticket bereit, nichts läuft | an das Team geben | `startDelivery` |
+| Ticket wartet auf Ugur (QA übergeben, nicht prüfbar, blockiert) | nach der Frist (2 Stunden): eine letzte Runde mit dem Grund; kommt es wieder zu Ugur, zurück in den Backlog, mit den Tickets, die davon abhängen, aus dem Sprint heraus (Nachtrag R1) | `settle` in `autopilot-moves.ts` |
 | Projekt ohne Ziel | Ziel und Bestandsaufnahme beim Product Owner starten | `startGoal` |
 | Ziel da, nichts läuft, nichts geplant | Vorhaben „Nächster Meilenstein“: der Planer wählt den nächsten offenen Meilenstein aus `PRODUCT.md` | `createInitiative` |
 
@@ -59,7 +60,7 @@ Ein Umbau auf eine dauerhafte Workflow-Laufzeit (Cloudflare Workflows, Temporal,
 
 - **Ein Ticket abnehmen.** Das ist ein Merge und folgt der Autonomie (ab „Maximal“ mergt die Plattform nach grüner QA; nie im Repository der Plattform, nie bei geschützten Dateien).
 - **Einzelne Freigaben von Werkzeugaufrufen erteilen.** Die Policy entscheidet sie: Abhängigkeiten ab „Maximal“; CI/CD, Release nach `main` und neue Repositories immer beim Owner.
-- **Ein blockiertes Ticket lösen.**
+- **Ein blockiertes Ticket lösen.** Er erfüllt nicht, worauf es wartet; seit R1 legt er es nach der Frist beiseite (siehe Nachtrag).
 - **Produktion ausliefern.**
 
 ### Grenzen
@@ -96,6 +97,21 @@ Gefunden beim Bau: Das Lagebild bot „Neues Vorhaben planen“ an, während ein
 - **Für den Owner:** Er schaltet den Autopiloten je Projekt ein und schreibt danach nur noch Wünsche. Er sieht im Office und mit `pnpm ugur autopilot`, was entschieden wurde, und greift ein, wo er will: Rückfragen innerhalb der Frist beantworten, Pläne zurückschicken, abschalten.
 - **Kosten:** Freigaben kosten nichts. Neue Modellarbeit entsteht nur durch Ziel, Vorhaben und deren Abläufe, gedeckelt durch Vorhaben je Tag, Kontingent, Budget und Betriebsfenster.
 - **Risiko:** Ein schwacher Plan wird ohne Prüfung durch den Owner umgesetzt. Dagegen stehen QA je Ticket, Merge nur nach Autonomie und der Rückblick je Sprint. Wer das nicht will, lässt den Autopiloten im Projekt aus.
+
+## Nachtrag 06.12.2026: Kein Tor ohne Weg (Plattform-Masterplan, R1)
+
+Auf dev stand ein Projekt mit Autonomie „Maximal“ und eingeschaltetem Autopiloten einen Tag still: Ein Ticket wartete auf Ugur, und solange ein Ablauf eines Sprints auf `waiting_owner` stand, startete die Engine kein weiteres Ticket dieses Sprints. Der Autopilot wartete nur (Masterplan, U1 und U2).
+
+- **Ein wartendes Ticket hält nur seine Abhängigen an.** `continueSprints` und `continueSprint` (`workflow/engine.ts`) prüfen kein `waiting_owner` mehr; Abhängigkeiten in `task_dependencies` halten weiter zurück. Abgeschlossen wird der Sprint weiterhin erst, wenn alle seine Tickets fertig sind.
+- **Frist und Regel.** Ein Ticket, dessen letzter Ticket-Ablauf auf `waiting_owner` steht (seit `updated_at` des Ablaufs), oder ein blockiertes Ticket ohne offenen Ablauf (seit `updated_at` des Tickets) gehört zwei Stunden lang Ugur (`OWNER_GRACE_SECONDS`, Masterplan D2). Danach geht der Autopilot einen von drei Wegen, in dieser Reihenfolge:
+  1. Ein schneller Ablauf, der am Code-Schritt hängt: an das ganze Team übergeben (`escalateToTeam`).
+  2. Gab es seit Start des Ablaufs noch keine letzte Runde: einmal `retryWorkflow` mit dem Grund und der Anweisung, den Teil, den nur Ugur erledigen kann, als offenen Punkt zu nennen statt darauf zu warten (Zug `last_round`).
+  3. Sonst: Ablauf beenden, Ticket mit dem Grund zurück in den Backlog und aus dem Sprint heraus, ebenso die Tickets des Sprints, die davon abhängen und noch nicht laufen (Zug `lay_aside`). Der Sprint kann danach abschließen, sein Rückblick plant sie neu.
+- **Übergang.** Die Tabelle der Engine (`work/transition.ts`) lässt dafür `in_progress`, `review`, `qa` und `blocked` nach `backlog` zu; Grund im Verlauf: „wartete zu lange auf Ugur“.
+- **Abnahmen bleiben, wie sie sind.** Ein Ticket auf `awaiting_acceptance` ist ein Merge und folgt weiter der Autonomie.
+- **Beweis:** `tests/autopilot-settle.test.ts` (kein Sprint-Stopp, Frist, letzte Runde, Beiseitelegen mit Abhängigem, Sprint schließt ab; blockiertes Ticket ohne Ablauf), `tests/work-limits.test.ts`; SQLite und Postgres.
+
+Noch nicht gebaut und im Masterplan bei R1 offen: ein vorgeschaltetes Ticket „Prüfung einrichten“, wenn ein Repository kein Prüfskript hat; dass der Planer ein beiseitegelegtes Ticket sofort umplant statt erst im Rückblick; dass die Planung ein Ticket, das nur Ugur erledigen kann, als solches anlegt.
 
 ## Nicht entschieden
 
