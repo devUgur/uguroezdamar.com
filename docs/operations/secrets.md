@@ -113,6 +113,39 @@ Lokale Läufe sind keine dritte Stage: Sie nutzen die Secrets und die Datenbank 
 4. `pnpm ugur secrets audit` für beide Stages: kein *Missing*, kein *Unknown*.
 5. Manifest zusammen mit dem Code committen, der die Variable liest.
 
+## Der Tresor der Projekte
+
+Infisical hält die Secrets **dieser Plattform**. Die Variablen der **Projekte, an denen die Agenten arbeiten**, liegen im Tresor der Agenten-API ([ADR 0065](../architecture/decisions/0065-project-variables-vault.md)): je Projekt und Stufe (`all`, `development`, `preview`, `production`), verschlüsselt, mit Fassungen und Protokoll. Gepflegt werden sie im Office (Projektakte, Teil *Variablen*; geteilte Gruppen unter Einstellungen → Variablen) oder mit der CLI. Kein Modell und kein Agent liest einen Wert.
+
+| Befehl | Wirkung |
+| --- | --- |
+| `pnpm ugur vars ls <projekt> [stufe]` | Namen, Art und Herkunft je Stufe; nie ein geheimer Wert |
+| `pnpm ugur vars set <projekt> <stufe> <NAME> [--plain] [--test]` | Wert per verdeckter Eingabe oder stdin, nie als Argument |
+| `pnpm ugur vars rm <projekt> <stufe> <NAME> --apply` | Variable mit ihren Fassungen löschen |
+| `pnpm ugur vars diff <projekt> <stufe> <stufe>` | welche Namen fehlen oder abweichen, ohne Werte |
+| `pnpm ugur vars run <projekt> <stufe> -- <befehl>` | Befehl mit den Variablen der Stufe, nur für diesen Prozess |
+| `pnpm ugur vars import <projekt> <stufe> --apply` | `NAME=wert`-Zeilen von stdin, etwa `infisical export --format=dotenv \| pnpm ugur vars import …` |
+| `pnpm ugur vars token ls\|create\|revoke <projekt> …` | Lese-Tokens für CI: ein Projekt, eine Stufe, mit Ablauf |
+
+`<projekt>` ist die Kennung oder das Kürzel. `--stage dev|prod` wählt wie überall die Agenten-API (`api-dev` oder Produktion), nicht die Stufe im Tresor.
+
+**Ein Workflow liest mit Token.** `pnpm ugur vars token create <projekt> production "GitHub Actions" --repo <owner>/<repo> --apply` legt ein Token an und speichert es über `gh secret set` als Actions-Secret `UGUR_VARS_TOKEN_PRODUCTION` im Repository; die CLI zeigt es nie. Im Office entsteht ein Token im Teil *Variablen* und steht dort genau einmal. Der Workflow holt damit die Variablen dieser einen Stufe:
+
+```yaml
+- name: Variablen aus dem Tresor
+  env:
+    UGUR_VARS_TOKEN: ${{ secrets.UGUR_VARS_TOKEN_PRODUCTION }}
+  run: |
+    curl -fsS -H "Authorization: Bearer $UGUR_VARS_TOKEN" https://api.uguroezdamar.com/api/variables/export > "$RUNNER_TEMP/vars.json"
+    jq -r '.variables[] | split("\n")[] | select(length > 3) | "::add-mask::\(.)"' "$RUNNER_TEMP/vars.json"
+    jq -r '.variables | to_entries[] | "\(.key)<<UGUR_VARS_END\n\(.value)\nUGUR_VARS_END"' "$RUNNER_TEMP/vars.json" >> "$GITHUB_ENV"
+    rm "$RUNNER_TEMP/vars.json"
+```
+
+Die Antwort ist `{ project, stage, variables: { NAME: wert } }`. Die zweite Zeile maskiert jeden Wert in den Logs des Laufs, die dritte reicht die Variablen an die folgenden Schritte weiter. Jeder Abruf steht im Protokoll des Tresors mit dem Namen des Tokens. Ein Token liest nichts anderes und läuft ab (Vorgabe 90 Tage); danach ein neues anlegen. Dieses Muster ist über die Route getestet, aber noch in keinem Repository in Betrieb.
+
+**Der Schlüssel.** Der Tresor leitet seinen Schlüssel je Mandant aus `PROVIDER_KEYS_SECRET` ab, demselben Worker-Secret wie die Schlüssel der Modellanbieter. `pnpm ugur api secrets --apply` erzeugt es einmal, legt es in Infisical (`prod`) und als GitHub-Actions-Secret ab und erneuert es nie, auch nicht mit `--rotate`. Fehlt es im Worker, antwortet der Tresor mit 503 und legt nichts ab; dann kopiert derselbe Befehl den Wert aus Infisical zurück nach GitHub, und der nächste Deploy setzt ihn. **Geht der Wert auch in Infisical verloren oder wird er ersetzt, ist kein Wert im Tresor mehr lesbar:** Namen, Stufen und Protokoll bleiben, jede Variable muss neu gesetzt werden (`vars set` oder `vars import`), und die alten Fassungen lassen sich nicht mehr aufdecken. Einen Befehl, der beim Wechsel des Schlüssels alle Werte neu verschlüsselt, gibt es noch nicht (`key_version` ist dafür an jeder Zeile vorbereitet).
+
 ## Rotation und Vorfälle
 
 - Eigene Zufallswerte (`ADMIN_API_KEY`, `CONTACT_RATE_LIMIT_SECRET`, `CRON_SECRET`): `pnpm ugur secrets generate --rotate --apply`, je Stage, soweit dort deklariert. `CRON_SECRET` gilt nur für `prod`; nach einer Rotation muss `pnpm ugur hosting env --stage prod --apply` vor dem nächsten Cron-Aufruf ausgeführt werden.

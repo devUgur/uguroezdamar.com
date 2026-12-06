@@ -1,6 +1,6 @@
 # ADR 0065: Variablen-Tresor je Projekt in der Agenten-API
 
-- **Status:** angenommen (Owner, 03.12.2026); nichts gebaut, Schritte P3 bis P5
+- **Status:** angenommen (Owner, 03.12.2026); P3 und P4 gebaut am 06.12.2026 ([Strukturplan](../../product/structure-plan.md) S5), der Prüfschritt aus P5 offen. Was dabei genauer wurde, steht im Nachtrag
 - **Datum:** 03.12.2026
 - **Beteiligte:** Projektverantwortlicher
 - **Entscheidet:** [ADR 0057](0057-accounts-models-and-activity.md), „Nicht entschieden: Umgebungsvariablen je Projekt“
@@ -51,9 +51,44 @@ Heute:
 
 - Neue Tabellen nach Punkt 2, in `TENANT_SCOPED_TABLES`. Im Datenkatalog erscheinen sie ohne die Spalten mit Chiffrat.
 - Neuer Scope `variables:write` für Office und Portal; Aufdecken verlangt ihn zusätzlich zur Owner-Sitzung.
-- Ein Verlust von `PROVIDER_KEYS_SECRET` macht alle Werte unlesbar. Die Wiederherstellung steht in [Secrets](../../operations/secrets.md), sobald P3 gebaut ist.
+- Ein Verlust von `PROVIDER_KEYS_SECRET` macht alle Werte unlesbar. Die Wiederherstellung steht in [Secrets](../../operations/secrets.md#der-tresor-der-projekte).
 - Die Projektfabrik (B4) legt Werte künftig hier an statt in Infisical.
 
 ## Rückprüfung
 
 Neu entscheiden, wenn Werte an Hoster weitergegeben werden sollen (Vercel, Cloudflare), wenn Projekte anderer Mandanten Variablen teilen oder wenn ein Prüfer eine Hardware-gestützte Schlüsselverwaltung verlangt.
+
+## Nachtrag vom 06.12.2026: gebaut (Strukturplan S5)
+
+**Wo es steht:**
+
+| Teil | Ort |
+| --- | --- |
+| Tabellen | `apps/api/migrations/0080_variables.sql`, Postgres-Schema nachgezogen (ADR 0045) |
+| Verschlüsselung, Ablage, Gruppen, Tokens, Routen | `apps/api/src/variables/` (`crypto.ts`, `store.ts`, `groups.ts`, `tokens.ts`, `routes.ts`) |
+| Office | Projektakte, Teil *Variablen* (`/settings/projects/<id>?tab=variables`); geteilte Gruppen unter `/settings/variables` |
+| CLI | `pnpm ugur vars` (`tooling/cli/src/commands/vars.ts`) |
+| Tests | `tests/api-variables.test.ts`, `tests/api-variables-guard.test.ts` (auch auf Postgres), `tests/cli-vars.test.ts`, `tests/office-variables.test.tsx` |
+
+**Routen**, alle mit Scope `variables:write` und nur für den Owner: `/api/projects/:id/variables` (Liste mit Herkunft je Stufe, `PUT`/`DELETE` je Name, `reveal`, `versions`, `restore`, `audit`, `diff`), `/api/projects/:id/variable-groups`, `/api/projects/:id/variable-tokens`, `/api/variable-groups` mit denselben Variablen-Routen je Gruppe. Einzige Ausnahme vom Scope: `GET /api/variables/export` nimmt ein Lese-Token (`ugvar_…`) und antwortet mit den aufgelösten Variablen genau eines Projekts und einer Stufe.
+
+**Was beim Bauen genauer wurde:**
+
+1. **Stufen heißen im Tresor `development`, `preview`, `production`** (dazu `all`). Die Umgebungen aus ADR 0063 sagen `dev` und `prod`; API und CLI nehmen beide Schreibweisen an.
+2. **Derselbe Wert schreibt keine Fassung.** Wer nur Notiz, Art oder Kennzeichen ändert, bekommt keine neue Fassung; das Protokoll nennt es „beschrieben“.
+3. **Ein Ausliefern ist ein Eintrag im Protokoll**, mit Akteur (Owner oder `token:<name>`), Stufe und der Zahl der Namen, nicht eine Zeile je Name. Sonst füllte jeder CI-Lauf das Protokoll mit Hunderten Zeilen.
+4. **Werte der Art `plain` stehen lesbar in der Liste des Owners.** Sie sind trotzdem verschlüsselt abgelegt. Geheime Werte verlassen die API nur über Aufdecken, Ausliefern an die CLI des Owners oder ein Lese-Token.
+5. **Lese-Tokens laufen immer ab:** Vorgabe 90 Tage, höchstens 365, höchstens 20 offene je Projekt. Abgelegt ist nur der SHA-256.
+6. **Die CLI zeigt nie ein Token.** `pnpm ugur vars token create … --repo <owner>/<repo> --apply` legt es über `gh secret set` als Actions-Secret `UGUR_VARS_TOKEN_<STUFE>` ab; nimmt GitHub es nicht an, wird es sofort widerrufen. Das Office zeigt ein neues Token genau einmal.
+7. **`vars import` liest nur stdin** (`NAME=wert`-Zeilen). Aus Infisical kommt man mit `infisical export --format=dotenv | pnpm ugur vars import …`; eine eigene Anbindung an Infisical gibt es nicht.
+8. **Grenzen zusätzlich zu Punkt 7:** höchstens 50 Gruppen je Mandant und 10 eingebundene Gruppen je Projekt; eine Gruppe lässt sich erst löschen, wenn kein Projekt sie einbindet.
+9. **Ohne `PROVIDER_KEYS_SECRET` antwortet der Tresor mit 503** und legt nichts ab. Ein Wert, der sich nicht entschlüsseln lässt (verschobene Zeile, gewechselter Schlüssel), lässt die ganze Auslieferung scheitern, statt eine Variable still wegzulassen.
+10. **Ereignis `project_variables_changed`** nennt Aktion, Name, Stufe, Fassung und Akteur, nie einen Wert.
+
+**Wächter** (`tests/api-variables-guard.test.ts`): Nur `src/variables/` fragt die sechs Tabellen ab, nur `src/index.ts` importiert das Modul, und das Modul schreibt nichts in die Konsole. Damit hat kein Werkzeug, kein Prompt und kein Lauf einen Weg zu den Werten. `tests/api-variables.test.ts` sucht nach jedem Schreibvorgang den Klartext in allen Tabellen, Ereignissen, Konsolenausgaben und in der Datenansicht.
+
+**Offen:**
+
+- Der Prüfschritt bekommt noch keine Variablen (Punkt 5, letzter Spiegelstrich; Projektplan P5).
+- Kein Workflow dieses Repositories liest bisher mit einem Lese-Token; Route und Token sind getestet, das Muster für einen Workflow steht in [Secrets](../../operations/secrets.md#der-tresor-der-projekte). Die Projektfabrik benutzt es mit S7.
+- Rotation von `PROVIDER_KEYS_SECRET`: `key_version` ist an jeder Zeile, der Befehl zum Neuverschlüsseln fehlt.

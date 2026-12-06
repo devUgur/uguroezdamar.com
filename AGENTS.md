@@ -48,6 +48,7 @@ pnpm ugur cf usage | sync                     # Cloudflare: Plan und Auslastung;
 pnpm ugur ticket UGR-42                       # Ticket dieses Checkouts; mit dem Hook (pnpm ugur hooks on) bekommt jeder Commit "Refs: UGR-42"
 pnpm ugur trace status [projekt] | sync <projekt>   # Nachverfolgung je Projekt: Webhook, Kopf bei GitHub und im Spiegel, Eingang, wartende Abschlüsse
 pnpm ugur trace retry | dismiss <zustellung>        # gescheiterte Zustellung von GitHub erneut verarbeiten oder aufgeben
+pnpm ugur vars ls | set | rm | diff | run | import | token   # Variablen der Projekte im Tresor der Agenten-API, je Stufe (ADR 0065)
 pnpm ugur --help    # Secrets, Datenbank, Admin-Konten
 ```
 
