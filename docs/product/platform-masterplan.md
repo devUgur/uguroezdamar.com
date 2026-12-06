@@ -180,6 +180,7 @@ Jede Phase endet auf `dev` mit grünem `pnpm check`, einem Szenario-Test, der di
 | P5 Speicher und Browser | `BlobPort` (R2, Dateisystem, S3) für Ergebnisse; kontrollierte Browser-Sitzungen (Playwright) als Provider, nie zum Umgehen von Plattformregeln |
 | P6 Secrets je Plugin | `SecretPort` und der Tresor je Projekt (ADR 0065, Schritt P3 des Projektplans, nicht gebaut); Werte nur für deklarierte Fähigkeiten, protokolliert |
 | P7 Git als Provider | `GitPort` statt direkter Aufrufe von GitHub; GitHub bleibt erster Adapter |
+| P8 Klassen für Außenwirkung | Im Policy-Katalog zwei neue Aktionsklassen, bevor ein Plugin nach außen veröffentlicht oder Werte setzt: `publish` (je Kanal einstellbar, Vorgabe Freigabe, G3) und `secrets` (Variablen und Secrets ändern, immer beim Owner, hart). Heute gibt es keine von beiden ([Gegenprüfung](../architecture/external-audit-check-2026-12-06.md), Abschnitt 3) |
 
 **Abnahme:** Dieselbe Fähigkeit `media.render` läuft einmal auf einem Rechner und einmal auf Modal, nur durch eine Zeile im Manifest umgestellt, und beide Läufe stehen im Verbrauch.
 
@@ -193,6 +194,7 @@ Jede Phase endet auf `dev` mit grünem `pnpm check`, einem Szenario-Test, der di
 | O4 Ablauf sichtbar | laufende Abläufe als Bild: Schritt, Mitarbeiter, Skills, Werkzeuge, Dateien, Fortschritt, Befunde der QA |
 | O5 Module | eine Anwendung meldet Oberflächen-Module an (Inspector-Reiter, Tafel), das Office lädt sie ohne Fachlogik |
 | O6 Englisch | alle Texte englisch, mit Wächter (S5 des Masterplans Office) |
+| O7 Projektansicht | dieselben Mitarbeiter, Abläufe, Umgebungen (ADR 0063) und dasselbe Wissen, gefiltert auf ein Projekt. Ein Mitarbeiter bleibt eine Identität, seine Arbeit ist projektbezogen; keine zweite Agentenverwaltung je Anwendung |
 
 **Abnahme:** Ein Klick auf einen Mitarbeiter von Video Studio zeigt Video, Szene, Skills, Werkzeuge, entstandene Dateien und Renderfortschritt.
 
@@ -270,4 +272,5 @@ agent-office/
 - [ADR 0040](../architecture/decisions/0040-platform-core-and-providers.md): Kern mit Ports, angenommen mit den Ergänzungen aus ADR 0070
 - [ADR 0067](../architecture/decisions/0067-autopilot.md): Autopilot
 - [Audit der Agentenplattform vom 02.12.2026](../architecture/agent-platform-audit-2026-12.md)
+- [Gegenprüfung des externen Audits vom 06.12.2026](../architecture/external-audit-check-2026-12-06.md): was davon stimmt, was ADR 0063 und 0067 widerspricht, wo die Epics A0 bis A11 hier stehen
 - [Masterplan Office](office-master-plan.md): Verlauf und Bausteine bis 06.12.2026
