@@ -3,7 +3,8 @@
 - **Stand:** 01.12.2026 (Abschnitt 0 und E12, E13); Abschnitte 2 bis 9 vom 30.11.2026, geprüft gegen den Code auf `dev` (`875d0f2`)
 - **Zweck:** Die eine Seite, die sagt, was das Office ist, was davon läuft, was fehlt und in welcher Reihenfolge es gebaut wird
 - **Besitzer:** Owner (Ugur). Gepflegt bei jeder abgeschlossenen Phase und bei jeder Entscheidung aus Abschnitt 11
-- **Vorrang:** Dieser Plan ersetzt als Fahrplan den [Agenten-Firmenplan](agent-company-plan.md), die [Office-Brain-Roadmap](../architecture/office-brain/roadmap.md) und die Reihenfolge der [Plattform-Migration](../architecture/platform-migration.md). Diese Dokumente bleiben als Verlauf und Detailquelle erhalten. Gültige ADRs gelten weiter; wo dieser Plan eine ADR ändern will, steht das in Abschnitt 11 als offene Entscheidung.
+- **Abgelöst als Fahrplan am 06.12.2026** durch den [Masterplan Agentenplattform](platform-masterplan.md) ([ADR 0070](../architecture/decisions/0070-one-platform-three-products.md)). Dieses Dokument bleibt Verlauf und genaue Beschreibung der gebauten Bausteine; neue Schritte und Entscheidungen stehen dort.
+- **Vorrang bis 06.12.2026:** Dieser Plan ersetzte als Fahrplan den [Agenten-Firmenplan](agent-company-plan.md), die [Office-Brain-Roadmap](../architecture/office-brain/roadmap.md) und die Reihenfolge der [Plattform-Migration](../architecture/platform-migration.md). Diese Dokumente bleiben als Verlauf und Detailquelle erhalten. Gültige ADRs gelten weiter; wo dieser Plan eine ADR ändern will, steht das in Abschnitt 11 als offene Entscheidung.
 
 ## 0. Jetzt, danach, später (Stand 30.11.2026, abends)
 
