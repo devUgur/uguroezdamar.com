@@ -1,6 +1,6 @@
 # ADR 0071: Vier Ebenen, Verbindungen und eine Projektakte
 
-- **Status:** in Teilen angenommen. Der Owner hat SD1 am 06.12.2026 entschieden (ja); Abschnitt 4 (Betriebsart) ist seit demselben Tag gebaut (S1). Die übrigen Abschnitte gelten als vorgeschlagen, bis er SD2 bis SD4 entschieden hat (Abschnitt *Offen*), und ändern bis dahin keinen Code.
+- **Status:** in Teilen angenommen. Der Owner hat SD1 am 06.12.2026 entschieden (ja); Abschnitt 4 (Betriebsart) ist seit demselben Tag gebaut (S1), Abschnitt 5 (Projektakte, Bereich) ebenfalls (S3, vom Owner gestartet; Nachtrag unten). Die übrigen Abschnitte gelten als vorgeschlagen, bis er SD2 bis SD4 entschieden hat (Abschnitt *Offen*), und ändern bis dahin keinen Code.
 - **Datum:** 06.12.2026
 - **Bezug:** [ADR 0070](0070-one-platform-three-products.md) (Plattform, Begriffe), [ADR 0063](0063-environments-and-urls-per-project.md) (Projekt, App, Umgebung), [ADR 0064](0064-a-project-owns-repositories.md) (Repositories), [ADR 0065](0065-project-variables-vault.md) (Tresor), [ADR 0067](0067-autopilot.md) (Autopilot), [ADR 0054](0054-permissions-per-employee-and-ready-seats.md) (Rechte je Mitarbeiter), [ADR 0050](0050-office-settings-and-data-view.md) (Einstellungen im Office)
 - **Umsetzung:** [Strukturplan](../../product/structure-plan.md), Phase S des [Masterplans](../../product/platform-masterplan.md)
@@ -105,6 +105,15 @@ Eine App ruft keine andere direkt. Sie erzeugt ein Ergebnis, und ein Projekt bin
 
 SD5 und SD6 betreffen einzelne Schritte und stehen im Strukturplan.
 
+## Nachtrag S3 (06.12.2026): Bereich und Projektakte
+
+Punkt 5 ist im Office gebaut. Festgelegt wurde dabei:
+
+- Der Bereich bleibt Sache des Büros. Eine Seite der Einstellungen liest ihn aus ihrer Adresse (`?project=<id>`), die Projektakte aus ihrem Pfad. Eine Adresse mit Projekt setzt den Bereich; wer ihn wechselt, während die Einstellungen offen sind, bekommt dieselbe Seite für den neuen Bereich. So ist jede Ansicht eines Projekts ein Link, der sich teilen lässt.
+- Ob eine Seite ein Projekt zeigt oder immer die Firma, steht einmal am Menü der Einstellungen. Eine Seite, deren Daten sich nicht nach Projekt trennen lassen, sagt im Kopf, dass sie für die ganze Firma gilt; sie tut nicht so, als filtere sie.
+- Die Akte hat zunächst fünf Reiter: Übersicht, Apps und Umgebungen, Arbeit, Wissen, Einstellungen. Variablen, Team und Verbindungen kommen mit ihren Schritten (S5, S4, S6); der Verlauf bleibt eine eigene Seite hinter dem Knopf der Akte.
+- „Ein Ort je Einstellung“ lässt zwei benannte Ausnahmen zu: die Betriebsart als Kurzwahl am Menü der Projektkarte (S1) und dieselbe Skill-Karte am Mitarbeiter und in der Bibliothek (bis S8). Die Liste aller Einstellungen mit ihrem Ort steht in der README des Office.
+
 ## Verifikation
 
-Noch keine: Diese ADR ist ein Vorschlag. Jeder Schritt des Strukturplans nennt seine Abnahme; die Belege der Bestandsaufnahme stehen dort in Abschnitt 2.
+S1, S2 und S3 sind gebaut; ihre Abnahmen und Belege stehen im Strukturplan, Abschnitt 4. Die übrigen Punkte dieser ADR sind Vorschlag, bis ihr Schritt gebaut ist.

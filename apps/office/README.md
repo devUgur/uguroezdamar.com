@@ -12,7 +12,7 @@ Das Office ist die Arbeitsfläche mit den Agenten: 3D-Büro im Vollbild, Bereich
 
 - `app/` ist nur Routing:
   - `(office)/`: geschützt durch die Office-Session. Rahmen und Büro liegen im Layout und bleiben bestehen: Die Welt wird je Besuch einmal gebaut und läuft hinter jedem Menü weiter. `/` ist das Büro; der Bereich ist `?project=<id>` und wird im Browser gewechselt, ohne Anfrage und ohne die 3D-Szene neu aufzubauen. Tafel, Projekte und Chats sind Menüs darüber (`?view=board|projects|chats`, ein Gespräch `&thread=<id>`), ohne Seitenwechsel; `/chat/…` leitet nur noch dorthin.
-  - `(office)/settings/…`: die Einstellungen als Menü auf derselben Bühne (ADR 0050). Jede Seite ist ein Feature: `settings` (Rahmen, Menü, Übersicht), `projects`, `organization`, `autonomy`, `models`, `usage`, `machines`, `data`; „Darstellung & Konto“ liegt bei `agents`. Das Menü steht einmal in `settings/sections.ts`.
+  - `(office)/settings/…`: die Einstellungen als Menü auf derselben Bühne (ADR 0050). Jede Seite ist ein Feature: `settings` (Rahmen, Menü, Übersicht), `projects`, `organization`, `autonomy`, `models`, `usage`, `machines`, `data`; „Darstellung & Konto“ liegt bei `agents`. Das Menü steht einmal in `src/lib/settingsMenu.ts`, mit der Angabe je Seite, ob sie ein Projekt zeigt oder die Firma (siehe „Bereich und Projektakte“).
   - `auth/`: Login, Callback und Logout.
 - `src/features/agents/world/` ist die Welt als reines TypeScript ohne React und Three.js ([ADR 0047](../../docs/architecture/decisions/0047-office-world-of-hex-rooms-and-browser-simulation.md)): Wabe und Räume (`hex`, `rooms`, `floorplan`), Möbel als Daten (`furniture/`), Wegfindung (`navigation`), Figur (`actor`), Pausen (`routine`) und `simulation`. `ui/world/` zeichnet sie in 3D (WebGPU, ein Durchgang) und 2D. Menschen: `ui/world/figure/` (`looks` Aussehen, `body` Netz, `skeleton` Gelenke, `poses` Haltung). Wände: `world/furniture/walls.ts`. Kamera: `CameraRig`, `framing` (Bildausschnitt), `cameraKeys`.
   - Regel für die Bildrate: Was sich nie bewegt, kommt nach `Building` oder `Ground`; was sich bewegt, liest die Simulation in `useFrame` und setzt keinen React-Zustand.
@@ -26,7 +26,7 @@ Das Office ist die Arbeitsfläche mit den Agenten: 3D-Büro im Vollbild, Bereich
   - Regel gegen Hänger: Niemand liest die ganze Adresse. `useAddressValue(name)` rendert nur, wenn sich dieser eine Wert ändert; unter den Einstellungen behält das Büro seine eigene Adresse. Menüs, Inspector und Eingabefeld sind `memo`, ihre Handler bleiben dieselben (`office/useEvent`). Ein geschlossenes Fenster baut seinen Inhalt nicht.
   - Ansicht, Beschriftung, Bildschärfe und Breite des Inspectors merkt sich der Browser (`stagePrefs`), die Seitenleiste ein Cookie. Bereich, Auswahl und Tafel stehen in der Adresse.
   - Die Porträts (`hud/portraits`) sind die Figuren der Welt, einmal je Farbschema klein gezeichnet.
-- Projekte: Der Bereich (`?project=`) gilt für Büro, Tafel und Chats und wird überall über dasselbe Menü gewechselt (`ui/projects/ScopeChoices`; Seitenleiste, Kopfleiste, Eingabefeld). Jedes Projekt hat eine Farbe aus seiner Kennung (`ui/projects/tones`, Tokens `--project-1` bis `--project-8`), zu sehen an Figuren, Karten, Menüs und der Projektwand.
+- Projekte: Der Bereich (`?project=`) gilt überall, für Büro, Tafel, Chats und die Einstellungen, und wird überall über dasselbe Menü gewechselt (`ui/projects/ScopeChoices`; Seitenleiste, Kopfleiste, Eingabefeld; in den Einstellungen die Leiste im Kopf jeder Seite). Jedes Projekt hat eine Farbe aus seiner Kennung (`ui/projects/tones`, Tokens `--project-1` bis `--project-8`), zu sehen an Figuren, Karten, Menüs und der Projektwand.
   - Die Projektwand (`ui/world/fixtures/ProjectWall`) hängt einmal, im ersten Entwicklungsraum. Mehr als acht Projekte laufen zeilenweise durch (`wallScroll`); ein gewähltes Projekt bleibt im Bild, bei reduzierter Bewegung steht die Liste. Ein Klick öffnet `ui/projects/ProjectsDialog` (`?view=projects`): Stand je Projekt und unter „Verbinden“ GitHub und Repositories.
   - „Verbinden“ ist `ConnectDesk` aus dem Feature `projects`; das Layout reicht es hinein, weil Features einander nicht importieren. GitHub ist die einzige Quelle; eine weitere wäre ein zweiter Block mit derselben `RepositoryList`.
 - Arbeitsplätze (ADR 0048): `ui/office/seats.ts` macht aus `/api/seats` die Figuren der Entwicklung, eine je Rechner und eine für die Cloud; hinter allen steht derselbe Agent `developer`. Schild am Tisch: `ui/world/fixtures/Sign`, Ansicht: `ui/inspector/SeatView`.
@@ -37,6 +37,44 @@ Das Office ist die Arbeitsfläche mit den Agenten: 3D-Büro im Vollbild, Bereich
 - `src/adapters/agents-api.ts` ruft die API auf (Service-Token, nur serverseitig).
 - `src/adapters/session*.ts` enthält die signierte Office-Session.
 - Keine Datenbank, kein `@ugur/server`: Alle Daten kommen aus `apps/api`.
+
+## Bereich und Projektakte
+
+Strukturplan 3.5, Schritt S3: Der gewählte Bereich gilt überall, jede Seite sagt im Kopf, was sie zeigt, und jede Einstellung wird an genau einer Stelle geändert.
+
+- Der Bereich gehört dem Büro (`useOfficeScope`). Die Seiten der Einstellungen rendert der Server; sie lesen `?project=<id>` (`scopeOf` in `src/lib/scope.ts`), die Projektakte liest ihn aus ihrem Pfad. `ui/shell/SettingsScope` hält beides zusammen: Eine Adresse mit Projekt setzt den Bereich, eine Seite ohne ihn bekommt den gewählten Bereich in die Adresse, und wer den Bereich wechselt, während die Einstellungen offen sind, bekommt dieselbe Seite für den neuen Bereich (in der Akte denselben Reiter des anderen Projekts, bei „Firma“ die Projektliste).
+- Jede Seite der Einstellungen hat im Kopf die Leiste `settings/ui/ScopeBar`: Bereich wechseln, ein Satz, was die Seite zeigt, und ein Klick zur Projektakte. Ob eine Seite ein Projekt zeigt oder immer die Firma, steht je Abschnitt in `src/lib/settingsMenu.ts` (`level`, `levelOf`). Auf den Bereich hören Berechtigungen, Wissen, Skills, Aktivität und Verbrauch (ohne Infrastruktur). Immer Firma: Übersicht, Projekte, Team, Qualität, Modelle, Werkzeuge, Rechner, Daten, Darstellung. Qualität wird projektbezogen, sobald `/api/quality` nach Projekt filtert.
+- Die Projektakte ist `/settings/projects/<id>`, die eine Seite je Projekt, in Teilen (`?tab=`): Übersicht (Betriebsart, Lagebild aus `/api/situation`, Ziel, Adressen), Apps und Umgebungen (`apps`), Arbeit (`work`), Wissen (`knowledge`), Einstellungen (`settings`). Alte Adressen (`?tab=repositories`, `?tab=planning`) führen weiter. Variablen, Team und Verbindungen kommen mit S5, S4 und S6. Links baut `projectFile(id, tab)`.
+- Ein Klick zur Akte: von der Leiste der Einstellungen, vom Bereichsmenü (bei gewähltem Projekt), vom Menü der Projektkarte, von jeder Zeile der Repository-Liste und von den Umgebungs-Chips.
+
+### Jede Einstellung, ihr einer Ort
+
+Geändert wird nur am genannten Ort. Alle anderen Stellen zeigen den Wert und verlinken dorthin.
+
+| Einstellung | Ort | Zeigt und verlinkt |
+| --- | --- | --- |
+| Betriebsart eines Projekts | Projektakte · Übersicht; als einzige Kurzwahl das Menü der Projektkarte im Büro | Berechtigungen, Projektliste, Inspektor |
+| Stufe eines Projekts (nur bei Betriebsart „Aus“) | Berechtigungen (`/settings/autonomy`) | Projektakte, Inspektor, Mitarbeiter · Berechtigungen |
+| Fristen für Freigaben | Berechtigungen | – |
+| Grenze je Mitarbeiter (alle Projekte, nur hier) | Mitarbeiter im Büro · Berechtigungen | Berechtigungen |
+| Modell, Denkaufwand, Schritte, Tagesbudget eines Mitarbeiters | Mitarbeiter im Büro · Einstellungen | Verbrauch · Limits |
+| Gedächtnis eines Mitarbeiters | Mitarbeiter im Büro · Profil | – |
+| Name, Kurzbeschreibung, Kürzel, Projektprofil, Datenrichtlinie, Umsetzung, Coding-CLI | Projektakte · Einstellungen | Projektliste, Projektkarte |
+| Projekt entfernen | Projektakte · Einstellungen | – |
+| Repositories eines Projekts zuordnen, Rolle, primär | Projektakte · Apps und Umgebungen | Projektakte · Übersicht |
+| Projekt aufnehmen (Repository verbinden), GitHub-Verbindung | Projekte-Fenster im Büro · Verbinden | Projektliste |
+| Ziel (PRODUCT.md) | Projektakte · Übersicht | – |
+| Sprints und Reihenfolge | Projektakte · Arbeit; Tickets selbst auf der Tafel | – |
+| Notizen und Wissen eines Projekts | Projektakte · Wissen | Wissen |
+| Skills | Skills; dieselbe Karte am Mitarbeiter (wird mit S8 ein Ort) | – |
+| Werkzeuge | Werkzeuge | – |
+| Limits und Regeln der Abos | Verbrauch · Limits | Aktivität |
+| Anbieter, Schlüssel, Standardmodell, Routing | Modelle | – |
+| Rollen und Mitarbeiter | Team | – |
+| Rechner und Geräte | Rechner | – |
+| Suchschalter und Prüffälle | Qualität | – |
+| Ansicht des Büros, Farben, Konto | Darstellung; dieselben Schalter im Ansicht-Menü | – |
+| Bereich | Bereichsmenü (überall dasselbe) | jede Seite im Kopf |
 
 ## Befehle
 

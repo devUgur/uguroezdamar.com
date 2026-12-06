@@ -16,6 +16,7 @@ Es gibt genau einen Schritt unter „Jetzt“.
 | **Jetzt** | **R1 Kein Tor ohne Weg** (Abschnitt 6, Phase 1). Kern auf dev seit 06.12.2026; offen: „Prüfung einrichten“, Tickets nur für Ugur, D1 | Ein Ticket, das heute auf „wartet auf dich“ stehen bleibt, geht nach einer Frist von selbst weiter oder wird mit Grund beendet, und das Nachbarticket läuft weiter |
 | erledigt 06.12.2026 | **S1 Betriebsart und Merge-Tor** ([Strukturplan](structure-plan.md), Phase S; SD1 entschieden) | Ein Projekt in „Selbstständig“ mergt nach bestandener Prüfung von selbst und geht zum nächsten Ticket; in „Begleitet“ steht an jedem wartenden Ticket „Wartet auf deinen Merge“ (`tests/scenario-mode.test.ts`) |
 | erledigt 06.12.2026 | **S2 Weckruf und Grund** ([Strukturplan](structure-plan.md)): R2 Weckruf nach Ereignis, R3 Grund für jedes Warten, Umplanen statt Backlog (`tests/scenario-wake.test.ts`) | Zwischen zwei Abläufen (Ziel → Plan → Sprint → nächstes Vorhaben) vergehen Sekunden statt bis zu 15 Minuten; an jeder freien Figur steht, worauf sie wartet |
+| erledigt 06.12.2026 | **S3 Projektakte** ([Strukturplan](structure-plan.md)): eine Seite je Projekt, der Bereich gilt auch in den Einstellungen, jede Einstellung an einem Ort (`tests/office-scope.test.tsx`) | Wer ein Projekt wählt und die Einstellungen öffnet, sieht dieses Projekt, und im Kopf jeder Seite steht, was sie zeigt. Die Projektakte zeigt Betriebsart, Lagebild, Ziel und Adressen auf einen Blick |
 
 ## 2. Zielbild
 
@@ -172,7 +173,7 @@ Eingefügt am 06.12.2026 ([ADR 0071](../architecture/decisions/0071-account-proj
 | S0 Zweige | alles nach `dev`, nur `main` und `dev` bleiben | erledigt 06.12.2026 |
 | S1 Betriebsart und Merge-Tor | eine Wahl je Projekt: Aus, Begleitet, Selbstständig | R1 (Rest), U8 |
 | S2 Weckruf und Grund | Aufruf nach Ereignis, Grund für jedes Warten, Umplanen statt Backlog | R2, R3; erledigt 06.12.2026 |
-| S3 Projektakte | eine Seite je Projekt, der Bereich gilt überall, jede Einstellung an einem Ort | O7 |
+| S3 Projektakte | eine Seite je Projekt, der Bereich gilt überall, jede Einstellung an einem Ort | O7; erledigt 06.12.2026 |
 | S4 Besetzung | Team je Projekt, Rolle mehrfach besetzbar | A5, R6 |
 | S5 Tresor | Variablen je Projekt und Stufe (ADR 0065) | P6, Projektplan P3 und P4 |
 | S6 Verbindungen | Plugin-Vertrag, alle Anschlüsse auf einer Seite, Bindung je Projekt und Fähigkeit, Klassen `publish` und `secrets` | P1, P2, P8 |
