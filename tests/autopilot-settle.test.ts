@@ -27,7 +27,7 @@ describe("the autopilot's decision on a ticket that waits for Ugur", () => {
     expect(early.waiting).toMatch(/noch 110 Min\. auf deine Entscheidung/);
     // Once, although the ticket is both waiting and blocked; t2 awaits acceptance, which is a merge.
     expect(decide(steps, facts({ stuck: { t1: OWNER_GRACE_SECONDS } })).moves).toEqual([{ kind: "settle", taskId: "t1" }]);
-    expect(decide([step("accept", { targetId: "t2", on: "ticket" })], facts()).waiting).toMatch(/Abnahme/);
+    expect(decide([step("accept", { targetId: "t2", on: "ticket" })], facts()).waiting).toMatch(/Wartet auf deinen Merge/);
     expect(decide([step("unblock", { targetId: "t3", on: "ticket" })], facts({ stuck: { t3: 9_000 } })).moves).toEqual([{ kind: "settle", taskId: "t3" }]);
   });
 });

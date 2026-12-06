@@ -65,7 +65,8 @@ describe("finishing a ticket without Ugur", () => {
     expect(h.calls.some((call) => call.url.includes("/merge"))).toBe(false);
     const run = await h.db.prepare("SELECT status, note FROM workflow_runs WHERE task_id = ?").bind(taskId).first<{ status: string; note: string }>();
     expect(run).toMatchObject({ status: "awaiting_acceptance" });
-    expect(run?.note).toContain("Autonomie „max“ (jetzt „high“)");
+    expect(run?.note).toMatch(/^Wartet auf deinen Merge: QA bestanden\./);
+    expect(run?.note).toContain("Betriebsart „Selbstständig“ (Stufe „max“, jetzt „high“)");
     expect(run?.note).toContain("Passt – mergen und weiter");
   });
 

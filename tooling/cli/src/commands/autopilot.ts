@@ -2,12 +2,22 @@ import { agentApi } from "../lib/agent-api.ts";
 import type { Stage } from "../lib/stages.ts";
 
 /**
- * `pnpm ugur autopilot status|on|off|run [<projekt>] [--stage]` (ADR 0067): the autopilot of the agent API, per
- * project. "on" also lifts the project's autonomy to "high" (the API does that). Only names and states are printed.
+ * `pnpm ugur autopilot status|mode|on|off|run [<projekt>] [--stage]` (ADR 0067): the autopilot of the agent API, per
+ * project. `mode <projekt> aus|begleitet|selbststaendig` sets how the project runs (ADR 0071): switch and level
+ * together. "on" alone lifts the project's autonomy to "high" at least (the API does that). Only names and states are printed.
  */
+const MODES: Record<string, { id: string; label: string }> = {
+  aus: { id: "off", label: "Aus" },
+  begleitet: { id: "guided", label: "Begleitet" },
+  selbststaendig: { id: "autonomous", label: "Selbstständig" },
+};
 interface Project {
   projectId: string;
   name: string;
+  /** Missing from an API before the structure plan's S1. */
+  mode?: string;
+  autonomy?: string;
+  ownerMerges?: boolean;
   enabled: boolean;
   graceMinutes: number;
   pausedReason: string | null;
@@ -19,7 +29,23 @@ interface Project {
 const OWNER = ["organization:write", "github:write"];
 const time = (at: number) => new Date(at * 1000).toLocaleString("de-DE", { timeZone: "Europe/Berlin", dateStyle: "short", timeStyle: "short" });
 
-export async function autopilot(stage: Stage, action: string | undefined, projectId: string | undefined): Promise<number> {
+export async function autopilot(stage: Stage, action: string | undefined, projectId: string | undefined, value?: string): Promise<number> {
+  if (action === "mode") {
+    const mode = MODES[(value ?? "").toLowerCase().replace("ä", "ae")];
+    if (!projectId || !mode) {
+      console.error("Usage: pnpm ugur autopilot mode <projekt> aus|begleitet|selbststaendig [--stage dev|prod]");
+      return 1;
+    }
+    const result = await agentApi<{ autonomy?: string; merged?: number; waiting?: number; error?: string }>(stage, `/api/projects/${encodeURIComponent(projectId)}/mode`, { method: "PUT", body: { mode: mode.id }, scopes: OWNER });
+    if (!result || result.status !== 200) {
+      console.error(`${projectId}: ${result?.body.error ?? `HTTP ${result?.status ?? "?"}`}`);
+      return 1;
+    }
+    const merged = result.body.merged ? `, ${result.body.merged} wartende Tickets gemergt` : "";
+    const waiting = result.body.waiting ? `, ${result.body.waiting} warten weiter auf deinen Merge` : "";
+    console.log(`${projectId}: Betriebsart ${mode.label}${result.body.autonomy ? ` (Stufe ${result.body.autonomy})` : ""}${merged}${waiting}`);
+    return 0;
+  }
   if (action === "on" || action === "off") {
     if (!projectId) {
       console.error(`Usage: pnpm ugur autopilot ${action} <projekt|all> [--stage dev|prod]`);
@@ -46,14 +72,16 @@ export async function autopilot(stage: Stage, action: string | undefined, projec
     return 0;
   }
   if (action && action !== "status") {
-    console.error("Usage: pnpm ugur autopilot status|on|off|run [<projekt>] [--stage dev|prod]");
+    console.error("Usage: pnpm ugur autopilot status|mode|on|off|run [<projekt>] [--stage dev|prod]");
     return 1;
   }
   const list = await agentApi<{ projects: Project[] }>(stage, "/api/autopilot");
   if (!list || list.status !== 200) return report(list?.status);
   console.log(`Autopilot auf ${stage}\n`);
   for (const project of list.body.projects.filter((entry) => !projectId || entry.projectId === projectId)) {
-    const state = project.pausedReason ? "pausiert" : project.enabled ? "an" : "aus";
+    const label = Object.values(MODES).find((mode) => mode.id === project.mode)?.label;
+    const run = label ? `${label}${project.ownerMerges ? ", Merge immer durch dich" : ""}` : project.enabled ? "an" : "aus";
+    const state = project.pausedReason ? `${run}, pausiert` : run;
     console.log(`${project.enabled && !project.pausedReason ? "●" : "○"} ${project.projectId}  ${state}${project.enabled ? `, Frist ${project.graceMinutes} Min.` : ""}`);
     if (project.pausedReason) console.log(`    ${project.pausedReason}`);
     if (project.lastNote) console.log(`    zuletzt${project.lastTickAt ? ` ${time(project.lastTickAt)}` : ""}: ${project.lastNote}`);

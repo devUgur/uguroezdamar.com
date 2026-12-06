@@ -3,6 +3,7 @@ import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { AGENTS } from "../agents/registry.ts";
 import { AUTOMATIONS, AUTONOMY_LEVELS, CLASSES, classesOf, DEFAULT_AUTONOMY } from "./catalog.ts";
+import { modeOf, ownerMerges } from "./mode.ts";
 import { isAutonomyLevel, listAgentLimits, listProjectPolicies, POLICY_VERSION, saveAgentLimit, saveProjectPolicy } from "./engine.ts";
 
 function json(data: unknown, status = 200): Response {
@@ -18,6 +19,14 @@ function json(data: unknown, status = 200): Response {
  */
 export async function handlePolicies(request: Request, env: Env, caller: Caller, path: string): Promise<Response | null> {
   if (path === "/api/policies" && request.method === "GET") {
+    // The mode of each project (mode.ts): what its level and the autopilot's switch say together.
+    const [policies, pilots, repos] = await Promise.all([
+      listProjectPolicies(env.DB, caller.tenantId),
+      env.DB.prepare("SELECT project_id FROM project_autopilot WHERE tenant_id = ? AND enabled = 1").bind(caller.tenantId).all<{ project_id: string }>(),
+      env.DB.prepare("SELECT id, repo FROM projects WHERE tenant_id = ? AND status = 'active'").bind(caller.tenantId).all<{ id: string; repo: string | null }>(),
+    ]);
+    const on = new Set(pilots.results.map((row) => row.project_id));
+    const repoOf = new Map(repos.results.map((row) => [row.id, row.repo]));
     return json({
       version: POLICY_VERSION,
       levels: AUTONOMY_LEVELS,
@@ -25,7 +34,7 @@ export async function handlePolicies(request: Request, env: Env, caller: Caller,
       classes: Object.entries(CLASSES).map(([id, rule]) => ({ id, label: rule.label, levels: rule.levels, hard: Boolean(rule.hard) })),
       // What the platform does by itself from a level on: shown beside the classes, decided by the same level.
       automations: Object.entries(AUTOMATIONS).map(([id, rule]) => ({ id, ...rule })),
-      projects: await listProjectPolicies(env.DB, caller.tenantId),
+      projects: policies.map((policy) => ({ ...policy, mode: modeOf(on.has(policy.projectId), policy.level), ownerMerges: ownerMerges(repoOf.get(policy.projectId), env.DEFAULT_REPO) })),
       // What each agent can do at all follows from its tools; the classes it never reaches are not its business.
       agents: Object.values(AGENTS).map((agent) => ({ id: agent.id, classes: classesOf(agent.tools) })),
       limits: await listAgentLimits(env.DB, caller.tenantId),

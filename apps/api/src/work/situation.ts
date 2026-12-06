@@ -142,8 +142,10 @@ export function nextSteps(project: { id: string; name: string; autonomy: string;
     const label = workflow.status === "awaiting_acceptance" ? `${ACCEPT[workflow.kind] ?? "Abnehmen"}: „${workflow.title}“` : `${WAITING[workflow.kind] ?? "Ablauf"} „${workflow.title}“ wartet auf dich`;
     // The flow's own note says why it stopped; that is what Ugur needs to decide, not that it stopped.
     const stuck = workflow.status === "waiting_owner" ? shorten(workflow.note) : undefined;
-    const detail = workflow.status === "awaiting_acceptance" ? "Fertig und wartet auf dein Okay; danach geht es von selbst weiter." : stuck ?? "Hängt an einer Entscheidung oder einem Fehler; du siehst, woran.";
     const on: TargetKind = onTicket(workflow.kind) ? "ticket" : workflow.kind === "onboarding" ? "goal" : "initiative";
+    // A finished ticket waits for the merge, and its note says why the platform did not merge it itself (structure plan, S1).
+    const finished = on === "ticket" ? shorten(workflow.note) ?? "Wartet auf deinen Merge; danach geht es von selbst weiter." : "Fertig und wartet auf dein Okay; danach geht es von selbst weiter.";
+    const detail = workflow.status === "awaiting_acceptance" ? finished : stuck ?? "Hängt an einer Entscheidung oder einem Fehler; du siehst, woran.";
     steps.push({ kind: "accept", label, detail, projectId: project.id, targetId: workflow.task_id, on, ...(stuck ? { stuck } : {}) });
   }
   const approvals = mine(rows.approvals)[0]?.n ?? 0;
@@ -159,7 +161,7 @@ export function nextSteps(project: { id: string; name: string; autonomy: string;
   const ready = mine(rows.tasks).find((task) => task.status === "ready" && (!task.sprint_id || task.sprint_id === active?.id));
   if (ready && !busy) steps.push({ kind: "start_task", label: `Ticket „${ready.title}“ starten`, detail: `Das Team liefert es: ${ready.role === "devops" ? "DevOps" : "Entwickler"} setzt um, Reviewer prüft; auf deinem Rechner, sonst in der Cloud.`, projectId: project.id, targetId: ready.id, on: "ticket" });
   if (!project.hasGoal) steps.push({ kind: "goal", label: `Ziel (PRODUCT.md) für „${project.name}“ erarbeiten`, detail: "Der Product Owner schreibt Ziel und Bestandsaufnahme; du gibst es per Pull Request frei. Danach plant das Team darauf.", projectId: project.id });
-  if (project.autonomy === "manual") steps.push({ kind: "autonomy", label: `Autonomie ${at} heben (steht auf Manuell, alles wartet auf dich)`, detail: "Bei „Hoch“ arbeiten die Agenten bis zum Pull Request ohne dich; Release und CI fragen weiter.", projectId: project.id });
+  if (project.autonomy === "manual") steps.push({ kind: "autonomy", label: `Betriebsart ${at} wählen (Stufe Manuell: alles wartet auf dich)`, detail: "„Begleitet“: Das Team arbeitet bis zum Pull Request, du mergst. „Selbstständig“: Es mergt nach bestandener QA selbst. Release und CI fragen immer.", projectId: project.id });
   // An initiative in planning is something planned: a second one beside it would plan the same project twice.
   const planning = (mine(rows.planning ?? [])[0]?.n ?? 0) > 0;
   if (!busy && !active && !planned && !ready && !planning) steps.push({ kind: "plan", label: `Neues Vorhaben für „${project.name}“ planen`, detail: "Nichts läuft und nichts ist geplant; du beschreibst den Wunsch, das Team plant Sprints und Tickets.", projectId: project.id });

@@ -633,6 +633,9 @@ export async function cancelWorkflow(env: Env, caller: Caller, taskId: string, o
   await changed(env, run, "cancelled", run.step);
 }
 
+/** How the note of a ticket begins that passed QA and was not merged by the platform; the reason follows (structure plan, S1). */
+export const WAITS_FOR_MERGE = "Wartet auf deinen Merge";
+
 /**
  * Tries to merge and close a ticket whose QA passed (complete.ts). True when it is done; otherwise the reason stays as
  * the run's note, so Ugur sees why it waits for him.
@@ -651,7 +654,7 @@ async function finishWithoutOwner(env: Env, run: WorkflowRunRow, owner: { actor:
   }
   if (!completion.merged) {
     if (completion.conflict && run.rework < MAX_REWORK && (await reworkAfterConflict(env, run, completion.conflict))) return "reworking";
-    await workflowRuns(env.DB).setNote(run, owner ? `Nicht gemergt: ${completion.reason}` : `Wartet auf deine Abnahme: ${completion.reason}`, false);
+    await workflowRuns(env.DB).setNote(run, owner ? `Nicht gemergt: ${completion.reason}` : `${WAITS_FOR_MERGE}: ${completion.reason}`, false);
     return "waiting";
   }
   await workflowRuns(env.DB).setStatus(run, "done", owner ? `Von ${owner.name} abgenommen und als #${completion.number} gemergt.` : `Von der QA abgenommen und als #${completion.number} gemergt.`);
@@ -701,6 +704,26 @@ export async function completeDelivery(env: Env, caller: Caller, taskId: string)
   // Ugur accepts: his click replaces the autonomy that would let the team merge alone (complete.ts).
   const merged = (await finishWithoutOwner(env, run, { actor: caller.actor, name: callerName(caller) })) === "merged";
   return { merged, note: await workflowRuns(env.DB).note(run) };
+}
+
+/** How many waiting tickets one change of the mode merges: each is a handful of GitHub calls within one request. */
+const MERGES_PER_CHANGE = 3;
+
+/**
+ * The project was switched to "Selbstständig" (policy/mode.ts): tickets that passed QA and wait for the merge are merged
+ * now, oldest first, under every check of complete.ts. A ticket that may not be merged keeps waiting, with the reason
+ * as its note. `waiting` counts what is left for Ugur, the tickets beyond the limit included.
+ */
+export async function completeWaiting(env: Env, tenantId: string, projectId: string): Promise<{ merged: number; waiting: number }> {
+  const { results } = await env.DB.prepare(
+    `SELECT task_id FROM workflow_runs WHERE tenant_id = ? AND project_id = ? AND kind IN ${TICKET_FLOWS_SQL} AND status = 'awaiting_acceptance' ORDER BY updated_at, id LIMIT 20`,
+  ).bind(tenantId, projectId).all<{ task_id: string }>();
+  let merged = 0;
+  for (const row of results.slice(0, MERGES_PER_CHANGE)) {
+    const run = await openRun(env, tenantId, row.task_id);
+    if (run?.status === "awaiting_acceptance" && flowDefinition(run.kind).finish === "autonomy" && (await finishWithoutOwner(env, run)) === "merged") merged += 1;
+  }
+  return { merged, waiting: results.length - merged };
 }
 
 /** Ugur accepted the task on the board: the workflow is done, and its sprint moves on. */

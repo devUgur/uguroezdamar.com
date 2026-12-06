@@ -75,9 +75,9 @@ export function decide(steps: readonly NextStep[], facts: AutopilotFacts): Autop
         break;
       }
       case "accept":
-        // A ticket waiting for acceptance is a merge: that follows the autonomy, never the autopilot.
+        // A ticket waiting for acceptance is a merge: that follows the mode (policy/mode.ts), never the autopilot.
         if (step.targetId && (step.on === "goal" || step.on === "initiative")) moves.push({ kind: "accept", initiativeId: step.targetId, on: step.on });
-        else if (!settle(step.targetId, step.stuck)) hold(step.stuck ? `${step.label}: ${step.stuck}` : "Ein Ticket wartet auf deine Abnahme (Merge folgt der Autonomie).");
+        else if (!settle(step.targetId, step.stuck)) hold(step.stuck ? `${step.label}: ${step.stuck}` : `${step.label}. ${step.detail ?? "Wartet auf deinen Merge."}`);
         break;
       case "start_sprint":
         if (step.targetId) moves.push({ kind: "start_sprint", sprintId: step.targetId });

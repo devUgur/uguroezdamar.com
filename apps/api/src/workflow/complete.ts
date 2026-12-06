@@ -9,7 +9,8 @@ import { onTicket } from "./flows.ts";
 import type { WorkflowRunRow } from "./steps.ts";
 
 /**
- * Finishing a ticket without Ugur (local-developer-plan.md, step L2). At autonomy "max" a QA "pass" backed by a
+ * Finishing a ticket without Ugur (local-developer-plan.md, step L2). At autonomy "max", which is the mode
+ * "Selbstständig" (policy/mode.ts), a QA "pass" backed by a
  * real, green run of exactly the pull request's head commit replaces his acceptance: the platform itself — not a
  * model — squash-merges the pull request, closes the ticket's issue and marks the ticket done. Everything else keeps
  * waiting for him: a lower autonomy, the platform's own repository, a release into main, a head that moved after the
@@ -48,7 +49,7 @@ export async function completeWithoutOwner(env: Env, run: WorkflowRunRow, branch
   // Ugur's own acceptance needs no autonomy: he decides himself. Every other check below holds for him too.
   if (!acceptedBy) {
     const policy = await loadProjectPolicy(env.DB, run.tenant_id, run.project_id);
-    if (!reaches(policy.level, AUTOMATIONS.merge.from)) return { merged: false, reason: `QA bestanden. Ein Klick auf „Passt – mergen und weiter“ merged den Pull Request; von selbst mergt das Team erst bei Autonomie „max“ (jetzt „${policy.level}“).` };
+    if (!reaches(policy.level, AUTOMATIONS.merge.from)) return { merged: false, reason: `QA bestanden. Ein Klick auf „Passt – mergen und weiter“ merged den Pull Request; von selbst mergt das Team in der Betriebsart „Selbstständig“ (Stufe „max“, jetzt „${policy.level}“).` };
   }
   const project = await env.DB.prepare("SELECT id, repo, default_branch, write_mode FROM projects WHERE tenant_id = ? AND id = ? AND status = 'active'")
     .bind(run.tenant_id, run.project_id).first<ProjectRow>();

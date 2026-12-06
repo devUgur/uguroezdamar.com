@@ -89,6 +89,7 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
   trace sync <project>       Read the project's repository again (as the owner)
   trace retry | dismiss <id> Run a failed delivery from GitHub again, or give it up (ids in trace status)
   autopilot [status]         Per project on --stage: switched on, paused, last steps of the autopilot (ADR 0067)
+  autopilot mode <p> <mode>  How the project runs: aus | begleitet | selbststaendig (ADR 0071): switch and level together
   autopilot on|off <p|all>   The platform takes the next step itself (goal, plan, review, questions after a grace
                              period, sprints); "on" lifts the autonomy to high. Merge, release and CI stay yours
   autopilot run [<project>]  One tick now instead of waiting for the 5-minute clock
@@ -156,7 +157,7 @@ async function main(): Promise<number> {
   // The second word of these is a value (a ticket key) or a switch, not a subcommand.
   if (command === "ticket") return ticket(sub, stage);
   if (command === "hooks") return hooks(sub, values.replace);
-  if (command === "autopilot") return autopilot(stage, sub, positionals[2]);
+  if (command === "autopilot") return autopilot(stage, sub, positionals[2], positionals[3]);
   switch (`${command} ${sub ?? ""}`.trim()) {
     case "setup":
       return setup({ relink: values.relink, check: values.check, skipNode: values["skip-node"], stage });
