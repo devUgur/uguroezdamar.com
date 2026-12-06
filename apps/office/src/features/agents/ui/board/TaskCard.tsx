@@ -6,7 +6,7 @@ import { ProjectName } from "../projects/marks";
 import { PRIORITY_LABEL } from "./filter";
 import { DOING, runningStep } from "./progress";
 
-const DELIVERY_LABEL: Record<string, string> = { running: "arbeitet", waiting_owner: "wartet auf dich", awaiting_acceptance: "zur Abnahme" };
+const DELIVERY_LABEL: Record<string, string> = { running: "arbeitet", waiting_owner: "wartet auf dich", awaiting_acceptance: "wartet auf deinen Merge" };
 const PRIORITY_ICON: Partial<Record<OfficeTask["priority"], LucideIcon>> = { urgent: SignalHighIcon, high: SignalHighIcon, low: SignalLowIcon };
 
 interface TaskCardProps {

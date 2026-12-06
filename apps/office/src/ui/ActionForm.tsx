@@ -90,6 +90,12 @@ export function Submit({ confirm, children, disabled, variant, ...props }: Submi
   );
 }
 
+/** One of a few choices, each a button: saved as soon as it is picked, the chosen one pressed. */
+export function InstantChoice({ chosen, ...props }: ComponentProps<"button"> & { chosen: boolean }) {
+  const pending = useContext(Pending);
+  return <button {...props} type="submit" aria-pressed={chosen} disabled={props.disabled || pending} />;
+}
+
 /** A choice that is saved as soon as it is made. */
 export function InstantSelect(props: ComponentProps<"select">) {
   const pending = useContext(Pending);

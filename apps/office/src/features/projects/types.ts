@@ -1,3 +1,5 @@
+import type { Mode } from "@/src/lib/mode";
+import type { Level } from "@/src/lib/permissions";
 import type { CoderId } from "@/src/lib/seat";
 
 /** Shapes of the agent API's project routes (apps/api/src/projects, apps/api/src/index.ts). */
@@ -199,6 +201,19 @@ export interface WorkingMemoryEntry {
 export type Part<T> = { value: T; error: null } | { value: null; error: string };
 
 /** How the API reaches the repositories, and which ones it sees. */
+/** How a project runs (GET /api/autopilot; structure plan S1): its mode, and what the autopilot last did or why it stopped. */
+export interface ProjectRun {
+  projectId: string;
+  mode: Mode;
+  /** The level behind the mode; null when the API did not say. */
+  autonomy: Level | null;
+  /** The platform's own repository: Ugur merges, in every mode. */
+  ownerMerges: boolean;
+  pausedReason: string | null;
+  lastNote: string | null;
+  lastTickAt: number | null;
+}
+
 export interface Connections {
   repositories: Part<GithubRepository[]>;
   app: Part<GithubApp>;

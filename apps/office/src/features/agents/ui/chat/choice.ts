@@ -51,7 +51,8 @@ export function placeOf(action: NonNullable<NextOption["action"]>): string | nul
     case "approvals":
       return office("approvals");
     case "autonomy":
-      return `/settings/autonomy?project=${projectId}`;
+      // The mode is picked on the project's page (structure plan S1).
+      return `/settings/projects/${projectId}`;
     case "plan":
       return office("initiative:new");
     case "conversation":

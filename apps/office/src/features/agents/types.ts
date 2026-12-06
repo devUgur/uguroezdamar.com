@@ -1,3 +1,4 @@
+import type { Mode } from "../../lib/mode";
 import type { Origin } from "../../lib/origin";
 import type { AgentLimit, Automation } from "../../lib/permissions";
 import type { Readiness, SeatDevice } from "../../lib/seat";
@@ -530,7 +531,8 @@ export interface PolicyCatalog {
   levels: AutonomyLevel[];
   defaultLevel: AutonomyLevel;
   classes: { id: string; label: string; levels: Record<AutonomyLevel, "allow" | "approve">; hard: boolean }[];
-  projects: { projectId: string; level: AutonomyLevel; version: number; updatedBy: string | null }[];
+  /** `mode` and `ownerMerges` are missing from an API before the structure plan's S1. */
+  projects: { projectId: string; level: AutonomyLevel; version: number; updatedBy: string | null; mode?: Mode; ownerMerges?: boolean }[];
   /** What the platform does by itself from a level on; missing from an API before ADR 0054, like the two below. */
   automations?: Automation[];
   /** What each agent can do at all, from its tools. */

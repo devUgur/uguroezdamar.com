@@ -26,7 +26,7 @@ export function needsOwner(board: Pick<OfficeBoard, "approvals" | "deliveries" |
     if (delivery.status !== "waiting_owner" && delivery.status !== "awaiting_acceptance") return [];
     const task = tasks.get(delivery.taskId);
     if (!task || (scope && task.projectId !== scope)) return [];
-    return [{ key: `task:${task.id}`, title: task.title, reason: delivery.status === "awaiting_acceptance" ? "Bereit zur Abnahme" : "Das Team kommt nicht weiter", target: { kind: "task", id: task.id } }];
+    return [{ key: `task:${task.id}`, title: task.title, reason: delivery.status === "awaiting_acceptance" ? "Wartet auf deinen Merge" : "Das Team kommt nicht weiter", target: { kind: "task", id: task.id } }];
   });
   const plans = board.initiatives
     .filter((initiative) => (!scope || initiative.projectId === scope) && phaseOf(initiative).needsOwner)

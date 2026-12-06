@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@ugur/core";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle, StageBackdrop, useIsMobile } from "@ugur/ui";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle, StageBackdrop, toast, useIsMobile } from "@ugur/ui";
+import { MODE, type Mode } from "@/src/lib/mode";
 import { useSettingsShown } from "@/src/lib/settingsShown";
 import { DRAWER_MS } from "@/src/ui/menuFrame";
 import { useStage } from "@/src/ui/stage";
@@ -37,6 +38,7 @@ import { parseSelection, type AgentTab, type Selection } from "../inspector/sele
 import { useDesktop } from "../inspector/useDesktop";
 import { setView, useInspector } from "../inspector/useInspector";
 import { useProjectTones } from "../projects/marks";
+import { setProjectMode } from "../../actions";
 import type { ProjectAction } from "../projects/ProjectCard";
 import { ProjectsDialog } from "../projects/ProjectsDialog";
 import { ScopeSwitch } from "../projects/ScopeSwitch";
@@ -211,6 +213,13 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
     const lead = agents.find((agent) => agent.role === "ceo") ?? agents[0];
     if (lead) show({ kind: "agent", id: lead.id }, "chat");
   });
+  /** How a project runs, picked at its card; the board hears of the change by itself (useOfficeData). */
+  const setMode = useEvent(async (projectId: string, mode: Mode) => {
+    const result = await setProjectMode(projectId, mode);
+    if (result.ok) toast.success(`Betriebsart: ${MODE[mode].label}.`);
+    else toast.error(result.error ?? "Die Betriebsart konnte nicht gespeichert werden.");
+    reload();
+  });
   const enter = useEvent((next: string | null) => {
     setScope(next);
     setView("world");
@@ -383,6 +392,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
           connect={connect}
           onScope={enter}
           onAction={actIn}
+          onMode={setMode}
         />
       </StageLayout>
       </LiveFeedProvider>

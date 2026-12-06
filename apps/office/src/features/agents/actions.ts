@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { AgentsApiError, agentsApi, agentsApiOrigin, isAgentsApiId } from "@/src/adapters/agents-api";
 import { getCurrentSession } from "@/src/adapters/session";
+import { isMode, type Mode } from "@/src/lib/mode";
 import { fetchOfficeBoard } from "./queries";
 import { addressOf } from "./person";
 import type { AgentConfig, AgentEvent, AgentMemory, AgentSettings, AgentSettingsForm, AgentSummary, ChatView, EnvironmentOverview, ModelCatalog, AutonomyLevel, ModelChoice, NewTask, OfficeBoard, OfficePlan, OfficeSnapshot, SentTo, TaskEnvironments, TaskPatch, Thread, ThreadDetail } from "./types";
@@ -457,6 +458,19 @@ export async function setProjectAutonomy(projectId: string, level: AutonomyLevel
     if (!access.canManage) return { ok: false, error: "Nur der Owner legt die Autonomie fest." };
     if (!isProjectId(projectId) || !LEVELS.includes(level)) return { ok: false, error: "Ungültige Angabe." };
     await agentsApi(`/api/projects/${projectId}/policy`, access.actor, { method: "PUT", body: { level, version }, scopes: ["organization:write"] });
+    return { ok: true };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** How a project runs (structure plan S1): the API writes the autopilot's switch and the level together. Only the owner. */
+export async function setProjectMode(projectId: string, mode: Mode): Promise<ActionResult> {
+  try {
+    const access = await organizationAccess();
+    if (!access.canManage) return { ok: false, error: "Nur der Owner legt die Betriebsart fest." };
+    if (!isProjectId(projectId) || !isMode(mode)) return { ok: false, error: "Ungültige Angabe." };
+    await agentsApi(`/api/projects/${projectId}/mode`, access.actor, { method: "PUT", body: { mode }, scopes: ["organization:write"] });
     return { ok: true };
   } catch (error) {
     return failure(error);

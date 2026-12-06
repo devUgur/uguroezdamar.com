@@ -4,7 +4,9 @@ import { agentsApi, AgentsApiError } from "@/src/adapters/agents-api";
 import { requireSession } from "@/src/adapters/session";
 import { reason } from "@/src/adapters/viewer";
 import { PROJECT_ID } from "@/src/lib/action";
-import type { Connections, EnvironmentOverview, GithubApp, GithubRepository, GoalView, KnowledgeHit, KnowledgeStatus, Part, Project, ProjectEnvironments, ProjectPreviews, ProjectTask, Sprint, WorkingMemoryEntry } from "./types";
+import { type Mode, modeOf } from "@/src/lib/mode";
+import type { Level } from "@/src/lib/permissions";
+import type { Connections, EnvironmentOverview, GithubApp, GithubRepository, GoalView, KnowledgeHit, KnowledgeStatus, Part, Project, ProjectEnvironments, ProjectPreviews, ProjectRun, ProjectTask, Sprint, WorkingMemoryEntry } from "./types";
 
 /** A part that fails is reported in its place; the rest of the page still works. */
 const part = <T>(load: Promise<T>): Promise<Part<T>> =>
@@ -13,8 +15,36 @@ const part = <T>(load: Promise<T>): Promise<Part<T>> =>
     (error: unknown) => ({ value: null, error: reason(error) }),
   );
 
+/** One project of GET /api/autopilot; an API from before S1 sends neither mode nor level. */
+interface RunRow {
+  projectId: string;
+  mode?: Mode;
+  autonomy?: Level;
+  ownerMerges?: boolean;
+  enabled: boolean;
+  pausedReason: string | null;
+  lastNote: string | null;
+  lastTickAt: number | null;
+}
+
+/** How every project runs; empty when the API could not say, and then no place shows a mode. */
+async function loadRuns(email: string): Promise<ProjectRun[]> {
+  const rows = await agentsApi<{ projects: RunRow[] }>("/api/autopilot", email, { quiet: true }).then((answer) => answer.projects, () => []);
+  return rows.map((row) => ({
+    projectId: row.projectId,
+    mode: modeOf(row.mode, row.enabled, row.autonomy),
+    autonomy: row.autonomy ?? null,
+    ownerMerges: row.ownerMerges ?? false,
+    pausedReason: row.pausedReason,
+    lastNote: row.lastNote,
+    lastTickAt: row.lastTickAt,
+  }));
+}
+
 export interface Projects extends Connections {
   projects: Part<Project[]>;
+  /** The mode of each project; empty when the API could not say. */
+  runs: ProjectRun[];
   /** The dev and production links per project; empty when the API could not say. */
   environments: EnvironmentOverview[];
 }
@@ -39,12 +69,13 @@ function complete(project: Project): Project {
 /** Registered projects, the repositories GitHub shows, and how the API reaches GitHub. */
 export async function getProjects(): Promise<Projects> {
   const { email, canManage } = await requireSession("/settings/projects");
-  const [projects, connections, environments] = await Promise.all([
+  const [projects, connections, runs, environments] = await Promise.all([
     part(agentsApi<Project[]>("/api/projects", email).then((list) => list.map(complete))),
     fetchConnections(email),
+    loadRuns(email),
     agentsApi<{ projects: EnvironmentOverview[] }>("/api/environments", email, { quiet: true }).then((answer) => answer.projects, () => []),
   ]);
-  return { projects, ...connections, environments, canManage };
+  return { projects, ...connections, runs, environments, canManage };
 }
 
 /** A ticket key as people write it (UGR-42, ugr-42); the API resolves old keys of a project too (ADR 0062). */
@@ -83,6 +114,8 @@ export interface ProjectDetail {
   notes: ProjectNote[];
   /** The goal and its draft; null when the API could not say. */
   goal: GoalView | null;
+  /** The mode and what the autopilot last did; null when the API could not say. */
+  run: ProjectRun | null;
   query: string;
   hits: KnowledgeHit[];
   /** What GitHub shows, for attaching repositories; loaded on the tab Repositories only. */
@@ -115,11 +148,11 @@ async function loadProject(id: string, email: string): Promise<Project | null> {
 export async function getProject(id: string, search: string, tab: ProjectTab = "overview"): Promise<ProjectDetail> {
   const { email, canManage } = await requireSession("/settings/projects");
   const query = search.trim().slice(0, 300);
-  const empty: ProjectDetail = { project: null, sprints: [], tasks: [], previews: { available: false, previews: [] }, environments: null, knowledge: null, memory: [], notes: [], goal: null, query, hits: [], connections: null, canManage, error: null };
+  const empty: ProjectDetail = { project: null, sprints: [], tasks: [], previews: { available: false, previews: [] }, environments: null, knowledge: null, memory: [], notes: [], goal: null, run: null, query, hits: [], connections: null, canManage, error: null };
   if (!PROJECT_ID.test(id)) return empty;
   const path = `/api/projects/${id}`;
   try {
-    const [project, sprints, tasks, previews, environments, knowledge, memory, notes, goal, hits, connections] = await Promise.all([
+    const [project, sprints, tasks, previews, environments, knowledge, memory, notes, goal, runs, hits, connections] = await Promise.all([
       loadProject(id, email),
       agentsApi<Sprint[]>(`${path}/sprints`, email).catch(() => []),
       agentsApi<ProjectTask[]>(`/api/tasks?project=${id}`, email),
@@ -129,10 +162,11 @@ export async function getProject(id: string, search: string, tab: ProjectTab = "
       agentsApi<WorkingMemoryEntry[]>(`${path}/memory`, email).catch(() => []),
       agentsApi<ProjectNote[]>(`${path}/notes`, email, { quiet: true }).catch(() => []),
       agentsApi<GoalView>(`${path}/goal`, email).catch(() => null),
+      tab === "overview" ? loadRuns(email) : [],
       query ? agentsApi<KnowledgeHit[]>(`${path}/knowledge/search?q=${encodeURIComponent(query)}`, email).catch(() => []) : [],
       tab === "repositories" && canManage ? part(agentsApi<GithubRepository[]>("/api/github/repositories", email)) : null,
     ]);
-    return { ...empty, project, sprints, tasks, previews, environments, knowledge, memory, notes, goal, hits, connections };
+    return { ...empty, project, sprints, tasks, previews, environments, knowledge, memory, notes, goal, run: runs.find((run) => run.projectId === id) ?? null, hits, connections };
   } catch (error) {
     return { ...empty, error: reason(error) };
   }

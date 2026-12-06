@@ -31,17 +31,15 @@ export async function setLimit(_: ActionState | null, form: FormData): Promise<A
   });
 }
 
-/** Switches a project's autopilot (ADR 0067) or sets how long a question waits for the owner before it answers itself. */
-export async function setAutopilot(_: ActionState | null, form: FormData): Promise<ActionState> {
+/** How long a question waits for the owner before the platform answers it with its proposal (ADR 0067). The mode itself is set on the project's page. */
+export async function setGrace(_: ActionState | null, form: FormData): Promise<ActionState> {
   return ownerAction("organization:write", async ({ actor, scopes }) => {
     const projectId = field(form, "projectId");
-    const value = field(form, "value");
+    const graceMinutes = Number(field(form, "value"));
     if (!PROJECT_ID.test(projectId)) throw new Error("Ungültige Angabe.");
-    const grace = Number(value);
-    const body = field(form, "field") === "grace" ? { graceMinutes: grace } : { enabled: value === "on" };
-    if ("graceMinutes" in body && (!Number.isInteger(grace) || grace < 0)) throw new Error("Ungültige Frist.");
-    await agentsApi(`/api/projects/${projectId}/autopilot`, actor, { method: "PUT", body, scopes });
+    if (!Number.isInteger(graceMinutes) || graceMinutes < 0) throw new Error("Ungültige Frist.");
+    await agentsApi(`/api/projects/${projectId}/autopilot`, actor, { method: "PUT", body: { graceMinutes }, scopes });
     revalidatePath("/settings/autonomy");
-    return "graceMinutes" in body ? "Frist gespeichert." : body.enabled ? "Autopilot an, Stufe mindestens Hoch." : "Autopilot aus.";
+    return "Frist gespeichert.";
   });
 }

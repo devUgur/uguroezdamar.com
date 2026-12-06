@@ -2,11 +2,12 @@ import Link from "next/link";
 import { LockIcon } from "lucide-react";
 import { cn } from "@ugur/core";
 import { Badge } from "@ugur/ui";
+import { MODE } from "@/src/lib/mode";
 import { EnvironmentDot } from "@/src/ui/environment";
 import { Block, Nothing, Notice, Page, textLink } from "@/src/ui/parts";
 import { registerProject, unregisterProject } from "../actions";
 import type { Projects } from "../queries";
-import type { EnvironmentOverview, Project } from "../types";
+import type { EnvironmentOverview, Project, ProjectRun } from "../types";
 import { GithubPanel } from "./GithubPanel";
 import { RepositoryList } from "./RepositoryList";
 
@@ -46,7 +47,7 @@ function StageLinks({ projectId, overview }: { projectId: string; overview: Envi
 }
 
 /** One project as a card: key, name, what it is, its repositories, and the way in. */
-function ProjectTile({ project, overview }: { project: Project; overview: EnvironmentOverview | undefined }) {
+function ProjectTile({ project, overview, run }: { project: Project; overview: EnvironmentOverview | undefined; run: ProjectRun | undefined }) {
   const [primary, ...more] = project.repositories;
   return (
     <li className="relative flex min-w-0 flex-col gap-3 rounded-lg border border-border/60 bg-card/60 p-4 transition-colors focus-within:ring-2 focus-within:ring-ring hover:border-border">
@@ -61,6 +62,11 @@ function ProjectTile({ project, overview }: { project: Project; overview: Enviro
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {project.visibility === "private" ? <LockIcon aria-label="privat" className="size-3.5 text-muted-foreground" /> : null}
+          {run ? (
+            <Badge variant={run.mode === "off" ? "outline" : "secondary"} title="Betriebsart">
+              {run.pausedReason ? `${MODE[run.mode].label} · pausiert` : MODE[run.mode].label}
+            </Badge>
+          ) : null}
           <Badge variant="outline">{project.modelPolicy === "strict" ? "Daten streng" : "Daten offen"}</Badge>
         </div>
       </div>
@@ -79,9 +85,9 @@ function ProjectTile({ project, overview }: { project: Project; overview: Enviro
 
 /** /settings/projects: which repositories the agents may work on, and how they reach GitHub. */
 export function ProjectsPage({ data, notice, error }: ProjectsPageProps) {
-  const { projects, repositories, app, environments, canManage } = data;
+  const { projects, repositories, app, environments, runs, canManage } = data;
   return (
-    <Page title="Projekte" intro="Ein Projekt fasst seine Repositories, Tickets, Sprints und Einstellungen zusammen. Die Agenten schreiben nur im primären Repository eines Projekts, auf eigenen Branches; bei strenger Datenrichtlinie antworten nur Anbieter ohne Datenauswertung.">
+    <Page title="Projekte" intro="Ein Projekt fasst seine Repositories, Tickets, Sprints und Einstellungen zusammen. Seine Betriebsart sagt, was das Team von selbst tut. Die Agenten schreiben nur im primären Repository eines Projekts, auf eigenen Branches; bei strenger Datenrichtlinie antworten nur Anbieter ohne Datenauswertung.">
       {notice ? <Notice>{notice}</Notice> : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
       <Block title={`Projekte (${projects.value?.length ?? 0})`}>
@@ -89,7 +95,7 @@ export function ProjectsPage({ data, notice, error }: ProjectsPageProps) {
         {projects.value?.length ? (
           <ul className="grid gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3">
             {projects.value.map((project) => (
-              <ProjectTile key={project.id} project={project} overview={environments.find((entry) => entry.projectId === project.id)} />
+              <ProjectTile key={project.id} project={project} overview={environments.find((entry) => entry.projectId === project.id)} run={runs.find((entry) => entry.projectId === project.id)} />
             ))}
           </ul>
         ) : projects.value ? (

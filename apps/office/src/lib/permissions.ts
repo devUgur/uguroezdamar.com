@@ -3,6 +3,8 @@
  * decide: the level of a project is the frame for the whole team, and a limit for one employee can only narrow it.
  * What an employee can do at all follows from the tools of the role. The inspector and the settings read it here.
  */
+import type { Mode } from "./mode";
+
 export type Level = "manual" | "balanced" | "high" | "max";
 export const LEVELS: readonly Level[] = ["manual", "balanced", "high", "max"];
 
@@ -32,7 +34,8 @@ export interface AgentLimit {
 export interface Policies {
   levels: Level[];
   classes: PolicyClass[];
-  projects: { projectId: string; level: Level; version: number; updatedBy: string | null }[];
+  /** `mode` and `ownerMerges` are missing from an API before the structure plan's S1. */
+  projects: { projectId: string; level: Level; version: number; updatedBy: string | null; mode?: Mode; ownerMerges?: boolean }[];
   /** Missing from an API before ADR 0054. */
   automations?: Automation[];
   agents?: { id: string; classes: string[] }[];

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CheckIcon, HandIcon, MinusIcon } from "lucide-react";
+import { MODE, modeOf } from "@/src/lib/mode";
 import { LEVEL, LEVELS, permissionsIn, writes, type Level, type Policies } from "@/src/lib/permissions";
 import { ActionForm, InstantSelect } from "@/src/ui/ActionForm";
 import { Block, listBox, Nothing, Notice, Page, selectField, Table, textLink } from "@/src/ui/parts";
@@ -28,33 +29,40 @@ export function AutonomyPage({ policies, names, team, autopilot, canManage, erro
   // Without the list of what each agent can do, the API is from before the limits: there is nothing to set yet.
   const writers = policies?.agents ? team.filter((member) => writes(policies, member.id)) : [];
   return (
-    <Page title="Berechtigungen" intro="Was ohne dich laufen darf. Die Stufe eines Projekts gilt für das ganze Team; für einzelne Mitarbeiter ziehst du sie enger. Was nicht allein läuft, kommt als Freigabe zu dir.">
+    <Page title="Berechtigungen" intro="Was ohne dich laufen darf. Die Betriebsart eines Projekts wählst du auf seiner Seite; hier stehen die Ausnahmen: Fristen, die Stufe bei „Aus“ und Grenzen für einzelne Mitarbeiter. Was nicht allein läuft, kommt als Freigabe zu dir.">
       {error ? <Notice tone="error">{error}</Notice> : null}
       {canManage ? null : <Notice>Ändern darf nur der Owner.</Notice>}
       {policies ? (
         <>
           <AutopilotBlock projects={autopilot} canManage={canManage} />
 
-          <Block title="Stufe je Projekt" hint="Der Rahmen für alle, die in diesem Projekt arbeiten.">
+          <Block title="Erweitert: Stufe je Projekt" hint="Die Stufe folgt der Betriebsart. Nur bei „Aus“ stellst du sie hier selbst ein: Sie sagt, was das Team ohne Freigabe tut, wenn du Tickets von Hand startest.">
             {policies.projects.length ? (
               <ul className={listBox}>
-                {policies.projects.map(({ projectId, level, version }) => {
+                {policies.projects.map(({ projectId, level, version, mode: sent }) => {
                   const name = names[projectId] ?? projectId;
+                  const mode = modeOf(sent, autopilot?.find((entry) => entry.projectId === projectId)?.enabled ?? false, level);
                   return (
                     <li key={projectId} className="grid items-center gap-x-4 gap-y-2 p-4 @2xl:grid-cols-[1fr_14rem]">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium">{name}</p>
                         <p className="text-xs text-muted-foreground">{LEVEL[level].hint}</p>
                       </div>
-                      <ActionForm action={setAutonomy} values={{ projectId, version }}>
-                        <InstantSelect key={level} name="level" defaultValue={level} disabled={!canManage} aria-label={`Stufe von ${name}`} className={selectField}>
-                          {policies.levels.map((option) => (
-                            <option key={option} value={option}>
-                              {LEVEL[option].label}
-                            </option>
-                          ))}
-                        </InstantSelect>
-                      </ActionForm>
+                      {mode === "off" ? (
+                        <ActionForm action={setAutonomy} values={{ projectId, version }}>
+                          <InstantSelect key={level} name="level" defaultValue={level} disabled={!canManage} aria-label={`Stufe von ${name}`} className={selectField}>
+                            {policies.levels.map((option) => (
+                              <option key={option} value={option}>
+                                {LEVEL[option].label}
+                              </option>
+                            ))}
+                          </InstantSelect>
+                        </ActionForm>
+                      ) : (
+                        <p className="text-sm">
+                          {LEVEL[level].label} <span className="text-muted-foreground">· folgt „{MODE[mode].label}“</span>
+                        </p>
+                      )}
                     </li>
                   );
                 })}

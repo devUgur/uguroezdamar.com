@@ -96,13 +96,13 @@ const BOARD: OfficeBoard = {
     ],
     limits: [{ agentId: "chef", projectId: null, level: "manual", version: 1 }],
     projects: [
-      { projectId: "beispiel-a", level: "balanced", version: 1, updatedBy: null },
-      { projectId: "beispiel-b", level: "high", version: 1, updatedBy: null },
+      { projectId: "beispiel-a", level: "balanced", version: 1, updatedBy: null, mode: "off" },
+      { projectId: "beispiel-b", level: "high", version: 1, updatedBy: null, mode: "guided" },
     ],
   },
   deliveries: [
     delivery("t1", "running", null, [{ ...step("implement", "running", "developer"), startedAt: Date.now() - 11 * 60_000, progress: { machine: "Desktop", phase: "coding", since: Date.now() - 9 * 60_000, startedAt: Date.now() - 11 * 60_000 } }]),
-    delivery("t2", "awaiting_acceptance", "Wartet auf deine Abnahme: Autonomie „Ausgewogen“.", [step("implement", "done", "developer", "Übergabe:\n- Branch agent/check"), step("qa", "done", "reviewer", "Kriterien erfüllt.")]),
+    delivery("t2", "awaiting_acceptance", "Wartet auf deinen Merge: QA bestanden. Von selbst mergt das Team in der Betriebsart „Selbstständig“.", [step("implement", "done", "developer", "Übergabe:\n- Branch agent/check"), step("qa", "done", "reviewer", "Kriterien erfüllt.")]),
     delivery("t3", "waiting_owner", "Der Commit braucht eine Freigabe.", [step("implement", "failed", "developer")]),
   ],
   seats: [

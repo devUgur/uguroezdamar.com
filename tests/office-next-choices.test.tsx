@@ -43,7 +43,8 @@ describe("the choice card", () => {
     for (const kind of ["retry", "cancel", "team", "approve_plan"] as const) expect(effectOf({ label: kind, action: { kind, projectId: "shop", targetId: "t-1" } }, "x").kind).toBe("run");
     expect(at("approvals")).toBe("/?project=shop&select=approvals");
     expect(at("plan")).toBe("/?project=shop&select=initiative:new");
-    expect(at("autonomy")).toBe("/settings/autonomy?project=shop");
+    // The mode is picked on the page of the project (structure plan S1).
+    expect(at("autonomy")).toBe("/settings/projects/shop");
     // An older choice that does not say what it accepts is said, not guessed.
     expect(at("accept")).toBeNull();
     expect(effectOf({ label: "Abnehmen", action: { kind: "accept", projectId: "shop", targetId: "t-1" } }, "Chef-Agent")).toEqual({ kind: "say", text: "als Antwort an Chef-Agent" });

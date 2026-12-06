@@ -5,6 +5,7 @@ import type { ProjectDetail } from "../queries";
 import { ROLE_LABELS, type Project } from "../types";
 import { Environments } from "./Environments";
 import { ProjectGoal } from "./ProjectGoal";
+import { ProjectMode } from "./ProjectMode";
 
 const ACTIVE = new Set(["in_progress", "review", "qa"]);
 
@@ -33,6 +34,9 @@ export function OverviewTab({ project, data }: { project: Project; data: Project
         <Stat label="Sprint" value={sprint ? `${sprint.tasksDone}/${sprint.tasksTotal}` : "–"} hint={sprint ? sprint.name : "kein aktiver Sprint"} />
         <Stat label="Repositories" value={project.repositories.length} hint={project.repositories.length > 1 ? "eins primär" : undefined} />
       </div>
+      <Block title="Betriebsart" hint="Die eine Wahl, wie dieses Projekt läuft: was das Team von selbst tut und was auf dich wartet.">
+        <ProjectMode run={data.run} projectId={project.id} canManage={data.canManage} />
+      </Block>
       <Block title="Ziel" hint="PRODUCT.md im primären Repository: wozu das Projekt da ist und woran es sich messen lässt. Jede Planung richtet sich danach.">
         <ProjectGoal view={data.goal} projectId={project.id} hasRepo={Boolean(project.repo)} canManage={data.canManage} />
       </Block>
