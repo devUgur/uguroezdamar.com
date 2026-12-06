@@ -24,9 +24,9 @@ const NODE_ID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
  *
  * `login` without a CLI asks which one and leads through it, so nobody has to know the names or the steps.
  */
-export async function nodeCoder(stage: Stage, action: string, coder?: string, givenNode?: string, options: { apiKey?: boolean } = {}): Promise<number> {
+export async function nodeCoder(stage: Stage, action: string, coder?: string, givenNode?: string, options: { apiKey?: boolean; record?: boolean } = {}): Promise<number> {
   if (!["list", "login", "name", "test", "logout"].includes(action)) {
-    console.error("pnpm ugur node coder list | login [cli] [--api-key] | name <cli> | test <cli> | logout <cli>");
+    console.error("pnpm ugur node coder list | login [cli] [--api-key] | name <cli> | test <cli> [--record] | logout <cli>");
     return 1;
   }
   // `login <node-id>`: the id stands where the CLI would.
@@ -72,7 +72,7 @@ export async function nodeCoder(stage: Stage, action: string, coder?: string, gi
     console.log((await vault.remove(adapter.id)) ? `${adapter.label}: Anmeldung auf diesem Rechner gelöscht. Beim Anbieter gilt sie weiter, bis du sie dort widerrufst.` : `${adapter.label} war nicht angemeldet.`);
     return 0;
   }
-  if (action === "test") return (await renewsWhileRunning(adapter, nodeId)) ? 1 : test(adapter, vault);
+  if (action === "test") return (await renewsWhileRunning(adapter, nodeId)) ? 1 : test(adapter, vault, options.record);
   return signIn(adapter, nodeId, vault, stage, options.apiKey ? "api" : "subscription");
 }
 
@@ -369,13 +369,15 @@ async function loginWithFile(adapter: CoderAdapter, vault: CoderVault): Promise<
   return tested === 0 ? stored(adapter) : tested;
 }
 
-async function test(adapter: CoderAdapter, vault: CoderVault): Promise<number> {
+/** `record`: also prints the shape of every kind of line the CLI sent, and of its account status (ADR 0061, R1). */
+async function test(adapter: CoderAdapter, vault: CoderVault, record = false): Promise<number> {
   const session = await vault.open(adapter);
   if (!session) {
     console.error(`${adapter.label} ist für diesen Node nicht angemeldet.`);
     return 1;
   }
-  const result = await checkCoder(adapter, session, (line) => console.log(line)).finally(() => session.close());
+  if (record) console.log("Aufzeichnung: Art und Felder jeder Zeile; Text, Adressen und Anmeldung bleiben weg.");
+  const result = await checkCoder(adapter, session, (line) => console.log(line), record ? (line) => console.log(`  ${line}`) : undefined).finally(() => session.close());
   console.log(result.ok ? `${adapter.label} antwortet.` : `${adapter.label} meldet: ${result.output}`);
   return result.ok ? 0 : 1;
 }

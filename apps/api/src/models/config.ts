@@ -25,7 +25,20 @@ export interface CatalogModel extends Partial<ModelPrice> {
   note?: string;
   /** The model only accepts tool-call ids of exactly nine letters/digits (Mistral); ids are rewritten on the way out. */
   shortToolCallIds?: boolean;
+  /** Context window in tokens, where known; automatic routing leaves the model out for longer prompts. */
+  context?: number;
+  /** Quality from 0 to 1 instead of the estimate from the name (models/capabilities.ts). */
+  quality?: number;
+  /** False: the model cannot call tools; automatic routing keeps it to answers without tools. */
+  tools?: boolean;
 }
+
+/**
+ * Which models of a provider cost nothing: all of them (a free tier such as NVIDIA's API catalog or Workers AI's daily
+ * allotment), or those whose id ends in a suffix (OpenRouter's ":free"). Free decides the price (0 $) and whether the
+ * automatic free mode may use the model. A price of 0 alone is not free: Modal's own GPUs bill per second.
+ */
+export type FreeRule = "all" | { suffix: string };
 
 export interface ProviderConfig {
   /** Which adapter speaks to it: the OpenAI chat format, Anthropic's Messages API, or the Workers AI binding. */
@@ -63,6 +76,12 @@ export interface ProviderConfig {
   description?: string;
   /** Price for a model of this provider without its own price; without it a paid provider counts DEFAULT_PAID_PRICE. */
   unknownModelPrice?: ModelPrice;
+  /** Which models cost nothing; a key marked as free tier in the portal makes it "all" for that tenant. */
+  free?: FreeRule;
+  /** How thinking effort is sent: OpenAI's `reasoning_effort` (see reasoningEffort) or OpenRouter's `reasoning.effort`. */
+  reasoningStyle?: "openai" | "openrouter";
+  /** False: never chosen by automatic routing, only when picked by name (own GPUs with cold starts). */
+  autoRoute?: boolean;
 }
 
 /** Assumed price of a paid model without a known price: deliberately high, so an unknown model cannot run up a bill. */
@@ -80,6 +99,9 @@ export interface ModelConfig {
   providers: Record<string, ProviderConfig>;
   aliases: Record<string, AliasTarget[]>;
 }
+
+/** The alias of a conversation's first, plain-text answer (flow-plan.md, K2). */
+export const TALK_ALIAS = "talk";
 
 export const DEFAULT_MODEL_CONFIG: ModelConfig = {
   providers: {
@@ -239,6 +261,41 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
       gatewayPath: "google-ai-studio/v1beta/openai",
       apiKeySecret: "GEMINI_API_KEY",
       reasoningEffort: true,
+      free: "all",
+    },
+    // NVIDIA's API catalog (build.nvidia.com): free for members of the developer program, about 40 requests a minute
+    // per key. OpenAI format at a fixed address, so only the key (nvapi-…) is entered. NVIDIA's terms say nothing
+    // binding about training on trial data: treated as evaluating, so private projects never reach it.
+    nvidia: {
+      kind: "openai-compatible",
+      label: "NVIDIA (build.nvidia.com)",
+      shortLabel: "NVIDIA",
+      description: "Kostenloser Zugang zu vielen offenen Modellen (Llama, DeepSeek, Qwen, Kimi, Nemotron, gpt-oss), etwa 40 Anfragen pro Minute. Nur den Schlüssel (nvapi-…) eintragen; die Modelle lädt die Plattform selbst.",
+      trainsOnData: true,
+      free: "all",
+      discoverModels: true,
+      keyUrl: "https://build.nvidia.com/settings/api-keys",
+      baseUrl: "https://integrate.api.nvidia.com/v1",
+      apiKeySecret: "NVIDIA_API_KEY",
+      models: [
+        { id: "moonshotai/kimi-k2-instruct", label: "Kimi K2", note: "stark mit Werkzeugen" },
+        { id: "qwen/qwen3-coder-480b-a35b-instruct", label: "Qwen3 Coder 480B", note: "Code" },
+        { id: "openai/gpt-oss-120b", label: "gpt-oss 120B", note: "denkt nach" },
+        { id: "meta/llama-3.3-70b-instruct", label: "Llama 3.3 70B", note: "schnell, solide" },
+      ],
+    },
+    cerebras: {
+      kind: "openai-compatible",
+      label: "Cerebras",
+      shortLabel: "Cerebras",
+      description: "Sehr schnelle Antworten auf offenen Modellen; es gibt eine kostenlose Stufe mit Tageskontingent (dann beim Schlüssel „kostenlose Stufe“ ankreuzen).",
+      trainsOnData: true,
+      paid: true,
+      discoverModels: true,
+      keyUrl: "https://cloud.cerebras.ai/platform",
+      baseUrl: "https://api.cerebras.ai/v1",
+      apiKeySecret: "CEREBRAS_API_KEY",
+      models: [],
     },
     openrouter: {
       kind: "openai-compatible",
@@ -253,6 +310,10 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
       baseUrl: "https://openrouter.ai/api/v1",
       gatewayPath: "openrouter",
       apiKeySecret: "OPENROUTER_API_KEY",
+      // Models ending in ":free" cost nothing (rate-limited per day); everything else is billed.
+      free: { suffix: ":free" },
+      reasoningEffort: true,
+      reasoningStyle: "openrouter",
     },
     // Own GPUs on Modal (apps/api/modal/llm.py), billed per second and idle at zero. Never part of
     // an alias chain: only used when a thread picks one of these models explicitly.
@@ -265,6 +326,7 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
       description: "Eigene Open-Weight-Modelle auf gemieteten GPUs; skaliert auf null, daher Kaltstart nach einer Pause.",
       apiKeySecret: "MODAL_LLM_API_KEY",
       enabledVar: "MODAL_ENABLED",
+      autoRoute: false,
       models: [
         {
           id: "mistralai/Ministral-3-8B-Instruct-2512",
@@ -292,9 +354,10 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
       // Cloudflare does not train on Workers AI customer content.
       trainsOnData: false,
       description: "Läuft direkt bei Cloudflare, kein Schlüssel nötig; kleines kostenloses Tageskontingent.",
+      free: "all",
       models: [
         { id: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", label: "Llama 3.3 70B", inputUsdPerM: 0, outputUsdPerM: 0 },
-        { id: "@cf/meta/llama-3.1-8b-instruct-fast", label: "Llama 3.1 8B (schnell)", inputUsdPerM: 0, outputUsdPerM: 0 },
+        { id: "@cf/meta/llama-3.1-8b-instruct-fast", label: "Llama 3.1 8B (schnell)", inputUsdPerM: 0, outputUsdPerM: 0, quality: 0.4 },
       ],
     },
   },
@@ -302,6 +365,13 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
   // Free tier as of 2026-11 (aistudio.google.com/docs/pricing). gemini-flash-latest is Google's
   // rolling alias; gemini-2.5-flash is deprecated and must not be used.
   aliases: {
+    // Planning runs rarely and decides everything after it (ADR 0058, B3): the strongest model first.
+    "planner-strong": [
+      { provider: "anthropic", model: "claude-opus-5-5" },
+      { provider: "anthropic", model: "claude-sonnet-5-5" },
+      { provider: "gemini", model: "gemini-flash-latest" },
+      { provider: "workers-ai", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
+    ],
     "chef-smart": [
       { provider: "anthropic", model: "claude-sonnet-5-5" },
       { provider: "gemini", model: "gemini-flash-latest" },
@@ -311,6 +381,14 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
     coder: [
       { provider: "anthropic", model: "claude-sonnet-5-5" },
       { provider: "gemini", model: "gemini-flash-latest" },
+      { provider: "gemini", model: "gemini-3.5-flash-lite" },
+      { provider: "workers-ai", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
+    ],
+    // Talking is cheap, working is strong (flow-plan.md, K2): the first step of a conversation, as long as it answers
+    // with text and not with a tool. DeepSeek only where the data policy allows it; private content goes to Haiku.
+    [TALK_ALIAS]: [
+      { provider: "deepseek", model: "deepseek-flash" },
+      { provider: "anthropic", model: "claude-haiku-5-5" },
       { provider: "gemini", model: "gemini-3.5-flash-lite" },
       { provider: "workers-ai", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
     ],

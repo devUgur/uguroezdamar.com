@@ -1,26 +1,31 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@ugur/core";
-import { toast, ToggleGroup, ToggleGroupItem } from "@ugur/ui";
+import { Button, toast } from "@ugur/ui";
 import { eventsBefore, sendMessage, stopThread } from "../../actions";
-import { RunTranscript } from "../transcript/RunTranscript";
-import { TokenMeter } from "../transcript/TokenMeter";
 import { buildTranscript } from "../transcript/transcript";
+import { workOfAnswers } from "../transcript/turns";
+import { WorkSteps } from "../transcript/WorkSteps";
 import type { ModelCatalog, ThreadDetail } from "../../types";
 import { ApprovalCard } from "./ApprovalCard";
+import { ChatUsage } from "./ChatControls";
 import { Composer } from "./Composer";
+import { LatestChoice } from "./LatestChoice";
 import { MessageList } from "./MessageList";
 import { ModelPicker } from "./ModelPicker";
-import { ProjectPicker } from "./ProjectPicker";
+import { unstored, type Pending } from "./pending";
+import { ProjectDot } from "../projects/marks";
 import { RunActivity } from "./RunActivity";
 import { RunFailureNotice } from "./RunFailureNotice";
 import { latestRunFailure } from "./runFailure";
-import { localRunActive, useLiveRun } from "./useLiveRun";
+import { liveLines, localRunActive, useLiveRun } from "./useLiveRun";
+import { ThreadMenu } from "./ThreadMenu";
+import { useStickToBottom } from "./useStickToBottom";
 
 /** A page of stored events, as the API returns it; a full page means older ones may exist. */
 const EVENT_PAGE = 200;
-type View = "chat" | "log";
 
 interface ChatRoomProps {
   detail: ThreadDetail;
@@ -28,8 +33,13 @@ interface ChatRoomProps {
   liveOrigin: string | null;
   /** Reloads the stored history after a run or a model change: a router refresh on the page, a refetch in a dialog. */
   onRefresh: () => void;
-  /** Extra controls in the header, e.g. archiving on the chat page. */
+  /** In the inspector: extra controls beside the input. */
   headerActions?: ReactNode;
+  /** Puts the conversation away; offered in its menu. */
+  onArchive?: () => void;
+  archiving?: boolean;
+  /** The bar of the frame around it (the chats menu): the conversation's controls go there instead of a header of its own. */
+  bar?: HTMLElement | null;
   /** The office sets the scope by navigation: the chat shows it instead of offering a picker. */
   scopeLocked?: boolean;
   /** In the inspector: no title of its own, tighter spacing. */
@@ -38,15 +48,15 @@ interface ChatRoomProps {
 }
 
 /** One thread: stored history, the run in progress, open approvals and the composer. */
-export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions, scopeLocked = false, compact = false, recipient }: ChatRoomProps) {
+export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions, onArchive, archiving, bar, scopeLocked = false, compact = false, recipient }: ChatRoomProps) {
   const { thread, messages, status, approvals, events, projects } = detail;
   const project = (projects ?? []).find((entry) => entry.id === thread.projectId) ?? null;
-  const [pending, setPending] = useState<string[]>([]);
-  const scroller = useRef<HTMLDivElement>(null);
+  const [pending, setPending] = useState<Pending[]>([]);
+  const { scroller, stick } = useStickToBottom<HTMLDivElement>();
   const failure = latestRunFailure(events);
 
-  // Work on a ticket is best followed step by step; a conversation reads best as a chat (ADR 0049).
-  const [view, setView] = useState<View>(thread.taskId ? "log" : "chat");
+  // Work on a ticket is the point of its conversation: there the steps stand open and follow the run (ADR 0049).
+  const ticket = Boolean(thread.taskId);
   const [older, setOlder] = useState<{ more: boolean; loading: boolean }>({ more: events.length >= EVENT_PAGE, loading: false });
 
   const live = useLiveRun({
@@ -57,15 +67,18 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
     initialEvents: events,
     onSettled: onRefresh,
   });
-  const { run, connected, markRunning, reset, replaceEvents, prependEvents, dropApproval } = live;
+  const { run, connected, markRunning, sync, prependEvents, dropApproval } = live;
   const transcript = useMemo(() => buildTranscript(live.events), [live.events]);
+  const work = useMemo(() => workOfAnswers(transcript.entries), [transcript.entries]);
+  // On a ticket the open steps already show the run; only the text being written comes live beside them.
+  const lines = useMemo(() => liveLines(ticket ? { ...run, activity: [] } : run), [run, ticket]);
 
-  // Fresh server data replaces the live layer: the stored history now holds what streamed in.
-  useEffect(() => {
-    reset(status.running || localRunActive(events), approvals);
-    replaceEvents(events);
-    setPending([]);
-  }, [messages, status.running, approvals, events, reset, replaceEvents]);
+  // Fresh server data takes over what it holds of the live layer, before anything is painted: the text that streamed in
+  // is never there twice, and never gone for a moment. What it does not hold yet (a run that began since) stays.
+  useLayoutEffect(() => {
+    sync(status.running || localRunActive(events), approvals, events);
+    setPending((current) => unstored(current, messages));
+  }, [messages, status.running, approvals, events, sync]);
 
   async function loadOlder() {
     const first = live.events[0]?.id;
@@ -81,18 +94,14 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
     }
   }
 
-  useEffect(() => {
-    // Only this list scrolls; scrollIntoView would also move the page or the inspector around it.
-    const list = scroller.current;
-    if (list) list.scrollTop = list.scrollHeight;
-  }, [messages, pending, run.streaming, run.activity.length, run.approvals.length, transcript.entries.length, view]);
-
   async function send(text: string): Promise<boolean> {
-    setPending((current) => [...current, text]);
+    const sent: Pending = { text, after: messages.length };
+    setPending((current) => [...current, sent]);
+    stick();
     markRunning();
     const result = await sendMessage(thread.id, text);
     if (!result.ok) {
-      setPending((current) => current.filter((item) => item !== text));
+      setPending((current) => current.filter((item) => item !== sent));
       toast.error(result.error ?? "Nachricht konnte nicht gesendet werden.");
       return false;
     }
@@ -105,55 +114,44 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
     if (!result.ok) toast.error(result.error ?? "Stoppen fehlgeschlagen.");
   }
 
+  // One thin row: the connection only when it is not there (the office bar says "live" already), what it used, and the menu.
+  const controls = (
+    <div className="flex shrink-0 items-center gap-0.5">
+      {liveOrigin && connected ? null : <span className="px-1.5 text-xs text-muted-foreground">{liveOrigin ? "verbindet …" : "API nicht konfiguriert"}</span>}
+      <ChatUsage totals={transcript.totals} short />
+      <ThreadMenu threadId={thread.id} projectId={thread.projectId} projects={scopeLocked ? [] : (projects ?? [])} busy={run.running} onChanged={onRefresh} onArchive={onArchive} archiving={archiving} />
+    </div>
+  );
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      {compact ? null : (
-      <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2 sm:px-6">
-        <h1 className="min-w-0 basis-full truncate font-serif text-lg sm:flex-1 sm:basis-auto">{thread.title ?? "Neuer Chat"}</h1>
-        <span className="text-xs text-muted-foreground" title="Live-Verbindung zur Agenten-API">
-          {liveOrigin ? (connected ? "live" : "verbindet …") : "API nicht konfiguriert"}
-        </span>
-        <ViewToggle view={view} onChange={setView} />
-        <TokenMeter totals={transcript.totals} />
-        {scopeLocked ? null : (
-          <ProjectPicker threadId={thread.id} value={thread.projectId} projects={projects ?? []} disabled={run.running} onChanged={onRefresh} />
-        )}
-        {headerActions}
-      </header>
+    <div data-chat-room className="flex h-full min-h-0 flex-col">
+      {compact ? null : bar ? createPortal(controls, bar) : (
+        <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 pr-2 pl-4">
+          <h1 className="min-w-0 flex-1 truncate font-serif text-base leading-none">{thread.title ?? "Neuer Chat"}</h1>
+          {controls}
+        </header>
       )}
 
-      {compact ? (
-        <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1.5">
-          <ViewToggle view={view} onChange={setView} />
-          <TokenMeter totals={transcript.totals} className="ml-auto" />
-        </div>
-      ) : null}
-
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
-        <div className={cn("mx-auto flex max-w-3xl flex-col gap-6", compact ? "gap-4 px-3 py-3" : "px-4 py-6 sm:px-6 sm:py-8")}>
-          {messages.length === 0 && !pending.length ? (
+        <div className={cn("mx-auto flex max-w-3xl flex-col", compact ? "gap-4 px-3 py-3" : "gap-6 px-4 py-5")}>
+          {older.more ? (
+            <Button type="button" variant="ghost" size="sm" className="self-center text-muted-foreground" disabled={older.loading} onClick={() => void loadOlder()}>
+              {older.loading ? "lädt …" : "Ältere Arbeitsschritte laden"}
+            </Button>
+          ) : null}
+          {messages.length === 0 && !pending.length && !work.trailing.length ? (
             <p className="text-sm text-muted-foreground">
               {project
                 ? `Schreib dem Agenten einen Auftrag im Projekt ${project.name}. Er liest das Repository, schlägt Änderungen vor und führt Commits oder Pull Requests erst nach deiner Freigabe aus.`
                 : "Firmenebene: der Agent plant, recherchiert und liest Repositories mit Angabe des Namens. Geschrieben wird erst, wenn du das Gespräch in einem Projekt öffnest."}
             </p>
           ) : null}
-          {view === "log" ? (
-            <RunTranscript
-              entries={transcript.entries}
-              streaming={run.streaming}
-              running={run.running}
-              status={run.status}
-              onLoadOlder={older.more ? () => void loadOlder() : undefined}
-              loadingOlder={older.loading}
-            />
-          ) : (
-            <>
-              <MessageList messages={messages} compact={compact} />
-              {failure && !run.running && !pending.length ? <RunFailureNotice failure={failure} /> : null}
-              <RunActivity pending={pending} activity={run.activity} streaming={run.streaming} running={run.running} status={run.status} />
-            </>
-          )}
+          <MessageList messages={messages} work={work.byAnswer} compact={compact} />
+          {/* After the last answer: a run in progress shows itself below; a ticket's coder, or a run that ended without an answer, here. */}
+          {work.trailing.length && (ticket || !run.running) ? <WorkSteps entries={work.trailing} defaultOpen={ticket} /> : null}
+          <LatestChoice threadId={thread.id} messages={messages} busy={run.running || pending.length > 0} recipient={recipient ?? "Assistent"} onSend={send} onDone={onRefresh} />
+          {failure && !run.running && !pending.length ? <RunFailureNotice failure={failure} /> : null}
+          <RunActivity pending={pending.map((item) => item.text)} lines={lines} running={run.running} status={run.status} compact={compact} />
           {run.approvals.map((approval) => (
             <ApprovalCard key={approval.id} approval={approval} onDecided={dropApproval} />
           ))}
@@ -173,27 +171,28 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
               defaultAlias={catalog.agentAliases[thread.agentId] ?? "Standard"}
               onChanged={onRefresh}
             />
-            {compact ? (
-              <>
-                <span className="min-w-0 truncate px-1 text-xs text-muted-foreground" title={project?.repo ? `Repository ${project.repo}` : "Kein Repository: lesen mit Angabe des Namens, schreiben nur im Projekt"}>
-                  {project?.name ?? "Firma"}
-                </span>
-                <span className="ml-auto flex shrink-0 items-center">{headerActions}</span>
-              </>
-            ) : null}
+            {compact && headerActions ? <span className="ml-auto flex shrink-0 items-center">{headerActions}</span> : null}
           </>
+        }
+        footer={
+          compact ? (
+            <>
+              <ProjectChip id={thread.projectId} name={project?.name ?? thread.projectId} />
+              <ChatUsage totals={transcript.totals} className="-mr-1.5 h-6" />
+            </>
+          ) : undefined
         }
         onSend={send} onStop={() => void stop()} />
     </div>
   );
 }
 
-/** Chat or protocol (ADR 0049): the same thread as a conversation or as every step of its runs. */
-function ViewToggle({ view, onChange }: { view: View; onChange: (view: View) => void }) {
+/** The project a conversation belongs to, always in sight: without it nobody knows later what was talked about. */
+function ProjectChip({ id, name }: { id: string | null; name: string | null }) {
   return (
-    <ToggleGroup type="single" variant="outline" size="sm" value={view} onValueChange={(value) => value && onChange(value === "log" ? "log" : "chat")} aria-label="Ansicht">
-      <ToggleGroupItem value="chat">Chat</ToggleGroupItem>
-      <ToggleGroupItem value="log">Protokoll</ToggleGroupItem>
-    </ToggleGroup>
+    <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" title={id ? "Projekt dieses Gesprächs" : "Firmenebene: kein Projekt, kein Repository"}>
+      <ProjectDot id={id} className="size-2" />
+      <span className="truncate">{id ? (name ?? id) : "Firma, ohne Projekt"}</span>
+    </span>
   );
 }

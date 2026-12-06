@@ -19,6 +19,8 @@ interface OfficeActionsInput {
   selectedId: string | null;
   simulation: OfficeSimulation;
   camera: RefObject<CameraApi | null>;
+  /** Choosing somebody also moves the camera to them (Settings → Darstellung); "Hinsehen und folgen" always does. */
+  follow: boolean;
   /** Selects without opening anything. */
   select: (selection: Selection | null) => void;
   /** Selects and shows it in the inspector. */
@@ -28,7 +30,7 @@ interface OfficeActionsInput {
 }
 
 /** Everything one can do with the people of the office, the same from the world, the team menu and the inspector. */
-export function useOfficeActions({ people, states, seats, absent, tickets, selectedId, simulation, camera, select, show, showTickets }: OfficeActionsInput) {
+export function useOfficeActions({ people, states, seats, absent, tickets, selectedId, simulation, camera, follow, select, show, showTickets }: OfficeActionsInput) {
   const team = useMemo(
     () =>
       people.map((person): PersonFacts => ({
@@ -42,17 +44,25 @@ export function useOfficeActions({ people, states, seats, absent, tickets, selec
     [people, states, absent, tickets, seats, selectedId],
   );
 
-  /** Somebody is chosen: the camera goes there, the inspector shows them if it is open. */
-  const pick = useCallback(
+  /** The camera goes to somebody and stays with them; nobody sits at an offline seat, so it goes to the empty desk. */
+  const look = useCallback(
     (id: string) => {
       const seat = seatOf(seats, id);
-      select(seat ? { kind: "seat", id: seat.id } : { kind: "agent", id });
-      // Nobody sits there to look at: the camera goes to the empty desk.
       const desk = seat?.status === "offline" ? simulation.plan.desks.get(id) : null;
       if (desk) camera.current?.flyTo(desk);
       else camera.current?.face(id);
     },
-    [seats, select, simulation, camera],
+    [seats, simulation, camera],
+  );
+
+  /** Somebody is chosen: the inspector shows them if it is open, and the camera goes there unless that is switched off. */
+  const pick = useCallback(
+    (id: string) => {
+      const seat = seatOf(seats, id);
+      select(seat ? { kind: "seat", id: seat.id } : { kind: "agent", id });
+      if (follow) look(id);
+    },
+    [seats, select, follow, look],
   );
 
   const act = useCallback(
@@ -60,7 +70,10 @@ export function useOfficeActions({ people, states, seats, absent, tickets, selec
       const agentId = agentIdOf(seats, id);
       switch (action.kind) {
         case "face":
-          return pick(id);
+          pick(id);
+          // Asked for in so many words: the camera goes there also when following a selection is switched off.
+          if (!follow) look(id);
+          return;
         case "open": {
           // A developer stays at his seat for everything but the profile of the role behind all developers.
           const seat = action.tab === "profile" ? null : seatOf(seats, id);
@@ -76,11 +89,13 @@ export function useOfficeActions({ people, states, seats, absent, tickets, selec
           return showTickets(agentId);
         case "new-task":
           return show({ kind: "new-task" });
+        case "work":
+          return show({ kind: "send-work" });
         case "release":
           return select(null);
       }
     },
-    [seats, pick, show, showTickets, select],
+    [seats, pick, look, follow, show, showTickets, select],
   );
 
   return { team, pick, act };

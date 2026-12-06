@@ -5,12 +5,13 @@ import type { CloudflareBindings } from "./platform.ts";
 const TICKET_TTL_MS = 60_000;
 
 /**
- * One instance ("main") fans every event out to the open portal chats. Uses the WebSocket
- * hibernation API, so idle connections cost nothing.
+ * One instance per tenant (`hubObjectName`: the owner's is "main") fans the tenant's events out to its open
+ * browsers. Uses the WebSocket hibernation API, so idle connections cost nothing.
  *
  * Browsers cannot send headers on a WebSocket, so they first fetch a one-time ticket with their
- * credentials (POST /api/live-ticket) and open /api/live?ticket=… with it. The ticket lives 60 s
- * in this object's storage and is consumed on use; no long-lived token ever appears in a URL.
+ * credentials (POST /api/live-ticket) and open /api/live?ticket=… with it. The ticket names the tenant, so the
+ * Worker finds this object (live/ticket.ts); the secret lives 60 s in this object's storage and is consumed on use.
+ * No long-lived token ever appears in a URL.
  */
 export class LiveHub extends DurableObject<CloudflareBindings> {
   constructor(ctx: DurableObjectState, bindings: CloudflareBindings) {

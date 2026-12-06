@@ -39,7 +39,7 @@
    - Die vollständige Ausgabe jedes Schritts wird als versioniertes Artefakt gespeichert (`planning_artifacts`). Die folgenden Rollen lesen alle bisherigen Artefakte.
    - Die Datenbank ist dabei der Arbeitsstand. Was dauerhaft gilt, etwa ADRs, landet über ein Ticket per Pull Request im Repository: Git bleibt die Quelle der Doku.
 4. **Rückfragen statt Raten:**
-   - Jede Rolle kann mit `ask_owner` Fragen stellen, mit Begründung und Vorschlag.
+   - Jede Rolle kann mit `ask_owner` Fragen stellen, mit Begründung und Vorschlag. Seit 03.12.2026 (Projektfabrik F1, Migration 0057) ist eine Frage `yes_no`, `choice` (2–6 Antworten) oder `text`; bei den ersten beiden ist der Vorschlag eine der Antworten und im Office der markierte Knopf. Jede Antwort bleibt Text, Ugur kann immer frei antworten.
    - Sind nach einem Schritt Fragen offen, wartet der Ablauf. Mit den Antworten läuft derselbe Schritt erneut; alle Antworten stehen in jedem weiteren Prompt.
 5. **Entscheidungspunkte des Owners:**
    - Fragen beantworten.

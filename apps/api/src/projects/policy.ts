@@ -56,3 +56,21 @@ export async function setProjectCoder(env: Env, tenantId: string, projectId: str
   const result = await env.DB.prepare("UPDATE projects SET coder = ? WHERE tenant_id = ? AND id = ? AND status = 'active'").bind(coder, tenantId, projectId).run();
   return Number(result.meta.changes ?? 0) > 0;
 }
+
+/** A project's profile, stage and versioning (ADR 0058, B1); null where nobody decided yet. */
+export async function projectProfile(env: Env, tenantId: string, projectId: string): Promise<{ profile: string | null; stage: string | null; versioning: string | null }> {
+  const row = await env.DB.prepare("SELECT profile, stage, versioning FROM projects WHERE tenant_id = ? AND id = ?")
+    .bind(tenantId, projectId)
+    .first<{ profile: string | null; stage: string | null; versioning: string | null }>();
+  return row ?? { profile: null, stage: null, versioning: null };
+}
+
+/** Sets the fields given; undefined keeps a field, null clears it. Values are checked by the caller. */
+export async function setProjectProfile(env: Env, tenantId: string, projectId: string, change: { profile?: string | null; stage?: string | null; versioning?: string | null }): Promise<boolean> {
+  const fields = (["profile", "stage", "versioning"] as const).filter((field) => change[field] !== undefined);
+  if (!fields.length) return true;
+  const result = await env.DB.prepare(`UPDATE projects SET ${fields.map((field) => `${field} = ?`).join(", ")} WHERE tenant_id = ? AND id = ? AND status = 'active'`)
+    .bind(...fields.map((field) => change[field] ?? null), tenantId, projectId)
+    .run();
+  return Number(result.meta.changes ?? 0) > 0;
+}

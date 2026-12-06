@@ -40,7 +40,7 @@ export interface LoopDeps {
   system: ChatMessage;
   /** The thread so far; a store may answer later (shared SQL, ADR 0045). */
   history: { recent(): ChatMessage[] | Promise<ChatMessage[]>; append(message: ChatMessage): void | Promise<void> };
-  model(request: { messages: ChatMessage[]; tools: ToolSpec[] }, onDelta: (text: string) => void): Promise<ModelTurn>;
+  model(request: { messages: ChatMessage[]; tools: ToolSpec[]; toolChoice?: "auto" | "none" }, onDelta: (text: string) => void): Promise<ModelTurn>;
   /** Tools this agent may use. */
   tools: Tool[];
   context: ToolContext;
@@ -51,8 +51,18 @@ export interface LoopDeps {
   emit(event: LoopEvent): Promise<void>;
   /** Live-only text of the answer being written; not stored. */
   delta(step: number, text: string): void;
+  /**
+   * Asked before every model call: what the owner said into the run by voice. The host has stored his words in the
+   * history by then; the message returned only steers this one call and is not stored.
+   */
+  interjection?: () => Promise<ChatMessage | null>;
   /** Steps already taken in earlier stages of this run. */
   stepsDone: number;
+  /**
+   * Tools that only go with an answer (the choice under it, flow-plan K4): a turn that calls nothing else is the final
+   * answer. They run, their results are stored so the conversation stays valid, and no further model round follows.
+   */
+  finalTools?: readonly string[];
   maxSteps: number;
 }
 
@@ -83,22 +93,64 @@ export function preview(value: unknown, maxChars = PREVIEW_CHARS): string {
   return text.length > maxChars ? `${text.slice(0, maxChars)}…` : text;
 }
 
+/**
+ * A call repeated with the same arguments brings nothing new (24 identical memory_update calls of a weak model, UGR-11,
+ * 05.12.2026). From the third time it is refused with a hint; from the fifth the run goes to its last round.
+ */
+export const REPEAT_REFUSE = 3;
+export const REPEAT_STOP = 5;
+const REPEATED =
+  "Diesen Aufruf hast du mit denselben Argumenten schon mehrmals gemacht; sein Ergebnis steht oben und ändert sich nicht. Mach mit etwas anderem weiter oder liefere dein Ergebnis.";
+/**
+ * The last round of a run answers in text (the model is told so and, where the provider allows it, may call no tool):
+ * a run that reached its step limit still delivers what it has instead of stopping empty-handed.
+ */
+const FINAL: ChatMessage = {
+  role: "user",
+  content:
+    "Letzte Runde dieses Laufs: Es gibt keine Werkzeuge mehr. Liefere jetzt dein Ergebnis vollständig und in der Form, die dein Auftrag verlangt, aus dem, was du bisher gelesen hast. Was du nicht mehr prüfen konntest, nennst du ausdrücklich als offen.",
+};
+const NO_TOOLS_LEFT = JSON.stringify({ error: "In der letzten Runde gibt es keine Werkzeuge mehr." });
+/**
+ * So often a refused final call (a choice with a wrong action) is offered again. On dev a run needed three more rounds
+ * for it (05.12.2026): four seconds in which the owner, who had heard the answer, waited for nothing.
+ */
+export const FINAL_RETRIES = 2;
+/** Not stored: the answer beside the refused call stands, and the round after it only corrects the call. */
+const OFFER_AGAIN: ChatMessage = {
+  role: "user",
+  content:
+    "Deine Antwort steht schon und ist bei Ugur angekommen. Schreib sie nicht noch einmal und schreib auch sonst keinen Text: Ruf nur das abgelehnte Werkzeug mit berichtigten Angaben auf. Geht das nicht, antworte leer.",
+};
+
 export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
   const specs = deps.tools.map((tool) => tool.spec);
   let step = deps.stepsDone;
   let nudges = 0;
   let nudgeNext = false;
+  let wrapUp = false;
+  // The answer written beside a final call that was refused, and how often that call was offered again.
+  let answered = "";
+  let offeredAgain = 0;
+  const repeats = new Map<string, number>();
 
   while (step < deps.maxSteps) {
     if (deps.budget.remaining < STEP_RESERVE) return { kind: "paused", steps: step };
     step += 1;
     await deps.emit({ type: "thinking", data: { step } });
+    const last = specs.length > 0 && (wrapUp || step === deps.maxSteps);
 
     let turn: ModelTurn;
     try {
-      const reminder = nudgeNext ? [NUDGE] : [];
+      const cutIn = (await deps.interjection?.()) ?? null;
+      // The owner spoke into the run: his words count, not the reminder to do what was announced before them.
+      const reminder = [...(last ? [FINAL] : nudgeNext && !cutIn ? [NUDGE] : []), ...(answered && !cutIn ? [OFFER_AGAIN] : []), ...(cutIn ? [cutIn] : [])];
       nudgeNext = false;
-      turn = await deps.model({ messages: [deps.system, ...(await deps.history.recent()), ...reminder], tools: specs }, (text) => deps.delta(step, text));
+      turn = await deps.model(
+        { messages: [deps.system, ...(await deps.history.recent()), ...reminder], tools: specs, ...(last ? { toolChoice: "none" as const } : {}) },
+        // An answer that stands is not written a second time: nobody reads or hears the round that corrects its call.
+        answered ? () => undefined : (text) => deps.delta(step, text),
+      );
     } catch (error) {
       if (error instanceof BudgetExhausted) return { kind: "paused", steps: step - 1 };
       const message = error instanceof Error ? error.message : String(error);
@@ -106,6 +158,8 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
       return { kind: "failed", reply: `Das Modell hat nicht geantwortet: ${message}`, steps: step };
     }
 
+    // The round after a refused final call repeats the answer it corrects (seen on dev). The answer is kept once.
+    if (answered && turn.message.toolCalls?.length && turn.message.content) turn = { ...turn, message: { ...turn.message, content: null } };
     // Text written next to tool calls is the agent thinking aloud. It is kept with the step, so the transcript still
     // shows it after the run (ADR 0049); a final answer is its own `message` event and is not repeated here.
     const aside = turn.message.toolCalls?.length && typeof turn.message.content === "string" ? turn.message.content.trim() : "";
@@ -125,15 +179,47 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
     await deps.history.append(turn.message);
 
     const calls = turn.message.toolCalls ?? [];
+    if (last && calls.length && !calls.every((call) => (deps.finalTools ?? []).includes(call.name))) {
+      // A provider that ignored the ban: every call gets a result so the conversation stays valid, none runs.
+      for (const call of calls) await deps.history.append({ role: "tool", toolCallId: call.id, content: NO_TOOLS_LEFT });
+      const content: unknown = turn.message.content;
+      const text = (typeof content === "string" ? content : "").trim();
+      if (text) {
+        await deps.emit({ type: "message", data: { text, step } });
+        return { kind: "done", reply: text, steps: step };
+      }
+      break;
+    }
+    const final = deps.finalTools ?? [];
+    if (calls.length && calls.every((call) => final.includes(call.name))) {
+      let refused = false;
+      for (const call of calls) {
+        const output = await runTool(call, deps, step);
+        refused ||= output.startsWith('{"error"');
+        await deps.history.append({ role: "tool", toolCallId: call.id, content: output.slice(0, TOOL_RESULT_CHARS) });
+      }
+      const content: unknown = turn.message.content;
+      const text = (typeof content === "string" ? content : content == null ? "" : JSON.stringify(content)).trim();
+      // A refused final call (a choice with a wrong action) gets another round: the model reads why and offers again.
+      // What it wrote beside the call is the answer and stays it; without the choice, when that never comes right.
+      if (refused && offeredAgain < FINAL_RETRIES && !last) {
+        offeredAgain += 1;
+        answered ||= text;
+        continue;
+      }
+      const reply = answered || text || "Wie soll es weitergehen?";
+      await deps.emit({ type: "message", data: { text: reply, step } });
+      return { kind: "done", reply, steps: step };
+    }
     if (!calls.length) {
       // The reminder is not stored: it only steers the next model call, so the chat shows no message Ugur did not write.
-      if (nudges < MAX_NUDGES && specs.length && announcesUndoneWork(turn.message.content ?? "")) {
+      if (!last && nudges < MAX_NUDGES && specs.length && announcesUndoneWork(turn.message.content ?? "")) {
         nudges += 1;
         nudgeNext = true;
         continue;
       }
       const content: unknown = turn.message.content;
-      const reply = (typeof content === "string" ? content : content == null ? "" : JSON.stringify(content)).trim() || "(keine Antwort)";
+      const reply = (typeof content === "string" ? content : content == null ? "" : JSON.stringify(content)).trim() || answered || "(keine Antwort)";
       await deps.emit({ type: "message", data: { text: reply, step } });
       return { kind: "done", reply, steps: step };
     }
@@ -148,6 +234,16 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
           toolCallId: call.id,
           content: JSON.stringify({ deferred: true, note: "Neue Etappe: rufe dieses Werkzeug erneut auf." }),
         });
+        continue;
+      }
+      const key = `${call.name}\u0000${call.arguments}`;
+      const seen = (repeats.get(key) ?? 0) + 1;
+      repeats.set(key, seen);
+      if (seen >= REPEAT_REFUSE) {
+        if (seen >= REPEAT_STOP) wrapUp = true;
+        await deps.emit({ type: "tool_call", data: { tool: call.name, callId: call.id, args: preview(call.arguments), step } });
+        await deps.emit({ type: "tool_result", data: { tool: call.name, callId: call.id, ok: false, preview: `${seen}. gleicher Aufruf, nicht ausgeführt`, step } });
+        await deps.history.append({ role: "tool", toolCallId: call.id, content: JSON.stringify({ error: REPEATED, repeated: seen }) });
         continue;
       }
       const output = await runTool(call, deps, step);

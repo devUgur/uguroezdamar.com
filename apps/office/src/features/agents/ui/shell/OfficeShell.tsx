@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { SidebarInset, SidebarProvider, toast, useSidebar } from "@ugur/ui";
 import { StageProvider } from "@/src/ui/stage";
 import type { ThreadProject } from "../../types";
+import { useStagePrefs } from "../hud/useStagePrefs";
 import { changeAddress, useAddressValue } from "../office/address";
 import { ProjectMarksProvider } from "../projects/marks";
 import { PortalUrlProvider } from "../portal";
@@ -49,6 +50,18 @@ function SettingsAccess() {
   return null;
 }
 
+/** The chosen text size, on the root element: every size in rem follows it (Settings → Darstellung). */
+function TextSize() {
+  const [prefs] = useStagePrefs();
+  const size = prefs?.textSize;
+  useEffect(() => {
+    const root = document.documentElement;
+    if (size && size !== "normal") root.dataset.textSize = size;
+    else delete root.dataset.textSize;
+  }, [size]);
+  return null;
+}
+
 /** What GitHub's way back into the office says (the settings show it on their own page). */
 function WayBack() {
   const pathname = usePathname();
@@ -75,6 +88,7 @@ export function OfficeShell({ projects, portalUrl, sidebarOpen, office, children
           <SidebarProvider defaultOpen={sidebarOpen ?? true} className="h-dvh min-h-0 overflow-hidden">
             <SettingsAccess />
             <WayBack />
+            <TextSize />
             {sidebarOpen === null ? <StartNarrow /> : null}
             <OfficeSidebar projects={projects} />
             <SidebarInset className="min-w-0 overflow-hidden">

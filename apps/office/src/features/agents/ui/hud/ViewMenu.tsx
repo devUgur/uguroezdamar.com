@@ -5,6 +5,7 @@ import { BoxIcon, ChevronDownIcon, EyeIcon, GaugeIcon, MapIcon, TagIcon, VideoIc
 import {
   Button,
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
@@ -22,7 +23,8 @@ import {
 import type { AgentSummary } from "../../types";
 import { BubbleMenu } from "../bubbles/BubbleMenu";
 import type { CameraApi } from "../world/CameraRig";
-import type { StagePrefs } from "./stagePrefs";
+import { NAME_TAG_CHOICES } from "./nameTags";
+import { NAME_TAGS, type StagePrefs } from "./stagePrefs";
 
 interface ViewMenuProps {
   prefs: StagePrefs;
@@ -34,11 +36,6 @@ interface ViewMenuProps {
   onChange: (change: Partial<StagePrefs>) => void;
 }
 
-const LABELS: { value: StagePrefs["labels"]; label: string }[] = [
-  { value: "all", label: "Alle Namen" },
-  { value: "work", label: "Nur wer arbeitet oder wartet" },
-  { value: "none", label: "Keine" },
-];
 const QUALITY: { value: StagePrefs["quality"]; label: string }[] = [
   { value: "auto", label: "Automatisch" },
   { value: "high", label: "Scharf" },
@@ -52,7 +49,7 @@ const CAMERA: { label: string; keys: string; act: (camera: CameraApi) => void }[
   { label: "Nach rechts drehen", keys: "E", act: (camera) => camera.turn(Math.PI / 6) },
 ];
 
-/** How the office is shown: 3D or map, names, speech bubbles, sharpness, and the camera with its keys. */
+/** How the office is shown: 3D or map, name tags, speech bubbles, sharpness, and the camera with its keys. */
 export const ViewMenu = memo(function ViewMenu({ prefs, canDraw, camera, agents, onChange }: ViewMenuProps) {
   const flat = prefs.mode === "2d" || !canDraw;
   return (
@@ -85,6 +82,10 @@ export const ViewMenu = memo(function ViewMenu({ prefs, canDraw, camera, agents,
             </DropdownMenuSubTrigger>
             <DropdownMenuPortal>
               <DropdownMenuSubContent className="w-56">
+                <DropdownMenuCheckboxItem checked={prefs.cameraFollow} onSelect={(event) => event.preventDefault()} onCheckedChange={(cameraFollow) => onChange({ cameraFollow })}>
+                  Ausgewählten folgen
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuSeparator />
                 {CAMERA.map(({ label, keys, act }) => (
                   <DropdownMenuItem
                     key={label}
@@ -104,14 +105,14 @@ export const ViewMenu = memo(function ViewMenu({ prefs, canDraw, camera, agents,
           <DropdownMenuSub>
             <DropdownMenuSubTrigger disabled={flat}>
               <TagIcon />
-              Beschriftung
+              Namensschilder
             </DropdownMenuSubTrigger>
             <DropdownMenuPortal>
               <DropdownMenuSubContent>
-                <DropdownMenuRadioGroup value={prefs.labels} onValueChange={(labels) => onChange({ labels: labels as StagePrefs["labels"] })}>
-                  {LABELS.map(({ value, label }) => (
+                <DropdownMenuRadioGroup value={prefs.names} onValueChange={(names) => onChange({ names: NAME_TAGS.find((tags) => tags === names) ?? "selected" })}>
+                  {NAME_TAG_CHOICES.map(({ value, long }) => (
                     <DropdownMenuRadioItem key={value} value={value}>
-                      {label}
+                      {long}
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>

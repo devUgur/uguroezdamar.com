@@ -1,4 +1,5 @@
 import type { ChatMessage } from "../models/port.ts";
+import type { NextOption } from "../work/choices.ts";
 
 /**
  * AgentRuntimePort: how the API talks to an agent. Today one Durable Object per chat thread
@@ -7,6 +8,12 @@ import type { ChatMessage } from "../models/port.ts";
  * chat and resume only accept work. The agent runs it in stages and reports through events
  * (live hub), so a long task never blocks the HTTP request.
  */
+/** A message that was spoken in a conversation with a voice (ADR 0060): the answer is heard, not read. */
+export interface VoiceTurn {
+  /** The owner spoke into the answer; this is the sentence he heard last, "" where nothing was being said. */
+  cutOff?: string;
+}
+
 export interface ChatInput {
   tenantId: string;
   threadId: string;
@@ -14,6 +21,14 @@ export interface ChatInput {
   projectId: string;
   taskId?: string;
   text: string;
+  /** Set where the message was spoken; a typed message ends the speaking. */
+  voice?: VoiceTurn;
+}
+
+/** The voice part of a chat request's body ({spoken, cutOff}), as ChatInput takes it. */
+export function voiceTurn(body: { spoken?: unknown; cutOff?: unknown }): { voice?: VoiceTurn } {
+  if (body.spoken !== true) return {};
+  return { voice: typeof body.cutOff === "string" ? { cutOff: body.cutOff.replace(/\s+/g, " ").trim().slice(0, 300) } : {} };
 }
 
 export interface ResumeInput {
@@ -51,8 +66,20 @@ export interface MachineAnswer {
   text: string;
 }
 
+/** A note of the platform in a conversation (orchestration plan O2): written without a model, with a choice under it. */
+export interface NoticeInput {
+  tenantId: string;
+  threadId: string;
+  agentId: string;
+  projectId: string;
+  text: string;
+  next: NextOption[];
+}
+
 export interface AgentRuntimePort {
   chat(input: ChatInput): Promise<Accepted>;
+  /** Says what delegated work did; while the conversation's own run is going, after it. */
+  notice(input: NoticeInput): Promise<void>;
   /** The machine that answers this conversation's turn is done, or lost it; then the cloud answers (ADR 0055). */
   machineAnswer(input: MachineAnswer): Promise<void>;
   resume(input: ResumeInput): Promise<Accepted>;

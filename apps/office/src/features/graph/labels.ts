@@ -15,6 +15,7 @@ export const NODE_LABEL: Record<NodeType, string> = {
   commit: "Commits",
   file: "Dateien",
   doc: "Dokumente",
+  decision: "Entscheidungen",
 };
 
 /** One node of a type, as the inspector names it. */
@@ -33,6 +34,7 @@ export const NODE_NAME: Record<NodeType, string> = {
   commit: "Commit",
   file: "Datei",
   doc: "Dokument",
+  decision: "Entscheidung",
 };
 
 /** How an edge reads from its start (out) and from its end (in). */
@@ -51,12 +53,16 @@ export const EDGE_LABEL: Record<EdgeType, { out: string; in: string }> = {
   touches: { out: "ändert", in: "geändert von" },
   links: { out: "verweist auf", in: "verwiesen von" },
   mentions: { out: "nennt", in: "genannt in" },
+  supersedes: { out: "ersetzt", in: "ersetzt durch" },
+  partly_supersedes: { out: "ersetzt teilweise", in: "teilweise ersetzt durch" },
+  amends: { out: "ergänzt", in: "ergänzt durch" },
 };
 
 /** Five families of node types share the five chart colours, so the picture reads at a glance. */
 export const NODE_TONE: Record<NodeType, { fill: string; text: string }> = {
   project: { fill: "fill-chart-5", text: "text-chart-5" },
   doc: { fill: "fill-chart-5", text: "text-chart-5" },
+  decision: { fill: "fill-chart-5", text: "text-chart-5" },
   initiative: { fill: "fill-chart-1", text: "text-chart-1" },
   epic: { fill: "fill-chart-1", text: "text-chart-1" },
   story: { fill: "fill-chart-1", text: "text-chart-1" },

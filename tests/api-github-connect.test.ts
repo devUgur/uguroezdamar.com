@@ -148,10 +148,12 @@ describe("the webhook receiver", () => {
   it("answers a ping and ignores events nobody consumes yet", async () => {
     const { request } = apiHarness(app);
     expect((await request("/webhooks/github", delivery({ zen: "x" }, { "x-github-event": "ping" }))).status).toBe(200);
-    expect((await request("/webhooks/github", delivery({ action: "completed" }, { "x-github-event": "check_suite" }))).body).toMatchObject({ ignored: "check_suite" });
+    expect((await request("/webhooks/github", delivery({ action: "created" }, { "x-github-event": "star" }))).body).toMatchObject({ ignored: "star" });
+    // Repository events feed the Git mirror (ADR 0062, N3); without their fields they do nothing.
+    expect((await request("/webhooks/github", delivery({ action: "completed" }, { "x-github-event": "check_suite" }))).body).toMatchObject({ ignored: "incomplete_check_suite_payload" });
     // A push re-indexes the knowledge of a registered project (ADR 0037); without a branch or a project it does nothing.
     expect((await request("/webhooks/github", delivery({ ref: "main" }, { "x-github-event": "push" }))).body).toMatchObject({ ignored: "incomplete_push_payload" });
-    expect((await request("/webhooks/github", delivery({ ref: "refs/heads/main", repository: { full_name: "nobody/unknown" } }, { "x-github-event": "push" }))).body).toMatchObject({ ignored: "push_untracked_branch" });
+    expect((await request("/webhooks/github", delivery({ ref: "refs/heads/main", repository: { full_name: "nobody/unknown" } }, { "x-github-event": "push" }))).body).toMatchObject({ ignored: "push_untracked_repository" });
   });
 
   it("marks an installation deleted or suspended and drops the cached access at once", async () => {

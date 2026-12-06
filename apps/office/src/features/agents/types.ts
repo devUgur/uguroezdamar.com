@@ -1,3 +1,4 @@
+import type { Origin } from "../../lib/origin";
 import type { AgentLimit, Automation } from "../../lib/permissions";
 import type { Readiness, SeatDevice } from "../../lib/seat";
 
@@ -7,6 +8,8 @@ export interface ModelChoice {
   provider: string;
   model: string;
 }
+
+export type { Origin };
 
 export interface Thread {
   id: string;
@@ -35,6 +38,39 @@ export interface ChatMessage {
   content: string | null;
   toolCalls?: ToolCall[];
   toolCallId?: string;
+  /** When an answer was written (ms) and who produced it; missing where the event log no longer has the answer. */
+  at?: number;
+  by?: Origin;
+  /** The choice under the answer (flow-plan K4); the office shows it under the newest answer only. */
+  next?: NextOption[];
+  /** The agent's heading for that choice. */
+  nextQuestion?: string;
+}
+
+/** What a next step does (apps/api/src/work/situation.ts). */
+export type NextKind =
+  | "answer_questions"
+  | "accept"
+  | "approvals"
+  | "unblock"
+  | "start_sprint"
+  | "start_task"
+  | "goal"
+  | "autonomy"
+  | "plan"
+  // Only in the platform's own notes about handed-on work (orchestration plan O2), never offered by an agent.
+  | "conversation"
+  | "retry"
+  | "cancel"
+  | "team"
+  | "approve_plan";
+
+export interface NextOption {
+  label: string;
+  detail?: string;
+  recommended?: true;
+  /** `on` says what targetId names (the platform sets it), so that a click opens the right place. */
+  action?: { kind: NextKind; projectId: string; targetId?: string; on?: "initiative" | "ticket" | "goal" | "sprint" };
 }
 
 export interface Approval {
@@ -82,6 +118,8 @@ export interface ThreadProject {
   visibility: "public" | "private";
   /** strict: only providers without data evaluation may see this project (ADR 0033). */
   modelPolicy?: "strict" | "open";
+  /** What kind of project it is (ADR 0058, B1): decides whether a new initiative is designed first (O4). */
+  profile?: string | null;
 }
 
 export interface ThreadDetail {
@@ -188,6 +226,34 @@ export interface AgentConfig {
   data: { threads: number; events: number; costUsdTotal: number; pendingApprovals: number; projectNotes: number };
   guardrails: { workBranch: string; agentBranchPrefix: string; neverWritesTo: string; protectedPaths: { path: string; reason: string }[] };
   credentials: { name: string; purpose: string; set: boolean }[];
+  /** Missing from an API before the profile. */
+  profile?: AgentProfile;
+}
+
+/** One employee's memory in one project with its kept versions (apps/api/src/knowledge/memory.ts). */
+export interface AgentMemory {
+  agentId: string;
+  projectId: string;
+  /** How long the text may be: it goes into every run. */
+  limit: number;
+  current: { content: string; version: number; updatedAt: number } | null;
+  versions: { version: number; content: string; writtenBy: string; createdAt: number }[];
+}
+
+/** What an employee can do and has done (apps/api/src/agents/profile.ts). */
+export interface AgentProfile {
+  skills: { id: string; description: string; steps: string[]; profiles: string[]; rules: string[] }[];
+  workflows: { kind: string; steps: { id: string; label: string; agentId: string; mine: boolean }[] }[];
+  memory: {
+    working: { projectId: string; project: string; content: string; version: number; updatedAt: number }[];
+    shared: { projectId: string; project: string; notes: number }[];
+  };
+  runs: {
+    total: number;
+    done: number;
+    failed: number;
+    latest: { id: string; kind: string; status: string; startedAt: number; endedAt: number | null; projectId: string | null; title: string | null; seatId: string | null; modelCalls: number; toolCalls: number; tokensIn: number; tokensOut: number; costUsd: number }[];
+  };
 }
 
 /** Settings of one agent (employee) for this tenant (agent API: GET/PUT /api/agents/:id/settings). */
@@ -213,9 +279,47 @@ export type OfficeScope = string | null;
 export const TASK_STATUSES = ["backlog", "ready", "in_progress", "review", "qa", "blocked", "done"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
+/** Per project the first app's dev and production, and its open previews (GET /api/environments, ADR 0063). */
+export interface EnvironmentOverview {
+  projectId: string;
+  app: string;
+  apps: number;
+  production: { url: string | null; state: string | null } | null;
+  dev: { url: string | null; state: string | null } | null;
+  previews: number;
+}
+
+/** Since when a ticket's work is in a stage, and where that stage runs now. */
+export interface TaskStage {
+  since: number;
+  sha: string | null;
+  url: string | null;
+  state: string | null;
+}
+
+/** The preview of one of the ticket's open pull requests; current: it shows the pull request's newest commit. */
+export interface TaskPreview {
+  projectId: string;
+  app: string;
+  url: string | null;
+  state: string;
+  sha: string | null;
+  updatedAt: number;
+  current: boolean;
+  pull: { number: number; title: string | null; url: string | null };
+}
+
+/** Where a ticket's work runs: per app since when on dev and in production, and its previews (GET /api/tasks/:id/environments, R8). */
+export interface TaskEnvironments {
+  apps: { projectId: string; app: string; dev: TaskStage | null; production: TaskStage | null }[];
+  previews: TaskPreview[];
+}
+
 /** A work item as the office board shows it (agent API: GET /api/tasks). */
 export interface OfficeTask {
   id: string;
+  /** The ticket's key (ADR 0062), e.g. UGR-42; null while its project has no key. */
+  key: string | null;
   projectId: string | null;
   title: string;
   status: TaskStatus;
@@ -225,6 +329,8 @@ export interface OfficeTask {
   /** Seconds since the epoch (D1 unixepoch). */
   updatedAt: number;
   agent: { id: string; name: string } | null;
+  /** The role the ticket belongs to (planner or Ugur); the team's code step goes to it (O3). Missing in old answers. */
+  role?: string | null;
   description: string | null;
   acceptanceCriteria: string | null;
   completionNote: string | null;
@@ -305,9 +411,57 @@ export interface OfficeInitiative {
   brief: string | null;
   createdAt: number;
   planning: OfficeDelivery | null;
-  questions: { id: string; question: string; why: string | null; proposal: string | null; answer: string | null; askedBy: string | null }[];
+  /**
+   * kind and options (Projektfabrik F1): yes_no and choice are answered with one click, proposal is the recommended
+   * option; missing from an API before them, which asks free questions only.
+   */
+  questions: {
+    id: string;
+    question: string;
+    why: string | null;
+    proposal: string | null;
+    kind?: "yes_no" | "choice" | "text";
+    options?: string[];
+    answer: string | null;
+    askedBy: string | null;
+  }[];
   artifacts: { kind: string; version: number; content: string; agentId: string | null; createdAt: number }[];
   backlog: Partial<Record<"epic" | "story" | "task", number>>;
+  /** The newest review after a sprint (ADR 0059, Z4); null before the first sprint ended. */
+  review?: OfficeDelivery | null;
+  /** The review's patch while it waits for Ugur, checked against the plan as it is now. */
+  patch?: ReviewPatch | null;
+  /** The design before the plan (orchestration plan O4); missing from an API before it. */
+  design?: OfficeDesign;
+  /** Where the plan's sprints stand: one running, the next one waiting, or all finished; missing from an older API. */
+  sprint?: "active" | "planned" | "done" | null;
+}
+
+/** An initiative's design (agent API: GET /api/initiatives, O4): whether it gets one, and the newest draft. */
+export interface OfficeDesign {
+  wanted: boolean;
+  /** Ugur chose it for this initiative; false when the project's profile decided. */
+  chosen: boolean;
+  version: number | null;
+  /** The Designer's text in Markdown, the wireframes named in it. */
+  text: string | null;
+  /** One HTML document per screen, shown in a sandbox without scripts. */
+  screens: { name: string; html: string }[];
+  /** Why it cannot be approved as it is; empty when it can. */
+  problems: string[];
+  /** Where it lies in the repository once approved, and its pull request. */
+  path: string;
+  pullRequest: string | null;
+}
+
+/** A review's patch in Ugur's words (agent API: GET /api/initiatives, ADR 0059, Z4). */
+export interface ReviewPatch {
+  /** The planner's reasons, without the block. */
+  reasons: string;
+  /** One line per change; empty when nothing changes or the patch cannot be read. */
+  lines: string[];
+  /** Why it cannot be applied as it is; empty when it can. */
+  problems: string[];
 }
 
 /** A story or task of a plan, as Ugur reads it before he approves (agent API: GET /api/initiatives/:id/plan). */
@@ -401,4 +555,16 @@ export interface OfficeBoard {
   initiatives: OfficeInitiative[];
   /** The workplaces; empty when they could not be read, then the office shows the one developer. */
   seats: Seat[];
+  /** Answers of handed-on conversations Ugur has not read yet (orchestration plan O2). */
+  answers: UnreadAnswer[];
+}
+
+/** A conversation an agent handed on has answered; it waits in the conversation it came from. */
+export interface UnreadAnswer {
+  id: string;
+  fromThread: string;
+  toAgent: string;
+  brief: string;
+  projectId: string | null;
+  at: number;
 }

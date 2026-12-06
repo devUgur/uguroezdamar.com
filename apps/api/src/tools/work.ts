@@ -1,10 +1,18 @@
 import { createTask, TASK_STATUSES } from "../work/tasks.ts";
 import { createInitiative } from "../work/initiatives.ts";
+import { duplicateNote } from "../work/similar.ts";
 import { revisePlanning, WorkflowError } from "../workflow/engine.ts";
 import { z } from "zod";
 import { defineTool, text } from "../core/tool.ts";
 import type { Tool } from "./port.ts";
+import { PROJECT_STAGES, VERSIONINGS } from "../core/profile.ts";
+import { PROFILE_IDS } from "../profiles/catalog.ts";
+import { setProjectProfile } from "../projects/policy.ts";
+import { emit } from "../events.ts";
+import { PLAN_DRAFT, planProblems } from "../workflow/plan-draft.ts";
+import { filePlan } from "../work/file-plan.ts";
 import { ToolInputError } from "./port.ts";
+import { normalizeQuestion, QUESTION_KINDS, QuestionError, type StoredQuestion } from "../work/questions.ts";
 
 /**
  * The board for agents (plan stage 4): reading the work of the conversation's scope and filing new backlog items.
@@ -102,20 +110,34 @@ const taskRefine = defineTool({
 
 const askOwner = defineTool({
   name: "ask_owner",
-  description: "Rückfragen an Ugur zum Vorhaben; der Ablauf wartet auf seine Antworten.",
+  description: "Rückfragen an Ugur zum Vorhaben; der Ablauf wartet auf seine Antworten. Wo möglich yes_no oder choice (2–6 options); proposal ist deine Empfehlung.",
   input: z.object({
-    questions: z.array(z.object({ question: z.string(), why: z.string().optional(), proposal: z.string().optional() })),
+    questions: z.array(
+      z.object({
+        question: z.string(),
+        why: z.string().optional(),
+        kind: z.enum(QUESTION_KINDS).optional(),
+        options: z.array(z.string()).optional(),
+        proposal: z.string().optional(),
+      }),
+    ),
   }),
   requiresProject: true,
   async run(args, context) {
     if (!context.taskId) throw new ToolInputError("Rückfragen gehören zu einem Vorhaben.");
-    const valid = args.questions.slice(0, 5).filter((entry) => entry.question.trim());
+    let valid: StoredQuestion[];
+    try {
+      valid = args.questions.slice(0, 5).filter((entry) => entry.question.trim()).map(normalizeQuestion);
+    } catch (error) {
+      if (error instanceof QuestionError) throw new ToolInputError(error.message);
+      throw error;
+    }
     if (!valid.length) throw new ToolInputError("Mindestens eine Frage.");
     await context.env.DB.batch(
       valid.map((entry) =>
-        context.env.DB.prepare("INSERT INTO owner_questions (id, tenant_id, initiative_id, question, why, proposal, asked_by) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(
-          crypto.randomUUID(), context.tenantId, context.taskId, entry.question.trim().slice(0, 1_000),
-          entry.why?.slice(0, 1_000) ?? null, entry.proposal?.slice(0, 1_000) ?? null, context.agentId,
+        context.env.DB.prepare("INSERT INTO owner_questions (id, tenant_id, initiative_id, question, why, proposal, kind, options, asked_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(
+          crypto.randomUUID(), context.tenantId, context.taskId, entry.question, entry.why, entry.proposal, entry.kind,
+          entry.options ? JSON.stringify(entry.options) : null, context.agentId,
         ),
       ),
     );
@@ -206,10 +228,12 @@ const sprintPropose = defineTool({
 
 const initiativeStart = defineTool({
   name: "initiative_start",
-  description: "Startet die Teamplanung eines Vorhabens bis Backlog und Sprint.",
-  input: z.object({ title: text(), brief: text() }),
+  description: "Startet die Teamplanung eines neuen Vorhabens bis Backlog und Sprint; Nachträge: work_amend.",
+  input: z.object({ title: text(), brief: text(), separate: z.boolean().optional().describe("trotz ähnlicher Arbeit") }),
   requiresProject: true,
   async run(args, context) {
+    const repeats = args.separate ? null : await duplicateNote(context.env, context.tenantId, context.projectId, args.title, args.brief);
+    if (repeats) throw new ToolInputError(repeats);
     const result = await createInitiative(context.env, { actor: `agent:${context.agentId}`, tenantId: context.tenantId, scopes: [] }, {
       projectId: context.projectId,
       title: args.title,
@@ -252,4 +276,50 @@ const planRevise = defineTool({
   },
 });
 
-export const workTools: Tool[] = [tasksList, taskCreate, taskRefine, askOwner, sprintPropose, initiativeStart, planRevise];
+/** The planner records what kind of project this is (ADR 0058, B1), so every later plan and ticket reads the same profile. */
+const projectProfileTool = defineTool({
+  name: "project_profile",
+  description: "Legt Typ, Phase und Versionierung des Projekts fest; leere Felder bleiben, wie sie sind.",
+  input: z.object({
+    profile: z.enum(PROFILE_IDS as [string, ...string[]]).optional(),
+    stage: z.enum(PROJECT_STAGES).optional(),
+    versioning: z.enum(VERSIONINGS).optional(),
+  }),
+  requiresProject: true,
+  check: (args) => (args.profile || args.stage || args.versioning ? null : "Mindestens ein Feld angeben: profile, stage oder versioning."),
+  async run(args, context) {
+    const change = { profile: args.profile, stage: args.stage, versioning: args.versioning };
+    if (!(await setProjectProfile(context.env, context.tenantId, context.projectId, change))) throw new ToolInputError("Projekt nicht gefunden.");
+    await emit(context.env, { tenantId: context.tenantId, projectId: context.projectId, agentId: context.agentId, type: "project_profile_changed", data: { ...change, by: context.agentId } });
+    return { ok: true, ...change };
+  },
+});
+
+/**
+ * The planner files the whole plan in one call (ADR 0058, B3): epics, tickets with criteria, points, dependencies and
+ * areas, and the sprints in order. Checked first (planProblems), then filed whole or not at all.
+ */
+const planSubmit = defineTool({
+  name: "plan_submit",
+  description: "Legt den ganzen Plan des Vorhabens in einem Aufruf an: Epics mit Tickets (Schlüssel, Kriterien, Punkte, Abhängigkeiten, Bereiche) und Sprints in Reihenfolge. Ersetzt task_create und sprint_propose in der Planung.",
+  input: PLAN_DRAFT,
+  requiresProject: true,
+  check: (args) => {
+    const problems = planProblems(args);
+    return problems.length ? `Plan nicht angelegt:\n- ${problems.slice(0, 8).join("\n- ")}` : null;
+  },
+  async run(args, context) {
+    const initiative = context.taskId
+      ? await context.env.DB.prepare("SELECT id FROM tasks WHERE tenant_id = ? AND id = ? AND kind = 'initiative'").bind(context.tenantId, context.taskId).first<{ id: string }>()
+      : null;
+    if (!initiative) throw new ToolInputError("plan_submit gibt es nur in der Planung eines Vorhabens.");
+    try {
+      const filed = await filePlan(context.env, { actor: `agent:${context.agentId}`, tenantId: context.tenantId, scopes: [] }, { projectId: context.projectId, initiativeId: initiative.id, plan: args });
+      return { ok: true, ...filed, note: "Angelegt. Aktiv wird der erste Sprint, wenn Ugur die Planung freigibt." };
+    } catch (error) {
+      throw new ToolInputError(`Plan nicht angelegt, nichts davon bleibt: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  },
+});
+
+export const workTools: Tool[] = [tasksList, taskCreate, taskRefine, askOwner, sprintPropose, initiativeStart, planRevise, projectProfileTool, planSubmit];

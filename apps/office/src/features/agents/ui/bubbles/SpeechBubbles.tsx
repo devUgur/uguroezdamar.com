@@ -1,80 +1,131 @@
+"use client";
+
 import { memo } from "react";
 import { cn } from "@ugur/core";
-import { MessageSquareQuoteIcon, TriangleAlertIcon, WrenchIcon } from "lucide-react";
+import { ArrowRightIcon, TriangleAlertIcon, UserRoundIcon, WrenchIcon } from "lucide-react";
 import type { AgentSummary } from "../../types";
 import { AgentAvatar } from "../hud/AgentAvatar";
-import { ProjectName } from "../projects/marks";
-import { BUBBLE_CHARS, type BubbleTone, type ShownBubble } from "./bubbles";
+import { ProjectDot } from "../projects/marks";
+import type { Pace } from "../typing/reveal";
+import { useReveal } from "../typing/useReveal";
+import { BUBBLE_CPS, BUBBLE_QUICK_CPS, OWNER, writeMs, type BubbleTone, type ShownBubble } from "./bubbles";
 
-/** Written out, so Tailwind finds the classes. */
+/** How a line is written: at the speed the beat waits for (bubbles.ts). */
+const WRITE: Pace = { cps: BUBBLE_CPS };
+const WRITE_QUICK: Pace = { cps: BUBBLE_QUICK_CPS };
+
+/** Written out, so Tailwind finds the classes. Every line is solid: it is read over a moving world. */
 const TONE: Record<BubbleTone, string> = {
-  speech: "border-border bg-card text-card-foreground after:border-border after:bg-card",
-  tool: "border-border bg-muted text-muted-foreground after:border-border after:bg-muted",
-  order: "border-primary bg-primary text-primary-foreground after:border-primary after:bg-primary",
-  alert: "border-destructive bg-card text-card-foreground after:border-destructive after:bg-card",
+  speech: "border-foreground/25 bg-card text-card-foreground",
+  tool: "border-foreground/15 bg-muted text-foreground",
+  order: "border-primary bg-primary text-primary-foreground",
+  alert: "border-destructive bg-card text-card-foreground",
 };
 
-function ToneIcon({ tone }: { tone: BubbleTone }) {
-  if (tone === "tool") return <WrenchIcon className="mt-0.5 size-3 shrink-0" />;
-  if (tone === "alert") return <TriangleAlertIcon className="mt-0.5 size-3 shrink-0 text-destructive" />;
-  if (tone === "order") return <MessageSquareQuoteIcon className="mt-0.5 size-3 shrink-0" />;
-  return null;
+/** The name of whoever is spoken to: an agent, the developer of a seat by his role, or Ugur. */
+function nameOf(to: string, names: Readonly<Record<string, string>>): string {
+  return to === OWNER ? "dich" : (names[to] ?? names[to.split("@")[0] ?? to] ?? to);
 }
 
-/** What is said or done; a text being written ends in a cursor. */
-function Words({ bubble }: { bubble: ShownBubble }) {
-  const long = bubble.text.length > BUBBLE_CHARS;
+/** Whose line it is: the face of the agent, or a mark for Ugur where the words are his. */
+function Face({ bubble, speaker }: { bubble: ShownBubble; speaker: AgentSummary }) {
+  if (bubble.tone !== "order") return <AgentAvatar agent={speaker} size="sm" />;
   return (
-    <p className={cn("flex items-start gap-1.5", bubble.tone === "tool" && "font-mono")}>
-      <ToneIcon tone={bubble.tone} />
-      <span className={cn("min-w-0 break-words", bubble.writing ? "" : long ? "line-clamp-[10]" : "line-clamp-3")}>
-        {bubble.text}
-        {bubble.writing ? <span className="ml-0.5 inline-block h-3 w-1 translate-y-0.5 bg-current motion-safe:animate-pulse" /> : null}
-      </span>
-    </p>
-  );
-}
-
-/** The newest bubble: the face of who speaks, the name, the repository it is about, and the words. */
-function Newest({ bubble, speaker }: { bubble: ShownBubble; speaker: AgentSummary }) {
-  return (
-    <>
-      <AgentAvatar agent={speaker} className="mt-0.5" />
-      <div className="grid min-w-0 flex-1 gap-0.5">
-        <p className="flex min-w-0 items-baseline gap-2">
-          <span className="shrink-0 font-semibold">{bubble.tone === "order" ? `Du an ${speaker.name}` : speaker.name}</span>
-          {bubble.projectId ? <ProjectName id={bubble.projectId} className="text-[0.6875rem] opacity-80" /> : null}
-        </p>
-        <Words bubble={bubble} />
-      </div>
-    </>
+    <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-primary-foreground text-primary">
+      <UserRoundIcon className="size-3.5" aria-hidden />
+    </span>
   );
 }
 
 /**
- * The bubbles over one head, the newest just above it. Each rises and fades by itself (`animate-bubble-rise`); the
- * newest pushes the older ones up. Only the newest says who speaks and has a tail, as it is the one being said. One
- * that is being written, or that waits for an answer, stays where it is.
+ * One line of the chat: who, to whom, and the words. All of them look alike. The words are written into it letter by
+ * letter; the line has its full size from the start (what is not written yet takes its room unseen), so nothing around
+ * it moves while it is written.
  */
-export const SpeechBubbles = memo(function SpeechBubbles({ bubbles, speaker }: { bubbles: readonly ShownBubble[]; speaker: AgentSummary }) {
+function Line({ bubble, speaker, names }: { bubble: ShownBubble; speaker: AgentSummary; names: Readonly<Record<string, string>> }) {
+  const order = bubble.tone === "order";
+  const to = order ? speaker.name : bubble.to ? nameOf(bubble.to, names) : null;
+  // A line that comes back into view (the figure was out of sight) was written long ago: it is simply there.
+  const old = Date.now() - bubble.bornAt > writeMs(bubble.text.length, bubble.quick);
+  const written = useReveal(bubble.text, bubble.sticky ? null : bubble.quick ? WRITE_QUICK : WRITE, { whole: old });
+  return (
+    <p className={cn("line-clamp-4 min-w-0 break-words", bubble.tone === "tool" && "font-mono")}>
+      {bubble.projectId ? <ProjectDot id={bubble.projectId} className="mr-1.5 inline-block size-1.5 align-middle" /> : null}
+      {bubble.tone === "tool" ? <WrenchIcon className="mr-1 inline size-3 align-text-bottom" /> : null}
+      {bubble.tone === "alert" ? <TriangleAlertIcon className="mr-1 inline size-3 align-text-bottom text-destructive" /> : null}
+      <span className="font-bold">{order ? "Du" : speaker.name}</span>
+      {to ? (
+        <>
+          <ArrowRightIcon className="mx-1 inline size-3 align-text-bottom" aria-label="an" />
+          <span className={cn("font-bold", bubble.to === OWNER && "text-primary")}>{to}</span>
+        </>
+      ) : null}
+      <span className="font-bold">: </span>
+      {written < bubble.text.length ? (
+        <>
+          <span>{bubble.text.slice(0, written)}</span>
+          {/* Where the writing is; it takes no room, so the words stand where they will stay. */}
+          <span aria-hidden className="-mr-0.5 border-l-2 border-current motion-safe:animate-pulse" />
+          <span className="invisible">{bubble.text.slice(written)}</span>
+        </>
+      ) : (
+        bubble.text
+      )}
+    </p>
+  );
+}
+
+interface SpeechBubblesProps {
+  bubbles: readonly ShownBubble[];
+  speaker: AgentSummary;
+  /** Names by person and agent, for whoever is spoken to. */
+  names: Readonly<Record<string, string>>;
+  /** A double click on a line: the whole of what this person said and did is asked for. */
+  onOpen?: (personId: string) => void;
+}
+
+/**
+ * The lines over one head like the chat of a hotel game: wide, solid and all alike, with the face of who speaks and
+ * four lines of text at most. The newest opens just over the head, its words are written into it, and it pushes the
+ * others up a row; with nothing new they move up row by row by themselves (a step of room opens beneath), all the way
+ * to the top of the window. They stay fully readable on the way.
+ */
+export const SpeechBubbles = memo(function SpeechBubbles({ bubbles, speaker, names, onOpen }: SpeechBubblesProps) {
   if (!bubbles.length) return null;
   return (
-    <div className="flex flex-col items-center gap-1.5 pb-1.5">
+    <div className="flex flex-col items-center">
       {bubbles.map((bubble, index) => {
-        const newest = index === bubbles.length - 1;
+        // How far it stands above the next line; the room under the newest is its way up from the head.
+        const room = Math.max(0, (bubble.row ?? 0) - (bubbles[index + 1]?.row ?? -1) - 1);
         return (
           <div
             key={bubble.id}
             className={cn(
-              "relative flex items-start gap-2.5 rounded-2xl border text-left text-xs leading-snug whitespace-normal",
-              newest ? "max-w-72 min-w-44 px-3 py-2 shadow-lg" : "max-w-60 px-2.5 py-1.5 opacity-80 shadow-sm",
-              newest && bubble.text.length > BUBBLE_CHARS && "max-w-96",
-              !bubble.writing && !bubble.sticky && "animate-bubble-rise motion-reduce:animate-none",
-              TONE[bubble.tone],
-              newest && "after:absolute after:-bottom-1.5 after:left-1/2 after:size-3 after:-translate-x-1/2 after:rotate-45 after:border-r after:border-b",
+              "grid justify-items-center",
+              !bubble.sticky && "animate-bubble-in motion-reduce:animate-none",
+              bubble.leaving && "animate-bubble-out motion-reduce:animate-none",
             )}
           >
-            {newest ? <Newest bubble={bubble} speaker={speaker} /> : <Words bubble={bubble} />}
+            <div className="min-h-0 overflow-hidden">
+              <div className="flex justify-center px-2 pt-0.5 pb-1.5">
+                <div
+                  title={onOpen ? "Doppelklick: Verlauf öffnen" : undefined}
+                  onDoubleClick={onOpen ? () => onOpen(speaker.id) : undefined}
+                  className={cn(
+                    "flex w-max max-w-xl items-start gap-2 rounded-xl border py-1 pr-3 pl-1 text-left text-xs leading-snug font-medium whitespace-normal shadow-md",
+                    onOpen && "pointer-events-auto cursor-pointer",
+                    TONE[bubble.tone],
+                  )}
+                >
+                  <Face bubble={bubble} speaker={speaker} />
+                  <Line bubble={bubble} speaker={speaker} names={names} />
+                </div>
+              </div>
+              {/* One step of room per row it moved up alone; each opens once, in the beat. */}
+              {Array.from({ length: room }, (_, step) => (
+                <div key={step} data-step className="h-9 animate-bubble-step motion-reduce:animate-none" />
+              ))}
+            </div>
           </div>
         );
       })}

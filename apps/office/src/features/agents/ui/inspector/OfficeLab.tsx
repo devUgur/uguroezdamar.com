@@ -1,11 +1,13 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
+import type { OfficeOutside } from "../../links";
 import type { AgentSummary, ChatMessage, OfficeBoard, OfficeDelivery, OfficeRoom, OfficeTask, TaskStatus } from "../../types";
 import { ChatRoom } from "../chat/ChatRoom";
 import { AgentOffice } from "../office/AgentOffice";
 import { OfficeShell } from "../shell/OfficeShell";
 import { Panel } from "./frame";
+import { LAB_DESIGN_INITIATIVE } from "./lab-design";
 
 const THREAD = "00000000-0000-4000-8000-000000000000";
 const NOW = 1_796_050_000;
@@ -13,10 +15,11 @@ const NOW = 1_796_050_000;
 const agent = (id: string, name: string, role: string, x: number, summary: string): AgentSummary => ({ id, name, role, summary, modelAlias: "", dailyBudgetUsd: 1, desk: { x, y: 1 }, lastEvent: null, lastEventAt: NOW * 1000, lastThreadId: null });
 
 const AGENTS = [
-  agent("chef", "Chef-Agent", "ceo", 1, "Nimmt Wünsche an, stellt Rückfragen und berichtet."),
+  agent("chef", "Assistent", "ceo", 1, "Nimmt Wünsche an, gibt sie weiter und berichtet."),
   agent("product-owner", "Product Owner", "product-analyst", 2, "Plant Vorhaben: Anforderungen, Tickets, Sprint."),
   agent("developer", "Entwickler", "coding-agent", 3, "Setzt zugewiesene Aufgaben um: Branch, Commit, Pull Request."),
   agent("reviewer", "QA-Reviewer", "qa-reviewer", 4, "Prüft Aufgaben unabhängig anhand der Abnahmekriterien."),
+  agent("designer", "Designer", "designer", 5, "Entwirft die Oberfläche eines Vorhabens vor der Planung."),
 ];
 
 const PROJECTS = [
@@ -26,6 +29,7 @@ const PROJECTS = [
 
 const task = (id: string, title: string, status: TaskStatus, agentId: string | null, projectId = "beispiel-a"): OfficeTask => ({
   id,
+  key: null,
   projectId,
   title,
   status,
@@ -46,6 +50,7 @@ const step = (name: string, status: string, agentId: string, summary: string | n
 const delivery = (taskId: string, status: OfficeDelivery["status"], note: string | null, steps: OfficeDelivery["steps"]): OfficeDelivery => ({ id: `run-${taskId}`, taskId, status, step: steps.at(-1)?.step ?? "implement", rework: 0, note, steps });
 
 const BOARD: OfficeBoard = {
+  answers: [],
   tasks: [
     task("t1", "Abschnitt „Entwicklung“ in der README ergänzen", "in_progress", "developer"),
     task("t2", "Prüfskript für Markdown anlegen", "qa", "reviewer"),
@@ -122,6 +127,13 @@ const BOARD: OfficeBoard = {
       device: { hostname: "UGUR", platform: "win32", architecture: "x64", logicalCpus: 20, memoryBytes: 34_016_759_808 }, capabilities: { containers: false, coders: [] }, projectId: null, lastSeenAt: NOW - 200,
       jobs: [], recent: [],
     },
+    {
+      // A rented server without a screen: it stands in the yard as a cabinet.
+      id: "node:44444444-4444-4444-8444-444444444444", kind: "node", name: "VPS Frankfurt", status: "online", readiness: { state: "ready", blockers: [] },
+      occupant: { id: "developer@node:44444444-4444-4444-8444-444444444444", role: "developer", name: "Developer · VPS Frankfurt" },
+      device: { hostname: "vps-fra-1", platform: "linux", architecture: "x64", logicalCpus: 4, memoryBytes: 8 * 1024 ** 3 }, capabilities: { containers: true, coders: ["codex"] }, projectId: null, lastSeenAt: NOW - 30,
+      jobs: [], recent: [],
+    },
     { id: "cloud", kind: "cloud", name: "Cloud", status: "online", occupant: { id: "developer@cloud", role: "developer", name: "Developer · Cloud" }, device: null, capabilities: null, projectId: null, lastSeenAt: null, jobs: [], recent: [] },
   ],
   initiatives: [
@@ -136,6 +148,21 @@ const BOARD: OfficeBoard = {
       artifacts: [{ kind: "intake", version: 1, content: "Ziel: Wer das Projekt öffnet, versteht es in einer Minute.\n\nOffen: Auslöser der Prüfung.", agentId: "chef", createdAt: NOW }],
       backlog: { epic: 2, task: 4 },
     },
+    LAB_DESIGN_INITIATIVE,
+  ],
+};
+
+/** Tool servers and devices for the server room, model providers for the model room. */
+const OUTSIDE: OfficeOutside = {
+  tools: [
+    { id: "mcp-1", label: "Neon", url: "https://mcp.neon.tech/mcp", enabled: true, mode: "read", agents: [], tools: [1, 2, 3], lastError: null },
+    { id: "mcp-2", label: "Cloudflare Docs", url: "https://docs.mcp.cloudflare.com/mcp", enabled: true, mode: "ask", agents: ["developer"], tools: [1], lastError: "401 Unauthorized" },
+  ],
+  devices: [{ id: "d1", name: "Claude Desktop", createdAt: (NOW - 86_400) * 1000, lastUsedAt: Date.now() - 60_000 }],
+  providers: [
+    { id: "anthropic", label: "Anthropic (Claude)", keySource: "tenant", models: 4, trainsOnData: false, calls: 1240, costUsd: 18.4, balance: null, problem: null },
+    { id: "workers-ai", label: "Workers AI", keySource: "builtin", models: 6, trainsOnData: false, calls: 310, costUsd: 0.4, balance: null, problem: null },
+    { id: "openai", label: "OpenAI", keySource: "tenant", models: 3, trainsOnData: false, calls: 0, costUsd: 0, balance: { amount: 0, currency: "USD" }, problem: "kein Guthaben mehr" },
   ],
 };
 
@@ -167,7 +194,7 @@ export function OfficeLab() {
     );
   }
   return (
-    <OfficeShell projects={PROJECTS} portalUrl="" sidebarOpen={null} office={<AgentOffice room={ROOM} initialBoard={BOARD} liveOrigin={null} canManage />}>
+    <OfficeShell projects={PROJECTS} portalUrl="" sidebarOpen={null} office={<AgentOffice room={ROOM} initialBoard={BOARD} outside={OUTSIDE} liveOrigin={null} canManage />}>
       {null}
     </OfficeShell>
   );

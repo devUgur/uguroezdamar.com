@@ -17,6 +17,9 @@ import { apiSecrets } from "./commands/api.ts";
 import { cloudflare } from "./commands/cloudflare.ts";
 import { cloudflareSync, cloudflareUsageReport } from "./commands/cloudflare-usage.ts";
 import { setup } from "./commands/setup.ts";
+import { githubAutolinks, hooks, ticket } from "./commands/trace.ts";
+import { traceDelivery, traceStatus, traceSync } from "./commands/trace-status.ts";
+import { autopilot } from "./commands/autopilot.ts";
 import { smoke } from "./commands/smoke.ts";
 import { run } from "./lib/exec.ts";
 import { accessHint, withSecrets } from "./lib/infisical.ts";
@@ -49,6 +52,8 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
   run -- <cmd>               Run a command with secrets and localhost addresses (e.g. a local build)
   smoke --site <url>         Check a deployment over HTTP: commit, database, client address,
       [--portal <url>]       refusals. Stores nothing. --commit <sha> pins the expected commit
+      [--api <url>]          Agent API: the Git mirror has the head of the integration branch and no GitHub
+      [--project <id>]       delivery is dead (default project uguroezdamar; token from API_SERVICE_TOKEN or --stage)
   hosting status             Compare the two Vercel projects with what the repository expects
   hosting setup [--apply]    Manual go-live for production, protection bypass for the smoke run
   hosting env [--apply]      Copy an app's secrets from Infisical --stage to its Vercel environment
@@ -64,6 +69,7 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
   node coder name <cli>      Name the account behind a sign-in, as the Office shows it (e.g. "Max privat")
   node coder list            AI CLIs on this machine and which of them this workplace may use
   node coder test <cli>      Ask the CLI one question in its container with the stored sign-in
+  node coder test <cli> --record   Also print which kinds of lines and fields the CLI sends (no text, no sign-in)
   node coder logout <cli>    Delete the stored sign-in from this machine (revoke it at the provider yourself)
   node inspect               Read-only snapshot of local CPU, memory, Docker, GPU and loopback model services
                              (node join and node start are older names of node up; node connect <id> and node pair
@@ -75,6 +81,17 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
   secrets import <file>      Move declared keys from a .env file into Infisical [--apply] [--overwrite]
   secrets prune [--apply]    Remove retired keys
   secrets run -- <cmd>       Run a command with the stage's secrets exactly as stored
+  ticket [UGR-42 | clear]    The ticket this checkout works on; commits get "Refs: UGR-42" (with the hook)
+  hooks on | off [--replace] Git hook that adds the ticket key to commits (core.hooksPath=tooling/git-hooks)
+  github autolinks [--apply] On GitHub, every project key (UGR-<num>) links to the ticket in the office of --stage
+  trace status [<project>]   Git tracing per project on --stage: webhook, head at GitHub and in the mirror,
+                             failed and dead deliveries, closings waiting on CI. Exit 1 on a problem
+  trace sync <project>       Read the project's repository again (as the owner)
+  trace retry | dismiss <id> Run a failed delivery from GitHub again, or give it up (ids in trace status)
+  autopilot [status]         Per project on --stage: switched on, paused, last steps of the autopilot (ADR 0067)
+  autopilot on|off <p|all>   The platform takes the next step itself (goal, plan, review, questions after a grace
+                             period, sprints); "on" lifts the autonomy to high. Merge, release and CI stay yours
+  autopilot run [<project>]  One tick now instead of waiting for the 5-minute clock
   api secrets [--apply]      Secrets of the agent API (names only); --apply creates one service token per
       [--rotate]             stage in GitHub and Infisical, sets API_URL, asks for optional keys, deploys dev
   db provision [--apply]     Neon project, a branch per stage, connection strings → Infisical
@@ -110,10 +127,13 @@ const { values, positionals } = parseArgs({
     all: { type: "boolean", default: false },
     site: { type: "string" },
     portal: { type: "string" },
+    api: { type: "string" },
+    project: { type: "string" },
     slug: { type: "string" },
     commit: { type: "string" },
     apply: { type: "boolean", default: false },
     "api-key": { type: "boolean", default: false },
+    record: { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false },
   },
 });
@@ -133,6 +153,10 @@ async function main(): Promise<number> {
     return killPorts({ ports: cliPorts, all: values.all });
   }
   const stage = parseStage(values.stage);
+  // The second word of these is a value (a ticket key) or a switch, not a subcommand.
+  if (command === "ticket") return ticket(sub, stage);
+  if (command === "hooks") return hooks(sub, values.replace);
+  if (command === "autopilot") return autopilot(stage, sub, positionals[2]);
   switch (`${command} ${sub ?? ""}`.trim()) {
     case "setup":
       return setup({ relink: values.relink, check: values.check, skipNode: values["skip-node"], stage });
@@ -141,7 +165,14 @@ async function main(): Promise<number> {
     case "dev":
       return dev(values.filter ?? [], { all: values.all });
     case "smoke":
-      return smoke({ site: values.site, portal: values.portal, commit: values.commit });
+      return smoke({ site: values.site, portal: values.portal, api: values.api, project: values.project, commit: values.commit, stage });
+    case "trace status":
+      return traceStatus(stage, positionals[2]);
+    case "trace sync":
+      return traceSync(stage, positionals[2]);
+    case "trace retry":
+    case "trace dismiss":
+      return traceDelivery(stage, positionals[1] as "retry" | "dismiss", positionals[2]);
     case "run":
       return localRun(stage, passthrough);
     case "hosting status":
@@ -171,7 +202,7 @@ async function main(): Promise<number> {
     case "node connect":
       return connectNode(stage, positionals[2] ?? "");
     case "node coder":
-      return nodeCoder(stage, positionals[2] ?? "list", positionals[3], positionals[4], { apiKey: values["api-key"] });
+      return nodeCoder(stage, positionals[2] ?? "list", positionals[3], positionals[4], { apiKey: values["api-key"], record: values.record });
     // The names from before the second CLI (ADR 0052).
     case "node coder-token":
       return nodeCoder(stage, "login", "claude", positionals[2]);
@@ -184,6 +215,8 @@ async function main(): Promise<number> {
       return cloudflareUsageReport();
     case "cf sync":
       return cloudflareSync(values.stage ? [stage] : (Object.keys(STAGES) as Stage[]), values.apply);
+    case "github autolinks":
+      return githubAutolinks(stage, values.apply);
     case "api secrets":
       return apiSecrets(values.apply, values.rotate);
     case "secrets audit":

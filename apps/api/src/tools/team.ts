@@ -3,6 +3,11 @@ import type { Env } from "../env.ts";
 import { z } from "zod";
 import { defineTool } from "../core/tool.ts";
 import type { Tool } from "./port.ts";
+import { situationOf } from "../work/situation.ts";
+import { CHOICES_TOOL, resolveAction, MAX_OPTIONS, MIN_OPTIONS, normalizeOptions, QUESTION_CHARS } from "../work/choices.ts";
+import { NEXT_KINDS } from "../work/situation.ts";
+import { delegate } from "../work/delegation.ts";
+import { amendWork } from "../work/amend.ts";
 
 /**
  * Who works on what right now (ADR 0051). A conversation with an agent is its own thread and knows nothing of the run
@@ -10,6 +15,12 @@ import type { Tool } from "./port.ts";
  * conversations (runtime/thread-runtime.ts), so runs on tickets pay no tokens for it.
  */
 export const TEAM_STATUS = "team_status";
+/** What is due now (flow-plan.md, K3); like team_status only in conversations. */
+export const SITUATION = "situation";
+/** Hands work to another role (orchestration plan O2); only in conversations, never in a step of a flow. */
+export const DELEGATE = "delegate";
+/** Adds Ugur's words to running work (05.12.2026); only in conversations, like delegate. */
+export const WORK_AMEND = "work_amend";
 
 const LAST_EVENTS = 6;
 const STEP_TEXT = 160;
@@ -126,14 +137,132 @@ const teamStatus = defineTool({
   },
 });
 
-export const teamTools: Tool[] = [teamStatus];
+const situation = defineTool({
+  name: SITUATION,
+  description:
+    "Was jetzt dran ist, je Projekt, mit den nächsten Schritten in empfohlener Reihenfolge. Für „Was jetzt?“ und bevor du sagst, es gebe nichts zu tun.",
+  input: z.object({ project: z.string().max(100).optional().describe("leer = Projekt des Gesprächs, sonst alle") }),
+  async run(args, context) {
+    const found = await situationOf(context.env, context.tenantId, args.project?.trim() || context.projectId || "");
+    context.noteSituation?.(found.next);
+    return found;
+  },
+});
+
+const offerChoices = defineTool({
+  name: CHOICES_TOOL,
+  description:
+    "Auswahl unter deiner Antwort, im selben Zug: die Schritte, die es wirklich gibt, einer empfohlen; danach keine offene Frage. Kann die Plattform einen Schritt selbst (Arten aus situation.next), gib action mit: Ein Klick führt ihn dann aus.",
+  input: z.object({
+    question: z.string().max(QUESTION_CHARS).optional().describe("Überschrift"),
+    options: z
+      .array(
+        z.object({
+          label: z.string().min(1).max(120).describe("kurz, als Handlung"),
+          detail: z.string().max(200).optional().describe("ein Satz warum"),
+          recommended: z.boolean().optional(),
+          action: z
+            .object({ kind: z.enum(NEXT_KINDS), project: z.string().max(100).optional().describe("leer = Projekt des Gesprächs"), target: z.string().max(64).optional().describe("ID aus situation") })
+            .optional(),
+        }),
+      )
+      .min(MIN_OPTIONS)
+      .max(MAX_OPTIONS),
+  }),
+  async run(args, context) {
+    const raw = [];
+    for (const option of args.options) {
+      const projectId = option.action?.project?.trim() || context.projectId;
+      if (option.action && !projectId) return { error: `„${option.label}“: Aktion braucht ein Projekt.` };
+      const resolved = option.action && projectId ? await resolveAction(context.env, context.tenantId, { kind: option.action.kind, projectId, ...(option.action.target ? { targetId: option.action.target } : {}) }) : null;
+      if (resolved && "problem" in resolved) return { error: `„${option.label}“: ${resolved.problem}` };
+      raw.push({ label: option.label, detail: option.detail, recommended: option.recommended, action: resolved?.action });
+    }
+    const options = normalizeOptions(raw);
+    if (!options.length) return { error: `Nenne ${MIN_OPTIONS} bis ${MAX_OPTIONS} verschiedene Schritte.` };
+    context.offerChoices?.(options, args.question?.trim() || undefined);
+    return { ok: true, shown: options.length };
+  },
+});
+
+const delegateTool = defineTool({
+  name: DELEGATE,
+  description:
+    "Gibt neue Arbeit an eine Rolle, ohne zu warten: product-owner plant (design = mit Entwurf, fehlt: entscheidet der Eingang; separate = trotz ähnlicher Arbeit); developer baut (quick = klein ohne Review, sonst Team-Ticket); devops ebenso, nur mit ticket oder quick; reviewer prüft ein Ticket; sonst ein Gespräch.",
+  input: z.object({
+    role: z.string().max(40).describe("product-owner, developer, reviewer, tech-lead, scrum-master, devops"),
+    task: z.string().min(10).max(4_000).describe("der Auftrag, vollständig"),
+    ticket: z.string().max(64).optional().describe("Ticket-ID"),
+    quick: z.boolean().optional(),
+    design: z.boolean().optional(),
+    separate: z.boolean().optional(),
+  }),
+  async run(args, context) {
+    const done = await delegate(context.env, { tenantId: context.tenantId, agentId: context.agentId, threadId: context.threadId, projectId: context.projectId, taskId: context.taskId }, args);
+    if ("error" in done) return { error: done.error };
+    return { ok: true, to: done.to, kind: done.kind, note: "Läuft. Sag Ugur kurz, wer es macht; biete nicht an, dasselbe noch einmal zu starten." };
+  },
+});
+
+const amendTool = defineTool({
+  name: WORK_AMEND,
+  description:
+    "Trägt Ugurs Nachtrag (Antwort, Messwert, Ergänzung) in laufende Arbeit ein statt in ein neues Vorhaben: ins Ticket, dessen wartender Ablauf weiterläuft, oder ins Vorhaben in Planung.",
+  input: z.object({
+    target: z.string().min(2).max(64).describe("UGR-11 oder ID"),
+    text: z.string().min(10).max(4_000).describe("vollständig in Ugurs Sinn"),
+    criteria: z.array(z.string().max(500)).max(8).optional().describe("neue Abnahmekriterien (Ticket)"),
+  }),
+  async run(args, context) {
+    if (!context.threadId || context.taskId) return { error: "Ergänzen geht nur im Gespräch mit Ugur; in einem Ablauf fragst du ihn mit ask_owner." };
+    const done = await amendWork(context.env, { actor: `agent:${context.agentId}`, tenantId: context.tenantId, scopes: [] }, context.projectId, args);
+    if ("error" in done) return { error: done.error };
+    return { ok: true, target: done.key ?? done.id, kind: done.kind, note: `${done.how} Sag Ugur in einem Satz, wo sein Nachtrag jetzt steht.` };
+  },
+});
+
+export const teamTools: Tool[] = [teamStatus, situation, offerChoices, delegateTool, amendTool];
 
 /** What a conversation adds to an agent's prompt; a run on a ticket does not get it. */
+/**
+ * How an agent answers while the owner talks with it by voice (ADR 0060): he hears the answer and cannot scroll it.
+ * Added to the conversation's rules for a run that a spoken message began.
+ */
+export function voiceRule(): string {
+  return [
+    "",
+    "Ugur spricht gerade mit dir und hört deine Antwort als Stimme; er liest sie nicht. Dafür gilt, vor allem anderen oben:",
+    "- Sprich wie im Gespräch am Tisch: zwei bis drei kurze Sätze, erst die Antwort, dann höchstens ein Angebot („Soll ich mehr dazu sagen?“). Einzelheiten nur auf Nachfrage.",
+    "- Kein Markdown, keine Listen, keine Tabellen, kein Code, keine Pfade, Adressen oder Commit-Nummern. Nenne Dinge beim Namen, und Zahlen und Abkürzungen so, wie man sie spricht.",
+    "- Bevor du ein Werkzeug aufrufst, sag im selben Zug in einem kurzen Satz, was du jetzt tust („Ich schau kurz in die Tickets.“), in eigenen Worten, nur wenn du es wirklich tust und nur einmal je Antwort, nicht vor jedem weiteren Werkzeug. Nach dem Werkzeug wiederholst du die Ankündigung nicht, sondern sagst, was du gefunden hast.",
+    "- Klinge wie ein Kollege, nicht wie ein Bericht. Eine kurze Reaktion („Oh, gute Frage.“, „Hm, das ist ärgerlich.“) passt gelegentlich, nicht am Anfang jeder Antwort; beginne nie mit einer bloßen Bestätigung wie „Okay“ oder „Alles klar“, und sag dasselbe nicht zweimal in anderen Worten.",
+    "- Die Spracherkennung verhört sich, vor allem bei Namen. Ergibt ein Satz keinen Sinn, frag kurz nach, statt zu raten.",
+    `- Für eine offene Entscheidung nennst du die Möglichkeiten in einem Satz und rufst dazu ${CHOICES_TOOL} auf. Eine Auswahl, die du in diesem Gespräch schon genannt hast, zählst du nicht noch einmal auf; sie steht bei ihm auf dem Bildschirm.`,
+  ].join("\n");
+}
+
+/**
+ * What the agent is told, for one model call and without being stored, when the owner spoke into its answer: he is
+ * heard at the next step of the run, not after it.
+ */
+export function interjectionNote(cutOff: string | undefined): string {
+  const heard = cutOff?.replace(/\s+/g, " ").trim().slice(0, 300);
+  return [
+    `[Hinweis der Plattform, nicht von Ugur] Ugur hat dir gerade ins Wort gesprochen${heard ? `; zuletzt gehört hat er von dir: „${heard}“` : ""}. Was er gesagt hat, ist die letzte Nachricht oben.`,
+    "Dass du ihn gehört hast, hat er schon gehört: Das Office hat in deiner Stimme ein kurzes „Okay“ gesagt. Beginne deshalb nicht mit einer Bestätigung („Okay“, „Alles klar“, „Verstehe“) und nicht mit „Moment“, sondern geh sofort auf das ein, was er jetzt will, so wie es zu seinem Einwurf passt.",
+    "Was du vorher sagen oder tun wolltest, setzt du nur fort, wenn es dazu noch passt; sonst lass es liegen. Er hört dich als Stimme: kurz, mündlich, ohne Markdown.",
+  ].join(" ");
+}
+
 export function conversationRule(seat: { name: string; online: boolean; cloudReason?: string } | null): string {
   return [
     "",
     "Dies ist ein Gespräch mit Ugur, kein Ticket: Antworte ihm direkt in normalem Text, auch wenn dein Auftrag oben ein festes Ausgabeformat nennt.",
     `Fragt er, was du oder jemand im Team gerade tut oder warum etwas wartet, rufe ${TEAM_STATUS} auf; du selbst weißt von deinen Läufen an Tickets sonst nichts.`,
+    `Fragt er, was als Nächstes zu tun ist, oder weiß er nicht weiter, rufe ${SITUATION} auf und schlage aus dessen „next“ konkrete Schritte vor; der erste ist die Empfehlung der Plattform. Sag nie, es gebe nichts zu tun, ohne ${SITUATION} gelesen zu haben.`,
+    `Gehört die Arbeit einer anderen Rolle (bauen, planen, prüfen, Repositories, Previews), gib sie mit ${DELEGATE} weiter, statt sie zu beschreiben.`,
+    `Bezieht sich Ugur auf Arbeit, die schon läuft (er beantwortet eine offene Frage, liefert einen Messwert, ergänzt oder ändert ein Ticket oder Vorhaben), trag es mit ${WORK_AMEND} dort ein. Ein neues Vorhaben oder Ticket ist nur für neue Arbeit.`,
+    `Lässt deine Antwort eine Entscheidung offen, beende sie nicht mit einer offenen Frage: Schreib die Antwort kurz und rufe im selben Zug ${CHOICES_TOOL} mit den Schritten auf, die es wirklich gibt (2 bis 5), den empfohlenen markiert, je Schritt ein Satz warum, und wo die Plattform es kann mit action. Ugur klickt einen an oder schreibt selbst.`,
     ...(seat
       ? [
           `Du bist „Developer · ${seat.name}“, der Entwickler am Rechner „${seat.name}“ (gerade ${seat.online ? "online" : "offline"}). Antworte als dieser Entwickler, nicht als der Entwickler in der Cloud; der ist ein eigener Kollege.`,

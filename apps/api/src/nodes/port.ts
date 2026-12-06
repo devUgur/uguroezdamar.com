@@ -378,7 +378,9 @@ export type CoderItem =
   | { kind: "tool_call"; step: number; callId: string; tool: string; args: string }
   | { kind: "tool_result"; step: number; callId: string; ok: boolean; preview: string }
   | { kind: "usage"; step: number; model?: string; tokensIn: number; tokensOut: number; cacheReadTokens: number }
-  | { kind: "result"; step: number; ok: boolean; turns: number; durationMs: number; tokensIn: number; tokensOut: number; notionalUsd: number };
+  | { kind: "result"; step: number; ok: boolean; turns: number; durationMs: number; tokensIn: number; tokensOut: number; notionalUsd: number }
+  /** The plan's own report about its limit on a turn (ADR 0061, R1); stored as a measurement, not as a step. */
+  | { kind: "limit"; step: number; status: "allowed" | "warning" | "rejected"; window: "session" | "week" | null; usedPercent: number | null; resetsAt: number | null };
 
 /** Items per message and characters per text; anything beyond is cut, not refused. */
 export const MAX_CODER_ITEMS = 40;
@@ -414,6 +416,13 @@ export function coderItems(value: unknown): CoderItem[] {
         break;
       case "result":
         items.push({ kind: "result", step, ok: item.ok === true, turns: whole(item.turns, 10_000), durationMs: whole(item.durationMs), tokensIn: whole(item.tokensIn), tokensOut: whole(item.tokensOut), notionalUsd: typeof item.notionalUsd === "number" && item.notionalUsd > 0 && item.notionalUsd < 10_000 ? item.notionalUsd : 0 });
+        break;
+      case "limit":
+        if (item.status === "allowed" || item.status === "warning" || item.status === "rejected") {
+          const used = typeof item.usedPercent === "number" && Number.isFinite(item.usedPercent) ? Math.min(100, Math.max(0, item.usedPercent)) : null;
+          const resets = typeof item.resetsAt === "number" && Number.isFinite(item.resetsAt) && item.resetsAt > 0 ? Math.floor(item.resetsAt) : null;
+          items.push({ kind: "limit", step, status: item.status, window: item.window === "session" || item.window === "week" ? item.window : null, usedPercent: used, resetsAt: resets });
+        }
         break;
       default:
         break;

@@ -92,3 +92,11 @@ export interface InfraUsagePort {
   /** Sums per UTC day since `from` (YYYY-MM-DD), what is stored now, and who used it today. */
   read(from: string, databaseNames: Record<string, string>): Promise<InfraReading>;
 }
+
+/**
+ * Work that may finish after the response was sent (ADR 0062, H1: the GitHub inbox). The Worker hands over its
+ * request context; a host without one leaves it out and the work runs detached.
+ */
+export interface BackgroundPort {
+  waitUntil?(task: Promise<unknown>): void;
+}

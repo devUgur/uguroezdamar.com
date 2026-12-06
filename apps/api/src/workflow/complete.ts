@@ -4,6 +4,8 @@ import { emit } from "../events.ts";
 import { githubToken } from "../github/credentials.ts";
 import { AUTOMATIONS, reaches } from "../policy/catalog.ts";
 import { loadProjectPolicy } from "../policy/engine.ts";
+import { transitionTask } from "../work/transition.ts";
+import { onTicket } from "./flows.ts";
 import type { WorkflowRunRow } from "./steps.ts";
 
 /**
@@ -41,10 +43,13 @@ async function github<T>(token: string, path: string, init: RequestInit = {}): P
 }
 
 /** Whether this run may finish without Ugur, and the pull request it would merge. */
-export async function completeWithoutOwner(env: Env, run: WorkflowRunRow, branch: string | null): Promise<Completion> {
-  if (run.kind !== "delivery" || !run.project_id) return { merged: false, reason: "kein Ticket eines Projekts" };
-  const policy = await loadProjectPolicy(env.DB, run.tenant_id, run.project_id);
-  if (!reaches(policy.level, AUTOMATIONS.merge.from)) return { merged: false, reason: `Autonomie „${policy.level}“: die Abnahme bleibt bei Ugur` };
+export async function completeWithoutOwner(env: Env, run: WorkflowRunRow, branch: string | null, acceptedBy: { actor: string; name: string } | null = null): Promise<Completion> {
+  if (!onTicket(run.kind) || !run.project_id) return { merged: false, reason: "kein Ticket eines Projekts" };
+  // Ugur's own acceptance needs no autonomy: he decides himself. Every other check below holds for him too.
+  if (!acceptedBy) {
+    const policy = await loadProjectPolicy(env.DB, run.tenant_id, run.project_id);
+    if (!reaches(policy.level, AUTOMATIONS.merge.from)) return { merged: false, reason: `QA bestanden. Ein Klick auf „Passt – mergen und weiter“ merged den Pull Request; von selbst mergt das Team erst bei Autonomie „max“ (jetzt „${policy.level}“).` };
+  }
   const project = await env.DB.prepare("SELECT id, repo, default_branch, write_mode FROM projects WHERE tenant_id = ? AND id = ? AND status = 'active'")
     .bind(run.tenant_id, run.project_id).first<ProjectRow>();
   if (!project) return { merged: false, reason: "Projekt nicht aktiv" };
@@ -118,10 +123,13 @@ export async function completeWithoutOwner(env: Env, run: WorkflowRunRow, branch
     await github(token, `/repos/${project.repo}/issues/${task.github_issue_number}`, { method: "PATCH", body: JSON.stringify({ state: "closed", state_reason: "completed" }) }).catch(() => undefined);
   }
 
-  await env.DB.prepare(
-    `UPDATE tasks SET status = 'done', completion_note = ?, completed_by = 'qa', completed_at = unixepoch(), updated_at = unixepoch()
-      WHERE tenant_id = ? AND id = ? AND status <> 'done'`,
-  ).bind(`Von der QA abgenommen (Autonomie max) und als #${pull.number} gemergt (${mergedSha.slice(0, 7)}).`, run.tenant_id, run.task_id).run();
+  await transitionTask(env, {
+    tenantId: run.tenant_id, taskId: run.task_id, from: "any", to: "done", source: acceptedBy ? "owner" : "workflow", actor: acceptedBy?.actor ?? "qa", reason: acceptedBy ? "abgenommen, gemergt" : "QA bestanden, gemergt",
+    evidence: `pr:${pull.number} merge:${mergedSha}`,
+    completion: acceptedBy
+      ? { note: `Nach bestandener QA von ${acceptedBy.name} abgenommen und als #${pull.number} gemergt (${mergedSha.slice(0, 7)}).`, by: acceptedBy.actor }
+      : { note: `Von der QA abgenommen (Autonomie max) und als #${pull.number} gemergt (${mergedSha.slice(0, 7)}).`, by: "qa" },
+  });
   await emit(env, {
     tenantId: run.tenant_id,
     taskId: run.task_id,

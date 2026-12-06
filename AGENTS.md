@@ -45,6 +45,9 @@ pnpm ugur smoke --site <url> --portal <url>   # Deployment über HTTP prüfen
 pnpm ugur hosting status                      # Vercel-Projekte gegen das Repository prüfen
 pnpm ugur cf login | whoami                   # Cloudflare: eigenes Wrangler-Profil für diesen Checkout, Konto wird geprüft
 pnpm ugur cf usage | sync                     # Cloudflare: Plan und Auslastung; Plan an die Agenten-API geben (ADR 0053)
+pnpm ugur ticket UGR-42                       # Ticket dieses Checkouts; mit dem Hook (pnpm ugur hooks on) bekommt jeder Commit "Refs: UGR-42"
+pnpm ugur trace status [projekt] | sync <projekt>   # Nachverfolgung je Projekt: Webhook, Kopf bei GitHub und im Spiegel, Eingang, wartende Abschlüsse
+pnpm ugur trace retry | dismiss <zustellung>        # gescheiterte Zustellung von GitHub erneut verarbeiten oder aufgeben
 pnpm ugur --help    # Secrets, Datenbank, Admin-Konten
 ```
 
@@ -96,7 +99,7 @@ Details: [`docs/operations/secrets.md`](docs/operations/secrets.md).
 - Metadata-API, `next/image`, selbst gehostete Fonts, Sitemap.
 
 **Arbeitsweise**
-- Gearbeitet wird direkt auf `dev`, ohne Feature-Branches: kleine, nachvollziehbare Commits. `dev` hat eine eigene Umgebung (Agenten-API: `api-dev.uguroezdamar.com`, Site und Portal: Vercel-Preview). `main` ist Produktion und ändert sich nur per Pull Request von `dev` mit grüner CI.
+- Gearbeitet wird direkt auf `dev`, ohne Feature-Branches: kleine, nachvollziehbare Commits. Das gilt für Menschen und Owner-Sitzungen; die Agenten der Plattform arbeiten auf `agent/…` und öffnen Pull Requests nach `dev` ([So arbeiten die Agenten](docs/architecture/agents-operating-model.md)). `dev` hat eine eigene Umgebung (Agenten-API: `api-dev.uguroezdamar.com`, Site und Portal: Vercel-Preview). `main` ist Produktion und ändert sich nur per Pull Request von `dev` mit grüner CI.
 - Sichtbare Arbeit entsteht live: Wer Oberfläche ändert, arbeitet in dem Checkout, aus dem der Owner `pnpm dev` laufen hat; jede Änderung ist dort sofort zu sehen. Das tut immer nur eine Sitzung zur Zeit, sie staged einzelne Dateien und committet in kleinen Schritten. Alle anderen Sitzungen arbeiten in eigenen Worktrees; was sie pushen, holt der laufende Dev-Server von selbst (`tooling/cli/src/lib/follow-dev.ts`, `UGUR_FOLLOW=off` schaltet es ab).
 - Während der Arbeit genügen Typecheck und die betroffenen Tests. `pnpm check` läuft einmal vor dem Push, Builds macht die CI.
 - Veröffentlichen, Mergen und Ausliefern sind drei Entscheidungen. Vor einem Push nennen, wie viele Commits er enthält und ob er ein Deployment auslösen kann.

@@ -51,7 +51,8 @@ export class WorkersAiModel implements ModelPort {
     try {
       output = (await this.ai.run(request.model, {
         messages,
-        tools: request.tools?.map((tool) => ({ type: "function", function: tool })),
+        // Workers AI has no tool_choice: a round that must answer in text gets no tools.
+        tools: request.toolChoice === "none" ? undefined : request.tools?.map((tool) => ({ type: "function", function: tool })),
         max_tokens: request.maxTokens,
         temperature: request.temperature,
       })) as WorkersAiOutput;

@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import { WebSocketServer } from "ws";
 import api from "../../api/src/index.ts";
 import type { NodePlatform } from "../../api/src/node/platform.ts";
+import { readLiveTicket } from "../../api/src/live/ticket.ts";
 
 /**
  * HTTP and WebSocket for the Node host (ADR 0045, R1). Every request goes to the same fetch handler as on
@@ -61,15 +62,18 @@ export function startServer(platform: NodePlatform, options: { port: number; hos
 
   server.on("upgrade", (message, socket, head) => {
     const url = new URL(message.url ?? "/", origin);
-    if (url.pathname !== "/api/live" || !platform.hub.redeem(url.searchParams.get("ticket"))) {
+    // The ticket names its tenant's hub; only that hub issued the secret and redeems it once.
+    const ticket = url.pathname === "/api/live" ? readLiveTicket(url.searchParams.get("ticket")) : null;
+    const hub = ticket ? platform.liveHub(ticket.hub) : null;
+    if (!ticket || !hub?.redeem(ticket.secret)) {
       socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
       return;
     }
     sockets.handleUpgrade(message, socket, head, (ws) => {
       const live = { send: (text: string) => ws.send(text), close: () => ws.close() };
-      ws.on("message", (data) => void platform.hub.message(live, data.toString()).catch((error) => console.error("live message failed", error)));
-      ws.on("close", () => void platform.hub.disconnect(live).catch((error) => console.error("live close failed", error)));
-      void platform.hub.connect(live).catch((error) => console.error("live connect failed", error));
+      ws.on("message", (data) => void hub.message(live, data.toString()).catch((error) => console.error("live message failed", error)));
+      ws.on("close", () => void hub.disconnect(live).catch((error) => console.error("live close failed", error)));
+      void hub.connect(live).catch((error) => console.error("live connect failed", error));
     });
   });
 

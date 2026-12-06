@@ -2,7 +2,7 @@
 
 import { memo, useState, type RefObject } from "react";
 import { cn } from "@ugur/core";
-import { ChartColumnIcon, ChevronUpIcon, DatabaseIcon, FolderGit2Icon, HouseIcon, MapPinIcon, NavigationIcon, ServerIcon, ShieldCheckIcon, SquareKanbanIcon, type LucideIcon } from "lucide-react";
+import { BrainIcon, ChartColumnIcon, DatabaseIcon, FolderGit2Icon, HouseIcon, MapPinIcon, NavigationIcon, PlugIcon, ServerIcon, ShieldCheckIcon, SquareKanbanIcon, type LucideIcon } from "lucide-react";
 import {
   Button,
   DropdownMenu,
@@ -19,13 +19,13 @@ import {
   DropdownMenuTrigger,
 } from "@ugur/ui";
 import type { AgentSummary } from "../../types";
-import type { RoomKind } from "../../world/rooms";
+import { ROOM_DUTIES, roomOfRole, type RoomKind } from "../../world/rooms";
 import type { OfficeSimulation } from "../../world/simulation";
 import type { CameraApi } from "../world/CameraRig";
 import { AgentAvatar } from "./AgentAvatar";
 
 /** What one can do in a room besides looking at it. */
-export type PlaceAction = "board" | "projects" | "usage" | "approvals" | "machines" | "data";
+export type PlaceAction = "board" | "projects" | "usage" | "approvals" | "machines" | "tools" | "models" | "data";
 
 interface PlacesMenuProps {
   simulation: OfficeSimulation;
@@ -44,6 +44,8 @@ const DOT: Record<RoomKind, string> = {
   server: "bg-room-server",
   qa: "bg-room-qa",
   lounge: "bg-room-lounge",
+  archive: "bg-room-archive",
+  models: "bg-room-models",
 };
 
 const ACTIONS: Partial<Record<RoomKind, { action: PlaceAction; label: string; icon: LucideIcon }[]>> = {
@@ -54,10 +56,12 @@ const ACTIONS: Partial<Record<RoomKind, { action: PlaceAction; label: string; ic
     { action: "machines", label: "Rechner verbinden", icon: ServerIcon },
   ],
   server: [
-    { action: "machines", label: "Rechner", icon: ServerIcon },
+    { action: "tools", label: "Dienste anschließen", icon: PlugIcon },
     { action: "data", label: "Daten", icon: DatabaseIcon },
     { action: "usage", label: "Verbrauch", icon: ChartColumnIcon },
   ],
+  archive: [{ action: "projects", label: "Projekte", icon: FolderGit2Icon }],
+  models: [{ action: "models", label: "Modelle", icon: BrainIcon }],
 };
 
 /** The rooms: each opens what is there, who is there, and flies to it. */
@@ -72,13 +76,11 @@ export const PlacesMenu = memo(function PlacesMenu({ simulation, agents, camera,
       }}
     >
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="outline" className="h-9 py-0 shadow-sm">
-          <MapPinIcon data-icon="inline-start" />
-          Räume
-          <ChevronUpIcon data-icon="inline-end" className="text-muted-foreground" />
+        <Button type="button" variant="outline" size="icon" aria-label="Räume" title="Räume" className="rounded-lg bg-background shadow-sm">
+          <MapPinIcon />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-60">
+      <DropdownMenuContent side="left" align="end" sideOffset={8} className="w-60">
         <DropdownMenuGroup>
           <DropdownMenuItem onSelect={() => camera.current?.overview()}>
             <HouseIcon />
@@ -90,6 +92,7 @@ export const PlacesMenu = memo(function PlacesMenu({ simulation, agents, camera,
         <DropdownMenuGroup>
           {rooms.map((room) => {
             const here = agents.filter((agent) => present[agent.id] === room.id);
+            const owners = agents.filter((agent) => roomOfRole(agent.role) === room.kind);
             const extras = ACTIONS[room.kind] ?? [];
             const fly = () => camera.current?.flyTo(room.center);
             return (
@@ -100,7 +103,10 @@ export const PlacesMenu = memo(function PlacesMenu({ simulation, agents, camera,
                   {here.length ? <span className="font-mono text-xs text-muted-foreground">{here.length}</span> : null}
                 </DropdownMenuSubTrigger>
                 <DropdownMenuPortal>
-                  <DropdownMenuSubContent className="w-56">
+                  <DropdownMenuSubContent className="w-64">
+                    <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{ROOM_DUTIES[room.kind]}</DropdownMenuLabel>
+                    {owners.length ? <p className="px-2 pb-1.5 text-xs">Zuständig: {owners.map((agent) => agent.name).join(", ")}</p> : null}
+                    <DropdownMenuSeparator />
                     <DropdownMenuItem onSelect={fly}>
                       <NavigationIcon />
                       Hinfliegen

@@ -6,8 +6,9 @@ import { CanvasTexture, SRGBColorSpace } from "three";
 import type { Fixture } from "../../../world/floorplan";
 import type { DeskSign } from "../../office/seats";
 import type { WorldColors } from "../palette";
+import type { LinkClick } from "./equipment";
 
-/** The signs on the desks by the one who sits there, and what a click on one does. */
+/** The signs on the desks by the one who sits there, and what a click on one does without a workplace card. */
 export interface OfficeSigns {
   byOwner: Readonly<Record<string, DeskSign>>;
   onOpen: (seatId: string) => void;
@@ -17,12 +18,15 @@ interface SignProps {
   fixture: Fixture;
   sign: DeskSign;
   colors: WorldColors;
-  onOpen: (seatId: string) => void;
+  /** `id` is the seat. */
+  onOpen: (click: LinkClick) => void;
 }
 
-const WIDTH = 0.98;
-const HEIGHT = 0.3;
-const PX = 480;
+const WIDTH = 0.34;
+const HEIGHT = 0.11;
+const PX = 1200;
+/** How far the two faces of the plate lean back. */
+const LEAN = 0.32;
 
 function fitted(context: CanvasRenderingContext2D, text: string, width: number): string {
   let shown = text;
@@ -30,24 +34,25 @@ function fitted(context: CanvasRenderingContext2D, text: string, width: number):
   return shown;
 }
 
-function drawSign({ title, text, online, working }: DeskSign, { app, rooms }: WorldColors): CanvasTexture {
+function drawPlate({ title, text, online, working }: DeskSign, { app, rooms, world }: WorldColors): CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH * PX;
   canvas.height = HEIGHT * PX;
   const context = canvas.getContext("2d");
   if (context) {
-    context.fillStyle = app.background.getStyle();
+    context.fillStyle = world.paper.getStyle();
     context.fillRect(0, 0, canvas.width, canvas.height);
-    context.beginPath();
-    context.arc(50, 50, 15, 0, Math.PI * 2);
     context.fillStyle = (working ? rooms.dev : online ? rooms.qa : app["muted-foreground"]).getStyle();
+    context.fillRect(0, canvas.height - 14, canvas.width, 14);
+    context.beginPath();
+    context.arc(34, 46, 12, 0, Math.PI * 2);
     context.fill();
-    context.fillStyle = app.foreground.getStyle();
-    context.font = `600 48px Inter, sans-serif`;
-    context.fillText(fitted(context, title, canvas.width - 110), 82, 67);
+    context.fillStyle = world.ink.getStyle();
+    context.font = `600 42px Inter, sans-serif`;
+    context.fillText(fitted(context, title, canvas.width - 70), 56, 60);
     context.fillStyle = app["muted-foreground"].getStyle();
-    context.font = `38px Inter, sans-serif`;
-    context.fillText(fitted(context, text, canvas.width - 70), 36, 120);
+    context.font = `30px Inter, sans-serif`;
+    context.fillText(fitted(context, text, canvas.width - 40), 22, 104);
   }
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
@@ -55,19 +60,25 @@ function drawSign({ title, text, online, working }: DeskSign, { app, rooms }: Wo
   return texture;
 }
 
-/** Whose workplace a desk is: the machine's name and what runs there. A click opens the machine in the inspector. */
+/**
+ * The nameplate at the front of a desk: the machine's name, what runs there, and a stripe in the state's color. Small
+ * like a real one; a click opens the workplace.
+ */
 export function Sign({ fixture, sign, colors, onOpen }: SignProps) {
-  const texture = useMemo(() => drawSign(sign, colors), [sign, colors]);
+  const texture = useMemo(() => drawPlate(sign, colors), [sign, colors]);
   useEffect(() => () => texture.dispose(), [texture]);
   const [hovered, setHovered] = useState(false);
   useCursor(hovered);
+  const depth = Math.sin(LEAN) * HEIGHT;
+  const rise = Math.cos(LEAN) * HEIGHT;
   return (
     <group
       position={[fixture.x, fixture.y, fixture.z]}
       rotation={[0, fixture.yaw, 0]}
+      scale={hovered ? 1.15 : 1}
       onClick={(event) => {
         event.stopPropagation();
-        if (event.delta < 6) onOpen(sign.seatId);
+        if (event.delta < 6) onOpen({ id: sign.seatId, x: event.nativeEvent.clientX, y: event.nativeEvent.clientY });
       }}
       onPointerOver={(event) => {
         event.stopPropagation();
@@ -75,13 +86,18 @@ export function Sign({ fixture, sign, colors, onOpen }: SignProps) {
       }}
       onPointerOut={() => setHovered(false)}
     >
-      <mesh castShadow>
-        <boxGeometry args={[WIDTH + 0.05, HEIGHT + 0.05, 0.03]} />
+      {/* A folded plate: the front with the name, the back plain. */}
+      <mesh position={[0, rise / 2, depth / 2]} rotation={[-LEAN, 0, 0]} castShadow>
+        <boxGeometry args={[WIDTH + 0.012, HEIGHT, 0.006]} />
         <meshLambertMaterial color={hovered ? colors.rooms.dev : colors.world["wood-dark"]} />
       </mesh>
-      <mesh position={[0, 0, 0.0165]}>
-        <planeGeometry args={[WIDTH, HEIGHT]} />
+      <mesh position={[0, rise / 2, depth / 2 + 0.0035]} rotation={[-LEAN, 0, 0]}>
+        <planeGeometry args={[WIDTH, HEIGHT - 0.006]} />
         <meshBasicMaterial map={texture} />
+      </mesh>
+      <mesh position={[0, rise / 2, -depth / 2]} rotation={[LEAN, 0, 0]}>
+        <boxGeometry args={[WIDTH + 0.012, HEIGHT, 0.006]} />
+        <meshLambertMaterial color={colors.world["wood-dark"]} />
       </mesh>
     </group>
   );

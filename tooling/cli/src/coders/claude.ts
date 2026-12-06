@@ -79,5 +79,6 @@ export const claude: CoderAdapter = {
   accepts: (model) => MODEL.test(model),
   command: (tier, model) => claudeCommand(model && MODEL.test(model) ? model : MODELS[tier]),
   reader: () => new CoderStream(),
+  status: ["claude", "auth", "status"],
   failure: commonFailure,
 };

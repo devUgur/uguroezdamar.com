@@ -3,7 +3,7 @@ import { cn } from "@ugur/core";
 import { Box, listBox, Nothing } from "@/src/ui/parts";
 import { EDGE_LABEL, graphHref, NODE_NAME, NODE_TONE } from "../labels";
 import type { GraphView, Neighbor } from "../types";
-import { Neighborhood } from "./Neighborhood";
+import { GraphMap } from "./GraphMap";
 
 /** Neighbours grouped by what connects them, in the order they come. */
 function groups(neighbors: Neighbor[]): [string, Neighbor[]][] {
@@ -47,7 +47,7 @@ export function Inspector({ view }: { view: GraphView }) {
           ))}
         </p>
       </Box>
-      {neighbors.length ? <Neighborhood projectId={projectId} query={query} center={node} neighbors={neighbors.filter((entry) => !entry.via)} /> : null}
+      {neighbors.length ? <GraphMap projectId={projectId} query={query} center={node} neighbors={neighbors} /> : null}
       {neighbors.length ? (
         groups(neighbors).map(([relation, entries]) => (
           <div key={relation} className="flex flex-col gap-1.5">

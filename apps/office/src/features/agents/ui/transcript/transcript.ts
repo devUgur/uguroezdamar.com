@@ -1,5 +1,5 @@
 import { CODER_LABELS as SEAT_CODER_LABELS } from "../../../../lib/seat";
-import type { AgentEvent } from "../../types";
+import type { AgentEvent, NextOption, Origin } from "../../types";
 import { noteOf } from "./notes";
 
 /**
@@ -12,7 +12,7 @@ export type ToolState = "running" | "ok" | "failed" | "approval";
 export type TranscriptEntry =
   | { key: string; kind: "user"; text: string }
   | { key: string; kind: "step"; step: number; local: boolean; model?: string; tokensIn: number; tokensOut: number; cacheReadTokens: number; costUsd: number; done: boolean }
-  | { key: string; kind: "text"; text: string; final: boolean }
+  | { key: string; kind: "text"; text: string; final: boolean; /** Of a final answer: when it was written and who produced it. */ at?: number; by?: Origin; /** The choice under a final answer (flow-plan K4). */ next?: NextOption[]; nextQuestion?: string }
   | { key: string; kind: "thinking"; text: string }
   | { key: string; kind: "tool"; tool: string; callId?: string; args: string; result?: string; state: ToolState; durationMs?: number }
   | { key: string; kind: "note"; text: string; tone: "info" | "error" };
@@ -93,7 +93,7 @@ function apply(entries: TranscriptEntry[], event: AgentEvent): void {
       break;
     }
     case "message":
-      entries.push({ key: `answer-${event.id}`, kind: "text", text: str(data.text), final: true });
+      entries.push({ key: `answer-${event.id}`, kind: "text", text: str(data.text), final: true, at: event.ts, ...(data.by && typeof data.by === "object" ? { by: data.by as Origin } : {}), ...(Array.isArray(data.next) && data.next.length ? { next: data.next as NextOption[], ...(typeof data.nextQuestion === "string" ? { nextQuestion: data.nextQuestion } : {}) } : {}) });
       return;
     case "coder_step":
       applyCoder(entries, event, data);

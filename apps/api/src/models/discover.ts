@@ -1,8 +1,13 @@
 import Anthropic from "@anthropic-ai/sdk";
 
-/** Model ids that are certainly not chat models; the picker would only fill up with them. */
-const NOT_CHAT = /(embed|embedding|whisper|tts|transcribe|audio|realtime|dall-e|image|moderation|rerank|vision-preview|search-preview|sora|veo|imagen|lyria|aqa)/i;
+/** Model ids that are certainly not chat models (NVIDIA's catalog also lists guards, retrievers and vision models); the picker would only fill up with them. */
+const NOT_CHAT = /(embed|embedding|whisper|tts|transcribe|audio|realtime|dall-e|image|moderation|rerank|vision-preview|search-preview|sora|veo|imagen|lyria|aqa|guard|safety|reward|retriever|nemoretriever|-parse|paligemma|deplot|kosmos|fuyu|neva|vila|ocr|stable-diffusion|sdxl|flux|:batch$)/i;
 const MAX_MODELS = 400;
+
+/** False for ids that are certainly no chat model (embeddings, guards, image models, OpenRouter's batch variants). */
+export function isChatModel(id: string): boolean {
+  return !NOT_CHAT.test(id);
+}
 
 export interface DiscoveryTarget {
   kind: "openai-compatible" | "anthropic";

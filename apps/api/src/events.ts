@@ -1,5 +1,6 @@
 import type { Env } from "./env.ts";
 import { phaseOf } from "./office/activity.ts";
+import { originOf } from "./origin.ts";
 import { hubObjectName, officeObjectName } from "./tenancy.ts";
 
 /** Everything an agent does becomes an event: the portal chat, the office view and cost reports read these. */
@@ -28,11 +29,28 @@ export type EventType =
   | "github_issue_sync_failed"
   | "agent_handoff"
   | "project_policy_changed"
+  | "project_changed"
+  | "project_repositories_changed"
+  | "project_profile_changed"
+  | "project_key_changed"
+  /** The Git mirror changed: a push, a pull request, a CI state or a catch-up (trace/, ADR 0062, N3). */
+  | "git_updated"
+  | "project_goal_approved"
+  | "autopilot"
+  /** Ugur approved an initiative's design; the platform opened its pull request (orchestration plan O4). */
+  | "initiative_design_approved"
   | "policy_allowed"
   | "workflow_updated"
   | "workflow_step_timeout"
   | "workflow_step_lost"
   | "knowledge_indexed"
+  /** The owner corrected an employee's memory, or added or removed a note of a project (knowledge/memory.ts). */
+  | "memory_corrected"
+  | "project_note_changed"
+  /** The owner connected, changed or disconnected a tool server (mcp/servers.ts). */
+  | "tool_server_changed"
+  /** A round of the regression collection started or was closed (evaluation/regression.ts). */
+  | "regression_round"
   | "node_pairing_created"
   | "node_registered"
   | "node_revoked"
@@ -50,7 +68,9 @@ export type EventType =
   | "implementation_placed"
   /** One step of the coding CLI on a node: text, tool call, tool result, tokens (ADR 0049). */
   | "coder_step"
-  | "preview_deployed";
+  | "preview_deployed"
+  /** Ugur installed, switched or removed a skill (ADR 0068, skills/routes.ts). */
+  | "skills_changed";
 
 export interface AgentEvent {
   /** The tenant the event belongs to. Required: an event without it would silently land with the owner. */
@@ -64,6 +84,11 @@ export interface AgentEvent {
    * so the office knows which developer speaks without guessing. Not stored; missing means the cloud.
    */
   seatId?: string;
+  /**
+   * The run that writes this. For a `message` emit() stores who produced it under `data.by` (origin.ts): seat, program,
+   * model and what the run had used. Not a column of its own; an answer without a run (a notice of the platform) has none.
+   */
+  runId?: string;
   type: EventType;
   data?: unknown;
   tokensIn?: number;
@@ -97,7 +122,16 @@ interface EventRow {
  */
 const ACTIVITY_EVENTS = new Set<string>(["user_message", "approval_requested", "approval_decided", "message", "stopped", "error", "budget_blocked", "local_implementation"]);
 
-export async function emit(env: Env, event: AgentEvent): Promise<StoredEvent> {
+export async function emit(env: Env, given: AgentEvent): Promise<StoredEvent> {
+  const { runId, ...event } = given;
+  // An answer carries its origin from the moment it is written. Never at the price of the answer itself.
+  if (event.type === "message" && runId && event.data && typeof event.data === "object") {
+    const by = await originOf(env, event.tenantId, runId).catch((error: unknown) => {
+      console.error("origin of an answer not read", error instanceof Error ? error.message : error);
+      return null;
+    });
+    if (by) event.data = { ...(event.data as Record<string, unknown>), by };
+  }
   const row = await env.DB.prepare(
     `INSERT INTO events (tenant_id, agent_id, thread_id, task_id, project_id, type, data, tokens_in, tokens_out, cost_usd)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -149,7 +183,7 @@ export async function emit(env: Env, event: AgentEvent): Promise<StoredEvent> {
 
 export async function recentEvents(
   env: Env,
-  options: { tenantId: string; sinceId?: number; beforeId?: number; agentId?: string; threadId?: string; seatId?: string; agentsOnly?: boolean; limit?: number },
+  options: { tenantId: string; sinceId?: number; beforeId?: number; agentId?: string; threadId?: string; seatId?: string; projectId?: string; agentsOnly?: boolean; limit?: number },
 ): Promise<StoredEvent[]> {
   const limit = Math.min(Math.max(options.limit ?? 100, 1), 500);
   const conditions: string[] = [];
@@ -170,6 +204,11 @@ export async function recentEvents(
   if (options.threadId) {
     conditions.push("thread_id = ?");
     params.push(options.threadId);
+  }
+  // One project's work: what the office shows when a project is chosen. The company level asks without it.
+  if (options.projectId) {
+    conditions.push("project_id = ?");
+    params.push(options.projectId);
   }
   // A seat's work: the runs on that machine and the conversations with its developer; the cloud has all the rest.
   if (options.seatId === "cloud") {

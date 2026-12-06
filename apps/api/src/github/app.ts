@@ -7,6 +7,8 @@ import type { Env } from "../env.ts";
  */
 const API = "https://api.github.com";
 const INSTALLATIONS_TTL_SECONDS = 300;
+/** One request to GitHub may take this long. */
+const APP_TIMEOUT_MS = 15_000;
 /** Renew a cached token this long before GitHub would expire it. */
 const TOKEN_MARGIN_SECONDS = 300;
 
@@ -73,15 +75,22 @@ export async function appJwt(env: Env, now = Math.floor(Date.now() / 1000)): Pro
 
 export async function appRequest<T>(path: string, init: RequestInit, bearer: string, beforeFetch?: () => void): Promise<T> {
   beforeFetch?.();
-  const response = await fetch(`${API}${path}`, {
-    ...init,
-    headers: {
-      accept: "application/vnd.github+json",
-      authorization: `Bearer ${bearer}`,
-      "user-agent": "uguroezdamar-api",
-      "x-github-api-version": "2022-11-28",
-    },
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API}${path}`, {
+      signal: AbortSignal.timeout(APP_TIMEOUT_MS),
+      ...init,
+      headers: {
+        accept: "application/vnd.github+json",
+        authorization: `Bearer ${bearer}`,
+        "user-agent": "uguroezdamar-api",
+        "x-github-api-version": "2022-11-28",
+      },
+    });
+  } catch (error) {
+    // No answer at all is GitHub out of reach, as a 5xx is: the callers know what to do with that.
+    throw new GithubAccessError(`GitHub nicht erreichbar auf ${path.split("?")[0]}: ${error instanceof Error ? error.message : String(error)}.`.slice(0, 300), 502);
+  }
   if (response.status === 401) throw new GithubAccessError("GitHub lehnt die App-Anmeldung ab (App-ID oder Schlüssel falsch).", 502);
   if (!response.ok) throw new GithubAccessError(`GitHub antwortet mit ${response.status} auf ${path.split("?")[0]}.`, 502);
   return (await response.json()) as T;

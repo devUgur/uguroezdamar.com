@@ -3,8 +3,10 @@ import { setRoleModel } from "../actions";
 import type { Catalog } from "../types";
 
 const ROLES: Record<string, string> = {
-  "chef-smart": "Chef-Agent und QA-Reviewer",
+  "planner-strong": "Planer (stärkstes Modell)",
+  "chef-smart": "Assistent und QA-Reviewer",
   coder: "Entwickler-Rollen",
+  talk: "Gespräche, erste Antwort (günstig)",
   "worker-cheap": "Hilfsaufgaben (günstig)",
 };
 

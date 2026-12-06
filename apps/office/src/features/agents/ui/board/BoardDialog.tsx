@@ -1,21 +1,24 @@
 "use client";
 
 import { memo, useDeferredValue, useMemo, useState } from "react";
-import { Columns3Icon, ListIcon, PlusIcon, SearchIcon } from "lucide-react";
-import { Button, Input, StageDialog, ToggleGroup, ToggleGroupItem, useIsMobile } from "@ugur/ui";
-import { menuFrame } from "@/src/ui/menuFrame";
+import { Columns3Icon, ListIcon, PlusIcon, SearchIcon, SquareKanbanIcon } from "lucide-react";
+import { cn } from "@ugur/core";
+import { Button, Input, ToggleGroup, ToggleGroupItem, useIsMobile } from "@ugur/ui";
+import { segmentItem, segmentTrack } from "@/src/ui/segmented";
+import type { WindowControl } from "@/src/ui/window/control";
+import { StageWindow } from "@/src/ui/window/StageWindow";
 import type { AgentSummary, OfficeDelivery, OfficeTask, ThreadProject } from "../../types";
 import type { Selection } from "../inspector/selection";
 import { ActiveFilters, BoardFilterMenu } from "./BoardFilterMenu";
 import { activeChoices, filterTasks, NO_FILTER, QUICK, quickCounts, type BoardFilter, type Quick } from "./filter";
 import { ProjectDot } from "../projects/marks";
+import { QUICK_LOOK } from "./quick";
 import { TaskBoard } from "./TaskBoard";
 
 type Layout = "columns" | "list";
 
 interface BoardDialogProps {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  control: WindowControl;
   /** The stage beside the inspector. */
   container: HTMLElement | null;
   title: string;
@@ -30,18 +33,19 @@ interface BoardDialogProps {
   onSelect: (selection: Selection) => void;
 }
 
-/** The board over the world. It covers only the stage: the inspector beside it shows the ticket one picks. */
-export const BoardDialog = memo(function BoardDialog({ open, onOpenChange, container, title, tasks, projects, agents, company, deliveries, selectedId, filter, onFilter, onSelect }: BoardDialogProps) {
+/** The board as a window over the world. It lies only on the stage: the inspector beside it shows the ticket one picks. */
+export const BoardDialog = memo(function BoardDialog({ control, container, title, tasks, projects, agents, company, deliveries, selectedId, filter, onFilter, onSelect }: BoardDialogProps) {
   const [chosen, setChosen] = useState<Layout | null>(null);
 
   return (
-    <StageDialog
-      open={open}
-      onOpenChange={onOpenChange}
+    <StageWindow
+      id="board"
+      control={control}
       container={container}
-      title={`Tafel · ${title}`}
+      icon={SquareKanbanIcon}
+      title="Tafel"
+      subtitle={title}
       description="Alle Aufgaben des Bereichs nach Status"
-      className={menuFrame}
       toolbar={
         <Button type="button" size="sm" onClick={() => onSelect({ kind: "new-task" })}>
           <PlusIcon data-icon="inline-start" />
@@ -50,14 +54,14 @@ export const BoardDialog = memo(function BoardDialog({ open, onOpenChange, conta
       }
     >
       <BoardContent tasks={tasks} projects={projects} agents={agents} company={company} deliveries={deliveries} selectedId={selectedId} filter={filter} onFilter={onFilter} onSelect={onSelect} chosen={chosen} onChoose={setChosen} />
-    </StageDialog>
+    </StageWindow>
   );
 });
 
 type BoardContentProps = Pick<BoardDialogProps, "tasks" | "projects" | "agents" | "company" | "deliveries" | "selectedId" | "filter" | "onFilter" | "onSelect"> & { chosen: Layout | null; onChoose: (layout: Layout) => void };
 
-/** Filters and tickets; a part of its own, so a closed board costs nothing. */
-function BoardContent({ tasks, projects, agents, company, deliveries, selectedId, filter, onFilter, onSelect, chosen, onChoose }: BoardContentProps) {
+/** Filters and tickets; a part of its own, so a closed board costs nothing, and opening or closing renders none of it anew. */
+const BoardContent = memo(function BoardContent({ tasks, projects, agents, company, deliveries, selectedId, filter, onFilter, onSelect, chosen, onChoose }: BoardContentProps) {
   const mobile = useIsMobile();
   const layout = chosen ?? (mobile ? "list" : "columns");
   const applied = useDeferredValue(filter);
@@ -70,24 +74,28 @@ function BoardContent({ tasks, projects, agents, company, deliveries, selectedId
     <>
       <div className="flex flex-wrap items-center gap-2 px-4 py-3">
         <ToggleGroup type="single" size="sm" value={filter.quick} onValueChange={(value) => value && onFilter({ ...filter, quick: value as Quick })} aria-label="Schnellfilter" className="max-w-full overflow-x-auto">
-          {Object.entries(QUICK).map(([value, label]) => (
+          {Object.entries(QUICK).map(([value, label]) => {
+            const { icon: Icon, tone } = QUICK_LOOK[value as Quick];
+            return (
             <ToggleGroupItem key={value} value={value} disabled={value !== "all" && value !== filter.quick && !counts[value as Quick]} className="gap-1.5 rounded-md px-2.5">
+              <Icon aria-hidden className={cn(counts[value as Quick] > 0 && tone)} />
               {label}
               <span className="font-mono text-xs text-muted-foreground">{counts[value as Quick]}</span>
             </ToggleGroupItem>
-          ))}
+            );
+          })}
         </ToggleGroup>
-        <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2 @3xl:flex-none">
+        <div className="ml-auto flex flex-1 items-center justify-end gap-2 @3xl:flex-none">
           <div className="relative min-w-24 flex-1 @3xl:w-48 @3xl:flex-none">
             <SearchIcon aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input type="search" value={filter.text} onChange={(event) => onFilter({ ...filter, text: event.target.value })} placeholder="Suchen …" aria-label="Aufgaben durchsuchen" className="h-8 pl-8" />
           </div>
           <BoardFilterMenu filter={filter} agents={agents} onChange={onFilter} />
-          <ToggleGroup type="single" variant="outline" size="sm" value={layout} onValueChange={(value) => value && onChoose(value === "list" ? "list" : "columns")} aria-label="Darstellung">
-            <ToggleGroupItem value="columns" aria-label="Spalten">
+          <ToggleGroup type="single" size="sm" value={layout} onValueChange={(value) => value && onChoose(value === "list" ? "list" : "columns")} aria-label="Darstellung" className={segmentTrack}>
+            <ToggleGroupItem value="columns" aria-label="Spalten" title="Spalten" className={segmentItem}>
               <Columns3Icon />
             </ToggleGroupItem>
-            <ToggleGroupItem value="list" aria-label="Liste">
+            <ToggleGroupItem value="list" aria-label="Liste" title="Liste" className={segmentItem}>
               <ListIcon />
             </ToggleGroupItem>
           </ToggleGroup>
@@ -116,4 +124,4 @@ function BoardContent({ tasks, projects, agents, company, deliveries, selectedId
       />
     </>
   );
-}
+});

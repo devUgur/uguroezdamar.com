@@ -34,7 +34,10 @@ export interface NodePlatformOptions {
 
 export interface NodePlatform {
   env: Env;
+  /** The owner's live hub ("main"). */
   hub: NodeLiveHub;
+  /** The live hub of that name, one per tenant as on Cloudflare (`hubObjectName`); made on first use. */
+  liveHub(name: string): NodeLiveHub;
   /** Re-arms stored wake-ups of office and indexer; returns how many. Threads wait in `scheduled_jobs`. */
   rearm(): number;
   /** This host's name on the leases it takes (ADR 0045, R3). */
@@ -65,7 +68,14 @@ export function nodePlatform(options: NodePlatformOptions): NodePlatform {
   const hostDb = new DatabaseSync(dir ? join(dir, "host.sqlite") : ":memory:");
 
   const CONFIG = sqliteKeyValue(hostDb);
-  const hub = new NodeLiveHub(DB);
+  // One hub per tenant, like the Durable Objects on Cloudflare: a tenant's events reach only its own browsers.
+  const hubs = new Map<string, NodeLiveHub>();
+  const liveHub = (name: string): NodeLiveHub => {
+    let found = hubs.get(name);
+    if (!found) hubs.set(name, (found = new NodeLiveHub(DB, name)));
+    return found;
+  };
+  const hub = liveHub("main");
 
   const vars = Object.fromEntries(Object.entries(options.vars).filter(([name, value]) => typeof value === "string" && !PORT_NAMES.has(name))) as Record<string, string>;
   // Encrypts model keys entered in the local portal. Generated once per data directory and kept in the host's own
@@ -93,7 +103,8 @@ export function nodePlatform(options: NodePlatformOptions): NodePlatform {
     FILES: dir ? fileBlobs(join(dir, "files")) : memoryBlobs(),
     AI: noInference,
     KNOWLEDGE: noVectors,
-    HUB: { get: () => hub },
+    HUB: { get: liveHub },
+    HOST: { kind: "node-host", provider: "Node.js", machine: hostname() },
   } as unknown as Env;
 
   // Threads live in the shared database (ADR 0045, R3): any host continues any of them once it holds the lease.
@@ -175,6 +186,7 @@ export function nodePlatform(options: NodePlatformOptions): NodePlatform {
   return {
     env,
     hub,
+    liveHub,
     owner,
     poll,
     rearm: () => office.rearm() + indexer.rearm(),
@@ -182,7 +194,7 @@ export function nodePlatform(options: NodePlatformOptions): NodePlatform {
       closed = true;
       clearInterval(sweep);
       for (const timer of wakes.values()) clearTimeout(timer);
-      hub.closeAll();
+      for (const each of hubs.values()) each.closeAll();
       office.close();
       indexer.close();
       hostDb.close();

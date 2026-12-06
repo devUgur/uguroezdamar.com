@@ -79,7 +79,7 @@ describe("board tools", () => {
 });
 
 describe("delivery team", () => {
-  const team = ["chef", "product-owner", "tech-lead", "developer", "reviewer", "devops", "scrum-master"];
+  const team = ["chef", "product-owner", "tech-lead", "developer", "reviewer", "devops", "scrum-master", "designer"];
 
   it("has every role in the registry, with tools that exist", () => {
     expect(Object.keys(AGENTS).sort()).toEqual([...team].sort());
@@ -88,9 +88,12 @@ describe("delivery team", () => {
     }
   });
 
-  it("keeps writing with the developer and the chef; planners and DevOps cannot commit", () => {
+  it("keeps writing with the roles that build tickets; the Assistent reads and hands work on (orchestration plan O2, O3)", () => {
     const writes = (id: string) => AGENTS[id]!.tools.includes("repo_commit_files");
-    expect(team.filter(writes).sort()).toEqual(["chef", "developer"]);
+    expect(team.filter(writes)).toEqual(["developer", "devops"]);
+    const has = (id: string, tool: string) => AGENTS[id]!.tools.includes(tool);
+    expect(["repo_open_pull_request", "project_register", "repo_create", "preview_deploy", "code_verify"].filter((tool) => has("chef", tool))).toEqual([]);
+    expect(["project_register", "repo_create", "preview_deploy"].every((tool) => has("devops", tool))).toBe(true);
   });
 
   it("seats every agent at its own desk with a definition in the catalog", async () => {
@@ -102,7 +105,7 @@ describe("delivery team", () => {
   });
 
   it("states the scope and the shared rules in every new role's prompt", () => {
-    for (const id of ["product-owner", "tech-lead", "developer", "devops", "scrum-master"]) {
+    for (const id of ["product-owner", "tech-lead", "developer", "devops", "scrum-master", "designer"]) {
       const inProject = AGENTS[id]!.systemPrompt({ repo: "devUgur/x", projectName: "x", memories: [] });
       const company = AGENTS[id]!.systemPrompt({ repo: "", projectName: "", memories: ["Merke"] });
       expect(inProject).toContain("Repository devUgur/x");

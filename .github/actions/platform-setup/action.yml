@@ -1,0 +1,28 @@
+name: Platform setup
+description: Node and the project's dependencies from its lockfile (pnpm, yarn or npm), for the platform's deploy workflow (ADR 0063, E4).
+inputs:
+  node-version:
+    description: Node version.
+    default: "24"
+outputs:
+  pm:
+    description: Package manager found (pnpm, yarn, npm), or none without a package.json.
+    value: ${{ steps.install.outputs.pm }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ inputs.node-version }}
+    - id: install
+      shell: bash
+      run: |
+        set -euo pipefail
+        corepack_on() { command -v corepack >/dev/null || npm install --global --silent corepack; corepack enable; }
+        if [ -f pnpm-lock.yaml ]; then corepack_on; pnpm install --frozen-lockfile; pm=pnpm
+        elif [ -f yarn.lock ]; then corepack_on; yarn install --immutable; pm=yarn
+        elif [ -f package-lock.json ]; then npm ci --no-audit --no-fund; pm=npm
+        elif [ -f package.json ]; then echo "::error::package.json ohne Lockfile: Installationen wären nicht reproduzierbar."; exit 1
+        else pm=none
+        fi
+        echo "pm=$pm" >> "$GITHUB_OUTPUT"

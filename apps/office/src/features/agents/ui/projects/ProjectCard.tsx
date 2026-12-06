@@ -2,22 +2,25 @@
 
 import Link from "next/link";
 import { cn } from "@ugur/core";
-import { BookOpenIcon, CirclePlusIcon, EllipsisVerticalIcon, ExternalLinkIcon, LockIcon, MessageSquareIcon, SlidersHorizontalIcon, SquareKanbanIcon } from "lucide-react";
+import { BookOpenIcon, HammerIcon, CirclePlusIcon, EllipsisVerticalIcon, ExternalLinkIcon, LockIcon, MessageSquareIcon, SlidersHorizontalIcon, SquareKanbanIcon } from "lucide-react";
 import { AvatarGroup, Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@ugur/ui";
 import { usd } from "@/src/lib/format";
-import type { AgentSummary } from "../../types";
+import type { AgentSummary, EnvironmentOverview } from "../../types";
 import { AgentAvatar } from "../hud/AgentAvatar";
+import { EnvironmentChips } from "./EnvironmentChips";
 import { LEVEL_LABEL } from "../office/autonomy";
 import { ProjectDot } from "./marks";
 import type { ProjectState } from "./summary";
 
 /** What one can do with a project besides working in it. */
-export type ProjectAction = "board" | "task" | "chat" | "autonomy";
+export type ProjectAction = "board" | "task" | "work" | "chat" | "autonomy";
 
 interface ProjectCardProps {
   state: ProjectState;
   active: boolean;
   people: AgentSummary[];
+  /** Its dev and production links (ADR 0063); undefined while unknown. */
+  environments?: EnvironmentOverview;
   onChoose: () => void;
   onAction: (action: ProjectAction) => void;
 }
@@ -32,7 +35,7 @@ function Count({ label, value, alert = false }: { label: string; value: number; 
 }
 
 /** One repository with its work. The card itself makes it the scope of the office; its menu does everything else. */
-export function ProjectCard({ state, active, people, onChoose, onAction }: ProjectCardProps) {
+export function ProjectCard({ state, active, people, environments, onChoose, onAction }: ProjectCardProps) {
   const { project, level, costUsd } = state;
   return (
     <article
@@ -68,6 +71,10 @@ export function ProjectCard({ state, active, people, onChoose, onAction }: Proje
               <DropdownMenuItem onSelect={() => onAction("task")}>
                 <CirclePlusIcon />
                 Neue Aufgabe
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onAction("work")}>
+                <HammerIcon />
+                An die Arbeit schicken
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => onAction("chat")}>
                 <MessageSquareIcon />
@@ -105,6 +112,8 @@ export function ProjectCard({ state, active, people, onChoose, onAction }: Proje
         <Count label="blockiert" value={state.blocked} alert />
         <Count label="für dich" value={state.waiting} alert />
       </dl>
+
+      <EnvironmentChips projectId={project.id} overview={environments} />
 
       <footer className="mt-auto flex min-h-6 items-center gap-2 text-xs text-muted-foreground">
         {people.length ? (

@@ -61,6 +61,33 @@ describe("how many tickets the team implements at once", () => {
   });
 });
 
+describe("tickets side by side by their areas (ADR 0058, B5)", () => {
+  const withAreas = async (h: Harness, areas: string[]) => {
+    const id = await readyTask(h);
+    await h.db.prepare("UPDATE tasks SET areas = ? WHERE id = ?").bind(JSON.stringify(areas), id).run();
+    return id;
+  };
+
+  it("runs tickets of one project together when their areas are apart, and keeps an overlapping one ready", async () => {
+    const h = setup();
+    const api = await withAreas(h, ["apps/api/src/work"]);
+    const office = await withAreas(h, ["apps/office"]);
+    const overlap = await withAreas(h, ["apps/api/src/work/limits.ts"]);
+    expect((await start(h, api)).status).toBe(202);
+    expect((await start(h, office)).status).toBe(202);
+    const refused = await start(h, overlap);
+    expect(refused.status).toBe(409);
+    expect((refused.body as { error: string }).error).toContain("dieselben Bereiche");
+    expect(await statusOf(h, overlap)).toBe("ready");
+  });
+
+  it("lets a ticket without areas run only alone, as before", async () => {
+    const h = setup();
+    expect((await start(h, await withAreas(h, ["apps/office"]))).status).toBe(202);
+    expect((await start(h, await readyTask(h))).status).toBe(429);
+  });
+});
+
 describe("money limits", () => {
   it("applies the defaults, lets a project and a ticket limit override them, and names the limit that is used up", async () => {
     const h = setup();
@@ -138,13 +165,12 @@ describe("a sprint from its start to the next one", () => {
     expect(await Promise.all([a, b, c].map((id) => statusOf(h, id)))).toEqual(["in_progress", "in_progress", "ready"]);
     expect(h.chats).toHaveLength(2);
 
-    // A ticket that waits for the owner holds the sprint: what stopped it may stop the next one as well.
+    // A ticket that waits for the owner holds only what depends on it (masterplan R1, 06.12.2026): c builds on a,
+    // which is done, so it starts while b waits.
     await finish(h, a);
     await h.db.prepare("UPDATE workflow_runs SET status = 'waiting_owner' WHERE task_id = ?").bind(b).run();
-    expect(await continueSprint(h.env, "owner", S1)).toBeNull();
-    expect(await statusOf(h, c)).toBe("ready");
-    await finish(h, b);
     expect(await continueSprint(h.env, "owner", S1)).toBe(c);
+    expect(await statusOf(h, c)).toBe("in_progress");
   });
 
   it("finishes by itself and starts the next sprint of an approved plan, not one drawn up by hand", async () => {
@@ -168,6 +194,11 @@ describe("a sprint from its start to the next one", () => {
 
     await finish(h, first);
     await continueSprint(h.env, "owner", S1);
+    // The plan's sprint ends in a review first (ADR 0059, Z4); going on without a change starts the next one.
+    expect(await h.db.prepare("SELECT kind, status FROM workflow_runs WHERE task_id = ? AND kind = 'review'").bind(plan.id).first()).toEqual({ kind: "review", status: "running" });
+    expect([await sprintStatus(h, S1), await sprintStatus(h, S2)]).toEqual(["done", "planned"]);
+    await h.db.prepare("UPDATE workflow_runs SET status = 'awaiting_acceptance' WHERE task_id = ? AND kind = 'review'").bind(plan.id).run();
+    expect((await h.request(`/api/initiatives/${plan.id}/review/skip`, { method: "POST", headers: h.owner })).status).toBe(200);
     expect([await sprintStatus(h, S1), await sprintStatus(h, S2), await sprintStatus(h, S3)]).toEqual(["done", "active", "planned"]);
     expect([await statusOf(h, second), await statusOf(h, byHand)]).toEqual(["in_progress", "backlog"]);
   });

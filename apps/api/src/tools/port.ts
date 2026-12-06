@@ -2,6 +2,8 @@ import type { ZodObject } from "zod";
 import type { Env } from "../env.ts";
 import type { ToolSpec } from "../models/port.ts";
 import type { SubrequestBudget } from "../runtime/budget.ts";
+import type { NextOption } from "../work/choices.ts";
+import type { NextStep } from "../work/situation.ts";
 
 export interface ToolContext {
   env: Env;
@@ -23,6 +25,10 @@ export interface ToolContext {
    * evaluate requests answer (ADR 0033). Repositories whose project the owner set to "open" do not restrict it.
    */
   markPrivate?: (repos: string[]) => Promise<void>;
+  /** The choice that goes under this run's answer (flow-plan.md, K4); only conversations take one. */
+  offerChoices?: (options: NextOption[], question?: string) => void;
+  /** The situation's next steps, read in this run: the choice when the agent offers none. */
+  noteSituation?: (steps: NextStep[]) => void;
 }
 
 /**

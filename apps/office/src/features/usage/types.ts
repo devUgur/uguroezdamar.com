@@ -154,3 +154,12 @@ export interface UsageQuery {
   provider?: string;
   model?: string;
 }
+
+/** The owner's rules for the plans on the machines (GET /api/usage/quota/policy, ADR 0059 Z2). Version 0: the defaults. */
+export interface PlanRules {
+  reservePercent: number;
+  windowStartHour: number;
+  windowHours: number;
+  timeZone: string;
+  version: number;
+}

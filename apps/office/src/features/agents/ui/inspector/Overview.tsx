@@ -13,7 +13,8 @@ import { phaseOf } from "../initiatives/phase";
 import { ACTIVITY_LABEL, type AgentLiveState } from "../office/agentState";
 import { LEVEL_LABEL } from "../office/autonomy";
 import { groupTitle, Panel, rowButton, rowList } from "./frame";
-import type { OwnerItem } from "./needsOwner";
+import type { OwnerItem, OwnerTarget } from "./needsOwner";
+import { openThread } from "../chat/ThreadLink";
 import { RunningNow } from "./RunningNow";
 import type { Selection } from "./selection";
 
@@ -35,6 +36,7 @@ interface OverviewProps {
 const SHOWN = 5;
 
 function Waiting({ items, onSelect }: { items: OwnerItem[]; onSelect: (selection: Selection) => void }) {
+  const open = (target: OwnerTarget) => (target.kind === "thread" ? openThread(target.id) : onSelect(target));
   if (!items.length) {
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -51,7 +53,7 @@ function Waiting({ items, onSelect }: { items: OwnerItem[]; onSelect: (selection
       <ul className={rowList}>
         {items.slice(0, SHOWN).map((item) => (
           <li key={item.key}>
-            <button type="button" onClick={() => onSelect(item.target)} className={rowButton}>
+            <button type="button" onClick={() => open(item.target)} className={rowButton}>
               <span className="line-clamp-2 text-sm">{item.title}</span>
               <span className="text-xs text-destructive">{item.reason}</span>
             </button>

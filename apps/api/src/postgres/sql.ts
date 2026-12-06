@@ -1,3 +1,4 @@
+import { SQL_MAX_BINDINGS } from "../platform/limits.ts";
 import type { SqlPort, SqlStatement } from "../platform/ports.ts";
 import { toPostgres } from "./dialect.ts";
 
@@ -8,6 +9,9 @@ import { toPostgres } from "./dialect.ts";
  * Values go to Postgres untyped, as text, so the server types each parameter from where it stands; the SQLite
  * habits of the code (numbers for flags, text for ids) keep working. Results come back as plain JS values:
  * BIGINT and NUMERIC as numbers, like D1 returns them.
+ *
+ * Postgres would bind 65,535 values; the port allows D1's 100 (platform/limits.ts, H2), so a statement that fails on
+ * Cloudflare fails on the Node host and in the Postgres tests too.
  */
 export interface PgClient {
   query(text: string, params: (string | null)[]): Promise<{ rows: Record<string, unknown>[]; count: number }>;
@@ -24,6 +28,9 @@ function wire(value: unknown): string | null {
 
 function statement(client: () => PgClient, sql: string, params: unknown[] = []): SqlStatement & { execute(on: PgClient): Promise<{ rows: Record<string, unknown>[]; count: number }> } {
   const execute = (on: PgClient) => {
+    if (params.length > SQL_MAX_BINDINGS) {
+      return Promise.reject(new Error(`too many SQL variables (${params.length} > ${SQL_MAX_BINDINGS}) in: ${sql.replace(/\s+/g, " ").slice(0, 160)}`));
+    }
     const translated = toPostgres(sql);
     return on.query(translated.text, translated.sources.map((source) => wire(params[source])));
   };

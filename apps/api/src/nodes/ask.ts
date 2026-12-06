@@ -14,8 +14,13 @@ import { nodeSeat } from "../work/seats.ts";
 import { digest, type SourceGrant, sourceGrantKey } from "./executor.ts";
 import { findLocalSeat, IMPLEMENT_PHASES, type ImplementPhase, machineFree, type NoLocalSeat, openJobKey } from "./implement.ts";
 import { coderModel } from "./coder-models.ts";
-import { coderAccount, type CoderWorker, recordCoderUsage } from "./coder-usage.ts";
-import { type AskJob, type AskResult, CODER_LABELS, coderItems, coderLostCause, coderOutKey, type NodeCoder, nodeSessionName } from "./port.ts";
+import { pauseCoder, pauseText } from "./coder-pause.ts";
+import { coderAccount, type CoderWorker, recordCoderLimit, recordCoderUsage } from "./coder-usage.ts";
+import { machineGoalRules } from "../workflow/onboarding.ts";
+import { machineReviewRules } from "../workflow/review.ts";
+import { machineDesignRules } from "../workflow/design.ts";
+import { machinePlanRules, PLAN_SECONDS, PLAN_TIER } from "./plan.ts";
+import { type AskJob, type AskResult, CODER_LABELS, coderItems, coderLostCause, type NodeCoder, nodeSessionName } from "./port.ts";
 
 /**
  * A conversation with the developer of a machine, answered on that machine (ADR 0055). The owner's message goes to the
@@ -31,8 +36,6 @@ export const ASK_SECONDS = 10 * 60;
 const ASK_TIER = "standard" as const;
 /** How long after the limit the conversation still waits for the node's own timeout answer. */
 export const ASK_GRACE_SECONDS = 45;
-/** How long a CLI without quota or sign-in is left out on its node; the same as for a ticket. */
-const CODER_OUT_SECONDS = 30 * 60;
 const pendingKey = (jobId: string) => `node-ask:${jobId}`;
 
 interface PendingAsk {
@@ -45,6 +48,33 @@ interface PendingAsk {
   threadId: string;
   runId: string;
   repo: string;
+  /**
+   * "plan": the planning step of an initiative, answered with a plan block (nodes/plan.ts); "goal": a project's goal,
+   * answered with a PRODUCT.md block (workflow/onboarding.ts); "review": a patch against a plan (workflow/review.ts);
+   * "design": wireframes before the plan (workflow/design.ts). No ticket is filed from any of them.
+   */
+  purpose?: MachinePurpose;
+  /** The agent whose turn the machine takes; the developer unless it plans. */
+  agentId?: string;
+}
+
+/** What a step offered to a machine writes. */
+export type MachinePurpose = "plan" | "goal" | "review" | "design";
+
+/** The rules a machine gets on top of the step's prompt, by what the step writes. */
+function machineRules(purpose: MachinePurpose, machine: string): string {
+  if (purpose === "goal") return machineGoalRules(machine);
+  if (purpose === "review") return machineReviewRules(machine);
+  if (purpose === "design") return machineDesignRules(machine);
+  return machinePlanRules(machine);
+}
+
+/** A planning step offered to a machine: its full prompt and the agent whose step it is. */
+export interface PlanAsk {
+  prompt: string;
+  agentId: string;
+  /** What the step writes; a plan when not given. */
+  purpose?: MachinePurpose;
 }
 
 export interface AskTurn {
@@ -109,18 +139,27 @@ function context(env: Env, pending: Pick<PendingAsk, "tenantId" | "projectId" | 
  */
 export async function startLocalAsk(
   env: Env,
-  input: { tenantId: string; threadId: string; projectId: string; seatId: string; runId: string; strict: boolean; summary?: string | null; history: AskTurn[]; messages: string[] },
+  input: { tenantId: string; threadId: string; projectId: string; seatId?: string; runId: string; strict: boolean; summary?: string | null; history: AskTurn[]; messages: string[]; plan?: PlanAsk },
 ): Promise<AskStarted | NoLocalSeat> {
+  const plan = input.plan;
+  const agentId = plan?.agentId ?? "developer";
   if (!input.projectId) return { reason: "In diesem Gespräch ist kein Projekt gewählt; ohne Repository hat der Rechner nichts zu lesen." };
   const project = await env.DB.prepare("SELECT name, repo, default_branch, write_mode, placement FROM projects WHERE tenant_id = ? AND id = ? AND status = 'active'")
     .bind(input.tenantId, input.projectId).first<{ name: string; repo: string | null; default_branch: string | null; write_mode: string | null; placement: string | null }>();
   if (!project?.repo) return { reason: "Das Projekt dieses Gesprächs hat kein Repository." };
   if (effectivePlacement(project.placement) === "cloud-only") return { reason: `Das Projekt „${project.name}“ ist auf „nur Cloud“ gestellt.` };
-  const seat = await findLocalSeat(env, input.tenantId, input.projectId, { seatId: input.seatId, kind: "ask", strict: input.strict });
+  // A plan is planning work (P2) and yields to tickets when the plan runs short; a question of the owner is never held back.
+  const seat = await findLocalSeat(env, input.tenantId, input.projectId, { seatId: input.seatId, kind: "ask", strict: input.strict, klass: plan ? "P2" : "P0" });
   if ("reason" in seat) return seat;
 
-  const [model, account] = await Promise.all([coderModel(env, input.tenantId, seat.coder, ASK_TIER), coderAccount(env, input.tenantId, seat.nodeId, seat.coder)]);
-  const pending: PendingAsk = { tenantId: input.tenantId, nodeId: seat.nodeId, coder: seat.coder, model, account, projectId: input.projectId, threadId: input.threadId, runId: input.runId, repo: project.repo };
+  // A review compares a plan with what was built: the owner's standard model is enough (ADR 0059, Z4).
+  const tier = plan && plan.purpose !== "review" ? PLAN_TIER : ASK_TIER;
+  const seconds = plan ? PLAN_SECONDS : ASK_SECONDS;
+  const [model, account] = await Promise.all([coderModel(env, input.tenantId, seat.coder, tier), coderAccount(env, input.tenantId, seat.nodeId, seat.coder)]);
+  const pending: PendingAsk = {
+    tenantId: input.tenantId, nodeId: seat.nodeId, coder: seat.coder, model, account, projectId: input.projectId, threadId: input.threadId, runId: input.runId, repo: project.repo,
+    ...(plan ? { purpose: plan.purpose ?? "plan", agentId } : {}),
+  };
   const branch = project.write_mode === "dev-first" ? "dev" : project.default_branch || "main";
   let sha: string;
   try {
@@ -132,7 +171,7 @@ export async function startLocalAsk(
   const id = crypto.randomUUID();
   const token = [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   const grant: SourceGrant = { tenantId: input.tenantId, nodeId: seat.nodeId, repo: project.repo, sha, tokenHash: await digest(token) };
-  const ttl = ASK_SECONDS + 5 * 60;
+  const ttl = seconds + 5 * 60;
   await Promise.all([
     env.CONFIG.put(sourceGrantKey(id), JSON.stringify(grant), { expirationTtl: ttl }),
     env.CONFIG.put(pendingKey(id), JSON.stringify(pending), { expirationTtl: ttl }),
@@ -145,10 +184,12 @@ export async function startLocalAsk(
     repo: project.repo,
     sha,
     coder: seat.coder,
-    tier: ASK_TIER,
+    tier,
     ...(model ? { model } : {}),
-    prompt: askPrompt({ machine: seat.name, project: project.name, repo: project.repo, branch, summary: input.summary, history: input.history, messages: input.messages }),
-    maxSeconds: ASK_SECONDS,
+    prompt: plan
+      ? `${machineRules(plan.purpose ?? "plan", seat.name)}\n\n${plan.prompt}`.slice(0, 60_000)
+      : askPrompt({ machine: seat.name, project: project.name, repo: project.repo, branch, summary: input.summary, history: input.history, messages: input.messages }),
+    maxSeconds: seconds,
     source: { path: `/api/nodes/jobs/${id}/source`, token },
   };
   const sent = await env.NODE_SESSIONS?.get(nodeSessionName(seat.nodeId)).dispatch(job).catch(() => false);
@@ -156,8 +197,8 @@ export async function startLocalAsk(
     await forget(env, id, seat.nodeId);
     return { reason: `Der Rechner „${seat.name}“ hat die Nachricht nicht angenommen.` };
   }
-  await emit(env, { tenantId: input.tenantId, agentId: "developer", threadId: input.threadId, projectId: input.projectId, type: "local_ask", data: { phase: "started", jobId: id, nodeId: seat.nodeId, coder: seat.coder, model: model ?? null, account: account.label, accountMode: account.mode, base: sha } });
-  return { jobId: id, nodeId: seat.nodeId, machine: seat.name, coder: seat.coder, account, deadline: Date.now() + (ASK_SECONDS + ASK_GRACE_SECONDS) * 1000 };
+  await emit(env, { tenantId: input.tenantId, agentId, threadId: input.threadId, projectId: input.projectId, type: "local_ask", data: { phase: "started", jobId: id, nodeId: seat.nodeId, coder: seat.coder, model: model ?? null, account: account.label, accountMode: account.mode, base: sha, ...(plan ? { purpose: plan.purpose ?? "plan" } : {}) } });
+  return { jobId: id, nodeId: seat.nodeId, machine: seat.name, coder: seat.coder, account, deadline: Date.now() + (seconds + ASK_GRACE_SECONDS) * 1000 };
 }
 
 function forget(env: Env, jobId: string, nodeId: string): Promise<unknown> {
@@ -230,20 +271,27 @@ export async function localAskFinished(env: Env, tenantId: string, nodeId: strin
   const pending = JSON.parse(raw) as PendingAsk;
   if (pending.tenantId !== tenantId || pending.nodeId !== nodeId) return false;
   await forget(env, result.id, nodeId);
-  const base = { tenantId, agentId: "developer", threadId: pending.threadId, projectId: pending.projectId };
+  const base = { tenantId, agentId: pending.agentId ?? "developer", threadId: pending.threadId, projectId: pending.projectId };
   const thread = env.AGENTS.get(threadObjectName(tenantId, pending.threadId));
   const label = CODER_LABELS[pending.coder];
 
   if (!result.ok) {
     // No quota or no sign-in: the CLI is left out for a while, as after a ticket, so the next message does not try it again.
-    if (result.reason) await env.CONFIG.put(coderOutKey(nodeId, pending.coder), result.reason, { expirationTtl: CODER_OUT_SECONDS });
-    const cause = result.reason ? coderLostCause(pending.coder, result.reason) : `${label} hat auf dem Rechner nicht geantwortet.`;
+    const pause = result.reason ? await pauseCoder(env, tenantId, nodeId, pending.coder, result.reason, result.text) : null;
+    const cause = result.reason ? `${coderLostCause(pending.coder, result.reason)}${result.reason === "limit" && pause ? ` ${pauseText(pause)}` : ""}` : `${label} hat auf dem Rechner nicht geantwortet.`;
     await emit(env, { ...base, type: "local_ask", data: { phase: "failed", jobId: result.id, nodeId, coder: pending.coder, reason: cause, detail: result.text.slice(-500) } });
     await thread.machineAnswer({ jobId: result.id, ok: false, text: cause });
     await machineFree(env, tenantId);
     return true;
   }
 
+  // A plan or a goal goes to the conversation unchanged: the runtime reads its block (runtime/thread-runtime.ts).
+  if (pending.purpose) {
+    await emit(env, { ...base, type: "local_ask", data: { phase: "answered", jobId: result.id, nodeId, coder: pending.coder, durationMs: result.durationMs, discarded: result.discarded, purpose: pending.purpose } });
+    await thread.machineAnswer({ jobId: result.id, ok: true, text: result.text });
+    await machineFree(env, tenantId);
+    return true;
+  }
   const said = ticketIn(result.text);
   const notes: string[] = [];
   if (said.ticket) notes.push(await fileTicket(env, pending, said.ticket));
@@ -259,7 +307,7 @@ export async function localAskFinished(env: Env, tenantId: string, nodeId: strin
 export async function localAskProgress(env: Env, tenantId: string, nodeId: string, progress: { id: string; phase: string }): Promise<boolean> {
   const open = await openAsk(env, tenantId, nodeId);
   if (!open || open.id !== progress.id || !IMPLEMENT_PHASES.includes(progress.phase as ImplementPhase) || progress.phase === "verify") return false;
-  await emit(env, { tenantId, agentId: "developer", threadId: open.pending.threadId, projectId: open.pending.projectId, type: "local_ask", data: { phase: "progress", step: progress.phase, jobId: open.id, nodeId } });
+  await emit(env, { tenantId, agentId: open.pending.agentId ?? "developer", threadId: open.pending.threadId, projectId: open.pending.projectId, type: "local_ask", data: { phase: "progress", step: progress.phase, jobId: open.id, nodeId } });
   return true;
 }
 
@@ -271,17 +319,22 @@ export async function localAskTranscript(env: Env, tenantId: string, nodeId: str
   if (!items.length) return false;
   const { pending } = open;
   const live = batchedLive(env);
+  const worker = { coder: pending.coder, model: pending.model, account: pending.account };
   for (const item of items) {
+    if (item.kind === "limit") {
+      await recordCoderLimit(env, tenantId, worker, item);
+      continue;
+    }
     await emit(live.env, {
       tenantId,
-      agentId: "developer",
+      agentId: pending.agentId ?? "developer",
       threadId: pending.threadId,
       projectId: pending.projectId,
       type: "coder_step",
       data: { ...item, jobId: open.id, nodeId, coder: pending.coder },
       ...(item.kind === "usage" ? { tokensIn: item.tokensIn, tokensOut: item.tokensOut } : {}),
     });
-    if (item.kind === "usage" && pending.runId) await recordCoderUsage(env, pending, { coder: pending.coder, model: pending.model, account: pending.account }, item);
+    if (item.kind === "usage" && pending.runId) await recordCoderUsage(env, pending, worker, item);
   }
   await live.flush();
   return true;
@@ -294,7 +347,7 @@ export async function localAskDelta(env: Env, tenantId: string, nodeId: string, 
   if (!open || open.id !== message.id) return false;
   const hub = hubObjectName(tenantId);
   if (!(await liveViewers(env.DB, hub).then((count) => count.sockets > 0, () => true))) return false;
-  const payload = JSON.stringify({ type: "delta", agentId: "developer", threadId: open.pending.threadId, seatId: nodeSeat(nodeId), text: message.text.slice(0, 8_000) });
+  const payload = JSON.stringify({ type: "delta", agentId: open.pending.agentId ?? "developer", threadId: open.pending.threadId, seatId: nodeSeat(nodeId), text: message.text.slice(0, 8_000) });
   await env.HUB.get(hub).broadcast(payload).catch((error: unknown) => console.error("ask delta broadcast failed", error));
   return true;
 }
@@ -322,7 +375,7 @@ export async function localAskLost(env: Env, tenantId: string, nodeId: string, c
   if (!open) return false;
   const { pending } = open;
   await forget(env, open.id, nodeId);
-  await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, projectId: pending.projectId, type: "local_ask", data: { phase: "lost", jobId: open.id, nodeId, reason: cause } });
+  await emit(env, { tenantId, agentId: pending.agentId ?? "developer", threadId: pending.threadId, projectId: pending.projectId, type: "local_ask", data: { phase: "lost", jobId: open.id, nodeId, reason: cause } });
   await env.AGENTS.get(threadObjectName(tenantId, pending.threadId)).machineAnswer({ jobId: open.id, ok: false, text: cause });
   await machineFree(env, tenantId);
   return true;

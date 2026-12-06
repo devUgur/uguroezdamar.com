@@ -7,6 +7,7 @@ import { NewTaskForm } from "../board/NewTaskForm";
 import { TaskDetail } from "../board/TaskDetail";
 import { InitiativeDetail } from "../initiatives/InitiativeDetail";
 import { NewInitiativeForm } from "../initiatives/NewInitiativeForm";
+import { SendToWorkForm } from "../work/SendToWorkForm";
 import { phaseOf } from "../initiatives/phase";
 import type { AgentLiveState } from "../office/agentState";
 import type { AgentAction, PersonFacts } from "../hud/AgentActions";
@@ -81,7 +82,7 @@ export const InspectorContent = memo(function InspectorContent({ selection, tab,
     case "activity":
       return (
         <Panel title="Verlauf" kicker="Alles, was die Agenten tun" onBack={back} flush>
-          <ActivityStream tasks={board.tasks} people={people} seats={board.seats} />
+          <ActivityStream projectId={scope} scopeName={scope ? projectName(scope) : null} tasks={board.tasks} people={people} seats={board.seats} />
         </Panel>
       );
     case "work":
@@ -120,6 +121,21 @@ export const InspectorContent = memo(function InspectorContent({ selection, tab,
           />
         </Panel>
       );
+    case "send-work":
+      return (
+        <Panel title="An die Arbeit schicken" kicker={title} onBack={back}>
+          <SendToWorkForm
+            key={scope ?? ""}
+            scope={scope}
+            projects={projects}
+            initiatives={board.initiatives}
+            onSent={() => {
+              onChanged();
+              onSelect({ kind: "initiatives" });
+            }}
+          />
+        </Panel>
+      );
     case "agent": {
       const agent = agents.find((entry) => entry.id === selection.id);
       if (!agent) return <Missing what="Agent" onBack={back} />;
@@ -138,7 +154,7 @@ export const InspectorContent = memo(function InspectorContent({ selection, tab,
       const task = board.tasks.find((entry) => entry.id === selection.id);
       if (!task) return <Missing what="Aufgabe" onBack={back} />;
       return (
-        <Panel title={task.title} kicker={`${STATUS_LABEL[task.status]} · ${projectName(task.projectId)}`} onBack={back}>
+        <Panel title={task.title} kicker={[task.key, STATUS_LABEL[task.status], projectName(task.projectId)].filter(Boolean).join(" · ")} onBack={back}>
           <TaskDetail key={task.id} task={task} agents={agents} delivery={board.deliveries.find((delivery) => delivery.taskId === task.id) ?? null} onChanged={onChanged} />
         </Panel>
       );

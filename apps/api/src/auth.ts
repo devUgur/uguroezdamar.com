@@ -8,6 +8,24 @@ export interface Caller {
   tenantId: string;
   /** Narrow capabilities asserted by the trusted portal server after checking its admin session. */
   scopes: readonly string[];
+  /** How the person is called where people read it (an acceptance, a note); the actor stays the audit's. */
+  name?: string;
+}
+
+/** The person's name for texts people read, else the actor. */
+export function callerName(caller: Caller): string {
+  return caller.name || caller.actor;
+}
+
+/** `x-portal-actor-name`, URI-encoded by the caller: one short line, no control characters. */
+function nameOf(value: string | null): string | undefined {
+  if (!value) return undefined;
+  try {
+    const name = decodeURIComponent(value).replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 60);
+    return name || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -21,12 +39,13 @@ export async function authorize(request: Request, env: Env): Promise<Caller | nu
   const header = request.headers.get("authorization");
   const given = header?.startsWith("Bearer ") ? header.slice(7) : null;
   if (!given || !(await constantTimeEqual(given, expected))) return null;
-  const allowedScopes = new Set(["organization:write", "providers:write", "portfolio:write", "github:write", "data:read"]);
+  const allowedScopes = new Set(["organization:write", "providers:write", "github:write", "data:read"]);
   const scopes = (request.headers.get("x-portal-scopes") ?? "")
     .split(",")
     .map((scope) => scope.trim())
     .filter((scope) => allowedScopes.has(scope));
-  return { actor: (request.headers.get("x-portal-actor") ?? "portal").slice(0, 200), tenantId: OWNER_TENANT, scopes };
+  const name = nameOf(request.headers.get("x-portal-actor-name"));
+  return { actor: (request.headers.get("x-portal-actor") ?? "portal").slice(0, 200), tenantId: OWNER_TENANT, scopes, ...(name ? { name } : {}) };
 }
 
 async function constantTimeEqual(a: string, b: string): Promise<boolean> {

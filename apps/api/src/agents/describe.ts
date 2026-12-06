@@ -21,6 +21,7 @@ const CREDENTIALS = [
   { name: "GEMINI_API_KEY", purpose: "Gemini-Modelle" },
   { name: "MODAL_LLM_API_KEY", purpose: "Eigene Modelle auf Modal" },
   { name: "PROVIDER_KEYS_SECRET", purpose: "Verschlüsselt die im Portal hinterlegten Modellschlüssel" },
+  { name: "VOICE_TICKET_SECRET", purpose: "Signiert die Tickets für Gespräche mit menschlicher Stimme" },
   { name: "AGENT_CF_PREVIEW_TOKEN", purpose: "Preview-Uploads der Workstations (nur im Worker, nie im Container)" },
 ] as const;
 
@@ -183,7 +184,7 @@ export async function describeAgent(env: Env, tenantId: string, agentId: string)
     guardrails: {
       workBranch: WORK_BRANCH,
       agentBranchPrefix: BRANCH_PREFIX,
-      neverWritesTo: "main",
+      neverWritesTo: "dev, main (nur per Pull Request)",
       protectedPaths: PROTECTED_PATHS.map(({ label, reason }) => ({ path: label, reason })),
     },
     credentials: CREDENTIALS.map((entry) => ({ ...entry, set: Boolean(secret(env, entry.name)) })),

@@ -36,7 +36,7 @@ export function agentsApiOrigin(): string | null {
 export async function agentsApi<T>(
   path: string,
   actor: string,
-  init: { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; body?: unknown; scopes?: readonly string[]; quiet?: boolean } = {},
+  init: { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; body?: unknown; scopes?: readonly string[]; quiet?: boolean; name?: string | null } = {},
 ): Promise<T> {
   const { origin, token } = config();
   let response: Response;
@@ -47,6 +47,8 @@ export async function agentsApi<T>(
         authorization: `Bearer ${token}`,
         "x-portal-actor": actor,
         ...(init.scopes?.length ? { "x-portal-scopes": init.scopes.join(",") } : {}),
+        // How the person is called in what people read later (an acceptance); the actor stays the audit's.
+        ...(init.name ? { "x-portal-actor-name": encodeURIComponent(init.name) } : {}),
         ...(init.body === undefined ? {} : { "content-type": "application/json" }),
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),

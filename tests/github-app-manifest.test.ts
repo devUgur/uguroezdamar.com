@@ -40,7 +40,10 @@ describe("the manifest", () => {
       public: false,
     });
     expect(APP_PERMISSIONS).toMatchObject({ contents: "write", pull_requests: "write", issues: "write", workflows: "write" });
-    expect(missingPermissions({ contents: "write", pull_requests: "write", issues: "read", checks: "read", actions: "read", statuses: "read", metadata: "read" })).toEqual(["issues:write", "workflows:write"]);
+    expect(APP_PERMISSIONS).toMatchObject({ deployments: "read" });
+    expect(manifest.default_events).toEqual(["issues", "pull_request", "check_suite", "push", "deployment", "deployment_status"]);
+    // An installation from before E1 lacks the right to read deployments (ADR 0063): the office shows it as missing.
+    expect(missingPermissions({ contents: "write", pull_requests: "write", issues: "read", checks: "read", actions: "read", statuses: "read", metadata: "read" })).toEqual(["issues:write", "workflows:write", "deployments:read"]);
   });
 });
 

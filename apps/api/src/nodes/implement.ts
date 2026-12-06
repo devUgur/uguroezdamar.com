@@ -12,12 +12,17 @@ import { gh } from "../tools/github.ts";
 import type { ToolContext } from "../tools/port.ts";
 import { toolByName } from "../tools/registry.ts";
 import { finishRun, recordToolCall, startRun } from "../usage/ledger.ts";
+import { taskBaseSha } from "../work/base.ts";
 import { blockersOf, nodeSeat, type SeatBlocker } from "../work/seats.ts";
 import { resumeWaitingSteps, stepFinished, stepLost } from "../workflow/engine.ts";
 import { coderModel } from "./coder-models.ts";
-import { coderAccount, type CoderWorker, recordCoderUsage } from "./coder-usage.ts";
+import { pauseCoder, pauseText } from "./coder-pause.ts";
+import { gateText, planGate, type PlanPolicy, type QuotaClass } from "../usage/plan-gate.ts";
+import { quotaView, type QuotaWithGates } from "../usage/plan-policy.ts";
+import { coderAccount, type CoderWorker, recordCoderLimit, recordCoderUsage } from "./coder-usage.ts";
 import { digest, type SourceGrant, sourceGrantKey } from "./executor.ts";
-import { type ChangedFile, CODER_LABELS, CODER_PLACES, coderAllowed, coderItems, coderLostCause, coderTier, type ImplementJob, type ImplementResult, isNodeCoder, type NodeCoder, type NodeJobKind, coderOutKey, nodeSessionName, pickCoder, safeCoders, safeJobs } from "./port.ts";
+import { ticketBranch, ticketOf } from "../trace/convention.ts";
+import { type ChangedFile, type CoderAccount, CODER_LABELS, CODER_PLACES, coderAllowed, coderItems, coderLostCause, coderTier, DEFAULT_ACCOUNT_LABEL, type ImplementJob, type ImplementResult, isNodeCoder, type NodeCoder, type NodeJobKind, coderOutKey, nodeSessionName, pickCoder, safeAccounts, safeCoders, safeJobs } from "./port.ts";
 
 /**
  * The developer on the owner's machine (local-developer-plan.md, L3). The cloud orchestrates; a coding CLI on the
@@ -27,8 +32,6 @@ import { type ChangedFile, CODER_LABELS, CODER_PLACES, coderAllowed, coderItems,
  */
 const IMPLEMENT_SECONDS = 25 * 60;
 const MAX_FILES = 40;
-/** How long a CLI without quota or sign-in is left out on its node. */
-const CODER_OUT_SECONDS = 30 * 60;
 const pendingKey = (jobId: string) => `node-impl:${jobId}`;
 /** The one job a node works on (an implementation or a question), so the platform can tell at once when the node no longer has it. */
 export const openJobKey = (nodeId: string) => `node-impl-open:${nodeId}`;
@@ -61,9 +64,40 @@ interface Pending {
   title: string;
   /** Commit the node worked on and checked; missing in jobs from before this field. */
   sha?: string;
+  /** The role the ticket belongs to (O3); missing in jobs from before this field: the developer. */
+  agentId?: string;
+}
+
+/**
+ * What is left of a node's delivery when a call of it waits for Ugur. It travels in the approval, so after his yes the
+ * platform finishes the delivery itself (continueAfterApproval) instead of waking the cloud developer for it.
+ */
+interface FollowUp {
+  pending: Pending;
+  jobId: string;
+  summary: string;
+  verify: ImplementResult["verify"]["state"];
+  checks: string;
+  durationMs: number;
+  files: number;
+}
+
+function followUpOf(pending: Pending, result: ImplementResult, files: number): FollowUp {
+  const checks = result.verify.steps.map((step) => `${step.name}: Exit ${step.exitCode}`).join(", ");
+  return { pending, jobId: result.id, summary: result.summary.slice(0, 6_000), verify: result.verify.state, checks, durationMs: result.durationMs, files };
+}
+
+/** The follow-up a stored approval carries, or null for every other approval. */
+export function followUpIn(details: unknown): FollowUp | null {
+  const follow = details && typeof details === "object" ? (details as { follow?: unknown }).follow : undefined;
+  if (!follow || typeof follow !== "object") return null;
+  const { pending, jobId } = follow as Partial<FollowUp>;
+  return pending && typeof pending.threadId === "string" && typeof jobId === "string" ? (follow as FollowUp) : null;
 }
 
 const coderOf = (pending: Pick<Pending, "coder">): NodeCoder => pending.coder ?? "claude";
+/** Who works through the machine: the ticket's role (O3). */
+const workerOf = (pending: Pick<Pending, "agentId">): string => pending.agentId ?? "developer";
 
 /** The project's say in who implements it: its CLI, and whether its content is restricted (ADR 0033, 0052). */
 async function coderChoice(env: Env, tenantId: string, projectId: string): Promise<{ coder: NodeCoder | null; strict: boolean }> {
@@ -90,6 +124,11 @@ export interface NoLocalSeat {
   reason: string;
   /** There is no machine to speak of (none paired, or this host has none): the cloud is the plain case, not a fallback. */
   none?: boolean;
+  /**
+   * A machine could take it, but its plan is held back for this class of work (ADR 0059, Z2): the work waits for the
+   * plan rather than going to paid API calls.
+   */
+  throttled?: boolean;
 }
 
 interface SeatQuery {
@@ -99,6 +138,28 @@ interface SeatQuery {
   kind?: NodeJobKind;
   /** Content that must stay with providers that do not evaluate it, whatever the project says. */
   strict?: boolean;
+  /** The class of the work for the plan's quota; by default a ticket is P1 and a question P0. */
+  klass?: QuotaClass;
+  /** Whose autonomy decides whether a ticket may run on a machine (O3); by default the developer's. */
+  agentId?: string;
+}
+
+/** The plan accounts' gates for one class, read once per search; a CLI on an API key is never held back by them. */
+function planGates(env: Env, tenantId: string, klass: QuotaClass) {
+  let loaded: Promise<{ accounts: QuotaWithGates[]; policy: PlanPolicy }> | null = null;
+  return async (coder: NodeCoder, account: CoderAccount | undefined): Promise<string | null> => {
+    if (klass === "P0" || (account && account.mode !== "subscription")) return null;
+    loaded ??= quotaView(env, tenantId);
+    const { accounts, policy } = await loaded;
+    const label = account?.label ?? DEFAULT_ACCOUNT_LABEL;
+    const quota = accounts.find((entry) => entry.coder === coder && entry.account === label);
+    // No run on this plan yet: nothing to measure, only the hours apply.
+    const gate = quota ? quota.gates.find((entry) => entry.klass === klass)! : (() => {
+      const open = planGate(klass, { session: { units: 0, ceiling: null, resetsAt: null }, week: { units: 0, ceiling: null, startedAt: null, resetsAt: null, resetKnown: false } }, policy, Date.now());
+      return open.ok ? { ok: true, text: null } : { ok: false, text: gateText(open, klass, policy, label) };
+    })();
+    return gate.ok ? null : gate.text;
+  };
 }
 
 /** The levels as the Office names them, for the sentence that says why a machine does not implement. */
@@ -139,8 +200,8 @@ export async function findLocalSeat(env: Env, tenantId: string, projectId: strin
   }
 
   if (kind === "implement") {
-    const { level } = await agentLevel(env.DB, tenantId, projectId, "developer");
-    if (!reaches(level, AUTOMATIONS.local.from)) return { reason: `Die Umsetzung auf Rechnern beginnt ab Autonomie „${LEVEL_WORDS[AUTOMATIONS.local.from]}“; der Entwickler steht in diesem Projekt darunter.` };
+    const { level } = await agentLevel(env.DB, tenantId, projectId, query.agentId ?? "developer");
+    if (!reaches(level, AUTOMATIONS.local.from)) return { reason: `Die Umsetzung auf Rechnern beginnt ab Autonomie „${LEVEL_WORDS[AUTOMATIONS.local.from]}“; ${query.agentId === "devops" ? "DevOps" : "der Entwickler"} steht in diesem Projekt darunter.` };
   }
 
   const choice = await coderChoice(env, tenantId, projectId);
@@ -149,17 +210,18 @@ export async function findLocalSeat(env: Env, tenantId: string, projectId: strin
   if (choice.coder && !coderAllowed(choice.coder, choice.strict)) return { reason: `Dieses Projekt hat ${CODER_LABELS[choice.coder]} gewählt, seine strenge Datenrichtlinie lässt diesen Anbieter aber nicht zu.` };
   const now = Math.floor(Date.now() / 1000);
   // The reason that says most about why nothing runs: a busy machine is closer to working than one without Docker.
-  let best = { rank: 0, reason: "Kein Rechner ist arbeitsbereit." };
-  const miss = (rank: number, reason: string) => {
-    if (rank > best.rank) best = { rank, reason };
+  let best = { rank: 0, reason: "Kein Rechner ist arbeitsbereit.", throttled: false };
+  const miss = (rank: number, reason: string, throttled = false) => {
+    if (rank > best.rank) best = { rank, reason, throttled };
   };
+  const gate = planGates(env, tenantId, query.klass ?? (kind === "implement" ? "P1" : "P0"));
   for (const row of results) {
     const machine = `Der Rechner „${row.name}“`;
     if (row.project_id && row.project_id !== projectId) {
       miss(1, `${machine} ist an ein anderes Projekt gebunden.`);
       continue;
     }
-    let caps: { containers?: { available?: boolean }; coders?: unknown; jobs?: unknown } = {};
+    let caps: { containers?: { available?: boolean }; coders?: unknown; jobs?: unknown; accounts?: unknown } = {};
     try {
       caps = (JSON.parse(row.capabilities_json ?? "{}") ?? {}) as typeof caps;
     } catch {
@@ -182,8 +244,7 @@ export async function findLocalSeat(env: Env, tenantId: string, projectId: strin
       miss(3, `${machine} läuft mit einem älteren Agenten, der das noch nicht kann; starte ihn dort neu.`);
       continue;
     }
-    const coder = pickCoder(usable, choice);
-    if (!coder) {
+    if (!pickCoder(usable, choice)) {
       const need = choice.coder ? CODER_LABELS[choice.coder] : choice.strict ? CODER_LABELS.claude : "ein passendes Coding-CLI";
       const local = choice.coder !== null && CODER_PLACES[choice.coder] === "local";
       miss(4, pickCoder(coders, choice)
@@ -193,13 +254,21 @@ export async function findLocalSeat(env: Env, tenantId: string, projectId: strin
           : `Auf dem Rechner „${row.name}“ ist ${need} nicht angemeldet; dieses Projekt verlangt es.`);
       continue;
     }
+    // The plan's quota for this class of work (ADR 0059, Z2): a held-back plan says most, since the machine could work.
+    const accounts = safeAccounts(caps.accounts);
+    const held = await Promise.all(usable.map((entry) => gate(entry, accounts.find((account) => account.coder === entry))));
+    const coder = pickCoder(usable.filter((_entry, index) => held[index] === null), choice);
+    if (!coder) {
+      miss(6, held.find((text) => text !== null) ?? `${machine} schont sein Abo.`, true);
+      continue;
+    }
     if (await env.CONFIG.get(openJobKey(row.id))) {
       miss(5, `${machine} arbeitet gerade an einem anderen Auftrag.`);
       continue;
     }
     return { nodeId: row.id, name: row.name, coder };
   }
-  return { reason: best.reason };
+  return best.throttled ? { reason: best.reason, throttled: true } : { reason: best.reason };
 }
 
 /** A node that can be the developer now; null when none can (findLocalSeat says why). */
@@ -208,8 +277,8 @@ export async function localCoder(env: Env, tenantId: string, projectId: string, 
   return "reason" in seat ? null : seat;
 }
 
-function context(env: Env, pending: Pick<Pending, "tenantId" | "projectId" | "taskId" | "threadId" | "repo">): ToolContext {
-  return { env, tenantId: pending.tenantId, agentId: "developer", threadId: pending.threadId, projectId: pending.projectId, taskId: pending.taskId, repo: pending.repo, budget: new SubrequestBudget() };
+function context(env: Env, pending: Pick<Pending, "tenantId" | "projectId" | "taskId" | "threadId" | "repo" | "agentId">): ToolContext {
+  return { env, tenantId: pending.tenantId, agentId: workerOf(pending), threadId: pending.threadId, projectId: pending.projectId, taskId: pending.taskId, repo: pending.repo, budget: new SubrequestBudget() };
 }
 
 function slug(title: string): string {
@@ -227,7 +296,7 @@ const LOCAL_RULES = [
  * Starts the step on a node instead of the cloud developer. False when no node can take it; the caller then starts
  * the cloud developer as before.
  */
-export async function startLocalImplementation(env: Env, input: { tenantId: string; projectId: string; taskId: string; threadId: string; title: string; prompt: string; branch: string | null; seat?: { nodeId: string; coder: NodeCoder } }): Promise<boolean> {
+export async function startLocalImplementation(env: Env, input: { agentId?: string; tenantId: string; projectId: string; taskId: string; threadId: string; title: string; prompt: string; branch: string | null; seat?: { nodeId: string; coder: NodeCoder } }): Promise<boolean> {
   const coder = input.seat ?? (await localCoder(env, input.tenantId, input.projectId));
   if (!coder) return false;
   const project = await env.DB.prepare("SELECT repo, default_branch, write_mode FROM projects WHERE tenant_id = ? AND id = ? AND status = 'active'")
@@ -236,19 +305,22 @@ export async function startLocalImplementation(env: Env, input: { tenantId: stri
   const task = await env.DB.prepare("SELECT model_tier, escalated FROM tasks WHERE tenant_id = ? AND id = ?").bind(input.tenantId, input.taskId).first<{ model_tier: string | null; escalated: number | null }>();
   const tier = coderTier(task?.model_tier, task?.escalated === 1);
   const [model, account] = await Promise.all([coderModel(env, input.tenantId, coder.coder, tier), coderAccount(env, input.tenantId, coder.nodeId, coder.coder)]);
-  const branch = input.branch ?? `agent/${slug(input.title)}-${input.taskId.slice(0, 6)}`;
+  // A new branch carries the ticket's key (ADR 0062, N4); without a key the old pattern stays.
+  const ticket = await ticketOf(env, input.tenantId, input.taskId);
+  const branch = input.branch ?? (ticket ? ticketBranch(ticket) : `agent/${slug(input.title)}-${input.taskId.slice(0, 6)}`);
   const ctx = context(env, { ...input, repo: project.repo });
   // Continue on the ticket's branch when it exists; otherwise start from the branch the PR will target.
   const base = project.write_mode === "dev-first" ? "dev" : project.default_branch || "main";
   const sha = await gh<{ object: { sha: string } }>(ctx, `/repos/${project.repo}/git/ref/heads/${branch}`)
     .then((ref) => ref.object.sha)
-    .catch(async () => (await gh<{ object: { sha: string } }>(ctx, `/repos/${project.repo}/git/ref/heads/${base}`)).object.sha);
+    // No branch yet: the head of the target branch, or the fixed commit of a task of the regression collection.
+    .catch(async () => (await taskBaseSha(env, input.tenantId, input.taskId)) ?? (await gh<{ object: { sha: string } }>(ctx, `/repos/${project.repo}/git/ref/heads/${base}`)).object.sha);
 
   const id = crypto.randomUUID();
   const token = [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   const grant: SourceGrant = { tenantId: input.tenantId, nodeId: coder.nodeId, repo: project.repo, sha, tokenHash: await digest(token) };
   const runId = crypto.randomUUID();
-  const pending: Pending = { tenantId: input.tenantId, nodeId: coder.nodeId, coder: coder.coder, model, account, projectId: input.projectId, taskId: input.taskId, threadId: input.threadId, runId, repo: project.repo, branch, title: input.title, sha };
+  const pending: Pending = { agentId: input.agentId ?? "developer", tenantId: input.tenantId, nodeId: coder.nodeId, coder: coder.coder, model, account, projectId: input.projectId, taskId: input.taskId, threadId: input.threadId, runId, repo: project.repo, branch, title: input.title, sha };
   const ttl = IMPLEMENT_SECONDS + 15 * 60;
   await Promise.all([
     env.CONFIG.put(sourceGrantKey(id), JSON.stringify(grant), { expirationTtl: ttl }),
@@ -273,10 +345,10 @@ export async function startLocalImplementation(env: Env, input: { tenantId: stri
     await Promise.all([env.CONFIG.delete(sourceGrantKey(id)), env.CONFIG.delete(pendingKey(id)), env.CONFIG.delete(openJobKey(coder.nodeId))]);
     return false;
   }
-  await startRun(env, { id: runId, tenantId: input.tenantId, agentId: "developer", projectId: input.projectId, threadId: input.threadId, taskId: input.taskId, kind: "task", startedAt: Date.now(), seatId: nodeSeat(coder.nodeId), coder: coder.coder, account });
+  await startRun(env, { id: runId, tenantId: input.tenantId, agentId: pending.agentId ?? "developer", projectId: input.projectId, threadId: input.threadId, taskId: input.taskId, kind: "task", startedAt: Date.now(), seatId: nodeSeat(coder.nodeId), coder: coder.coder, account });
   await emit(env, {
     tenantId: input.tenantId,
-    agentId: "developer",
+    agentId: workerOf(pending),
     threadId: input.threadId,
     taskId: input.taskId,
     projectId: input.projectId,
@@ -304,7 +376,8 @@ export function committable(files: ChangedFile[]): ChangedFile[] | string {
  * as it is now, not as it was when the job started. What needs Ugur becomes an ordinary approval with the exact
  * arguments; the step then waits for him. Null when it waits.
  */
-async function underPolicy<T>(env: Env, ctx: ToolContext, pending: Pending, tool: "repo_commit_files" | "repo_open_pull_request", args: Record<string, unknown>): Promise<T | null> {
+async function underPolicy<T>(env: Env, ctx: ToolContext, follow: FollowUp, tool: "repo_commit_files" | "repo_open_pull_request", args: Record<string, unknown>): Promise<T | null> {
+  const { pending } = follow;
   const target = toolByName(tool);
   if (!target) throw new Error("GitHub-Werkzeuge fehlen.");
   const { tenantId, projectId, threadId, taskId, runId, repo } = pending;
@@ -312,14 +385,14 @@ async function underPolicy<T>(env: Env, ctx: ToolContext, pending: Pending, tool
     .bind(tenantId, projectId).first<{ default_branch: string | null; write_mode: string | null }>();
   if (!project) throw new Error("Projekt nicht aktiv.");
   const writeMode = project.write_mode === "dev-first" ? "dev-first" as const : "pr-only" as const;
-  const { level, projectLevel } = await agentLevel(env.DB, tenantId, projectId, "developer");
+  const { level, projectLevel } = await agentLevel(env.DB, tenantId, projectId, workerOf(pending));
   const decision = decide({ tool, args, writes: true, needsProject: true, repo, level, projectLevel, writeMode });
   if (decision.decision === "allow") {
-    await recordDecision(env.DB, { tenantId, runId, threadId, agentId: "developer", projectId, tool, decision });
+    await recordDecision(env.DB, { tenantId, runId, threadId, agentId: workerOf(pending), projectId, tool, decision });
     return (await target.run(args, ctx)) as T;
   }
   const approvalId = decision.decision === "approve" ? crypto.randomUUID() : null;
-  await recordDecision(env.DB, { tenantId, runId, threadId, agentId: "developer", projectId, tool, decision, approvalId });
+  await recordDecision(env.DB, { tenantId, runId, threadId, agentId: workerOf(pending), projectId, tool, decision, approvalId });
   if (!approvalId) throw new Error(decision.reason);
   const card = describeApproval(tool, args, { writeMode, defaultBranch: project.default_branch ?? undefined });
   await env.DB.prepare(
@@ -327,21 +400,22 @@ async function underPolicy<T>(env: Env, ctx: ToolContext, pending: Pending, tool
      VALUES (?, ?, 'developer', ?, ?, ?, ?, ?, ?, ?, unixepoch() + ?)`,
   ).bind(
     approvalId, tenantId, threadId, taskId, tool,
-    JSON.stringify({ args, projectId, repo, policy: { class: decision.class, level: decision.level, version: decision.policyVersion } }),
+    JSON.stringify({ args, projectId, repo, policy: { class: decision.class, level: decision.level, version: decision.policyVersion }, follow }),
     card.summary, card.risk, JSON.stringify([...card.warnings, `Regel: ${decision.reason}`]), APPROVAL_TTL_SECONDS,
   ).run();
-  await emit(env, { tenantId, agentId: "developer", threadId, taskId, projectId, type: "approval_requested", data: { approvalId, tool, summary: card.summary, risk: card.risk, source: "node" } });
+  await emit(env, { tenantId, agentId: workerOf(pending), threadId, taskId, projectId, type: "approval_requested", data: { approvalId, tool, summary: card.summary, risk: card.risk, source: "node" } });
   return null;
 }
 
 /** Opens the ticket's pull request unless the branch already has an open one. False when it waits for Ugur. */
-async function ensurePullRequest(env: Env, ctx: ToolContext, pending: Pending, result: ImplementResult): Promise<boolean> {
+async function ensurePullRequest(env: Env, ctx: ToolContext, follow: FollowUp): Promise<boolean> {
+  const { pending } = follow;
   const owner = pending.repo.split("/")[0] ?? "";
   const open = await gh<{ number: number }[]>(ctx, `/repos/${pending.repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${pending.branch}`)}&per_page=1`);
   if (open.length) return true;
-  const pull = await underPolicy<{ number: number }>(env, ctx, pending, "repo_open_pull_request", { branch: pending.branch, title: pending.title.slice(0, 120), body: `${result.summary.slice(0, 6_000)}\n\nLokal umgesetzt (${CODER_LABELS[coderOf(pending)]} auf dem Node des Owners), Prüfung auf dem Node: ${result.verify.state}.` });
+  const pull = await underPolicy<{ number: number }>(env, ctx, follow, "repo_open_pull_request", { branch: pending.branch, title: pending.title.slice(0, 120), body: `${follow.summary}\n\nLokal umgesetzt (${CODER_LABELS[coderOf(pending)]} auf dem Node des Owners), Prüfung auf dem Node: ${follow.verify}.` });
   if (!pull) return false;
-  await recordToolCall(env, { tenantId: pending.tenantId, runId: pending.runId, agentId: "developer", projectId: pending.projectId, tool: "repo_open_pull_request", argsPreview: JSON.stringify({ branch: pending.branch }), ok: true, resultPreview: JSON.stringify(pull) });
+  await recordToolCall(env, { tenantId: pending.tenantId, runId: pending.runId, agentId: workerOf(pending), projectId: pending.projectId, tool: "repo_open_pull_request", argsPreview: JSON.stringify({ branch: pending.branch }), ok: true, resultPreview: JSON.stringify(pull) });
   return true;
 }
 
@@ -360,8 +434,8 @@ async function deliverUnchanged(env: Env, ctx: ToolContext, pending: Pending, re
   if (head !== pending.sha) return false;
   const compare = await gh<{ ahead_by: number }>(ctx, `/repos/${pending.repo}/compare/${encodeURIComponent(base)}...${pending.sha}`);
   if (!compare.ahead_by) return false;
-  await emit(env, { tenantId: pending.tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "code_verified", data: { way: "node", state: result.verify.state, ref: pending.branch, commit: pending.sha } });
-  await ensurePullRequest(env, ctx, pending, result);
+  await emit(env, { tenantId: pending.tenantId, agentId: workerOf(pending), threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "code_verified", data: { way: "node", state: result.verify.state, ref: pending.branch, commit: pending.sha } });
+  await ensurePullRequest(env, ctx, followUpOf(pending, result, 0));
   return true;
 }
 
@@ -390,7 +464,7 @@ async function deliver(env: Env, tenantId: string, nodeId: string, result: Imple
   await Promise.all([env.CONFIG.delete(pendingKey(result.id)), env.CONFIG.delete(sourceGrantKey(result.id)), env.CONFIG.delete(openJobKey(nodeId))]);
 
   const finish = async (outcome: "done" | "failed", output: string) => {
-    await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "message", data: { text: output.slice(0, 8_000) } });
+    await emit(env, { tenantId, agentId: workerOf(pending), threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "message", data: { text: output.slice(0, 8_000) }, runId: pending.runId });
     await finishRun(env, tenantId, pending.runId, outcome === "done" ? "done" : "failed", { outcome: output.slice(0, 500) });
     await stepFinished(env, { tenantId, threadId: pending.threadId, outcome, output });
   };
@@ -399,17 +473,17 @@ async function deliver(env: Env, tenantId: string, nodeId: string, result: Imple
   const open = await env.DB.prepare("SELECT 1 FROM workflow_steps WHERE tenant_id = ? AND thread_id = ? AND status IN ('running', 'waiting_approval')").bind(tenantId, pending.threadId).first();
   if (!open) {
     await finishRun(env, tenantId, pending.runId, "failed", { outcome: "Antwort des Nodes kam nach dem Ende des Schritts und wurde verworfen." });
-    await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "local_implementation", data: { phase: "discarded", jobId: result.id, reason: "step_closed" } });
+    await emit(env, { tenantId, agentId: workerOf(pending), threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "local_implementation", data: { phase: "discarded", jobId: result.id, reason: "step_closed" } });
     return;
   }
 
   // No quota or no sign-in: nobody's work failed. The CLI is left out for a while and the step runs again, with another
   // CLI, on another machine or in the cloud, under the rule of a lost job (once by itself, then Ugur decides).
   if (!result.ok && result.reason) {
-    const cause = coderLostCause(coderOf(pending), result.reason);
-    await env.CONFIG.put(coderOutKey(nodeId, coderOf(pending)), result.reason, { expirationTtl: CODER_OUT_SECONDS });
+    const pause = await pauseCoder(env, tenantId, nodeId, coderOf(pending), result.reason, result.summary);
+    const cause = `${coderLostCause(coderOf(pending), result.reason)}${result.reason === "limit" ? ` ${pauseText(pause)}` : ""}`;
     await finishRun(env, tenantId, pending.runId, "failed", { outcome: `${cause} ${result.summary}`.slice(0, 500) });
-    await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "local_implementation", data: { phase: "lost", jobId: result.id, nodeId, coder: coderOf(pending), reason: cause } });
+    await emit(env, { tenantId, agentId: workerOf(pending), threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "local_implementation", data: { phase: "lost", jobId: result.id, nodeId, coder: coderOf(pending), reason: cause } });
     await stepLost(env, { tenantId, threadId: pending.threadId, cause });
     return;
   }
@@ -433,22 +507,63 @@ async function deliver(env: Env, tenantId: string, nodeId: string, result: Imple
   }
   try {
     const message = `${pending.title}`.slice(0, 120);
-    const committed = await underPolicy<{ commit: string }>(env, ctx, pending, "repo_commit_files", { branch: pending.branch, message, files });
+    const follow = followUpOf(pending, result, files.length);
+    const committed = await underPolicy<{ commit: string }>(env, ctx, follow, "repo_commit_files", { branch: pending.branch, message, files });
     if (!committed) {
       // The step stays open for Ugur's decision (stepFinished sees the pending approval); nothing reached GitHub.
       await finish("done", `${result.summary}\n\nDer Commit auf ${pending.branch} braucht Ugurs Freigabe. Prüfung auf dem Node: ${result.verify.state}.`);
       return;
     }
-    await recordToolCall(env, { tenantId, runId: pending.runId, agentId: "developer", projectId: pending.projectId, tool: "repo_commit_files", argsPreview: JSON.stringify({ branch: pending.branch, message, files: files.length }), ok: true, resultPreview: JSON.stringify({ commit: committed.commit }) });
+    await recordToolCall(env, { tenantId, runId: pending.runId, agentId: workerOf(pending), projectId: pending.projectId, tool: "repo_commit_files", argsPreview: JSON.stringify({ branch: pending.branch, message, files: files.length }), ok: true, resultPreview: JSON.stringify({ commit: committed.commit }) });
 
-    // The node checked exactly the tree that was committed: that run is the evidence for this commit.
-    await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "code_verified", data: { way: "node", state: result.verify.state, ref: pending.branch, commit: committed.commit } });
-    await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "local_implementation", data: { phase: "committed", jobId: result.id, commit: committed.commit, files: files.length, verify: result.verify.state, durationMs: result.durationMs } });
-    await ensurePullRequest(env, ctx, pending, result);
-    const checks = result.verify.steps.map((step) => `${step.name}: Exit ${step.exitCode}`).join(", ");
-    await finish("done", `${result.summary}\n\nCommit ${committed.commit.slice(0, 7)} auf ${pending.branch}, Prüfung auf dem Node: ${result.verify.state}${checks ? ` (${checks})` : ""}.`);
+    await committedOnBranch(env, follow, committed.commit);
+    await ensurePullRequest(env, ctx, follow);
+    await finish("done", `${result.summary}\n\n${commitLine(follow, committed.commit)}`);
   } catch (error) {
     await finish("failed", `Lokale Umsetzung: Commit oder Pull Request gescheitert: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/** The node checked exactly the tree that was committed: that run is the evidence for this commit. */
+async function committedOnBranch(env: Env, follow: FollowUp, commit: string): Promise<void> {
+  const { pending } = follow;
+  const where = { tenantId: pending.tenantId, agentId: workerOf(pending), threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId };
+  await emit(env, { ...where, type: "code_verified", data: { way: "node", state: follow.verify, ref: pending.branch, commit } });
+  await emit(env, { ...where, type: "local_implementation", data: { phase: "committed", jobId: follow.jobId, commit, files: follow.files, verify: follow.verify, durationMs: follow.durationMs } });
+}
+
+const commitLine = (follow: FollowUp, commit: string) =>
+  `Commit ${commit.slice(0, 7)} auf ${follow.pending.branch}, Prüfung auf dem Node: ${follow.verify}${follow.checks ? ` (${follow.checks})` : ""}.`;
+
+/**
+ * Ugur approved a call of a node's delivery and it ran (index.ts, decideApproval). What the delivery still lacked
+ * happens here, as it would have without the approval: after a commit its evidence and the pull request, then the step
+ * ends and the workflow's guards decide. Nobody else works on it: before, the cloud developer was woken for this, took
+ * the ticket over from the machine and spent a run on saying that the pull request is open (03.12.2026). A pull
+ * request that needs Ugur in turn keeps the step waiting, now for that approval.
+ */
+export async function continueAfterApproval(env: Env, tenantId: string, follow: FollowUp, tool: string, outcome: unknown): Promise<void> {
+  const { pending } = follow;
+  if (pending.tenantId !== tenantId) return;
+  const open = await env.DB.prepare("SELECT 1 FROM workflow_steps WHERE tenant_id = ? AND thread_id = ? AND status IN ('running', 'waiting_approval')").bind(tenantId, pending.threadId).first();
+  if (!open) return;
+  const finish = async (result: "done" | "failed", text: string) => {
+    await emit(env, { tenantId, agentId: workerOf(pending), threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "message", data: { text: text.slice(0, 8_000) } });
+    await stepFinished(env, { tenantId, threadId: pending.threadId, outcome: result, output: text });
+  };
+  try {
+    if (tool === "repo_commit_files") {
+      const commit = (outcome as { commit?: unknown } | null)?.commit;
+      if (typeof commit !== "string") throw new Error("der freigegebene Commit kam ohne Commit-ID zurück");
+      await committedOnBranch(env, follow, commit);
+      const pull = (await ensurePullRequest(env, context(env, pending), follow)) ? "" : " Der Pull Request wartet auf deine Freigabe.";
+      await finish("done", `${follow.summary}\n\nNach deiner Freigabe: ${commitLine(follow, commit)}${pull}`);
+      return;
+    }
+    const number = (outcome as { number?: unknown } | null)?.number;
+    await finish("done", `${follow.summary}\n\nNach deiner Freigabe ist der Pull Request${typeof number === "number" ? ` #${number}` : ""} offen. Prüfung auf dem Node: ${follow.verify}.`);
+  } catch (error) {
+    await finish("failed", `Lokale Umsetzung nach deiner Freigabe: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
@@ -469,7 +584,7 @@ export async function localImplementationProgress(env: Env, tenantId: string, no
   const open = await openJob(env, tenantId, nodeId);
   if (!open || open.id !== progress.id || !IMPLEMENT_PHASES.includes(progress.phase as ImplementPhase)) return false;
   const { pending } = open;
-  await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "local_implementation", data: { phase: "progress", step: progress.phase, jobId: open.id, nodeId } });
+  await emit(env, { tenantId, agentId: workerOf(pending), threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "local_implementation", data: { phase: "progress", step: progress.phase, jobId: open.id, nodeId } });
   return true;
 }
 
@@ -487,10 +602,15 @@ export async function localImplementationTranscript(env: Env, tenantId: string, 
   if (!items.length) return false;
   const { pending } = open;
   const live = batchedLive(env);
+  const worker = { coder: coderOf(pending), model: pending.model, account: pending.account };
   for (const item of items) {
+    if (item.kind === "limit") {
+      await recordCoderLimit(env, tenantId, worker, item);
+      continue;
+    }
     await emit(live.env, {
       tenantId,
-      agentId: "developer",
+      agentId: workerOf(pending),
       threadId: pending.threadId,
       taskId: pending.taskId,
       projectId: pending.projectId,
@@ -498,7 +618,7 @@ export async function localImplementationTranscript(env: Env, tenantId: string, 
       data: { ...item, jobId: open.id, nodeId, coder: coderOf(pending) },
       ...(item.kind === "usage" ? { tokensIn: item.tokensIn, tokensOut: item.tokensOut } : {}),
     });
-    if (item.kind === "usage") await recordCoderUsage(env, pending, { coder: coderOf(pending), model: pending.model, account: pending.account }, item);
+    if (item.kind === "usage") await recordCoderUsage(env, pending, worker, item);
   }
   await live.flush();
   return true;
@@ -511,7 +631,7 @@ export async function localImplementationDelta(env: Env, tenantId: string, nodeI
   if (!open || open.id !== message.id) return false;
   const hub = hubObjectName(tenantId);
   if (!(await watched(env, hub))) return false;
-  const payload = JSON.stringify({ type: "delta", agentId: "developer", threadId: open.pending.threadId, seatId: nodeSeat(nodeId), text: message.text.slice(0, 8_000) });
+  const payload = JSON.stringify({ type: "delta", agentId: workerOf(open.pending), threadId: open.pending.threadId, seatId: nodeSeat(nodeId), text: message.text.slice(0, 8_000) });
   await env.HUB.get(hub).broadcast(payload).catch((error: unknown) => console.error("coder delta broadcast failed", error));
   return true;
 }
@@ -554,7 +674,7 @@ export async function localImplementationLost(env: Env, tenantId: string, nodeId
   const { pending } = open;
   await Promise.all([env.CONFIG.delete(pendingKey(open.id)), env.CONFIG.delete(sourceGrantKey(open.id)), env.CONFIG.delete(openJobKey(nodeId))]);
   await finishRun(env, tenantId, pending.runId, "failed", { outcome: cause.slice(0, 500) });
-  await emit(env, { tenantId, agentId: "developer", threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "local_implementation", data: { phase: "lost", jobId: open.id, nodeId, reason: cause } });
+  await emit(env, { tenantId, agentId: workerOf(pending), threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "local_implementation", data: { phase: "lost", jobId: open.id, nodeId, reason: cause } });
   await stepLost(env, { tenantId, threadId: pending.threadId, cause });
   await machineFree(env, tenantId);
   return true;

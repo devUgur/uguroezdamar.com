@@ -1,6 +1,7 @@
 "use client";
 
-import { memo, type RefObject } from "react";
+import { memo, useMemo, type RefObject } from "react";
+import { AudioLinesIcon, EarIcon } from "lucide-react";
 import { cn } from "@ugur/core";
 import type { AgentSummary, OfficeScope } from "../../types";
 import type { OfficeSimulation } from "../../world/simulation";
@@ -8,8 +9,10 @@ import type { ShownBubble } from "../bubbles/bubbles";
 import { SpeechBubbles } from "../bubbles/SpeechBubbles";
 import { ProjectName } from "../projects/marks";
 import type { AgentLiveState } from "../office/agentState";
+import { useTalkPresence, type TalkPart } from "../talk/presence";
 import { CAPTION_LABEL } from "./captions";
-import type { LabelElements } from "./labels";
+import type { NameTags } from "../hud/stagePrefs";
+import { wearsName, type LabelElements } from "./labels";
 import { useCaption } from "./useOfficeSimulation";
 
 interface LabelProps {
@@ -17,24 +20,32 @@ interface LabelProps {
   state: AgentLiveState | undefined;
   simulation: OfficeSimulation;
   selected: boolean;
+  /** Under the pointer: named like whoever is selected. */
+  hovered: boolean;
   elements: RefObject<LabelElements>;
   /** Rising speech bubbles; undefined while they are switched off, and the short bubble of the state is shown. */
   bubbles: readonly ShownBubble[] | undefined;
+  /** Names by person, for whoever a bubble is said to. */
+  names: Readonly<Record<string, string>>;
+  /** A double click on a bubble. */
+  onOpen?: (personId: string) => void;
   /** Only the bubbles: the names are switched off. */
   nameless: boolean;
   /** The project of the ticket at hand. */
   projectId: string | null;
   /** That project is not the one of the scope. */
   elsewhere: boolean;
+  /** The owner talks with this person aloud: whether they speak or listen at this moment. */
+  talk: TalkPart | null;
 }
 
 const NONE: readonly ShownBubble[] = [];
 
 /** Agents on a pause show only their name, so work stands out. */
-const Label = memo(function Label({ agent, state, simulation, selected, elements, bubbles, nameless, projectId, elsewhere }: LabelProps) {
+const Label = memo(function Label({ agent, state, simulation, selected, hovered, elements, bubbles, names, onOpen, nameless, projectId, elsewhere, talk }: LabelProps) {
   const caption = useCaption(simulation, agent.id);
   const activity = state?.activity ?? "idle";
-  const detailed = activity !== "idle" || caption === "handoff" || caption === "toMeeting" || selected;
+  const detailed = activity !== "idle" || caption === "handoff" || caption === "toMeeting" || selected || hovered || talk !== null;
   return (
     <div
       ref={(element) => {
@@ -43,12 +54,18 @@ const Label = memo(function Label({ agent, state, simulation, selected, elements
       }}
       className={cn("invisible absolute left-0 top-0 flex flex-col items-center gap-1 whitespace-nowrap will-change-transform select-none", detailed && "z-10", elsewhere && !selected && "opacity-45")}
     >
-      {bubbles ? <SpeechBubbles bubbles={bubbles} speaker={agent} /> : null}
+      {bubbles ? <SpeechBubbles bubbles={bubbles} speaker={agent} names={names} onOpen={onOpen} /> : null}
       {!bubbles && state?.bubble ? <div className="max-w-56 truncate rounded-md border border-border bg-card px-2 py-1 text-xs shadow-sm">{state.bubble}</div> : null}
       {activity === "waiting" ? <span className="text-xl font-bold leading-none text-primary">!</span> : null}
+      {talk ? (
+        <span className={cn("flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.6875rem] font-medium shadow-sm", talk === "talk" ? "bg-primary text-primary-foreground" : "border border-border bg-card text-muted-foreground")}>
+          {talk === "talk" ? <AudioLinesIcon className="size-3 motion-safe:animate-pulse" /> : <EarIcon className="size-3" />}
+          {talk === "talk" ? "spricht mit dir" : "hört dir zu"}
+        </span>
+      ) : null}
       <div className={cn("rounded px-1.5 py-0.5 text-center", nameless && "hidden", detailed ? "bg-background/90 text-xs shadow-sm" : "bg-background/60 text-[0.6875rem]")}>
         <span className={detailed ? "font-semibold" : "text-muted-foreground"}>{agent.name}</span>
-        {detailed && caption ? <span className={cn("ml-1", activity === "error" ? "rounded bg-destructive px-1 text-destructive-foreground" : "text-muted-foreground")}>{CAPTION_LABEL[caption]}</span> : null}
+        {detailed && caption && !talk ? <span className={cn("ml-1", activity === "error" ? "rounded bg-destructive px-1 text-destructive-foreground" : "text-muted-foreground")}>{CAPTION_LABEL[caption]}</span> : null}
         {projectId && activity !== "idle" ? <ProjectName id={projectId} className="flex max-w-40 justify-center text-[0.6875rem] text-muted-foreground" /> : null}
       </div>
     </div>
@@ -60,21 +77,28 @@ interface FigureLabelsProps {
   states: Record<string, AgentLiveState>;
   simulation: OfficeSimulation;
   selectedId: string | null;
+  /** The figure under the pointer, or null. */
+  hoveredId: string | null;
   elements: RefObject<LabelElements>;
-  /** Everybody, only who works or waits, or nobody. */
-  mode: "all" | "work" | "none";
+  /** Who wears a name tag (Settings → Darstellung). */
+  mode: NameTags;
   /** Speech bubbles by person; null while they are switched off. */
   bubbles: Readonly<Record<string, readonly ShownBubble[]>> | null;
   /** The project everybody works in, by person. */
   work: Readonly<Record<string, string | null>>;
   scope: OfficeScope;
+  /** A double click on somebody's bubble: their history is asked for. */
+  onBubble?: (personId: string) => void;
 }
 
 /** Name, state and speech bubble of every figure as ordinary DOM above the 3D canvas; the scene moves them. */
-export function FigureLabels({ agents, states, simulation, selectedId, elements, mode, bubbles, work, scope }: FigureLabelsProps) {
-  const named = (id: string) => mode === "all" || (mode === "work" && (id === selectedId || (states[id]?.activity ?? "idle") !== "idle"));
-  // Whoever speaks is shown, also when names are off: then only the bubbles.
-  const shown = agents.filter(({ id }) => named(id) || bubbles?.[id]?.length);
+export function FigureLabels({ agents, states, simulation, selectedId, hoveredId, elements, mode, bubbles, work, scope, onBubble }: FigureLabelsProps) {
+  const talk = useTalkPresence();
+  const named = (id: string) => wearsName({ mode, selected: id === selectedId, hovered: id === hoveredId, busy: (states[id]?.activity ?? "idle") !== "idle" });
+  // Whoever speaks or waits for the owner is shown also without a name: then only the bubbles or the "!".
+  const shown = agents.filter(({ id }) => named(id) || bubbles?.[id]?.length || states[id]?.activity === "waiting" || talk?.partner === id);
+  // A developer at a seat is also found by his role, which is how the API names him.
+  const names = useMemo(() => Object.fromEntries(agents.flatMap(({ id, name }) => [[id.split("@")[0] ?? id, name], [id, name]])), [agents]);
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
       {shown.map((agent) => (
@@ -84,10 +108,14 @@ export function FigureLabels({ agents, states, simulation, selectedId, elements,
           state={states[agent.id]}
           simulation={simulation}
           selected={selectedId === agent.id}
+          hovered={hoveredId === agent.id}
           elements={elements}
           bubbles={bubbles ? (bubbles[agent.id] ?? NONE) : undefined}
-          nameless={!named(agent.id)}
+          names={names}
+          onOpen={onBubble}
+          nameless={!named(agent.id) && talk?.partner !== agent.id}
           projectId={work[agent.id] ?? null}
+          talk={talk?.partner === agent.id ? talk.part : null}
           elsewhere={Boolean(scope && work[agent.id] && work[agent.id] !== scope && (states[agent.id]?.activity ?? "idle") !== "idle")}
         />
       ))}

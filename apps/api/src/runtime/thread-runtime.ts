@@ -1,5 +1,6 @@
 import { loadAgentSettings, stepsOf } from "../agents/settings.ts";
 import type { ThreadSummary } from "./context.ts";
+import { serverToolsFor } from "../mcp/servers.ts";
 import { finishRun, recordModelCall, recordToolCall, setRunSeat, startRun } from "../usage/ledger.ts";
 import { budgetBlock } from "../work/limits.ts";
 import { spentToday } from "../usage/daily.ts";
@@ -14,6 +15,7 @@ import { loadGithubApp } from "../github/app-store.ts";
 import { emit } from "../events.ts";
 import type { ChatMessage } from "../models/port.ts";
 import { ModelRouter, type PinnedModel, type RoutedResult } from "../models/router.ts";
+import { TALK_ALIAS } from "../models/config.ts";
 import { OWNER_TENANT } from "../tenancy.ts";
 import { BudgetExhausted, SubrequestBudget } from "./budget.ts";
 import { HISTORY_LIMIT, STALE_RUN_MS } from "./limits.ts";
@@ -21,15 +23,29 @@ import { DeltaBuffer } from "./delta-buffer.ts";
 import { finishTaskRun } from "./task-outcome.ts";
 import { SUMMARY, ThreadMemory } from "./thread-memory.ts";
 import { runAgentLoop, type LoopEvent } from "./loop.ts";
-import type { Accepted, AgentRuntimePort, AgentStatus, ChatInput, MachineAnswer, ResumeInput } from "./port.ts";
-import { abandonLocalAsk, startLocalAsk } from "../nodes/ask.ts";
+import type { Accepted, AgentRuntimePort, AgentStatus, ChatInput, MachineAnswer, NoticeInput, ResumeInput } from "./port.ts";
+import { abandonLocalAsk, type MachinePurpose, startLocalAsk } from "../nodes/ask.ts";
+import { DESIGNER } from "../workflow/design.ts";
+import { fileMachinePlan, planDraftEmpty } from "../nodes/plan.ts";
+import { producedBy } from "../workflow/flows.ts";
+import { goalIn } from "../workflow/onboarding.ts";
+import { patchIn } from "../workflow/review.ts";
+import { PLANNER } from "../workflow/planning.ts";
 import { nodeSeat } from "../work/seats.ts";
 import { projectMemories } from "../tools/workspace.ts";
 import type { ToolContext } from "../tools/port.ts";
 import { toolsByName } from "../tools/registry.ts";
-import { conversationRule, TEAM_STATUS } from "../tools/team.ts";
+import { conversationRule, DELEGATE, interjectionNote, SITUATION, TEAM_STATUS, voiceRule, WORK_AMEND } from "../tools/team.ts";
+import { CHOICES_TOOL, optionsFromSituation, type NextOption } from "../work/choices.ts";
+import { reportConversation } from "../work/delegation-report.ts";
+import type { NextStep } from "../work/situation.ts";
 import { PLAN_REVISE, planConversationTools } from "../tools/work.ts";
 import { planConversation } from "../work/plan.ts";
+
+/** What a planner step on a machine writes, by what the step produces (orchestration plan O1); other steps stay in the cloud. */
+const MACHINE_PURPOSE: Record<string, MachinePurpose> = { plan: "plan", goal: "goal", patch: "review", design: "design" };
+/** Who may hand a step to a machine: the planner its plan, goal and review; the Designer its design (O4). */
+const MACHINE_AGENT: Record<MachinePurpose, string> = { plan: PLANNER, goal: PLANNER, review: PLANNER, design: DESIGNER };
 
 export type { ChatInput, ResumeInput } from "./port.ts";
 /** Kept here for callers from before the split (ADR 0056, A4). */
@@ -66,7 +82,7 @@ interface RunState {
   /** The run was offered to the machine of its conversation (ADR 0055); a later stage does not offer it again. */
   placed?: boolean;
   /** The question a machine answers for this run. While it is set no stage runs: the run waits for machineAnswer(). */
-  machine?: { jobId: string; nodeId: string; deadline: number };
+  machine?: { jobId: string; nodeId: string; deadline: number; purpose?: MachinePurpose };
   /** Why the cloud answers a conversation that belongs to a machine; the answer opens with it. */
   cloudReason?: string;
 }
@@ -76,6 +92,18 @@ export const cloudNotice = (reason: string) => `Aus der Cloud beantwortet: ${rea
 
 const RUN = "run";
 const INBOX = "inbox";
+/** How the owner talks with this thread at the moment (ADR 0060); see VoiceState. */
+const VOICE = "voice";
+interface VoiceState {
+  /** His last message was spoken: the answer is heard, not read. */
+  spoken: boolean;
+  /** He spoke into a run: it reads his words at its next step, not after its end. */
+  cutIn?: boolean;
+  /** The sentence he heard last when he cut in. */
+  cutOff?: string;
+}
+/** Notes of the platform that came while a run was going (orchestration plan O2); they follow its answer. */
+const NOTICES = "notices";
 /** Private repositories whose content entered this thread (legacy: true); see ToolContext.markPrivate. */
 type PrivateMark = boolean | string[];
 /** Set once private repository content entered this thread; see ToolContext.markPrivate. */
@@ -112,9 +140,68 @@ export class ThreadRuntime implements AgentRuntimePort {
       projectId: input.projectId,
       taskId: input.taskId,
       type: "user_message",
-      data: { text: input.text },
+      data: { text: input.text, ...(input.voice ? { spoken: true } : {}) },
     });
+    // Spoken into a run, or after the owner cut the voice off: the agent is told so at its next step. A typed message
+    // ends the speaking; the thread of a ticket never speaks. Stored before the run can begin.
+    if (input.voice && !input.taskId) {
+      const cutIn = input.voice.cutOff !== undefined || Boolean(await this.activeRun());
+      await this.state.put<VoiceState>(VOICE, { spoken: true, ...(cutIn ? { cutIn: true, cutOff: input.voice.cutOff ?? "" } : {}) });
+    } else if ((await this.state.get<VoiceState>(VOICE))?.spoken) {
+      await this.state.put<VoiceState>(VOICE, { spoken: false });
+    }
     return this.enqueue(input.tenantId, input.threadId, input.agentId, input.projectId, input.text, input.taskId);
+  }
+
+  /**
+   * The owner spoke into the run (see VoiceState): his words go into the history now, between two steps, where a tool
+   * call and its result stay together; the note that he cut in is for one model call and is not stored.
+   */
+  private async interjection(): Promise<ChatMessage | null> {
+    const voice = await this.state.get<VoiceState>(VOICE);
+    if (!voice?.cutIn) return null;
+    const inbox = (await this.state.get<string[]>(INBOX)) ?? [];
+    for (const text of inbox) await this.append({ role: "user", content: text });
+    if (inbox.length) await this.state.delete(INBOX);
+    await this.state.put<VoiceState>(VOICE, { spoken: voice.spoken });
+    return { role: "user", content: interjectionNote(voice.cutOff) };
+  }
+
+  /**
+   * What delegated work did, said by the platform without a model (orchestration plan O2). A note never cuts into a
+   * run: while one is going it waits and follows the run's answer, so a tool call and its result stay together.
+   */
+  async notice(input: NoticeInput): Promise<void> {
+    try {
+      if (await this.activeRun()) {
+        const waiting = (await this.state.get<NoticeInput[]>(NOTICES)) ?? [];
+        await this.state.put(NOTICES, [...waiting, input].slice(-10));
+        return;
+      }
+      await this.writeNotice(input);
+    } finally {
+      await this.live.flush();
+    }
+  }
+
+  private async writeNotice(input: NoticeInput): Promise<void> {
+    await this.append({ role: "assistant", content: input.text });
+    await emit(this.env, {
+      tenantId: input.tenantId,
+      threadId: input.threadId,
+      agentId: input.agentId,
+      projectId: input.projectId,
+      type: "message",
+      data: { text: input.text, notice: true, ...(input.next.length ? { next: input.next } : {}) },
+    });
+  }
+
+  /** The notes that waited for the run that just ended. */
+  private async flushNotices(): Promise<void> {
+    const waiting = (await this.state.get<NoticeInput[]>(NOTICES)) ?? [];
+    if (!waiting.length) return;
+    await this.state.delete(NOTICES);
+    for (const input of waiting) await this.writeNotice(input);
   }
 
   /** Called after Ugur decided on an approval: the agent learns the outcome and carries on. */
@@ -162,7 +249,7 @@ export class ThreadRuntime implements AgentRuntimePort {
   async reset(): Promise<void> {
     await this.stop();
     await this.state.messages.clear();
-    await this.state.delete([PRIVATE_THREAD, SUMMARY]);
+    await this.state.delete([PRIVATE_THREAD, SUMMARY, VOICE]);
   }
 
   /** Messages wait in the inbox until a stage boundary, so tool-call sequences stay intact. */
@@ -213,12 +300,41 @@ export class ThreadRuntime implements AgentRuntimePort {
         await this.toCloud(rest, input.text);
         return;
       }
-      const base = { tenantId: run.tenantId, threadId: run.threadId, agentId: run.agentId, projectId: run.projectId };
-      await this.append({ role: "assistant", content: input.text });
-      await emit(this.env, { ...base, type: "message", data: { text: input.text } });
-      if (run.runId) await finishRun(this.env, run.tenantId, run.runId, "done", { steps: 1, stages: 1, outcome: input.text });
+      let text = input.text;
+      // A planning step answered on a machine (ADR 0058, B3): its plan is filed here, or the cloud plans after all.
+      if (run.machine.purpose === "plan" && run.taskId) {
+        const filed = await fileMachinePlan(this.env, { tenantId: run.tenantId, agentId: run.agentId, projectId: run.projectId, initiativeId: run.taskId }, text);
+        if ("reason" in filed) {
+          await this.toCloud(rest, filed.reason);
+          return;
+        }
+        text = filed.text;
+      }
+      // The goal of a project (ADR 0059, Z3): a draft without a sound PRODUCT.md is written by the cloud instead.
+      if (run.machine.purpose === "goal") {
+        const draft = goalIn(text);
+        if (!draft.product) {
+          await this.toCloud(rest, `Der Rechner hat keinen verwendbaren Entwurf der PRODUCT.md geliefert: ${draft.problems.join(" ")}`);
+          return;
+        }
+      }
+      // A review (ADR 0059, Z4): a patch that cannot be read is written by the cloud; whether it fits the plan Ugur sees.
+      if (run.machine.purpose === "review") {
+        const found = patchIn(text);
+        if (!found.patch) {
+          await this.toCloud(rest, `Der Rechner hat keinen lesbaren Patch geliefert: ${found.problems.slice(0, 4).join(" ")}`);
+          return;
+        }
+      }
+      const base = { tenantId: run.tenantId, threadId: run.threadId, agentId: run.agentId, projectId: run.projectId, taskId: run.taskId };
+      await this.append({ role: "assistant", content: text });
+      await emit(this.env, { ...base, type: "message", data: { text }, runId: run.runId });
+      if (run.runId) await finishRun(this.env, run.tenantId, run.runId, "done", { steps: 1, stages: 1, outcome: text });
       await this.state.delete(RUN);
       await this.scheduler.cancel();
+      await this.ended(run, "done", text);
+      // A step's run ends its step, as a cloud run does in stageAlarm.
+      if (run.taskId && !((await this.state.get<string[]>(INBOX)) ?? []).length) await finishTaskRun(this.env, rest, "done", text);
       await this.startQueued(base);
     } finally {
       await this.live.flush();
@@ -232,6 +348,17 @@ export class ThreadRuntime implements AgentRuntimePort {
     const now = Date.now();
     await this.state.put<RunState>(RUN, { ...run, placed: true, cloudReason: reason, touchedAt: now });
     await this.scheduler.wakeAt(now);
+  }
+
+  /**
+   * After a run: the notes that waited for it, and, when this conversation is delegated work, its report to the
+   * conversation it came from. A report that fails does not fail the run.
+   */
+  private async ended(run: RunState, outcome: "done" | "failed", reply: string): Promise<void> {
+    await this.flushNotices();
+    await reportConversation(this.env, { tenantId: run.tenantId ?? OWNER_TENANT, threadId: run.threadId, outcome, reply }).catch((error: unknown) => {
+      console.error("delegation report failed", error instanceof Error ? error.message : error);
+    });
   }
 
   /** Something arrived while a run was finishing: start the next one right away. */
@@ -249,7 +376,9 @@ export class ThreadRuntime implements AgentRuntimePort {
    */
   private async askMachine(run: RunState): Promise<boolean> {
     run.placed = true;
-    if (run.taskId || run.agentId !== "developer" || run.historyFrom === undefined) return false;
+    if (run.historyFrom === undefined) return false;
+    if (run.taskId) return this.planOnMachine(run);
+    if (run.agentId !== "developer") return false;
     const thread = await this.env.DB.prepare("SELECT seat_id FROM threads WHERE tenant_id = ? AND id = ?").bind(run.tenantId, run.threadId).first<{ seat_id: string | null }>();
     if (!thread?.seat_id) return false;
     const from = run.historyFrom;
@@ -277,6 +406,48 @@ export class ThreadRuntime implements AgentRuntimePort {
     if (run.runId) await setRunSeat(this.env, run.tenantId, run.runId, nodeSeat(asked.nodeId), { coder: asked.coder, account: asked.account });
     await this.state.put<RunState>(RUN, { ...run, touchedAt: Date.now() });
     // A fallback only: the machine reports its answer, its loss and its own timeout by itself.
+    await this.scheduler.wakeAt(asked.deadline);
+    return true;
+  }
+
+  /**
+   * Offers the planning step of an initiative to a machine of its project (ADR 0058, B3): the owner's subscription and
+   * its strongest model think, the platform files the plan. No machine, a busy one or a revision with tickets already
+   * started: the cloud planner runs as before, without a word in the plan.
+   */
+  private async planOnMachine(run: RunState): Promise<boolean> {
+    if (!run.taskId || !run.projectId || (run.agentId !== PLANNER && run.agentId !== DESIGNER)) return false;
+    const step = await this.env.DB.prepare(
+      "SELECT s.step, r.kind FROM workflow_steps s JOIN workflow_runs r ON r.id = s.run_id WHERE s.tenant_id = ? AND s.thread_id = ? AND s.status = 'running'",
+    ).bind(run.tenantId, run.threadId).first<{ step: string; kind: string }>();
+    // A plan (only a fresh draft) or a project's goal; every other step stays in the cloud.
+    const purpose = step ? MACHINE_PURPOSE[producedBy(step.kind, step.step) ?? ""] ?? null : null;
+    if (!purpose || MACHINE_AGENT[purpose] !== run.agentId || (purpose === "plan" && !(await planDraftEmpty(this.env, run.tenantId, run.taskId)))) return false;
+    const from = run.historyFrom ?? 0;
+    const prompt = (await this.state.messages.recent(HISTORY_LIMIT))
+      .filter((message) => message.id >= from && message.role === "user" && message.content)
+      .map((message) => message.content ?? "")
+      .join("\n\n");
+    if (!prompt) return false;
+    const asked = await startLocalAsk(this.env, {
+      tenantId: run.tenantId,
+      threadId: run.threadId,
+      projectId: run.projectId,
+      runId: run.runId ?? "",
+      strict: await this.privateRestricted(run.tenantId),
+      history: [],
+      messages: [],
+      plan: { prompt, agentId: run.agentId, purpose },
+    }).catch((error: unknown): { reason: string } => ({ reason: `Der Rechner ließ sich nicht erreichen: ${error instanceof Error ? error.message : String(error)}` }));
+    if ("reason" in asked) {
+      if (!("none" in asked && asked.none)) {
+        await emit(this.env, { tenantId: run.tenantId, threadId: run.threadId, agentId: run.agentId, projectId: run.projectId, type: "local_ask", data: { phase: "cloud", reason: asked.reason, purpose } });
+      }
+      return false;
+    }
+    run.machine = { jobId: asked.jobId, nodeId: asked.nodeId, deadline: asked.deadline, purpose };
+    if (run.runId) await setRunSeat(this.env, run.tenantId, run.runId, nodeSeat(asked.nodeId), { coder: asked.coder, account: asked.account });
+    await this.state.put<RunState>(RUN, { ...run, touchedAt: Date.now() });
     await this.scheduler.wakeAt(asked.deadline);
     return true;
   }
@@ -323,6 +494,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       const hasQueuedMessage = ((await this.state.get<string[]>(INBOX)) ?? []).length > 0;
       if (run.taskId && !hasQueuedMessage) await finishTaskRun(this.env, run, outcome.kind === "done" ? "done" : "failed", outcome.reply);
       await this.state.delete(RUN);
+      await this.ended(run, outcome.kind === "done" ? "done" : "failed", outcome.reply);
       await this.startQueued(base);
     } catch (error) {
       // No rethrow: a retried alarm would repeat side effects. Report and end the run.
@@ -331,6 +503,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       if (run.runId) await finishRun(this.env, run.tenantId, run.runId, "failed", { steps: run.steps, stages: run.stages + 1, outcome: message });
       if (run.taskId) await finishTaskRun(this.env, run, "failed", message).catch(() => undefined);
       await emit(this.env, { ...base, type: "error", data: { message } }).catch(() => undefined);
+      await this.ended(run, "failed", message).catch(() => undefined);
     }
   }
 
@@ -384,7 +557,8 @@ export class ThreadRuntime implements AgentRuntimePort {
           "SELECT effective_alias, model_tier, reasoning, execution_mode, review_level, escalated FROM tasks WHERE tenant_id = ? AND id = ?",
         ).bind(tenantId, run.taskId).first<{ effective_alias: string; model_tier: string; reasoning: string; execution_mode: string; review_level: string; escalated: number }>()
       : null;
-    const effectiveAlias = taskIntelligence?.effective_alias || definition.modelAlias;
+    // The planner keeps its own model (ADR 0058, B3): the initiative's classification is about the wish, not the plan.
+    const effectiveAlias = definition.modelAlias === "planner-strong" ? definition.modelAlias : taskIntelligence?.effective_alias || definition.modelAlias;
     const effectiveEffort = settings.effort
       ?? (taskIntelligence?.reasoning === "high" ? "high" : taskIntelligence?.reasoning === "low" ? "low" : null);
     const pinned = parsePinned(thread?.model);
@@ -395,7 +569,23 @@ export class ThreadRuntime implements AgentRuntimePort {
     let tainted = await this.privateRestricted(tenantId);
     const strictProject = project ? effectivePolicy(project) === "strict" : false;
     const privateContent = () => tainted || strictProject || Boolean(pinned && router.keepsContentPrivate(pinned));
+    // The choice under this run's answer (flow-plan K4): what the agent offered, else what the situation said.
+    let offered: NextOption[] = [];
+    let question: string | undefined;
+    let situationSteps: NextStep[] = [];
+    const conversation = !run.taskId;
     const context: ToolContext = {
+      ...(conversation
+        ? {
+            offerChoices: (options: NextOption[], asked?: string) => {
+              offered = options;
+              question = asked;
+            },
+            noteSituation: (steps: NextStep[]) => {
+              situationSteps = steps;
+            },
+          }
+        : {}),
       env: this.env,
       tenantId,
       agentId,
@@ -413,6 +603,8 @@ export class ThreadRuntime implements AgentRuntimePort {
         if (!tainted) tainted = seen === true || (await anyStrict(this.env, tenantId, next));
       },
     };
+    // Tools of the servers the owner connected for this role (mcp/servers.ts); none where the data policy forbids them.
+    const serverTools = await serverToolsFor(this.env, tenantId, agentId, privateContent);
     // Every stage may run in a fresh object instance: the summary comes from storage, not from memory.
     await this.memory.load(tenantId, agentId, projectId);
     if (run.stages === 0 && run.historyFrom !== undefined) {
@@ -431,6 +623,86 @@ export class ThreadRuntime implements AgentRuntimePort {
     const notice = seat && run.cloudReason ? cloudNotice(run.cloudReason) : null;
     const noticed = (text: string) => (notice && !text.startsWith(notice) ? `${notice}\n\n${text}` : text);
 
+    // One routed model call with its line in the usage ledger. The role's alias may use the thread's pinned model and
+    // the employee's own; the talk model (K2) uses neither, it only answers while nobody chose a model.
+    const callModel = async (alias: string, request: Parameters<ModelRouter["chat"]>[1], onDelta: (text: string) => void) => {
+      const own = alias === effectiveAlias;
+      const started = Date.now();
+      let firstToken: number | null = null;
+      const strict = privateContent();
+      const call = {
+        tenantId,
+        runId: run.runId,
+        agentId,
+        projectId,
+        threadId,
+        taskId: run.taskId,
+        step: currentStep(),
+        alias,
+        strictPolicy: strict,
+        plannedTier: taskIntelligence?.model_tier ?? null,
+        effectiveAlias,
+        escalated: taskIntelligence?.escalated === 1,
+      };
+      let result: RoutedResult;
+      try {
+        result = await router.chat(
+          alias,
+          { ...request, temperature: 0.3, maxTokens: 8192, effort: own ? (effectiveEffort ?? undefined) : undefined },
+          {
+            budget,
+            preferred: own ? (settings.model ?? undefined) : undefined,
+            onDelta: (text) => {
+              firstToken ??= Date.now() - started;
+              onDelta(text);
+            },
+            pinned: own && pinned && router.offers(pinned) ? pinned : undefined,
+            privateContent: strict,
+            // The ticket's class steers how much quality the automatic modes ask for (ADR 0066).
+            tier: own ? (taskIntelligence?.model_tier ?? null) : null,
+            // Work on a task (a workflow step, a ticket) needs a model that can work with tools; a weak one loops.
+            floor: own && Boolean(run.taskId),
+          },
+        );
+      } catch (error) {
+        if (!(error instanceof BudgetExhausted)) {
+          await recordModelCall(this.env, { ...call, provider: "router", model: alias, status: "error", latencyMs: Date.now() - started, error: error instanceof Error ? error.message : String(error) });
+        }
+        throw error;
+      }
+      await recordModelCall(this.env, {
+        ...call,
+        provider: result.target.provider,
+        model: result.target.model,
+        status: "ok",
+        tokensIn: result.usage.inputTokens,
+        tokensOut: result.usage.outputTokens,
+        cacheReadTokens: result.usage.cacheReadTokens,
+        cacheWriteTokens: result.usage.cacheWriteTokens,
+        price: result.price,
+        priceSource: result.priceSource,
+        costUsd: result.costUsd,
+        uncachedUsd: result.uncachedUsd,
+        latencyMs: Date.now() - started,
+        firstTokenMs: firstToken,
+        keySource: result.keySource,
+        attempts: result.attempts,
+      });
+      await deltas.flush();
+      return {
+        message: result.message,
+        usage: result.usage,
+        costUsd: result.costUsd,
+        model: `${result.target.provider}/${result.target.model}`,
+        attempts: result.attempts,
+      };
+    };
+    // A conversation's first step talks on the cheap model when nobody pinned one and the alias has a usable target.
+    // The owner talks by voice (ADR 0060): the answer is written to be heard, and its first words leave at once.
+    const spoken = !run.taskId && !planTalk && (await this.state.get<VoiceState>(VOICE))?.spoken === true;
+    const talkFirst = !run.taskId && !planTalk && run.steps === 0 && !(pinned && router.offers(pinned)) && router.chain(TALK_ALIAS).some((target) => target.available);
+    let talked = false;
+
     const outcome = await runAgentLoop({
       system: {
         role: "system",
@@ -438,83 +710,50 @@ export class ThreadRuntime implements AgentRuntimePort {
           repo,
           projectName: project?.name ?? projectId,
           memories: definition.useProjectMemory === false ? [] : await projectMemories(this.env.DB, tenantId, projectId),
-        }) + (run.taskId ? (planTalk ?? "") : conversationRule(seat ? { ...seat, cloudReason: run.cloudReason } : null)),
+        }) + (run.taskId ? (planTalk ?? "") : conversationRule(seat ? { ...seat, cloudReason: run.cloudReason } : null) + (spoken ? voiceRule() : "")),
       },
       history: {
         recent: () => this.memory.context(run.historyFrom),
         append: (message) => this.append(notice && message.role === "assistant" && !message.toolCalls?.length && typeof message.content === "string" ? { ...message, content: noticed(message.content) } : message),
       },
       model: async (request, onDelta) => {
-        const started = Date.now();
-        let firstToken: number | null = null;
-        const strict = privateContent();
-        const call = {
-          tenantId,
-          runId: run.runId,
-          agentId,
-          projectId,
-          threadId,
-          taskId: run.taskId,
-          step: currentStep(),
-          alias: effectiveAlias,
-          strictPolicy: strict,
-          plannedTier: taskIntelligence?.model_tier ?? null,
-          effectiveAlias,
-          escalated: taskIntelligence?.escalated === 1,
-        };
-        let result: RoutedResult;
-        try {
-          result = await router.chat(
-            effectiveAlias,
-            { ...request, temperature: 0.3, maxTokens: 8192, effort: effectiveEffort ?? undefined },
-            {
-              budget,
-              preferred: settings.model ?? undefined,
-              onDelta: (text) => {
-                firstToken ??= Date.now() - started;
-                onDelta(text);
-              },
-              pinned: pinned && router.offers(pinned) ? pinned : undefined,
-              privateContent: strict,
-            },
-          );
-        } catch (error) {
-          if (!(error instanceof BudgetExhausted)) {
-            await recordModelCall(this.env, { ...call, provider: "router", model: effectiveAlias, status: "error", latencyMs: Date.now() - started, error: error instanceof Error ? error.message : String(error) });
+        // Talking is cheap, working is strong (flow-plan.md, K2): the first step of a conversation goes to the talk
+        // model. Its answer counts only when it is plain text; when it wants a tool, the role's model takes the step
+        // from the start, so no tool call is ever made by the small model. Its text is held back until it counts.
+        // In a spoken conversation it is said while it is written: a listener waits for the first word, not for the
+        // last. Where the small model then wanted a tool, what it said was the announcement ("ich schau kurz nach");
+        // the role's model does the step without saying its own, and its answer, if that is one, comes when stored.
+        if (talkFirst && !talked) {
+          talked = true;
+          let held = "";
+          const cheap = await callModel(TALK_ALIAS, request, (text) => {
+            held += text;
+            if (spoken) onDelta(text);
+          }).catch((error: unknown) => {
+            if (error instanceof BudgetExhausted) throw error;
+            return null;
+          });
+          if (cheap && (cheap.message.toolCalls ?? []).every((call) => call.name === CHOICES_TOOL)) {
+            if (held && !spoken) onDelta(held);
+            return cheap;
           }
-          throw error;
+          if (spoken && held.trim()) {
+            const strong = await callModel(effectiveAlias, request, () => undefined);
+            // One text per step: beside the strong model's tool calls stands what was said, not a second wording of
+            // it that nobody heard ("Ich schau kurz über alle Projekte." said, "... in die Projektlage." stored).
+            return strong.message.toolCalls?.length ? { ...strong, message: { ...strong.message, content: held.trim() } } : strong;
+          }
         }
-        await recordModelCall(this.env, {
-          ...call,
-          provider: result.target.provider,
-          model: result.target.model,
-          status: "ok",
-          tokensIn: result.usage.inputTokens,
-          tokensOut: result.usage.outputTokens,
-          cacheReadTokens: result.usage.cacheReadTokens,
-          cacheWriteTokens: result.usage.cacheWriteTokens,
-          price: result.price,
-          priceSource: result.priceSource,
-          costUsd: result.costUsd,
-          uncachedUsd: result.uncachedUsd,
-          latencyMs: Date.now() - started,
-          firstTokenMs: firstToken,
-          keySource: result.keySource,
-          attempts: result.attempts,
-        });
-        await deltas.flush();
-        return {
-          message: result.message,
-          usage: result.usage,
-          costUsd: result.costUsd,
-          model: `${result.target.provider}/${result.target.model}`,
-          attempts: result.attempts,
-        };
+        return callModel(effectiveAlias, request, onDelta);
       },
       // In a conversation every agent can say what is going on; a run on a ticket does not need to know. In the
       // conversation about a plan the planner reads and sends the plan back; it does not write the draft itself. The
       // developer of a machine can also file what the owner wants built: the ticket then belongs to that machine (tools/work.ts).
-      tools: toolsByName(planTalk ? planConversationTools(definition.tools) : run.taskId ? definition.tools : [...new Set([...definition.tools, TEAM_STATUS, ...(seat ? ["task_create"] : [])])]),
+      tools: [
+        ...toolsByName(planTalk ? planConversationTools(definition.tools) : run.taskId ? definition.tools : [...new Set([...definition.tools, TEAM_STATUS, SITUATION, ...(planTalk ? [] : [CHOICES_TOOL, DELEGATE, WORK_AMEND]), ...(seat ? ["task_create"] : [])])]),
+        // The conversation about a plan only reads and sends the plan back; it gets no tools from outside.
+        ...(planTalk ? [] : serverTools),
+      ],
       context,
       budget,
       policy: async (tool, args) => {
@@ -559,7 +798,11 @@ export class ThreadRuntime implements AgentRuntimePort {
       emit: async (event: LoopEvent) => {
         const data = (event.data ?? {}) as Record<string, unknown>;
         if (event.type === "thinking" && typeof data.step === "number") step = data.step - 1;
-        await emit(this.env, { ...base, ...(event.type === "message" && typeof data.text === "string" ? { ...event, data: { ...data, text: noticed(data.text) } } : event) });
+        const next = event.type === "message" && conversation ? (offered.length ? offered : optionsFromSituation(situationSteps)) : [];
+        await emit(this.env, {
+          ...base,
+          ...(event.type === "message" && typeof data.text === "string" ? { ...event, data: { ...data, text: noticed(data.text), ...(next.length ? { next, ...(offered.length && question ? { nextQuestion: question } : {}) } : {}) }, runId: run.runId } : event),
+        });
         if (event.type === "tool_call") {
           toolArgs.set(String(data.tool), typeof data.args === "string" ? data.args : JSON.stringify(data.args ?? ""));
         } else if (event.type === "tool_result" || event.type === "approval_requested") {
@@ -579,8 +822,10 @@ export class ThreadRuntime implements AgentRuntimePort {
         }
       },
       delta: (step, text) => deltas.push(step, text),
+      interjection: run.taskId ? undefined : () => this.interjection(),
       stepsDone: run.steps,
       maxSteps: stepsOf(settings),
+      finalTools: conversation ? [CHOICES_TOOL] : [],
     });
     await deltas.flush();
     run.steps = outcome.steps;
@@ -610,7 +855,7 @@ export class ThreadRuntime implements AgentRuntimePort {
 }
 
 /** The keyed values a thread keeps besides its messages; moved along when a thread changes host (R6a). */
-export const THREAD_VALUES = [RUN, INBOX, SUMMARY, PRIVATE_THREAD] as const;
+export const THREAD_VALUES = [RUN, INBOX, SUMMARY, PRIVATE_THREAD, NOTICES, VOICE] as const;
 
 /** The window the portal shows: the last messages, never opening with tool results whose call fell outside it. */
 function visibleWindow(messages: ChatMessage[]): ChatMessage[] {

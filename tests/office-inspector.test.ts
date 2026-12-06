@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { duration, progressLine, runningStep } from "../apps/office/src/features/agents/ui/board/progress.ts";
 import { needsOwner } from "../apps/office/src/features/agents/ui/inspector/needsOwner.ts";
-import { parseMainView, parseSelection, parseTab, parseThread, selectionValue, type Selection } from "../apps/office/src/features/agents/ui/inspector/selection.ts";
+import { DEFAULT_AGENT_TAB, parseMainView, parseSelection, parseTab, parseThread, selectionValue, tabFor, type Selection } from "../apps/office/src/features/agents/ui/inspector/selection.ts";
 import { chatHref, closeSettings, onCloseSettings } from "../apps/office/src/lib/place.ts";
 
 /** The inspector's selection lives in the address: what is written must be read back, and nothing else counts. */
@@ -17,6 +17,7 @@ describe("selection in the address", () => {
       { kind: "initiatives" },
       { kind: "new-task" },
       { kind: "new-initiative" },
+      { kind: "send-work" },
       { kind: "agent", id: "product-owner" },
       { kind: "task", id: "ad50e3f2-e171-47a0-9c46-947c38f70ef1" },
       { kind: "initiative", id: "93af9a99-968e-4363-9bef-f5b7a4741215" },
@@ -30,11 +31,27 @@ describe("selection in the address", () => {
     for (const query of ["", "select=", "select=agent", "select=agent:", "select=agent:../x", "select=secrets", "select=task:%3Cscript%3E"]) expect(parse(query)).toBeNull();
   });
 
-  it("falls back to conversation and world", () => {
+  it("falls back to the profile and the world", () => {
     expect(parseTab(new URLSearchParams("tab=settings"))).toBe("settings");
-    expect(parseTab(new URLSearchParams("tab=nope"))).toBe("chat");
+    expect(parseTab(new URLSearchParams("tab=skills"))).toBe("skills");
+    expect(parseTab(new URLSearchParams("tab=nope"))).toBe("profile");
+    expect(parseTab(new URLSearchParams(""))).toBe(DEFAULT_AGENT_TAB);
     expect(parseMainView(new URLSearchParams("view=board"))).toBe("board");
     expect(parseMainView(new URLSearchParams("view=3d"))).toBe("world");
+  });
+
+  it("keeps the tab from one person to the next, and opens the first on the profile (03.12.2026)", () => {
+    const agent = (id: string): Selection => ({ kind: "agent", id });
+    // Nothing chosen yet: who the agent is.
+    expect(tabFor(agent("chef"), undefined, DEFAULT_AGENT_TAB)).toBe("profile");
+    // On "Verlauf" with one agent, the next one opens on "Verlauf" too, a developer at a seat as well.
+    expect(tabFor(agent("qa"), undefined, "log")).toBe("log");
+    expect(tabFor({ kind: "seat", id: "cloud" }, undefined, "log")).toBe("log");
+    // What a menu or a desk asks for wins.
+    expect(tabFor(agent("qa"), "chat", "log")).toBe("chat");
+    // A task or an area has no tabs; the address carries none for it.
+    expect(tabFor({ kind: "task", id: "t1" }, undefined, "log")).toBeNull();
+    expect(tabFor(null, undefined, "log")).toBeNull();
   });
 
   it("opens a conversation as a menu of the office, in its project", () => {
@@ -78,6 +95,12 @@ describe("what waits for Ugur", () => {
 
   it("keeps to the scope", () => {
     expect(needsOwner(board, "b").map((item) => item.key)).toEqual(["approval:p2", "task:t2"]);
+  });
+
+  it("rings for an answer of handed-on work and leads into the conversation it came from (orchestration plan O2)", () => {
+    const answers = [{ id: "d1", fromThread: "th-1", toAgent: "tech-lead", brief: "Volltextsuche prüfen", projectId: "a", at: 0 }];
+    expect(needsOwner({ ...board, answers }, null).at(-1)).toEqual({ key: "answer:d1", title: "Volltextsuche prüfen", reason: "Antwort im Gespräch", target: { kind: "thread", id: "th-1" } });
+    expect(needsOwner({ ...board, answers }, "b").some((item) => item.key === "answer:d1")).toBe(false);
   });
 });
 

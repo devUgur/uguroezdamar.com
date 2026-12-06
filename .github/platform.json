@@ -1,0 +1,9 @@
+{
+  "$schema": "https://api.uguroezdamar.com/schemas/platform.json",
+  "apps": [
+    { "id": "site", "path": "apps/site", "kind": "web", "target": "vercel", "vercel": "uguroezdamar-com", "production": { "url": "https://uguroezdamar.com" } },
+    { "id": "portal", "path": "apps/portal", "kind": "web", "target": "vercel", "vercel": "uguroezdamar-portal", "production": { "url": "https://portal.uguroezdamar.com" } },
+    { "id": "office", "path": "apps/office", "kind": "web", "target": "cloudflare-workers", "production": { "url": "https://office.uguroezdamar.com" }, "dev": { "url": "https://office-dev.uguroezdamar.com" } },
+    { "id": "api", "path": "apps/api", "kind": "api", "target": "cloudflare-workers", "production": { "url": "https://api.uguroezdamar.com" }, "dev": { "url": "https://api-dev.uguroezdamar.com" }, "health": "/api/health" }
+  ]
+}

@@ -3,7 +3,7 @@ import { localImplementationFinished, localImplementationTranscript } from "../a
 import type { ImplementJob } from "../apps/api/src/nodes/port.ts";
 import type { Seat } from "../apps/api/src/work/seats.ts";
 import { accountUse, type ActivityRun } from "../apps/office/src/features/activity/accounts.ts";
-import { apiHarness } from "./_helpers/api-env.ts";
+import { apiHarness, aroundTheClock } from "./_helpers/api-env.ts";
 
 /**
  * ADR 0057: two machines, two accounts, at the same time. The desktop is signed in with one plan, the laptop with
@@ -53,6 +53,7 @@ function setup() {
 type Harness = ReturnType<typeof setup>;
 
 async function machines(h: Harness) {
+  await aroundTheClock(h);
   for (const id of ["alpha", "beta"]) {
     await h.db.prepare("INSERT INTO projects (id, tenant_id, name, repo, status, default_branch, write_mode) VALUES (?, 'owner', ?, ?, 'active', 'main', 'pr-only')").bind(id, id, `devUgur/${id}`).run();
     await h.db.prepare("INSERT INTO project_policies (tenant_id, project_id, level) VALUES ('owner', ?, 'max')").bind(id).run();

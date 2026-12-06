@@ -90,14 +90,6 @@ export function classifyTask(input: { title?: unknown; description?: unknown; ac
   const reasoning: ReasoningLevel = modelTier === "T4" || modelTier === "T3" ? "high" : modelTier === "T2" ? "medium" : "low";
   const executionMode: ExecutionMode = has(text, ["local", "lokal", "offline"]) ? "local" : "cloud";
   const reviewLevel: ReviewLevel = critical ? "independent" : mechanical ? "none" : "standard";
-  const budgets: Record<ModelTier, [number, number, number]> = {
-    T0: [2_000, 1_000, 0.02],
-    T1: [8_000, 3_000, 0.05],
-    T2: [16_000, 6_000, 0.20],
-    T3: [40_000, 12_000, 0.80],
-    T4: [80_000, 20_000, 2],
-  };
-  const [maxInputTokens, maxOutputTokens, maxCostUsd] = budgets[modelTier];
   return {
     taskType,
     complexity,
@@ -110,9 +102,11 @@ export function classifyTask(input: { title?: unknown; description?: unknown; ac
     reasoning,
     executionMode,
     reviewLevel,
-    maxInputTokens,
-    maxOutputTokens,
-    maxCostUsd,
+    // No limits per ticket are derived any more: nothing read them. What a ticket may cost is the owner's limit
+    // (work/limits.ts, ticketUsd), which the runtime enforces before every stage.
+    maxInputTokens: null,
+    maxOutputTokens: null,
+    maxCostUsd: null,
     confidence: mechanical ? 0.82 : critical ? 0.72 : 0.68,
     classificationVersion: 1,
     manualOverride: false,

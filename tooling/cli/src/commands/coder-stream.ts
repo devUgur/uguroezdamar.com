@@ -16,7 +16,81 @@ export type CoderItem =
   | { kind: "tool_call"; step: number; callId: string; tool: string; args: string }
   | { kind: "tool_result"; step: number; callId: string; ok: boolean; preview: string }
   | { kind: "usage"; step: number; model?: string; tokensIn: number; tokensOut: number; cacheReadTokens: number }
-  | { kind: "result"; step: number; ok: boolean; turns: number; durationMs: number; tokensIn: number; tokensOut: number; notionalUsd: number };
+  | { kind: "result"; step: number; ok: boolean; turns: number; durationMs: number; tokensIn: number; tokensOut: number; notionalUsd: number }
+  | ({ kind: "limit"; step: number } & PlanLimit);
+
+/**
+ * What the plan said about its limit on one model turn (`rate_limit_event`, ADR 0061, R1): measured by the provider, so
+ * it includes what the owner used elsewhere on the same plan. `window` is null when the CLI does not name one.
+ */
+export interface PlanLimit {
+  status: "allowed" | "warning" | "rejected";
+  window: "session" | "week" | null;
+  /** 0 to 100; null when the event carries none. */
+  usedPercent: number | null;
+  /** Epoch milliseconds; null when unknown. */
+  resetsAt: number | null;
+}
+
+const LIMIT_STATUS: Record<string, PlanLimit["status"]> = { allowed: "allowed", allowed_warning: "warning", rejected: "rejected" };
+
+const WINDOWS: Record<string, PlanLimit["window"]> = { five_hour: "session", seven_day: "week" };
+
+/**
+ * The plan's limit in one `rate_limit_info` object (Agent SDK `SDKRateLimitInfo`), or in one entry of its
+ * `unifiedWindows` with the window's name as `rateLimitType`. Null for anything else. `utilization` is a fraction
+ * (0.36 is 36 %), `resetsAt` epoch seconds; milliseconds are taken as they are.
+ */
+export function planLimit(info: unknown): PlanLimit | null {
+  if (!info || typeof info !== "object") return null;
+  const raw = info as { status?: unknown; utilization?: unknown; resetsAt?: unknown; rateLimitType?: unknown };
+  const status = typeof raw.status === "string" ? LIMIT_STATUS[raw.status] : undefined;
+  if (!status) return null;
+  const window = typeof raw.rateLimitType === "string" ? (WINDOWS[raw.rateLimitType] ?? null) : null;
+  const used = typeof raw.utilization === "number" && Number.isFinite(raw.utilization) && raw.utilization >= 0 ? raw.utilization * 100 : null;
+  const reset = typeof raw.resetsAt === "number" && Number.isFinite(raw.resetsAt) && raw.resetsAt > 0 ? (raw.resetsAt < 1e12 ? raw.resetsAt * 1000 : raw.resetsAt) : null;
+  return { status, window, usedPercent: used === null ? null : Math.min(100, Math.round(used * 10) / 10), resetsAt: reset === null ? null : Math.round(reset) };
+}
+
+/**
+ * Every window one `rate_limit_event` reports. As recorded from `claude -p` with a setup-token (03.12.2026): the top
+ * level names the window the turn counted against (`rateLimitType`) with its status and reset, but no `utilization`
+ * while allowed; `unifiedWindows` holds `five_hour` and `seven_day` each with `utilization`, `resetsAt` and `status`.
+ * The window the event is about comes last: the platform keeps the last report as the plan's latest word.
+ */
+export function planLimits(info: unknown): PlanLimit[] {
+  const top = planLimit(info);
+  if (!top) return [];
+  const unified = (info as { unifiedWindows?: unknown }).unifiedWindows;
+  const windows = unified && typeof unified === "object" && !Array.isArray(unified)
+    ? Object.entries(unified as Record<string, unknown>).flatMap(([kind, entry]) => {
+        const limit = WINDOWS[kind] && entry && typeof entry === "object" ? planLimit({ ...entry, rateLimitType: kind }) : null;
+        return limit ? [limit] : [];
+      })
+    : [];
+  const own = top.window === null ? undefined : windows.find((limit) => limit.window === top.window);
+  return [...windows.filter((limit) => limit !== own), own ? { ...own, status: top.status } : top];
+}
+
+/** Names whose short string values are safe to show: kinds, states, models and sources, never text of a run or a person. */
+const SHOWN = new Set(["type", "subtype", "status", "rateLimitType", "overageStatus", "overageDisabledReason", "limitScope", "subscriptionType", "authMethod", "apiKeySource", "apiProvider", "tokenSource", "model", "errorCode", "kind", "severity", "loginMethod", "rateLimitTier", "organizationType", "billingType"]);
+
+/**
+ * The shape of one JSON value for `node coder test --record`: every key, numbers and booleans as they are, strings only
+ * for the names above and only when they look like an identifier. No text, no address, no token leaves this way.
+ */
+export function shapeOf(value: unknown, depth = 0): string {
+  if (value === null || typeof value === "number" || typeof value === "boolean") return String(value);
+  if (typeof value === "string") return `"…${value.length}"`;
+  if (Array.isArray(value)) return `[${value.length}]`;
+  if (typeof value !== "object") return typeof value;
+  // Five levels reach the windows inside `rate_limit_info.unifiedWindows`; strings stay hidden at any depth.
+  if (depth >= 5) return "{…}";
+  const parts = Object.entries(value as Record<string, unknown>).map(([key, entry]) =>
+    typeof entry === "string" && SHOWN.has(key) && /^[A-Za-z0-9_.:-]{1,60}$/.test(entry) ? `${key}=${entry}` : `${key}:${shapeOf(entry, depth + 1)}`,
+  );
+  return `{${parts.join(" ")}}`;
+}
 
 export interface CoderLine {
   items: CoderItem[];
@@ -116,6 +190,9 @@ export class CoderStream {
     if (message.type === "system" && message.subtype === "api_retry" && message.error_status === 401 && count(message.attempt) >= 2) {
       const text = `Der Anbieter lehnt die Anmeldung ab (HTTP 401, ${stringify(message.error).slice(0, 60) || "unauthorized"}).`;
       return { items, result: { text, ok: false }, failure: "auth" };
+    }
+    if (message.type === "rate_limit_event") {
+      return { items: planLimits(message.rate_limit_info).map((limit) => ({ kind: "limit", step: this.step, ...limit })) };
     }
     if (message.type === "stream_event") {
       const event = message.event as { type?: string; delta?: { type?: string; text?: string } } | undefined;

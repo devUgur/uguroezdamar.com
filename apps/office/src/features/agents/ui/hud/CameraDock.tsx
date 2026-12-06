@@ -13,18 +13,18 @@ const BUTTONS: { label: string; icon: LucideIcon; act: (camera: CameraApi) => vo
   { label: "Ganzes Büro", icon: HouseIcon, act: (camera) => camera.overview() },
 ];
 
-/** The camera in five buttons, for whoever has no wheel or no second mouse button. */
+/** The camera in five buttons, upright along the edge, for whoever has no wheel or no second mouse button. */
 export const CameraDock = memo(function CameraDock({ camera }: { camera: RefObject<CameraApi | null> }) {
   return (
-    <ButtonGroup aria-label="Kamera" className="h-9 divide-x divide-border overflow-hidden rounded-md border border-border bg-background shadow-sm">
+    <ButtonGroup orientation="vertical" aria-label="Kamera" className="w-9 divide-y divide-border overflow-hidden rounded-lg border border-border bg-background shadow-sm">
       {BUTTONS.map(({ label, icon: Icon, act }) => (
         <Tooltip key={label}>
           <TooltipTrigger asChild>
-            <Button type="button" variant="ghost" size="icon" aria-label={label} onClick={() => camera.current && act(camera.current)} className="h-full rounded-none focus-visible:ring-inset">
+            <Button type="button" variant="ghost" size="icon" aria-label={label} onClick={() => camera.current && act(camera.current)} className="w-full rounded-none focus-visible:ring-inset">
               <Icon />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>{label}</TooltipContent>
+          <TooltipContent side="left">{label}</TooltipContent>
         </Tooltip>
       ))}
     </ButtonGroup>

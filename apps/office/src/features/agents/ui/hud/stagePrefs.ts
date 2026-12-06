@@ -3,7 +3,11 @@ import { BUBBLE_KINDS, type BubbleKind } from "../bubbles/bubbles";
 /** How somebody likes to see the office. It stays in this browser; nothing of it belongs to the work. */
 export interface StagePrefs {
   mode: "3d" | "2d";
-  labels: "all" | "work" | "none";
+  /**
+   * Name tags over the figures. Stored as "names": the older "labels" said "all" for everybody who never chose, so
+   * everybody starts once with the quiet default.
+   */
+  names: NameTags;
   quality: "auto" | "high" | "low";
   inspectorOpen: boolean;
   /** Width of the inspector in pixels. */
@@ -23,7 +27,55 @@ export interface StagePrefs {
   bubbleLong: boolean;
   /** The run of whoever is selected, live over the input, while the inspector is closed. */
   stream: boolean;
+  /** Clicking somebody flies the camera to them and stays with them. */
+  cameraFollow: boolean;
+  /** All text of the office a step smaller or larger; small steps, so nothing breaks. */
+  textSize: TextSize;
+  /** In a spoken conversation: whether the owner may speak into the partner's words. */
+  talkOver: TalkOver;
+  /** Who speaks in a spoken conversation: the agent itself in a human voice, a speech model that only chats, or the agent in the device's voice. */
+  talkVoice: TalkVoice;
+  /** The language of a conversation with the human voice. */
+  talkLanguage: TalkLanguage;
 }
+
+/** Who wears a name tag: whoever is selected or under the pointer, also who works or waits, everybody, nobody. */
+export const NAME_TAGS = ["selected", "work", "all", "none"] as const;
+export type NameTags = (typeof NAME_TAGS)[number];
+
+/**
+ * auto: at a computer, where listening and speaking at once is known to work; not on a phone or tablet, where some
+ * browsers fall silent as soon as the microphone is open.
+ */
+export const TALK_OVER = ["auto", "on", "off"] as const;
+export type TalkOver = (typeof TALK_OVER)[number];
+
+/**
+ * agent: the agent itself, with its tools and its memory, heard and spoken by models on the platform's own GPU: a
+ *   human voice, and the owner can speak into it.
+ * chat: a speech model with a human voice that only talks; both sides speak at once, it knows a card about the person.
+ * browser: the agent itself, heard and read aloud by the device: no GPU, the quality the device has.
+ */
+export const TALK_VOICES = ["agent", "chat", "browser"] as const;
+export type TalkVoice = (typeof TALK_VOICES)[number];
+
+/** The languages the human voices speak and understand (apps/api/src/voice/card.ts), each by its own name. */
+export const TALK_LANGUAGES = [
+  { code: "de", label: "Deutsch" },
+  { code: "en", label: "English" },
+  { code: "es", label: "Español" },
+  { code: "fr", label: "Français" },
+  { code: "pt", label: "Português" },
+  { code: "ru", label: "Русский" },
+  { code: "ja", label: "日本語" },
+  { code: "ko", label: "한국어" },
+  { code: "zh", label: "中文" },
+] as const;
+export type TalkLanguage = (typeof TALK_LANGUAGES)[number]["code"];
+const TALK_LANGUAGE_CODES = TALK_LANGUAGES.map((language) => language.code);
+
+export const TEXT_SIZES = ["compact", "normal", "large"] as const;
+export type TextSize = (typeof TEXT_SIZES)[number];
 
 /** Who speaks: everybody, whoever is selected, or nobody. */
 export type Speakers = "all" | "selected" | "none";
@@ -37,7 +89,7 @@ export function withSpeakers(speakers: Speakers): Partial<StagePrefs> {
   return { bubbles: speakers === "all", bubbleOnlySelected: false, bubbleSelected: speakers === "selected" };
 }
 
-export const DEFAULT_PREFS: StagePrefs = { mode: "3d", labels: "all", quality: "auto", inspectorOpen: true, inspectorWidth: 384, bubbles: false, bubbleKinds: [...BUBBLE_KINDS], bubbleMuted: [], bubbleOnlySelected: false, bubbleSelected: true, bubbleWriting: true, bubbleLong: false, stream: true };
+export const DEFAULT_PREFS: StagePrefs = { mode: "3d", names: "selected", quality: "auto", inspectorOpen: true, inspectorWidth: 384, bubbles: false, bubbleKinds: [...BUBBLE_KINDS], bubbleMuted: [], bubbleOnlySelected: false, bubbleSelected: true, bubbleWriting: true, bubbleLong: false, stream: true, cameraFollow: true, textSize: "normal", talkOver: "auto", talkVoice: "agent", talkLanguage: "de" };
 
 /** An agent, or the developer of one seat ("developer@node:…"). */
 const AGENT_ID = /^[A-Za-z0-9-]{1,60}(?:@[A-Za-z0-9:-]{1,70})?$/;
@@ -57,7 +109,7 @@ export function parsePrefs(stored: string | null): StagePrefs {
   }
   return {
     mode: oneOf(value.mode, ["3d", "2d"], DEFAULT_PREFS.mode),
-    labels: oneOf(value.labels, ["all", "work", "none"], DEFAULT_PREFS.labels),
+    names: oneOf(value.names, NAME_TAGS, DEFAULT_PREFS.names),
     quality: oneOf(value.quality, ["auto", "high", "low"], DEFAULT_PREFS.quality),
     inspectorOpen: typeof value.inspectorOpen === "boolean" ? value.inspectorOpen : DEFAULT_PREFS.inspectorOpen,
     inspectorWidth: typeof value.inspectorWidth === "number" && value.inspectorWidth >= 300 && value.inspectorWidth <= 1200 ? Math.round(value.inspectorWidth) : DEFAULT_PREFS.inspectorWidth,
@@ -69,5 +121,10 @@ export function parsePrefs(stored: string | null): StagePrefs {
     bubbleWriting: value.bubbleWriting !== false,
     bubbleLong: value.bubbleLong === true,
     stream: value.stream !== false,
+    cameraFollow: value.cameraFollow !== false,
+    textSize: oneOf(value.textSize, TEXT_SIZES, DEFAULT_PREFS.textSize),
+    talkOver: oneOf(value.talkOver, TALK_OVER, DEFAULT_PREFS.talkOver),
+    talkVoice: oneOf(value.talkVoice, TALK_VOICES, DEFAULT_PREFS.talkVoice),
+    talkLanguage: oneOf(value.talkLanguage, TALK_LANGUAGE_CODES, DEFAULT_PREFS.talkLanguage),
   };
 }

@@ -4,6 +4,8 @@ import { LEVEL, LEVELS, permissionsIn, writes, type Level, type Policies } from 
 import { ActionForm, InstantSelect } from "@/src/ui/ActionForm";
 import { Block, listBox, Nothing, Notice, Page, selectField, Table, textLink } from "@/src/ui/parts";
 import { setAutonomy, setLimit } from "../actions";
+import type { AutopilotProject } from "../types";
+import { AutopilotBlock } from "./AutopilotBlock";
 
 interface AutonomyPageProps {
   policies: Policies | null;
@@ -11,6 +13,7 @@ interface AutonomyPageProps {
   names: Record<string, string>;
   /** The employees, by the id of their agent. */
   team: { id: string; name: string }[];
+  autopilot: AutopilotProject[] | null;
   canManage: boolean;
   error: string | null;
 }
@@ -21,7 +24,7 @@ const rank = (level: Level) => LEVELS.indexOf(level);
  * /settings/autonomy: who may do what without the owner. The level of a project is the frame for the whole team, a
  * limit holds one employee below it, and the table says what each level lets run alone.
  */
-export function AutonomyPage({ policies, names, team, canManage, error }: AutonomyPageProps) {
+export function AutonomyPage({ policies, names, team, autopilot, canManage, error }: AutonomyPageProps) {
   // Without the list of what each agent can do, the API is from before the limits: there is nothing to set yet.
   const writers = policies?.agents ? team.filter((member) => writes(policies, member.id)) : [];
   return (
@@ -30,6 +33,8 @@ export function AutonomyPage({ policies, names, team, canManage, error }: Autono
       {canManage ? null : <Notice>Ändern darf nur der Owner.</Notice>}
       {policies ? (
         <>
+          <AutopilotBlock projects={autopilot} canManage={canManage} />
+
           <Block title="Stufe je Projekt" hint="Der Rahmen für alle, die in diesem Projekt arbeiten.">
             {policies.projects.length ? (
               <ul className={listBox}>

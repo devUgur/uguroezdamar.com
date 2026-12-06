@@ -1,14 +1,17 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { Button, Field, FieldLabel, Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue, Textarea, toast } from "@ugur/ui";
+import { useTransition } from "react";
+import { Button, Field, FieldLabel, Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue, toast } from "@ugur/ui";
 import { openThread, ThreadLink } from "../chat/ThreadLink";
 import { startDelivery, startTask, startTaskReview, updateTask } from "../../actions";
 import type { AgentSummary, OfficeDelivery, OfficeTask, TaskPatch } from "../../types";
+import { AcceptancePanel } from "./AcceptancePanel";
 import { DeliveryProgress } from "./DeliveryProgress";
 import { STATUS_LABEL } from "./board";
+import { TaskEnvironments } from "./TaskEnvironments";
+import { useTaskEnvironments } from "./useTaskEnvironments";
 import { PRIORITIES, PRIORITY_LABEL } from "./filter";
-import { COMPLETION_NOTE, MOVES } from "./transitions";
+import { MOVES } from "./transitions";
 
 interface TaskDetailProps {
   task: OfficeTask;
@@ -25,7 +28,7 @@ const VERDICT: Record<string, string> = { pass: "bestanden", changes_requested: 
 /** One task on the board: what it is about and everything Ugur can do with it, each step checked again by the API. */
 export function TaskDetail({ task, agents, delivery, onChanged }: TaskDetailProps) {
   const [pending, startTransition] = useTransition();
-  const [note, setNote] = useState("");
+  const deployed = useTaskEnvironments(task.id, task.updatedAt);
 
   function run(work: () => Promise<{ ok: boolean; error?: string; threadId?: string }>, success: string) {
     startTransition(async () => {
@@ -40,16 +43,28 @@ export function TaskDetail({ task, agents, delivery, onChanged }: TaskDetailProp
     });
   }
   const patch = (change: TaskPatch, success: string) => run(() => updateTask(task.id, change), success);
-  const agentName = task.agent?.name ?? "Chef-Agent";
-  const noteValid = note.trim().length >= COMPLETION_NOTE.min && note.trim().length <= COMPLETION_NOTE.max;
+  // Without an assignment the ticket shows the role it was planned for: the team's code step goes to it (O3).
+  const planned = task.agent ? null : (agents.find((agent) => agent.id === task.role) ?? null);
+  const assigned = task.agent ?? planned;
+  // „Allein mit“ needs an assignment; a planned role alone goes with the team.
+  const agentName = task.agent?.name ?? "Team";
+  const moveButtons = (moves: (typeof MOVES)[OfficeTask["status"]]) =>
+    moves.map((move) => (
+      <Button key={move.to} variant="secondary" disabled={pending} onClick={() => patch({ status: move.to }, `${STATUS_LABEL[move.to]}.`)}>
+        {move.label}
+      </Button>
+    ));
 
   return (
     <>
+      {/* What waits for Ugur comes first, above the ticket's long text. */}
+      {task.status === "qa" ? <AcceptancePanel task={task} viaTeam={delivery?.status === "awaiting_acceptance"} previews={deployed?.previews ?? []} pending={pending} run={run} /> : null}
       {task.description ? <p className="whitespace-pre-line text-sm text-muted-foreground">{task.description}</p> : null}
       <section className="flex flex-col gap-1">
         <h3 className="font-sans text-sm font-medium">Abnahmekriterien</h3>
         <p className="whitespace-pre-line text-sm">{task.acceptanceCriteria ?? "Keine. Ohne Kriterien kann QA nicht bestehen."}</p>
       </section>
+      <TaskEnvironments deployed={deployed} />
       {task.latestReview ? (
         <p className="text-sm">
           QA: {task.latestReview.verdict ? VERDICT[task.latestReview.verdict] : task.latestReview.status === "running" ? "läuft" : task.latestReview.status}
@@ -60,9 +75,9 @@ export function TaskDetail({ task, agents, delivery, onChanged }: TaskDetailProp
       <div className="grid grid-cols-2 gap-3">
         <Field>
           <FieldLabel htmlFor="task-agent">Zuständig</FieldLabel>
-          <Select value={task.agent?.id ?? UNASSIGNED} onValueChange={(value) => patch({ agentId: value === UNASSIGNED ? null : value }, "Zuständigkeit gespeichert.")} disabled={pending || task.status === "in_progress"}>
+          <Select value={assigned?.id ?? UNASSIGNED} onValueChange={(value) => patch({ agentId: value === UNASSIGNED ? null : value }, "Zuständigkeit gespeichert.")} disabled={pending || task.status === "in_progress"}>
             <SelectTrigger id="task-agent" className="h-9 w-full rounded-md px-3">
-              <SelectValue>{task.agent?.name ?? "niemand"}</SelectValue>
+              <SelectValue>{task.agent?.name ?? (planned ? `${planned.name} (geplant)` : "niemand")}</SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
@@ -111,33 +126,18 @@ export function TaskDetail({ task, agents, delivery, onChanged }: TaskDetailProp
             An QA übergeben
           </Button>
         ) : null}
+        {/* In QA the decision is the panel's; blocking and the like are seldom needed and wait behind "Weitere Aktionen". */}
         {task.status === "qa" ? (
-          <form
-            className="flex flex-col gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              patch({ status: "done", completionNote: note.trim() }, "Abgenommen.");
-            }}
-          >
-            <Field>
-              <FieldLabel htmlFor="task-note">Abnahmenotiz (mind. {COMPLETION_NOTE.min} Zeichen)</FieldLabel>
-              <Textarea id="task-note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={COMPLETION_NOTE.max} rows={3} />
-            </Field>
-            <Button type="submit" disabled={pending || !noteValid}>
-              Abnehmen
-            </Button>
-          </form>
-        ) : null}
-        <div className="flex flex-wrap gap-2">
-          {MOVES[task.status].map((move) => (
-            <Button key={move.to} variant="secondary" disabled={pending} onClick={() => patch({ status: move.to }, `${STATUS_LABEL[move.to]}.`)}>
-              {move.label}
-            </Button>
-          ))}
-        </div>
+          <details className="text-sm">
+            <summary className="cursor-pointer text-muted-foreground">Weitere Aktionen</summary>
+            <div className="mt-2 flex flex-wrap gap-2">{moveButtons(MOVES.qa.filter((move) => move.to !== "in_progress"))}</div>
+          </details>
+        ) : (
+          <div className="flex flex-wrap gap-2">{moveButtons(MOVES[task.status])}</div>
+        )}
       </div>
 
-      {delivery ? <DeliveryProgress delivery={delivery} agents={agents} onChanged={onChanged} /> : null}
+      {delivery ? <DeliveryProgress delivery={delivery} agents={agents} onChanged={onChanged} decidedElsewhere={task.status === "qa"} /> : null}
 
       {task.threadId ? (
         <ThreadLink threadId={task.threadId} className="text-sm underline underline-offset-4">

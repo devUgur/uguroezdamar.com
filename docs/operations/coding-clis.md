@@ -36,6 +36,7 @@ pnpm ugur node coder login --stage dev          # geführt: fragt, welches Abo o
 pnpm ugur node coder list --stage dev           # was dieser Rechner hat und was für den Node angemeldet ist
 pnpm ugur node coder login claude --stage dev   # direkt ein bestimmtes: claude, codex, copilot, zai, ollama, lmstudio
 pnpm ugur node coder test codex --stage dev     # eine Frage im Container mit der gespeicherten Anmeldung
+pnpm ugur node coder test claude --record --stage dev   # dazu Art und Felder dessen, was das CLI meldet (ohne Text)
 pnpm ugur node coder logout codex --stage dev   # löscht sie hier; beim Anbieter zusätzlich widerrufen
 pnpm ugur node coder name claude --stage dev    # dem Konto einen Namen geben, ohne neue Anmeldung
 pnpm ugur node coder login claude --api-key --stage dev   # statt des Abos ein API-Schlüssel (je Token berechnet)
@@ -115,6 +116,7 @@ GitHub Copilot nimmt immer das Standardmodell des Abos.
 - Eingebaut bekommt Claude Code Aliasse (`haiku`, `sonnet`, `opus`): das neueste Modell der Familie, das dein Abo anbietet (im Dezember 2026 Sonnet 5.5). Wählbar sind auch feste Versionen. Die Wahl gilt ab dem nächsten Auftrag, ohne Neustart des Agenten; ein Agent von vor ADR 0057 nimmt weiter die eingebaute Zuordnung, bis er neu gestartet ist.
 - Welches Modell tatsächlich lief, über welches Konto und mit wie vielen Tokens, steht unter *Einstellungen → Aktivität* an jedem Lauf und im Verlauf des Tickets an jedem Schritt.
 - Die Einstufung eines Tickets lässt sich am Ticket überschreiben (`modelTier` T0 bis T4, ADR 0043).
+- Claude Code meldet bei jedem Lauf den Stand seines Abos mit. Die Plattform zeigt ihn unter *Einstellungen → Aktivität* als „vom Abo gemeldet“, mit deinem eigenen Chat darin, und hält Planung und Hintergrundarbeit an, sobald das Abo warnt ([ADR 0061](../architecture/decisions/0061-one-router-for-subscription-and-api.md)). Ohne diese Meldung bleibt es bei der Schätzung.
 - Ist das Kontingent eines CLI aufgebraucht oder seine Anmeldung abgelaufen, setzt es auf diesem Rechner 30 Minuten aus; das Ticket läuft mit einem anderen CLI, auf einem anderen Rechner oder in der Cloud weiter.
 - Ohne Wahl am Projekt gilt: strenge Datenrichtlinie → Claude Code; offene → das erste angemeldete Abo mit Kontingent (Claude Code, Codex, GitHub Copilot, Z.ai GLM).
 

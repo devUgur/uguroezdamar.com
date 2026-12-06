@@ -11,12 +11,14 @@ interface ComposerProps {
   recipient?: string;
   /** Below the text: what belongs to the conversation, such as its model. */
   tools?: ReactNode;
+  /** Under the box, quiet text: where the conversation belongs and what it used. */
+  footer?: ReactNode;
   onSend: (text: string) => Promise<boolean>;
   onStop: () => void;
 }
 
 /** One box for text and tools. Enter sends, Shift+Enter breaks the line; during a run a message joins it at the next step. */
-export function Composer({ running, recipient = "Chef-Agent", tools, onSend, onStop }: ComposerProps) {
+export function Composer({ running, recipient = "Assistent", tools, footer, onSend, onStop }: ComposerProps) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
 
@@ -54,6 +56,7 @@ export function Composer({ running, recipient = "Chef-Agent", tools, onSend, onS
             }
           }}
           placeholder={running ? "Hinweis für den laufenden Auftrag …" : `Nachricht an ${recipient} …`}
+          data-composer
           className="max-h-40 min-h-11 resize-none border-0 bg-transparent px-3 py-2.5 shadow-none focus-visible:ring-0 dark:bg-transparent"
         />
         <div className="flex items-center gap-1 p-1.5 pt-0">
@@ -69,6 +72,7 @@ export function Composer({ running, recipient = "Chef-Agent", tools, onSend, onS
           </Button>
         </div>
       </form>
+      {footer ? <div className="flex min-w-0 items-center justify-between gap-2 px-1 pt-1">{footer}</div> : null}
     </div>
   );
 }

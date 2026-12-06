@@ -3,10 +3,19 @@ import { liveViewers } from "../live/presence.ts";
 import { hubObjectName } from "../tenancy.ts";
 import { DELTA_FLUSH_MS } from "./limits.ts";
 
-/** Collects streamed answer text and sends it to the live hub every DELTA_FLUSH_MS. */
+/** The end of a sentence with text after it: enough to read, or to say aloud. */
+const SENTENCE_END = /[.!?…:]["”“»)]?\s/u;
+
+/**
+ * Collects streamed answer text and sends it to the live hub every DELTA_FLUSH_MS. The first sentence of each step
+ * leaves as soon as it has ended: whoever listens to the answer (a spoken conversation, ADR 0060) hears it begin up to
+ * a second earlier, for one more message per step.
+ */
 export class DeltaBuffer {
   private text = "";
   private step = 0;
+  /** The first sentence of this step is on its way. */
+  private begun = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private sending: Promise<unknown> = Promise.resolve();
 
@@ -29,9 +38,17 @@ export class DeltaBuffer {
 
   push(step: number, text: string): void {
     this.listening ??= liveViewers(this.env.DB, this.hub).then((viewers) => viewers.sockets > 0, () => true);
-    if (step !== this.step && this.text) void this.flush();
+    if (step !== this.step) {
+      if (this.text) void this.flush();
+      this.begun = false;
+    }
     this.step = step;
     this.text += text;
+    if (!this.begun && SENTENCE_END.test(this.text)) {
+      this.begun = true;
+      void this.flush();
+      return;
+    }
     this.timer ??= setTimeout(() => void this.flush(), DELTA_FLUSH_MS);
   }
 

@@ -1,6 +1,6 @@
 # ADR 0040: Plattform-Kern mit austauschbarer Infrastruktur
 
-- Status: proposed (wird accepted, sobald der Owner die Punkte unter „Offene Entscheidungen“ festlegt)
+- Status: angenommen am 06.12.2026 mit den Ergänzungen aus [ADR 0070](0070-one-platform-three-products.md) (Ziel über Softwareentwicklung hinaus, Provider-Kategorien und Fähigkeiten, Plugin-Verträge; O1 Apache-2.0 mit der Veröffentlichung, O5 eigenes Repository nach Video Studio). Vorher: proposed
 - Datum: 2026-11-27
 - Beteiligte: Projektverantwortlicher
 - Ergänzt: [ADR 0024](0024-agent-platform-on-cloudflare.md), [ADR 0033](0033-model-providers-and-tenant-keys.md), [ADR 0036](0036-isolated-workstations-and-previews.md), [ADR 0039](0039-office-as-own-app-on-workers.md)

@@ -113,12 +113,56 @@ export async function setCoder(_: ActionState | null, form: FormData): Promise<A
   });
 }
 
+/**
+ * What kind of project it is (ADR 0058, B1): type, stage and versioning. One field per form; empty clears it, and the
+ * planner derives it again from the repository and the wish.
+ */
+export async function setProfile(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction("providers:write", async ({ actor, scopes }) => {
+    const name = field(form, "field");
+    if (name !== "profile" && name !== "stage" && name !== "versioning") return "Unbekanntes Feld.";
+    const value = field(form, name);
+    await agentsApi(`/api/projects/${projectId(form)}`, actor, { method: "PATCH", body: { [name]: value || null }, scopes });
+    revalidatePath("/settings/projects", "layout");
+    return value ? "Gespeichert. Die nächste Planung und jedes neue Ticket arbeiten damit." : "Zurückgesetzt. Der Planer leitet es beim nächsten Vorhaben ab.";
+  });
+}
+
+/** The project's key (ADR 0062); the API checks format, collisions and old keys of other projects. */
+export async function setProjectKey(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction("providers:write", async ({ actor, scopes }) => {
+    const key = field(form, "key").trim().toUpperCase();
+    const result = await agentsApi<{ key: string; previous: string | null }>(`/api/projects/${projectId(form)}/key`, actor, { method: "PUT", body: { key }, scopes });
+    revalidatePath("/", "layout");
+    return result.previous && result.previous !== result.key ? `Kürzel ist jetzt ${result.key}; ${result.previous} bleibt als alter Name gültig.` : `Kürzel ist ${result.key}.`;
+  });
+}
+
 /** Starts or refreshes the knowledge index; it runs in the background in stages. */
 export async function reindexKnowledge(_: ActionState | null, form: FormData): Promise<ActionState> {
   return ownerAction(null, async ({ actor }) => {
     await agentsApi(`/api/projects/${projectId(form)}/knowledge/reindex`, actor, { method: "POST" });
     revalidatePath("/settings/projects", "layout");
     return "Indexierung gestartet. Sie läuft im Hintergrund.";
+  });
+}
+
+/** A note every agent working in the project reads: a decision, a convention. Short, because it goes into every prompt. */
+export async function addProjectNote(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction(null, async ({ actor }) => {
+    await agentsApi(`/api/projects/${projectId(form)}/notes`, actor, { method: "POST", body: { content: field(form, "content") }, scopes: ["organization:write"] });
+    revalidatePath("/settings/projects", "layout");
+    return "Notiz gespeichert. Jeder Agent liest sie in seinem nächsten Lauf in diesem Projekt.";
+  });
+}
+
+export async function removeProjectNote(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction(null, async ({ actor }) => {
+    const noteId = field(form, "noteId");
+    if (!/^[0-9a-f-]{36}$/.test(noteId)) throw new Error("Ungültige Notiz.");
+    await agentsApi(`/api/projects/${projectId(form)}/notes/${noteId}`, actor, { method: "DELETE", scopes: ["organization:write"] });
+    revalidatePath("/settings/projects", "layout");
+    return "Notiz entfernt.";
   });
 }
 
@@ -152,5 +196,48 @@ export async function moveTaskToSprint(_: ActionState | null, form: FormData): P
     await agentsApi(`/api/tasks/${taskId}`, actor, { method: "PATCH", body: { sprintId: sprintId || null } });
     revalidatePath("/settings/projects", "layout");
     return sprintId ? "Aufgabe eingeplant." : "Aufgabe zurück im Backlog.";
+  });
+}
+
+/**
+ * The goal of the project as PRODUCT.md (ADR 0059, Z3): the planner reads the repository and drafts it, Ugur answers,
+ * sends it back or approves it; on approval the platform opens a pull request with the file.
+ */
+export async function startGoal(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction(null, async ({ actor }) => {
+    await agentsApi(`/api/projects/${projectId(form)}/goal`, actor, { method: "POST", body: { note: field(form, "note") } });
+    revalidatePath("/settings/projects", "layout");
+    return "Der Planer liest das Repository und schreibt den Entwurf. Das dauert einige Minuten.";
+  });
+}
+
+export async function reviseGoal(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction(null, async ({ actor }) => {
+    await agentsApi(`/api/projects/${projectId(form)}/goal/revise`, actor, { method: "POST", body: { changes: field(form, "changes") } });
+    revalidatePath("/settings/projects", "layout");
+    return "Zurück an den Planer. Er schreibt den Entwurf mit deinen Änderungen neu.";
+  });
+}
+
+export async function approveGoal(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction("github:write", async ({ actor, scopes }) => {
+    const result = await agentsApi<{ pullRequest: string }>(`/api/projects/${projectId(form)}/goal/approve`, actor, { method: "POST", scopes });
+    revalidatePath("/settings/projects", "layout");
+    return `Freigegeben. Der Pull Request mit der PRODUCT.md ist offen: ${result.pullRequest}`;
+  });
+}
+
+/** Answers to the questions the planner asked about the goal; with the last one its step runs again. */
+export async function answerGoal(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction(null, async ({ actor }) => {
+    const initiativeId = field(form, "initiativeId");
+    if (!isAgentsApiId(initiativeId)) throw new Error("Ungültiger Entwurf.");
+    const answers = [...form.entries()]
+      .filter(([name, value]) => name.startsWith("answer:") && typeof value === "string" && value.trim())
+      .map(([name, value]) => ({ id: name.slice("answer:".length), answer: String(value) }));
+    if (!answers.length) return "Keine Antwort eingetragen.";
+    await agentsApi(`/api/initiatives/${initiativeId}/answers`, actor, { method: "POST", body: { answers } });
+    revalidatePath("/settings/projects", "layout");
+    return "Antworten gespeichert.";
   });
 }

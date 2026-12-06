@@ -29,7 +29,9 @@ function saved(label: string, { ok, models, lastError }: Verified): string {
 export async function saveProviderKey(_: ActionState | null, form: FormData): Promise<ActionState> {
   return ownerAction("providers:write", async ({ actor, scopes }) => {
     const id = providerId(form);
-    const { credential } = await agentsApi<{ credential: Verified }>(`/api/providers/${id}/key`, actor, { method: "PUT", body: { apiKey: field(form, "apiKey") }, scopes });
+    // Only sent when the form offers the box: a key of a provider that is free anyway keeps the provider's rule.
+    const freeTier = form.has("offersFreeTier") ? form.get("freeTier") === "on" : undefined;
+    const { credential } = await agentsApi<{ credential: Verified }>(`/api/providers/${id}/key`, actor, { method: "PUT", body: { apiKey: field(form, "apiKey"), freeTier }, scopes });
     return saved(field(form, "label") || id, credential);
   });
 }
@@ -67,6 +69,42 @@ export async function deleteProviderKey(_: ActionState | null, form: FormData): 
     await agentsApi(`/api/providers/${providerId(form)}/key`, actor, { method: "DELETE", scopes });
     revalidatePath("/settings", "layout");
     return "Schlüssel gelöscht. Laufende Gespräche nutzen ab dem nächsten Schritt die übrigen Anbieter.";
+  });
+}
+
+export async function setFreeTier(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction("providers:write", async ({ actor, scopes }) => {
+    const freeTier = field(form, "freeTier") === "true";
+    await agentsApi(`/api/providers/${providerId(form)}/free-tier`, actor, { method: "PUT", body: { freeTier }, scopes });
+    revalidatePath("/settings/models");
+    return freeTier ? "Als kostenlose Stufe markiert: die Modelle zählen 0 $ und dürfen im Free-Modus antworten." : "Als kostenpflichtig markiert.";
+  });
+}
+
+const MODES = new Set(["manual", "auto", "free"]);
+const PRIORITIES = new Set(["balanced", "quality", "speed", "cost"]);
+
+export async function setRouting(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction("providers:write", async ({ actor, scopes }) => {
+    const mode = field(form, "mode");
+    const priority = field(form, "priority");
+    if (!MODES.has(mode) || !PRIORITIES.has(priority)) throw new Error("Unbekannter Modus.");
+    const maxAttempts = Number(field(form, "maxAttempts"));
+    await agentsApi("/api/models/routing", actor, {
+      method: "PUT",
+      body: { mode, priority, maxAttempts, paidFallback: form.get("paidFallback") === "on", explore: form.get("explore") === "on" },
+      scopes,
+    });
+    revalidatePath("/settings/models");
+    return mode === "manual" ? "Feste Reihenfolge je Rolle gilt ab dem nächsten Schritt." : mode === "free" ? "Auto-Free gilt ab dem nächsten Schritt: nur kostenlose Modelle." : "Auto gilt ab dem nächsten Schritt.";
+  });
+}
+
+export async function resetModelHealth(): Promise<ActionState> {
+  return ownerAction("providers:write", async ({ actor, scopes }) => {
+    await agentsApi("/api/models/health/reset", actor, { method: "POST", scopes });
+    revalidatePath("/settings/models");
+    return "Gelerntes zurückgesetzt. Die Plattform lernt ab dem nächsten Aufruf neu.";
   });
 }
 

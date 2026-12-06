@@ -4,7 +4,7 @@ import { startProjectChat, unregisterProject } from "../actions";
 import type { Project } from "../types";
 
 const WRITE_RULE: Record<Project["writeMode"], string> = {
-  "dev-first": "Schreibt auf dev, Release per Pull Request",
+  "dev-first": "agent/-Branches, Pull Requests nach dev, Release per Pull Request",
   "pr-only": "Nur agent/-Branches, Änderungen per Pull Request",
 };
 

@@ -54,6 +54,8 @@ interface CameraRigProps {
   simulation: OfficeSimulation;
   /** The agent to stay with, or null. */
   followId: string | null;
+  /** Whether a selection moves the camera at all; off, it stays where it is (Settings → Darstellung). */
+  follow: boolean;
   reducedMotion: boolean;
   api: RefObject<CameraApi | null>;
   insets: RefObject<Insets>;
@@ -61,10 +63,11 @@ interface CameraRigProps {
 
 /**
  * A camera like on a map: drag to move, right drag or two fingers to turn, wheel or pinch to zoom to where one points,
- * double click to fly there. Who is selected is looked in the face and followed until somebody moves the picture away;
- * turning and zooming keep them in view. The picture fills the whole stage; what lies over it only moves the middle.
+ * double click to fly there. Who is selected is looked in the face and followed until somebody moves the picture away,
+ * unless following is switched off; turning and zooming keep them in view. The picture fills the whole stage; what lies
+ * over it only moves the middle.
  */
-export function CameraRig({ simulation, followId, reducedMotion, api, insets }: CameraRigProps) {
+export function CameraRig({ simulation, followId, follow, reducedMotion, api, insets }: CameraRigProps) {
   const camera = useThree((state) => state.camera) as PerspectiveCamera;
   const size = useThree((state) => state.size);
   const controls = useRef<CameraControlsImpl>(null);
@@ -196,11 +199,20 @@ export function CameraRig({ simulation, followId, reducedMotion, api, insets }: 
   );
   useImperativeHandle(api, () => commands, [commands]);
 
+  const followed = useRef(follow);
   useEffect(() => {
+    const switchedOff = followed.current && !follow;
+    followed.current = follow;
+    if (!follow) {
+      // Switched off while somebody is followed: the camera lets go where it is, it does not fly anywhere. Later, a
+      // selection leaves it alone; "Hinsehen und folgen" still flies, and that is not undone here.
+      if (switchedOff && following.current) take(false);
+      return;
+    }
     if (followId) commands.face(followId);
     // Nobody took the camera over: back to the whole office.
     else if (following.current) commands.overview();
-  }, [followId, commands]);
+  }, [followId, follow, commands, take]);
 
   // The middle of the picture glides to the middle of its free part.
   useFrame((_, delta) => {

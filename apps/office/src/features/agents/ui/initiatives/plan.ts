@@ -2,8 +2,8 @@ import type { OfficeInitiative, OfficePlan, PlanSprint, PlanTicket } from "../..
 
 /** Changes whenever the plan on the server may have changed: a new pass, a new state, another number of tickets. */
 export function planKey(initiative: OfficeInitiative): string {
-  const { planning, backlog } = initiative;
-  return [initiative.id, planning?.status ?? "", planning?.steps.length ?? 0, backlog.epic ?? 0, backlog.story ?? 0, backlog.task ?? 0].join(":");
+  const { planning, review, backlog } = initiative;
+  return [initiative.id, planning?.status ?? "", planning?.steps.length ?? 0, review?.id ?? "", review?.status ?? "", backlog.epic ?? 0, backlog.story ?? 0, backlog.task ?? 0].join(":");
 }
 
 /** Where a ticket's dependency lies, seen from the sprint of the ticket. */

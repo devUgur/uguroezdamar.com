@@ -19,7 +19,6 @@ export type ActionClass =
   | "branch"
   | "preview"
   | "pr"
-  | "dev"
   | "deps"
   | "pipeline"
   | "release"
@@ -41,7 +40,6 @@ export const CLASSES: Record<ActionClass, ClassRule> = {
   branch: { label: "Commit auf einen Arbeitszweig (agent/…)", levels: { manual: "approve", balanced: "allow", high: "allow", max: "allow" } },
   preview: { label: "Preview-Deploy", levels: { manual: "approve", balanced: "allow", high: "allow", max: "allow" } },
   pr: { label: "Pull Request öffnen", levels: { manual: "approve", balanced: "approve", high: "allow", max: "allow" } },
-  dev: { label: "Commit direkt auf dev", levels: { manual: "approve", balanced: "approve", high: "approve", max: "allow" } },
   deps: { label: "Abhängigkeiten ändern", levels: { manual: "approve", balanced: "approve", high: "approve", max: "allow" } },
   pipeline: { label: "CI/CD, Deploy-Konfiguration, Anmeldung, Freigaberegeln", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
   release: { label: "Release-PR nach main", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
@@ -87,9 +85,12 @@ const TOOL_CLASSES: Record<string, ActionClass[]> = {
   task_refine: ["work"],
   ask_owner: ["work"],
   sprint_propose: ["work"],
+  project_profile: ["work"],
+  plan_submit: ["work"],
   initiative_start: ["work"],
   plan_revise: ["work"],
-  repo_commit_files: ["branch", "dev", "deps", "pipeline"],
+  work_amend: ["work"],
+  repo_commit_files: ["branch", "deps", "pipeline"],
   repo_open_pull_request: ["pr", "release"],
   preview_deploy: ["preview"],
   project_register: ["project"],
@@ -129,20 +130,25 @@ export function classify(tool: string, args: Record<string, unknown>, writeMode:
       return { class: "work", detail: "Rückfragen an Ugur" };
     case "sprint_propose":
       return { class: "work", detail: `Sprint vorschlagen: ${String(args.name ?? "")}` };
+    case "plan_submit":
+      return { class: "work", detail: `Plan anlegen: ${Array.isArray(args.epics) ? args.epics.length : 0} Epics, ${Array.isArray(args.sprints) ? args.sprints.length : 0} Sprints` };
+    case "project_profile":
+      return { class: "work", detail: `Projektprofil: ${[args.profile, args.stage, args.versioning].filter(Boolean).join(", ")}` };
     case "initiative_start":
       return { class: "work", detail: `Vorhaben planen: ${String(args.title ?? "")}` };
     case "plan_revise":
       return { class: "work", detail: "Plan mit Änderungswünschen zurück in die Planung" };
+    case "work_amend":
+      return { class: "work", detail: `Nachtrag zu ${String(args.target ?? "")}` };
     case "repo_commit_files": {
       const paths = commitPaths(args);
-      const branch = typeof args.branch === "string" && args.branch ? args.branch : writeMode === "dev-first" ? "dev" : "?";
+      const branch = typeof args.branch === "string" && args.branch ? args.branch : "?";
       const guarded = paths.filter((path) => PROTECTED_PATHS.some((entry) => entry.pattern.test(path)));
       if (guarded.length) return { class: "pipeline", detail: `Commit auf ${branch}: ${guarded.join(", ")}` };
       const dependencies = paths.filter((path) => DEPENDENCY_FILES.test(path));
       if (dependencies.length) return { class: "deps", detail: `Commit auf ${branch}: ${dependencies.join(", ")}` };
-      if (branch === "dev") return { class: "dev", detail: `Commit auf dev: ${paths.length} Datei(en)` };
       if (branch.startsWith("agent/")) return { class: "branch", detail: `Commit auf ${branch}: ${paths.length} Datei(en)` };
-      // Any other branch is refused by the tool itself (main, production); still never automatic.
+      // Any other branch is refused by the tool itself (dev and main since 03.12.2026); still never automatic.
       return { class: "release", detail: `Commit auf ${branch}` };
     }
     case "repo_open_pull_request": {

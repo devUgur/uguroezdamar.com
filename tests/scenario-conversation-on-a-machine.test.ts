@@ -6,10 +6,10 @@ import { localImplementationFinished } from "../apps/api/src/nodes/implement.ts"
 import { type AskJob, coderOutKey, type ImplementJob, NODE_JOB_KINDS, validAskJob, validImplementJob } from "../apps/api/src/nodes/port.ts";
 import { cloudNotice, ThreadRuntime } from "../apps/api/src/runtime/thread-runtime.ts";
 import { actorThread } from "../apps/api/src/runtime/thread-store.ts";
-import { resumeWaitingSteps } from "../apps/api/src/workflow/engine.ts";
+import { resumeWaitingSteps, stepFinished } from "../apps/api/src/workflow/engine.ts";
 import { validAskJob as nodeAcceptsAsk, validImplementJob as nodeAcceptsImplement } from "../tooling/cli/src/commands/node-implement.ts";
 import { NODE_JOBS } from "../tooling/cli/src/commands/node.ts";
-import { apiHarness } from "./_helpers/api-env.ts";
+import { apiHarness, aroundTheClock } from "./_helpers/api-env.ts";
 import { memoryActorState } from "./_helpers/memory-actor.ts";
 
 /**
@@ -28,6 +28,8 @@ vi.mock("../apps/api/src/models/router.ts", async (original) => ({
         return { message: { role: "assistant", content: "Antwort des Cloud-Entwicklers." }, usage: { inputTokens: 100, outputTokens: 20 }, costUsd: 0.002, uncachedUsd: 0.002, target: { provider: "test", model: "cloud-model" }, priceSource: "catalog", keySource: null, attempts: [] };
       },
       offers: () => false,
+      // No talk model in this scenario (flow-plan K2): every answer comes from the role's model.
+      chain: () => [],
       keepsContentPrivate: () => false,
     }),
   },
@@ -101,6 +103,7 @@ function setup() {
 type Harness = ReturnType<typeof setup>;
 
 async function office(h: Harness, options: { level?: string } = {}) {
+  await aroundTheClock(h);
   await h.db.prepare("INSERT INTO projects (id, tenant_id, name, repo, status, default_branch, write_mode, visibility) VALUES ('mnp', 'owner', 'Mein neues Projekt', 'devUgur/mein-neues-projekt', 'active', 'main', 'pr-only', 'private')").run();
   await h.db.prepare("INSERT INTO project_policies (tenant_id, project_id, level) VALUES ('owner', 'mnp', ?)").bind(options.level ?? "max").run();
   // Several tickets of the project at once, so that a second one can meet a busy machine (the default is one).
@@ -316,7 +319,8 @@ describe("a conversation with the developer of a machine", () => {
     await localAskFinished(h.env, "owner", DESKTOP, { id: h.dispatched[0]!.job.id, ok: false, text: "usage limit reached", discarded: 0, durationMs: 900, reason: "limit" });
     expect(await h.env.CONFIG.get(coderOutKey(DESKTOP, "claude"))).toBe("limit");
     await h.runtime(threadId).alarm();
-    expect(await lastMessage(h, threadId)).toBe("Aus der Cloud beantwortet: Das Kontingent von Claude Code ist aufgebraucht.\n\nAntwort des Cloud-Entwicklers.");
+    // Without a time from the CLI the pause is a guess, and the sentence says so (ADR 0059, Z1).
+    expect(await lastMessage(h, threadId)).toMatch(/^Aus der Cloud beantwortet: Das Kontingent von Claude Code ist aufgebraucht\. Es pausiert bis etwa .+ und wird dann neu versucht\.\n\nAntwort des Cloud-Entwicklers\.$/);
     expect((await runsOf(h, threadId)).at(-1)).toMatchObject({ seat_id: null, status: "done" });
     // The paused CLI is not tried again with the next message.
     await say(h, threadId, "Zweite Frage");
@@ -518,5 +522,83 @@ describe("where a project is implemented", () => {
     const threadId = await conversation(h);
     const created = (await toolByName("task_create")!.run({ title: "Nur Cloud", acceptanceCriteria: "- a" }, { env: h.env as Env, tenantId: "owner", agentId: "developer", threadId, projectId: "mnp", repo: "devUgur/mein-neues-projekt", budget: { take: () => undefined, remaining: 40 } as never })) as { seatId?: string };
     expect(created.seatId).toBeUndefined();
+  });
+});
+
+describe("the planning step of an initiative (ADR 0058, B3)", () => {
+  const PLAN = JSON.stringify({
+    epics: [{ key: "web", title: "Startseite", goal: "Besucher sehen das Projekt.", tickets: [{ key: "home", title: "Startseite bauen", kind: "story", description: "Startseite mit Titel und Text, mit Test.", acceptanceCriteria: ["Startseite zeigt den Titel"], points: 2, areas: ["app/"] }] }],
+    sprints: [{ name: "Sprint 1", goal: "Die Startseite steht.", tickets: ["home"] }],
+  });
+
+  async function planning(h: Harness) {
+    await office(h);
+    const created = await h.request("/api/initiatives", { method: "POST", body: { projectId: "mnp", title: "Startseite", brief: "Eine Startseite, die das Projekt in zwei Sätzen erklärt." } });
+    const initiativeId = (created.body as { initiativeId: string }).initiativeId;
+    const step = () => h.db.prepare("SELECT thread_id, step, status FROM workflow_steps WHERE status = 'running' ORDER BY started_at DESC, rowid DESC").first<{ thread_id: string; step: string }>();
+    await stepFinished(h.env, { tenantId: "owner", threadId: (await step())!.thread_id, outcome: "done", output: "Ziel klar.\nÜbergabe:\n- klar" });
+    const plan = (await step())!;
+    expect(plan.step).toBe("plan");
+    await h.runtime(plan.thread_id).alarm();
+    return { initiativeId, threadId: plan.thread_id };
+  }
+
+  it("is thought through on a machine with the strongest model of the plan, and the platform files the plan", async () => {
+    const h = setup();
+    const { initiativeId, threadId } = await planning(h);
+    expect(h.dispatched).toHaveLength(1);
+    const job = h.dispatched[0]!.job as AskJob;
+    expect(nodeAcceptsAsk(job)).toBe(true);
+    expect(job).toMatchObject({ kind: "ask", tier: "large", maxSeconds: 1_200 });
+    expect(job.prompt).toContain("```plan");
+    expect(job.prompt).toContain("Eine Startseite, die das Projekt in zwei Sätzen erklärt.");
+    expect(model.calls).toHaveLength(0);
+
+    expect(await localAskFinished(h.env, "owner", DESKTOP, answer(job.id, `Ziel: Startseite.\nÜbergabe:\n- ein Ticket\n\n\`\`\`plan\n${PLAN}\n\`\`\``))).toBe(true);
+    expect(model.calls).toHaveLength(0);
+    expect(await lastMessage(h, threadId)).toMatch(/Auf dem Rechner geplant und angelegt: 1 Epics, 1 Tickets; Sprints: Sprint 1 \(1\)/);
+    const stepRow = await h.db.prepare("SELECT status FROM workflow_steps WHERE thread_id = ?").bind(threadId).first<{ status: string }>();
+    expect(stepRow?.status).toBe("done");
+    const [initiative] = (await h.request("/api/initiatives?project=mnp")).body as { id: string; planning: { status: string }; backlog: Record<string, number> }[];
+    expect(initiative).toMatchObject({ id: initiativeId, planning: { status: "awaiting_acceptance" }, backlog: { epic: 1, story: 1 } });
+    expect((await runsOf(h, threadId))[0]).toMatchObject({ seat_id: SEAT, status: "done", cost_usd: 0 });
+  });
+
+  it("lets the Designer draw on a machine too, and holds the flow at the design for Ugur (O4)", async () => {
+    const h = setup();
+    await office(h);
+    const created = await h.request("/api/initiatives", { method: "POST", body: { projectId: "mnp", title: "Startseite", brief: "Eine Startseite, die das Projekt in zwei Sätzen erklärt.", design: true } });
+    const initiativeId = (created.body as { initiativeId: string }).initiativeId;
+    const step = () => h.db.prepare("SELECT thread_id, step, agent_id FROM workflow_steps WHERE status = 'running' ORDER BY started_at DESC, rowid DESC").first<{ thread_id: string; step: string; agent_id: string }>();
+    await stepFinished(h.env, { tenantId: "owner", threadId: (await step())!.thread_id, outcome: "done", output: "Ziel klar.\nÜbergabe:\n- klar" });
+    const design = (await step())!;
+    expect(design).toMatchObject({ step: "design", agent_id: "designer" });
+    await h.runtime(design.thread_id).alarm();
+
+    expect(h.dispatched).toHaveLength(1);
+    const job = h.dispatched[0]!.job as AskJob;
+    expect(job).toMatchObject({ kind: "ask", tier: "large" });
+    expect(job.prompt).toContain("Du entwirfst auf dem Rechner");
+    expect(job.prompt).toContain("kein ask_owner");
+    expect(model.calls).toHaveLength(0);
+
+    const screen = "<!doctype html>\n<html lang=\"de\"><body><h1>Start</h1></body></html>";
+    const drawn = `# Entwurf: Startseite\nBesucher verstehen das Projekt in zwei Sätzen, ohne zu scrollen. Ein Bildschirm genügt.\n\n\`\`\`html start\n${screen}\n\`\`\`\n\nÜbergabe:\n- ein Bildschirm`;
+    expect(await localAskFinished(h.env, "owner", DESKTOP, answer(job.id, drawn))).toBe(true);
+    expect(model.calls).toHaveLength(0);
+    expect(await h.db.prepare("SELECT status, step FROM workflow_runs WHERE task_id = ?").bind(initiativeId).first()).toEqual({ status: "awaiting_acceptance", step: "design" });
+    const [initiative] = (await h.request("/api/initiatives?project=mnp")).body as { design: { screens: { name: string }[] } }[];
+    expect(initiative!.design.screens.map((entry) => entry.name)).toEqual(["start"]);
+  });
+
+  it("goes to the cloud planner when the machine's plan cannot be filed", async () => {
+    const h = setup();
+    const { threadId } = await planning(h);
+    const job = h.dispatched[0]!.job as AskJob;
+    expect(await localAskFinished(h.env, "owner", DESKTOP, answer(job.id, "Welche Datenbank soll es sein? Vorschlag: keine."))).toBe(true);
+    expect((await events(h, threadId, "local_ask")).at(-1)).toMatchObject({ phase: "cloud", reason: expect.stringMatching(/keinen verwendbaren Plan/) });
+    await h.runtime(threadId).alarm();
+    expect(model.calls).toHaveLength(1);
+    expect(await h.db.prepare("SELECT COUNT(*) AS n FROM tasks WHERE kind = 'story'").first<{ n: number }>()).toEqual({ n: 0 });
   });
 });

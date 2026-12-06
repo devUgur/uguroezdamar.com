@@ -1,4 +1,7 @@
 import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { has, run } from "../lib/exec.ts";
 import { listSecretNames, secretValues, setSecret as setInfisicalSecret } from "../lib/infisical.ts";
 import { askHidden } from "../lib/prompt.ts";
@@ -7,14 +10,16 @@ import type { Stage } from "../lib/stages.ts";
 /**
  * Secrets of the agent API (apps/api, ADR 0024). The API reads its secrets from GitHub Actions,
  * which the deploy uploads as Worker secrets; the portal reads API_URL and API_SERVICE_TOKEN from
- * Infisical. Each stage has its own service token, set on both sides by this command. Values are
- * never printed: generated ones go straight to gh and Infisical, typed ones come from a hidden prompt.
+ * Infisical. Each stage has its own service token, set on both sides by this command. The office
+ * deploys under its own GitHub environment (ADR 0063, E3) and gets a copy of its stage's token.
+ * Values are never printed: generated ones go straight to gh and Infisical, typed ones come from a
+ * hidden prompt, copies go from Infisical to gh.
  */
 const REPO = "devUgur/uguroezdamar.com";
 
-const STAGE_TARGETS: Record<Stage, { environment: string; url: string }> = {
-  dev: { environment: "api-dev", url: "https://api-dev.uguroezdamar.com" },
-  prod: { environment: "api-production", url: "https://api.uguroezdamar.com" },
+const STAGE_TARGETS: Record<Stage, { environment: string; office: string; url: string }> = {
+  dev: { environment: "api-dev", office: "office-dev", url: "https://api-dev.uguroezdamar.com" },
+  prod: { environment: "api-production", office: "office-production", url: "https://api.uguroezdamar.com" },
 };
 
 interface RepoSecret {
@@ -73,6 +78,12 @@ const REPO_SECRETS: RepoSecret[] = [
     purpose: "Verschlüsselt die im Portal hinterlegten Modellschlüssel (wird von diesem Befehl erzeugt, ADR 0033)",
   },
   {
+    name: "VOICE_TICKET_SECRET",
+    required: false,
+    fromInfisical: true,
+    purpose: "Signiert die Tickets für Gespräche mit menschlicher Stimme (wird von diesem Befehl erzeugt; gleicher Wert im Modal-Secret uguroezdamar-voice, ADR 0060)",
+  },
+  {
     name: "AGENT_CF_PREVIEW_TOKEN",
     required: false,
     fromInfisical: true,
@@ -119,6 +130,35 @@ function setGhSecret(name: string, value: string, environment?: string): boolean
   return run("gh", args, { capture: true, input: value }).code === 0;
 }
 
+/** The voice service on Modal (apps/api/modal/voice.py) reads its key from this secret; always the owner's own workspace. */
+const MODAL_VOICE = { workspace: "ugur44ist", secret: "uguroezdamar-voice" };
+
+function modal(args: string[]): { code: number; stdout: string } {
+  return run("modal", args, { capture: true, env: { MODAL_PROFILE: MODAL_VOICE.workspace, PYTHONUTF8: "1" } });
+}
+
+function modalHasSecret(name: string): boolean | null {
+  const listed = modal(["secret", "list", "--json"]);
+  if (listed.code !== 0) return null;
+  try {
+    return (JSON.parse(listed.stdout) as { name?: string }[]).some((entry) => entry.name === name);
+  } catch {
+    return null;
+  }
+}
+
+/** The values go through a file only this user can read, never through the command line, and the file is removed. */
+function createModalSecret(name: string, values: Record<string, string>): boolean {
+  const folder = mkdtempSync(join(tmpdir(), "ugur-modal-"));
+  const file = join(folder, "secret.json");
+  try {
+    writeFileSync(file, JSON.stringify(values), { mode: 0o600 });
+    return modal(["secret", "create", name, "--from-json", file]).code === 0;
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
 function ensureEnvironment(environment: string): boolean {
   return run("gh", ["api", "--method", "PUT", `repos/${REPO}/environments/${environment}`, "--silent"], { capture: true }).code === 0;
 }
@@ -144,11 +184,13 @@ export async function apiSecrets(apply: boolean, rotate: boolean): Promise<numbe
   const state = stages.map((stage) => {
     const target = STAGE_TARGETS[stage];
     const github = names(["--env", target.environment]);
+    const office = names(["--env", target.office]);
     const infisical = listSecretNames(stage);
     return {
       stage,
       target,
       githubToken: github?.has("API_SERVICE_TOKEN") ?? false,
+      officeToken: office?.has("API_SERVICE_TOKEN") ?? false,
       infisicalToken: infisical?.filled.includes("API_SERVICE_TOKEN") ?? false,
       infisicalUrl: infisical?.filled.includes("API_URL") ?? false,
       infisicalReadable: infisical !== null,
@@ -158,8 +200,9 @@ export async function apiSecrets(apply: boolean, rotate: boolean): Promise<numbe
   for (const entry of state) {
     const mark = (ok: boolean) => (ok ? "✓" : "✗");
     console.log(
-      `  ${entry.stage.padEnd(4)} ${entry.target.environment.padEnd(15)} API_SERVICE_TOKEN GitHub ${mark(entry.githubToken)} Infisical ${mark(entry.infisicalToken)}   API_URL ${mark(entry.infisicalUrl)} ${entry.target.url}`,
+      `  ${entry.stage.padEnd(4)} ${entry.target.environment.padEnd(17)} API_SERVICE_TOKEN GitHub ${mark(entry.githubToken)} Infisical ${mark(entry.infisicalToken)}   API_URL ${mark(entry.infisicalUrl)} ${entry.target.url}`,
     );
+    console.log(`       ${entry.target.office.padEnd(17)} API_SERVICE_TOKEN GitHub ${mark(entry.officeToken)} (Kopie für das Office-Deploy)`);
   }
 
   if (!apply) {
@@ -176,18 +219,30 @@ export async function apiSecrets(apply: boolean, rotate: boolean): Promise<numbe
     if (!entry.infisicalUrl && setInfisicalSecret(entry.stage, "API_URL", entry.target.url).ok) {
       console.log(`\nAPI_URL in Infisical ${entry.stage} gesetzt (${entry.target.url}).`);
     }
-    if (entry.githubToken && entry.infisicalToken && !rotate) continue;
-    // Both sides must hold the same value, so a token missing on either side is replaced on both.
+    if (entry.githubToken && entry.infisicalToken && !rotate) {
+      // The office's copy follows the stage's token in Infisical, which the portal reads as well.
+      if (entry.officeToken) continue;
+      const stored = secretValues(entry.stage, ["API_SERVICE_TOKEN"])?.API_SERVICE_TOKEN;
+      if (!stored || !ensureEnvironment(entry.target.office) || !setGhSecret("API_SERVICE_TOKEN", stored, entry.target.office)) {
+        console.error(`API_SERVICE_TOKEN konnte nicht nach ${entry.target.office} kopiert werden.`);
+        return 1;
+      }
+      console.log(`\nAPI_SERVICE_TOKEN aus Infisical ${entry.stage} nach GitHub-Environment ${entry.target.office} kopiert.`);
+      continue;
+    }
+    // All places must hold the same value, so a token missing on either side is replaced everywhere, the office's copy included.
     const token = randomBytes(32).toString("base64url");
-    if (!ensureEnvironment(entry.target.environment) || !setGhSecret("API_SERVICE_TOKEN", token, entry.target.environment)) {
-      console.error(`API_SERVICE_TOKEN für ${entry.target.environment} konnte nicht in GitHub gesetzt werden.`);
-      return 1;
+    for (const environment of [entry.target.environment, entry.target.office]) {
+      if (!ensureEnvironment(environment) || !setGhSecret("API_SERVICE_TOKEN", token, environment)) {
+        console.error(`API_SERVICE_TOKEN für ${environment} konnte nicht in GitHub gesetzt werden.`);
+        return 1;
+      }
     }
     if (!setInfisicalSecret(entry.stage, "API_SERVICE_TOKEN", token).ok) {
       console.error(`API_SERVICE_TOKEN konnte nicht in Infisical ${entry.stage} gesetzt werden; GitHub hat bereits den neuen Wert. Erneut mit --rotate ausführen.`);
       return 1;
     }
-    console.log(`\nAPI_SERVICE_TOKEN neu für ${entry.stage} (GitHub-Environment ${entry.target.environment} und Infisical ${entry.stage}).`);
+    console.log(`\nAPI_SERVICE_TOKEN neu für ${entry.stage} (GitHub-Environments ${entry.target.environment} und ${entry.target.office}, Infisical ${entry.stage}).`);
     if (entry.stage === "dev") changedDev = true;
   }
 
@@ -253,6 +308,43 @@ ${keysSecret} neu erzeugt (Infisical prod und GitHub). Im Portal lassen sich jet
     changedDev = true;
     console.log(`
 ${keysSecret}: aus Infisical (prod) nach GitHub kopiert.`);
+  }
+
+  // The key that signs voice tickets (ADR 0060): made once, kept in Infisical (prod), copied to GitHub for the API
+  // Worker and to the Modal secret the voice service checks tickets with. A new value would only cut off
+  // conversations that are being started; --rotate still leaves it alone, so the three places never disagree.
+  const voiceSecret = "VOICE_TICKET_SECRET";
+  let voiceValue = secretValues("prod", [voiceSecret])?.[voiceSecret];
+  if (!voiceValue) {
+    const created = randomBytes(32).toString("hex");
+    if (!setInfisicalSecret("prod", voiceSecret, created).ok) {
+      console.error(`${voiceSecret} konnte nicht in Infisical (prod) gesetzt werden.`);
+      return 1;
+    }
+    voiceValue = created;
+    console.log(`
+${voiceSecret} neu erzeugt (Infisical prod).`);
+  }
+  if (!repo.has(voiceSecret)) {
+    if (!setGhSecret(voiceSecret, voiceValue)) {
+      console.error(`${voiceSecret} konnte nicht von Infisical nach GitHub kopiert werden.`);
+      return 1;
+    }
+    changedDev = true;
+    console.log(`
+${voiceSecret}: aus Infisical (prod) nach GitHub kopiert.`);
+  }
+  const onModal = modalHasSecret(MODAL_VOICE.secret);
+  if (onModal === null) {
+    console.log(`
+Modal nicht erreichbar (CLI fehlt oder Profil ${MODAL_VOICE.workspace} nicht angemeldet): Das Secret ${MODAL_VOICE.secret} wurde nicht geprüft.`);
+  } else if (!onModal) {
+    if (!createModalSecret(MODAL_VOICE.secret, { [voiceSecret]: voiceValue })) {
+      console.error(`Modal-Secret ${MODAL_VOICE.secret} konnte nicht angelegt werden.`);
+      return 1;
+    }
+    console.log(`
+Modal-Secret ${MODAL_VOICE.secret} angelegt (Workspace ${MODAL_VOICE.workspace}).`);
   }
 
   for (const secret of REPO_SECRETS.filter((entry) => !entry.required && !entry.fromInfisical && !repo.has(entry.name))) {

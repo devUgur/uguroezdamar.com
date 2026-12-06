@@ -49,6 +49,13 @@
 	--color-room-server: hsl(var(--room-server));
 	--color-room-qa: hsl(var(--room-qa));
 	--color-room-lounge: hsl(var(--room-lounge));
+	--color-room-archive: hsl(var(--room-archive));
+	--color-room-models: hsl(var(--room-models));
+
+	/* The three lights of a window: close, minimize, fill the stage (ui/window/TrafficLights.tsx). */
+	--color-window-close: hsl(var(--window-close));
+	--color-window-minimize: hsl(var(--window-minimize));
+	--color-window-zoom: hsl(var(--window-zoom));
 
 	--color-background: hsl(var(--background));
 	--color-foreground: hsl(var(--foreground));
@@ -81,28 +88,54 @@
 	--color-sidebar-ring: hsl(var(--sidebar-ring));
 }
 
-/* Speech bubbles over the figures: appear, rise slowly and fade. Its length is BUBBLE_LIFE_MS in ui/bubbles/bubbles.ts. */
+/* Speech bubbles over the figures: a new one opens beneath the others and pushes them up; the oldest leaves at the
+   top. The length of bubble-out is BUBBLE_EXIT_MS in ui/bubbles/bubbles.ts. */
+/* What comes onto the stage glides in fast and settles softly; what goes leaves quickly (ease-in). */
 @theme {
-	--animate-bubble-rise: bubble-rise 9s ease-out forwards;
+	--ease-glide: cubic-bezier(0.22, 1, 0.36, 1);
+}
 
-	@keyframes bubble-rise {
-		0% {
+@theme {
+	--animate-bubble-in: bubble-in 0.35s ease-out both;
+	--animate-bubble-out: bubble-out 0.9s ease-in forwards;
+
+	@keyframes bubble-in {
+		from {
+			grid-template-rows: 0fr;
 			opacity: 0;
-			transform: translateY(0.5rem) scale(0.94);
 		}
-		5% {
+		to {
+			grid-template-rows: 1fr;
 			opacity: 1;
-			transform: translateY(0) scale(1);
-		}
-		80% {
-			opacity: 1;
-			transform: translateY(-0.5rem);
-		}
-		100% {
-			opacity: 0;
-			transform: translateY(-1.75rem);
 		}
 	}
+
+	--animate-bubble-step: bubble-step 0.7s ease-out both;
+
+	@keyframes bubble-step {
+		from {
+			height: 0;
+		}
+	}
+
+	@keyframes bubble-out {
+		from {
+			opacity: 1;
+			transform: translateY(0);
+		}
+		to {
+			opacity: 0;
+			transform: translateY(-1.25rem);
+		}
+	}
+}
+
+/* The stage's one measure: every layer over the world keeps the same distance to its edge (the bar, the menus, the
+   drawers, the row at the bottom), and a menu begins below the bar at that same distance. */
+:root {
+	--stage-edge: 0.75rem;
+	--stage-bar: 2.75rem;
+	--stage-top: calc(var(--stage-edge) * 2 + var(--stage-bar));
 }
 
 /* LIGHT MODE */
@@ -198,6 +231,11 @@
 	--project-7: 186 46% 42%;
 	--project-8: 84 34% 44%;
 	--room-lounge: 346 46% 58%;
+	--room-archive: 28 46% 46%;
+	--room-models: 182 48% 40%;
+	--window-close: 4 82% 62%;
+	--window-minimize: 40 92% 56%;
+	--window-zoom: 134 48% 46%;
 	--skin-porcelain: 24 66% 84%;
 	--skin-peach: 24 62% 76%;
 	--skin-honey: 26 50% 63%;
@@ -311,6 +349,11 @@
 	--project-7: 186 46% 50%;
 	--project-8: 84 34% 52%;
 	--room-lounge: 346 44% 56%;
+	--room-archive: 28 44% 54%;
+	--room-models: 182 44% 52%;
+	--window-close: 4 74% 60%;
+	--window-minimize: 40 80% 54%;
+	--window-zoom: 134 40% 46%;
 	--skin-porcelain: 24 46% 76%;
 	--skin-peach: 24 44% 68%;
 	--skin-honey: 26 38% 56%;
@@ -403,6 +446,14 @@
 	.project-container:hover .project-hover-line {
 		transform: scaleX(1);
 	}
+}
+
+/* Text size, chosen under Settings → Darstellung: one step of 1px on the root, so everything set in rem follows. */
+html[data-text-size="compact"] {
+	font-size: 93.75%;
+}
+html[data-text-size="large"] {
+	font-size: 106.25%;
 }
 
 /* Fallbacks for broad compatibility */

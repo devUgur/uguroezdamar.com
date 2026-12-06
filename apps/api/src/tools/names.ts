@@ -28,9 +28,15 @@ export const TOOL_NAMES = [
   "task_refine",
   "ask_owner",
   "sprint_propose",
+  "project_profile",
+  "plan_submit",
   "initiative_start",
   "plan_revise",
   "team_status",
+  "situation",
+  "offer_choices",
+  "delegate",
+  "work_amend",
 ] as const;
 
 export type ToolName = (typeof TOOL_NAMES)[number];

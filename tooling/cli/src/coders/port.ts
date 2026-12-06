@@ -88,6 +88,8 @@ export interface CoderAdapter {
   /** The command line for a tier, or for the model the owner chose for it. */
   command(tier: CoderTier, model?: string): string[];
   reader(): CoderReader;
+  /** Prints the sign-in's account without a model call (`claude auth status`); `node coder test --record` shows its shape. */
+  status?: string[];
   /** What kind of failure the CLI's own words describe; undefined for an ordinary failed run. */
   failure(output: string): CoderFailure | undefined;
 }

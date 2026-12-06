@@ -8,7 +8,7 @@ import { CODER_TIERS, type CoderAdapter, type CoderFailure, type CoderId, type C
 import { coderById } from "../coders/registry.ts";
 import type { CoderSession } from "../coders/vault.ts";
 import { openEgress, refusedLine, REGISTRY_HOSTS, type Egress } from "../egress/egress.ts";
-import type { CoderItem, CoderLine } from "./coder-stream.ts";
+import { type CoderItem, type CoderLine, shapeOf } from "./coder-stream.ts";
 import { dockerArgs, IMAGE, redactOutput, type StepOutcome, withRegistries } from "./node-job.ts";
 
 /**
@@ -226,6 +226,10 @@ interface CoderInput {
   prompt: string;
   maxSeconds: number;
   onLine?: (line: CoderLine) => void;
+  /** Every chunk of stdout as it came, for `node coder test --record`. */
+  onRaw?: (chunk: string) => void;
+  /** Another command of the same CLI in place of its run (`claude auth status`); the prompt is still sent on stdin. */
+  command?: string[];
   log: (line: string) => void;
 }
 
@@ -262,12 +266,13 @@ async function runCoderIn(egress: Egress, input: CoderInput): Promise<CoderRun> 
     }
   };
   const run = await new Promise<Omit<CoderRun, "result">>((resolve) => {
-    const child = spawn("docker", coderArgs(input.folder, input.container, nodeUser(), input.adapter, input.session, input.adapter.command(input.tier, input.model && input.adapter.accepts(input.model) ? input.model : undefined), egress), { env: { ...process.env, ...input.session.env }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const child = spawn("docker", coderArgs(input.folder, input.container, nodeUser(), input.adapter, input.session, input.command ?? input.adapter.command(input.tier, input.model && input.adapter.accepts(input.model) ? input.model : undefined), egress), { env: { ...process.env, ...input.session.env }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     // stdout is the transcript; only stderr (and a non-JSON stdout) is kept as raw output for a failure message.
     let output = "";
     let timedOut = false;
     child.stdout.on("data", (chunk: Buffer) => {
       const text = chunk.toString("utf8");
+      input.onRaw?.(text);
       forward(reader.push(text));
       if (!text.trimStart().startsWith("{")) output = (output + text).slice(-20_000);
     });
@@ -368,7 +373,7 @@ async function verifyTree(work: string, folder: string, jobId: string, user: str
 }
 
 /** One short prompt on exactly the path a job uses: does the plan answer? */
-export async function checkCoder(adapter: CoderAdapter, session: CoderSession, log: (line: string) => void): Promise<{ ok: boolean; output: string }> {
+export async function checkCoder(adapter: CoderAdapter, session: CoderSession, log: (line: string) => void, record?: (line: string) => void): Promise<{ ok: boolean; output: string }> {
   const image = await ensureCoderImage(adapter, log);
   if (image) return { ok: false, output: image };
   const missing = await localProblem(adapter, session);
@@ -377,13 +382,57 @@ export async function checkCoder(adapter: CoderAdapter, session: CoderSession, l
   const maxSeconds = adapter.credential.kind === "local" ? 600 : 120;
   const folder = await mkdtemp(join(tmpdir(), "ugur-coder-test-"));
   try {
-    const run = await runCoder({ folder, container: `ugur-coder-test-${process.pid}-${Date.now()}`, adapter, session, tier: "small", prompt: "Antworte nur mit OK. Benutze keine Werkzeuge.", maxSeconds, log });
+    const recorder = record ? shapeRecorder(record) : undefined;
+    const run = await runCoder({ folder, container: `ugur-coder-test-${process.pid}-${Date.now()}`, adapter, session, tier: "small", prompt: "Antworte nur mit OK. Benutze keine Werkzeuge.", maxSeconds, log, onRaw: recorder?.push });
+    recorder?.end();
+    if (record && adapter.status) {
+      let printed = "";
+      const status = await runCoder({ folder, container: `ugur-coder-status-${process.pid}-${Date.now()}`, adapter, session, tier: "small", prompt: "", maxSeconds: 60, log, command: adapter.status, onRaw: (chunk) => { printed = (printed + chunk).slice(-20_000); } });
+      let shape: string;
+      try {
+        shape = shapeOf(JSON.parse(printed));
+      } catch {
+        shape = `kein JSON (${printed.length} Zeichen)`;
+      }
+      record(`${adapter.status.join(" ")} → Exit ${status.code}: ${shape}`);
+    }
     const said = redactOutput(run.result?.text || run.output).slice(-400);
     if (run.timedOut) return { ok: false, output: `Keine Antwort in ${maxSeconds} Sekunden. ${said}` };
     return { ok: run.code === 0 && run.result?.ok === true, output: said };
   } finally {
     await rm(folder, { recursive: true, force: true }).catch(() => undefined);
   }
+}
+
+/**
+ * The shapes of a CLI's stream for `--record`: each kind of line once (type and subtype), limit events every time,
+ * since their values are what the recording is for. Values pass `shapeOf`, so no text of the run is shown.
+ */
+function shapeRecorder(record: (line: string) => void): { push: (chunk: string) => void; end: () => void } {
+  const seen = new Set<string>();
+  let buffer = "";
+  const line = (raw: string) => {
+    const text = raw.trim();
+    if (!text.startsWith("{")) return;
+    let message: Record<string, unknown>;
+    try {
+      message = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+    const kind = `${String(message.type)}/${String(message.subtype ?? "")}`;
+    if (message.type !== "rate_limit_event" && seen.has(kind)) return;
+    seen.add(kind);
+    record(shapeOf(message));
+  };
+  return {
+    push: (chunk) => {
+      const lines = (buffer + chunk).split("\n");
+      buffer = lines.pop() ?? "";
+      lines.forEach(line);
+    },
+    end: () => line(buffer),
+  };
 }
 
 /** Lets a CLI sign in inside its container; it writes its login into `folder`. The owner sees its output. */

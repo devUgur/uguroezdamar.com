@@ -45,6 +45,7 @@ const TEAM: Record<string, Look> = {
   developer: { ...PLAIN, skin: "porcelain", hair: "chestnut", style: "short", outfit: "hoodie", top: "room", inner: "cream", legs: "denim", shoes: "cream", headphones: true },
   reviewer: { ...PLAIN, skin: "peach", hair: "blond", style: "ponytail", outfit: "dungarees", top: "cream", inner: "room", legs: "denim", shoes: "mustard" },
   devops: { ...PLAIN, skin: "honey", hair: "brown", style: "beanie", beard: true, outfit: "cardigan", top: "sand", inner: "room", legs: "navy", shoes: "charcoal" },
+  designer: { ...PLAIN, skin: "amber", hair: "copper", style: "long", outfit: "shirt", top: "mustard", inner: "room", legs: "charcoal", shoes: "rose", glasses: true },
 };
 
 function pick<T>(list: readonly T[], seed: string): T {

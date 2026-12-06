@@ -30,6 +30,10 @@ export function ProjectMarksProvider({ projects, children }: { projects: ThreadP
   return <ProjectMarks.Provider value={marks}>{children}</ProjectMarks.Provider>;
 }
 
+export function useProjectNames(): Marks["names"] {
+  return useContext(ProjectMarks).names;
+}
+
 export function useProjectTones(): Marks["tones"] {
   return useContext(ProjectMarks).tones;
 }

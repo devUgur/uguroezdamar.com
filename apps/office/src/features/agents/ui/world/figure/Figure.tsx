@@ -25,6 +25,8 @@ interface FigureProps {
   onSelect: (id: string) => void;
   /** A right click on somebody, with its place on the screen. */
   onMenu: (click: FigureClick) => void;
+  /** The pointer came onto this figure (true) or left it (false): the name tag follows. */
+  onHover?: (id: string, over: boolean) => void;
 }
 
 const HIDDEN = 0.0001;
@@ -75,7 +77,7 @@ function usePerson(id: string, role: string, colors: WorldColors) {
 }
 
 /** One agent. Place and posture come from the simulation each frame; this component only moves the joints. */
-export const Figure = memo(function Figure({ id, role, simulation, colors, selected, registry, onSelect, onMenu }: FigureProps) {
+export const Figure = memo(function Figure({ id, role, simulation, colors, selected, registry, onSelect, onMenu, onHover }: FigureProps) {
   const { mesh, bones } = usePerson(id, role, colors);
   const root = useRef<Group>(null);
   const current = useRef<Pose | null>(null);
@@ -129,8 +131,12 @@ export const Figure = memo(function Figure({ id, role, simulation, colors, selec
       onPointerOver={(event) => {
         event.stopPropagation();
         setHovered(true);
+        onHover?.(id, true);
       }}
-      onPointerOut={() => setHovered(false)}
+      onPointerOut={() => {
+        setHovered(false);
+        onHover?.(id, false);
+      }}
     >
       {selected || hovered ? (
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.032, 0]} raycast={() => null}>

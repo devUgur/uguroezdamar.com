@@ -5,7 +5,7 @@ import { conversationRule } from "../apps/api/src/tools/team.ts";
 import { coderOutKey, type ImplementJob } from "../apps/api/src/nodes/port.ts";
 import type { Seat } from "../apps/api/src/work/seats.ts";
 import { toolByName } from "../apps/api/src/tools/registry.ts";
-import { apiHarness } from "./_helpers/api-env.ts";
+import { apiHarness, aroundTheClock } from "./_helpers/api-env.ts";
 
 /**
  * Office master plan, S2: a machine is a seat. Two paired machines and the cloud are three seats, each with its own
@@ -55,6 +55,7 @@ function setup() {
 type Harness = ReturnType<typeof setup>;
 
 async function machines(h: Harness) {
+  await aroundTheClock(h);
   for (const id of ["alpha", "beta", "gamma"]) {
     await h.db.prepare("INSERT INTO projects (id, tenant_id, name, repo, status, default_branch, write_mode) VALUES (?, 'owner', ?, ?, 'active', 'main', 'pr-only')").bind(id, id, `devUgur/${id}`).run();
     await h.db.prepare("INSERT INTO project_policies (tenant_id, project_id, level) VALUES ('owner', ?, 'max')").bind(id).run();

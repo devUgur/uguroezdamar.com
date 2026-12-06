@@ -21,6 +21,7 @@ export function TaskLine({ task, projectId, sprints, canManage }: TaskLineProps)
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 text-sm">
       <span className="w-20 shrink-0 text-xs text-muted-foreground">{STATUS[task.status]}</span>
       <Link href={`/?project=${projectId}&view=board&select=task:${task.id}`} prefetch={false} className="min-w-0 flex-1 basis-48 truncate underline-offset-4 hover:underline">
+        {task.key ? <span className="mr-2 font-mono text-xs text-muted-foreground">{task.key}</span> : null}
         {task.title}
       </Link>
       <span className="text-xs text-muted-foreground">{[task.storyPoints ? `${task.storyPoints} SP` : null, task.agent?.name].filter(Boolean).join(" · ")}</span>

@@ -1,9 +1,7 @@
-import { cn } from "@ugur/core";
 import { Button } from "@ugur/ui";
-import { MessageText } from "../chat/MessageText";
-import { StepHeader } from "./StepHeader";
-import { ToolEntry } from "./ToolEntry";
+import { TypedText } from "../chat/TypedText";
 import type { TranscriptEntry } from "./transcript";
+import { WorkEntry } from "./WorkEntry";
 
 interface RunTranscriptProps {
   entries: TranscriptEntry[];
@@ -16,7 +14,7 @@ interface RunTranscriptProps {
   loadingOlder?: boolean;
 }
 
-/** Every step of the thread's runs as a running protocol: messages, model turns with tokens, tools and their results. */
+/** Every step of runs as a running protocol, as the activity stream shows them: messages, model turns with tokens, tools and their results. */
 export function RunTranscript({ entries, streaming, running, status, onLoadOlder, loadingOlder = false }: RunTranscriptProps) {
   if (!entries.length && !streaming && !running) {
     return <p className="text-sm text-muted-foreground">Noch keine Schritte. Sobald ein Agent hier arbeitet, erscheint jeder Schritt live.</p>;
@@ -29,52 +27,19 @@ export function RunTranscript({ entries, streaming, running, status, onLoadOlder
         </Button>
       ) : null}
       <ol className="flex flex-col gap-3" aria-label="Protokoll">
-        {entries.map((entry) => (
+        {entries.map((entry, index) => (
           <li key={entry.key}>
-            <Entry entry={entry} />
+            {/* The newest text may have been written live a moment ago: it goes on from there. */}
+            <WorkEntry entry={entry} newest={index === entries.length - 1} />
           </li>
         ))}
       </ol>
       {streaming ? (
         <div className="text-sm">
-          <MessageText text={streaming} />
+          <TypedText text={streaming} live />
         </div>
       ) : null}
       {running ? <p className="text-xs text-muted-foreground motion-safe:animate-pulse">{status || "arbeitet …"}</p> : null}
     </div>
   );
-}
-
-function Entry({ entry }: { entry: TranscriptEntry }) {
-  switch (entry.kind) {
-    case "user":
-      return (
-        <div className="flex justify-end">
-          <div className="max-w-[min(42rem,85%)] rounded-lg bg-primary px-4 py-3 text-sm text-primary-foreground">
-            <p className="line-clamp-[12] whitespace-pre-wrap break-words">{entry.text}</p>
-          </div>
-        </div>
-      );
-    case "step":
-      return <StepHeader step={entry.step} local={entry.local} model={entry.model} tokensIn={entry.tokensIn} tokensOut={entry.tokensOut} cacheReadTokens={entry.cacheReadTokens} costUsd={entry.costUsd} done={entry.done} />;
-    case "text":
-      return (
-        <div className={cn("text-sm", !entry.final && "text-foreground/80")}>
-          <MessageText text={entry.text} />
-        </div>
-      );
-    case "thinking":
-      return (
-        <details className="text-xs text-muted-foreground">
-          <summary className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Gedanken</summary>
-          <p className="mt-1 whitespace-pre-wrap break-words italic">{entry.text}</p>
-        </details>
-      );
-    case "tool":
-      return <ToolEntry tool={entry.tool} args={entry.args} result={entry.result} state={entry.state} durationMs={entry.durationMs} />;
-    case "note":
-      return <p className={cn("text-center text-xs", entry.tone === "error" ? "text-destructive" : "text-muted-foreground")}>{entry.text}</p>;
-    default:
-      return null;
-  }
 }

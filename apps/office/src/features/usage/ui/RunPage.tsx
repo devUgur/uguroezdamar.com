@@ -5,7 +5,9 @@ import { Button } from "@ugur/ui";
 import { chatHref } from "@/src/lib/place";
 import { Notice, Page } from "@/src/ui/parts";
 import { ms, RUN_STATUS, time, tokens, usd } from "../format";
+import { timeline } from "../timeline";
 import type { ModelCallRow, RunTrace, ToolCallRow } from "../types";
+import { RunTimeline } from "./RunTimeline";
 
 function Model({ call }: { call: ModelCallRow }) {
   return (
@@ -72,6 +74,7 @@ export function RunPage({ trace, error }: { trace: RunTrace | null; error: strin
     >
       {error ? <Notice tone="error">{error}</Notice> : null}
       {run?.outcome ? <p className="rounded-lg border border-border/60 bg-muted/60 p-3 text-sm whitespace-pre-wrap">{run.outcome}</p> : null}
+      {trace ? <RunTimeline timeline={timeline(trace, Date.now())} /> : null}
       <ol aria-label="Ablauf" className="flex flex-col gap-4 border-l border-border pl-4">
         {entries.map((entry) => (
           <li key={entry.key} className="flex min-w-0 flex-col gap-0.5 text-sm">

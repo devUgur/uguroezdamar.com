@@ -35,7 +35,7 @@ export async function handleKnowledge(request: Request, env: Env, caller: Caller
 
   if (action === "knowledge" && request.method === "GET") {
     const [status, job] = await Promise.all([knowledgeStatus(env, caller.tenantId, projectId), indexerStub(env, caller.tenantId, projectId).status()]);
-    return json({ ...status, job: job ? { status: job.status, indexed: job.indexed, skipped: job.skipped, queued: job.queue.length, vectorsMissing: job.vectorsMissing, startedAt: job.startedAt, finishedAt: job.finishedAt ?? null, error: job.error ?? null } : null });
+    return json({ ...status, job: job ? { status: job.status, indexed: job.indexed, skipped: job.skipped, queued: job.queue.length, vectorsMissing: job.vectorsMissing, contexts: job.contexts ?? null, startedAt: job.startedAt, finishedAt: job.finishedAt ?? null, error: job.error ?? null } : null });
   }
   if (action === "knowledge/reindex" && request.method === "POST") {
     if (!project.repo) return json({ error: "Das Projekt hat kein Repository." }, 400);

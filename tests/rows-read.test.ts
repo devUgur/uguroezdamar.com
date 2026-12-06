@@ -76,7 +76,7 @@ async function seed(db: ReturnType<typeof sqliteD1>) {
 describe("rows read on D1", () => {
   it.each([
     "/api/agents", "/api/office/state", "/api/tasks", "/api/approvals", `/api/usage/summary?from=${today}`, "/api/usage/summary", "/api/usage/today", "/api/policies", "/api/deliveries", "/api/initiatives",
-    "/api/seats", "/api/threads", `/api/threads/${THREAD}`, `/api/events?thread=${THREAD}`, "/api/events?agent=chef", "/api/events?seat=cloud", "/api/events?seat=node:x", "/api/limits",
+    "/api/seats", "/api/threads", `/api/threads/${THREAD}`, `/api/events?thread=${THREAD}`, "/api/events?agent=chef", "/api/events?seat=cloud", "/api/events?seat=node:x", "/api/events?agents=1&agent=chef&project=uguroezdamar", "/api/events?agents=1&project=uguroezdamar", "/api/limits",
   ])("%s never walks all events or model calls", async (path) => {
     const agents = { get: () => ({ view: async () => ({ messages: [], status: { running: false, step: 0 } }) }) };
     const { db, request, seen } = recorder({ AGENTS: agents });

@@ -18,6 +18,15 @@ export interface LiveHubPort {
 export type OfficePresencePort = Remote<Pick<OfficePresenceCore, "configure" | "recordEvent">>;
 export type KnowledgeIndexerPort = Remote<Pick<KnowledgeIndexerCore, "start" | "status">>;
 
+/** The runtime the API runs in: who operates it and, where known, on which machine. */
+export interface HostInfo {
+  kind: "cloudflare-worker" | "node-host";
+  /** The operator by the name the owner knows: "Cloudflare", "Node.js". */
+  provider: string;
+  /** The machine of a Node host (its hostname); a Worker has none to name. */
+  machine?: string;
+}
+
 /**
  * Everything the agent core gets from its host (ADR 0040): ports for data, actors and models, plus configuration
  * and secrets. Cloudflare builds it from its bindings in cloudflare/platform.ts; the core never sees a binding type.
@@ -40,6 +49,8 @@ export interface Env {
 
   /** The host's own infrastructure usage today (docs/operations/cloudflare-usage.md). Absent without an analytics token. */
   INFRA_USAGE?: InfraUsagePort;
+  /** What the core runs on, for the origin of an answer (flow-plan.md, K1). Set by each host; absent in test fakes. */
+  HOST?: HostInfo;
 
   DEFAULT_REPO: string;
   /** GitHub accounts whose repositories may become projects, comma-separated. Organizations stay out until decided. */
@@ -49,10 +60,19 @@ export interface Env {
   MODEL_VIA_GATEWAY: string;
   /** "production" (branch main) or "dev" (branch dev). */
   API_ENV: string;
+  /** Public origin of the office, for links to tickets in pull requests (ADR 0062, N4); none means no link. */
+  OFFICE_ORIGIN?: string;
   /** Names of the storage behind the bindings; shown in the portal, never used to connect. */
   STORAGE: { d1: string; d1Region: string; kv: string; r2: string };
   /** "true" once the models in apps/api/modal/llm.py are deployed; until then Modal stays unselectable. */
   MODAL_ENABLED?: string;
+  /**
+   * WebSocket address of the voice service (apps/api/modal/voice.py, ADR 0060). Spoken conversations with a human
+   * voice are on where this and VOICE_TICKET_SECRET are set.
+   */
+  VOICE_URL?: string;
+  /** The same for the lane in which the agent itself listens and speaks (apps/api/modal/speech_server.py). */
+  VOICE_SPEECH_URL?: string;
   /** workers.dev subdomain of the account; preview URLs are built from it (ADR 0036). */
   CF_WORKERS_SUBDOMAIN?: string;
 
@@ -80,6 +100,8 @@ export interface Env {
   PROVIDER_KEYS_SECRET?: string;
   /** Key of the vLLM servers on Modal (apps/api/modal/llm.py); same value as the Modal secret uguroezdamar-llm. */
   MODAL_LLM_API_KEY?: string;
+  /** Signs the tickets of spoken conversations; same value as the Modal secret uguroezdamar-voice. */
+  VOICE_TICKET_SECRET?: string;
   /** Cloudflare token for preview uploads (Workers Scripts: Edit). Stays in the Worker; the container never sees it. */
   AGENT_CF_PREVIEW_TOKEN?: string;
   /** Cloudflare token with Account Analytics: Read only; feeds INFRA_USAGE. */

@@ -3,7 +3,8 @@
  * nowhere else. GitHub registers the app from it in one click; the platform never asks for a hand-made app again.
  *
  * Rights follow what the agents do: commits and CI files (contents, workflows), pull requests, the issues of the
- * backlog, and reading CI results (checks, actions, statuses). Metadata is required by GitHub.
+ * backlog, reading CI results (checks, actions, statuses) and deployments (ADR 0063, E1). Metadata is required by
+ * GitHub.
  */
 export const APP_PERMISSIONS = {
   contents: "write",
@@ -13,10 +14,13 @@ export const APP_PERMISSIONS = {
   checks: "read",
   actions: "read",
   statuses: "read",
+  deployments: "read",
   metadata: "read",
 } as const;
 
-export const APP_EVENTS = ["issues", "pull_request", "check_suite"] as const;
+// push feeds the Git mirror (ADR 0062, N3); it also reports created and deleted branches and tags, so create and
+// delete are not needed. deployment and deployment_status feed the environments (ADR 0063, E1).
+export const APP_EVENTS = ["issues", "pull_request", "check_suite", "push", "deployment", "deployment_status"] as const;
 
 export interface ManifestInput {
   /** Public origin of this API, e.g. https://api-dev.uguroezdamar.com. */

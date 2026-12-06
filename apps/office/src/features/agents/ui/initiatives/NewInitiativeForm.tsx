@@ -5,6 +5,7 @@ import { Button, Field, FieldDescription, FieldGroup, FieldLabel, Input, Spinner
 import { createInitiative } from "../../actions";
 import type { OfficeScope, ThreadProject } from "../../types";
 import { ProjectField } from "../board/ProjectField";
+import { DESIGN_PROFILES } from "./phase";
 
 interface NewInitiativeFormProps {
   scope: OfficeScope;
@@ -17,12 +18,18 @@ export function NewInitiativeForm({ scope, projects, onCreated }: NewInitiativeF
   const [pending, startTransition] = useTransition();
   const [chosen, setChosen] = useState(projects[0]?.id ?? "");
   const projectId = scope ?? chosen;
+  // Untouched, the intake decides whether the Designer draws it first, else the project's profile (O4, 05.12.2026);
+  // the box starts as the profile says.
+  const profile = projects.find((project) => project.id === projectId)?.profile ?? null;
+  const byProfile = profile !== null && DESIGN_PROFILES.includes(profile);
+  const [design, setDesign] = useState<boolean | null>(null);
+  const withDesign = design ?? byProfile;
 
   function submit(form: FormData) {
     const title = String(form.get("title") ?? "").trim();
     const brief = String(form.get("brief") ?? "").trim();
     startTransition(async () => {
-      const result = await createInitiative({ projectId, title, brief });
+      const result = await createInitiative({ projectId, title, brief, ...(design === null ? {} : { design }) });
       if (!result.ok) {
         toast.error(result.error ?? "Vorhaben konnte nicht starten.");
         return;
@@ -46,6 +53,13 @@ export function NewInitiativeForm({ scope, projects, onCreated }: NewInitiativeF
           <Textarea id="initiative-brief" name="brief" required minLength={20} maxLength={10_000} rows={10} />
           <FieldDescription>Für wen, wie soll es ablaufen, was ist dir wichtig und was nicht?</FieldDescription>
         </Field>
+        <Field orientation="horizontal">
+          <input id="initiative-design" type="checkbox" checked={withDesign} onChange={(event) => setDesign(event.target.checked)} className="size-4 accent-primary" />
+          <FieldLabel htmlFor="initiative-design" className="font-normal">
+            Mit Entwurf: Der Designer zeichnet die Oberfläche, du gibst sie frei, dann wird geplant.
+          </FieldLabel>
+        </Field>
+        <FieldDescription className="-mt-3">{design === null ? `Ohne deine Wahl entscheidet der Eingang nach dem Inhalt; das Projektprofil sieht ${byProfile ? "einen Entwurf" : "keinen Entwurf"} vor.` : "Deine Wahl für dieses Vorhaben."}</FieldDescription>
         <Button type="submit" disabled={pending || !projectId} className="self-start">
           {pending ? <Spinner data-icon="inline-start" /> : null}
           Team planen lassen

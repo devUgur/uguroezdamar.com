@@ -4,8 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { refreshOfficeBoard } from "../../actions";
 import type { AgentEvent, Approval, OfficeBoard, OfficeRoom, OfficeScope } from "../../types";
 import { countByStatus, tasksInScope } from "../board/board";
+import { handoffSpeaker } from "../bubbles/bubbles";
 import { currentTickets } from "../board/tickets";
 import { needsOwner } from "../inspector/needsOwner";
+import type { Equipment } from "../../world/floorplan";
 import { useOfficeSimulation } from "../world/useOfficeSimulation";
 import type { LiveDelta } from "../live/useLiveSocket";
 import { createFeed } from "../stream/feed";
@@ -14,7 +16,7 @@ import { absentFrom, DEVELOPER, peopleOf, personOf, personOfThread, signsOf, spe
 import { useOfficeLive } from "./useOfficeLive";
 
 /** Live events after which the board data is stale. */
-const WORK_EVENT = /^(task_|approval_|policy_|workflow_|node_|agent_handoff$|local_implementation$|project_policy_changed$|message$|stopped$|error$)/;
+const WORK_EVENT = /^(task_|approval_|policy_|workflow_|node_|agent_handoff$|local_implementation$|project_policy_changed$|project_profile_changed$|project_key_changed$|project_goal_approved$|autopilot$|message$|stopped$|error$)/;
 
 /**
  * Everything the office shows, live: what the agents do, the simulation that moves them, and the work of the scope.
@@ -29,6 +31,8 @@ export function useOfficeData(
   onEvent?: (event: AgentEvent, speaker: string | null) => void,
   /** Text somebody is writing at this moment. */
   onDelta?: (delta: LiveDelta, speaker: string) => void,
+  /** How many services and repositories the rooms have to hold. */
+  equipment?: Equipment,
 ) {
   const { agents } = room;
   const [board, setBoard] = useState(initialBoard);
@@ -50,7 +54,9 @@ export function useOfficeData(
   const onLiveEvent = useCallback(
     (event: AgentEvent) => {
       const speaker = speakerOf(seatsNow.current, event);
-      forward.current?.(event, speaker);
+      // A handover is said by whoever hands over, not by the conversation it is recorded in.
+      const giver = event.type === "agent_handoff" ? handoffSpeaker(event.data ?? {}) : null;
+      forward.current?.(event, giver ? personOf(seatsNow.current, giver) : speaker);
       feed.event(event, speaker);
       const activity = event.agentId === DEVELOPER && event.threadId && speaker ? activityOf(event.type, event.data?.phase) : null;
       if (activity && event.threadId && speaker) {
@@ -95,7 +101,7 @@ export function useOfficeData(
   }, [board.approvals, decided, seats]);
   const states = useMemo(() => withApprovals(statesOf(live.states, seats, Object.values(talks)), Object.keys(asks)), [live.states, seats, talks, asks]);
   const absent = useMemo(() => absentFrom(seats), [seats]);
-  const { simulation, team } = useOfficeSimulation(people, states, absent);
+  const { simulation, team } = useOfficeSimulation(people, states, absent, equipment);
   useEffect(() => {
     handOff.current = (from, to) => simulation.handOff(personOf(seats, from), personOf(seats, to));
   }, [simulation, seats]);

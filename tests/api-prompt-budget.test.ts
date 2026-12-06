@@ -17,15 +17,18 @@ describe("prompt budget", () => {
   it("keeps the chef's fixed part small", () => {
     // +sandbox_run and preview_deploy with the workstations (ADR 0036, 26.11.2026); sandbox_run → code_verify and the company scope.
     // +initiative_start and ask_owner (ADR 0041, 27.11.2026): the chef starts team planning and asks Ugur; measured 8,390.
-    expect(fixedPart("chef").size).toBeLessThan(8_500);
+    // +kind and options in ask_owner (Projektfabrik F1, 03.12.2026): one-click answers for Ugur; measured 8,589.
+    expect(fixedPart("chef").size).toBeLessThan(8_650);
     // +knowledge_search in stage 3 (26.11.2026): about 260 characters for the reviewer.
     // +the verification rule for every role (local-developer-plan.md, 30.11.2026): about 270 characters; measured 5,302.
-    expect(fixedPart("reviewer").size).toBeLessThan(5_450);
+    // +what QA does not send back (MNP-12 three times, 03.12.2026): the design in the order, no CI, another ticket's pull
+    // request, what only a person can check; measured 5,930.
+    expect(fixedPart("reviewer").size).toBeLessThan(6_050);
   });
 
-  it("keeps every working rule of the chef", () => {
+  it("keeps every working rule of the Assistent, who reads and hands work on (orchestration plan O2)", () => {
     const { prompt } = fixedPart("chef");
-    for (const rule of ["AGENTS.md", "Freigabe", "mergst und deployst nie", "main ändert sich nur per Pull Request", "Secrets", "Nichts erfinden", "vollständigen neuen Inhalt", "projects_list", "github_repositories_list", "project_register", "repo_create", "ehrlich"]) {
+    for (const rule of ["keine Commits und keine Pull Requests", "Entwickler", "DevOps", "initiative_start", "Secrets", "Nichts erfinden", "projects_list", "github_repositories_list", "ehrlich"]) {
       expect(prompt).toContain(rule);
     }
   });

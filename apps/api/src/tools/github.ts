@@ -5,12 +5,16 @@ import { ToolInputError } from "./port.ts";
 import { z } from "zod";
 import { defineTool, repoInput, text } from "../core/tool.ts";
 import { actorNode, recordEdges } from "../knowledge/graph.ts";
+import { taskBaseSha } from "../work/base.ts";
+import { foreignTicketKey, ticketBranch, ticketOf, ticketPullBody, ticketPullTitle, withTicketTrailer, type TicketInGit } from "../trace/convention.ts";
 
 const API = "https://api.github.com";
 const MAX_FILE_CHARS = 60_000;
 /**
- * Everyone works on dev (it deploys to the dev environment); main changes only through a pull request
- * from dev. Agents may commit to dev or to their own agent/... branches, always after approval.
+ * People work on dev (it deploys to the dev environment); main changes only through a pull request from dev. Agents
+ * commit only to their own agent/... branches and open a pull request (AGENTS.md; owner, 03.12.2026): in a dev-first
+ * project the branch starts from dev and its pull request goes into dev, and a release pull request dev -> main is the
+ * one thing they may open from dev.
  */
 export const WORK_BRANCH = "dev";
 export const BRANCH_PREFIX = "agent/";
@@ -20,7 +24,7 @@ type WriteMode = "dev-first" | "pr-only";
 /** How agents may write to the repository of a project: set per project (migration 0009). */
 interface RepoPolicy {
   defaultBranch: string;
-  /** dev-first: commits on dev, release by pull request dev -> default branch. pr-only: agent/... branches and pull requests only. */
+  /** dev-first: agent/... branches from dev, pull requests into dev, release dev -> default branch. pr-only: agent/... branches into the default branch. */
   writeMode: WriteMode;
 }
 
@@ -51,14 +55,23 @@ function pullBase(policy: RepoPolicy, branch: string): string {
   return policy.writeMode === "dev-first" && branch !== WORK_BRANCH ? WORK_BRANCH : policy.defaultBranch;
 }
 
-function assertWritableBranch(branch: string, policy: RepoPolicy): void {
-  const allowed = branch.startsWith(BRANCH_PREFIX) || (policy.writeMode === "dev-first" && branch === WORK_BRANCH);
+/** Commits go to agent/... only; a pull request may also release dev in a dev-first project. */
+function assertWritableBranch(branch: string, policy: RepoPolicy, purpose: "commit" | "pull"): void {
+  const allowed = branch.startsWith(BRANCH_PREFIX) || (purpose === "pull" && policy.writeMode === "dev-first" && branch === WORK_BRANCH);
   if (allowed) return;
   throw new ToolInputError(
     policy.writeMode === "dev-first"
-      ? `Schreiben nur auf "${WORK_BRANCH}" oder "${BRANCH_PREFIX}…", nie auf ${policy.defaultBranch}.`
+      ? `Commits nur auf Branches "${BRANCH_PREFIX}…" (sie starten von ${WORK_BRANCH}), nie direkt auf ${WORK_BRANCH} oder ${policy.defaultBranch}; danach Pull Request nach ${WORK_BRANCH} öffnen.`
       : `In diesem Projekt nur auf Branches "${BRANCH_PREFIX}…" schreiben, nie auf ${policy.defaultBranch}; danach Pull Request öffnen.`,
   );
+}
+
+/** A ticket's work goes on its own branch, never on the branch of another ticket of the project (ADR 0062, N4). */
+function assertOwnTicketBranch(branch: string, ticket: TicketInGit | null): void {
+  const foreign = ticket ? foreignTicketKey(branch, ticket) : null;
+  if (foreign && ticket) {
+    throw new ToolInputError(`"${branch}" gehört zu ${foreign}, nicht zu deinem Ticket ${ticket.key}. Arbeite auf ${ticketBranch(ticket)}; die Arbeit an ${foreign} gehört nicht in dieses Ticket.`);
+  }
 }
 
 /** The account a GitHub path belongs to (/repos/owner/name/...), which selects the app installation. */
@@ -231,10 +244,10 @@ export function commitProblem(args: Record<string, unknown>): string | null {
 const commitFiles = defineTool({
   name: "repo_commit_files",
   description:
-    "Commit auf dev (geht in die Dev-Umgebung) oder agent/… (wird von dev angelegt), nie main. Jede Datei mit vollständigem neuem Inhalt. Braucht Ugurs Freigabe.",
+    "Commit auf agent/… (wird von dev angelegt), nie direkt auf dev oder main; danach Pull Request. Jede Datei mit vollständigem neuem Inhalt. Braucht Ugurs Freigabe.",
   // Files are checked by commitProblem: it says what is missing in the words that help the model most.
   input: z.object({
-    branch: z.string().describe("dev oder agent/…"),
+    branch: z.string().describe("agent/…"),
     message: z.string().describe("Deutsch, Imperativ"),
     files: z.array(
       z.object({
@@ -251,8 +264,12 @@ const commitFiles = defineTool({
     const policy = await policyOf(context);
     const problem = commitProblem(args);
     if (problem) throw new ToolInputError(problem);
-    const { branch, message } = args;
-    assertWritableBranch(branch, policy);
+    const { branch } = args;
+    assertWritableBranch(branch, policy, "commit");
+    // The ticket's key goes into every commit as a trailer, written by the platform (ADR 0062, N4).
+    const ticket = await ticketOf(context.env, context.tenantId, context.taskId);
+    assertOwnTicketBranch(branch, ticket);
+    const message = ticket ? withTicketTrailer(args.message, ticket.key) : args.message;
     const files: FileChange[] = args.files;
 
     const base = baseBranch(policy);
@@ -260,7 +277,8 @@ const commitFiles = defineTool({
     try {
       headSha = (await gh<{ object: { sha: string } }>(context, `/repos/${context.repo}/git/ref/heads/${branch}`)).object.sha;
     } catch {
-      headSha = (await gh<{ object: { sha: string } }>(context, `/repos/${context.repo}/git/ref/heads/${base}`)).object.sha;
+      // A new branch starts at the head of the target branch; a task of the regression collection at its fixed commit.
+      headSha = (await taskBaseSha(context.env, context.tenantId, context.taskId)) ?? (await gh<{ object: { sha: string } }>(context, `/repos/${context.repo}/git/ref/heads/${base}`)).object.sha;
       await gh(context, `/repos/${context.repo}/git/refs`, {
         method: "POST",
         body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: headSha }),
@@ -340,13 +358,17 @@ const openPullRequest = defineTool({
   requiresProject: true,
   async already(args, context) {
     const policy = await policyOf(context);
-    assertWritableBranch(args.branch, policy);
+    assertWritableBranch(args.branch, policy, "pull");
+    assertOwnTicketBranch(args.branch, await ticketOf(context.env, context.tenantId, context.taskId));
     return openPull(context, args.branch, pullBase(policy, args.branch));
   },
   async run(args, context) {
     const policy = await policyOf(context);
     const { branch } = args;
-    assertWritableBranch(branch, policy);
+    assertWritableBranch(branch, policy, "pull");
+    // A ticket's pull request carries its key in the title and closes it in the text (ADR 0062, N4); a release does not.
+    const ticket = branch.startsWith(BRANCH_PREFIX) ? await ticketOf(context.env, context.tenantId, context.taskId) : null;
+    assertOwnTicketBranch(branch, ticket);
     const base = pullBase(policy, branch);
     // Repeating the call is harmless: an open pull request of this branch into the same base is returned as it is.
     const open = await openPull(context, branch, base).catch(() => null);
@@ -354,16 +376,18 @@ const openPullRequest = defineTool({
       await recordPull(context, open, args.title);
       return open;
     }
+    const title = ticket ? ticketPullTitle(args.title, ticket.key) : args.title;
+    const body = ticket ? ticketPullBody(args.body, ticket.key, context.env.OFFICE_ORIGIN, ticket.closes) : args.body;
     const pull = await gh<{ number: number; html_url: string }>(context, `/repos/${context.repo}/pulls`, {
       method: "POST",
       body: JSON.stringify({
         head: branch,
         base,
-        title: args.title,
-        body: `${args.body}\n\n---\nErstellt vom ${context.agentId}-Agenten der Plattform.`,
+        title,
+        body: `${body}\n\n---\nErstellt vom ${context.agentId}-Agenten der Plattform.`,
       }),
     });
-    await recordPull(context, { number: pull.number, url: pull.html_url }, args.title);
+    await recordPull(context, { number: pull.number, url: pull.html_url }, title);
     return { number: pull.number, url: pull.html_url };
   },
 });
@@ -383,6 +407,13 @@ const listPullRequests = defineTool({
   },
 });
 
+const LOCK_FILES = new Set(["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "cargo.lock", "go.sum", "poetry.lock", "uv.lock", "composer.lock", "gemfile.lock", "pubspec.lock"]);
+const LOCK_NOTE = "Lockfile des Paketmanagers: Diff nicht gezeigt. Ob es zu den Abhängigkeiten passt, belegt eine Installation im code_verify-Lauf (z. B. npm ci).";
+
+export function isLockFile(path: string): boolean {
+  return LOCK_FILES.has((path.split("/").pop() ?? "").toLowerCase());
+}
+
 const readPullRequest = defineTool({
   name: "repo_read_pull_request",
   description: "Liest Metadaten, geänderte Dateien und verfügbare Patch-Diffs eines Pull Requests. Ausschließlich lesend; maximal 20 Dateien und begrenzte Patch-Größe.",
@@ -399,6 +430,11 @@ const readPullRequest = defineTool({
     ]);
     let remainingPatchChars = 30_000;
     const boundedFiles = files.slice(0, 20).map((file) => {
+      // A lock file is written by the package manager: its diff takes the whole budget and says nothing a review needs
+      // (MNP-12: package-lock.json hid package.json and held a pass back, 03.12.2026). An install in code_verify proves it.
+      if (isLockFile(file.filename)) {
+        return { path: file.filename, status: file.status, additions: file.additions, deletions: file.deletions, patch: LOCK_NOTE, patchTruncated: false, generated: true };
+      }
       const sourcePatch = file.patch ?? "Diff nicht verfügbar.";
       const patch = sourcePatch.slice(0, Math.max(0, remainingPatchChars));
       remainingPatchChars -= patch.length;

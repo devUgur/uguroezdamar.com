@@ -40,7 +40,7 @@ Der frühere Preview-Smoke für Commit `8ad2053` schlug fehl: 14 von 15 Prüfung
 | Produktion | `main`; ein Build geht erst nach manueller Freigabe live |
 | Secrets | Infisical bleibt die Quelle; `pnpm ugur hosting env` kopiert `prod` → Production und `dev` → Preview |
 | Health-Endpunkt | `/api/health` in beiden Apps: Commit, Datenbank, in der Site zusätzlich die erkannte Client-Adresse |
-| Prüfung über HTTP | `pnpm ugur smoke --site <url> --portal <url> [--commit <sha>]` |
+| Prüfung über HTTP | `pnpm ugur smoke --site <url> --portal <url> [--commit <sha>]`; `--api <url>` prüft die Nachverfolgung der Agenten-API (Spiegel auf dem Kopf des Integrationsbranchs, kein toter Eingang), nach jedem API-Deploy auf dev automatisch |
 | DNS | bleibt bei Cloudflare, nur als DNS (ohne Proxy) |
 
 ## Der Weg eines Standes

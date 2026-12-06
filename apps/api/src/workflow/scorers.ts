@@ -1,6 +1,7 @@
 import { defineScorer, runScorers, type Scorer } from "../core/scorer.ts";
 import type { SqlPort } from "../platform/ports.ts";
 import type { DeliveryFacts } from "./facts.ts";
+import { producedBy } from "./flows.ts";
 
 /** What a scorer of a finished workflow step sees (ADR 0056, E1). Everything was read before; scorers make no calls. */
 export interface StepScoreInput {
@@ -18,7 +19,7 @@ export interface StepScoreInput {
 const handoff = defineScorer<StepScoreInput>({
   id: "handoff",
   description: "Übergabe für die nächste Rolle vorhanden",
-  score: ({ step, output }) => (step === "qa" ? null : /Übergabe:/i.test(output) ? { score: 1, reason: null } : { score: 0, reason: "Keine Übergabe geschrieben." }),
+  score: ({ kind, step, output }) => (producedBy(kind, step) === "verdict" ? null : /Übergabe:/i.test(output) ? { score: 1, reason: null } : { score: 0, reason: "Keine Übergabe geschrieben." }),
 });
 
 /**
@@ -28,15 +29,15 @@ const handoff = defineScorer<StepScoreInput>({
 const firstTry = defineScorer<StepScoreInput>({
   id: "first_try",
   description: "Im ersten Durchgang erledigt",
-  score: ({ step, attempt }) => (step === "qa" ? null : { score: 1 / Math.max(1, attempt), reason: `Durchgang ${attempt}.` }),
+  score: ({ kind, step, attempt }) => (producedBy(kind, step) === "verdict" ? null : { score: 1 / Math.max(1, attempt), reason: `Durchgang ${attempt}.` }),
 });
 
-/** An implementation is done when a pull request, a commit and a green verification exist (DELIVERY, implement). */
+/** Code is done when a pull request, a commit and a green verification exist. */
 const deliveryEvidence = defineScorer<StepScoreInput>({
   id: "delivery_evidence",
   description: "Pull Request, Commit und grüne Prüfung aufgezeichnet",
   score: ({ kind, step, facts }) => {
-    if (kind !== "delivery" || step !== "implement" || !facts) return null;
+    if (producedBy(kind, step) !== "code" || !facts) return null;
     const missing = [
       facts.pullRequest ? null : "kein Pull Request",
       facts.commit ? null : "kein Commit",
@@ -50,8 +51,8 @@ const deliveryEvidence = defineScorer<StepScoreInput>({
 const qaDecided = defineScorer<StepScoreInput>({
   id: "qa_decided",
   description: "QA hat mit Belegen entschieden",
-  score: ({ step, review }) => {
-    if (step !== "qa") return null;
+  score: ({ kind, step, review }) => {
+    if (producedBy(kind, step) !== "verdict") return null;
     if (!review?.verdict) return { score: 0, reason: "Kein lesbares Prüfergebnis." };
     if (review.verdict === "needs_human") return { score: 0.5, reason: "Entscheidung an Ugur übergeben." };
     return review.evidence.length ? { score: 1, reason: null } : { score: 0.5, reason: "Ergebnis ohne Belege." };

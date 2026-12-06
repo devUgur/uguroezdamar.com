@@ -39,8 +39,8 @@ describe("the menu", () => {
 
   it("names every section with one word and says in a line what is inside", () => {
     expect(SETTINGS.map((group) => [group.label, group.sections.map((section) => section.label)])).toEqual([
-      ["Arbeit", ["Projekte", "Team", "Berechtigungen"]],
-      ["Ressourcen", ["Modelle", "Rechner", "Aktivität", "Verbrauch"]],
+      ["Arbeit", ["Projekte", "Team", "Berechtigungen", "Wissen", "Qualität"]],
+      ["Ressourcen", ["Modelle", "Werkzeuge", "Skills", "Rechner", "Aktivität", "Verbrauch"]],
       ["Office", ["Daten", "Darstellung"]],
     ]);
     for (const section of SECTIONS) {

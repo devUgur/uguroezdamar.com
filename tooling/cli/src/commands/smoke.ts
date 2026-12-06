@@ -1,12 +1,21 @@
+import { agentApiTarget } from "../lib/agent-api.ts";
 import { secretValues } from "../lib/infisical.ts";
+import type { Stage } from "../lib/stages.ts";
+import { projectHealth } from "./trace-status.ts";
 
-type Check = { name: string; ok: boolean; detail?: string };
+export type Check = { name: string; ok: boolean; detail?: string };
 
 export interface SmokeOptions {
   site?: string;
   portal?: string;
+  /** The agent API: its Git tracing must be healthy (ADR 0062, H4). */
+  api?: string;
+  /** The project whose tracing the API check reads; the platform's own by default. */
+  project?: string;
   /** The commit the deployment must report, full or abbreviated. */
   commit?: string;
+  /** Where the service token comes from when API_SERVICE_TOKEN is not set (the deploy sets it). */
+  stage?: Stage;
 }
 
 interface Health {
@@ -255,15 +264,40 @@ async function smokePortal(origin: string, commit?: string): Promise<Check[]> {
   ];
 }
 
+/** A push reaches GitHub a few seconds before its webhook reaches the mirror; the check asks a few times. */
+const TRACE_ATTEMPTS = 6;
+const TRACE_PAUSE_MS = 10_000;
+
+/** The agent API's Git tracing (H4): the mirror has the integration branch's head, and no delivery of GitHub is dead. */
+export async function smokeTrace(api: string, project: string, stage: Stage, attempts = TRACE_ATTEMPTS, pauseMs = TRACE_PAUSE_MS): Promise<Check[]> {
+  const fromEnv = process.env.API_SERVICE_TOKEN;
+  const target = fromEnv ? { url: api, token: fromEnv } : agentApiTarget(stage);
+  if (!target) return [{ name: "api: service token available", ok: false, detail: `neither API_SERVICE_TOKEN nor Infisical ${stage}` }];
+  const reach = { url: api, token: target.token };
+  let health = await projectHealth(reach, project);
+  for (let attempt = 1; attempt < attempts && (typeof health === "string" || !health.ok); attempt += 1) {
+    await new Promise((done) => setTimeout(done, pauseMs));
+    health = await projectHealth(reach, project);
+  }
+  if (typeof health === "string") return [{ name: `api: git health of ${project} answers`, ok: false, detail: health }];
+  const { head, inbox } = health;
+  return [
+    { name: `api: git health of ${project} answers`, ok: true },
+    { name: `api: mirror has the head of ${head.branch}`, ok: Boolean(head.github) && head.github === head.mirror, detail: `GitHub ${head.github?.slice(0, 7) ?? head.error ?? "unknown"}, mirror ${head.mirror?.slice(0, 7) ?? "none"}` },
+    { name: "api: no GitHub delivery is dead", ok: inbox.dead === 0, detail: `${inbox.dead} dead${inbox.lastError ? `, last error: ${inbox.lastError.slice(0, 160)}` : ""}` },
+    { name: `api: tracing of ${project} is healthy`, ok: health.ok, detail: health.problems.join("; ") },
+  ];
+}
+
 const origin = (url: string) => new URL(url).origin;
 
 /**
  * Checks a deployed site and portal over HTTP: that they serve the expected commit, reach the
  * database, see the real client address and refuse what they must. It stores nothing.
  */
-export async function smoke({ site, portal, commit }: SmokeOptions): Promise<number> {
-  if (!site && !portal) {
-    console.error("Usage: pnpm ugur smoke --site <url> [--portal <url>] [--commit <sha>]");
+export async function smoke({ site, portal, api, project = "uguroezdamar", commit, stage = "dev" }: SmokeOptions): Promise<number> {
+  if (!site && !portal && !api) {
+    console.error("Usage: pnpm ugur smoke --site <url> [--portal <url>] [--api <url> [--project <id>]] [--commit <sha>]");
     return 1;
   }
   // Previews are protected by default. The bypass secrets come from Infisical `dev`, in memory;
@@ -277,6 +311,7 @@ export async function smoke({ site, portal, commit }: SmokeOptions): Promise<num
   const checks = [
     ...(site ? await smokeSite(origin(site), commit) : []),
     ...(portal ? await smokePortal(origin(portal), commit) : []),
+    ...(api ? await smokeTrace(origin(api), project, stage) : []),
   ];
   for (const check of checks) {
     console.log(`${check.ok ? "✓" : "✗"} ${check.name}${check.ok || !check.detail ? "" : ` — ${check.detail}`}`);

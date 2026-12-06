@@ -15,7 +15,7 @@ const task = (id: string, projectId: string | null, status: OfficeTask["status"]
   description: null, acceptanceCriteria: null, completionNote: null, kind: "task", parentId: null, latestReview: null,
 });
 const approval = (id: string, projectId: string | null) => ({ id, agentId: "developer", threadId: null, action: "repo_commit_files", summary: id, risk: null, warnings: [], expiresAt: null, projectId });
-const board = (change: Partial<OfficeBoard>): OfficeBoard => ({ tasks: [], approvals: [], usage: null, policies: null, deliveries: [], initiatives: [], seats: [], ...change });
+const board = (change: Partial<OfficeBoard>): OfficeBoard => ({ tasks: [], approvals: [], usage: null, policies: null, deliveries: [], initiatives: [], seats: [], answers: [], ...change });
 
 describe("project colors", () => {
   it("gives every project its own color while there are enough, whatever the order", () => {

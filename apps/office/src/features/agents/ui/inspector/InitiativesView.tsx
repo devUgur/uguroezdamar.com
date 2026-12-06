@@ -1,5 +1,5 @@
 import { cn } from "@ugur/core";
-import { PlusIcon } from "lucide-react";
+import { HammerIcon, PlusIcon } from "lucide-react";
 import { Button } from "@ugur/ui";
 import type { OfficeInitiative, OfficeScope, ThreadProject } from "../../types";
 import { phaseOf } from "../initiatives/phase";
@@ -20,10 +20,16 @@ export function InitiativesView({ scope, initiatives, projects, onSelect, onBack
   const names = new Map(projects.map((project) => [project.id, project.name]));
   return (
     <Panel title="Vorhaben" kicker={scope ? (names.get(scope) ?? scope) : "alle Projekte"} onBack={onBack}>
-      <Button type="button" className="self-start" onClick={() => onSelect({ kind: "new-initiative" })}>
-        <PlusIcon data-icon="inline-start" />
-        Neues Vorhaben
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" onClick={() => onSelect({ kind: "new-initiative" })}>
+          <PlusIcon data-icon="inline-start" />
+          Neues Vorhaben
+        </Button>
+        <Button type="button" variant="outline" onClick={() => onSelect({ kind: "send-work" })}>
+          <HammerIcon data-icon="inline-start" />
+          An die Arbeit schicken
+        </Button>
+      </div>
       {visible.length ? (
         <ul className={rowList}>
           {visible.map((initiative) => {

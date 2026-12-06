@@ -1,6 +1,6 @@
 # ADR 0034: Portfolio-Projekte von Repository-Freigaben trennen
 
-- Status: accepted
+- Status: ersetzt durch [ADR 0064](0064-a-project-owns-repositories.md) (03.12.2026): Ein Projekt besitzt seine Repositories selbst; Portfolio-Projekte gehen darin auf
 - Datum: 2026-11-26
 - Beteiligte: Projektverantwortlicher
 - Ergänzt: [ADR 0026](0026-agent-work-management.md), [ADR 0029](0029-projects-as-repository-access.md), [ADR 0032](0032-multi-tenant-github-connect.md)

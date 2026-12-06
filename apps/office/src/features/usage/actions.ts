@@ -28,6 +28,21 @@ export async function saveLimits(_: ActionState | null, form: FormData): Promise
   });
 }
 
+/** The rules for the plans on the machines: the owner's weekly reserve and the hours for unattended work. */
+export async function savePlanRules(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction("organization:write", async ({ actor, scopes }) => {
+    const whole = (name: string) => {
+      const value = Number(field(form, name));
+      if (!Number.isInteger(value)) throw new Error("Bitte ganze Zahlen eintragen.");
+      return value;
+    };
+    const body = { reservePercent: whole("reservePercent"), windowStartHour: whole("windowStartHour"), windowHours: whole("windowHours"), version: Number(field(form, "version")) || 0 };
+    await agentsApi("/api/usage/quota/policy", actor, { method: "PUT", body, scopes });
+    revalidatePath("/settings", "layout");
+    return "Regeln der Abos gespeichert.";
+  });
+}
+
 /** The steps of one run, loaded when a row is opened. The query checks the session. */
 export async function loadRun(id: string): Promise<{ trace: RunTrace | null; error: string | null }> {
   return getRun(id);

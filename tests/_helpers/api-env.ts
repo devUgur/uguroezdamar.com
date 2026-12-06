@@ -3,6 +3,9 @@ import { vi } from "vitest";
 import api from "../../apps/api/src/index.ts";
 import type { Env } from "../../apps/api/src/env.ts";
 import { pgliteSql } from "../../apps/api/src/node/postgres.ts";
+import { SQL_MAX_QUERIES_PER_CALL } from "../../apps/api/src/platform/limits.ts";
+import { DEFAULT_PLAN_POLICY } from "../../apps/api/src/usage/plan-gate.ts";
+import { countQueries } from "./count-queries.ts";
 import { sqliteD1 } from "./sqlite-d1.ts";
 
 // Workers add timingSafeEqual to crypto.subtle; Node has it on the crypto module only.
@@ -16,7 +19,8 @@ export const WEBHOOK_SECRET = "webhook-secret";
 /** The API's real fetch handler on real SQLite, with in-memory KV and stubbed Durable Objects. */
 export function apiHarness(extra: Record<string, unknown> = {}) {
   // API_TEST_SQL=postgres runs the same tests on Postgres (PGlite) instead of SQLite (ADR 0045, R2).
-  const port = process.env.API_TEST_SQL === "postgres" ? pgliteSql() : sqliteD1();
+  // Queries are counted, so every request is held to D1's limit per call (H2).
+  const port = countQueries(process.env.API_TEST_SQL === "postgres" ? pgliteSql() : sqliteD1());
   // Test data and checks through the port, so a test runs on either database.
   const db = Object.assign(port, {
     exec: async (sql: string) => {
@@ -44,7 +48,9 @@ export function apiHarness(extra: Record<string, unknown> = {}) {
     ...extra,
   } as unknown as Env;
 
+  const background: Promise<unknown>[] = [];
   async function request(path: string, init: { method?: string; body?: unknown; headers?: Record<string, string>; auth?: boolean; raw?: string } = {}) {
+    port.queries.reset();
     const response = await api.fetch(
       new Request(`https://api.test${path}`, {
         method: init.method ?? "GET",
@@ -57,7 +63,7 @@ export function apiHarness(extra: Record<string, unknown> = {}) {
         body: init.raw ?? (init.body === undefined ? undefined : JSON.stringify(init.body)),
       }),
       env,
-      {} as ExecutionContext,
+      { waitUntil: (task: Promise<unknown>) => void background.push(task) },
     );
     const text = await response.text();
     let body: unknown = text;
@@ -66,9 +72,32 @@ export function apiHarness(extra: Record<string, unknown> = {}) {
     } catch {
       // Redirects and empty answers have no JSON body.
     }
-    return { status: response.status, body: body as never, location: response.headers.get("location") };
+    // Work after the answer (the GitHub inbox, H1) finishes before the test goes on, as the Worker's waitUntil would.
+    await Promise.all(background.splice(0));
+    // One call of the Worker, the work after the answer included, may run at most 1,000 queries on D1.
+    const queries = port.queries.count();
+    if (queries > SQL_MAX_QUERIES_PER_CALL) throw new Error(`${path} ran ${queries} queries; D1 allows ${SQL_MAX_QUERIES_PER_CALL} per call.`);
+    // A webhook answers "queued"; the test sees what its processing stored as well (state, result, error).
+    const queued = body as { queued?: boolean; delivery?: string } | null;
+    if (path === "/webhooks/github" && queued?.queued && queued.delivery) {
+      const stored = await port.prepare("SELECT state, result, last_error FROM github_inbox WHERE delivery_id = ?").bind(queued.delivery).first<{ state: string; result: string | null; last_error: string | null }>();
+      body = { ...queued, state: stored?.state, ...(stored?.result ? (JSON.parse(stored.result) as object) : {}), ...(stored?.last_error ? { error: stored.last_error } : {}) };
+    }
+    return { status: response.status, body: body as never, location: response.headers.get("location"), queries };
   }
   return { env, db, kv, request };
+}
+
+/**
+ * The owner lets unattended work start at any hour. Without a saved policy the default hours apply (6 to 0 o'clock in
+ * Berlin, ADR 0059), and a test that puts a ticket on a machine's plan would pass by day and fail at night. Every test
+ * with a machine that is not about those hours says this first; tests/plan-gate.test.ts covers the hours themselves.
+ */
+export async function aroundTheClock(h: Pick<ReturnType<typeof apiHarness>, "db">, tenantId = "owner"): Promise<void> {
+  await h.db
+    .prepare("INSERT INTO plan_policy (tenant_id, reserve_percent, window_start_hour, window_hours, updated_by) VALUES (?, ?, 0, 24, 'test')")
+    .bind(tenantId, DEFAULT_PLAN_POLICY.reservePercent)
+    .run();
 }
 
 /** GitHub's signature header for a webhook body. */

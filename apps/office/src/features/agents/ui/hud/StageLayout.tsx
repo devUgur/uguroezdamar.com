@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "@ugur/core";
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup, Sheet, SheetContent, SheetDescription, SheetTitle, type PanelHandle } from "@ugur/ui";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup, type PanelHandle } from "@ugur/ui";
 import { FrameProvider } from "../inspector/frame";
+import { InspectorDrawer } from "./InspectorDrawer";
 
 /** Below this width the inspector is closed, not narrow. */
 const SMALLEST = 300;
@@ -31,10 +32,11 @@ interface StageLayoutProps {
 /**
  * The world is as wide as the window and is never resized: it reaches under the sidebar, and bar, board and inspector
  * are layers over it. The inspector is a panel one can drag, close and open again; where there is no room for it, it is
- * a sheet from below.
+ * a drawer from below that one pulls up and down.
  */
 export function StageLayout({ desktop, open, onOpenChange, onCover, world, children, inspector, ...panel }: StageLayoutProps) {
   const stage = useRef<HTMLDivElement>(null);
+  const [stageElement, setStageElement] = useState<HTMLDivElement | null>(null);
   const ground = useRef<HTMLDivElement>(null);
   const cover = useCallback(
     (next: { left?: number; right?: number }) => {
@@ -52,7 +54,8 @@ export function StageLayout({ desktop, open, onOpenChange, onCover, world, child
     observer.observe(element);
     return () => observer.disconnect();
   }, [cover]);
-  const frame = useMemo(() => ({ onClose: () => onOpenChange(false) }), [onOpenChange]);
+  useEffect(() => setStageElement(stage.current), []);
+  const frame = useMemo(() => ({ onClose: () => onOpenChange(false), edge: desktop === false ? ("bottom" as const) : ("side" as const) }), [onOpenChange, desktop]);
   const framed = <FrameProvider value={frame}>{inspector}</FrameProvider>;
   return (
     <div ref={stage} className="relative h-full min-h-0 w-full overflow-hidden">
@@ -61,13 +64,9 @@ export function StageLayout({ desktop, open, onOpenChange, onCover, world, child
       {desktop === false ? (
         <>
           <div className="pointer-events-none absolute inset-0">{children}</div>
-          <Sheet open={open} onOpenChange={onOpenChange}>
-            <SheetContent side="bottom" showCloseButton={false} className="h-[86dvh] gap-0 overflow-hidden rounded-t-xl p-0">
-              <SheetTitle className="sr-only">Inspector</SheetTitle>
-              <SheetDescription className="sr-only">Überblick und Details zur Auswahl im Büro</SheetDescription>
-              {framed}
-            </SheetContent>
-          </Sheet>
+          <InspectorDrawer container={stageElement} open={open} onOpenChange={onOpenChange}>
+            {framed}
+          </InspectorDrawer>
         </>
       ) : null}
       {desktop ? (
@@ -134,15 +133,17 @@ function SidePanel({ open, width, onOpenChange, onWidth, onCover, children, insp
       <ResizablePanel id="world" minSize={`${LEAST_WORLD}px`} className="relative overflow-hidden!">
         {children}
       </ResizablePanel>
+      {/* No grip of its own: the left edge of the inspector is the handle, as thin as its border, and lights up while
+          the pointer is on it or drags it. The line stays off the rounded corners. */}
       <ResizableHandle
         aria-label="Breite des Inspectors"
         className={cn(
-          "pointer-events-auto z-20 w-0 bg-transparent after:w-4 after:translate-x-0 before:absolute before:top-1/2 before:left-0 before:h-12 before:w-1.5 before:-translate-y-1/2 before:rounded-full before:bg-foreground/25 before:transition-colors hover:before:bg-foreground/60",
+          "pointer-events-auto z-20 w-0 bg-transparent after:w-3 before:absolute before:inset-y-6 before:left-0 before:w-0.5 before:rounded-full before:transition-colors hover:before:bg-ring data-[separator=active]:before:bg-ring data-[separator=hover]:before:bg-ring",
           !open && "invisible",
         )}
       />
       <ResizablePanel id="inspector" panelRef={panel} collapsible collapsedSize="0px" minSize={`${SMALLEST}px`} maxSize="62%" className="overflow-hidden!" defaultSize={open ? `${width}px` : "0px"} groupResizeBehavior="preserve-pixel-size" onResize={({ inPixels }) => onCover({ right: inPixels })}>
-        <aside ref={content} aria-label="Inspector" inert={!open} className={cn("pointer-events-auto h-full py-3 pr-3 pl-2 contain-layout transition-[opacity,visibility] duration-200 ease-out motion-reduce:transition-none", !open && "invisible opacity-0")}>
+        <aside ref={content} aria-label="Inspector" inert={!open} className={cn("pointer-events-auto h-full py-3 pr-3 contain-layout transition-[opacity,visibility] duration-200 ease-out motion-reduce:transition-none", !open && "invisible opacity-0")}>
           <div className="h-full overflow-hidden rounded-xl border border-border bg-background shadow-lg">{inspector}</div>
         </aside>
       </ResizablePanel>

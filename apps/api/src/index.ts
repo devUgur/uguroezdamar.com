@@ -1,31 +1,45 @@
 import { describeAgent } from "./agents/describe.ts";
+import { agentProfile } from "./agents/profile.ts";
 import { handleAgentSettings } from "./agents/settings.ts";
 import { AGENTS } from "./agents/registry.ts";
 import { authorize, type Caller } from "./auth.ts";
 import type { Env } from "./env.ts";
+import { voiceTurn } from "./runtime/port.ts";
 import { emit, recentEvents } from "./events.ts";
 import { ModelRouter } from "./models/router.ts";
 import { handleModels, PROVIDERS_WRITE } from "./models/routes.ts";
+import { continueAfterApproval, followUpIn } from "./nodes/implement.ts";
 import { isNodeCoder, NODE_CODERS } from "./nodes/port.ts";
-import { effectivePlacement, effectivePolicy, MODEL_POLICIES, PLACEMENTS, setProjectCoder, setProjectPlacement, setProjectPolicy, type ModelPolicy, type Placement } from "./projects/policy.ts";
-import { resumeWaitingSteps } from "./workflow/engine.ts";
+import { answersOf, withOrigins } from "./origin.ts";
+import { effectivePlacement, effectivePolicy, MODEL_POLICIES, PLACEMENTS, setProjectCoder, setProjectPlacement, setProjectPolicy, setProjectProfile, type ModelPolicy, type Placement } from "./projects/policy.ts";
+import { checkProfileChange } from "./profiles/change.ts";
+import { approvalSettled, resumeWaitingSteps } from "./workflow/engine.ts";
 import { GithubAccessError } from "./github/app.ts";
 import { completeConnect, startConnect } from "./github/connect.ts";
 import { githubStatus } from "./github/credentials.ts";
+import { handleInbox } from "./github/inbox.ts";
+import type { BackgroundPort } from "./platform/ports.ts";
 import { handleGithubWebhook } from "./github/webhook.ts";
 import { listRepositories, ProjectError, registerProject, unregisterProject } from "./projects/repositories.ts";
-import { handlePortfolioProjects } from "./projects/portfolio.ts";
+import { handleProjects } from "./projects/routes.ts";
 import { ACTIVITY_EVENT_TYPES, activityOfEvent, beginsActivity, storedPhaseOf } from "./office/activity.ts";
 import { organizationCatalog } from "./organization/catalog.ts";
 import { handleOrganizationManagement } from "./organization/manage.ts";
 import { SubrequestBudget } from "./runtime/budget.ts";
-import { officeObjectName, threadObjectName } from "./tenancy.ts";
+import { hubObjectName, officeObjectName, threadObjectName } from "./tenancy.ts";
+import { liveTicket, readLiveTicket } from "./live/ticket.ts";
 import { toolByName } from "./tools/registry.ts";
+import { handleRegression } from "./evaluation/regression.ts";
+import { handleRetrieval } from "./evaluation/retrieval.ts";
+import { handleMemory } from "./knowledge/memory.ts";
 import { handleKnowledge } from "./knowledge/routes.ts";
 import { handleUsage } from "./usage/routes.ts";
 import { handleLimits } from "./work/limits.ts";
 import { handleData } from "./data/routes.ts";
 import { CLOUD_SEAT, handleSeats, localJobRunning, seatExists } from "./work/seats.ts";
+import { handleQuota } from "./usage/plan-policy.ts";
+import { handleGoal } from "./projects/goal.ts";
+import { handleAutopilot } from "./work/autopilot-routes.ts";
 import { infraUsage } from "./usage/infra.ts";
 import { sharedThreadView } from "./runtime/shared-view.ts";
 import { approvalPreview } from "./approval-preview.ts";
@@ -35,12 +49,22 @@ import { completeUserAuthorization } from "./github/user-auth.ts";
 import { listPreviews } from "./workstation/previews.ts";
 import { handleSprints } from "./work/sprints.ts";
 import { handleTasks } from "./work/tasks.ts";
+import { ensureProjectKeys, handleKeys } from "./trace/keys.ts";
+import { handleEnvironments, platformSchema } from "./environments/routes.ts";
+import { handleGit } from "./trace/routes.ts";
 import { HandoffError, issueHandoff, redeemHandoff } from "./handoff.ts";
 import { handlePolicies } from "./policy/routes.ts";
+import { handleSkills } from "./skills/routes.ts";
 import { handleInitiatives } from "./work/initiatives.ts";
+import { situationOf } from "./work/situation.ts";
+import { answersSeen, unreadAnswers } from "./work/delegation-report.ts";
+import { handleMcp } from "./mcp/server.ts";
+import { handleToolServers, serverToolByName } from "./mcp/servers.ts";
+import { createMcpToken, listMcpDevices, revokeMcpToken } from "./mcp/tokens.ts";
 import { handleNodeLinks, handlePublicNodeLinkPoll, handlePublicNodeLinkStart } from "./nodes/link.ts";
 import { handleNodes, handlePublicNodeEnroll, handlePublicNodeSource, handlePublicNodeState } from "./nodes/routes.ts";
 import { nodeSessionName } from "./nodes/port.ts";
+import { handleVoice } from "./voice/routes.ts";
 
 // Containers of the agents (ADR 0036). Exported so activation is configuration only; unused until wrangler.jsonc binds them.
 
@@ -175,6 +199,7 @@ async function decideApproval(env: Env, caller: Caller, id: string, approve: boo
   if (row.status !== "pending") return json({ error: `Bereits entschieden: ${row.status}` }, 409);
   if (row.expires_at && row.expires_at * 1000 < Date.now()) {
     await env.DB.prepare("/* tenant:parent */ UPDATE approvals SET status = 'expired' WHERE id = ? AND status = 'pending'").bind(id).run();
+    if (row.thread_id) await approvalSettled(env, caller.tenantId, row.thread_id);
     return json({ error: "Freigabe abgelaufen; der Agent muss sie neu vorschlagen." }, 410);
   }
 
@@ -187,13 +212,16 @@ async function decideApproval(env: Env, caller: Caller, id: string, approve: boo
   const details = JSON.parse(row.details) as { args: Record<string, unknown>; projectId: string; repo: string };
   let outcome = `Abgelehnt von ${caller.actor}.`;
   let ok = false;
+  let carried: unknown = null;
   if (approve) {
-    const tool = toolByName(row.action);
+    // A built-in tool, or one of a server the owner connected (mcp/servers.ts).
+    const tool = toolByName(row.action) ?? (await serverToolByName(env, caller.tenantId, row.action).catch(() => undefined));
     try {
       if (!tool) throw new Error(`Werkzeug ${row.action} existiert nicht mehr.`);
       const budget = new SubrequestBudget();
       const result = await tool.run(details.args, { env, tenantId: caller.tenantId, agentId: row.agent_id, threadId: row.thread_id ?? undefined, projectId: details.projectId, repo: details.repo, budget });
       outcome = JSON.stringify(result);
+      carried = result;
       ok = true;
     } catch (error) {
       outcome = `Fehler: ${error instanceof Error ? error.message : String(error)}`;
@@ -210,6 +238,16 @@ async function decideApproval(env: Env, caller: Caller, id: string, approve: boo
     type: "approval_decided",
     data: { approvalId: id, tool: row.action, approved: approve, ok, by: caller.actor, outcome: outcome.slice(0, 600) },
   });
+
+  // Decided: the step no longer waits for Ugur, whoever goes on with it now (the agent below, or the silence limit).
+  if (row.thread_id) await approvalSettled(env, caller.tenantId, row.thread_id);
+
+  // A node's delivery that waited for this yes is finished by the platform; no agent has to be woken for it.
+  const follow = approve && ok ? followUpIn(JSON.parse(row.details)) : null;
+  if (follow) {
+    await continueAfterApproval(env, caller.tenantId, follow, row.action, carried);
+    return json({ approved: approve, ok, outcome });
+  }
 
   // An archived conversation stays quiet: the decision is recorded, the agent is not woken up again.
   const live = row.thread_id
@@ -281,12 +319,16 @@ async function handleThreads(request: Request, env: Env, caller: Caller, path: s
   if (!action && method === "GET") {
     const [{ messages, status }, approvals] = await Promise.all([threadView(), pendingApprovals(env, caller.tenantId, threadId)]);
     const events = await recentEvents(env, { tenantId: caller.tenantId, threadId, limit: 200 });
+    // The conversation is what the model reads; when and by whom each answer was written is in the event log (origin.ts).
+    const answers = await answersOf(env, caller.tenantId, threadId);
+    // Opening the conversation reads the answers of the work it handed on (orchestration plan O2): off the bell.
+    await answersSeen(env, caller.tenantId, threadId).catch((error: unknown) => console.error("answers seen failed", error instanceof Error ? error.message : error));
     const { results: projects } = await env.DB.prepare("SELECT id, name, repo, visibility, model_policy FROM projects WHERE tenant_id = ? AND status = 'active' ORDER BY name")
       .bind(caller.tenantId)
       .all();
     return json({
       thread: toThread(thread),
-      messages,
+      messages: withOrigins(messages, answers),
       status,
       approvals,
       events,
@@ -342,11 +384,12 @@ async function handleThreads(request: Request, env: Env, caller: Caller, path: s
       env.DB.prepare("/* tenant:parent */ UPDATE threads SET archived = 1, updated_at = unixepoch() WHERE id = ?").bind(threadId),
       env.DB.prepare("UPDATE approvals SET status = 'rejected', decided_at = unixepoch() WHERE tenant_id = ? AND thread_id = ? AND status = 'pending'").bind(caller.tenantId, threadId),
     ]);
+    await approvalSettled(env, caller.tenantId, threadId);
     return json({ ok: true });
   }
 
   if (action === "chat" && method === "POST") {
-    const input = await body<{ text: string }>(request);
+    const input = await body<{ text: string; spoken?: unknown; cutOff?: unknown }>(request);
     const text = input.text?.trim();
     if (!text) return json({ error: "Leere Nachricht" }, 400);
     const activeAgent = await env.DB.prepare("SELECT 1 FROM agents WHERE id = ? AND active = 1").bind(thread.agent_id).first();
@@ -360,7 +403,7 @@ async function handleThreads(request: Request, env: Env, caller: Caller, path: s
       .bind(text.replace(/\s+/g, " ").slice(0, 80), threadId)
       .run();
     return json(
-      await stub.chat({ tenantId: caller.tenantId, threadId, agentId: thread.agent_id, projectId: thread.project_id ?? "", taskId: thread.task_id ?? undefined, text: text.slice(0, 20_000) }),
+      await stub.chat({ tenantId: caller.tenantId, threadId, agentId: thread.agent_id, projectId: thread.project_id ?? "", taskId: thread.task_id ?? undefined, text: text.slice(0, 20_000), ...voiceTurn(input) }),
     );
   }
 
@@ -377,8 +420,14 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   const method = request.method;
 
   if (path === "/api/health") return json({ ok: true, env: env.API_ENV || "production" });
-  // The hub checks the one-time ticket itself; browsers cannot send headers on a WebSocket.
-  if (path === "/api/live") return env.HUB.get("main").fetch(request);
+  // Browsers cannot send headers on a WebSocket: the ticket names its tenant's hub, and that hub checks the secret.
+  if (path === "/api/live") {
+    const ticket = readLiveTicket(url.searchParams.get("ticket"));
+    if (!ticket) return new Response("Ticket ungültig oder abgelaufen", { status: 401 });
+    const forwarded = new URL(request.url);
+    forwarded.searchParams.set("ticket", ticket.secret);
+    return env.HUB.get(ticket.hub).fetch(new Request(forwarded, request));
+  }
 
   // GitHub sends the browser here after the app was installed (the app's Setup URL). No service token: the
   // signed, single-use state names the tenant, and GitHub itself is asked about the installation.
@@ -414,10 +463,28 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   // GitHub's return after registering the platform's app (ADR 0046): public, the signed state is the proof.
   if (path === "/api/github/app/created" && method === "GET") return completeAppRegistration(env, url);
 
+  // The platform as an MCP server for Claude Code and Claude Desktop (ADR 0058, B6): a device's own token is its authority.
+  if (path === "/api/mcp") return handleMcp(request, env);
+
   const caller = await authorize(request, env);
   if (!caller) return json({ error: "Nicht angemeldet" }, 401);
+  // The devices that may use the MCP server; only the owner adds or revokes one, and a token is shown once.
+  if (path === "/api/mcp/devices" || path.startsWith("/api/mcp/devices/")) {
+    if (!caller.scopes.includes(PROVIDERS_WRITE)) return json({ error: "Nur der Owner verwaltet MCP-Geräte." }, 403);
+    if (path === "/api/mcp/devices" && method === "GET") return json(await listMcpDevices(env, caller.tenantId));
+    if (path === "/api/mcp/devices" && method === "POST") {
+      const { name } = await body<{ name?: unknown }>(request);
+      const created = await createMcpToken(env, caller, typeof name === "string" ? name : "");
+      return "error" in created ? json(created, 400) : json(created, 201);
+    }
+    const device = path.match(/^\/api\/mcp\/devices\/([0-9a-f-]{36})$/);
+    if (device && method === "DELETE") return (await revokeMcpToken(env, caller.tenantId, device[1] ?? "")) ? json({ ok: true }) : json({ error: "Gerät nicht gefunden." }, 404);
+    return json({ error: "Nicht gefunden" }, 404);
+  }
   const githubApp = await handleGithubAppRoutes(request, env, caller, path, url.origin);
   if (githubApp) return githubApp;
+  const inbox = await handleInbox(request, env, caller, path, url);
+  if (inbox) return inbox;
 
   // Sign-in handoff portal → office (ADR 0039): issued for the signed-in person, redeemed once by the office server.
   if (path === "/api/auth/handoff" && method === "POST") {
@@ -434,8 +501,12 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   }
 
   if (path === "/api/live-ticket" && method === "POST") {
-    return json({ ticket: await env.HUB.get("main").issueTicket() });
+    // The tenant's own hub, the one emit() and the delta buffer send to (ADR 0049).
+    const secret = await env.HUB.get(hubObjectName(caller.tenantId)).issueTicket();
+    return json({ ticket: liveTicket(caller.tenantId, secret) });
   }
+  const voice = await handleVoice(request, env, caller, path);
+  if (voice) return voice;
   const nodeLinks = await handleNodeLinks(request, env, caller, path);
   if (nodeLinks) return nodeLinks;
   const nodes = await handleNodes(request, env, caller, path);
@@ -448,10 +519,24 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     if (path === "/api/organization" && method === "GET") return json(await organizationCatalog(env));
   }
 
+  const regression = await handleRegression(request, env, caller, path);
+  if (regression) return regression;
+  const retrieval = await handleRetrieval(request, env, caller, path);
+  if (retrieval) return retrieval;
+  const toolServers = await handleToolServers(request, env, caller, path);
+  if (toolServers) return toolServers;
+  const memory = await handleMemory(request, env, caller, path);
+  if (memory) return memory;
   const knowledge = await handleKnowledge(request, env, caller, path);
   if (knowledge) return knowledge;
 
   if (path === "/api/usage/infra" && method === "GET") return json(await infraUsage(env, caller.tenantId));
+  const quota = await handleQuota(request, env, caller, path);
+  if (quota) return quota;
+  const goal = await handleGoal(request, env, caller, path);
+  if (goal) return goal;
+  const autopilot = await handleAutopilot(request, env, caller, path);
+  if (autopilot) return autopilot;
   const usage = await handleUsage(request, env, caller, path);
   if (usage) return usage;
 
@@ -467,12 +552,33 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   const policies = await handlePolicies(request, env, caller, path);
   if (policies) return policies;
 
+  // Skills installed by URL per agent and project (ADR 0068, O7a).
+  const skills = await handleSkills(request, env, caller, path);
+  if (skills) return skills;
+
   const initiatives = await handleInitiatives(request, env, caller, path);
   if (initiatives) return initiatives;
+
+  // What is due now, per project and for the firm (flow-plan.md, K3); computed without a model.
+  if (path === "/api/situation" && request.method === "GET") {
+    const project = url.searchParams.get("project")?.trim().slice(0, 100) ?? "";
+    return json(await situationOf(env, caller.tenantId, project));
+  }
+
+  // Answers of delegated conversations Ugur has not read yet, for the bell (orchestration plan O2).
+  if (path === "/api/delegations/unread" && request.method === "GET") {
+    return json(await unreadAnswers(env, caller.tenantId));
+  }
 
   const sprints = await handleSprints(request, env, caller, path);
   if (sprints) return sprints;
 
+  const keys = await handleKeys(request, env, caller, path);
+  if (keys) return keys;
+  const git = await handleGit(request, env, caller, path, new URL(request.url));
+  if (git) return git;
+  const environments = await handleEnvironments(request, env, caller, path);
+  if (environments) return environments;
   const tasks = await handleTasks(request, env, caller, path);
   if (tasks) return tasks;
 
@@ -485,7 +591,9 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   const configMatch = path.match(/^\/api\/agents\/([a-z0-9-]{1,40})\/config$/);
   if (configMatch && method === "GET") {
     const description = await describeAgent(env, caller.tenantId, configMatch[1] ?? "");
-    return description ? json(description) : json({ error: "Unbekannter Agent" }, 404);
+    if (!description) return json({ error: "Unbekannter Agent" }, 404);
+    // What the role can do and has done (agents/profile.ts): skills, workflow steps, memory per project, latest runs.
+    return json({ ...description, profile: await agentProfile(env, caller.tenantId, description.id) });
   }
 
   if (path === "/api/agents" && method === "GET") {
@@ -524,8 +632,9 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   const models = await handleModels(request, env, caller, path);
   if (models) return models;
 
-  const portfolio = await handlePortfolioProjects(request, env, caller, path);
-  if (portfolio) return portfolio;
+  // One project, its name and summary, and its repositories (ADR 0064). Portfolio projects went into it.
+  const projects = await handleProjects(request, env, caller, path);
+  if (projects) return projects;
 
   if (path === "/api/events" && method === "GET") {
     return json(
@@ -536,6 +645,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
         threadId: url.searchParams.get("thread") ?? undefined,
         agentId: url.searchParams.get("agent") ?? undefined,
         seatId: url.searchParams.get("seat") ?? undefined,
+        projectId: url.searchParams.get("project")?.slice(0, 80) || undefined,
         // Only what agents did: the timeline of the office leaves out machines coming and going.
         agentsOnly: url.searchParams.get("agents") === "1",
         limit: Number(url.searchParams.get("limit") ?? 150),
@@ -552,16 +662,6 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     const { decision } = await body<{ decision: "approve" | "reject" }>(request);
     if (decision !== "approve" && decision !== "reject") return json({ error: "decision: approve | reject" }, 400);
     return decideApproval(env, caller, approvalMatch[1] ?? "", decision === "approve");
-  }
-
-  if (path === "/api/projects" && method === "GET") {
-    const { results } = await env.DB.prepare(
-      `SELECT id, name, repo, domain, status, visibility, model_policy, coder, placement, default_branch AS defaultBranch, write_mode AS writeMode
-         FROM projects WHERE tenant_id = ? AND status = 'active' ORDER BY name`,
-    )
-      .bind(caller.tenantId)
-      .all<Record<string, unknown> & { visibility: string; model_policy: string | null; placement: string | null }>();
-    return json(results.map(({ model_policy, placement, ...row }) => ({ ...row, placement: effectivePlacement(placement), modelPolicy: effectivePolicy({ visibility: row.visibility, model_policy }), modelPolicyExplicit: model_policy !== null })));
   }
 
   // The link behind the portal's "Connect GitHub" button.
@@ -616,7 +716,15 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   // The owner decides which providers may see a project's content (ADR 0033); null returns to the repository's default.
   if (projectMatch && method === "PATCH") {
     if (!caller.scopes.includes(PROVIDERS_WRITE)) return json({ error: "Nur der Owner darf die Datenrichtlinie eines Projekts ändern." }, 403);
-    const { modelPolicy, coder, placement } = await body<{ modelPolicy: ModelPolicy | null; coder?: unknown; placement?: unknown }>(request);
+    const { modelPolicy, coder, placement, profile, stage, versioning } = await body<{ modelPolicy: ModelPolicy | null; coder?: unknown; placement?: unknown; profile?: unknown; stage?: unknown; versioning?: unknown }>(request);
+    // What kind of project it is and how far along (ADR 0058, B1); null clears a field, the planner then derives it.
+    if (profile !== undefined || stage !== undefined || versioning !== undefined) {
+      const change = checkProfileChange({ profile, stage, versioning });
+      if ("error" in change) return json({ error: change.error }, 400);
+      if (!(await setProjectProfile(env, caller.tenantId, projectMatch[1] ?? "", change))) return json({ error: "Projekt nicht gefunden" }, 404);
+      await emit(env, { tenantId: caller.tenantId, projectId: projectMatch[1], type: "project_profile_changed", data: { ...change, by: caller.actor } });
+      return json({ ok: true });
+    }
     // Where the project's tickets are implemented (ADR 0055); null returns to local-first.
     if (placement !== undefined) {
       if (placement !== null && !PLACEMENTS.includes(placement as Placement)) return json({ error: `placement: ${PLACEMENTS.join(" | ")} | null` }, 400);
@@ -648,13 +756,19 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   return json({ error: "Nicht gefunden" }, 404);
 }
 
-/** The API on any host: Cloudflare (cloudflare/worker.ts) passes the platform it built from its bindings. */
+/**
+ * The API on any host: Cloudflare (cloudflare/worker.ts) passes the platform it built from its bindings and the means
+ * to keep work running after the response (the GitHub inbox, H1). A host without one runs that work detached, as a
+ * Node process keeps it alive anyway.
+ */
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, background?: BackgroundPort): Promise<Response> {
     // The GitHub App lives in the database (ADR 0046); loaded once a minute into this Env.
     await loadGithubApp(env);
     const url = new URL(request.url);
-    if (url.pathname === "/webhooks/github") return handleGithubWebhook(request, env);
+    if (url.pathname === "/webhooks/github") return handleGithubWebhook(request, env, background);
+    // The manifest's schema is public, so editors can check .github/platform.json (ADR 0063).
+    if (url.pathname === "/schemas/platform.json" && request.method === "GET") return platformSchema();
     if (!url.pathname.startsWith("/api/")) return json({ service: "uguroezdamar-api", env: env.API_ENV || "production" });
     try {
       return await handleApi(request, env, url);

@@ -3,8 +3,10 @@
 import { ExternalLinkIcon, LogOutIcon, MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
 import { Button, ToggleGroup, ToggleGroupItem, useThemeChoice } from "@ugur/ui";
 import { Block, listBox, Page } from "@/src/ui/parts";
-import { speakersOf, withSpeakers, type Speakers, type StagePrefs } from "../hud/stagePrefs";
+import { NAME_TAG_CHOICES } from "../hud/nameTags";
+import { NAME_TAGS, speakersOf, TALK_OVER, TEXT_SIZES, withSpeakers, type Speakers, type StagePrefs } from "../hud/stagePrefs";
 import { useStagePrefs } from "../hud/useStagePrefs";
+import { TalkChoices } from "./TalkChoices";
 
 interface AppearancePageProps {
   email: string;
@@ -16,7 +18,7 @@ interface ChoiceProps {
   label: string;
   hint?: string;
   value: string | undefined;
-  options: { value: string; label: string; icon?: typeof SunIcon }[];
+  options: readonly { value: string; label: string; icon?: typeof SunIcon }[];
   onChange: (value: string) => void;
 }
 
@@ -55,6 +57,17 @@ export function AppearancePage({ email, owner, portalUrl }: AppearancePageProps)
         <ul className={listBox}>
           <Choice label="Farben" value={prefs ? (theme ?? "system") : undefined} options={THEMES} onChange={setTheme} />
           <Choice
+            label="Textgröße"
+            hint="Für das ganze Office, in kleinen Schritten."
+            value={prefs?.textSize}
+            options={[
+              { value: "compact", label: "Kompakt" },
+              { value: "normal", label: "Normal" },
+              { value: "large", label: "Groß" },
+            ]}
+            onChange={(textSize) => setPrefs({ textSize: TEXT_SIZES.find((size) => size === textSize) ?? "normal" })}
+          />
+          <Choice
             label="Büro als"
             hint="Die Karte braucht keine Grafikkarte."
             value={prefs?.mode}
@@ -65,14 +78,33 @@ export function AppearancePage({ email, owner, portalUrl }: AppearancePageProps)
             onChange={(mode) => setPrefs({ mode: mode as StagePrefs["mode"] })}
           />
           <Choice
-            label="Namen über den Figuren"
-            value={prefs?.labels}
+            label="Namensschilder"
+            hint="Bei „Auswahl“ trägt nur ein Schild, wen du anklickst oder mit der Maus berührst."
+            value={prefs?.names}
+            options={NAME_TAG_CHOICES}
+            onChange={(names) => setPrefs({ names: NAME_TAGS.find((tags) => tags === names) ?? "selected" })}
+          />
+          <Choice
+            label="Kamera folgt der Auswahl"
+            hint="Beim Anklicken fährt die Kamera zur Figur und bleibt bei ihr."
+            value={prefs ? (prefs.cameraFollow ? "on" : "off") : undefined}
             options={[
-              { value: "all", label: "Alle" },
-              { value: "work", label: "Wer arbeitet" },
-              { value: "none", label: "Keine" },
+              { value: "on", label: "An" },
+              { value: "off", label: "Aus" },
             ]}
-            onChange={(labels) => setPrefs({ labels: labels as StagePrefs["labels"] })}
+            onChange={(follow) => setPrefs({ cameraFollow: follow === "on" })}
+          />
+          <TalkChoices prefs={prefs} setPrefs={setPrefs} />
+          <Choice
+            label="Im Gespräch hineinsprechen"
+            hint="Der Mitarbeiter hört auch zu, während er spricht, und verstummt, sobald du redest. Automatisch: mit menschlicher Stimme an; mit der Browser-Stimme am Computer an, am Telefon aus."
+            value={prefs?.talkOver}
+            options={[
+              { value: "auto", label: "Automatisch" },
+              { value: "on", label: "An" },
+              { value: "off", label: "Aus" },
+            ]}
+            onChange={(choice) => setPrefs({ talkOver: TALK_OVER.find((option) => option === choice) ?? "auto" })}
           />
           <Choice
             label="Bildschärfe"

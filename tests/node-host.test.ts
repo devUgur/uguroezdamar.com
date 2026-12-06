@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import api from "../apps/api/src/index.ts";
+import { readLiveTicket } from "../apps/api/src/live/ticket.ts";
 import { actorHost } from "../apps/api/src/node/actors.ts";
 import { nodePlatform, type NodePlatform } from "../apps/api/src/node/platform.ts";
 import { sqliteD1 } from "./_helpers/sqlite-d1.ts";
@@ -79,8 +80,10 @@ describe("node host without Cloudflare", () => {
   it("issues one-time live tickets and records who listens", async () => {
     platform = nodePlatform({ dataDir: null, vars: { API_SERVICE_TOKEN: TOKEN } });
     const { ticket } = (await call("/api/live-ticket", { method: "POST" })).body as { ticket: string };
-    expect(platform.hub.redeem(ticket)).toBe(true);
-    expect(platform.hub.redeem(ticket)).toBe(false);
+    const read = readLiveTicket(ticket);
+    expect(read?.hub).toBe("main");
+    expect(platform.hub.redeem(read!.secret)).toBe(true);
+    expect(platform.hub.redeem(read!.secret)).toBe(false);
     const sent: string[] = [];
     const socket = { send: (text: string) => void sent.push(text), close: () => undefined };
     await platform.hub.connect(socket);
