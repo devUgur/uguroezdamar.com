@@ -1,0 +1,22 @@
+name: Platform plan
+description: Stage and apps of one run of the platform's deploy workflow (ADR 0063, E4), from the event and .github/platform.json.
+inputs:
+  production_branch:
+    description: Branch whose pushes deploy to production.
+    default: main
+  dev_branch:
+    description: Branch whose pushes deploy to dev.
+    default: dev
+  token:
+    description: Reads the changed files of the push or pull request.
+    default: ${{ github.token }}
+outputs:
+  stage:
+    description: production, dev, preview, teardown or none.
+  pr:
+    description: Number of the pull request for preview and teardown.
+  apps:
+    description: JSON list of {id, path, health, url} to deploy.
+runs:
+  using: node24
+  main: main.mjs

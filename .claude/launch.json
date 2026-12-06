@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "office",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["ugur", "dev", "--filter", "office"],
+      "port": 3102
+    },
+    {
+      "name": "portal",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["dev:portal"],
+      "port": 3101
+    }
+  ]
+}

@@ -6,7 +6,7 @@ const root = resolve(import.meta.dirname, "..");
 
 /** Records of the past: they may name what was true then. */
 const HISTORICAL = [/^docs\/audits\//, /^docs\/product\/evidence\//, /^docs\/architecture\/decisions\/00(0\d|1[0-5])-/];
-const SKIPPED_DIRS = ["node_modules", ".next", "dist", ".turbo", ".git", ".claude", ".pnpm-store"];
+const SKIPPED_DIRS = ["node_modules", ".next", "dist", ".turbo", ".git", ".claude", ".agents", ".pnpm-store"];
 
 function markdown(dir: string): string[] {
   return readdirSync(join(root, dir), { withFileTypes: true }).flatMap((entry) => {

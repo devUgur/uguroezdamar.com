@@ -1,0 +1,148 @@
+/** How well the agents work, measured on real work (apps/api/src/evaluation/scorecard.ts). */
+export interface ScoreGroup {
+  agentId: string;
+  model: string;
+  place: "cloud" | "machine";
+  steps: number;
+  accepted: number;
+  rework: number;
+  owner: number;
+  failed: number;
+  open: number;
+  firstPass: number | null;
+  costUsd: number;
+  costPerAccepted: number | null;
+  meanMinutes: number | null;
+}
+
+export interface Miss {
+  stepId: string;
+  threadId: string;
+  taskId: string | null;
+  title: string | null;
+  projectId: string | null;
+  agentId: string;
+  model: string;
+  outcome: "rework" | "owner" | "failed";
+  attempt: number;
+  reason: string;
+  at: number;
+}
+
+/** The regression collection (apps/api/src/evaluation/regression.ts). */
+export interface EvalCase {
+  id: string;
+  projectId: string;
+  title: string;
+  description: string;
+  acceptance: string;
+  baseSha: string;
+  sourceTaskId: string | null;
+  note: string | null;
+  active: boolean;
+  createdAt: number;
+}
+
+export interface CaseResult {
+  caseId: string;
+  title: string;
+  taskId: string;
+  outcome: "accepted" | "rework" | "owner" | "failed" | "open";
+  passed: boolean;
+  attempts: number;
+  model: string | null;
+  place: "cloud" | "machine" | null;
+  costUsd: number;
+  minutes: number | null;
+  threadId: string | null;
+  /** Tool calls and files read over all runs of the ticket; null on a machine. Missing from an older API. */
+  toolCalls?: number | null;
+  filesRead?: number | null;
+}
+
+export interface Round {
+  id: string;
+  projectId: string;
+  label: string;
+  status: "running" | "closed";
+  createdAt: number;
+  closedAt: number | null;
+  results: CaseResult[];
+  firstPass: number | null;
+  finalPass: number | null;
+  costUsd: number;
+  meanToolCalls?: number | null;
+  meanFilesRead?: number | null;
+}
+
+export interface Regression {
+  cases: EvalCase[];
+  rounds: Round[];
+  limit: number;
+}
+
+/** The retrieval collection (apps/api/src/evaluation/retrieval.ts, knowledge plan W1). */
+export interface RetrievalCase {
+  id: string;
+  projectId: string;
+  question: string;
+  expected: { source: string; indexed: boolean }[];
+  status: "proposed" | "confirmed" | "rejected";
+  origin: "owner" | "run";
+  sourceRunId: string | null;
+  createdAt: number;
+}
+
+export interface RetrievalScore {
+  caseId: string;
+  question: string;
+  recall: number;
+  rank: number | null;
+  found: string[];
+  missed: string[];
+  ms: number;
+  vectors: boolean;
+  /** With the reranker on: recall and rank of the fused order before it. */
+  fusedRecall?: number;
+  fusedRank?: number | null;
+}
+
+/** Switches of the search per project (knowledge plan W2). */
+export interface SearchFeatures {
+  rerank: boolean;
+  context: boolean;
+}
+
+export interface RetrievalRound {
+  id: string;
+  projectId: string;
+  label: string;
+  cases: number;
+  recallAt8: number | null;
+  mrr: number | null;
+  meanMs: number | null;
+  withVectors: number;
+  /** Empty for rounds from before the switches. */
+  features: Partial<SearchFeatures>;
+  recallFused: number | null;
+  mrrFused: number | null;
+  results: RetrievalScore[];
+  createdAt: number;
+}
+
+export interface Retrieval {
+  cases: RetrievalCase[];
+  rounds: RetrievalRound[];
+  /** By project; missing from an API before W2. */
+  features?: Record<string, SearchFeatures>;
+  limit: number;
+  topK: number;
+}
+
+export interface Quality {
+  days: number;
+  implementations: ScoreGroup[];
+  reviews: { model: string; steps: number; pass: number; changes: number; human: number; none: number }[];
+  misses: Miss[];
+  scores: { agentId: string; scorer: string; mean: number; steps: number }[];
+}

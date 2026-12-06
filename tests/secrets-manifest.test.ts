@@ -6,13 +6,13 @@ import { RETIRED, SECRETS, secretsFor } from "../tooling/cli/src/secrets-manifes
 
 const root = resolve(import.meta.dirname, "..");
 /** Set by the platform or the toolchain, not by us. */
-  const PLATFORM = new Set(["NODE_ENV", "NEXT_TELEMETRY_DISABLED", "NEON_ORG_ID", "VERCEL_ENV", "VERCEL_GIT_COMMIT_SHA", "VERCEL_URL"]);
+  const PLATFORM = new Set(["NODE_ENV", "PATH", "NEXT_TELEMETRY_DISABLED", "NEON_ORG_ID", "VERCEL_ENV", "VERCEL_GIT_COMMIT_SHA", "VERCEL_URL"]);
 
 function sources(dir: string): string[] {
   return readdirSync(join(root, dir), { withFileTypes: true }).flatMap((entry) => {
     const path = `${dir}/${entry.name}`;
     if (entry.isDirectory()) {
-      return ["node_modules", ".next", "dist", ".turbo", "drizzle"].includes(entry.name) ? [] : sources(path);
+      return ["node_modules", ".next", ".open-next", ".wrangler", "dist", ".turbo", "drizzle"].includes(entry.name) ? [] : sources(path);
     }
     return /\.(ts|tsx|mjs)$/.test(entry.name) ? [path] : [];
   });
@@ -58,7 +58,13 @@ describe("secrets manifest", () => {
       ...(siteTurbo.tasks.build?.passThroughEnv ?? []),
       ...(siteTurbo.tasks.dev?.passThroughEnv ?? []),
     ]);
-    expect([...declared].filter((key) => !passed.has(key))).toEqual([]);
+    // The Node host's own task (ADR 0045) passes its keys by pattern, e.g. NODE_HOST_*.
+    const nodeHostTurbo = JSON.parse(readFileSync(join(root, "apps/node-host/turbo.json"), "utf8")) as {
+      tasks: Record<string, { passThroughEnv?: string[] }>;
+    };
+    const patterns = (nodeHostTurbo.tasks.dev?.passThroughEnv ?? []).map((pattern) => new RegExp(`^${pattern.replaceAll("*", ".*")}$`));
+    const needed = SECRETS.filter((spec) => !spec.cliOnly).map((spec) => spec.key);
+    expect(needed.filter((key) => !passed.has(key) && !patterns.some((pattern) => pattern.test(key)))).toEqual([]);
     expect(turbo.tasks.dev?.env).toEqual(["NEXT_PUBLIC_SITE_URL"]);
     expect(turbo.globalPassThroughEnv).not.toContain("CRON_SECRET");
     expect(siteTurbo.tasks.build?.passThroughEnv).toEqual(["CRON_SECRET"]);

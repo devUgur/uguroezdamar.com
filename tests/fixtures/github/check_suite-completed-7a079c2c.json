@@ -1,0 +1,22 @@
+{
+  "source": "api-dev, github_inbox 7a079c2c-ef3c-11f1-8bf9-6af05984c8b2 (2026-12-03T17:10:48.000Z)",
+  "event": "check_suite",
+  "payload": {
+    "action": "completed",
+    "installation": {
+      "id": 187250255
+    },
+    "repository": {
+      "full_name": "devUgur/uguroezdamar.com"
+    },
+    "sender": {
+      "login": "devUgur"
+    },
+    "check_suite": {
+      "head_sha": "a7f5864770d13d63a16739b9606cb0960d944325",
+      "status": "completed",
+      "conclusion": "success",
+      "latest_check_runs_count": 1
+    }
+  }
+}

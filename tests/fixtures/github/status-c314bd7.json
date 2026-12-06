@@ -1,0 +1,15 @@
+{
+  "sha": "c314bd7944e577619e750835094062eb3a2aa54b",
+  "source": "GET /repos/devUgur/uguroezdamar.com/commits/c314bd7944e577619e750835094062eb3a2aa54b/status, gekürzt auf context und state",
+  "state": "success",
+  "statuses": [
+    {
+      "context": "Vercel – uguroezdamar-com",
+      "state": "success"
+    },
+    {
+      "context": "Vercel – uguroezdamar-portal",
+      "state": "success"
+    }
+  ]
+}

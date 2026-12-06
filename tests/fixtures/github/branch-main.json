@@ -1,0 +1,15 @@
+{
+  "branch": {
+    "name": "main",
+    "protected": true,
+    "protection": {
+      "enabled": false,
+      "required_status_checks": {
+        "checks": [],
+        "contexts": [],
+        "enforcement_level": "off"
+      }
+    }
+  },
+  "source": "GET /repos/devUgur/uguroezdamar.com/branches/main (03.12.2026), nur protected und protection"
+}

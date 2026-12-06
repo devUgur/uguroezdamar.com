@@ -1,0 +1,465 @@
+/* Self-hosted fonts via @fontsource (installed by pnpm) */
+@import "@fontsource/inter/300.css";
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/inter/700.css";
+@import "@fontsource/playfair-display/400.css";
+@import "@fontsource/playfair-display/700.css";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/700.css";
+
+@import "tailwindcss";
+@import "tw-animate-css";
+@source "../../../packages/ui/src/**/*.{ts,tsx}";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+	--font-sans: "Inter", sans-serif;
+	--font-serif: "Playfair Display", serif;
+	--font-mono: "JetBrains Mono", monospace;
+
+	--radius-sm: calc(var(--radius) - 2px);
+	--radius-md: var(--radius);
+	--radius-lg: calc(var(--radius) + 2px);
+	--radius-xl: calc(var(--radius) + 4px);
+
+	/* One color per project, the same in the world and in every menu (ui/projects/tones.ts). */
+	--color-project-1: hsl(var(--project-1));
+	--color-project-2: hsl(var(--project-2));
+	--color-project-3: hsl(var(--project-3));
+	--color-project-4: hsl(var(--project-4));
+	--color-project-5: hsl(var(--project-5));
+	--color-project-6: hsl(var(--project-6));
+	--color-project-7: hsl(var(--project-7));
+	--color-project-8: hsl(var(--project-8));
+
+	/* Series of charts in a fixed order, checked for color blindness on both surfaces (ui/charts/DayChart.tsx). */
+	--color-chart-1: hsl(var(--chart-1));
+	--color-chart-2: hsl(var(--chart-2));
+	--color-chart-3: hsl(var(--chart-3));
+	--color-chart-4: hsl(var(--chart-4));
+	--color-chart-5: hsl(var(--chart-5));
+	--color-chart-rest: hsl(var(--chart-rest));
+
+	--color-room-forum: hsl(var(--room-forum));
+	--color-room-command: hsl(var(--room-command));
+	--color-room-planning: hsl(var(--room-planning));
+	--color-room-dev: hsl(var(--room-dev));
+	--color-room-server: hsl(var(--room-server));
+	--color-room-qa: hsl(var(--room-qa));
+	--color-room-lounge: hsl(var(--room-lounge));
+	--color-room-archive: hsl(var(--room-archive));
+	--color-room-models: hsl(var(--room-models));
+
+	/* The three lights of a window: close, minimize, fill the stage (ui/window/TrafficLights.tsx). */
+	--color-window-close: hsl(var(--window-close));
+	--color-window-minimize: hsl(var(--window-minimize));
+	--color-window-zoom: hsl(var(--window-zoom));
+
+	--color-background: hsl(var(--background));
+	--color-foreground: hsl(var(--foreground));
+	--color-surface: hsl(var(--surface));
+	--color-card: hsl(var(--card));
+	--color-card-foreground: hsl(var(--card-foreground));
+	--color-popover: hsl(var(--popover));
+	--color-popover-foreground: hsl(var(--popover-foreground));
+	--color-primary: hsl(var(--primary));
+	--color-primary-foreground: hsl(var(--primary-foreground));
+	--color-secondary: hsl(var(--secondary));
+	--color-secondary-foreground: hsl(var(--secondary-foreground));
+	--color-muted: hsl(var(--muted));
+	--color-muted-foreground: hsl(var(--muted-foreground));
+	--color-accent: hsl(var(--accent));
+	--color-accent-foreground: hsl(var(--accent-foreground));
+	--color-destructive: hsl(var(--destructive));
+	--color-destructive-foreground: hsl(var(--destructive-foreground));
+	--color-border: hsl(var(--border));
+	--color-input: hsl(var(--input));
+	--color-ring: hsl(var(--ring));
+
+	--color-sidebar: hsl(var(--sidebar));
+	--color-sidebar-foreground: hsl(var(--sidebar-foreground));
+	--color-sidebar-primary: hsl(var(--sidebar-primary));
+	--color-sidebar-primary-foreground: hsl(var(--sidebar-primary-foreground));
+	--color-sidebar-accent: hsl(var(--sidebar-accent));
+	--color-sidebar-accent-foreground: hsl(var(--sidebar-accent-foreground));
+	--color-sidebar-border: hsl(var(--sidebar-border));
+	--color-sidebar-ring: hsl(var(--sidebar-ring));
+}
+
+/* Speech bubbles over the figures: a new one opens beneath the others and pushes them up; the oldest leaves at the
+   top. The length of bubble-out is BUBBLE_EXIT_MS in ui/bubbles/bubbles.ts. */
+/* What comes onto the stage glides in fast and settles softly; what goes leaves quickly (ease-in). */
+@theme {
+	--ease-glide: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@theme {
+	--animate-bubble-in: bubble-in 0.35s ease-out both;
+	--animate-bubble-out: bubble-out 0.9s ease-in forwards;
+
+	@keyframes bubble-in {
+		from {
+			grid-template-rows: 0fr;
+			opacity: 0;
+		}
+		to {
+			grid-template-rows: 1fr;
+			opacity: 1;
+		}
+	}
+
+	--animate-bubble-step: bubble-step 0.7s ease-out both;
+
+	@keyframes bubble-step {
+		from {
+			height: 0;
+		}
+	}
+
+	@keyframes bubble-out {
+		from {
+			opacity: 1;
+			transform: translateY(0);
+		}
+		to {
+			opacity: 0;
+			transform: translateY(-1.25rem);
+		}
+	}
+}
+
+/* The stage's one measure: every layer over the world keeps the same distance to its edge (the bar, the menus, the
+   drawers, the row at the bottom), and a menu begins below the bar at that same distance. */
+:root {
+	--stage-edge: 0.75rem;
+	--stage-bar: 2.75rem;
+	--stage-top: calc(var(--stage-edge) * 2 + var(--stage-bar));
+}
+
+/* LIGHT MODE */
+:root {
+	--background: 40 29% 94%; /* #F4F1EB */
+	--surface: 38 18% 90%; /* #EAE6DF */
+	--foreground: 0 0% 7%; /* #121212 */
+  
+	--muted: 38 18% 90%;
+	--muted-foreground: 36 3% 41%; /* #6A6865 */
+  
+	--border: 35 15% 82%; /* #D8D3CC */
+	--input: 35 15% 82%;
+  
+	--accent: 36 20% 84%; /* hover and choice; text stays ink */
+	--accent-foreground: 0 0% 7%;
+  
+	--card: 38 18% 90%;
+	--card-foreground: 0 0% 7%;
+  
+	--popover: 38 18% 90%;
+	--popover-foreground: 0 0% 7%;
+  
+	--primary: 0 0% 7%;
+	--primary-foreground: 40 29% 94%;
+  
+	--secondary: 38 18% 90%;
+	--secondary-foreground: 0 0% 7%;
+  
+	--destructive: 0 72% 40%;
+	--destructive-foreground: 0 0% 98%;
+  
+	--ring: 22 27% 33%;
+	--radius: 4px;
+
+	--sidebar: var(--surface);
+	--sidebar-foreground: var(--foreground);
+	--sidebar-primary: var(--primary);
+	--sidebar-primary-foreground: var(--primary-foreground);
+	--sidebar-accent: var(--accent);
+	--sidebar-accent-foreground: var(--foreground);
+	--sidebar-border: var(--border);
+	--sidebar-ring: var(--ring);
+
+	/* The world (3D office): surfaces, a color per room, and the people in it. */
+	--world-ground: 36 42% 88%;
+	--world-meadow: 88 36% 66%;
+	--world-floor: 32 50% 77%;
+	--world-tiles: 36 30% 86%;
+	--world-plaster: 40 44% 94%;
+	--world-trim: 38 50% 97%;
+	--world-sky: 200 70% 84%;
+	--world-wood: 28 46% 62%;
+	--world-wood-dark: 22 40% 34%;
+	--world-wood-light: 34 52% 72%;
+	--world-metal: 30 6% 62%;
+	--world-brass: 40 58% 52%;
+	--world-dark: 24 12% 24%;
+	--world-leaf: 112 30% 36%;
+	--world-leaf-light: 92 30% 56%;
+	--world-blossom: 350 62% 70%;
+	--world-sunny: 44 82% 64%;
+	--world-pot: 16 46% 54%;
+	--world-soil: 22 34% 22%;
+	--world-paper: 42 60% 96%;
+	--world-brick: 14 40% 66%;
+	--world-screen: 186 56% 58%;
+	--world-warm: 42 96% 72%;
+	--world-ember: 20 90% 60%;
+	--world-fur: 28 58% 58%;
+	--world-ink: 24 24% 14%;
+	--world-blush: 4 78% 66%;
+	--world-lips: 356 50% 42%;
+	--room-forum: 34 34% 52%;
+	--room-command: 14 52% 50%;
+	--room-planning: 40 72% 52%;
+	--room-dev: 208 46% 50%;
+	--room-server: 256 32% 56%;
+	--room-qa: 146 32% 44%;
+	--chart-1: 208 56% 42%;
+	--chart-2: 16 63% 47%;
+	--chart-3: 153 51% 37%;
+	--chart-4: 42 100% 35%;
+	--chart-5: 254 39% 52%;
+	--chart-rest: 36 4% 62%;
+
+	--project-1: 208 46% 50%;
+	--project-2: 14 58% 52%;
+	--project-3: 146 34% 42%;
+	--project-4: 40 74% 50%;
+	--project-5: 256 36% 58%;
+	--project-6: 346 50% 56%;
+	--project-7: 186 46% 42%;
+	--project-8: 84 34% 44%;
+	--room-lounge: 346 46% 58%;
+	--room-archive: 28 46% 46%;
+	--room-models: 182 48% 40%;
+	--window-close: 4 82% 62%;
+	--window-minimize: 40 92% 56%;
+	--window-zoom: 134 48% 46%;
+	--skin-porcelain: 24 66% 84%;
+	--skin-peach: 24 62% 76%;
+	--skin-honey: 26 50% 63%;
+	--skin-amber: 24 44% 50%;
+	--skin-cocoa: 20 40% 35%;
+	--hair-black: 24 18% 13%;
+	--hair-brown: 22 42% 24%;
+	--hair-chestnut: 18 48% 32%;
+	--hair-copper: 16 66% 44%;
+	--hair-blond: 40 62% 64%;
+	--hair-silver: 34 8% 72%;
+	--cloth-cream: 40 48% 92%;
+	--cloth-denim: 212 34% 42%;
+	--cloth-navy: 222 38% 28%;
+	--cloth-sage: 120 18% 56%;
+	--cloth-rose: 350 46% 70%;
+	--cloth-mustard: 40 72% 54%;
+	--cloth-charcoal: 230 10% 28%;
+	--cloth-sand: 34 38% 66%;
+
+}
+
+.dark {
+	--background: 0 0% 7%; /* #121212 */
+	--surface: 0 0% 10%; /* #1A1A1A */
+	--foreground: 0 0% 95%; /* #F2F2F2 */
+  
+	--muted: 0 0% 10%;
+	--muted-foreground: 0 0% 63%; /* #A1A1A1 */
+  
+	--border: 0 0% 20%;
+	--input: 0 0% 20%;
+  
+	--accent: 0 0% 17%;
+	--accent-foreground: 0 0% 95%;
+  
+	--card: 0 0% 10%;
+	--card-foreground: 0 0% 95%;
+  
+	--popover: 0 0% 10%;
+	--popover-foreground: 0 0% 95%;
+  
+	--primary: 0 0% 95%;
+	--primary-foreground: 0 0% 7%;
+  
+	--secondary: 0 0% 10%;
+	--secondary-foreground: 0 0% 95%;
+  
+	--destructive: 0 84% 70%;
+	--destructive-foreground: 0 0% 7%;
+  
+	--ring: 22 28% 41%;
+
+	--sidebar: 0 0% 9%;
+	--sidebar-foreground: var(--foreground);
+	--sidebar-primary: var(--primary);
+	--sidebar-primary-foreground: var(--primary-foreground);
+	--sidebar-accent: var(--accent);
+	--sidebar-accent-foreground: var(--foreground);
+	--sidebar-border: var(--border);
+	--sidebar-ring: var(--ring);
+
+	/* The world at night: the lamps are on. */
+	--world-ground: 228 18% 10%;
+	--world-meadow: 150 18% 18%;
+	--world-floor: 26 32% 38%;
+	--world-tiles: 30 12% 42%;
+	--world-plaster: 34 16% 52%;
+	--world-trim: 36 18% 62%;
+	--world-sky: 224 48% 24%;
+	--world-wood: 26 36% 40%;
+	--world-wood-dark: 22 32% 24%;
+	--world-wood-light: 30 34% 52%;
+	--world-metal: 30 5% 48%;
+	--world-brass: 38 48% 46%;
+	--world-dark: 24 10% 18%;
+	--world-leaf: 118 24% 28%;
+	--world-leaf-light: 96 28% 40%;
+	--world-blossom: 350 44% 58%;
+	--world-sunny: 44 58% 52%;
+	--world-pot: 16 38% 42%;
+	--world-soil: 22 30% 16%;
+	--world-paper: 38 26% 78%;
+	--world-brick: 14 30% 42%;
+	--world-screen: 186 80% 62%;
+	--world-warm: 40 100% 74%;
+	--world-ember: 20 100% 58%;
+	--world-fur: 28 46% 48%;
+	--world-ink: 24 24% 8%;
+	--world-blush: 4 66% 58%;
+	--world-lips: 356 48% 36%;
+	--room-forum: 34 32% 50%;
+	--room-command: 14 52% 50%;
+	--room-planning: 40 62% 50%;
+	--room-dev: 208 48% 52%;
+	--room-server: 256 38% 60%;
+	--room-qa: 146 32% 44%;
+	--chart-1: 209 66% 55%;
+	--chart-2: 15 63% 53%;
+	--chart-3: 159 63% 38%;
+	--chart-4: 42 75% 41%;
+	--chart-5: 253 63% 67%;
+	--chart-rest: 0 0% 45%;
+
+	--project-1: 208 52% 58%;
+	--project-2: 14 58% 58%;
+	--project-3: 146 34% 50%;
+	--project-4: 40 64% 54%;
+	--project-5: 256 44% 66%;
+	--project-6: 346 48% 62%;
+	--project-7: 186 46% 50%;
+	--project-8: 84 34% 52%;
+	--room-lounge: 346 44% 56%;
+	--room-archive: 28 44% 54%;
+	--room-models: 182 44% 52%;
+	--window-close: 4 74% 60%;
+	--window-minimize: 40 80% 54%;
+	--window-zoom: 134 40% 46%;
+	--skin-porcelain: 24 46% 76%;
+	--skin-peach: 24 44% 68%;
+	--skin-honey: 26 38% 56%;
+	--skin-amber: 24 36% 44%;
+	--skin-cocoa: 20 34% 31%;
+	--hair-black: 24 18% 12%;
+	--hair-brown: 22 38% 22%;
+	--hair-chestnut: 18 42% 28%;
+	--hair-copper: 16 58% 38%;
+	--hair-blond: 40 48% 56%;
+	--hair-silver: 34 6% 62%;
+	--cloth-cream: 40 24% 78%;
+	--cloth-denim: 212 30% 38%;
+	--cloth-navy: 222 32% 28%;
+	--cloth-sage: 120 14% 46%;
+	--cloth-rose: 350 34% 58%;
+	--cloth-mustard: 40 58% 48%;
+	--cloth-charcoal: 230 8% 27%;
+	--cloth-sand: 34 26% 54%;
+
+}
+
+@layer base {
+	* {
+		@apply border-border selection:bg-ring/25 selection:text-foreground;
+	}
+	body {
+		@apply font-sans antialiased bg-background text-foreground transition-colors duration-300;
+	}
+	h1, h2, h3, h4, h5, h6 {
+		@apply font-serif tracking-tight;
+	}
+	/* keep links inheriting color by default; utilities (e.g. portal-btn-primary) override for buttons */
+	a { color: inherit; }
+}
+
+/* Custom Utilities for the Editorial Feel */
+@layer utilities {
+	.portal-btn-primary {
+		@apply inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-medium transition-colors;
+		@apply bg-zinc-900 text-white hover:bg-zinc-800;
+		@apply dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200;
+		@apply disabled:pointer-events-none disabled:opacity-50;
+	}
+
+	.portal-btn-primary-lg {
+		@apply inline-flex items-center justify-center rounded-xl px-4 py-3 font-semibold transition-colors;
+		@apply bg-zinc-900 text-white hover:bg-zinc-800;
+		@apply dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200;
+		@apply disabled:pointer-events-none disabled:opacity-50;
+	}
+
+	.portal-btn-secondary {
+		@apply inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-medium transition-colors border;
+		@apply border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-100;
+		@apply dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800;
+	}
+
+	.hairline-b {
+		@apply border-b border-border;
+	}
+	.hairline-t {
+		@apply border-t border-border;
+	}
+	.link-underline {
+		position: relative;
+		display: inline-block;
+	}
+	.link-underline::after {
+		content: '';
+		position: absolute;
+		width: 100%;
+		transform: scaleX(0);
+		height: 1px;
+		bottom: 0;
+		left: 0;
+		background-color: currentColor;
+		transform-origin: bottom center;
+		transition: transform 0.3s ease-out;
+	}
+	.link-underline:hover::after {
+		transform: scaleX(1);
+	}
+  
+	.project-hover-line {
+		transform: scaleX(0);
+		transform-origin: left;
+		transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+	}
+	.project-container:hover .project-hover-line {
+		transform: scaleX(1);
+	}
+}
+
+/* Text size, chosen under Settings → Darstellung: one step of 1px on the root, so everything set in rem follows. */
+html[data-text-size="compact"] {
+	font-size: 93.75%;
+}
+html[data-text-size="large"] {
+	font-size: 106.25%;
+}
+
+/* Fallbacks for broad compatibility */
+html, body {
+	font-family: var(--font-sans, Inter), system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial;
+	background-color: var(--color-background);
+	color: var(--color-foreground);
+}
+

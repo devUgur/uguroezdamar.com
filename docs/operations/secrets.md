@@ -56,6 +56,29 @@ pnpm ugur admin create <email>        # erstes Owner-Konto, Passwort per verdeck
 
 Danach genügt `pnpm dev`. `pnpm ugur doctor` prüft Werkzeuge, Anmeldungen und Pflichtschlüssel.
 
+### Den Rechner als Maschine (Node) koppeln
+
+Ein Befehl richtet den Rechner von jedem Zustand aus ein:
+
+```bash
+pnpm ugur setup           # prüft, installiert, meldet an, gleicht die Konten ab, bietet am Ende node up an
+pnpm ugur node up         # macht den Rechner zum Arbeitsplatz und verbindet ihn; derselbe Befehl nach jedem Neustart
+pnpm ugur doctor          # zeigt beides, ändert nichts
+pnpm ugur setup --check   # nur prüfen, nichts ändern
+```
+
+`setup` arbeitet diese Schritte nacheinander ab und überspringt, was schon stimmt:
+
+1. **Werkzeuge:** Node 24, `pnpm install`, Infisical CLI ≥ 0.43.145, Neon CLI, Wrangler, Docker (wird gestartet, falls es nicht läuft) und GitHub CLI. Fehlendes wird unter Windows mit `winget` bzw. `npm install --global` installiert. Nach einer neuen Node-Version bricht `setup` ab und bittet um ein neues Terminal.
+2. **Anmeldungen:** Infisical (Profil `uguroezdamar`, an den Checkout gebunden, Zugriff auf `dev` und `prod` gelesen; eine abgelaufene Sitzung wird erneuert), Neon, Cloudflare (nur Lesezugriff; das Konto wird gegen `CF_ACCOUNT_ID` in `apps/api/wrangler.jsonc` geprüft) und GitHub. Jede Anmeldung öffnet den Browser selbst, eine nach der anderen.
+3. **Konten abgleichen:** Infisical, Neon und Cloudflare müssen dieselbe Mail verwenden. Bei einer Abweichung meldet `setup` den betroffenen Dienst neu an und fragt erst danach, ob es trotzdem weitergehen soll. Ein Dienst, dessen CLI keine Mail zeigt, wird als nicht prüfbar gemeldet, nie als gleich.
+4. **Prüfung:** dieselben Prüfungen wie `pnpm ugur doctor`.
+5. **Arbeitsplatz:** `setup` fragt, ob der Rechner jetzt Arbeitsplatz werden soll, und übergibt dann an `pnpm ugur node up`. `--skip-node` lässt die Frage aus.
+
+`pnpm ugur node up` ist der eine Befehl für den Arbeitsplatz, am ersten Tag und an jedem danach. Er startet Docker, koppelt den Rechner im Browser, meldet ein Coding-CLI mit dem Abo an ([Coding-CLIs](coding-clis.md)) und verbindet; was schon stimmt, überspringt er. Der Geräteschlüssel liegt verschlüsselt unter `~/.ugur/nodes`; die Passphrase fragt die CLI verdeckt ab. `pnpm ugur node status` zeigt nur den Zustand.
+
+Ein Computer ist ein Arbeitsplatz (ADR 0054). Ob eine Kopplung noch gilt, sagt die Plattform, nicht die Dateien auf dem Rechner: Wird ein Arbeitsplatz im Office entfernt, koppelt `node up` den Rechner beim nächsten Lauf neu und räumt die alten Dateien weg. Die Anmeldung der Coding-CLIs bleibt erhalten, wenn die neue Passphrase dieselbe ist wie die alte. Einen anderen Computer koppelt man mit demselben Befehl auf jenem Computer.
+
 Die tägliche Löschung abgelaufener Kontaktanfragen läuft ausschließlich auf Vercel-Production. Dafür ist `CRON_SECRET` nur für Stage `prod` deklariert und wird mit `pnpm ugur secrets generate --stage prod --apply` erzeugt. Anschließend `pnpm ugur hosting env --stage prod --apply` ausführen, damit Vercel Production den Schlüssel erhält, bevor die Site mit dem Cron-Plan ausgerollt wird. Wert nie anzeigen, kopieren oder in Logs übernehmen. `secrets audit --stage prod` prüft nur den Variablennamen; der erste Cron-Lauf und sein Ergebnis müssen in Vercel kontrolliert werden.
 
 Die CLI gibt Secret-Werte nie aus und übergibt sie auch nicht als Prozessargument: `secrets set`, `generate`, `copy`, `import` und `db provision` schreiben den Wert in eine nur für den eigenen Benutzer lesbare Datei in einem privaten Temp-Verzeichnis, reichen sie als `KEY=@datei` an Infisical und löschen sie sofort wieder.
@@ -101,3 +124,4 @@ Lokale Läufe sind keine dritte Stage: Sie nutzen die Secrets und die Datenbank 
 
 - **Hosting:** Die Laufzeitumgebung bei Vercel bekommt ihre Variablen aus Infisical über `pnpm ugur hosting env --stage <stage> --apply` ([ADR 0020](../architecture/decisions/0020-vercel-hosting.md)): `prod` in die Umgebung Production, `dev` in Preview, je App nur die Schlüssel, die sie liest. Nichts wird im Vercel-Dashboard von Hand gepflegt.
 - **CI:** Lint, Typecheck, Tests und Build brauchen keine Secrets. Die Tests laufen gegen ein In-Memory-Postgres (PGlite) mit den echten Migrationen. Erst ein Deploy-Workflow bräuchte Zugriff; dann per GitHub-OIDC-Login bei Infisical, ohne gespeicherte Tokens.
+- **Agenten-API (`apps/api`):** Ausnahme nach [ADR 0024](../architecture/decisions/0024-agent-platform-on-cloudflare.md). Das Backend liest seine Werte aus GitHub Actions, `api-deploy.yml` setzt sie als Worker-Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `GEMINI_API_KEY`, `AGENT_GITHUB_TOKEN` (Repository) und `API_SERVICE_TOKEN` (je GitHub-Environment `api-dev` bzw. `api-production`). Das Portal liest `API_URL` und denselben `API_SERVICE_TOKEN` aus Infisical (dev bzw. prod) und bekommt sie wie jede Portal-Variable über `pnpm ugur hosting env` nach Vercel. Setzen und Rotieren: `pnpm ugur api secrets --apply` (`--rotate` erneuert beide Tokens); nur `CLOUDFLARE_*` sind Pflicht für den Deploy. `PLATFORM_ADMIN_TOKEN` ist zurückgezogen und gelöscht.
