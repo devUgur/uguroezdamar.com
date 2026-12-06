@@ -1,12 +1,12 @@
 # Strukturplan: Konto, Projekt, App, Umgebung und Verbindungen
 
-- **Stand:** 06.12.2026, geprüft gegen den Code auf `dev` (`2e14354`, nach dem Zusammenführen der Zweige `fd2518e`)
+- **Stand:** 06.12.2026, geprüft gegen den Code auf `dev` (`2e14354`, nach dem Zusammenführen der Zweige `fd2518e`); Nachprüfung gegen die Ausgangstexte am selben Tag nach S3 (`6fa6810`), Abschnitt 2.6
 - **Zweck:** Die Plattform so ordnen, dass ein neues Projekt mit eigener App, eigenen Umgebungen, eigenen Variablen und eigenem Team aus dem Office entsteht und von selbst arbeitet. Dieser Plan sagt, was dafür fehlt, in welcher Reihenfolge es gebaut wird und woran jeder Schritt gemessen wird.
 - **Besitzer:** Owner (Ugur). Gepflegt bei jedem abgeschlossenen Schritt.
 - **Entscheidung:** [ADR 0071](../architecture/decisions/0071-account-project-app-connection.md)
 - **Vorrang:** Teilplan des [Masterplans Agentenplattform](platform-masterplan.md), dort **Phase S**. Bei Widerspruch gilt der Masterplan. Dieser Plan ersetzt keinen Teilplan; Abschnitt 6 sagt, welche ihrer Schritte er vorzieht.
 - **Namen:** Die Schritte S0 bis S10 gehören zu diesem Plan. Die Schritte S1 bis S5 des [Masterplans Office](office-master-plan.md) sind andere; wo sie gemeint sind, steht der Plan dabei.
-- **Anlass:** Auftrag des Owners vom 06.12.2026 und drei Texte aus einem externen Gespräch (`docs/recommendation.md`, `recommendation2.md`, `recommendation3.md`, `docs/prompt.md`; Rohtexte, nicht eingecheckt). Zwei davon hat die [Gegenprüfung vom selben Tag](../architecture/external-audit-check-2026-12-06.md) schon bewertet; Abschnitt 7 ordnet den dritten ein.
+- **Anlass:** Auftrag des Owners vom 06.12.2026 und drei Texte aus einem externen Gespräch (`docs/recommendation.md`, `recommendation2.md`, `recommendation3.md`, `docs/prompt.md`; Rohtexte, nicht eingecheckt). Zwei davon hat die [Gegenprüfung vom selben Tag](../architecture/external-audit-check-2026-12-06.md) schon bewertet; Abschnitt 7 ordnet den dritten ein, `docs/recommendation.md`.
 
 ## 1. Kurz
 
@@ -67,6 +67,24 @@ Am Morgen gab es 21 Zweige neben `main` und `dev` und 14 Arbeitskopien. 18 Zweig
 | `agent/UGR-11-…` (PR 65) | Messanleitung zum Schubladen-Hänger | unverändert |
 | `claude/loving-poincare-584c3d` (nur lokal) | mehrere Pläne je Coding-CLI: Z.ai und lokale Modelle (ADR 0052, Nachtrag 3), 41 Dateien | sechs Konflikte aufgelöst, Merge `fd2518e`; 1377 Tests grün |
 
+### 2.6 Nachprüfung gegen die Ausgangstexte (06.12.2026, nach S3)
+
+Nach S3 wurden der Auftrag des Owners und die drei externen Texte noch einmal Punkt für Punkt gegen Code und Pläne gelesen. **Ergebnis:** Geplant ist fast alles, gebaut sind S0 bis S3. Team je Projekt, Variablen, Verbindungen, Projektfabrik, wirksame Skills und die gesamte Videoproduktion gibt es bisher nur in den Plänen (S4 bis S9, Phasen 2 bis 5). Die folgenden Punkte standen in keinem Plan.
+
+| Lücke | Beleg | Wohin |
+| --- | --- | --- |
+| **Videoproduktion ohne Entwurf.** Phase 5 war eine halbe Seite. Das Video Studio ist eine eigene lokale Anwendung mit eigener Auftragsverarbeitung; wie die Plattform sie erreicht, was sie übernimmt und was das Office zeigt, stand nirgends | `definitions/` kennt nur Software; `nodes/port.ts` (`NODE_JOB_KINDS`: umsetzen, fragen); `platform/ports.ts` (`BlobPort.get` gibt nur Text zurück) | [Video-Plan](video-studio-plan.md), M1 bis M9 |
+| **Keine Rangfolge zwischen Projekten.** Der Takt geht die Projekte in der Reihenfolge ihrer Kennung durch; bei drei Tickets firmenweit bekommt den freien Platz, wer zuerst an der Reihe ist | `work/autopilot.ts` (`ORDER BY a.tenant_id, a.project_id`), `work/limits.ts` (`maxParallel: 3`) | S4, Masterplan R6, SD7 |
+| **Nach einem Deployment folgt nichts.** Ein gescheitertes Deployment wird gespeichert und gezeigt; es entsteht kein Ticket, und das Projekt mergt weiter | `environments/deployments.ts` (`ENVIRONMENT_STATE`: `failed`); den Zustand lesen nur die Anzeige und die Vorschau-Links, weder Lagebild noch Autopilot (`work/` und `workflow/` fragen die Tabellen nicht ab) | S7, SD8 |
+| **Drei Wartegründe fehlen:** „Verbindung oder Rechner nicht erreichbar“, „keine Bindung für eine nötige Fähigkeit“, „kein passender Skill im Team“ | `work/reason.ts` (`WAIT_CODES`: neun Gründe) | S6, S8, Video-Plan M2 |
+| **Zwei Aktionsklassen fehlen:** Geld für einen einzelnen bezahlten Auftrag und das Anlegen oder Löschen einer Ressource bei einem Anbieter. G2 lässt beides bei Ugur, aber der Katalog kennt nur Budgets für Modelle und die Klasse für Repositories | `policy/catalog.ts` (`CLASSES`: neun Klassen), `work/limits.ts` | S6 (`spend`, `infra`), Video-Plan M5 |
+| **Kein Weckruf für ein von Hand angelegtes Ticket.** Vorgemerkt wird ein Projekt nur, wenn ein Ablauf endet oder die Betriebsart gewählt wird; ein neues Ticket wartet bis zu fünf Minuten auf den Takt | `work/wake.ts` (`requestWake` nur aus `workflow/engine.ts` und `work/autopilot.ts`) | S2, Rest |
+| **Zweiter Weg zur Betriebsart.** Die alte Route des Autopiloten schaltet an der Betriebsart vorbei, und `pnpm ugur autopilot on\|off` benutzt sie | `work/autopilot-routes.ts` (Zweig `autopilot`), `tooling/cli/src/commands/autopilot.ts` | S1, Rest |
+
+**Berichtigt in diesem Plan:** Abschnitt 3.2 nannte `apps/api/modal/` als Quelle für Rendering; dort liegen nur Sprachmodelle und die Stimme. Abschnitt 7 sagt jetzt, welche Datei „der dritte Text“ ist.
+
+**Geprüft und kein Fehler:** Die Vormerkung eines Weckrufs liegt nur im Arbeitsspeicher. Das ist so gewollt und steht in `work/wake.ts`: Geht sie verloren, greift der Takt nach höchstens fünf Minuten. `package.json` nennt ISC, entschieden ist Apache-2.0; die Lizenz wird mit der Veröffentlichung gesetzt (Masterplan 3.3, G4).
+
 ## 3. Zielbild
 
 ### 3.1 Vier Ebenen
@@ -88,7 +106,7 @@ Drei Begriffe, die ADR 0070 schon nennt, bekommen je eine feste Bedeutung:
 
 | Begriff | Bedeutung | Beispiel |
 | --- | --- | --- |
-| **Plugin** | Die Art eines Anschlusses, als Code in der Plattform: welche Fähigkeiten er bietet, welche Angaben er braucht, wie man prüft, ob er lebt | `cloudflare`, `github`, `claude-code`, `viralsync` |
+| **Plugin** | Die Art eines Anschlusses, als Code in der Plattform: welche Fähigkeiten er bietet, welche Angaben er braucht, wie man prüft, ob er lebt | `cloudflare`, `github`, `claude-code`, `viralsync`, `video-studio` |
 | **Verbindung** | Ein eingerichtetes Plugin am Konto, mit Zugang und Zustand | „Cloudflare, Konto Ugur“, „Claude Max auf Rechner Ugur“ |
 | **Bindung** | Ein Projekt benutzt für eine Fähigkeit eine Verbindung | `video-studio`: `app.host` → „Cloudflare, Konto Ugur“ |
 
@@ -101,7 +119,8 @@ Die fünf Speicher aus 2.1 werden dabei nicht neu erfunden. Jeder bekommt ein Pl
 | GitHub | `git.repository` | `github_app`, `tenant_installations` |
 | MCP-Server | Werkzeuge je Rolle | `tool_servers` |
 | Cloudflare, Vercel | `app.host` | Manifest und GitHub-Deployments (nur beobachtet) |
-| Modal | `media.render`, eigene Modelle | `apps/api/modal/` |
+| Modal | eigene Modelle und Stimme; später `media.render` auf GPU (Masterplan P4) | `apps/api/modal/` enthält nur Sprachmodelle und die Stimme, kein Rendering |
+| Video Studio | `media.voice`, `media.image`, `media.render` | neu ([Video-Plan](video-studio-plan.md), M2): die Aufträge der lokalen Anwendung, erreicht über den Rechner |
 | ViralSync | `publish.schedule` | neu (S9) |
 | YouTube | `publish.youtube` | neu (Phase 5) |
 
@@ -157,6 +176,8 @@ Zwei Apps reden nicht direkt miteinander. Die eine erzeugt ein **Ergebnis**, die
 
 ViralSync ist damit zweierlei: ein **Projekt** der Plattform (sein Code, mit eigenem Cloudflare-Konto und eigenem Infisical, ADR 0022 und 0023) und ein **Plugin** (seine API als Dienst für andere Projekte). Ob ViralSync eine API mit Token zum Einplanen hat, ist nicht geprüft; es ist ein anderes Repository.
 
+Für das Video Studio gilt dasselbe Paar: Projekt (sein Code) und Plugin (seine Aufträge). Anders als ViralSync läuft es nur lokal und ohne Anmeldung; die Plattform erreicht es über den Rechner, auf dem es läuft. Wer was tut und in welchen Schritten das entsteht, steht im [Video-Plan](video-studio-plan.md).
+
 ### 3.7 Adressen
 
 Es gilt ADR 0063. Nichts wird gekauft.
@@ -174,15 +195,15 @@ Jeder Schritt endet auf `dev` mit grünem `pnpm check`, einem Test, der die Abna
 | Schritt | Inhalt | Stellen | Abnahme | Braucht |
 | --- | --- | --- | --- | --- |
 | **S0 Zweige** | Alles nach `dev`, nur `main` und `dev` bleiben | Git | erledigt 06.12.2026 (2.5) | – |
-| **S1 Betriebsart und Merge-Tor** | Eine Wahl je Projekt (3.4), gesetzt über eine Route, die Autopilot und Stufe zusammen schreibt. „Selbstständig“ hebt auf „Maximal“. Die Wahl steht in der Projektakte und an der Projektkarte; die drei anderen Stellen zeigen sie nur noch. Ein Ticket, das in „Begleitet“ auf den Merge wartet, bekommt diesen Grund sichtbar | `work/autopilot-routes.ts`, `policy/`, `AutopilotBlock.tsx`, `AutonomyPage.tsx`, Projektkarte | **erledigt 06.12.2026** (`tests/scenario-mode.test.ts`): In „Selbstständig“ laufen zwei voneinander abhängige Tickets bis zum Merge, der Sprint schließt, das nächste Vorhaben beginnt, ohne Klick. In „Begleitet“ steht an jedem wartenden Ticket „Wartet auf deinen Merge“ mit dem Grund. Beim Wechsel auf „Selbstständig“ werden wartende Tickets sofort gemergt. Seit S3: Die Stufe je Projekt ist nur noch unter *Berechtigungen* und nur bei „Aus“ einstellbar; jede andere Stelle zeigt sie | SD1 (entschieden) |
-| **S2 Weckruf und Grund** | R2 und R3 des Masterplans: Aufruf des Autopiloten nach einem Ereignis; Grund je Mitarbeiter, Platz, Ticket und Projekt. Dazu U10: Ein beiseitegelegtes Ticket plant der Planer sofort um (R1) | `work/wake.ts`, `work/reason.ts`, `work/situation.ts`, `work/seats.ts`, `workflow/engine.ts` (`replanAside`), `workflow/review-brief.ts`; Office: `ui/office/reasons.ts`, `ui/world/FigureLabels.tsx` | **erledigt 06.12.2026** (`tests/scenario-wake.test.ts`, `tests/wait-reason.test.ts`, `tests/office-reasons.test.ts`): Nach dem Wählen der Betriebsart plant das Projekt ein Vorhaben, gibt den Plan frei und startet das erste Ticket, ohne einen Takt abzuwarten. Projekt, Ticket, Platz und freie Figur nennen ihren Grund; „Nichts zu tun“ steht nur dort, wo der Autopilot selbst nichts gefunden hat. Ein beiseitegelegtes Ticket steht mit seinem Grund im Auftrag des Rückblicks, der sofort startet. Offen: auf api-dev mit einem echten Projekt gemessen ist die Zeit vom Ziel bis zum ersten Ticket noch nicht | – |
+| **S1 Betriebsart und Merge-Tor** | Eine Wahl je Projekt (3.4), gesetzt über eine Route, die Autopilot und Stufe zusammen schreibt. „Selbstständig“ hebt auf „Maximal“. Die Wahl steht in der Projektakte und an der Projektkarte; die drei anderen Stellen zeigen sie nur noch. Ein Ticket, das in „Begleitet“ auf den Merge wartet, bekommt diesen Grund sichtbar | `work/autopilot-routes.ts`, `policy/`, `AutopilotBlock.tsx`, `AutonomyPage.tsx`, Projektkarte | **erledigt 06.12.2026** (`tests/scenario-mode.test.ts`): In „Selbstständig“ laufen zwei voneinander abhängige Tickets bis zum Merge, der Sprint schließt, das nächste Vorhaben beginnt, ohne Klick. In „Begleitet“ steht an jedem wartenden Ticket „Wartet auf deinen Merge“ mit dem Grund. Beim Wechsel auf „Selbstständig“ werden wartende Tickets sofort gemergt. Seit S3: Die Stufe je Projekt ist nur noch unter *Berechtigungen* und nur bei „Aus“ einstellbar; jede andere Stelle zeigt sie. **Offen (2.6):** `PUT /api/projects/:id/autopilot` mit `enabled` schaltet weiter an der Betriebsart vorbei und hebt dabei auf „Hoch“; `pnpm ugur autopilot on\|off` geht diesen Weg. Dabei werden wartende Tickets nicht nachgeholt, und das Protokoll nennt keine Betriebsart. Ziel: `on` und `off` rufen die Route der Betriebsart; die alte Route setzt nur noch Frist und Vorhaben je Tag | SD1 (entschieden) |
+| **S2 Weckruf und Grund** | R2 und R3 des Masterplans: Aufruf des Autopiloten nach einem Ereignis; Grund je Mitarbeiter, Platz, Ticket und Projekt. Dazu U10: Ein beiseitegelegtes Ticket plant der Planer sofort um (R1) | `work/wake.ts`, `work/reason.ts`, `work/situation.ts`, `work/seats.ts`, `workflow/engine.ts` (`replanAside`), `workflow/review-brief.ts`; Office: `ui/office/reasons.ts`, `ui/world/FigureLabels.tsx` | **erledigt 06.12.2026** (`tests/scenario-wake.test.ts`, `tests/wait-reason.test.ts`, `tests/office-reasons.test.ts`): Nach dem Wählen der Betriebsart plant das Projekt ein Vorhaben, gibt den Plan frei und startet das erste Ticket, ohne einen Takt abzuwarten. Projekt, Ticket, Platz und freie Figur nennen ihren Grund; „Nichts zu tun“ steht nur dort, wo der Autopilot selbst nichts gefunden hat. Ein beiseitegelegtes Ticket steht mit seinem Grund im Auftrag des Rückblicks, der sofort startet. Offen: auf api-dev mit einem echten Projekt gemessen ist die Zeit vom Ziel bis zum ersten Ticket noch nicht; ein von Hand angelegtes Ticket merkt sein Projekt nicht vor und wartet auf den Takt (2.6) | – |
 | **S3 Projektakte** | Die Projektseite wird die eine Seite je Projekt mit den Reitern aus 3.5; zuerst Übersicht mit Betrieb und Lagebild. Alle Seiten unter `/settings` lesen den Bereich und sagen im Kopf, was sie zeigen. Jede doppelte Einstellung wird zur Anzeige mit Link | `apps/office/src/features/projects`, `settingsMenu.ts`, `useOfficeScope.ts` | **erledigt 06.12.2026** (`tests/office-scope.test.tsx`; im Browser gegen api-dev geprüft, dunkel, hell und mobil): Die Liste „Jede Einstellung, ihr einer Ort“ steht in der README des Office. Die Akte hat die Reiter Übersicht (Betriebsart, Lagebild, Ziel, Adressen), Apps und Umgebungen, Arbeit, Wissen, Einstellungen; alte Adressen führen weiter. Jede Seite unter `/settings` hat im Kopf die Leiste mit Bereich, einem Satz, was sie zeigt, und dem Link zur Akte; `/settings/autonomy?project=` zeigt nur das Projekt. Berechtigungen, Wissen, Skills, Aktivität und Verbrauch hören auf den Bereich. Zur Anzeige mit Link wurden: Stufe im Inspector und am Mitarbeiter, Grenze je Mitarbeiter unter *Berechtigungen*, „Projekt entfernen“ und die GitHub-Verbindung in der Projektliste, der Projektfilter im Verbrauch. Offen: *Qualität* zeigt weiter die Firma, bis `/api/quality` nach Projekt filtert; die Reiter Variablen, Team und Verbindungen kommen mit S5, S4, S6; SD2 (Portal-Seiten) wartet auf die Abnahme durch den Owner | S1 |
-| **S4 Besetzung** | Tabelle für die Besetzung je Projekt, Route, Verteiler liest sie; Reiter *Team* (Masterplan A5, R6) | neue Migration, `workflow/flows.ts` (`stepAgent`), Office | Zwei Tickets verschiedener Art laufen gleichzeitig bei zwei passenden Mitarbeitern desselben Projekts | S3 |
+| **S4 Besetzung** | Tabelle für die Besetzung je Projekt, Route, Verteiler liest sie; Reiter *Team* (Masterplan A5, R6). Dazu die Rangfolge zwischen Projekten, wenn Plätze oder Kontingent knapp sind (2.6, SD7) | neue Migration, `workflow/flows.ts` (`stepAgent`), Office | Zwei Tickets verschiedener Art laufen gleichzeitig bei zwei passenden Mitarbeitern desselben Projekts | S3 |
 | **S5 Tresor** | ADR 0065 wie entschieden: Tabellen, Verschlüsselung, Route, Reiter *Variablen*, Protokoll, CLI `pnpm ugur vars`, Lese-Token für CI (Projektplan P3, P4) | neue Migration, `apps/api/src/projects`, Office, `tooling/cli` | Variable je Stufe setzen, verdeckt sehen, aufdecken; ein GitHub-Workflow liest mit Token; kein Wert in Ereignis, Log oder Prompt (Test) | S3 |
-| **S6 Verbindungen** | Plugin-Vertrag in der API (Kennung, Fähigkeiten, Schema der Angaben, Prüfung, Kostenmeldung; Masterplan P1, P2). Die fünf Speicher erscheinen als Verbindungen. Bindungen je Projekt und Fähigkeit. Seite *Firma · Verbindungen*, Reiter *Verbindungen*. Aktionsklassen `publish` und `secrets` (P8) | `apps/api/src/plugins/` (neu), `policy/catalog.ts`, neue Migration für Bindungen, Office | Eine Seite zeigt jede Verbindung mit Zustand und den Projekten, die sie benutzen; ein abgelaufener Schlüssel steht dort rot mit Grund; ein Projekt ohne Bindung für eine nötige Fähigkeit nennt das als Wartegrund | S3, S5 |
-| **S7 Projektfabrik** | Neues Projekt aus dem Office (Projektfabrik B2 bis B7, Umgebungen E5 und E6): Fragebaum → Repository über die GitHub-Verbindung → Manifest → Dev-Umgebung über `project-deploy.yml` → Variablen aus dem Tresor als Secrets des Workflows → Ziel → Betriebsart. Eine Freigabe am Anfang nennt, was entsteht und was es kostet. Inventar jeder angelegten Ressource und Abbau | `environments/`, `github/`, `work/`, Office | Aus einem Satz im Office entsteht ein Repository mit laufender Dev-Adresse, sichtbar in der Projektakte, ohne Handgriff im Dashboard eines Anbieters; der Abbau entfernt, was im Inventar steht | S5, S6 |
-| **S8 Skills zur Laufzeit** | Installierte Skills werden geladen (ADR 0068, O7c); Zuordnung nach 3.3; Kopf der `SKILL.md` mit Fähigkeiten und Schema (Masterplan A3) | `skills/catalog.ts`, `skills/resolve.ts`, `workflow/steps.ts` | Ein installierter Skill steht im Prompt genau der Besetzung, der er zugeordnet ist, und in keinem anderen (Test) | S4 |
-| **S9 Apps verbinden** | Ergebnisse als eigene Art mit Speicher (A2, P5); Plugin `viralsync`; Schritt *Veröffentlichen* mit Klasse `publish` | `plugins/`, `workflow/`, Office | Ein in `video-studio` erzeugtes Ergebnis steht nach Freigabe als geplanter Beitrag in ViralSync | S6, SD5, Phase 2 (A2) |
+| **S6 Verbindungen** | Plugin-Vertrag in der API (Kennung, Fähigkeiten, Schema der Angaben, Prüfung, Kostenmeldung; Masterplan P1, P2). Die fünf Speicher erscheinen als Verbindungen. Bindungen je Projekt und Fähigkeit. Seite *Firma · Verbindungen*, Reiter *Verbindungen*. Aktionsklassen `publish` und `secrets` (P8), dazu `spend` (ein einzelner bezahlter Auftrag außerhalb der Budgets für Modelle) und `infra` (eine Ressource bei einem Anbieter anlegen oder löschen), beide bei Ugur oder in einem Rahmen, den er freigegeben hat. Wartegründe „Verbindung nicht erreichbar“ und „keine Bindung“ (2.6) | `apps/api/src/plugins/` (neu), `policy/catalog.ts`, neue Migration für Bindungen, Office | Eine Seite zeigt jede Verbindung mit Zustand und den Projekten, die sie benutzen; ein abgelaufener Schlüssel steht dort rot mit Grund; ein Projekt ohne Bindung für eine nötige Fähigkeit nennt das als Wartegrund | S3, S5 |
+| **S7 Projektfabrik** | Neues Projekt aus dem Office (Projektfabrik B2 bis B7, Umgebungen E5 und E6): Fragebaum → Repository über die GitHub-Verbindung → Manifest → Dev-Umgebung über `project-deploy.yml` → Variablen aus dem Tresor als Secrets des Workflows → Ziel → Betriebsart. Eine Freigabe am Anfang nennt, was entsteht und was es kostet. Inventar jeder angelegten Ressource und Abbau. Der Zustand nach einem Deployment zählt: Scheitert Dev nach einem Merge, entsteht ein Ticket mit dem Lauf als Beleg, und das Projekt mergt nicht weiter, bis Dev wieder läuft (2.6, SD8) | `environments/`, `github/`, `work/`, Office | Aus einem Satz im Office entsteht ein Repository mit laufender Dev-Adresse, sichtbar in der Projektakte, ohne Handgriff im Dashboard eines Anbieters; der Abbau entfernt, was im Inventar steht; ein absichtlich gescheitertes Dev-Deployment erzeugt genau ein Ticket und hält den nächsten Merge an (Test) | S5, S6 |
+| **S8 Skills zur Laufzeit** | Installierte Skills werden geladen (ADR 0068, O7c); Zuordnung nach 3.3; Kopf der `SKILL.md` mit Fähigkeiten und Schema (Masterplan A3). Verlangt ein Schritt einen Skill, den keine Besetzung des Projekts hat, ist das ein Wartegrund (2.6) | `skills/catalog.ts`, `skills/resolve.ts`, `workflow/steps.ts` | Ein installierter Skill steht im Prompt genau der Besetzung, der er zugeordnet ist, und in keinem anderen (Test) | S4 |
+| **S9 Apps verbinden** | Ergebnisse als eigene Art mit Speicher (A2, P5); Plugin `viralsync`; Schritt *Veröffentlichen* mit Klasse `publish`. Ergebnisart, Speicher und Vorschau baut der [Video-Plan](video-studio-plan.md) (M3), das Veröffentlichen eines Videos M8 | `plugins/`, `workflow/`, Office | Ein in `video-studio` erzeugtes Ergebnis steht nach Freigabe als geplanter Beitrag in ViralSync | S6, SD5, Phase 2 (A2) |
 | **S10 Aufräumen im Kern** | `nodes/` → `machines/`; eine Anwesenheit; ein Budget (`work_limits`); `previews` in `environments` (E8), Portfolio-Tabellen weg (Projektplan P6), `projects.repo` aus `project_repositories` gelesen (P2); doppelte Portal-Seiten weg. Je ein Commit ohne Verhaltensänderung | `apps/api/src`, Migrationen, `apps/portal` | `pnpm check` grün nach jedem Commit; Wächter für die neuen Grenzen in `pnpm guard` | SD2, SD6 |
 
 **Reihenfolge:** S1 → S2 → S3 → S5 → S6 → S7. S4 und S8 können nach S3 daneben laufen. S9 folgt auf S6 und Phase 2. S10 läuft in kleinen Stücken mit, spätestens vor Phase 6.
@@ -199,6 +220,9 @@ Jeder Schritt endet auf `dev` mit grünem `pnpm check`, einem Test, der die Abna
 | SD4 | Namen in der Oberfläche: „Verbindungen“ statt Werkzeuge, Dienste und Schlüssel; „Betriebsart“ statt Autopilot und Autonomie | Ja |
 | SD5 | Bekommt ViralSync eine API mit Token zum Einplanen von Beiträgen? | Entscheidet sich im Repository von ViralSync; S9 beginnt erst danach |
 | SD6 | `nodes/` im Code in `machines/` umbenennen | Ja, in S10; reine Umbenennung |
+| SD7 | Welches Projekt bekommt zuerst einen Platz, wenn mehrere warten? | Ugur setzt je Projekt eine Rangstufe (hoch, normal, niedrig) in der Projektakte; bei gleicher Stufe zuerst das Projekt, dessen bereites Ticket am längsten wartet. Heute entscheidet die Kennung des Projekts |
+| SD8 | Was geschieht nach einem gescheiterten Dev-Deployment? | Ein Ticket mit dem Lauf als Beleg, und kein weiterer Merge in diesem Projekt, bis Dev wieder läuft. Zurückrollen von Produktion bleibt bei Ugur |
+| MD1 bis MD5 | Videoproduktion: welche zuerst, Brücke, Ablageort, Bestätigungen vor dem Rendern, Geldrahmen | siehe [Video-Plan](video-studio-plan.md), Abschnitt 6 |
 
 ## 6. Was dieser Plan aus den Teilplänen vorzieht
 
@@ -212,9 +236,11 @@ Jeder Schritt endet auf `dev` mit grünem `pnpm check`, einem Test, der die Abna
 | [Umgebungen](environments-plan.md) | E5, E6, E8 | S7, S10 |
 | [Projektfabrik](projektfabrik-plan.md) | B2 bis B7 | S7 |
 
-In ihren eigenen Phasen bleiben: R4 bis R7, A1, A2, A4, A6, P4, P5, P7, O1 bis O6, Phase 5 und Phase 6.
+In ihren eigenen Phasen bleiben: R4 bis R7, A1, A2, A4, A6, P4, P5, P7, O1 bis O6, Phase 5 und Phase 6. Phase 5 hat seit dem 06.12.2026 einen eigenen [Video-Plan](video-studio-plan.md).
 
-## 7. Der dritte externe Text
+## 7. Der dritte externe Text (`docs/recommendation.md`)
+
+Gemeint ist der dritte Text in der Reihenfolge des Gesprächs, nicht die Datei mit der Nummer 3: `recommendation2.md` schlägt die drei Produkte vor (ADR 0070), `recommendation3.md` enthält den Audit und die Epics A0 bis A11 (eingeordnet in der [Gegenprüfung](../architecture/external-audit-check-2026-12-06.md), Abschnitt 4), `recommendation.md` kam zuletzt.
 
 `docs/recommendation.md` ist ein Umsetzungsplan mit 53 Tickets in vier Gruppen. Er deckt sich weitgehend mit dem Masterplan; neu ist nur die Gliederung.
 
@@ -241,3 +267,4 @@ Nicht übernommen, wie schon in der Gegenprüfung: Dev-Adressen unter einer Prod
 - [Masterplan Agentenplattform](platform-masterplan.md), [ADR 0070](../architecture/decisions/0070-one-platform-three-products.md)
 - [ADR 0063](../architecture/decisions/0063-environments-and-urls-per-project.md) (Umgebungen), [ADR 0064](../architecture/decisions/0064-a-project-owns-repositories.md) (Repositories), [ADR 0065](../architecture/decisions/0065-project-variables-vault.md) (Tresor), [ADR 0067](../architecture/decisions/0067-autopilot.md) (Autopilot), [ADR 0068](../architecture/decisions/0068-installed-skills.md) (Skills)
 - [Gegenprüfung des externen Audits](../architecture/external-audit-check-2026-12-06.md)
+- [Video-Plan](video-studio-plan.md): Video Studio an der Plattform (Phase 5)

@@ -17,6 +17,7 @@ Es gibt genau einen Schritt unter „Jetzt“.
 | erledigt 06.12.2026 | **S1 Betriebsart und Merge-Tor** ([Strukturplan](structure-plan.md), Phase S; SD1 entschieden) | Ein Projekt in „Selbstständig“ mergt nach bestandener Prüfung von selbst und geht zum nächsten Ticket; in „Begleitet“ steht an jedem wartenden Ticket „Wartet auf deinen Merge“ (`tests/scenario-mode.test.ts`) |
 | erledigt 06.12.2026 | **S2 Weckruf und Grund** ([Strukturplan](structure-plan.md)): R2 Weckruf nach Ereignis, R3 Grund für jedes Warten, Umplanen statt Backlog (`tests/scenario-wake.test.ts`) | Zwischen zwei Abläufen (Ziel → Plan → Sprint → nächstes Vorhaben) vergehen Sekunden statt bis zu 15 Minuten; an jeder freien Figur steht, worauf sie wartet |
 | erledigt 06.12.2026 | **S3 Projektakte** ([Strukturplan](structure-plan.md)): eine Seite je Projekt, der Bereich gilt auch in den Einstellungen, jede Einstellung an einem Ort (`tests/office-scope.test.tsx`) | Wer ein Projekt wählt und die Einstellungen öffnet, sieht dieses Projekt, und im Kopf jeder Seite steht, was sie zeigt. Die Projektakte zeigt Betriebsart, Lagebild, Ziel und Adressen auf einen Blick |
+| erledigt 06.12.2026 | **Nachprüfung gegen die Ausgangstexte** ([Strukturplan](structure-plan.md), Abschnitt 2.6) und [Video-Plan](video-studio-plan.md) für Phase 5 (Vorschlag) | Nichts Neues im Office. Was fehlt, steht jetzt mit Beleg und Schritt in den Plänen: sieben Lücken, zwei neue Entscheidungen (SD7, SD8), fünf zur Videoproduktion (MD1 bis MD5) |
 
 ## 2. Zielbild
 
@@ -87,7 +88,7 @@ Am Morgen des 06.12.2026 lief auf dev kein Ticket. Alle drei Arbeitsplätze (zwe
 | Skills | Wie definiert, geladen, ausgeführt? | Acht eingebaute Skills als `SKILL.md`, Bindung an Rolle, Schritt und Projektprofil; installierbare Skills per URL, auf Commit und Hash eingefroren, deterministisch geprüft (ADR 0068). Installierte Skills werden noch nie zur Laufzeit geladen (O7c offen). Es fehlen Ein- und Ausgabeschema, benötigte Fähigkeiten, Werkzeugrechte und Tests je Skill |
 | Provider | Welche Adapter funktionieren? | Ports `Sql`, `KeyValue`, `Blob`, `ActorState`, `VectorIndex`, `Inference`, `InfraUsage`, `Background` (`platform/ports.ts`), dazu `ThreadStore`, `Scheduler`, `Workflow`, `Workstation`, `NodeSession`, `Model`. Adapter für Cloudflare und Node; auf Node ohne Vektoren und ohne Inferenz. **Es fehlen** ein `SecretPort` und ein `GitPort` (GitHub wird direkt gerufen) und jede Form von Fähigkeit oder Provider-Katalog. 15 Modellanbieter mit Gesundheit, Kosten und Datenrichtlinie; drei Coding-CLIs; MCP-Client mit Rechten je Rolle, aber ohne Version, Gesundheitsprüfung oder Kostenmeldung je Server |
 | Office | Sind gezeigte Zustände echt? | Arbeit, Warten, Fehler und Übergabe kommen aus Ereignissen des Backends (ADR 0047, `office/activity.ts`). Pausen in Lounge und Forum rechnet der Browser aus Uhrzeit und ID (`world/simulation.ts`, `world/routine.ts`); sie sind Stimmung, keine Behauptung über Arbeit. Es fehlt der Grund des Wartens (U6) |
-| Video Studio | Welche Schnittstellen fehlen? | Alle fachlichen: keine Rollen, Abläufe oder Skills für Medien, keine Ergebnisart außer Code, Plan, Urteil, Notiz, Ziel, Patch und Entwurf (`scripts/definitions.ts`), kein Speicher für Ergebnisse (`BlobPort` dient nur Skill-Bündeln), kein Medien-Code außer FFmpeg im Image der Stimme auf Modal. Lieferung endet fest im Squash-Merge eines Pull Requests (`workflow/complete.ts`) |
+| Video Studio | Welche Schnittstellen fehlen? | Alle fachlichen: keine Rollen, Abläufe oder Skills für Medien, keine Ergebnisart außer Code, Plan, Urteil, Notiz, Ziel, Patch und Entwurf (`scripts/definitions.ts`), kein Speicher für Ergebnisse (`BlobPort` dient nur Skill-Bündeln), kein Medien-Code außer FFmpeg im Image der Stimme auf Modal. Lieferung endet fest im Squash-Merge eines Pull Requests (`workflow/complete.ts`). Das Video Studio selbst ist eine eigene lokale Anwendung mit eigener Auftragsverarbeitung; Bestand und Brücke stehen im [Video-Plan](video-studio-plan.md) |
 | Sicherheit | Sind Agenten, Projekte, Plugins und Secrets isoliert? | Mandanten-Wächter über rund 40 Tabellen, statisch getestet (`tenancy.ts`, `tests/api-tenancy.test.ts`). Policy mit vier Stufen, neun Aktionsklassen, drei davon hart, mit Protokoll (`policy/`). Code läuft im Container ohne Internet (Cloud) oder in Docker mit begrenztem Netz (Rechner). **Offen:** der Tresor je Projekt (ADR 0065) ist nicht gebaut; Schlüssel von Modellen und MCP-Servern sind je Mandant verschlüsselt, aber nicht je Projekt |
 
 ### 3.3 Was für ein eigenes Open-Source-Repository fehlt
@@ -121,6 +122,8 @@ Die Vorgaben G2 und G3 sind die Empfehlung, die Ugur am 06.12.2026 übernommen h
 | --- | --- | --- | --- |
 | D1 | Autopilot je Projekt standardmäßig an? | Ja für neue Projekte und für `video-studio`, `Repoan-CLI` und `mein-neues-projekt`; aus für `uguroezdamar`, `viralsync-io` und `albiononlinepro`, bis Ugur dort ein Ziel nennt. Ohne Ziel plant der Autopilot nichts Eigenes, er erarbeitet zuerst das Ziel | mit R1 |
 | SD1 bis SD6 | Betriebsart mit Merge nach `dev`, Portal-Seiten, Betriebsart neuer Projekte (ersetzt D1), Namen in der Oberfläche, API von ViralSync, Umbenennung im Code | siehe [Strukturplan](structure-plan.md), Abschnitt 5 | mit S1 und S3 |
+| SD7, SD8 | Rangfolge zwischen Projekten; was nach einem gescheiterten Dev-Deployment geschieht | siehe [Strukturplan](structure-plan.md), Abschnitt 5 | mit S4 und S7 |
+| MD1 bis MD5 | Videoproduktion: welche zuerst, Brücke zum Video Studio, Ablageort der Medien, Bestätigungen vor dem Rendern, Geldrahmen | siehe [Video-Plan](video-studio-plan.md), Abschnitt 6 | vor M1 |
 | D3 | Name des Produkts | „Agent Office“ als Arbeitsname; der endgültige Name vor Phase 6, nach Prüfung von Marken und Paketnamen | Phase 6 |
 | D4 | Wo rendert Video Studio? | Lokal auf den Rechnern (FFmpeg, Remotion im Container), Modal als zweiter Provider für GPU-Arbeit; Cloudflare nicht für Rendering | Phase 3 |
 | D5 | Welche Plattformen außer YouTube? | Erst YouTube über die offizielle Data API; weitere erst nach einem Kanal, der läuft | Phase 5 |
@@ -159,7 +162,7 @@ Jede Phase endet auf `dev` mit grünem `pnpm check`, einem Szenario-Test, der di
 | **R4 Schlange mit Lease** | Eine Arbeitsschlange für alles, was ein Agent oder Rechner aufnimmt (Ticket, Planungsschritt, Prüfung, Indexlauf), mit Lease, Wiederholung mit Abstand und totem Briefkasten. Sie ersetzt die verstreuten Wege (Sprint-Start, Autopilot-Zug, Handstart) als einzige Quelle für „was ist dran“ | Ein abgebrochener Auftrag erscheint nach Ablauf der Lease wieder; nach drei Fehlschlägen steht er im toten Briefkasten mit Grund, sichtbar im Office |
 | **R5 Zustand ohne Waisen** | Ein Ticket auf `qa` oder `in_progress` ohne laufenden Ablauf wird beim Takt erkannt und zurückgeholt (heute: vier solche Tickets auf dev). Ebenso ein Schritt, dessen Eintrag in `workflow_waits` gelöscht wurde, bevor er startete (`takeWait` löscht vor `startStep`) | Szenario-Test; `pnpm ugur autopilot status` meldet keine Waisen mehr |
 | ↳ Stand 06.12.2026 | **Gebaut für `qa`:** Abbrechen schickt ein Ticket ins Backlog (`cancelWorkflow`; das Beiseitelegen von R1 bewegt es selbst, `keepTicket`). Ein Ticket auf `qa` ohne offenen Ablauf und ohne laufende Prüfung geht nach einer ruhigen Stunde ins Backlog (`workflow/orphans.ts`, bei jedem Takt). **Bewusst nicht für `in_progress`:** dorthin bewegt auch Git Tickets für Arbeit außerhalb der Plattform (`trace/rules.ts`); ein Waise dort braucht ein zweites Merkmal. **Offen:** `workflow_waits` vor `startStep`, Meldung in `autopilot status` | — |
-| **R6 Zuweisung nach Fähigkeit und Auslastung** | Der Verteiler wählt den Mitarbeiter nach Rolle, Skills, freier Kapazität und Kontingent, nicht nach fester Rolle je Schritt | Zwei Tickets verschiedener Art laufen gleichzeitig bei zwei passenden Mitarbeitern |
+| **R6 Zuweisung nach Fähigkeit und Auslastung** | Der Verteiler wählt den Mitarbeiter nach Rolle, Skills, freier Kapazität und Kontingent, nicht nach fester Rolle je Schritt. Warten mehrere Projekte auf einen Platz, entscheidet eine Rangfolge, die Ugur setzt, nicht die Kennung des Projekts (SD7) | Zwei Tickets verschiedener Art laufen gleichzeitig bei zwei passenden Mitarbeitern |
 | **R7 Tagesbericht** | Je Projekt, was in 24 Stunden geschah und was Ugur entscheiden muss (O9 des Orchestrierungsplans), ohne Modell aus Ereignissen | Morgens eine Karte im Office: geliefert, wartet auf dich, verbraucht |
 
 **Abnahme der Phase:** Drei Projekte mit Autopilot arbeiten 48 Stunden ohne Klick. Am Ende gibt es gemergte Tickets, kein Ticket ohne Grund im Wartezustand, und der Tagesbericht stimmt mit dem Protokoll überein.
@@ -176,7 +179,7 @@ Eingefügt am 06.12.2026 ([ADR 0071](../architecture/decisions/0071-account-proj
 | S3 Projektakte | eine Seite je Projekt, der Bereich gilt überall, jede Einstellung an einem Ort | O7; erledigt 06.12.2026 |
 | S4 Besetzung | Team je Projekt, Rolle mehrfach besetzbar | A5, R6 |
 | S5 Tresor | Variablen je Projekt und Stufe (ADR 0065) | P6, Projektplan P3 und P4 |
-| S6 Verbindungen | Plugin-Vertrag, alle Anschlüsse auf einer Seite, Bindung je Projekt und Fähigkeit, Klassen `publish` und `secrets` | P1, P2, P8 |
+| S6 Verbindungen | Plugin-Vertrag, alle Anschlüsse auf einer Seite, Bindung je Projekt und Fähigkeit, Klassen `publish`, `secrets`, `spend` und `infra` | P1, P2, P8 |
 | S7 Projektfabrik | neues Projekt mit Repository, Dev-Adresse und Variablen aus dem Office | Projektfabrik B2 bis B7, Umgebungen E5 und E6 |
 | S8 Skills zur Laufzeit | installierte Skills werden geladen, Zuordnung Rolle, Projekt, Besetzung | A3 |
 | S9 Apps verbinden | Ergebnis von Video Studio über ViralSync einplanen | A2, P5 |
@@ -208,7 +211,7 @@ Eingefügt am 06.12.2026 ([ADR 0071](../architecture/decisions/0071-account-proj
 | P5 Speicher und Browser | `BlobPort` (R2, Dateisystem, S3) für Ergebnisse; kontrollierte Browser-Sitzungen (Playwright) als Provider, nie zum Umgehen von Plattformregeln |
 | P6 Secrets je Plugin | `SecretPort` und der Tresor je Projekt (ADR 0065, Schritt P3 des Projektplans, nicht gebaut); Werte nur für deklarierte Fähigkeiten, protokolliert |
 | P7 Git als Provider | `GitPort` statt direkter Aufrufe von GitHub; GitHub bleibt erster Adapter |
-| P8 Klassen für Außenwirkung | Im Policy-Katalog zwei neue Aktionsklassen, bevor ein Plugin nach außen veröffentlicht oder Werte setzt: `publish` (je Kanal einstellbar, Vorgabe Freigabe, G3) und `secrets` (Variablen und Secrets ändern, immer beim Owner, hart). Heute gibt es keine von beiden ([Gegenprüfung](../architecture/external-audit-check-2026-12-06.md), Abschnitt 3) |
+| P8 Klassen für Außenwirkung | Im Policy-Katalog zwei neue Aktionsklassen, bevor ein Plugin nach außen veröffentlicht oder Werte setzt: `publish` (je Kanal einstellbar, Vorgabe Freigabe, G3) und `secrets` (Variablen und Secrets ändern, immer beim Owner, hart). Dazu seit der Nachprüfung vom 06.12.2026: `spend` (ein einzelner bezahlter Auftrag, etwa Bild oder Stimme auf einer GPU; bei Ugur oder in einem Rahmen, den er freigegeben hat) und `infra` (eine Ressource bei einem Anbieter anlegen oder löschen). Heute gibt es keine der vier ([Gegenprüfung](../architecture/external-audit-check-2026-12-06.md), Abschnitt 3) |
 
 **Abnahme:** Dieselbe Fähigkeit `media.render` läuft einmal auf einem Rechner und einmal auf Modal, nur durch eine Zeile im Manifest umgestellt, und beide Läufe stehen im Verbrauch.
 
@@ -227,6 +230,8 @@ Eingefügt am 06.12.2026 ([ADR 0071](../architecture/decisions/0071-account-proj
 **Abnahme:** Ein Klick auf einen Mitarbeiter von Video Studio zeigt Video, Szene, Skills, Werkzeuge, entstandene Dateien und Renderfortschritt.
 
 ### Phase 5: Video Studio
+
+Genauer Plan: [Video-Plan](video-studio-plan.md) (Vorschlag vom 06.12.2026, Schritte M1 bis M9). Er unterscheidet zwei Abläufe. Das Video Studio, das es als eigene lokale Anwendung schon gibt, **erzeugt** Videos aus Text, Stimme und Bildern; die Plattform bekommt es als Verbindung und baut seine Pipeline nicht nach. Der unten beschriebene Ablauf **schneidet** vorhandenes Material und hat noch keinen Code; er ist dort M9. Team, Regeln und Abnahme dieser Phase gelten für beide.
 
 **Team:** Research, Video Analyst, Storytelling, Video Editor, Audio, QA, Publishing. **Ablauf** `youtube-shorts-production`: Quellen und Rechte prüfen → Szenen und Momente finden → Erzählung und Hook → Schnitt mit FFmpeg und Remotion, Untertitel → Ton → QA (Format, Schnittfehler, Untertitel, Ton, Inhalt) → Titel, Beschreibung, Metadaten → Freigabe → Upload über die YouTube Data API.
 
@@ -275,6 +280,7 @@ agent-office/
 | Plan | Weiter in | Was ruht |
 | --- | --- | --- |
 | [Strukturplan](structure-plan.md) S1 bis S10 | Phase S | – |
+| [Video-Plan](video-studio-plan.md) M1 bis M9 | Phase 5; M1 bis M3 ziehen A1, A2 und P5 für Medien vor | bis S6 gebaut ist |
 | [Masterplan Office](office-master-plan.md) S2, S3 | Phase 1 (R6) und Phase 2 (A5) | S5 Englisch bis Phase 4 |
 | [Im Fluss bleiben](flow-plan.md) K5 bis K9 | Phase 1 (R3, R6) | – |
 | [Orchestrierung](orchestration-plan.md) O2 bis O9 | O6, O9 in Phase 1 (R7); O2 bis O5, O7, O8 in Phase 2 | – |
@@ -299,6 +305,7 @@ agent-office/
 
 - [ADR 0070](../architecture/decisions/0070-one-platform-three-products.md): Entscheidung zu diesem Plan
 - [ADR 0071](../architecture/decisions/0071-account-project-app-connection.md) und [Strukturplan](structure-plan.md): vier Ebenen, Verbindungen, Projektakte, Betriebsart (Phase S)
+- [Video-Plan](video-studio-plan.md): Video Studio an der Plattform, Brücke über den Rechner, Schritte M1 bis M9 (Phase 5)
 - [ADR 0040](../architecture/decisions/0040-platform-core-and-providers.md): Kern mit Ports, angenommen mit den Ergänzungen aus ADR 0070
 - [ADR 0067](../architecture/decisions/0067-autopilot.md): Autopilot
 - [Audit der Agentenplattform vom 02.12.2026](../architecture/agent-platform-audit-2026-12.md)
