@@ -18,7 +18,7 @@ export function agentApiTarget(stage: Stage): AgentApiTarget | null {
 }
 
 export interface AgentApiCall {
-  method?: "GET" | "POST" | "PUT";
+  method?: "GET" | "POST" | "PUT" | "DELETE";
   /** Sent as JSON. */
   body?: unknown;
   /** github:write and the like: the portal passes the owner's scopes the same way. */

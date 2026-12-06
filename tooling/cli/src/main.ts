@@ -20,6 +20,7 @@ import { setup } from "./commands/setup.ts";
 import { githubAutolinks, hooks, ticket } from "./commands/trace.ts";
 import { traceDelivery, traceStatus, traceSync } from "./commands/trace-status.ts";
 import { autopilot } from "./commands/autopilot.ts";
+import { vars } from "./commands/vars.ts";
 import { smoke } from "./commands/smoke.ts";
 import { run } from "./lib/exec.ts";
 import { accessHint, withSecrets } from "./lib/infisical.ts";
@@ -93,6 +94,11 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
   autopilot on|off <p|all>   The platform takes the next step itself (goal, plan, review, questions after a grace
                              period, sprints); "on" lifts the autonomy to high. Merge, release and CI stay yours
   autopilot run [<project>]  One tick now instead of waiting for the 5-minute clock
+  vars ls|set|rm|diff <p>    Variables of a project in the vault of the agent API (ADR 0065), per stage: all,
+                             development, preview, production. Values come from a hidden prompt or stdin
+  vars run <p> <stufe> -- <cmd>  Run a command with the stage's variables, for that process only
+  vars import <p> <stufe>    NAME=value lines from stdin (--apply)
+  vars token ls|create|revoke <p>  Read tokens for CI: one project, one stage (pnpm ugur vars for details)
   api secrets [--apply]      Secrets of the agent API (names only); --apply creates one service token per
       [--rotate]             stage in GitHub and Infisical, sets API_URL, asks for optional keys, deploys dev
   db provision [--apply]     Neon project, a branch per stage, connection strings → Infisical
@@ -135,6 +141,10 @@ const { values, positionals } = parseArgs({
     apply: { type: "boolean", default: false },
     "api-key": { type: "boolean", default: false },
     record: { type: "boolean", default: false },
+    plain: { type: "boolean", default: false },
+    test: { type: "boolean", default: false },
+    days: { type: "string" },
+    repo: { type: "string" },
     help: { type: "boolean", short: "h", default: false },
   },
 });
@@ -158,6 +168,7 @@ async function main(): Promise<number> {
   if (command === "ticket") return ticket(sub, stage);
   if (command === "hooks") return hooks(sub, values.replace);
   if (command === "autopilot") return autopilot(stage, sub, positionals[2], positionals[3]);
+  if (command === "vars") return vars(stage, positionals.slice(1), passthrough, { plain: values.plain, test: values.test, apply: values.apply, days: values.days, repo: values.repo });
   switch (`${command} ${sub ?? ""}`.trim()) {
     case "setup":
       return setup({ relink: values.relink, check: values.check, skipNode: values["skip-node"], stage });
