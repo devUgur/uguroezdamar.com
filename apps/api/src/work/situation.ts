@@ -25,6 +25,8 @@ export interface NextStep {
   targetId?: string;
   /** What targetId names, so that the office opens the right place. */
   on?: TargetKind;
+  /** For a flow that is stuck (not one that is finished): why it waits, as the flow wrote it. */
+  stuck?: string;
 }
 
 export interface ProjectSituation {
@@ -58,7 +60,7 @@ interface Rows {
   counts: { project_id: string; status: string; n: number }[];
   tasks: { id: string; project_id: string; title: string; status: string; sprint_id: string | null; role: string | null }[];
   questions: { initiative_id: string; project_id: string; title: string; n: number }[];
-  workflows: { task_id: string; project_id: string; title: string; kind: string; status: string }[];
+  workflows: { task_id: string; project_id: string; title: string; kind: string; status: string; note?: string | null }[];
   approvals: { project_id: string; n: number }[];
   sprints: { id: string; project_id: string; name: string; goal: string | null; status: string }[];
   /** Projects in which an initiative is being planned, drafted or reviewed right now. */
@@ -81,7 +83,7 @@ async function read(env: Env, tenantId: string, projectId: string): Promise<Rows
         WHERE q.tenant_id = ? AND q.answer IS NULL AND ${scoped("t.project_id")} GROUP BY q.initiative_id, t.project_id, t.title ORDER BY MIN(q.created_at)`,
     ).bind(...bind).all<Rows["questions"][number]>(),
     env.DB.prepare(
-      `SELECT w.task_id, t.project_id, t.title, w.kind, w.status FROM workflow_runs w JOIN tasks t ON t.tenant_id = w.tenant_id AND t.id = w.task_id
+      `SELECT w.task_id, t.project_id, t.title, w.kind, w.status, w.note FROM workflow_runs w JOIN tasks t ON t.tenant_id = w.tenant_id AND t.id = w.task_id
         WHERE w.tenant_id = ? AND w.status IN ('waiting_owner', 'awaiting_acceptance') AND ${scoped("t.project_id")} ORDER BY w.updated_at LIMIT 30`,
     ).bind(...bind).all<Rows["workflows"][number]>(),
     env.DB.prepare(
@@ -107,6 +109,15 @@ async function read(env: Env, tenantId: string, projectId: string): Promise<Rows
   };
 }
 
+const STUCK_LENGTH = 400;
+
+/** A flow's note, on one line and short enough for a card; undefined when there is none. */
+function shorten(note: string | null | undefined): string | undefined {
+  const line = note?.replace(/\s+/g, " ").trim();
+  if (!line) return undefined;
+  return line.length > STUCK_LENGTH ? `${line.slice(0, STUCK_LENGTH - 1)}…` : line;
+}
+
 /** The steps of one project, most urgent first. Pure, so the order is tested without a database. */
 export function nextSteps(project: { id: string; name: string; autonomy: string; hasGoal: boolean }, rows: Omit<Rows, "projects" | "counts">, counts: Record<string, number>): NextStep[] {
   const mine = <T extends { project_id: string }>(list: T[]) => list.filter((row) => row.project_id === project.id);
@@ -129,9 +140,11 @@ export function nextSteps(project: { id: string; name: string; autonomy: string;
   // A flow that waits for answers is already the step above: it is not offered twice.
   for (const workflow of flows.filter((flow) => !asked.has(flow.task_id))) {
     const label = workflow.status === "awaiting_acceptance" ? `${ACCEPT[workflow.kind] ?? "Abnehmen"}: „${workflow.title}“` : `${WAITING[workflow.kind] ?? "Ablauf"} „${workflow.title}“ wartet auf dich`;
-    const detail = workflow.status === "awaiting_acceptance" ? "Fertig und wartet auf dein Okay; danach geht es von selbst weiter." : "Hängt an einer Entscheidung oder einem Fehler; du siehst, woran.";
+    // The flow's own note says why it stopped; that is what Ugur needs to decide, not that it stopped.
+    const stuck = workflow.status === "waiting_owner" ? shorten(workflow.note) : undefined;
+    const detail = workflow.status === "awaiting_acceptance" ? "Fertig und wartet auf dein Okay; danach geht es von selbst weiter." : stuck ?? "Hängt an einer Entscheidung oder einem Fehler; du siehst, woran.";
     const on: TargetKind = onTicket(workflow.kind) ? "ticket" : workflow.kind === "onboarding" ? "goal" : "initiative";
-    steps.push({ kind: "accept", label, detail, projectId: project.id, targetId: workflow.task_id, on });
+    steps.push({ kind: "accept", label, detail, projectId: project.id, targetId: workflow.task_id, on, ...(stuck ? { stuck } : {}) });
   }
   const approvals = mine(rows.approvals)[0]?.n ?? 0;
   if (approvals) steps.push({ kind: "approvals", label: `${approvals} ${approvals === 1 ? "Freigabe" : "Freigaben"} ${at} erteilen`, detail: "Agenten warten mit einem Commit, Pull Request oder Deploy auf dich.", projectId: project.id });

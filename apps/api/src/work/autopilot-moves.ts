@@ -173,7 +173,8 @@ async function settle(env: Env, caller: Caller, taskId: string): Promise<MoveRes
       await retryWorkflow(env, caller, taskId, lastRoundNote(reason));
       return { done: true, move: "last_round", detail: `Letzte Runde für „${task.title}“; es wartete auf dich: ${reason.slice(0, 200)}` };
     }
-    await cancelWorkflow(env, caller, taskId);
+    // The ticket stays where it is until layAside moves it, with the reason and out of its sprint.
+    await cancelWorkflow(env, caller, taskId, { keepTicket: true });
   }
   const moved = await layAside(env, caller.tenantId, task, reason);
   if (task.sprint_id) await continueSprint(env, caller.tenantId, task.sprint_id);

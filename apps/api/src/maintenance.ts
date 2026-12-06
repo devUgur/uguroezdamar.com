@@ -6,12 +6,13 @@ import { refreshModelLists } from "./models/verify.ts";
 import { settleWaitingClosings } from "./trace/settle.ts";
 import { syncAllProjects } from "./trace/sync.ts";
 import { continueSprints, expireApprovals, reapStaleSteps, resumeWaitingSteps } from "./workflow/engine.ts";
+import { releaseOrphanTickets } from "./workflow/orphans.ts";
 
 /**
  * What the host's clock does regularly: a cron trigger on Cloudflare, the sweep on a Node host. Kept small on purpose,
  * every call costs a Worker request and a few database rows.
  */
-export async function runMaintenance(env: Env): Promise<{ expiredApprovals: number; staleSteps: number; startedTickets: number; resumedSteps: number; gitSynced: number; gitClosed: number; inboxRetried: number; modelListsRefreshed: number; modelVerdicts: number; retrievalProposals: number; autopilotMoves: number }> {
+export async function runMaintenance(env: Env): Promise<{ expiredApprovals: number; staleSteps: number; startedTickets: number; resumedSteps: number; gitSynced: number; gitClosed: number; inboxRetried: number; modelListsRefreshed: number; modelVerdicts: number; retrievalProposals: number; orphansReleased: number; autopilotMoves: number }> {
   // First the approvals nobody decided in time: their steps wait no longer and fall under the silence limit below.
   const expiredApprovals = await expireApprovals(env);
   const staleSteps = await reapStaleSteps(env);
@@ -49,11 +50,16 @@ export async function runMaintenance(env: Env): Promise<{ expiredApprovals: numb
   });
   // Once a day: searches after which an agent still read files become questions for the retrieval collection (W1).
   const retrievalProposals = await proposeDaily(env);
+  // Tickets left in QA by a flow that ended: they looked busy and held back every next step of their project.
+  const orphansReleased = await releaseOrphanTickets(env).catch((error: unknown) => {
+    console.error("[workflow] orphan tickets not released", error instanceof Error ? error.message : error);
+    return 0;
+  });
   // The autopilot takes the next step where Ugur switched it on (ADR 0067); last, so it sees what the sweep settled.
   const { runAutopilot } = await import("./work/autopilot.ts");
   const autopilotMoves = (await runAutopilot(env).catch((error: unknown) => {
     console.error("[autopilot] tick failed", error instanceof Error ? error.message : error);
     return [];
   })).filter((result) => result.outcome === "done").length;
-  return { expiredApprovals, staleSteps, startedTickets, resumedSteps, gitSynced, gitClosed, inboxRetried: inbox.retried, modelListsRefreshed, modelVerdicts, retrievalProposals, autopilotMoves };
+  return { expiredApprovals, staleSteps, startedTickets, resumedSteps, gitSynced, gitClosed, inboxRetried: inbox.retried, modelListsRefreshed, modelVerdicts, retrievalProposals, orphansReleased, autopilotMoves };
 }

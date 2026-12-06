@@ -36,6 +36,7 @@ export const TRANSITIONS: Record<TaskStatus, readonly TaskStatus[]> = {
  */
 const WORKFLOW: Record<TaskStatus, readonly TaskStatus[]> = {
   backlog: ["ready", "done"],
+  // Back to the backlog also when a flow is cancelled, or ended while its ticket still stood in QA (workflow/orphans.ts).
   ready: ["backlog", "in_progress", "done"],
   in_progress: ["ready", "review", "blocked", "done", "backlog"],
   review: ["in_progress", "qa", "blocked", "done", "backlog"],

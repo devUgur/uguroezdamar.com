@@ -604,14 +604,24 @@ export async function retryWorkflow(env: Env, caller: Caller, taskId: string, no
   if (started) await changed(env, run, "running", step);
 }
 
-/** Stops the workflow; the running step's agent stops too, its open proposals are withdrawn. */
-export async function cancelWorkflow(env: Env, caller: Caller, taskId: string): Promise<void> {
+/**
+ * Stops the workflow; the running step's agent stops too, its open proposals are withdrawn. A ticket goes back to the
+ * backlog with it: left in QA or in progress it looked busy for good, and the situation and the autopilot started
+ * nothing else in its project (found on dev, 06.12.2026). From the backlog nothing starts it again by itself.
+ */
+export async function cancelWorkflow(env: Env, caller: Caller, taskId: string, options: { keepTicket?: boolean } = {}): Promise<void> {
   const run = await openRun(env, caller.tenantId, taskId);
   if (!run) throw new WorkflowError("Hier läuft kein Ablauf.", 404);
   const { results } = await env.DB.prepare("SELECT thread_id FROM workflow_steps WHERE tenant_id = ? AND run_id = ? AND status IN ('running', 'waiting_approval')")
     .bind(caller.tenantId, run.id)
     .all<{ thread_id: string }>();
   await env.DB.batch([
+    // keepTicket: the caller moves the ticket itself, with its own reason (the autopilot's lay_aside).
+    ...(onTicket(run.kind) && !options.keepTicket
+      ? transitionStatements(env, {
+          tenantId: caller.tenantId, taskId, from: ["in_progress", "review", "qa", "blocked"], to: "backlog", source: "workflow", actor: caller.actor, reason: "Ablauf abgebrochen",
+        })
+      : []),
     workflowRuns(env.DB).setStatusStatement(run, "cancelled", `Abgebrochen von ${caller.actor}`),
     env.DB.prepare("UPDATE workflow_steps SET status = 'cancelled', finished_at = unixepoch() WHERE tenant_id = ? AND run_id = ? AND status IN ('running', 'waiting_approval')").bind(caller.tenantId, run.id),
     env.DB.prepare("DELETE FROM workflow_waits WHERE tenant_id = ? AND run_id = ?").bind(caller.tenantId, run.id),

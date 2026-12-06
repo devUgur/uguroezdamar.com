@@ -55,13 +55,14 @@ export function decide(steps: readonly NextStep[], facts: AutopilotFacts): Autop
   };
   const settled = new Set<string>();
   /** A ticket that waits for Ugur: settled after the grace period, his until then. False when it does not wait for him. */
-  const settle = (taskId: string | undefined): boolean => {
+  const settle = (taskId: string | undefined, reason?: string): boolean => {
     if (!taskId || !(taskId in facts.stuck)) return false;
     if (settled.has(taskId)) return true;
     settled.add(taskId);
     const age = facts.stuck[taskId] ?? 0;
     if (age >= facts.ownerGraceSeconds) moves.push({ kind: "settle", taskId });
-    else hold(`Ein Ticket wartet noch ${Math.ceil((facts.ownerGraceSeconds - age) / 60)} Min. auf deine Entscheidung, danach entscheidet der Autopilot.`);
+    // The flow's own note, when the situation has it: what Ugur would have to decide (Schritt 0, 06.12.2026).
+    else hold(`Ein Ticket wartet noch ${Math.ceil((facts.ownerGraceSeconds - age) / 60)} Min. auf deine Entscheidung, danach entscheidet der Autopilot.${reason ? ` Grund: ${reason}` : ""}`);
     return true;
   };
   for (const step of steps) {
@@ -76,7 +77,7 @@ export function decide(steps: readonly NextStep[], facts: AutopilotFacts): Autop
       case "accept":
         // A ticket waiting for acceptance is a merge: that follows the autonomy, never the autopilot.
         if (step.targetId && (step.on === "goal" || step.on === "initiative")) moves.push({ kind: "accept", initiativeId: step.targetId, on: step.on });
-        else if (!settle(step.targetId)) hold("Ein Ticket wartet auf deine Abnahme (Merge folgt der Autonomie).");
+        else if (!settle(step.targetId, step.stuck)) hold(step.stuck ? `${step.label}: ${step.stuck}` : "Ein Ticket wartet auf deine Abnahme (Merge folgt der Autonomie).");
         break;
       case "start_sprint":
         if (step.targetId) moves.push({ kind: "start_sprint", sprintId: step.targetId });
