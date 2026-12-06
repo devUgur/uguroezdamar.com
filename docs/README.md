@@ -8,6 +8,7 @@ Diese Dokumentation ist die zentrale, gepflegte Referenz für Architektur, Engin
 | --- | --- |
 | [Architektur](architecture/README.md) | Systemkontext, Anwendungen, Pakete, Abhängigkeitsregeln, Architekturentscheidungen |
 | [Masterplan Agentenplattform](product/platform-masterplan.md) | Gültiger Fahrplan seit 06.12.2026: drei Produkte auf einer Infrastruktur, Bestandsaufnahme, Phasen 1–6, Entscheidungen ([ADR 0070](architecture/decisions/0070-one-platform-three-products.md)) |
+| [Strukturplan](product/structure-plan.md) | Vorgeschlagen 06.12.2026, Phase S des Masterplans: Konto, Projekt, App, Umgebung; Verbindungen statt fünf Speichern; eine Projektakte; eine Betriebsart je Projekt; Schritte S0 bis S10 mit Abnahme ([ADR 0071](architecture/decisions/0071-account-project-app-connection.md)) |
 | [Masterplan Office](product/office-master-plan.md) | Verlauf und gebaute Bausteine von Office, Agenten und Rechnern bis 06.12.2026 |
 | [Projektfabrik](product/projektfabrik-plan.md) | Vorschlag: neues Projekt vom Fragebaum über Repository, Umgebungen und Secrets bis zum Abbau automatisch |
 | [Nachverfolgbarkeit](product/traceability-plan.md) | Freigegeben, N1 gebaut: Projektkürzel und Ticketnummern, Commits, PRs, CI und Deployments je Ticket, Commit-Graph im Office, automatische Statusübergänge |

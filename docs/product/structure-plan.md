@@ -1,0 +1,243 @@
+# Strukturplan: Konto, Projekt, App, Umgebung und Verbindungen
+
+- **Stand:** 06.12.2026, geprüft gegen den Code auf `dev` (`2e14354`, nach dem Zusammenführen der Zweige `fd2518e`)
+- **Zweck:** Die Plattform so ordnen, dass ein neues Projekt mit eigener App, eigenen Umgebungen, eigenen Variablen und eigenem Team aus dem Office entsteht und von selbst arbeitet. Dieser Plan sagt, was dafür fehlt, in welcher Reihenfolge es gebaut wird und woran jeder Schritt gemessen wird.
+- **Besitzer:** Owner (Ugur). Gepflegt bei jedem abgeschlossenen Schritt.
+- **Entscheidung:** [ADR 0071](../architecture/decisions/0071-account-project-app-connection.md)
+- **Vorrang:** Teilplan des [Masterplans Agentenplattform](platform-masterplan.md), dort **Phase S**. Bei Widerspruch gilt der Masterplan. Dieser Plan ersetzt keinen Teilplan; Abschnitt 6 sagt, welche ihrer Schritte er vorzieht.
+- **Namen:** Die Schritte S0 bis S10 gehören zu diesem Plan. Die Schritte S1 bis S5 des [Masterplans Office](office-master-plan.md) sind andere; wo sie gemeint sind, steht der Plan dabei.
+- **Anlass:** Auftrag des Owners vom 06.12.2026 und drei Texte aus einem externen Gespräch (`docs/recommendation.md`, `recommendation2.md`, `recommendation3.md`, `docs/prompt.md`; Rohtexte, nicht eingecheckt). Zwei davon hat die [Gegenprüfung vom selben Tag](../architecture/external-audit-check-2026-12-06.md) schon bewertet; Abschnitt 7 ordnet den dritten ein.
+
+## 1. Kurz
+
+Die Bausteine sind da, aber sie hängen an fünf verschiedenen Stellen und haben keinen gemeinsamen Ort in der Oberfläche. Der Plan führt **vier Ebenen** ein (Konto, Projekt, App, Umgebung), **einen Begriff für alles Angeschlossene** (Verbindung), **eine Seite je Projekt** (Projektakte) und **einen Schalter je Projekt** (Betriebsart). Danach kann die Projektfabrik eine neue App ohne Handarbeit anlegen, und zwei Apps wie Video Studio und ViralSync arbeiten über eine Verbindung zusammen statt über Sonderwege.
+
+Reihenfolge: zuerst die zwei Stellen, an denen die Pipeline heute bei jedem Ticket anhält (S1, S2), dann die Projektakte (S3), dann Tresor und Verbindungen (S5, S6), dann die Projektfabrik (S7).
+
+## 2. Befunde
+
+Alle Befunde sind am 06.12.2026 im Code gelesen. Zahlen von `api-dev` stehen im Masterplan, Abschnitt 3.
+
+### 2.1 Daten: was wohin gehört
+
+| Thema | Heute | Beleg | Folge |
+| --- | --- | --- | --- |
+| Projekt → App → Umgebung → Deployment | gebaut, aber nur als Spiegel aus GitHub; nichts davon ist einstellbar | `migrations/0071` (`project_apps`, `environments`, `deployments`), `environments/manifest.ts` | Adressen sieht man, anlegen kann man sie nicht |
+| Variablen und Secrets je Projekt | nicht gebaut, nur entschieden | ADR 0065: „nichts gebaut“; keine Tabelle, keine Route | Eine neue App bekommt ihre Werte heute nur von Hand in GitHub |
+| Mitarbeiter | `agents` ist eine globale Liste ohne Projektbezug; projektbezogen sind nur `agent_policies`, `skill_installs` und `projects.coder` | `migrations/0001`, `0042`, `0076` | Ein Projekt hat kein eigenes Team; jede Rolle ist genau einmal besetzt |
+| Angeschlossene Anbieter | fünf getrennte Speicher ohne gemeinsamen Begriff: Modell-Schlüssel (`provider_credentials`), MCP-Server (`tool_servers`), GitHub (`github_app`, `tenant_installations`), Abos der Coding-CLIs (nur als Name im Heartbeat des Rechners, `capabilities.accounts`), Cloudflare-Plan (per CLI abgeglichen) | `models/credentials.ts`, `mcp/servers.ts`, `github/app-store.ts`, `nodes/port.ts`, `pnpm ugur cf sync` | Keine Seite beantwortet „was ist angeschlossen, wem gehört es, welches Projekt benutzt es“ |
+| Installierte Skills | Import, Prüfung und Bündel gebaut; zur Laufzeit liest sie niemand | `skills/catalog.ts` liest nur `SKILL_FILES`; `readBundle` nur in `skills/routes.ts` | Ein Skill kann im Office installiert sein, ohne dass ein Agent ihn je sieht |
+| Doppelte Wahrheiten | `projects.repo` neben `project_repositories`; `previews` neben `environments`; `portfolio_projects` (ersetzt, nicht entfernt); Tagesbudget in `projects`, `agents`, `agent_settings` und `work_limits` | `migrations/0072:1-3`, `0022`, `0020`, `0035` | Wer etwas ändert, muss wissen, welche Stelle gilt |
+
+### 2.2 Oberfläche: was ein gewähltes Projekt zeigt
+
+| Befund | Beleg |
+| --- | --- |
+| Der Bereich (`?project=`) gilt für Büro, Tafel und Chats. Alle Seiten unter `/settings` lesen ihn nicht, außer dem Verbrauch. Wer ein Projekt wählt und dann Skills, Modelle, Werkzeuge oder Berechtigungen öffnet, sieht wieder die ganze Firma, ohne dass es dort steht | `apps/office/README.md` („gilt für Büro, Tafel und Chats“), `usage/search.ts` |
+| Die Projektseite (`/settings/projects/[id]`) hat Ziel, Repositories, Umgebungen, Planung, Wissen und Einstellungen. Es fehlen Betrieb (Autopilot, Autonomie, Lagebild), Team, Skills, Variablen und Verbindungen | `projects/ui/ProjectPage.tsx`, `OverviewTab.tsx`, `SettingsTab.tsx` |
+| Acht Einstiege in Einstellungen: Seitenleiste, Fuß, Menü des Einstellungsfensters, Räume-Menü, Projektkarte, drei Reiter am Mitarbeiter, Inspector, Reiter der Projektseite | `OfficeSidebar.tsx`, `settingsMenu.ts`, `PlacesMenu.tsx`, `selection.ts` |
+| Autonomie ist an vier Stellen änderbar: `/settings/autonomy`, Inspector, Reiter „Berechtigungen“ am Mitarbeiter, Aktion an der Projektkarte | `AutonomyPage.tsx`, `AutonomyView.tsx`, `PermissionsPanel` |
+| Das Portal zeigt Projekte, Rechner, Modelle, Organisation, Verbrauch und Aufgaben ein zweites Mal. ADR 0050 hat das Entfernen dem Owner überlassen, „wenn er das Office abgenommen hat“ | `apps/portal/app/(app)/`, ADR 0050, Folgen |
+| Nicht in der Oberfläche: Domain, Plugin, Variablen. „Fähigkeit“ heißt dort zweierlei (Freitext an Rollen, Ausstattung eines Rechners) | `organization/ui/RoleRow.tsx`, `lib/seat.ts` |
+
+### 2.3 Pipeline: wo sie bei jedem Ticket anhält
+
+Der Masterplan nennt U1 bis U7. Diese drei kommen dazu:
+
+| # | Ursache | Beleg | Wirkung |
+| --- | --- | --- | --- |
+| U8 | **Bei „Hoch“ endet jedes Ticket bei Ugur.** Gemergt wird von selbst erst bei „Maximal“. Der Autopilot nimmt kein Ticket ab, und ein Ticket, das auf die Abnahme wartet, zählt nicht zu denen, die nach zwei Stunden weitergehen. Abhängige Tickets starten erst nach dem Merge, und ein Sprint endet erst, wenn alle Tickets gemergt sind. Das Einschalten des Autopiloten hebt aber nur auf „Hoch“ | `workflow/complete.ts` (`AUTOMATIONS.merge.from = "max"`), `work/autopilot-plan.ts` (`accept` → `hold`), `work/autopilot.ts` (`stuckTickets`), `workflow/engine.ts` (`continueSprint`, `finishSprint`), `work/autopilot-routes.ts` | Ein Projekt mit Autopilot liefert über Nacht Pull Requests, aber keinen Fortschritt über das erste abhängige Ticket hinaus. Das ist seit dem 01.12.2026 so entschieden (E13); G2 des Masterplans zählt den Merge nach `dev` aber nicht zu dem, was bei Ugur bleibt |
+| U9 | **Ein Ticket je Projekt zur selben Zeit**, drei nur, wenn die Tickets ihre Pfade nennen. Das Lagebild schlägt kein weiteres Ticket vor, solange eines auf `in_progress`, `review` oder `qa` steht | `work/limits.ts` (`maxParallel: 1`), `work/situation.ts` (`busy`) | Drei freie Plätze, ein laufendes Ticket |
+| U10 | **Der Backlog ist eine Sackgasse.** Was nach der letzten Runde dorthin zurückgeht, startet erst wieder, wenn ein Rückblick es neu einplant, und der braucht selbst eine Abnahme | `work/autopilot-moves.ts` (`settle`), `workflow/engine.ts` | Ein beiseitegelegtes Ticket bleibt liegen |
+
+### 2.4 Code: was Ordnung braucht, aber nichts aufhält
+
+- `apps/api/src/node/` (Adapter des Node-Hosts) und `apps/api/src/nodes/` (Rechner des Owners) heißen fast gleich. In Oberfläche und Doku heißen die zweiten „Rechner“.
+- Anwesenheit steht an drei Stellen (`office/presence.ts`, `live/presence.ts`, `cloudflare/presence-object.ts`), „Policy“ an vier mit vier Bedeutungen (`policy/`, `projects/policy.ts`, `models/policy.ts`, `trace/policy.ts`).
+- `workflow/engine.ts` hat 1126 Zeilen, `runtime/thread-runtime.ts` 888.
+- Zwei Migrationen tragen die Nummer 0053.
+
+### 2.5 Zweige (erledigt am 06.12.2026)
+
+Am Morgen gab es 21 Zweige neben `main` und `dev` und 14 Arbeitskopien. 18 Zweige enthielten nichts, was nicht schon in `dev` stand. Drei trugen eigene Arbeit und sind übernommen:
+
+| Zweig | Inhalt | Wie übernommen |
+| --- | --- | --- |
+| `agent/tests-api-pfad-patch-…` (PR 61) | Tests für `PATCH /api/tasks/:id` | an den heutigen Stand angepasst (zwei Erwartungen waren 113 Commits alt), Commit `fd8e4c6` |
+| `agent/UGR-11-…` (PR 65) | Messanleitung zum Schubladen-Hänger | unverändert |
+| `claude/loving-poincare-584c3d` (nur lokal) | mehrere Pläne je Coding-CLI: Z.ai und lokale Modelle (ADR 0052, Nachtrag 3), 41 Dateien | sechs Konflikte aufgelöst, Merge `fd2518e`; 1377 Tests grün |
+
+## 3. Zielbild
+
+### 3.1 Vier Ebenen
+
+Jedes Ding gehört genau einer Ebene. Was weiter unten steht, erbt von oben und darf enger sein, nie weiter.
+
+| Ebene | Ihr gehört | Beispiel |
+| --- | --- | --- |
+| **Konto** (heute Mandant) | Verbindungen, Rechner mit ihren Abos, Mitarbeiter, Skill-Bibliothek, Grenzen für Geld und Parallelität | „Ugur“ |
+| **Projekt** | Ziel (`PRODUCT.md`), Repositories, Apps, Besetzung, Betriebsart, Variablen, Bindungen an Verbindungen, Wissen, Arbeit | `video-studio` |
+| **App** | Pfad im Repository, Art, Ziel des Deployments | `web` als Cloudflare Worker |
+| **Umgebung** | Adresse, Werte der Variablen für diese Stufe, Deployments | `dev` auf `workers.dev` |
+
+Projekt, App, Umgebung und Deployment gibt es als Tabellen schon (ADR 0063). Neu ist, dass sie einstellbar werden und dass Variablen, Besetzung und Bindungen an ihnen hängen.
+
+### 3.2 Verbindungen, Plugins und Fähigkeiten
+
+Drei Begriffe, die ADR 0070 schon nennt, bekommen je eine feste Bedeutung:
+
+| Begriff | Bedeutung | Beispiel |
+| --- | --- | --- |
+| **Plugin** | Die Art eines Anschlusses, als Code in der Plattform: welche Fähigkeiten er bietet, welche Angaben er braucht, wie man prüft, ob er lebt | `cloudflare`, `github`, `claude-code`, `viralsync` |
+| **Verbindung** | Ein eingerichtetes Plugin am Konto, mit Zugang und Zustand | „Cloudflare, Konto Ugur“, „Claude Max auf Rechner Ugur“ |
+| **Bindung** | Ein Projekt benutzt für eine Fähigkeit eine Verbindung | `video-studio`: `app.host` → „Cloudflare, Konto Ugur“ |
+
+Die fünf Speicher aus 2.1 werden dabei nicht neu erfunden. Jeder bekommt ein Plugin, das seine Zeilen als Verbindungen zeigt; verschoben werden Daten erst, wenn eine Tabelle sonst doppelt gepflegt würde.
+
+| Plugin | Fähigkeit | Quelle heute |
+| --- | --- | --- |
+| Modellanbieter (15) | `model.chat` | `provider_credentials` |
+| Coding-CLI mit Abo oder Schlüssel (Claude Code, Codex, Copilot, Z.ai, lokale Modelle) | `code.execute` | Heartbeat des Rechners, `coder_quota` |
+| GitHub | `git.repository` | `github_app`, `tenant_installations` |
+| MCP-Server | Werkzeuge je Rolle | `tool_servers` |
+| Cloudflare, Vercel | `app.host` | Manifest und GitHub-Deployments (nur beobachtet) |
+| Modal | `media.render`, eigene Modelle | `apps/api/modal/` |
+| ViralSync | `publish.schedule` | neu (S9) |
+| YouTube | `publish.youtube` | neu (Phase 5) |
+
+Ein Agent bekommt nie den Wert eines Zugangs. Er fordert eine Fähigkeit an, die Plattform löst die Bindung des Projekts auf und ruft den Anbieter (ADR 0065, Punkt 5; Masterplan P6).
+
+### 3.3 Mitarbeiter und Skills
+
+- Ein Mitarbeiter ist **eine** Identität am Konto. Was er in einem Projekt ist, sagt die **Besetzung**: Rolle, zusätzliche Skills, optional ein fester Plan oder ein festes Modell.
+- Eine Rolle kann in einem Projekt mehrfach besetzt sein (Masterplan A5).
+- Skills liegen in der Bibliothek des Kontos. Wer einen Skill bekommt, entscheidet sich in drei Stufen, die spätere gewinnt: Rolle (Vorgabe aus `definitions/`), Projekt, Besetzung. Geladen wird nur, was zur Aufgabe gehört (Masterplan A3).
+
+### 3.4 Betriebsart: ein Schalter je Projekt
+
+Heute stellt man zusammen ein: Autopilot an oder aus, vier Stufen der Autonomie, neun Aktionsklassen, Rechte je Mitarbeiter, Frist, Vorhaben je Tag. Die Oberfläche zeigt künftig **eine** Wahl; die Policy darunter bleibt, wie sie ist.
+
+| Betriebsart | Autopilot | Stufe | Von selbst | Bei Ugur |
+| --- | --- | --- | --- | --- |
+| **Aus** | aus | unverändert | nichts | alles |
+| **Begleitet** | an | Hoch | Ziel, Plan, Sprint, Umsetzung, Prüfung, Pull Request | der Merge jedes Tickets |
+| **Selbstständig** | an | Maximal | dazu der Merge nach `dev` nach bestandener Prüfung, das nächste Ticket und das nächste Vorhaben | nur die festen Grenzen |
+
+Feste Grenzen, in jeder Betriebsart und nicht einstellbar (G2): Release nach `main`, Produktion, CI/CD, Secrets, neue Repositories, Veröffentlichen nach außen, Geld. Im Repository der Plattform und bei geschützten Dateien mergt nie ein Agent.
+
+Rechte je Mitarbeiter (ADR 0054) und die einzelnen Grenzen des Autopiloten bleiben erhalten, stehen aber unter „Erweitert“ und sind die Ausnahme.
+
+### 3.5 Eine Projektakte, ein Bereich
+
+**Regel:** Der gewählte Bereich gilt überall. Jede Seite sagt im Kopf, ob sie die Firma zeigt oder ein Projekt. Jede Einstellung wird an genau einer Stelle geändert; alle anderen Stellen zeigen sie und verlinken dorthin.
+
+| Seite | Ebene | Inhalt | Heute |
+| --- | --- | --- | --- |
+| Projektakte · Übersicht | Projekt | Ziel, Betriebsart, Lagebild mit nächstem Schritt und Grund, Adressen | Ziel, Repositories, Umgebungen |
+| Projektakte · Apps und Umgebungen | Projekt | Apps, Stufen, Adressen, Deployments, Einrichten | nur Anzeige |
+| Projektakte · Variablen | Projekt | Tresor je Stufe (ADR 0065) | fehlt |
+| Projektakte · Team | Projekt | Besetzung, Skills je Besetzung | fehlt |
+| Projektakte · Verbindungen | Projekt | Bindungen je Fähigkeit | fehlt |
+| Projektakte · Arbeit, Wissen, Verlauf | Projekt | Vorhaben, Sprints, Tafel, Wissen, Commits | vorhanden |
+| Firma · Team | Konto | Mitarbeiter, Rollen | `/settings/organization` |
+| Firma · Rechner und Abos | Konto | Rechner, Pläne, Kontingente | `/settings/machines`, Verbrauch · Grenzen |
+| Firma · Verbindungen | Konto | alle Verbindungen mit Zustand | verteilt auf Modelle, Werkzeuge, Projekte-Fenster |
+| Firma · Skills | Konto | Bibliothek | `/settings/skills` |
+| Firma · Verbrauch und Grenzen | Konto | Geld, Kontingente, Infrastruktur | vorhanden |
+
+Das Portal behält Anmeldung, Admin-Konten und Anfragen der Website (ADR 0050). Seine doppelten Seiten entfallen nach der Abnahme der Projektakte (Entscheidung SD2).
+
+### 3.6 Apps miteinander: Video Studio und ViralSync
+
+Zwei Apps reden nicht direkt miteinander. Die eine erzeugt ein **Ergebnis**, die andere bietet eine **Fähigkeit**.
+
+1. `video-studio` erzeugt ein Ergebnis der Art Mediendatei, gespeichert über `BlobPort`, mit Herkunft und Prüfung (Masterplan A2, P5).
+2. ViralSync ist ein Plugin mit der Fähigkeit `publish.schedule`: einen Beitrag für verbundene Konten zu einem Zeitpunkt einplanen.
+3. `video-studio` bindet `publish.schedule` an die Verbindung „ViralSync“. Der Schritt *Veröffentlichen* fällt in die Aktionsklasse `publish` und wartet je Kanal auf die Freigabe oder folgt einem freigegebenen Redaktionsplan (G3, P8).
+
+ViralSync ist damit zweierlei: ein **Projekt** der Plattform (sein Code, mit eigenem Cloudflare-Konto und eigenem Infisical, ADR 0022 und 0023) und ein **Plugin** (seine API als Dienst für andere Projekte). Ob ViralSync eine API mit Token zum Einplanen hat, ist nicht geprüft; es ist ein anderes Repository.
+
+### 3.7 Adressen
+
+Es gilt ADR 0063. Nichts wird gekauft.
+
+| Wofür | Adresse |
+| --- | --- |
+| Verwaltung | `office.uguroezdamar.com`, auf dev `office-dev.uguroezdamar.com` |
+| App, Produktion | eigene Domain des Projekts oder eine Subdomain einer Zone des Owners, im Manifest genannt |
+| App, Dev und Vorschau je Pull Request | `workers.dev`, geschützt über Access (E5); nie unter einer Produktionsdomain |
+
+## 4. Schritte (Phase S)
+
+Jeder Schritt endet auf `dev` mit grünem `pnpm check`, einem Test, der die Abnahme beweist, und etwas, das Ugur im Office sieht.
+
+| Schritt | Inhalt | Stellen | Abnahme | Braucht |
+| --- | --- | --- | --- | --- |
+| **S0 Zweige** | Alles nach `dev`, nur `main` und `dev` bleiben | Git | erledigt 06.12.2026 (2.5) | – |
+| **S1 Betriebsart und Merge-Tor** | Eine Wahl je Projekt (3.4), gesetzt über eine Route, die Autopilot und Stufe zusammen schreibt. „Selbstständig“ hebt auf „Maximal“. Die Wahl steht in der Projektakte und an der Projektkarte; die drei anderen Stellen zeigen sie nur noch. Ein Ticket, das in „Begleitet“ auf den Merge wartet, bekommt diesen Grund sichtbar | `work/autopilot-routes.ts`, `policy/`, `AutopilotBlock.tsx`, `AutonomyPage.tsx`, Projektkarte | Szenario-Test: In „Selbstständig“ laufen zwei voneinander abhängige Tickets bis zum Merge, der Sprint schließt, das nächste Vorhaben beginnt, ohne Klick. In „Begleitet“ steht an jedem wartenden Ticket „wartet auf deinen Merge“ | SD1 |
+| **S2 Weckruf und Grund** | R2 und R3 des Masterplans: Aufruf des Autopiloten nach einem Ereignis; Grund je Mitarbeiter, Platz, Ticket und Projekt. Dazu U10: Ein beiseitegelegtes Ticket plant der Planer sofort um (R1, offen) | Masterplan, Phase 1 | wie dort | – |
+| **S3 Projektakte** | Die Projektseite wird die eine Seite je Projekt mit den Reitern aus 3.5; zuerst Übersicht mit Betrieb und Lagebild. Alle Seiten unter `/settings` lesen den Bereich und sagen im Kopf, was sie zeigen. Jede doppelte Einstellung wird zur Anzeige mit Link | `apps/office/src/features/projects`, `settingsMenu.ts`, `useOfficeScope.ts` | Liste „jede Einstellung, ihr einer Ort“ in der README des Office; von jeder projektbezogenen Ansicht ein Klick zur Akte; `/settings/autonomy?project=` zeigt das Projekt | S1 |
+| **S4 Besetzung** | Tabelle für die Besetzung je Projekt, Route, Verteiler liest sie; Reiter *Team* (Masterplan A5, R6) | neue Migration, `workflow/flows.ts` (`stepAgent`), Office | Zwei Tickets verschiedener Art laufen gleichzeitig bei zwei passenden Mitarbeitern desselben Projekts | S3 |
+| **S5 Tresor** | ADR 0065 wie entschieden: Tabellen, Verschlüsselung, Route, Reiter *Variablen*, Protokoll, CLI `pnpm ugur vars`, Lese-Token für CI (Projektplan P3, P4) | neue Migration, `apps/api/src/projects`, Office, `tooling/cli` | Variable je Stufe setzen, verdeckt sehen, aufdecken; ein GitHub-Workflow liest mit Token; kein Wert in Ereignis, Log oder Prompt (Test) | S3 |
+| **S6 Verbindungen** | Plugin-Vertrag in der API (Kennung, Fähigkeiten, Schema der Angaben, Prüfung, Kostenmeldung; Masterplan P1, P2). Die fünf Speicher erscheinen als Verbindungen. Bindungen je Projekt und Fähigkeit. Seite *Firma · Verbindungen*, Reiter *Verbindungen*. Aktionsklassen `publish` und `secrets` (P8) | `apps/api/src/plugins/` (neu), `policy/catalog.ts`, neue Migration für Bindungen, Office | Eine Seite zeigt jede Verbindung mit Zustand und den Projekten, die sie benutzen; ein abgelaufener Schlüssel steht dort rot mit Grund; ein Projekt ohne Bindung für eine nötige Fähigkeit nennt das als Wartegrund | S3, S5 |
+| **S7 Projektfabrik** | Neues Projekt aus dem Office (Projektfabrik B2 bis B7, Umgebungen E5 und E6): Fragebaum → Repository über die GitHub-Verbindung → Manifest → Dev-Umgebung über `project-deploy.yml` → Variablen aus dem Tresor als Secrets des Workflows → Ziel → Betriebsart. Eine Freigabe am Anfang nennt, was entsteht und was es kostet. Inventar jeder angelegten Ressource und Abbau | `environments/`, `github/`, `work/`, Office | Aus einem Satz im Office entsteht ein Repository mit laufender Dev-Adresse, sichtbar in der Projektakte, ohne Handgriff im Dashboard eines Anbieters; der Abbau entfernt, was im Inventar steht | S5, S6 |
+| **S8 Skills zur Laufzeit** | Installierte Skills werden geladen (ADR 0068, O7c); Zuordnung nach 3.3; Kopf der `SKILL.md` mit Fähigkeiten und Schema (Masterplan A3) | `skills/catalog.ts`, `skills/resolve.ts`, `workflow/steps.ts` | Ein installierter Skill steht im Prompt genau der Besetzung, der er zugeordnet ist, und in keinem anderen (Test) | S4 |
+| **S9 Apps verbinden** | Ergebnisse als eigene Art mit Speicher (A2, P5); Plugin `viralsync`; Schritt *Veröffentlichen* mit Klasse `publish` | `plugins/`, `workflow/`, Office | Ein in `video-studio` erzeugtes Ergebnis steht nach Freigabe als geplanter Beitrag in ViralSync | S6, SD5, Phase 2 (A2) |
+| **S10 Aufräumen im Kern** | `nodes/` → `machines/`; eine Anwesenheit; ein Budget (`work_limits`); `previews` in `environments` (E8), Portfolio-Tabellen weg (Projektplan P6), `projects.repo` aus `project_repositories` gelesen (P2); doppelte Portal-Seiten weg. Je ein Commit ohne Verhaltensänderung | `apps/api/src`, Migrationen, `apps/portal` | `pnpm check` grün nach jedem Commit; Wächter für die neuen Grenzen in `pnpm guard` | SD2, SD6 |
+
+**Reihenfolge:** S1 → S2 → S3 → S5 → S6 → S7. S4 und S8 können nach S3 daneben laufen. S9 folgt auf S6 und Phase 2. S10 läuft in kleinen Stücken mit, spätestens vor Phase 6.
+
+**Warum S1 zuerst:** Es ist klein, und ohne es ändert kein späterer Schritt etwas daran, dass ein Projekt nachts beim ersten Merge stehen bleibt.
+
+## 5. Entscheidungen des Owners
+
+| # | Frage | Empfehlung |
+| --- | --- | --- |
+| SD1 | Soll „Selbstständig“ nach bestandener Prüfung von selbst nach `dev` mergen (außerhalb des Repositories der Plattform)? | Ja. G2 behält den Merge nach `dev` nicht bei Ugur, und ohne ihn entsteht über Nacht kein Fortschritt (U8). „Begleitet“ bleibt für Projekte, in denen Ugur jeden Merge sehen will |
+| SD2 | Entfallen die doppelten Seiten im Portal nach S3? | Ja. Das Portal bleibt Anmeldung, Admin-Konten und Anfragen |
+| SD3 | Betriebsart neuer Projekte (ersetzt D1 des Masterplans) | Aus der Projektfabrik: „Selbstständig“. Ein verbundenes bestehendes Repository: „Aus“, bis ein Ziel freigegeben ist |
+| SD4 | Namen in der Oberfläche: „Verbindungen“ statt Werkzeuge, Dienste und Schlüssel; „Betriebsart“ statt Autopilot und Autonomie | Ja |
+| SD5 | Bekommt ViralSync eine API mit Token zum Einplanen von Beiträgen? | Entscheidet sich im Repository von ViralSync; S9 beginnt erst danach |
+| SD6 | `nodes/` im Code in `machines/` umbenennen | Ja, in S10; reine Umbenennung |
+
+## 6. Was dieser Plan aus den Teilplänen vorzieht
+
+| Plan | Schritte | Hier |
+| --- | --- | --- |
+| [Masterplan](platform-masterplan.md), Phase 1 | R1 (Rest), R2, R3 | S1, S2 |
+| Masterplan, Phase 2 | A3, A5 | S8, S4 |
+| Masterplan, Phase 3 | P1, P2, P3, P6, P8 | S6, S5 |
+| Masterplan, Phase 4 | O7 | S3 |
+| [Projekte und Variablen](projects-plan.md) | P2 bis P4, P6 | S5, S10 |
+| [Umgebungen](environments-plan.md) | E5, E6, E8 | S7, S10 |
+| [Projektfabrik](projektfabrik-plan.md) | B2 bis B7 | S7 |
+
+In ihren eigenen Phasen bleiben: R4 bis R7, A1, A2, A4, A6, P4, P5, P7, O1 bis O6, Phase 5 und Phase 6.
+
+## 7. Der dritte externe Text
+
+`docs/recommendation.md` ist ein Umsetzungsplan mit 53 Tickets in vier Gruppen. Er deckt sich weitgehend mit dem Masterplan; neu ist nur die Gliederung.
+
+| Gruppe | Wo sie steht |
+| --- | --- |
+| CPA-01 bis CPA-13 (Automatisierung) | Masterplan R1 bis R7. CPA-01 („Autopilot ändert keine Policy“) entfällt wie A1 der Gegenprüfung; an seine Stelle tritt S1 |
+| AGT-01 bis AGT-10 (Agenten, Skills) | Masterplan A1 bis A6; AGT-02, AGT-03, AGT-07 hier als S4 und S8 |
+| INF-01 bis INF-18 (Provider, Infrastruktur) | Masterplan P1 bis P8; INF-06 bis INF-12 hier als S5 bis S7 |
+| UI-01 bis UI-12 (Office) | UI-01 bis UI-06 und UI-08 bis UI-12 hier als S3, S5, S6; UI-07 mit R4 |
+
+Nicht übernommen, wie schon in der Gegenprüfung: Dev-Adressen unter einer Produktionsdomain und Verwaltung unter `uguroezdamar.com/office` (ADR 0063, 0039), „Ausgewogen“ als Grundhaltung (G2), ein allgemeiner Infrastructure Manager mit Soll- und Ist-Abgleich für jede Art von Ressource (die Projektfabrik legt an, was ein Projekt braucht, und führt ein Inventar), die Schlange vor allem anderen (R4 bleibt nach R1 bis R3).
+
+## 8. Was bewusst nicht passiert
+
+- Kein neues Paket und kein neuer Dienst. Plugins sind ein Ordner in `apps/api`, bis ein zweiter Nutzer sie braucht (ADR 0017).
+- Kein Umzug bestehender Zugangsdaten, solange ein Plugin sie dort lesen kann, wo sie liegen.
+- Keine Ressource bei einem Anbieter ohne Eintrag im Inventar, und keine von einem Rechner aus: Angelegt wird über den Deploy-Workflow des Projekts.
+- Kein Agent liest je den Wert einer Variable oder eines Zugangs.
+- Keine zweite Verwaltungsoberfläche je App. Eine App meldet Module an (Masterplan O5), das Office zeigt sie.
+
+## 9. Verwandte Dokumente
+
+- [ADR 0071](../architecture/decisions/0071-account-project-app-connection.md): Entscheidung zu diesem Plan
+- [Masterplan Agentenplattform](platform-masterplan.md), [ADR 0070](../architecture/decisions/0070-one-platform-three-products.md)
+- [ADR 0063](../architecture/decisions/0063-environments-and-urls-per-project.md) (Umgebungen), [ADR 0064](../architecture/decisions/0064-a-project-owns-repositories.md) (Repositories), [ADR 0065](../architecture/decisions/0065-project-variables-vault.md) (Tresor), [ADR 0067](../architecture/decisions/0067-autopilot.md) (Autopilot), [ADR 0068](../architecture/decisions/0068-installed-skills.md) (Skills)
+- [Gegenprüfung des externen Audits](../architecture/external-audit-check-2026-12-06.md)

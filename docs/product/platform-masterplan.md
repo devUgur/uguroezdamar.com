@@ -14,6 +14,7 @@ Es gibt genau einen Schritt unter „Jetzt“.
 | --- | --- | --- |
 | erledigt 06.12.2026 | **Phase 0: Bestandsaufnahme** (Abschnitt 3) | dieser Plan |
 | **Jetzt** | **R1 Kein Tor ohne Weg** (Abschnitt 6, Phase 1). Kern auf dev seit 06.12.2026; offen: „Prüfung einrichten“, Umplanen durch den Planer, Tickets nur für Ugur, D1 | Ein Ticket, das heute auf „wartet auf dich“ stehen bleibt, geht nach einer Frist von selbst weiter oder wird mit Grund beendet, und das Nachbarticket läuft weiter |
+| danach | **S1 Betriebsart und Merge-Tor** ([Strukturplan](structure-plan.md), Phase S) | Ein Projekt in „Selbstständig“ mergt nach bestandener Prüfung von selbst nach `dev` und geht zum nächsten Ticket; in „Begleitet“ steht an jedem wartenden Ticket „wartet auf deinen Merge“ |
 | danach | R2 Weckruf nach Ereignis, R3 Grund für jedes Warten | Zwischen zwei Abläufen (Ziel → Plan → Sprint → nächstes Vorhaben) vergehen Sekunden statt bis zu 15 Minuten; an jeder freien Figur steht, worauf sie wartet |
 
 ## 2. Zielbild
@@ -67,6 +68,8 @@ Am Morgen des 06.12.2026 lief auf dev kein Ticket. Alle drei Arbeitsplätze (zwe
 | U6 | **Kein sichtbarer Grund.** Der Grund eines Wartens steht nur im Protokoll des Autopiloten (im Office nur unter *Einstellungen → Berechtigungen*) und in der Notiz eines Ablaufs. Die Anwesenheit kennt nur `idle`, `working`, `waiting`, `error` ohne Grund; das Lagebild holt das Office nicht ab | `office/activity.ts`, `office/presence.ts`, `work/situation.ts`, `AutopilotBlock.tsx` | Im Office sitzen freie Figuren in der Lounge, ohne dass man sieht, warum |
 | U7 | **Planung erzeugt Arbeit, die nur Ugur tun kann**, ohne sie so zu kennzeichnen. Ein Untersuchungsticket verlangte Messwerte vom Gerät; die QA konnte es nie abnehmen | Lieferung zu UGR-11, drei Durchgänge | ein Ticket mit drei Durchgängen und drei QA-Läufen ohne Ergebnis |
 
+**Nachtrag vom selben Tag:** Der [Strukturplan](structure-plan.md), Abschnitt 2.3, belegt drei weitere Ursachen. U8: Bei „Hoch“ endet jedes Ticket beim Merge durch Ugur, und abhängige Tickets und das Sprint-Ende warten darauf. U9: ein Ticket je Projekt zur selben Zeit. U10: Was in den Backlog zurückgeht, startet nicht von selbst wieder.
+
 **Was nicht die Ursache ist:** Budgets und Grenzen (0 $ von 10 $, 0 von 3 Tickets), die Rechner (online, frei) und die Laufzeit selbst. Wo Arbeit ankam, lief sie: Am 03.12.2026 wurden in einer Stunde sechs Tickets gemergt.
 
 **Folge:** Der größte Hebel ist kein neuer Baustein, sondern dass jeder Wartezustand eine Frist, eine Regel und einen sichtbaren Grund bekommt und dass ein Stillstand nicht mehr den ganzen Sprint anhält. Das ist Phase 1, R1 bis R5.
@@ -116,6 +119,7 @@ Die Vorgaben G2 und G3 sind die Empfehlung, die Ugur am 06.12.2026 übernommen h
 | # | Frage | Empfehlung | Wann |
 | --- | --- | --- | --- |
 | D1 | Autopilot je Projekt standardmäßig an? | Ja für neue Projekte und für `video-studio`, `Repoan-CLI` und `mein-neues-projekt`; aus für `uguroezdamar`, `viralsync-io` und `albiononlinepro`, bis Ugur dort ein Ziel nennt. Ohne Ziel plant der Autopilot nichts Eigenes, er erarbeitet zuerst das Ziel | mit R1 |
+| SD1 bis SD6 | Betriebsart mit Merge nach `dev`, Portal-Seiten, Betriebsart neuer Projekte (ersetzt D1), Namen in der Oberfläche, API von ViralSync, Umbenennung im Code | siehe [Strukturplan](structure-plan.md), Abschnitt 5 | mit S1 und S3 |
 | D3 | Name des Produkts | „Agent Office“ als Arbeitsname; der endgültige Name vor Phase 6, nach Prüfung von Marken und Paketnamen | Phase 6 |
 | D4 | Wo rendert Video Studio? | Lokal auf den Rechnern (FFmpeg, Remotion im Container), Modal als zweiter Provider für GPU-Arbeit; Cloudflare nicht für Rendering | Phase 3 |
 | D5 | Welche Plattformen außer YouTube? | Erst YouTube über die offizielle Data API; weitere erst nach einem Kanal, der läuft | Phase 5 |
@@ -158,6 +162,26 @@ Jede Phase endet auf `dev` mit grünem `pnpm check`, einem Szenario-Test, der di
 | **R7 Tagesbericht** | Je Projekt, was in 24 Stunden geschah und was Ugur entscheiden muss (O9 des Orchestrierungsplans), ohne Modell aus Ereignissen | Morgens eine Karte im Office: geliefert, wartet auf dich, verbraucht |
 
 **Abnahme der Phase:** Drei Projekte mit Autopilot arbeiten 48 Stunden ohne Klick. Am Ende gibt es gemergte Tickets, kein Ticket ohne Grund im Wartezustand, und der Tagesbericht stimmt mit dem Protokoll überein.
+
+### Phase S: Struktur (Konto, Projekt, App, Umgebung, Verbindungen)
+
+Eingefügt am 06.12.2026 ([ADR 0071](../architecture/decisions/0071-account-project-app-connection.md), vorgeschlagen). Sie beginnt mit S1 neben dem Rest von Phase 1 und zieht aus den Phasen 2 bis 4 vor, was eine neue App braucht, um ohne Handarbeit zu entstehen. Inhalt, Stellen im Code und Abnahme je Schritt stehen im [Strukturplan](structure-plan.md), Abschnitt 4.
+
+| Schritt | Inhalt | Zieht vor |
+| --- | --- | --- |
+| S0 Zweige | alles nach `dev`, nur `main` und `dev` bleiben | erledigt 06.12.2026 |
+| S1 Betriebsart und Merge-Tor | eine Wahl je Projekt: Aus, Begleitet, Selbstständig | R1 (Rest), U8 |
+| S2 Weckruf und Grund | Aufruf nach Ereignis, Grund für jedes Warten, Umplanen statt Backlog | R2, R3 |
+| S3 Projektakte | eine Seite je Projekt, der Bereich gilt überall, jede Einstellung an einem Ort | O7 |
+| S4 Besetzung | Team je Projekt, Rolle mehrfach besetzbar | A5, R6 |
+| S5 Tresor | Variablen je Projekt und Stufe (ADR 0065) | P6, Projektplan P3 und P4 |
+| S6 Verbindungen | Plugin-Vertrag, alle Anschlüsse auf einer Seite, Bindung je Projekt und Fähigkeit, Klassen `publish` und `secrets` | P1, P2, P8 |
+| S7 Projektfabrik | neues Projekt mit Repository, Dev-Adresse und Variablen aus dem Office | Projektfabrik B2 bis B7, Umgebungen E5 und E6 |
+| S8 Skills zur Laufzeit | installierte Skills werden geladen, Zuordnung Rolle, Projekt, Besetzung | A3 |
+| S9 Apps verbinden | Ergebnis von Video Studio über ViralSync einplanen | A2, P5 |
+| S10 Aufräumen im Kern | doppelte Tabellen und Seiten weg, `nodes/` wird `machines/` | Projektplan P6, Umgebungen E8 |
+
+**Abnahme:** Aus einem Satz im Office entsteht ein Projekt mit Repository, laufender Dev-Adresse, Variablen und Team; es arbeitet in „Selbstständig“ über Nacht bis zu gemergten Tickets, und jede seiner Einstellungen steht in seiner Projektakte.
 
 ### Phase 2: Universelle Agenten, Skills und Abläufe
 
@@ -249,6 +273,7 @@ agent-office/
 
 | Plan | Weiter in | Was ruht |
 | --- | --- | --- |
+| [Strukturplan](structure-plan.md) S1 bis S10 | Phase S | – |
 | [Masterplan Office](office-master-plan.md) S2, S3 | Phase 1 (R6) und Phase 2 (A5) | S5 Englisch bis Phase 4 |
 | [Im Fluss bleiben](flow-plan.md) K5 bis K9 | Phase 1 (R3, R6) | – |
 | [Orchestrierung](orchestration-plan.md) O2 bis O9 | O6, O9 in Phase 1 (R7); O2 bis O5, O7, O8 in Phase 2 | – |
@@ -272,6 +297,7 @@ agent-office/
 ## 10. Verwandte Dokumente
 
 - [ADR 0070](../architecture/decisions/0070-one-platform-three-products.md): Entscheidung zu diesem Plan
+- [ADR 0071](../architecture/decisions/0071-account-project-app-connection.md) und [Strukturplan](structure-plan.md): vier Ebenen, Verbindungen, Projektakte, Betriebsart (Phase S)
 - [ADR 0040](../architecture/decisions/0040-platform-core-and-providers.md): Kern mit Ports, angenommen mit den Ergänzungen aus ADR 0070
 - [ADR 0067](../architecture/decisions/0067-autopilot.md): Autopilot
 - [Audit der Agentenplattform vom 02.12.2026](../architecture/agent-platform-audit-2026-12.md)

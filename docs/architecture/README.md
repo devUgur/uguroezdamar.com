@@ -35,6 +35,8 @@ Wie Skills per URL installiert werden (skills.sh, GitHub oder `npx skills add`; 
 
 Dass aus Office und Agenten-API eine universelle Agentenplattform mit drei Produkten wird (Agent Infrastructure als späteres Open Source, Agent Office als Steuerung, Anwendungen wie Video Studio), mit fünf Schichten, Fähigkeiten statt Anbietern und der Reihenfolge „erst Laufzeit, die von selbst arbeitet“, legt [ADR 0070](decisions/0070-one-platform-three-products.md) fest (angenommen 06.12.2026), nach dem [Masterplan Agentenplattform](../product/platform-masterplan.md).
 
+Woran die Dinge der Plattform hängen und wo man sie einstellt (vier Ebenen Konto, Projekt, App, Umgebung; Plugin, Verbindung und Bindung statt fünf getrennter Speicher; eine Besetzung je Projekt; eine Betriebsart statt Autopilot und Autonomie; eine Projektakte), schlägt [ADR 0071](decisions/0071-account-project-app-connection.md) vor (06.12.2026, noch nicht angenommen), umgesetzt nach dem [Strukturplan](../product/structure-plan.md).
+
 Wie die Wissenssuche gemessen und auf Stufe 3 gebracht wird (Abrufsammlung mit Recall@8 und MRR ohne Modell, dann Reranker, Kontext je Abschnitt, Code-Graph; kein Vertex, keine Graphdatenbank), legt [ADR 0069](decisions/0069-knowledge-system-stage-3.md) fest (angenommen 04.12.2026; W1 gebaut), nach dem Plan [Wissenssystem](../product/knowledge-plan.md).
 
 Ein Projekt besitzt mehrere Repositories ([ADR 0064](decisions/0064-a-project-owns-repositories.md), ersetzt ADR 0034); seine Umgebungsvariablen liegen verschlüsselt im Tresor der Agenten-API ([ADR 0065](decisions/0065-project-variables-vault.md)). Umgesetzt nach dem Plan [Projekte, Repositories und Variablen](../product/projects-plan.md).
