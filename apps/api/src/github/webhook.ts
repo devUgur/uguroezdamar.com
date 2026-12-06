@@ -1,5 +1,6 @@
 import type { Env } from "../env.ts";
 import type { BackgroundPort } from "../platform/ports.ts";
+import { wakeAutopilot } from "../work/wake.ts";
 import { processDelivery, receive } from "./inbox.ts";
 
 /**
@@ -52,7 +53,10 @@ export async function handleGithubWebhook(request: Request, env: Env, background
   // Done before: a repeat changes nothing. Failed before: GitHub's "Redeliver" processes it again now.
   if (received.state !== "new" && received.state !== "failed" && received.state !== "received") return reply(200, { ok: true, duplicate: true, delivery, state: received.state });
 
-  const work = processDelivery(env, delivery).catch((error: unknown) => console.error("[github] delivery not processed", delivery, error instanceof Error ? error.message : error));
+  const work = processDelivery(env, delivery)
+    .catch((error: unknown) => console.error("[github] delivery not processed", delivery, error instanceof Error ? error.message : error))
+    // A merge that closed a ticket is an event for the project's autopilot (masterplan R2).
+    .then(() => wakeAutopilot(env));
   if (background?.waitUntil) background.waitUntil(work);
   else void work;
   return reply(202, { ok: true, delivery, queued: true });

@@ -1,3 +1,4 @@
+import type { WaitCode } from "./reason.ts";
 import type { NextStep } from "./situation.ts";
 
 /**
@@ -45,13 +46,18 @@ export interface AutopilotDecision {
   moves: AutopilotMove[];
   /** Why it waits when it has no move, in Ugur's words; the first reason that held something back. */
   waiting: string | null;
+  /** That reason as a code (masterplan R3); null when nothing held anything back. */
+  why: WaitCode | null;
 }
 
 export function decide(steps: readonly NextStep[], facts: AutopilotFacts): AutopilotDecision {
   const moves: AutopilotMove[] = [];
   let waiting: string | null = null;
-  const hold = (reason: string) => {
-    waiting ??= reason;
+  let why: WaitCode | null = null;
+  const hold = (code: WaitCode, reason: string) => {
+    if (waiting !== null) return;
+    waiting = reason;
+    why = code;
   };
   const settled = new Set<string>();
   /** A ticket that waits for Ugur: settled after the grace period, his until then. False when it does not wait for him. */
@@ -62,7 +68,7 @@ export function decide(steps: readonly NextStep[], facts: AutopilotFacts): Autop
     const age = facts.stuck[taskId] ?? 0;
     if (age >= facts.ownerGraceSeconds) moves.push({ kind: "settle", taskId });
     // The flow's own note, when the situation has it: what Ugur would have to decide (Schritt 0, 06.12.2026).
-    else hold(`Ein Ticket wartet noch ${Math.ceil((facts.ownerGraceSeconds - age) / 60)} Min. auf deine Entscheidung, danach entscheidet der Autopilot.${reason ? ` Grund: ${reason}` : ""}`);
+    else hold("owner", `Ein Ticket wartet noch ${Math.ceil((facts.ownerGraceSeconds - age) / 60)} Min. auf deine Entscheidung, danach entscheidet der Autopilot.${reason ? ` Grund: ${reason}` : ""}`);
     return true;
   };
   for (const step of steps) {
@@ -71,13 +77,13 @@ export function decide(steps: readonly NextStep[], facts: AutopilotFacts): Autop
         if (!step.targetId) break;
         const age = facts.questionAge[step.targetId] ?? 0;
         if (age >= facts.graceSeconds) moves.push({ kind: "answer", initiativeId: step.targetId });
-        else hold(`Rückfragen warten noch ${Math.ceil((facts.graceSeconds - age) / 60)} Min. auf Ugur, danach nimmt der Autopilot die Vorschläge.`);
+        else hold("owner", `Rückfragen warten noch ${Math.ceil((facts.graceSeconds - age) / 60)} Min. auf Ugur, danach nimmt der Autopilot die Vorschläge.`);
         break;
       }
       case "accept":
         // A ticket waiting for acceptance is a merge: that follows the mode (policy/mode.ts), never the autopilot.
         if (step.targetId && (step.on === "goal" || step.on === "initiative")) moves.push({ kind: "accept", initiativeId: step.targetId, on: step.on });
-        else if (!settle(step.targetId, step.stuck)) hold(step.stuck ? `${step.label}: ${step.stuck}` : `${step.label}. ${step.detail ?? "Wartet auf deinen Merge."}`);
+        else if (!settle(step.targetId, step.stuck)) hold("owner", step.stuck ? `${step.label}: ${step.stuck}` : `${step.label}. ${step.detail ?? "Wartet auf deinen Merge."}`);
         break;
       case "start_sprint":
         if (step.targetId) moves.push({ kind: "start_sprint", sprintId: step.targetId });
@@ -87,26 +93,26 @@ export function decide(steps: readonly NextStep[], facts: AutopilotFacts): Autop
         break;
       case "goal":
         if (facts.withinHours) moves.push({ kind: "start_goal" });
-        else hold("Außerhalb des Betriebsfensters startet der Autopilot keine neue Arbeit.");
+        else hold("hours", "Außerhalb des Betriebsfensters startet der Autopilot keine neue Arbeit.");
         break;
       case "plan":
         // Without a goal there is nothing to plan against; the goal step comes first.
         if (!facts.hasGoal) break;
-        if (facts.initiativesToday >= facts.initiativesPerDay) hold(`Heute schon ${facts.initiativesToday} Vorhaben gestartet; das nächste folgt morgen.`);
-        else if (!facts.withinHours) hold("Außerhalb des Betriebsfensters startet der Autopilot keine neue Arbeit.");
+        if (facts.initiativesToday >= facts.initiativesPerDay) hold("quota", `Heute schon ${facts.initiativesToday} Vorhaben gestartet; das nächste folgt morgen.`);
+        else if (!facts.withinHours) hold("hours", "Außerhalb des Betriebsfensters startet der Autopilot keine neue Arbeit.");
         else moves.push({ kind: "next_initiative" });
         break;
       case "approvals":
-        hold("Einzelne Freigaben warten auf dich (Abhängigkeiten, CI oder Release fragen immer).");
+        hold("owner", "Einzelne Freigaben warten auf dich (Abhängigkeiten, CI oder Release fragen immer).");
         break;
       case "unblock":
-        if (!settle(step.targetId)) hold("Ein blockiertes Ticket braucht dich.");
+        if (!settle(step.targetId)) hold("owner", "Ein blockiertes Ticket braucht dich.");
         break;
       case "autonomy":
         break;
     }
   }
-  return { moves, waiting };
+  return { moves, waiting, why };
 }
 
 /** The brief of an initiative the autopilot starts when nothing is planned: the next milestone of PRODUCT.md. */
@@ -126,6 +132,9 @@ export function autopilotAnswer(question: { proposal: string | null; options: st
   if (proposal) return proposal;
   return question.options[0] ?? DEFAULT_ANSWER;
 }
+
+/** In the note of every ticket the autopilot laid aside, and of the tickets that hung on it: the review finds them by it (U10). */
+export const ASIDE_MARK = "zurück ins Backlog gelegt";
 
 /** Circuit breakers (ADR 0067): failures and steps per day after which a project's autopilot pauses until Ugur resumes. */
 export const FAILURES_PER_DAY = 3;

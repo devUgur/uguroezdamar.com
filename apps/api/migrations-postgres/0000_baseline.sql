@@ -713,7 +713,7 @@ CREATE TABLE project_autopilot (
   last_note TEXT,
   last_tick_at BIGINT,
   updated_by TEXT,
-  updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)), last_reason TEXT,
   PRIMARY KEY (tenant_id, project_id)
 );
 

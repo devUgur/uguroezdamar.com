@@ -15,6 +15,7 @@ import { codeStep, findStep, flowDefinition, flowOf, nextStep, onTicket, produce
 import { DesignRefused, designWanted, publishDesign } from "./design.ts";
 import { PROTECTED_PATHS } from "../approvals.ts";
 import { reportFlow } from "../work/delegation-report.ts";
+import { requestWake, wakeAutopilot } from "../work/wake.ts";
 import { patchIn, REVIEW_STEP } from "./review.ts";
 import { type AppliedPatch, applyPatch, patchProblems } from "../work/plan-patch.ts";
 import { planOf } from "../work/plan.ts";
@@ -50,6 +51,8 @@ function openRun(env: Env, tenantId: string, taskId: string): Promise<WorkflowRu
 
 async function changed(env: Env, run: WorkflowRunRow, status: string, step: string, note?: string) {
   await emit(env, { tenantId: run.tenant_id, taskId: run.task_id, projectId: run.project_id ?? undefined, type: "workflow_updated", data: { workflowRunId: run.id, kind: run.kind, status, step, note } });
+  // A flow that stopped running is an event for the project's autopilot (masterplan R2): it looks once this change is through.
+  if (status !== "running") requestWake(run.tenant_id, run.project_id);
   // Delegated work says in the conversation it came from what it does (orchestration plan O2); a failed note stops nothing.
   await reportFlow(env, run, status, step, note).catch((error: unknown) => console.error("delegation report failed", error instanceof Error ? error.message : error));
 }
@@ -269,6 +272,13 @@ export async function expireApprovals(env: Env): Promise<number> {
  * An open approval keeps the step waiting: the agent resumes after Ugur's decision and ends again later.
  */
 export async function stepFinished(env: Env, input: { tenantId: string; threadId: string; outcome: "done" | "failed" | "cancelled"; output: string }): Promise<boolean> {
+  const handled = await finishStep(env, input);
+  // The event is over: where it ended a flow, the project's autopilot takes the next step now, not with the next tick.
+  await wakeAutopilot(env);
+  return handled;
+}
+
+async function finishStep(env: Env, input: { tenantId: string; threadId: string; outcome: "done" | "failed" | "cancelled"; output: string }): Promise<boolean> {
   const step = await env.DB.prepare(
     "SELECT id, run_id, step, agent_id, attempt FROM workflow_steps WHERE tenant_id = ? AND thread_id = ? AND status IN ('running', 'waiting_approval')",
   )
@@ -884,6 +894,37 @@ export async function startReview(env: Env, tenantId: string, initiativeId: stri
     console.error("review not started", error instanceof Error ? error.message : error);
   }
   return Boolean(await openRun(env, tenantId, initiativeId));
+}
+
+/**
+ * A ticket was laid aside by the autopilot (work/autopilot-moves.ts, settle): the planner reviews its initiative now
+ * and answers with a patch, instead of only after the sprint (U10, the backlog was a dead end). A sprint that lost its
+ * last ticket this way is closed first: it would stay active for ever and hold every sprint behind it. True when a
+ * review started; false when the ticket belongs to no approved plan or a flow of its initiative is open, and then the
+ * review after the sprint reads the same note.
+ */
+export async function replanAside(env: Env, tenantId: string, input: { taskId: string; sprintId: string | null }): Promise<boolean> {
+  let emptied: string | null = null;
+  if (input.sprintId) {
+    const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM tasks WHERE tenant_id = ? AND sprint_id = ? AND kind IN ('story', 'task')").bind(tenantId, input.sprintId).first<{ n: number }>();
+    if (!Number(left?.n ?? 0)) {
+      const closed = await env.DB.prepare("UPDATE sprints SET status = 'done', updated_at = unixepoch() WHERE tenant_id = ? AND id = ? AND status = 'active'").bind(tenantId, input.sprintId).run();
+      const sprint = closed.meta.changes ? await env.DB.prepare("SELECT project_id FROM sprints WHERE tenant_id = ? AND id = ?").bind(tenantId, input.sprintId).first<{ project_id: string }>() : null;
+      if (sprint) {
+        emptied = sprint.project_id;
+        await emit(env, { tenantId, projectId: sprint.project_id, type: "sprint_updated", data: { sprintId: input.sprintId, status: "done", by: "autopilot" } });
+      }
+    }
+  }
+  const initiative = await env.DB.prepare(
+    `SELECT r.task_id FROM tasks t
+       JOIN tasks p ON p.tenant_id = t.tenant_id AND p.id = t.parent_id
+       JOIN workflow_runs r ON r.tenant_id = t.tenant_id AND r.kind = 'planning' AND r.status = 'done' AND r.task_id IN (p.id, p.parent_id)
+      WHERE t.tenant_id = ? AND t.id = ? LIMIT 1`,
+  ).bind(tenantId, input.taskId).first<{ task_id: string }>();
+  if (initiative && (await startReview(env, tenantId, initiative.task_id))) return true;
+  if (emptied) await continuePlan(env, tenantId, emptied);
+  return false;
 }
 
 /** The next sprint of an approved plan in the project begins; a sprint the owner drew up by hand is not started for him. */

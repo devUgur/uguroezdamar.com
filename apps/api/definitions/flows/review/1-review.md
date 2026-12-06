@@ -6,7 +6,7 @@ produces: patch
 brief: plan
 reads: goal, capacity, own-round, sprint-report
 ---
-Ein Sprint dieses Vorhabens ist fertig. Gleiche den Plan mit dem ab, was geliefert ist, und ändere nur, was sich zeigt: Plane nicht neu.
+Ein Sprint dieses Vorhabens ist fertig, oder der Autopilot hat ein Ticket zurückgelegt (dann steht unten „Zurückgelegt“). Gleiche den Plan mit dem ab, was geliefert ist, und ändere nur, was sich zeigt: Plane nicht neu.
 Prüfe: Sind die Abnahmekriterien der fertigen Tickets im Code erfüllt? Fehlt etwas für das Ziel des Vorhabens oder einen Meilenstein der PRODUCT.md? Passt der nächste Sprint noch zur Kapazität und zu dem, was jetzt im Repository steht? Ist ein geplantes Ticket überflüssig geworden?
 Antworte mit einer kurzen Begründung (höchstens 2.000 Zeichen) und „Übergabe:“, dann genau einem Block ```patch mit einer Zeile kompaktem JSON, danach nichts mehr.
 Form: {"ops":[…]}, jede Operation eine von: {"op":"add","key","epic","sprint","title","kind":"story|task","description","acceptanceCriteria":["…"],"points":0.5-5,"priority"?,"dependsOn"?:["…"],"areas":["pfad/"]} · {"op":"move","ticket","sprint"} · {"op":"drop","ticket","reason"} · {"op":"epic","key","title","goal"} · {"op":"sprint","key","name","goal"} (neuer Sprint am Ende).

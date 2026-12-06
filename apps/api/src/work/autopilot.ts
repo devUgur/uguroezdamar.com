@@ -5,11 +5,13 @@ import { withinHours } from "../usage/plan-gate.ts";
 import { planPolicy } from "../usage/plan-policy.ts";
 import { TICKET_FLOWS_SQL } from "../workflow/flows.ts";
 import { type AutopilotMove, decide, FAILURES_PER_DAY, MOVES_PER_DAY, OWNER_GRACE_SECONDS } from "./autopilot-plan.ts";
+import { isWaitCode, type WaitCode } from "./reason.ts";
 import { situationOf } from "./situation.ts";
+import { requestWake } from "./wake.ts";
 
 /**
- * The autopilot (ADR 0067): the motor behind the situation. Every tick of the maintenance clock (15 minutes on
- * Cloudflare) it takes, per project where Ugur switched it on, the first next step the platform may take in his place
+ * The autopilot (ADR 0067): the motor behind the situation. After every event that ends a flow (wake.ts) and with every
+ * tick of the host's clock (every five minutes on Cloudflare, the safety net) it takes, per project where Ugur switched it on, the first next step the platform may take in his place
  * and runs it through the same functions his click runs. One step per project and tick, under a lease, written to a
  * ledger. Circuit breakers pause a project after repeated failures or too many steps in a day; Ugur resumes it by
  * switching it on again. The hard limits of ADR 0040 are untouched: the moves never merge, never release, never touch CI.
@@ -23,6 +25,8 @@ export interface AutopilotSettings {
   pausedAt: number | null;
   pausedReason: string | null;
   lastNote: string | null;
+  /** Why the last tick took no step, as a code (masterplan R3); null after a step. */
+  lastReason: WaitCode | null;
   lastTickAt: number | null;
 }
 
@@ -34,8 +38,8 @@ export interface AutopilotLogEntry {
   at: number;
 }
 
-/** What a move did: done, or nothing to do here after all (the next candidate is tried). */
-export type MoveResult = { done: true; detail: string; move?: string } | { done: false; detail: string };
+/** What a move did: done, or nothing to do here after all (the next candidate is tried); `code` says what it waits for. */
+export type MoveResult = { done: true; detail: string; move?: string } | { done: false; detail: string; code?: WaitCode };
 
 /** The engine's functions the moves call; the default wires the real ones, a test passes its own. */
 export interface AutopilotMoves {
@@ -54,6 +58,7 @@ interface Row {
   paused_at: number | null;
   paused_reason: string | null;
   last_note: string | null;
+  last_reason: string | null;
   last_tick_at: number | null;
 }
 
@@ -65,6 +70,7 @@ const toSettings = (row: Row): AutopilotSettings => ({
   pausedAt: row.paused_at === null ? null : Number(row.paused_at),
   pausedReason: row.paused_reason,
   lastNote: row.last_note,
+  lastReason: isWaitCode(row.last_reason) ? row.last_reason : null,
   lastTickAt: row.last_tick_at === null ? null : Number(row.last_tick_at),
 });
 
@@ -72,7 +78,7 @@ export const autopilotCaller = (tenantId: string): Caller => ({ actor: "autopilo
 
 export async function listAutopilot(env: Env, tenantId: string): Promise<AutopilotSettings[]> {
   const { results } = await env.DB.prepare(
-    "SELECT tenant_id, project_id, enabled, grace_minutes, initiatives_per_day, paused_at, paused_reason, last_note, last_tick_at FROM project_autopilot WHERE tenant_id = ? ORDER BY project_id",
+    "SELECT tenant_id, project_id, enabled, grace_minutes, initiatives_per_day, paused_at, paused_reason, last_note, last_reason, last_tick_at FROM project_autopilot WHERE tenant_id = ? ORDER BY project_id",
   ).bind(tenantId).all<Row>();
   return results.map(toSettings);
 }
@@ -111,8 +117,10 @@ export async function saveAutopilot(
   sets.push("updated_by = ?", "updated_at = unixepoch()");
   await env.DB.prepare(`UPDATE project_autopilot SET ${sets.join(", ")} WHERE tenant_id = ? AND project_id = ?`).bind(...binds, actor, tenantId, projectId).run();
   const row = await env.DB.prepare(
-    "SELECT tenant_id, project_id, enabled, grace_minutes, initiatives_per_day, paused_at, paused_reason, last_note, last_tick_at FROM project_autopilot WHERE tenant_id = ? AND project_id = ?",
+    "SELECT tenant_id, project_id, enabled, grace_minutes, initiatives_per_day, paused_at, paused_reason, last_note, last_reason, last_tick_at FROM project_autopilot WHERE tenant_id = ? AND project_id = ?",
   ).bind(tenantId, projectId).first<Row>();
+  // Switched on: the first step follows this request, not the next tick of the clock (wake.ts).
+  if (input.enabled) requestWake(tenantId, projectId);
   return toSettings(row!);
 }
 
@@ -130,6 +138,8 @@ export interface TickResult {
   move: string | null;
   outcome: "done" | "failed" | "waiting" | "paused" | "busy";
   detail: string;
+  /** Why it waits, as a code; absent when it took a step, failed or another tick held the project. */
+  reason?: WaitCode;
 }
 
 /**
@@ -139,7 +149,7 @@ export interface TickResult {
 export async function runAutopilot(env: Env, options: { tenantId?: string; projectId?: string; now?: number; moves?: AutopilotMoves } = {}): Promise<TickResult[]> {
   const now = Math.floor((options.now ?? Date.now()) / 1000);
   const { results } = await env.DB.prepare(
-    `SELECT a.tenant_id, a.project_id, a.enabled, a.grace_minutes, a.initiatives_per_day, a.paused_at, a.paused_reason, a.last_note, a.last_tick_at
+    `SELECT a.tenant_id, a.project_id, a.enabled, a.grace_minutes, a.initiatives_per_day, a.paused_at, a.paused_reason, a.last_note, a.last_reason, a.last_tick_at
        FROM project_autopilot a JOIN projects p ON p.tenant_id = a.tenant_id AND p.id = a.project_id AND p.status = 'active'
       WHERE a.enabled = 1 AND (? = '' OR a.tenant_id = ?) AND (? = '' OR a.project_id = ?) ORDER BY a.tenant_id, a.project_id`,
   ).bind(options.tenantId ?? "", options.tenantId ?? "", options.projectId ?? "", options.projectId ?? "").all<Row>();
@@ -185,7 +195,7 @@ async function tickProject(
   } finally {
     await env.DB.prepare("UPDATE project_autopilot SET lease_until = NULL, last_tick_at = ? WHERE tenant_id = ? AND project_id = ?").bind(now, tenantId, projectId).run();
   }
-  await env.DB.prepare("UPDATE project_autopilot SET last_note = ? WHERE tenant_id = ? AND project_id = ?").bind(result.detail.slice(0, 500), tenantId, projectId).run();
+  await env.DB.prepare("UPDATE project_autopilot SET last_note = ?, last_reason = ? WHERE tenant_id = ? AND project_id = ?").bind(result.detail.slice(0, 500), result.reason ?? null, tenantId, projectId).run();
   return result;
 }
 
@@ -233,7 +243,7 @@ async function act(
   });
 
   const caller = autopilotCaller(tenantId);
-  const skipped: string[] = [];
+  const skipped: { detail: string; code?: WaitCode }[] = [];
   for (const move of decision.moves) {
     let result: MoveResult;
     try {
@@ -245,7 +255,7 @@ async function act(
       return { projectId, move: move.kind, outcome: "failed", detail };
     }
     if (!result.done) {
-      skipped.push(result.detail);
+      skipped.push({ detail: result.detail, code: result.code });
       continue;
     }
     const name = result.move ?? move.kind;
@@ -253,8 +263,11 @@ async function act(
     await emit(env, { tenantId, projectId, type: "autopilot", data: { move: name, outcome: "done", detail: result.detail } });
     return { projectId, move: name, outcome: "done", detail: result.detail };
   }
-  const detail = decision.waiting ?? skipped[0] ?? "Nichts zu tun: Es läuft, was laufen kann.";
-  return { projectId, move: null, outcome: "waiting", detail };
+  // The first reason that held something back; a move that did not apply says its own. Without either there is nothing to do.
+  if (decision.waiting !== null) return { projectId, move: null, outcome: "waiting", detail: decision.waiting, reason: decision.why ?? "owner" };
+  const skip = skipped[0];
+  if (skip) return { projectId, move: null, outcome: "waiting", detail: skip.detail, reason: skip.code ?? "next_step" };
+  return { projectId, move: null, outcome: "waiting", detail: "Nichts zu tun: Es läuft, was laufen kann.", reason: "nothing" };
 }
 
 /**
@@ -284,5 +297,5 @@ async function pause(env: Env, tenantId: string, projectId: string, reason: stri
   await env.DB.prepare("UPDATE project_autopilot SET paused_at = unixepoch(), paused_reason = ? WHERE tenant_id = ? AND project_id = ?").bind(reason, tenantId, projectId).run();
   await record(env, tenantId, projectId, "pause", null, "done", reason);
   await emit(env, { tenantId, projectId, type: "autopilot", data: { move: "pause", outcome: "done", detail: reason } });
-  return { projectId, move: "pause", outcome: "paused", detail: reason };
+  return { projectId, move: "pause", outcome: "paused", detail: reason, reason: "autopilot_paused" };
 }

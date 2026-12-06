@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Env } from "../apps/api/src/env.ts";
 import { AGENTS } from "../apps/api/src/agents/registry.ts";
 import { SubrequestBudget } from "../apps/api/src/runtime/budget.ts";
@@ -7,6 +7,7 @@ import { toolByName } from "../apps/api/src/tools/registry.ts";
 import { type AutopilotMoves, runAutopilot } from "../apps/api/src/work/autopilot.ts";
 import { type AutopilotFacts, autopilotAnswer, decide, DEFAULT_ANSWER, FAILURES_PER_DAY, NEXT_INITIATIVE_TITLE } from "../apps/api/src/work/autopilot-plan.ts";
 import type { NextStep } from "../apps/api/src/work/situation.ts";
+import { holdWakes } from "../apps/api/src/work/wake.ts";
 import { stepFinished } from "../apps/api/src/workflow/engine.ts";
 import { apiHarness, aroundTheClock } from "./_helpers/api-env.ts";
 
@@ -18,6 +19,11 @@ import { apiHarness, aroundTheClock } from "./_helpers/api-env.ts";
  */
 const OWNER = { "x-portal-scopes": "organization:write,github:write" };
 const MINUTE = 60_000;
+
+// These tests are about the tick itself, with their own clock and moves: the wake-up call after an event (work/wake.ts,
+// tests/scenario-wake.test.ts) would take the steps before the tick they check.
+beforeEach(() => holdWakes(true));
+afterEach(() => holdWakes(false));
 
 const facts = (over: Partial<AutopilotFacts> = {}): AutopilotFacts => ({
   now: 0, questionAge: {}, graceSeconds: 1_800, withinHours: true, hasGoal: true, initiativesToday: 0, initiativesPerDay: 2, stuck: {}, ownerGraceSeconds: 7_200, ...over,

@@ -2,12 +2,17 @@ import type { Env } from "../env.ts";
 import type { TargetKind } from "./choices.ts";
 import { listProjectPolicies } from "../policy/engine.ts";
 import { onTicket } from "../workflow/flows.ts";
+import { areaConflict, budgetBlock, capacityBlock, parseAreas } from "./limits.ts";
+import { idleReason, isWaitCode, projectWait, type TicketHold, type TicketWait, ticketWait, type WaitReason } from "./reason.ts";
 
 /**
  * The situation (flow-plan.md, K3): what is due in each project and in the firm, computed by the platform from its own
  * tables, without a model and without tokens. Agents read it with the tool `situation` and turn it into a choice for
  * Ugur; the office shows its first steps as "Jetzt dran". The order of `next` is the platform's recommendation: what
  * waits for Ugur first, then what he can start, then what is missing.
+ *
+ * It also says why something stands still (platform masterplan, R3; reason.ts): one reason per project, per ticket that
+ * does not run, and one for whoever is free.
  */
 
 /** What a next step does; the office runs most of them with one click (K4). */
@@ -40,6 +45,10 @@ export interface ProjectSituation {
   activeSprint: { id: string; name: string; goal: string | null } | null;
   waitingForOwner: number;
   next: NextStep[];
+  /** Why the project stands still; null while somebody works in it. */
+  waiting: WaitReason | null;
+  /** Its tickets that do not run, each with its reason; at most twenty. */
+  waits: TicketWait[];
 }
 
 export interface Situation {
@@ -49,6 +58,8 @@ export interface Situation {
   machinesOnline: number;
   /** The most important steps across the scope, at most five, the first is the recommendation. */
   next: NextStep[];
+  /** Why whoever is free has no work, over all projects of the scope. */
+  idle: WaitReason;
 }
 
 const MAX_NEXT = 5;
@@ -58,24 +69,28 @@ const WAITING: Record<string, string> = { planning: "Planung", delivery: "Liefer
 interface Rows {
   projects: { id: string; name: string; goal_at: number | null }[];
   counts: { project_id: string; status: string; n: number }[];
-  tasks: { id: string; project_id: string; title: string; status: string; sprint_id: string | null; role: string | null }[];
+  tasks: { id: string; project_id: string; title: string; status: string; sprint_id: string | null; role: string | null; areas?: string | null }[];
   questions: { initiative_id: string; project_id: string; title: string; n: number }[];
   workflows: { task_id: string; project_id: string; title: string; kind: string; status: string; note?: string | null }[];
   approvals: { project_id: string; n: number }[];
   sprints: { id: string; project_id: string; name: string; goal: string | null; status: string }[];
   /** Projects in which an initiative is being planned, drafted or reviewed right now. */
   planning: { project_id: string; n: number }[];
+  /** Flows that run; `parked` is the reason of one that waits for a machine or a plan (workflow/waits.ts). */
+  running?: { task_id: string; project_id: string; title: string; kind: string; parked: string | null }[];
+  /** Ready tickets with a dependency that is not done, and that dependency. */
+  held?: { task_id: string; project_id: string; title: string; status: string }[];
 }
 
 async function read(env: Env, tenantId: string, projectId: string): Promise<Rows> {
   const scoped = (column: string) => `(? = '' OR ${column} = ?)`;
   const bind = [tenantId, projectId, projectId];
-  const [projects, counts, tasks, questions, workflows, approvals, sprints, planning] = await Promise.all([
+  const [projects, counts, tasks, questions, workflows, approvals, sprints, planning, running, held] = await Promise.all([
     env.DB.prepare(`SELECT id, name, goal_at FROM projects WHERE tenant_id = ? AND status = 'active' AND ${scoped("id")} ORDER BY name`).bind(...bind).all<Rows["projects"][number]>(),
     env.DB.prepare(`SELECT project_id, status, COUNT(*) AS n FROM tasks WHERE tenant_id = ? AND kind IN ('task', 'story') AND status <> 'done' AND ${scoped("project_id")} GROUP BY project_id, status`)
       .bind(...bind).all<Rows["counts"][number]>(),
     env.DB.prepare(
-      `SELECT id, project_id, title, status, sprint_id, role FROM tasks WHERE tenant_id = ? AND kind IN ('task', 'story') AND status IN ('ready', 'blocked') AND ${scoped("project_id")}
+      `SELECT id, project_id, title, status, sprint_id, role, areas FROM tasks WHERE tenant_id = ? AND kind IN ('task', 'story') AND status IN ('ready', 'blocked') AND ${scoped("project_id")}
         ORDER BY CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, created_at LIMIT 60`,
     ).bind(...bind).all<Rows["tasks"][number]>(),
     env.DB.prepare(
@@ -96,6 +111,17 @@ async function read(env: Env, tenantId: string, projectId: string): Promise<Rows
       `SELECT t.project_id, COUNT(*) AS n FROM workflow_runs w JOIN tasks t ON t.tenant_id = w.tenant_id AND t.id = w.task_id
         WHERE w.tenant_id = ? AND t.kind = 'initiative' AND w.status IN ('running', 'waiting_owner', 'awaiting_acceptance') AND ${scoped("t.project_id")} GROUP BY t.project_id`,
     ).bind(...bind).all<Rows["planning"][number]>(),
+    env.DB.prepare(
+      `SELECT w.task_id, t.project_id, t.title, w.kind, (SELECT x.reason FROM workflow_waits x WHERE x.tenant_id = w.tenant_id AND x.run_id = w.id) AS parked
+         FROM workflow_runs w JOIN tasks t ON t.tenant_id = w.tenant_id AND t.id = w.task_id
+        WHERE w.tenant_id = ? AND w.status = 'running' AND ${scoped("t.project_id")} ORDER BY w.updated_at LIMIT 100`,
+    ).bind(...bind).all<NonNullable<Rows["running"]>[number]>(),
+    env.DB.prepare(
+      `SELECT d.task_id, t.project_id, b.title, b.status FROM task_dependencies d
+         JOIN tasks t ON t.tenant_id = d.tenant_id AND t.id = d.task_id
+         JOIN tasks b ON b.tenant_id = d.tenant_id AND b.id = d.depends_on
+        WHERE d.tenant_id = ? AND t.status = 'ready' AND b.status <> 'done' AND ${scoped("t.project_id")} LIMIT 100`,
+    ).bind(...bind).all<NonNullable<Rows["held"]>[number]>(),
   ]);
   return {
     projects: projects.results,
@@ -106,6 +132,8 @@ async function read(env: Env, tenantId: string, projectId: string): Promise<Rows
     approvals: approvals.results,
     sprints: sprints.results,
     planning: planning.results,
+    running: running.results,
+    held: held.results,
   };
 }
 
@@ -170,6 +198,40 @@ export function nextSteps(project: { id: string; name: string; autonomy: string;
 
 const autopilotOf = (row: { paused_at: number | null } | undefined): ProjectSituation["autopilot"] => (!row ? "off" : row.paused_at === null ? "on" : "paused");
 
+const MAX_WAITS = 20;
+/** For how many ready tickets the limits are asked (a few queries each). */
+const MAX_HOLDS = 6;
+
+/**
+ * The tickets of one project that do not run, each with its reason (reason.ts): what waits for Ugur, what is parked,
+ * and the ready tickets of the active sprint (or without a sprint). Pure. `holds` says, by ticket, what work/limits.ts
+ * has against one that could start.
+ */
+export function ticketWaits(projectId: string, rows: Pick<Rows, "tasks" | "workflows" | "sprints" | "running" | "held">, project: WaitReason | null, holds: ReadonlyMap<string, TicketHold> = new Map()): TicketWait[] {
+  const mine = <T extends { project_id: string }>(list: T[] | undefined) => (list ?? []).filter((row) => row.project_id === projectId);
+  const active = mine(rows.sprints).find((sprint) => sprint.status === "active");
+  const out: TicketWait[] = [];
+  const seen = new Set<string>();
+  const around = { project, hold: null };
+  const add = (entry: TicketWait | null) => {
+    if (!entry || seen.has(entry.taskId)) return;
+    seen.add(entry.taskId);
+    out.push(entry);
+  };
+  for (const flow of mine(rows.workflows).filter((row) => onTicket(row.kind))) {
+    add(ticketWait({ id: flow.task_id, title: flow.title, projectId, status: "", flow: { status: flow.status, note: flow.note ?? null, parked: null }, heldBy: null }, around));
+  }
+  for (const flow of mine(rows.running).filter((row) => row.parked && onTicket(row.kind))) {
+    add(ticketWait({ id: flow.task_id, title: flow.title, projectId, status: "", flow: { status: "running", note: null, parked: flow.parked }, heldBy: null }, around));
+  }
+  const runs = new Set(mine(rows.running).map((row) => row.task_id));
+  for (const task of mine(rows.tasks).filter((row) => !runs.has(row.id) &&(row.status === "blocked" || !row.sprint_id || row.sprint_id === active?.id))) {
+    const heldBy = mine(rows.held).find((row) => row.task_id === task.id) ?? null;
+    add(ticketWait({ id: task.id, title: task.title, projectId, status: task.status, flow: null, heldBy: heldBy ? { title: heldBy.title, status: heldBy.status } : null }, { project, hold: holds.get(task.id) ?? null }));
+  }
+  return out.slice(0, MAX_WAITS);
+}
+
 /** The order across projects: what waits for Ugur before what he can start, before what is missing. */
 const RANK: Record<NextKind, number> = { answer_questions: 0, accept: 1, approvals: 2, unblock: 3, start_sprint: 4, start_task: 5, goal: 6, autonomy: 7, plan: 8 };
 
@@ -178,23 +240,56 @@ export async function situationOf(env: Env, tenantId: string, projectId = ""): P
     read(env, tenantId, projectId),
     listProjectPolicies(env.DB, tenantId),
     env.DB.prepare("SELECT COUNT(*) AS n FROM execution_nodes WHERE tenant_id = ? AND status = 'online'").bind(tenantId).first<{ n: number }>(),
-    env.DB.prepare("SELECT project_id, paused_at FROM project_autopilot WHERE tenant_id = ? AND enabled = 1").bind(tenantId).all<{ project_id: string; paused_at: number | null }>(),
+    env.DB.prepare("SELECT project_id, paused_at, paused_reason, last_reason, last_note FROM project_autopilot WHERE tenant_id = ? AND enabled = 1")
+      .bind(tenantId).all<{ project_id: string; paused_at: number | null; paused_reason: string | null; last_reason: string | null; last_note: string | null }>(),
   ]);
+  // A ready ticket of an active sprint that could start and did not: the owner's limit, his budget or a running ticket
+  // in the same areas says why, the checks of startDelivery (work/limits.ts). Asked for a few such tickets only.
+  const activeSprints = new Set(rows.sprints.filter((sprint) => sprint.status === "active").map((sprint) => sprint.id));
+  const startable = rows.tasks
+    .filter((task) => task.status === "ready" && task.sprint_id && activeSprints.has(task.sprint_id) && !(rows.held ?? []).some((row) => row.task_id === task.id))
+    .slice(0, MAX_HOLDS);
+  const holds = new Map<string, TicketHold>();
+  await Promise.all(
+    startable.map(async (task) => {
+      const areas = parseAreas(task.areas);
+      const full = (await capacityBlock(env, tenantId, task.project_id, areas)) ?? (await budgetBlock(env, tenantId, task.project_id, task.id))?.message;
+      if (full) return void holds.set(task.id, { code: "quota", text: full });
+      const overlap = await areaConflict(env, tenantId, task.project_id, areas);
+      if (overlap) holds.set(task.id, { code: "dependency", text: overlap });
+    }),
+  ).catch((error: unknown) => console.error("[situation] limits not read", error instanceof Error ? error.message : error));
   const projects = rows.projects.map((row): ProjectSituation => {
     const counts = Object.fromEntries(rows.counts.filter((count) => count.project_id === row.id).map((count) => [count.status, Number(count.n)]));
     const autonomy = policies.find((policy) => policy.projectId === row.id)?.level ?? "manual";
     const active = rows.sprints.find((sprint) => sprint.project_id === row.id && sprint.status === "active");
     const next = nextSteps({ id: row.id, name: row.name, autonomy, hasGoal: row.goal_at !== null }, rows, counts);
+    const pilot = pilots.results.find((entry) => entry.project_id === row.id);
+    const flows = (rows.running ?? []).filter((flow) => flow.project_id === row.id);
+    const waiting = projectWait({
+      id: row.id,
+      name: row.name,
+      hasGoal: row.goal_at !== null,
+      steps: next,
+      working: flows.filter((flow) => !flow.parked).length,
+      parked: flows.find((flow) => flow.parked)?.parked ?? null,
+      autopilot: autopilotOf(pilot),
+      pausedReason: pilot?.paused_reason ?? null,
+      lastReason: isWaitCode(pilot?.last_reason) ? pilot.last_reason : null,
+      lastNote: pilot?.last_note ?? null,
+    });
     return {
       id: row.id,
       name: row.name,
       autonomy,
-      autopilot: autopilotOf(pilots.results.find((pilot) => pilot.project_id === row.id)),
+      autopilot: autopilotOf(pilot),
       hasGoal: row.goal_at !== null,
       tasks: counts,
       activeSprint: active ? { id: active.id, name: active.name, goal: active.goal } : null,
       waitingForOwner: next.filter((step) => RANK[step.kind] <= RANK.approvals).length,
       next,
+      waiting,
+      waits: ticketWaits(row.id, rows, waiting, holds),
     };
   });
   // One step per project first, so that no project hides the others; then the rest, by rank.
@@ -206,5 +301,6 @@ export async function situationOf(env: Env, tenantId: string, projectId = ""): P
     projects,
     machinesOnline: Number(machines?.n ?? 0),
     next: [...firsts.sort(byRank), ...rest.sort(byRank)].slice(0, MAX_NEXT),
+    idle: idleReason(projects),
   };
 }

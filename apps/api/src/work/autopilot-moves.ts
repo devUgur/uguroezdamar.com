@@ -1,10 +1,10 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { approveGoal, reviseGoal, startGoal } from "../projects/goal.ts";
-import { approveGate, approvePlanning, approveReview, atGate, cancelWorkflow, continueSprint, escalateToTeam, retryWorkflow, skipReview, startDelivery, startSprint, WorkflowError } from "../workflow/engine.ts";
+import { approveGate, approvePlanning, approveReview, atGate, cancelWorkflow, continueSprint, escalateToTeam, replanAside, retryWorkflow, skipReview, startDelivery, startSprint, WorkflowError } from "../workflow/engine.ts";
 import { codeStep, flowDefinition, TICKET_FLOWS_SQL } from "../workflow/flows.ts";
 import type { AutopilotMoves, MoveResult } from "./autopilot.ts";
-import { type AutopilotMove, autopilotAnswer, NEXT_INITIATIVE_BRIEF, NEXT_INITIATIVE_TITLE } from "./autopilot-plan.ts";
+import { ASIDE_MARK, type AutopilotMove, autopilotAnswer, NEXT_INITIATIVE_BRIEF, NEXT_INITIATIVE_TITLE } from "./autopilot-plan.ts";
 import { createInitiative } from "./initiatives.ts";
 import { answerOptions } from "./questions.ts";
 import { transitionTask } from "./transition.ts";
@@ -18,10 +18,15 @@ import { transitionTask } from "./transition.ts";
 /** A stuck step is tried again at most this often. */
 const RETRY_AFTER_SECONDS = 6 * 3_600;
 
-const notApplicable = (error: unknown): MoveResult | null => (error instanceof WorkflowError && (error.status === 409 || error.status === 429) ? { done: false, detail: error.message } : null);
+/** A full team or a used-up budget (429) is a wait for quota; a state that changed meanwhile (409) is tried again with the next tick. */
+const notApplicable = (error: unknown): MoveResult | null =>
+  error instanceof WorkflowError && (error.status === 409 || error.status === 429) ? { done: false, detail: error.message, code: error.status === 429 ? "quota" : "next_step" } : null;
 
 async function accept(env: Env, caller: Caller, projectId: string, initiativeId: string): Promise<MoveResult> {
-  const run = await env.DB.prepare("SELECT kind, status FROM workflow_runs WHERE tenant_id = ? AND task_id = ? ORDER BY created_at DESC, updated_at DESC LIMIT 1")
+  // The open flow first: a review that starts within a second of its planning's end is otherwise not told apart from it.
+  const run = await env.DB.prepare(
+    "SELECT kind, status FROM workflow_runs WHERE tenant_id = ? AND task_id = ? ORDER BY CASE WHEN status IN ('running', 'waiting_owner', 'awaiting_acceptance') THEN 0 ELSE 1 END, created_at DESC, updated_at DESC LIMIT 1",
+  )
     .bind(caller.tenantId, initiativeId)
     .first<{ kind: string; status: string }>();
   if (!run) return { done: false, detail: "Kein Ablauf zu diesem Vorhaben." };
@@ -31,7 +36,7 @@ async function accept(env: Env, caller: Caller, projectId: string, initiativeId:
     const recent = await env.DB.prepare("SELECT 1 FROM autopilot_log WHERE tenant_id = ? AND target_id = ? AND move = 'retry' AND created_at > unixepoch() - ?")
       .bind(caller.tenantId, initiativeId, RETRY_AFTER_SECONDS)
       .first();
-    if (recent) return { done: false, detail: "Ein hängender Ablauf wurde schon erneut versucht; jetzt braucht er dich." };
+    if (recent) return { done: false, detail: "Ein hängender Ablauf wurde schon erneut versucht; jetzt braucht er dich.", code: "owner" };
     await retryWorkflow(env, caller, initiativeId, "Der Autopilot startet den Schritt erneut, nachdem er hängen geblieben war. Prüfe zuerst, woran es lag.");
     return { done: true, move: "retry", detail: "Hängenden Ablauf erneut gestartet." };
   }
@@ -68,7 +73,7 @@ async function accept(env: Env, caller: Caller, projectId: string, initiativeId:
           return { done: true, move: "skip_review", detail: `Patch passte nicht (${error.message.slice(0, 200)}); ohne Änderung weiter.` };
         }
       default:
-        return { done: false, detail: `${run.kind} nimmt Ugur ab.` };
+        return { done: false, detail: `${run.kind} nimmt Ugur ab.`, code: "owner" };
     }
   } catch (error) {
     const skip = notApplicable(error);
@@ -104,7 +109,7 @@ export function lastRoundNote(reason: string): string {
   return [
     `Ugur hat in der Frist nicht entschieden; der Autopilot gibt diesem Ticket eine letzte Runde. Es wartete, weil: ${reason.slice(0, 1_500)}`,
     "Liefere, was ohne Ugur geht, und erfülle die Abnahmekriterien, soweit sie ohne ihn prüfbar sind. Braucht ein Teil wirklich Ugur (eine Messung am Gerät, ein Zugang, eine Entscheidung), behaupte ihn nicht: Schreib ihn in die Übergabe, mit dem, was er tun muss.",
-    "Kommt das Ticket auch so nicht durch, legt der Autopilot es mit diesem Grund zurück ins Backlog, und der Rückblick nach dem Sprint plant es neu ein.",
+    "Kommt das Ticket auch so nicht durch, legt der Autopilot es mit diesem Grund zurück ins Backlog, und der Planer plant es sofort neu ein.",
   ].join("\n\n");
 }
 
@@ -118,11 +123,11 @@ interface SettleTask {
 
 /**
  * The ticket and the tickets of its sprint that depend on it, directly or through others, go back to the backlog and
- * out of the sprint, each with its reason. The sprint can then finish, and its review plans them again (ADR 0059, Z4).
- * Returns how many tickets moved.
+ * out of the sprint, each with its reason. The sprint can then finish, and the planner plans them again at once
+ * (engine.ts, replanAside; U10). Returns how many tickets moved.
  */
 async function layAside(env: Env, tenantId: string, task: SettleTask, reason: string): Promise<number> {
-  const note = `Vom Autopiloten zurück ins Backlog gelegt, nachdem es zu lange auf Ugur wartete: ${reason}`.slice(0, 5_000);
+  const note = `Vom Autopiloten ${ASIDE_MARK}, nachdem es zu lange auf Ugur wartete: ${reason}`.slice(0, 5_000);
   let moved = await transitionTask(env, {
     tenantId, taskId: task.id, from: "any", to: "backlog", source: "workflow", actor: "autopilot", reason: "wartete zu lange auf Ugur",
     set: { sql: "sprint_id = NULL, output = ?", binds: [note] },
@@ -141,7 +146,7 @@ async function layAside(env: Env, tenantId: string, task: SettleTask, reason: st
   if (dependents.length) {
     moved += await transitionTask(env, {
       tenantId, where: { sql: `id IN (${dependents.map(() => "?").join(", ")})`, binds: dependents }, from: "any", to: "backlog", source: "workflow", actor: "autopilot",
-      reason: "hängt an einem zurückgelegten Ticket", set: { sql: "sprint_id = NULL, output = ?", binds: [`Hängt an „${task.title}“, das der Autopilot zurück ins Backlog gelegt hat.`] },
+      reason: "hängt an einem zurückgelegten Ticket", set: { sql: "sprint_id = NULL, output = ?", binds: [`Hängt an „${task.title}“, das der Autopilot ${ASIDE_MARK} hat.`] },
     });
   }
   return moved;
@@ -150,7 +155,8 @@ async function layAside(env: Env, tenantId: string, task: SettleTask, reason: st
 /**
  * A ticket waited for Ugur's decision beyond its grace period (platform masterplan, R1). A quick job that grew too big
  * goes to the team, as his click would send it. Any other flow gets one last round with the reason; when that round
- * ends with Ugur again, or the ticket is blocked without a flow, it goes back to the backlog with the reason.
+ * ends with Ugur again, or the ticket is blocked without a flow, it goes back to the backlog with the reason, and the
+ * planner gets it at once: the backlog is no dead end (U10).
  */
 async function settle(env: Env, caller: Caller, taskId: string): Promise<MoveResult> {
   const task = await env.DB.prepare("SELECT id, title, status, sprint_id, output FROM tasks WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, taskId).first<SettleTask>();
@@ -178,8 +184,13 @@ async function settle(env: Env, caller: Caller, taskId: string): Promise<MoveRes
   }
   const moved = await layAside(env, caller.tenantId, task, reason);
   if (task.sprint_id) await continueSprint(env, caller.tenantId, task.sprint_id);
+  // Not only after the sprint: the planner reads the reason now and patches the plan (a failure leaves it to the review after the sprint).
+  const replanned = await replanAside(env, caller.tenantId, { taskId: task.id, sprintId: task.sprint_id }).catch((error: unknown) => {
+    console.error("[autopilot] laid-aside ticket not planned again", error instanceof Error ? error.message : error);
+    return false;
+  });
   const others = moved > 1 ? ` (mit ${moved - 1} abhängigen)` : "";
-  return { done: true, move: "lay_aside", detail: `„${task.title}“ zurück ins Backlog gelegt${others}: ${reason.slice(0, 200)}` };
+  return { done: true, move: "lay_aside", detail: `„${task.title}“ zurück ins Backlog gelegt${others}${replanned ? "; der Planer plant neu" : ""}: ${reason.slice(0, 200)}` };
 }
 
 /** The autopilot's last initiative planned nothing: the goal is reached or unclear, and planning again would only repeat it. */
@@ -204,7 +215,7 @@ export const engineMoves: AutopilotMoves = {
         case "start_sprint": {
           const started = await startSprint(env, caller.tenantId, move.sprintId);
           const sprint = await env.DB.prepare("SELECT status FROM sprints WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, move.sprintId).first<{ status: string }>();
-          if (sprint?.status !== "active") return { done: false, detail: "Der Sprint wartet auf einen anderen, der noch läuft." };
+          if (sprint?.status !== "active") return { done: false, detail: "Der Sprint wartet auf einen anderen, der noch läuft.", code: "dependency" };
           return { done: true, detail: started ? "Sprint gestartet, erstes Ticket läuft." : "Sprint gestartet." };
         }
         case "start_task":
@@ -217,7 +228,7 @@ export const engineMoves: AutopilotMoves = {
           return { done: true, detail: "Ziel und Bestandsaufnahme beim Product Owner gestartet." };
         case "next_initiative": {
           if (await lastPlanWasEmpty(env, caller.tenantId, projectId)) {
-            return { done: false, detail: "Der letzte Plan des Autopiloten war leer: Ziel erreicht oder unklar. Ändere PRODUCT.md oder beschreibe einen Wunsch." };
+            return { done: false, detail: "Der letzte Plan des Autopiloten war leer: Ziel erreicht oder unklar. Ändere PRODUCT.md oder beschreibe einen Wunsch.", code: "nothing" };
           }
           const created = await createInitiative(env, caller, { projectId, title: NEXT_INITIATIVE_TITLE, brief: NEXT_INITIATIVE_BRIEF });
           if ("error" in created) throw new Error(created.error);

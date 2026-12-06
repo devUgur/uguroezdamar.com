@@ -20,6 +20,7 @@ import { githubStatus } from "./github/credentials.ts";
 import { handleInbox } from "./github/inbox.ts";
 import type { BackgroundPort } from "./platform/ports.ts";
 import { handleGithubWebhook } from "./github/webhook.ts";
+import { wakeAutopilot } from "./work/wake.ts";
 import { listRepositories, ProjectError, registerProject, unregisterProject } from "./projects/repositories.ts";
 import { handleProjects } from "./projects/routes.ts";
 import { ACTIVITY_EVENT_TYPES, activityOfEvent, beginsActivity, storedPhaseOf } from "./office/activity.ts";
@@ -771,7 +772,15 @@ export default {
     if (url.pathname === "/schemas/platform.json" && request.method === "GET") return platformSchema();
     if (!url.pathname.startsWith("/api/")) return json({ service: "uguroezdamar-api", env: env.API_ENV || "production" });
     try {
-      return await handleApi(request, env, url);
+      const response = await handleApi(request, env, url);
+      // A request that changed something may have ended a flow or picked a mode: the autopilot of that project looks
+      // now (masterplan R2), after the answer, as the clock would within five minutes.
+      if (request.method !== "GET") {
+        const wake = wakeAutopilot(env);
+        if (background?.waitUntil) background.waitUntil(wake);
+        else void wake;
+      }
+      return response;
     } catch (error) {
       console.error("api error", error);
       return json({ error: error instanceof Error ? error.message : "Interner Fehler" }, 500);

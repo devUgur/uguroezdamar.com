@@ -1,6 +1,8 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { type CoderAccount, coderOutKey, type NodeCoder, safeAccounts, safeClis, safeCoders, SEEN_WITHIN_SECONDS } from "../nodes/port.ts";
+import { idleReason, type WaitReason } from "./reason.ts";
+import { situationOf } from "./situation.ts";
 
 /**
  * Seats (office master plan, S2): the places where tickets are implemented. Every paired machine is one seat with its
@@ -72,6 +74,8 @@ export interface Seat {
   conversations: string[];
   /** The conversation this machine's CLI answers right now (ADR 0055); it takes no ticket meanwhile. Null otherwise. */
   answering: string | null;
+  /** Why a seat that is ready has no ticket (masterplan R3); null for a seat that works or cannot take one. Set by GET /api/seats. */
+  idle?: WaitReason | null;
 }
 
 interface NodeRow {
@@ -264,9 +268,26 @@ function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 }
 
-/** GET /api/seats: the workplaces of the tenant, for the Office and its inspector. */
+/** A project as the reason of a free seat needs it. */
+type ProjectWait = { id: string; name: string; waiting: WaitReason | null };
+
+/** Every ready seat with the reason it has no ticket: over the project it is bound to, else over all. Pure. */
+export function withIdle(seats: readonly Seat[], projects: readonly ProjectWait[]): Seat[] {
+  return seats.map((seat) => {
+    if (seat.readiness.state !== "ready") return { ...seat, idle: null };
+    const bound = seat.projectId ? projects.filter((project) => project.id === seat.projectId) : [];
+    return { ...seat, idle: idleReason(bound.length ? bound : projects) };
+  });
+}
+
+/**
+ * GET /api/seats: the workplaces of the tenant, for the Office and its inspector. With the reason for whoever is free
+ * (masterplan R3): `idle` per ready seat and for the firm, and `projects` with why each one stands still.
+ */
 export async function handleSeats(request: Request, env: Env, caller: Caller, path: string): Promise<Response | null> {
   if (path !== "/api/seats") return null;
   if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
-  return json({ seats: await listSeats(env, caller.tenantId) });
+  const [seats, situation] = await Promise.all([listSeats(env, caller.tenantId), situationOf(env, caller.tenantId)]);
+  const projects = situation.projects.map(({ id, name, waiting }) => ({ id, name, waiting }));
+  return json({ seats: withIdle(seats, projects), idle: situation.idle, projects });
 }
