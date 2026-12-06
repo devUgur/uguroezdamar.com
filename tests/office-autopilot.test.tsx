@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { AutopilotProject } from "../apps/office/src/features/autonomy/types";
 import type { ProjectRun } from "../apps/office/src/features/projects/types";
 
-vi.mock("../apps/office/src/features/autonomy/actions", () => ({ setGrace: async () => null, setAutonomy: async () => null, setLimit: async () => null }));
+vi.mock("../apps/office/src/features/autonomy/actions", () => ({ setGrace: async () => null, setAutonomy: async () => null }));
 vi.mock("../apps/office/src/features/projects/mode-actions", () => ({ setProjectMode: async () => null }));
 const { AutopilotBlock } = await import("../apps/office/src/features/autonomy/ui/AutopilotBlock");
 const { ProjectMode } = await import("../apps/office/src/features/projects/ui/ProjectMode");

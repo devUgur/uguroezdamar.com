@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@ugur/core";
 import { Settings2Icon } from "lucide-react";
 import { StageBackdrop, useIsMobile } from "@ugur/ui";
@@ -13,9 +13,11 @@ import { DRAWER_MS } from "@/src/ui/menuFrame";
 import { useStage } from "@/src/ui/stage";
 import { soleWindow } from "@/src/ui/window/control";
 import { StageWindow } from "@/src/ui/window/StageWindow";
+import { scopeInAddress, withScope } from "@/src/lib/scope";
 import { isCurrent, OVERVIEW, SETTINGS } from "@/src/lib/settingsMenu";
+import { ScopeBar, type ScopeProject } from "./ScopeBar";
 
-function Menu({ pathname }: { pathname: string }) {
+function Menu({ pathname, scope }: { pathname: string; scope: string | null }) {
   return (
     <nav
       aria-label="Einstellungen"
@@ -30,7 +32,7 @@ function Menu({ pathname }: { pathname: string }) {
             return (
               <Link
                 key={section.path}
-                href={section.path}
+                href={withScope(section.path, scope)}
                 aria-current={current ? "page" : undefined}
                 className={cn(
                   "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm whitespace-nowrap transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&_svg]:size-4 [&_svg]:shrink-0",
@@ -68,9 +70,12 @@ function usePlace(): { place: HTMLElement | null; setOwn: (element: HTMLElement 
 }
 
 /** The settings as a menu of the office: on the same stage as the board, beside the inspector, over a world that goes on. */
-export function SettingsFrame({ stage, children }: { stage: string; children: ReactNode }) {
+export function SettingsFrame({ stage, projects, children }: { stage: string; projects: ScopeProject[]; children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
+  const search = useSearchParams().toString();
+  // The chosen project stays chosen from page to page (structure plan 3.5).
+  const scope = scopeInAddress(pathname, new URLSearchParams(search));
   const { place, setOwn } = usePlace();
   const scroller = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(true);
@@ -106,8 +111,9 @@ export function SettingsFrame({ stage, children }: { stage: string; children: Re
         toolbar={<span className="hidden max-w-full truncate rounded-full border border-border/60 px-2 py-0.5 font-mono text-xs text-muted-foreground @md:inline">{stage}</span>}
       >
         <div className="flex min-h-0 flex-1 flex-col @4xl:flex-row">
-          <Menu pathname={pathname} />
+          <Menu pathname={pathname} scope={scope} />
           <div ref={scroller} className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 [scrollbar-width:thin] @4xl:p-6">
+            <ScopeBar projects={projects} pathname={pathname} search={search} />
             {children}
           </div>
         </div>

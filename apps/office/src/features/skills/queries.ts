@@ -7,9 +7,13 @@ import type { Named, SkillsOverview, SkillsPageData } from "./types";
 
 const AGENT = /^[a-z0-9-]{1,60}$/;
 
-/** /settings/skills: what reaches the chosen employee (or everyone), the team and the projects to install for. */
+/**
+ * /settings/skills: what reaches the chosen employee (or everyone), the team and the projects to install for. Inside
+ * of a project (structure plan 3.5) only what holds there: installs for that project and those for every project.
+ */
 export async function getSkills(
   agent: string | undefined,
+  project: string | null = null,
 ): Promise<SkillsPageData> {
   const agentId = agent && AGENT.test(agent) ? agent : null;
   const { email, canManage } = await requireSession(
@@ -25,8 +29,10 @@ export async function getSkills(
       agentsApi<Named[]>("/api/projects", email),
     ]);
     const team = agents.map(({ id, name }) => ({ id, name }));
+    const scope = project && projects.some(({ id }) => id === project) ? project : null;
     return {
-      data,
+      data: scope ? { ...data, installs: data.installs.filter((install) => install.projectId === null || install.projectId === scope) } : data,
+      scope,
       team,
       projects: projects.map(({ id, name }) => ({ id, name })),
       agentId: team.some((member) => member.id === agentId) ? agentId : null,
@@ -36,6 +42,7 @@ export async function getSkills(
   } catch (error) {
     return {
       data: null,
+      scope: null,
       team: [],
       projects: [],
       agentId: null,

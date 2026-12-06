@@ -18,19 +18,6 @@ export async function setAutonomy(_: ActionState | null, form: FormData): Promis
   });
 }
 
-/** Holds one employee below the level of the projects, everywhere; "none" removes the limit (ADR 0054). */
-export async function setLimit(_: ActionState | null, form: FormData): Promise<ActionState> {
-  return ownerAction("organization:write", async ({ actor, scopes }) => {
-    const agentId = field(form, "agentId");
-    const chosen = field(form, "level");
-    const level = chosen === "none" ? null : (chosen as Level);
-    if (!PROJECT_ID.test(agentId) || (level !== null && !LEVEL[level])) throw new Error("Ungültige Angabe.");
-    await agentsApi(`/api/agents/${agentId}/policy`, actor, { method: "PUT", body: { projectId: null, level, version: Number(field(form, "version")) }, scopes });
-    revalidatePath("/settings/autonomy");
-    return level ? `Grenze: höchstens ${LEVEL[level].label}.` : "Grenze entfernt.";
-  });
-}
-
 /** How long a question waits for the owner before the platform answers it with its proposal (ADR 0067). The mode itself is set on the project's page. */
 export async function setGrace(_: ActionState | null, form: FormData): Promise<ActionState> {
   return ownerAction("organization:write", async ({ actor, scopes }) => {

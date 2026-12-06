@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Badge } from "@ugur/ui";
 import { MODE, modeOf } from "@/src/lib/mode";
+import { projectFile } from "@/src/lib/scope";
 import { ActionForm, InstantSelect } from "@/src/ui/ActionForm";
 import { Block, Dot, listBox, Nothing, selectField, textLink } from "@/src/ui/parts";
 import { setGrace } from "../actions";
@@ -25,7 +26,7 @@ export function AutopilotBlock({ projects, canManage }: AutopilotBlockProps) {
   return (
     <Block
       title="Betriebsart je Projekt"
-      hint="Gewählt wird sie auf der Seite des Projekts. In „Begleitet“ und „Selbstständig“ gibt die Plattform Ziel, Entwurf, Plan und Rückblick selbst frei, startet Sprints und plant das nächste Vorhaben aus PRODUCT.md; Rückfragen beantwortet sie nach der Frist mit ihrem Vorschlag. Release und CI bleiben bei dir."
+      hint="Gewählt wird sie in der Akte des Projekts. In „Begleitet“ und „Selbstständig“ gibt die Plattform Ziel, Entwurf, Plan und Rückblick selbst frei, startet Sprints und plant das nächste Vorhaben aus PRODUCT.md; Rückfragen beantwortet sie nach der Frist mit ihrem Vorschlag. Release und CI bleiben bei dir."
     >
       {projects?.length ? (
         <ul className={listBox}>
@@ -40,7 +41,7 @@ export function AutopilotBlock({ projects, canManage }: AutopilotBlockProps) {
                     <Dot tone={state === "on" ? "good" : state === "paused" ? "bad" : "quiet"} />
                     <span className="truncate">{project.name}</span>
                     <Badge variant={mode === "off" ? "outline" : "secondary"}>{state === "paused" ? `${MODE[mode].label} · pausiert` : MODE[mode].label}</Badge>
-                    <Link href={`/settings/projects/${project.projectId}`} className={`${textLink} text-xs font-normal text-muted-foreground`}>
+                    <Link href={projectFile(project.projectId)} className={`${textLink} text-xs font-normal text-muted-foreground`}>
                       {state === "paused" ? "Wieder einschalten" : "Ändern"}
                     </Link>
                   </p>

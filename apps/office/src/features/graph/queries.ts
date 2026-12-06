@@ -30,19 +30,22 @@ export interface KnowledgeRow {
 const sum = (counts: Partial<Record<string, number>> | undefined) => Object.values(counts ?? {}).reduce<number>((total, count) => total + (count ?? 0), 0);
 
 /** /settings/knowledge: every project with the size of its graph, so the graphs are one click from the menu. */
-export async function getKnowledge(): Promise<{ rows: KnowledgeRow[]; error: string | null }> {
+export async function getKnowledge(project: string | null = null): Promise<{ rows: KnowledgeRow[]; scoped: boolean; error: string | null }> {
   const { email } = await requireSession("/settings/knowledge");
   try {
-    const projects = await agentsApi<{ id: string; name: string }[]>("/api/projects", email);
+    const all = await agentsApi<{ id: string; name: string }[]>("/api/projects", email);
+    // Inside of a project only its graph (structure plan 3.5); an id nobody knows shows the firm.
+    const scoped = Boolean(project && all.some(({ id }) => id === project));
+    const projects = scoped ? all.filter(({ id }) => id === project) : all;
     const rows = await Promise.all(
       projects.slice(0, 24).map(async ({ id, name }): Promise<KnowledgeRow> => {
         const summary = await agentsApi<GraphSummary>(`/api/projects/${id}/graph`, email, { quiet: true }).catch(() => null);
         return { projectId: id, name, nodes: summary ? sum(summary.nodes) : null, edges: summary ? sum(summary.edges) : null, tickets: summary?.nodes.task ?? 0, runs: summary?.nodes.run ?? 0, files: summary?.nodes.file ?? 0 };
       }),
     );
-    return { rows, error: null };
+    return { rows, scoped, error: null };
   } catch (error) {
-    return { rows: [], error: reason(error) };
+    return { rows: [], scoped: false, error: reason(error) };
   }
 }
 
