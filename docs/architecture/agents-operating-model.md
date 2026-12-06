@@ -34,7 +34,7 @@ Als Daten in `workflow/planning.ts`, `workflow/onboarding.ts`, `workflow/review.
 
 ## Autopilot
 
-Ohne Autopilot wartet jedes Tor der Kette auf dich. Mit eingeschaltetem Autopiloten geht die Plattform den nächsten Schritt des Lagebilds alle 5 Minuten selbst ([ADR 0067](decisions/0067-autopilot.md)):
+Ohne Autopilot wartet jedes Tor der Kette auf dich. Mit eingeschaltetem Autopiloten geht die Plattform den nächsten Schritt des Lagebilds selbst: sofort, wenn in dem Projekt etwas fertig wird, und sonst alle 5 Minuten ([ADR 0067](decisions/0067-autopilot.md)). Wer frei ist, zeigt im Office beim Überfahren, worauf er wartet:
 
 - **Freigaben:** Ziel, Entwurf, Plan und Rückblick gibt sie frei. Ein unbrauchbarer Ziel-Entwurf geht zurück; ein Patch, der nicht mehr passt, wird übersprungen.
 - **Rückfragen:** Nach einer Frist (Vorgabe 30 Minuten) beantwortet sie sie mit dem Vorschlag des Agenten.

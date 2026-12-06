@@ -52,7 +52,7 @@ Ein Umbau auf eine dauerhafte Workflow-Laufzeit (Cloudflare Workflows, Temporal,
 | Ablauf hängt (Fehler, keine Frage) | einmal je sechs Stunden erneut versuchen | `retryWorkflow` |
 | Sprint geplant, keiner aktiv | starten | `startSprint` |
 | Ticket bereit, nichts läuft | an das Team geben | `startDelivery` |
-| Ticket wartet auf Ugur (QA übergeben, nicht prüfbar, blockiert) | nach der Frist (2 Stunden): eine letzte Runde mit dem Grund; kommt es wieder zu Ugur, zurück in den Backlog, mit den Tickets, die davon abhängen, aus dem Sprint heraus (Nachtrag R1) | `settle` in `autopilot-moves.ts` |
+| Ticket wartet auf Ugur (QA übergeben, nicht prüfbar, blockiert) | nach der Frist (2 Stunden): eine letzte Runde mit dem Grund; kommt es wieder zu Ugur, zurück in den Backlog, mit den Tickets, die davon abhängen, aus dem Sprint heraus (Nachtrag R1); der Planer plant es sofort neu ein (Nachtrag S2) | `settle` in `autopilot-moves.ts` |
 | Projekt ohne Ziel | Ziel und Bestandsaufnahme beim Product Owner starten | `startGoal` |
 | Ziel da, nichts läuft, nichts geplant | Vorhaben „Nächster Meilenstein“: der Planer wählt den nächsten offenen Meilenstein aus `PRODUCT.md` | `createInitiative` |
 
@@ -78,6 +78,8 @@ Der Autopilot läuft am Ende der Wartung alle 15 Minuten (`maintenance.ts`). Ein
 
 **Nachtrag 06.12.2026:** Der Cron läuft alle 5 Minuten. Zur Viertelstunde die ganze Wartung, dazwischen nur der Autopilot (`clockWork`, `runAutopilotTick`). Ein Glied der Kette wartet damit höchstens 5 statt 15 Minuten. Von Hand: `POST /api/autopilot/run` oder `pnpm ugur autopilot run`.
 
+**Nachtrag 06.12.2026 (S2):** Der Takt ist nur noch Fangnetz und Uhr für die Fristen. Nach einem Ereignis ruft die Plattform den Autopiloten des Projekts sofort auf (Nachtrag „Weckruf und Grund“).
+
 ## Umsetzung
 
 | Teil | Ort |
@@ -86,7 +88,7 @@ Der Autopilot läuft am Ende der Wartung alle 15 Minuten (`maintenance.ts`). Ein
 | Takt, Sperre, Protokoll, Circuit Breaker | `apps/api/src/work/autopilot.ts` (`runAutopilot`) |
 | Schritte über die Engine | `apps/api/src/work/autopilot-moves.ts` |
 | API | `GET /api/autopilot`, `PUT /api/projects/:id/autopilot`, `PUT /api/projects/:id/mode` (seit 06.12.2026, siehe Nachtrag), `POST /api/autopilot/run` (`autopilot-routes.ts`) |
-| Daten | Migration `0075_autopilot.sql`: `project_autopilot`, `autopilot_log`; Postgres-Baseline nachgezogen |
+| Daten | Migration `0075_autopilot.sql`: `project_autopilot`, `autopilot_log`; `0079_autopilot_reason.sql`: `project_autopilot.last_reason` (Nachtrag S2); Postgres-Baseline nachgezogen |
 | Lagebild | `situation` nennt je Projekt `autopilot: on / off / paused` und bietet kein zweites Vorhaben an, solange eines geplant wird |
 | Office | *Einstellungen → Berechtigungen → Autopilot je Projekt*: an, aus, Frist, Grund einer Pause, letzter Schritt |
 | CLI | `pnpm ugur autopilot status / on <projekt or all> / off / run` |
@@ -113,11 +115,11 @@ Auf dev stand ein Projekt mit Autonomie „Maximal“ und eingeschaltetem Autopi
 - **Abnahmen bleiben, wie sie sind.** Ein Ticket auf `awaiting_acceptance` ist ein Merge und folgt weiter der Autonomie.
 - **Beweis:** `tests/autopilot-settle.test.ts` (kein Sprint-Stopp, Frist, letzte Runde, Beiseitelegen mit Abhängigem, Sprint schließt ab; blockiertes Ticket ohne Ablauf), `tests/work-limits.test.ts`; SQLite und Postgres.
 
-Noch nicht gebaut und im Masterplan bei R1 offen: ein vorgeschaltetes Ticket „Prüfung einrichten“, wenn ein Repository kein Prüfskript hat; dass der Planer ein beiseitegelegtes Ticket sofort umplant statt erst im Rückblick; dass die Planung ein Ticket, das nur Ugur erledigen kann, als solches anlegt.
+Noch nicht gebaut und im Masterplan bei R1 offen: ein vorgeschaltetes Ticket „Prüfung einrichten“, wenn ein Repository kein Prüfskript hat; dass die Planung ein Ticket, das nur Ugur erledigen kann, als solches anlegt.
 
 ## Nicht entschieden
 
-- **Ereignisse statt Takt:** Heute dauert ein Schritt der Kette bis zu 15 Minuten. Der nächste Ausbau ruft den Autopiloten des Projekts direkt auf, wenn ein Ablauf auf `awaiting_acceptance` geht.
+- **Ereignisse statt Takt:** entschieden und gebaut am 06.12.2026, siehe Nachtrag „Weckruf und Grund“.
 - **Tagesbericht (O9):** Was der Autopilot entschieden hat, steht im Protokoll. Ein täglicher Bericht je Projekt, mit einem Klick zum Zurücknehmen, folgt.
 - **Meilensteine als Daten (Z5):** Der Planer liest den nächsten Meilenstein heute selbst aus `PRODUCT.md`. Eine Abdeckung je Kriterium ohne Modell folgt mit Z5.
 
@@ -154,6 +156,46 @@ Geändert durch [ADR 0071](0071-account-project-app-connection.md), Schritt S1 d
 - CLI: `pnpm ugur autopilot mode <projekt> aus|begleitet|selbststaendig`.
 
 Beleg: `tests/scenario-mode.test.ts`, `tests/delivery-complete.test.ts`, `tests/office-autopilot.test.tsx`.
+
+## Nachtrag 06.12.2026: Weckruf und Grund (Strukturplan S2; Masterplan R2, R3)
+
+**Weckruf.** Zwischen zwei Abläufen ging bisher nur der Takt weiter. Jetzt ruft die Plattform den Autopiloten eines Projekts auf, sobald dort etwas fertig wird (`apps/api/src/work/wake.ts`):
+
+- **Vormerken:** Die Engine merkt ein Projekt vor, wenn ein Ablauf seinen Zustand wechselt und danach nicht mehr läuft (`changed` → `requestWake`): fertig, wartet auf Freigabe, wartet auf Ugur, abgebrochen. Ebenso beim Einschalten (`saveAutopilot`, also auch beim Wählen der Betriebsart).
+- **Aufrufen:** Am Ende des Ereignisses läuft `wakeAutopilot`: nach einem fertigen Schritt (`stepFinished`), nach jeder schreibenden Anfrage an die API (im Hintergrund der Anfrage), nach einer verarbeiteten GitHub-Zustellung. Getrennt ist beides, damit der Autopilot nie eine halbe Änderung sieht.
+- **Derselbe Durchgang wie im Takt:** `runAutopilot` für genau dieses Projekt, mit Sperre, Protokoll, Betriebsfenster und Circuit Breaker. Bis zu drei Schritte in Folge, solange jeder etwas getan hat (`WAKE_MOVES`), höchstens zehn Projekte je Aufruf. Ein Projekt ohne Autopilot kostet eine Abfrage.
+- **Der Takt bleibt Fangnetz.** Die Vormerkung ist ein Hinweis im laufenden Prozess, keine Tabelle und keine Schlange. Geht sie verloren (Fehler, Prozessende), holt der Takt nach höchstens 5 Minuten nach. Eine Schlange mit Lease ist R4.
+- **Tests,** die den Takt selbst auslösen, halten den Weckruf an (`holdWakes`).
+
+**Grund.** Jedes Warten hat einen Code, eine Kurzform und einen Satz (`apps/api/src/work/reason.ts`, pur):
+
+| Code | Kurzform |
+| --- | --- |
+| `owner` | Wartet auf dich |
+| `quota` | Wartet auf Kontingent |
+| `dependency` | Wartet auf eine Abhängigkeit |
+| `hours` | Außerhalb des Betriebsfensters |
+| `autopilot_paused` | Autopilot angehalten |
+| `autopilot_off` | Betriebsart „Aus“ |
+| `no_goal` | Kein Ziel |
+| `next_step` | Nächster Schritt folgt |
+| `nothing` | Nichts zu tun |
+
+- **Je Projekt:** `situation` nennt `waiting` (null, solange dort jemand arbeitet). Ist der Autopilot an, ist es sein eigenes Urteil aus dem letzten Durchgang: Jede Entscheidung und jeder übersprungene Schritt trägt einen Code, gespeichert in `project_autopilot.last_reason` (Migration `0079_autopilot_reason.sql`). „Nichts zu tun“ steht damit nur dort, wo der Autopilot nichts gefunden hat. Ist er aus, folgt der Grund aus den Schritten des Lagebilds.
+- **Je Ticket:** `situation` nennt `waits`, höchstens 20 je Projekt: wartet auf Ugur, auf ein anderes Ticket, auf Kontingent oder Obergrenze (`capacityBlock`, `budgetBlock`), auf einen Bereich, in dem schon gearbeitet wird.
+- **Für die Firma:** `situation.idle`, der wichtigste Grund über alle Projekte, mit dem Projektnamen davor, wenn es mehrere sind.
+- **Je Platz:** `GET /api/seats` liefert `{ seats, idle, projects }`; ein bereiter Platz ohne Ticket trägt `idle`, der Grund seines Projekts oder der Firma. Ein Platz, der kein Ticket nehmen kann, hat keinen: Er sagt über `readiness` selbst, was ihm fehlt.
+- **Office:** Die API entscheidet, das Office zeigt nur (`ui/office/reasons.ts`): an der freien Figur unter dem Zeiger oder bei Auswahl, im Team-Menü, im Inspektor. In einem Projektbereich gilt der Grund dieses Projekts.
+
+**Umplanen statt Backlog (U10 des Strukturplans, Rest von R1).** Legt der Autopilot ein Ticket beiseite (`settle` → `layAside`), plant der Planer sofort neu (`replanAside` in `workflow/engine.ts`):
+
+- Verliert der aktive Sprint damit sein letztes Ticket, schließt er.
+- Der Rückblick des Vorhabens startet sofort. Sein Auftrag nennt unter „Zurückgelegt“ jedes Ticket mit dem Grund (`workflow/review-brief.ts`); der Planer zerlegt es, verschiebt es oder streicht es. Läuft schon ein Rückblick, bleibt der Grund am Ticket und der nächste liest ihn.
+- Den Patch des Rückblicks gibt der Autopilot über den Weckruf frei (`approve_review`). Dabei nimmt er den offenen Ablauf des Vorhabens, nicht den jüngsten.
+
+**Grenzen, bewusst:** Der Weckruf macht keinen Schritt möglich, den der Takt nicht auch ginge. Fristen (Rückfrage 30 Minuten, Ugur 2 Stunden) laufen weiter über den Takt.
+
+Beleg: `tests/scenario-wake.test.ts` (Betriebsart → Vorhaben → Plan → erstes Ticket ohne Takt; Gründe je Projekt, Ticket und Platz; Zurücklegen → Rückblick → Patch), `tests/wait-reason.test.ts`, `tests/office-reasons.test.ts`; SQLite und Postgres. Auf api-dev mit einem echten Projekt ist die Zeit vom Ziel bis zum ersten Ticket noch nicht gemessen.
 
 ## Rückprüfung
 
