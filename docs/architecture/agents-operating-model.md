@@ -45,9 +45,17 @@ Ohne Autopilot wartet jedes Tor der Kette auf dich. Mit eingeschaltetem Autopilo
   - neue Modellarbeit nur im Betriebsfenster;
   - höchstens zwei Vorhaben je Tag;
   - Pause nach drei Fehlschlägen oder 40 Schritten in 24 Stunden.
-- **Nie:** Tickets abnehmen (Merge folgt der Autonomie), einzelne Freigaben erteilen (CI, Release und neue Repositories bleiben bei dir), Produktion ausliefern.
+- **Nie:** Tickets abnehmen (der Merge folgt der Betriebsart), einzelne Freigaben erteilen (CI, Release und neue Repositories bleiben bei dir), Produktion ausliefern.
 
-Einschalten unter *Einstellungen → Berechtigungen* oder mit `pnpm ugur autopilot on <projekt>`. Das hebt die Autonomie auf mindestens „Hoch“.
+Eingeschaltet wird er mit der **Betriebsart** des Projekts (ADR 0071, seit 06.12.2026), gewählt auf der Projektseite, an der Projektkarte oder mit `pnpm ugur autopilot mode <projekt> aus|begleitet|selbststaendig`:
+
+| Betriebsart | Was von selbst läuft | Was bei dir bleibt |
+| --- | --- | --- |
+| Aus | nichts | jeder nächste Schritt |
+| Begleitet | Planung und Arbeit bis zum Pull Request (Stufe „Hoch“) | der Merge jedes Tickets, ein Klick; am Ticket steht „Wartet auf deinen Merge“ |
+| Selbstständig | auch der Merge nach bestandener QA (Stufe „Maximal“), Sprint für Sprint | die festen Grenzen |
+
+Fest in jeder Betriebsart: Release nach `main`, Produktion, CI/CD und Anmeldung, neue Repositories, geschützte Dateien, und jeder Merge im Repository der Plattform.
 
 ## Lokale Rechner
 

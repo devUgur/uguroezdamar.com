@@ -14,7 +14,7 @@ Es gibt genau einen Schritt unter „Jetzt“.
 | --- | --- | --- |
 | erledigt 06.12.2026 | **Phase 0: Bestandsaufnahme** (Abschnitt 3) | dieser Plan |
 | **Jetzt** | **R1 Kein Tor ohne Weg** (Abschnitt 6, Phase 1). Kern auf dev seit 06.12.2026; offen: „Prüfung einrichten“, Umplanen durch den Planer, Tickets nur für Ugur, D1 | Ein Ticket, das heute auf „wartet auf dich“ stehen bleibt, geht nach einer Frist von selbst weiter oder wird mit Grund beendet, und das Nachbarticket läuft weiter |
-| danach | **S1 Betriebsart und Merge-Tor** ([Strukturplan](structure-plan.md), Phase S) | Ein Projekt in „Selbstständig“ mergt nach bestandener Prüfung von selbst nach `dev` und geht zum nächsten Ticket; in „Begleitet“ steht an jedem wartenden Ticket „wartet auf deinen Merge“ |
+| erledigt 06.12.2026 | **S1 Betriebsart und Merge-Tor** ([Strukturplan](structure-plan.md), Phase S; SD1 entschieden) | Ein Projekt in „Selbstständig“ mergt nach bestandener Prüfung von selbst und geht zum nächsten Ticket; in „Begleitet“ steht an jedem wartenden Ticket „Wartet auf deinen Merge“ (`tests/scenario-mode.test.ts`) |
 | danach | R2 Weckruf nach Ereignis, R3 Grund für jedes Warten | Zwischen zwei Abläufen (Ziel → Plan → Sprint → nächstes Vorhaben) vergehen Sekunden statt bis zu 15 Minuten; an jeder freien Figur steht, worauf sie wartet |
 
 ## 2. Zielbild

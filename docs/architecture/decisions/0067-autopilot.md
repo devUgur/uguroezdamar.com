@@ -85,7 +85,7 @@ Der Autopilot läuft am Ende der Wartung alle 15 Minuten (`maintenance.ts`). Ein
 | Entscheidung, pur | `apps/api/src/work/autopilot-plan.ts` (`decide`) |
 | Takt, Sperre, Protokoll, Circuit Breaker | `apps/api/src/work/autopilot.ts` (`runAutopilot`) |
 | Schritte über die Engine | `apps/api/src/work/autopilot-moves.ts` |
-| API | `GET /api/autopilot`, `PUT /api/projects/:id/autopilot`, `POST /api/autopilot/run` (`autopilot-routes.ts`) |
+| API | `GET /api/autopilot`, `PUT /api/projects/:id/autopilot`, `PUT /api/projects/:id/mode` (seit 06.12.2026, siehe Nachtrag), `POST /api/autopilot/run` (`autopilot-routes.ts`) |
 | Daten | Migration `0075_autopilot.sql`: `project_autopilot`, `autopilot_log`; Postgres-Baseline nachgezogen |
 | Lagebild | `situation` nennt je Projekt `autopilot: on / off / paused` und bietet kein zweites Vorhaben an, solange eines geplant wird |
 | Office | *Einstellungen → Berechtigungen → Autopilot je Projekt*: an, aus, Frist, Grund einer Pause, letzter Schritt |
@@ -131,6 +131,29 @@ Auf `api-dev` lief zwei Tage lang nichts, obwohl der Autopilot in Repoan-CLI und
 - **Zusammen mit R1:** Ein Ticket, das auf Ugur wartet, bleibt zwei Stunden seins; der Autopilot nennt solange den Grund. Danach gibt er ihm eine letzte Runde und legt es sonst beiseite (`settle`). Beim Beiseitelegen bricht er den Ablauf ab, ohne das Ticket zu bewegen (`cancelWorkflow` mit `keepTicket`), damit `layAside` es mit Grund und ohne Sprint ins Backlog legt.
 
 Beleg: `tests/stuck-work.test.ts`.
+
+## Nachtrag 06.12.2026: Die Stufe folgt der Betriebsart
+
+Geändert durch [ADR 0071](0071-account-project-app-connection.md), Schritt S1 des [Strukturplans](../../product/structure-plan.md). Der Owner hat SD1 am 06.12.2026 entschieden: „Selbstständig“ mergt nach bestandener Prüfung von selbst.
+
+**Befund (U8):** Das Einschalten hob ein Projekt nur auf „Hoch“. Mergen darf die Plattform erst ab „Maximal“, und der Autopilot nimmt nie ein Ticket ab. Jedes Ticket wartete deshalb auf einen Klick, ein Ticket, das darauf aufbaut, startete nie, und der Sprint schloss nicht.
+
+**Jetzt:** Je Projekt gibt es eine Wahl, die Betriebsart. Sie wird nicht gespeichert, sondern aus Schalter und Stufe abgeleitet (`apps/api/src/policy/mode.ts`, `modeOf`):
+
+| Betriebsart | Autopilot | Stufe beim Wählen | Merge eines Tickets |
+| --- | --- | --- | --- |
+| Aus | aus | bleibt | Ugur |
+| Begleitet | an | Hoch | Ugur, ein Klick; am Ticket steht „Wartet auf deinen Merge“ mit dem Grund |
+| Selbstständig | an | Maximal | die Plattform nach bestandener QA (`workflow/complete.ts`) |
+
+- `PUT /api/projects/:id/mode` schreibt Stufe und Schalter zusammen (`work/mode.ts`, `setMode`), zuerst die Stufe. `GET /api/autopilot` und `GET /api/policies` nennen je Projekt `mode` und `ownerMerges`.
+- Beim Wechsel auf „Selbstständig“ bekommen Tickets, die schon auf den Merge warten, ihre Chance sofort (`completeWaiting`, höchstens drei je Wechsel, unter allen Prüfungen von `complete.ts`).
+- `PUT /api/projects/:id/autopilot` bleibt für die Frist und die CLI; `enabled: true` hebt wie bisher auf mindestens „Hoch“.
+- Unverändert: Der Autopilot nimmt kein Ticket ab. Im Repository der Plattform und bei geschützten Dateien mergt nie die Plattform; die Notiz des Tickets nennt den Grund.
+- Office: Die Betriebsart wird auf der Projektseite und an der Projektkarte gewählt. *Berechtigungen* und der Inspektor zeigen sie nur noch; die Stufe ist dort nur bei „Aus“ einstellbar.
+- CLI: `pnpm ugur autopilot mode <projekt> aus|begleitet|selbststaendig`.
+
+Beleg: `tests/scenario-mode.test.ts`, `tests/delivery-complete.test.ts`, `tests/office-autopilot.test.tsx`.
 
 ## Rückprüfung
 

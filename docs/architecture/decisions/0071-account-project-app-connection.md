@@ -1,6 +1,6 @@
 # ADR 0071: Vier Ebenen, Verbindungen und eine Projektakte
 
-- **Status:** vorgeschlagen am 06.12.2026. Der Auftrag zur Neuordnung kommt vom Owner; angenommen ist die ADR, sobald er SD1 bis SD4 entschieden hat (Abschnitt *Offen*). Bis dahin ändert sie keinen Code.
+- **Status:** in Teilen angenommen. Der Owner hat SD1 am 06.12.2026 entschieden (ja); Abschnitt 4 (Betriebsart) ist seit demselben Tag gebaut (S1). Die übrigen Abschnitte gelten als vorgeschlagen, bis er SD2 bis SD4 entschieden hat (Abschnitt *Offen*), und ändern bis dahin keinen Code.
 - **Datum:** 06.12.2026
 - **Bezug:** [ADR 0070](0070-one-platform-three-products.md) (Plattform, Begriffe), [ADR 0063](0063-environments-and-urls-per-project.md) (Projekt, App, Umgebung), [ADR 0064](0064-a-project-owns-repositories.md) (Repositories), [ADR 0065](0065-project-variables-vault.md) (Tresor), [ADR 0067](0067-autopilot.md) (Autopilot), [ADR 0054](0054-permissions-per-employee-and-ready-seats.md) (Rechte je Mitarbeiter), [ADR 0050](0050-office-settings-and-data-view.md) (Einstellungen im Office)
 - **Umsetzung:** [Strukturplan](../../product/structure-plan.md), Phase S des [Masterplans](../../product/platform-masterplan.md)
@@ -89,7 +89,7 @@ Eine App ruft keine andere direkt. Sie erzeugt ein Ergebnis, und ein Projekt bin
 ## Folgen
 
 - Der Masterplan bekommt Phase S zwischen Phase 1 und Phase 2. Sie zieht O7, P6 und Teile von P1 bis P3 vor.
-- ADR 0067 bekommt mit S1 einen Nachtrag (Stufe folgt der Betriebsart).
+- ADR 0067 hat mit S1 einen Nachtrag bekommen (06.12.2026: Die Stufe folgt der Betriebsart).
 - ADR 0054 bleibt gültig; Rechte je Mitarbeiter stehen in der Oberfläche unter „Erweitert“.
 - ADR 0050: Die doppelten Portal-Seiten entfallen mit SD2.
 - Neue Migrationen: Besetzung, Variablen (ADR 0065), Bindungen. Jede zieht das Postgres-Schema nach (ADR 0045).
@@ -98,7 +98,7 @@ Eine App ruft keine andere direkt. Sie erzeugt ein Ergebnis, und ein Projekt bin
 
 | # | Frage | Empfehlung |
 | --- | --- | --- |
-| SD1 | „Selbstständig“ mergt nach bestandener Prüfung von selbst nach `dev` | ja |
+| SD1 | „Selbstständig“ mergt nach bestandener Prüfung von selbst nach `dev` | ja; **entschieden am 06.12.2026: ja** |
 | SD2 | doppelte Portal-Seiten entfallen nach der Abnahme der Projektakte | ja |
 | SD3 | Betriebsart neuer Projekte | aus der Projektfabrik „Selbstständig“, verbundenes Repository „Aus“ |
 | SD4 | Namen „Verbindungen“ und „Betriebsart“ in der Oberfläche | ja |
