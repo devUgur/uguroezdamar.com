@@ -346,6 +346,17 @@ async function openPull(context: ToolContext, branch: string, base: string): Pro
   return open[0] ? { number: open[0].number, url: open[0].html_url, existing: true } : null;
 }
 
+/** Whether the branch exists on GitHub; a missing one is a 404, every other failure stays an error. */
+async function branchExists(context: ToolContext, branch: string): Promise<boolean> {
+  try {
+    await gh(context, `/repos/${context.repo}/git/ref/heads/${branch}`);
+    return true;
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("GitHub: nicht gefunden")) return false;
+    throw error;
+  }
+}
+
 const openPullRequest = defineTool({
   name: "repo_open_pull_request",
   description: "Pull Request von agent/… nach dev oder von dev nach main (Release). Kein Merge, kein Deploy. Braucht Ugurs Freigabe.",
@@ -375,6 +386,10 @@ const openPullRequest = defineTool({
     if (open) {
       await recordPull(context, open, args.title);
       return open;
+    }
+    // GitHub answers a pull request of a missing branch only with "422 head invalid"; say what is missing instead.
+    if (!(await branchExists(context, branch))) {
+      throw new ToolInputError(`Den Branch "${branch}" gibt es in ${context.repo} nicht. Er entsteht erst mit dem ersten Commit (repo_commit_files); erst danach kann der Pull Request geöffnet werden.`);
     }
     const title = ticket ? ticketPullTitle(args.title, ticket.key) : args.title;
     const body = ticket ? ticketPullBody(args.body, ticket.key, context.env.OFFICE_ORIGIN, ticket.closes) : args.body;

@@ -195,6 +195,17 @@ async function pendingApprovals(env: Env, tenantId: string, threadId?: string) {
   }));
 }
 
+/** Whether an open commit approval of the same conversation writes the branch this pull request approval needs. */
+async function commitWaitingFor(env: Env, tenantId: string, row: ApprovalRow): Promise<boolean> {
+  if (!row.thread_id) return false;
+  const branch = (JSON.parse(row.details) as { args?: { branch?: unknown } }).args?.branch;
+  if (typeof branch !== "string") return false;
+  const { results } = await env.DB.prepare(
+    "SELECT details FROM approvals WHERE tenant_id = ? AND thread_id = ? AND action = 'repo_commit_files' AND status = 'pending' AND (expires_at IS NULL OR expires_at > unixepoch())",
+  ).bind(tenantId, row.thread_id).all<{ details: string }>();
+  return results.some((commit) => (JSON.parse(commit.details) as { args?: { branch?: unknown } }).args?.branch === branch);
+}
+
 async function decideApproval(env: Env, caller: Caller, id: string, approve: boolean): Promise<Response> {
   const row = await env.DB.prepare("SELECT * FROM approvals WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, id).first<ApprovalRow>();
   if (!row) return json({ error: "Freigabe nicht gefunden" }, 404);
@@ -203,6 +214,12 @@ async function decideApproval(env: Env, caller: Caller, id: string, approve: boo
     await env.DB.prepare("/* tenant:parent */ UPDATE approvals SET status = 'expired' WHERE id = ? AND status = 'pending'").bind(id).run();
     if (row.thread_id) await approvalSettled(env, caller.tenantId, row.thread_id);
     return json({ error: "Freigabe abgelaufen; der Agent muss sie neu vorschlagen." }, 410);
+  }
+
+  // A pull request needs its branch, and the branch comes from the commit: while that commit still waits, the yes to
+  // the pull request would only end in GitHub's "head invalid".
+  if (approve && row.action === "repo_open_pull_request" && (await commitWaitingFor(env, caller.tenantId, row))) {
+    return json({ error: "Zu diesem Branch wartet noch ein Commit auf deine Freigabe. Gib zuerst den Commit frei, dann den Pull Request." }, 409);
   }
 
   // Claim it first so a double click cannot run the action twice.
@@ -221,7 +238,7 @@ async function decideApproval(env: Env, caller: Caller, id: string, approve: boo
     try {
       if (!tool) throw new Error(`Werkzeug ${row.action} existiert nicht mehr.`);
       const budget = new SubrequestBudget();
-      const result = await tool.run(details.args, { env, tenantId: caller.tenantId, agentId: row.agent_id, threadId: row.thread_id ?? undefined, projectId: details.projectId, repo: details.repo, budget });
+      const result = await tool.run(details.args, { env, tenantId: caller.tenantId, agentId: row.agent_id, threadId: row.thread_id ?? undefined, taskId: row.task_id ?? undefined, projectId: details.projectId, repo: details.repo, budget });
       outcome = JSON.stringify(result);
       carried = result;
       ok = true;

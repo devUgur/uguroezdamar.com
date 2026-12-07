@@ -30,6 +30,7 @@ const unchanged = (id: string) => ({
 
 function setup(level: "max" | "balanced" | "manual", coders = ["claude"], git: { branchHead?: string; ahead?: number; movedTo?: string } = {}) {
   let refReads = 0;
+  let created = false;
   const chats: string[] = [];
   const resumed: { approved: boolean }[] = [];
   const dispatched: ImplementJob[] = [];
@@ -43,9 +44,13 @@ function setup(level: "max" | "balanced" | "manual", coders = ["claude"], git: {
     github.push({ method, url });
     if (url.includes("/git/ref/heads/main")) return json({ object: { sha: BASE } });
     if (url.includes("/git/ref/heads/agent/") && git.branchHead) return json({ object: { sha: refReads++ && git.movedTo ? git.movedTo : git.branchHead } });
+    if (url.includes("/git/ref/heads/agent/") && created) return json({ object: { sha: "c".repeat(40) } });
     if (url.includes("/git/ref/heads/agent/")) return json({ message: "Not Found" }, 404);
     if (url.includes("/compare/")) return json({ ahead_by: git.ahead ?? 0 });
-    if (url.endsWith("/git/refs") && method === "POST") return json({});
+    if (url.endsWith("/git/refs") && method === "POST") {
+      created = true;
+      return json({});
+    }
     if (url.includes(`/git/commits/${BASE}`)) return json({ tree: { sha: "t1" } });
     if (url.endsWith("/git/trees")) return json({ sha: "t2" });
     if (url.endsWith("/git/commits") && method === "POST") return json({ sha: "c".repeat(40), html_url: "https://github.com/x" });

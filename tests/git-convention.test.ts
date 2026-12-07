@@ -53,13 +53,15 @@ describe("the agents' commit and pull request tools", () => {
     await ensureProjectKeys(h.env, "owner");
     const task = (await h.request("/api/tasks", { method: "POST", body: { title: "Login reparieren", projectId: "uguroezdamar" } })).body as { id: string; key: string };
     const sent: { method: string; path: string; body: Record<string, unknown> | null }[] = [];
+    let created = false;
     vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
       const url = new URL(String(input));
       const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null;
       sent.push({ method: init?.method ?? "GET", path: url.pathname, body });
       const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
       if (url.pathname.endsWith("/git/ref/heads/dev")) return json({ object: { sha: "a".repeat(40) } });
-      if (url.pathname.includes("/git/ref/heads/agent/")) return json({ message: "Not Found" }, 404);
+      if (url.pathname.includes("/git/ref/heads/agent/")) return created ? json({ object: { sha: "c".repeat(40) } }) : json({ message: "Not Found" }, 404);
+      if (url.pathname.endsWith("/git/refs") && init?.method === "POST") created = true;
       if (url.pathname.endsWith(`/git/commits/${"a".repeat(40)}`)) return json({ tree: { sha: "t".repeat(40) } });
       if (url.pathname.endsWith("/git/trees")) return json({ sha: "u".repeat(40) });
       if (url.pathname.endsWith("/git/commits")) return json({ sha: "c".repeat(40), html_url: "https://github.com/x/commit/c" });

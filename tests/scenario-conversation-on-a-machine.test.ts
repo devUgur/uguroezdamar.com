@@ -80,14 +80,18 @@ function setup() {
       return runtime;
     },
   };
+  const created = new Set<string>();
   vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? "GET";
     github.push({ method, url });
     if (/\/git\/ref\/heads\/(main|dev)$/.test(url)) return json({ object: { sha: BASE } });
-    if (url.includes("/git/ref/heads/agent/")) return json({ message: "Not Found" }, 404);
+    if (url.includes("/git/ref/heads/agent/")) return [...created].some((branch) => url.endsWith(`/git/ref/heads/${branch}`)) ? json({ object: { sha: "c".repeat(40) } }) : json({ message: "Not Found" }, 404);
     if (url.includes("/compare/")) return json({ ahead_by: 0 });
-    if (url.endsWith("/git/refs") && method === "POST") return json({});
+    if (url.endsWith("/git/refs") && method === "POST") {
+      created.add(String(JSON.parse(String(init?.body)).ref).replace("refs/heads/", ""));
+      return json({});
+    }
     if (url.includes(`/git/commits/${BASE}`)) return json({ tree: { sha: "t1" } });
     if (url.endsWith("/git/trees")) return json({ sha: "t2" });
     if (url.endsWith("/git/commits") && method === "POST") return json({ sha: "c".repeat(40), html_url: "https://github.com/x" });

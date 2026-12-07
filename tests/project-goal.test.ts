@@ -118,13 +118,17 @@ describe("the goal of a project", () => {
 
     const calls: { method: string; url: string; body?: string }[] = [];
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+    let created = false;
     vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
       const url = String(input);
       const method = init?.method ?? "GET";
       calls.push({ method, url, body: typeof init?.body === "string" ? init.body : undefined });
-      if (url.includes(`/git/ref/heads/${branch}`)) return json({ message: "Not Found" }, 404);
+      if (url.includes(`/git/ref/heads/${branch}`)) return created ? json({ object: { sha: "c".repeat(40) } }) : json({ message: "Not Found" }, 404);
       if (url.includes("/git/ref/heads/main")) return json({ object: { sha: "a".repeat(40) } });
-      if (url.endsWith("/git/refs") && method === "POST") return json({});
+      if (url.endsWith("/git/refs") && method === "POST") {
+        created = true;
+        return json({});
+      }
       if (url.includes(`/git/commits/${"a".repeat(40)}`)) return json({ tree: { sha: "tree-1" } });
       if (url.endsWith("/git/trees") && method === "POST") return json({ sha: "tree-2" });
       if (url.endsWith("/git/commits") && method === "POST") return json({ sha: "c".repeat(40), html_url: "https://github.com/c" });
