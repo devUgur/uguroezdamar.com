@@ -5,13 +5,14 @@ import type { TargetKind } from "./choices.ts";
  * seat and free employee. The situation computes it from its own rows (situation.ts); for a project with the autopilot
  * on, the tick's own verdict is taken (autopilot.ts stores it), so "nothing to do" is only said where it is true.
  */
-export const WAIT_CODES = ["owner", "connection", "no_binding", "quota", "dependency", "hours", "autopilot_paused", "autopilot_off", "no_goal", "next_step", "nothing"] as const;
+export const WAIT_CODES = ["owner", "connection", "no_binding", "dev_broken", "quota", "dependency", "hours", "autopilot_paused", "autopilot_off", "no_goal", "next_step", "nothing"] as const;
 export type WaitCode = (typeof WAIT_CODES)[number];
 
 export const WAIT_LABEL: Record<WaitCode, string> = {
   owner: "Wartet auf dich",
   connection: "Verbindung nicht erreichbar",
   no_binding: "Keine Verbindung für eine Fähigkeit",
+  dev_broken: "Dev läuft nicht",
   quota: "Wartet auf Kontingent",
   dependency: "Wartet auf eine Abhängigkeit",
   hours: "Außerhalb des Betriebsfensters",
@@ -48,6 +49,13 @@ export function wait(code: WaitCode, text: string, more: Pick<WaitReason, "proje
   const line = text.replace(/\s+/g, " ").trim();
   return { code, label: WAIT_LABEL[code], text: line.length > TEXT_LENGTH ? `${line.slice(0, TEXT_LENGTH - 1)}…` : line, ...more };
 }
+
+/**
+ * How the note of a ticket begins that passed QA and is not merged because dev does not run (environments/incidents.ts).
+ * It waits for the repair, not for Ugur, and is merged by the platform once dev runs again.
+ */
+export const WAITS_FOR_DEV = "Wartet auf Dev";
+export const heldByDev = (note: string | null | undefined): boolean => Boolean(note?.startsWith(WAITS_FOR_DEV));
 
 /** A parked step waits for a plan or a machine with room, unless it was parked because no machine can be reached. */
 export const parkedCode = (cause: string | null | undefined): "quota" | "connection" => (cause === "connection" ? "connection" : "quota");
@@ -108,7 +116,7 @@ export function projectWait(facts: ProjectFacts): WaitReason | null {
 }
 
 /** Which reason of several projects a free person is told: what Ugur can change first, "nothing to do" last. */
-const RANK: Record<WaitCode, number> = { owner: 0, connection: 1, no_binding: 2, quota: 3, hours: 4, autopilot_paused: 5, autopilot_off: 6, no_goal: 7, dependency: 8, next_step: 9, nothing: 10 };
+const RANK: Record<WaitCode, number> = { owner: 0, connection: 1, no_binding: 2, dev_broken: 3, quota: 4, hours: 5, autopilot_paused: 6, autopilot_off: 7, no_goal: 8, dependency: 9, next_step: 10, nothing: 11 };
 
 /**
  * Why a free seat or employee has no work, over the projects it serves. Projects that work come last: whoever is free
@@ -157,6 +165,7 @@ export function ticketWait(ticket: TicketFacts, around: { project: WaitReason | 
   if (ticket.flow) {
     if (ticket.flow.parked) return { ...base, ...wait(parkedCode(ticket.flow.parkedCause), ticket.flow.parked, at) };
     if (ticket.flow.status === "running") return null;
+    if (ticket.flow.status === "awaiting_acceptance" && heldByDev(ticket.flow.note)) return { ...base, ...wait("dev_broken", ticket.flow.note ?? "", at) };
     const fallback = ticket.flow.status === "awaiting_acceptance" ? "Wartet auf deinen Merge." : "Wartet auf deine Entscheidung.";
     return { ...base, ...wait("owner", ticket.flow.note?.trim() || fallback, at) };
   }

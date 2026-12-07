@@ -2,6 +2,7 @@ import type { Env } from "../../env.ts";
 import { emit } from "../../events.ts";
 import { type GithubDeployment, type GithubDeploymentStatus, recordDeployment } from "../../environments/deployments.ts";
 import { repoReader, TraceGithubError } from "../../trace/github.ts";
+import { followDev } from "../../work/dev-health.ts";
 import { type EventResult, integrationBranch, projectsForRepo } from "./projects.ts";
 
 export interface DeploymentPayload {
@@ -42,6 +43,8 @@ export async function onDeployment(env: Env, event: "deployment" | "deployment_s
         type: "git_updated",
         data: { kind: "deployment", id: deployment?.id, environment: deployment?.environment ?? null, slot: recorded.slot, state: recorded.state, taskIds: recorded.taskIds },
       });
+      // The state after the deployment counts (SD8): a dev that failed gets its ticket, one that runs again lets the merges go on.
+      if (recorded.slot === "dev") await followDev(env, project.tenant_id, project.id);
     } catch (error) {
       // Reported at the end, so the inbox tries the delivery again (H1); storing is idempotent.
       failures.push(`${project.id}: ${error instanceof Error ? error.message : String(error)}`);

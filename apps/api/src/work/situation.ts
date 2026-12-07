@@ -1,10 +1,11 @@
 import type { Env } from "../env.ts";
+import { incidentText, openIncidents } from "../environments/incidents.ts";
 import type { TargetKind } from "./choices.ts";
 import { listProjectPolicies } from "../policy/engine.ts";
 import { blockedProjects } from "../plugins/readiness.ts";
 import { onTicket } from "../workflow/flows.ts";
 import { areaConflict, budgetBlock, capacityBlock, parseAreas } from "./limits.ts";
-import { idleReason, isWaitCode, projectWait, type TicketHold, type TicketWait, ticketWait, wait, type WaitReason } from "./reason.ts";
+import { heldByDev, idleReason, isWaitCode, projectWait, type TicketHold, type TicketWait, ticketWait, wait, type WaitReason } from "./reason.ts";
 
 /**
  * The situation (flow-plan.md, K3): what is due in each project and in the firm, computed by the platform from its own
@@ -50,6 +51,8 @@ export interface ProjectSituation {
   waiting: WaitReason | null;
   /** A capability nothing moves without has no usable connection (structure plan S6); the autopilot takes no step then. */
   blocked: WaitReason | null;
+  /** A dev environment that does not run: the project merges only its repair until it does (structure plan SD8). */
+  incident: { app: string; text: string; taskId: string | null; taskKey: string | null; logUrl: string | null; since: number } | null;
   /** Its tickets that do not run, each with its reason; at most twenty. */
   waits: TicketWait[];
 }
@@ -170,7 +173,8 @@ export function nextSteps(project: { id: string; name: string; autonomy: string;
     });
   }
   // A flow that waits for answers is already the step above: it is not offered twice.
-  for (const workflow of flows.filter((flow) => !asked.has(flow.task_id))) {
+  // A ticket held because dev does not run waits for the repair, not for Ugur: it is no step of his (reason.ts).
+  for (const workflow of flows.filter((flow) => !asked.has(flow.task_id) && !(flow.status === "awaiting_acceptance" && heldByDev(flow.note)))) {
     const label = workflow.status === "awaiting_acceptance" ? `${ACCEPT[workflow.kind] ?? "Abnehmen"}: „${workflow.title}“` : `${WAITING[workflow.kind] ?? "Ablauf"} „${workflow.title}“ wartet auf dich`;
     // The flow's own note says why it stopped; that is what Ugur needs to decide, not that it stopped.
     const stuck = workflow.status === "waiting_owner" ? shorten(workflow.note) : undefined;
@@ -241,7 +245,7 @@ const RANK: Record<NextKind, number> = { answer_questions: 0, accept: 1, approva
 
 export async function situationOf(env: Env, tenantId: string, projectId = ""): Promise<Situation> {
   const rows = await read(env, tenantId, projectId);
-  const [policies, machines, pilots, blocked] = await Promise.all([
+  const [policies, machines, pilots, blocked, incidents] = await Promise.all([
     listProjectPolicies(env.DB, tenantId),
     env.DB.prepare("SELECT COUNT(*) AS n FROM execution_nodes WHERE tenant_id = ? AND status = 'online'").bind(tenantId).first<{ n: number }>(),
     env.DB.prepare("SELECT project_id, paused_at, paused_reason, last_reason, last_note FROM project_autopilot WHERE tenant_id = ? AND enabled = 1")
@@ -251,6 +255,7 @@ export async function situationOf(env: Env, tenantId: string, projectId = ""): P
       console.error("[situation] connections not read", error instanceof Error ? error.message : error);
       return new Map<string, { code: "connection" | "no_binding"; text: string }>();
     }),
+    openIncidents(env, tenantId, projectId),
   ]);
   // A ready ticket of an active sprint that could start and did not: the owner's limit, his budget or a running ticket
   // in the same areas says why, the checks of startDelivery (work/limits.ts). Asked for a few such tickets only.
@@ -277,6 +282,7 @@ export async function situationOf(env: Env, tenantId: string, projectId = ""): P
     const flows = (rows.running ?? []).filter((flow) => flow.project_id === row.id);
     const problem = blocked.get(row.id) ?? null;
     const parked = flows.find((flow) => flow.parked);
+    const incident = incidents.find((entry) => entry.projectId === row.id) ?? null;
     const waiting = projectWait({
       id: row.id,
       name: row.name,
@@ -303,6 +309,7 @@ export async function situationOf(env: Env, tenantId: string, projectId = ""): P
       next,
       waiting,
       blocked: problem ? wait(problem.code, problem.text, { projectId: row.id }) : null,
+      incident: incident ? { app: incident.app, text: incidentText(incident), taskId: incident.taskId, taskKey: incident.taskKey, logUrl: incident.logUrl, since: incident.openedAt } : null,
       waits: ticketWaits(row.id, rows, waiting, holds),
     };
   });

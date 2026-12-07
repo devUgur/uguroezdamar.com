@@ -22,6 +22,7 @@ import { planOf } from "../work/plan.ts";
 import { pullRequestBranch } from "./branch.ts";
 import { closeSupersededPull, type Completion, completeWithoutOwner, type MergeConflict } from "./complete.ts";
 import { isRegressionTask } from "../work/base.ts";
+import { WAITS_FOR_DEV } from "../work/reason.ts";
 import { CHANGE_REQUEST_LENGTH } from "./planning.ts";
 import type { WorkflowPort } from "./port.ts";
 import { type MachineProgress, machineProgress } from "./progress.ts";
@@ -664,7 +665,8 @@ async function finishWithoutOwner(env: Env, run: WorkflowRunRow, owner: { actor:
   }
   if (!completion.merged) {
     if (completion.conflict && run.rework < MAX_REWORK && (await reworkAfterConflict(env, run, completion.conflict))) return "reworking";
-    await workflowRuns(env.DB).setNote(run, owner ? `Nicht gemergt: ${completion.reason}` : `${WAITS_FOR_MERGE}: ${completion.reason}`, false);
+    const prefix = completion.hold === "dev" ? WAITS_FOR_DEV : owner ? "Nicht gemergt" : WAITS_FOR_MERGE;
+    await workflowRuns(env.DB).setNote(run, `${prefix}: ${completion.reason}`, false);
     return "waiting";
   }
   await workflowRuns(env.DB).setStatus(run, "done", owner ? `Von ${owner.name} abgenommen und als #${completion.number} gemergt.` : `Von der QA abgenommen und als #${completion.number} gemergt.`);
@@ -733,6 +735,29 @@ export async function completeWaiting(env: Env, tenantId: string, projectId: str
     const run = await openRun(env, tenantId, row.task_id);
     if (run?.status === "awaiting_acceptance" && flowDefinition(run.kind).finish === "autonomy" && (await finishWithoutOwner(env, run)) === "merged") merged += 1;
   }
+  return { merged, waiting: results.length - merged };
+}
+
+/**
+ * Dev runs again (work/dev-health.ts): the tickets that passed QA and were held for it get their merge now, oldest
+ * first and under every check of complete.ts. What the platform may not merge itself goes back to waiting for Ugur,
+ * with that reason; the tickets beyond the limit are told that dev runs again, so they are offered for the merge.
+ */
+export async function continueAfterDev(env: Env, tenantId: string, projectId: string): Promise<{ merged: number; waiting: number }> {
+  const { results } = await env.DB.prepare(
+    `SELECT task_id FROM workflow_runs WHERE tenant_id = ? AND project_id = ? AND kind IN ${TICKET_FLOWS_SQL} AND status = 'awaiting_acceptance' AND note LIKE ? ORDER BY updated_at, id LIMIT 20`,
+  ).bind(tenantId, projectId, `${WAITS_FOR_DEV}%`).all<{ task_id: string }>();
+  let merged = 0;
+  for (const [index, row] of results.entries()) {
+    const run = await openRun(env, tenantId, row.task_id);
+    if (run?.status !== "awaiting_acceptance") continue;
+    if (index < MERGES_PER_CHANGE && flowDefinition(run.kind).finish === "autonomy") {
+      if ((await finishWithoutOwner(env, run)) === "merged") merged += 1;
+    } else {
+      await workflowRuns(env.DB).setNote(run, `${WAITS_FOR_MERGE}: Dev läuft wieder.`, false);
+    }
+  }
+  if (results.length) requestWake(tenantId, projectId);
   return { merged, waiting: results.length - merged };
 }
 

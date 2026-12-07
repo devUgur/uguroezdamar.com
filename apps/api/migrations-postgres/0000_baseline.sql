@@ -191,6 +191,20 @@ CREATE TABLE delegations (
   updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
 );
 
+CREATE TABLE deployment_incidents (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  app TEXT NOT NULL,
+  slot TEXT NOT NULL,
+  deployment_id BIGINT NOT NULL,
+  sha TEXT,
+  log_url TEXT,
+  task_id TEXT,
+  opened_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  closed_at BIGINT
+);
+
 CREATE TABLE deployments (
   tenant_id TEXT NOT NULL,
   project_id TEXT NOT NULL,
@@ -308,6 +322,24 @@ CREATE TABLE execution_nodes (
   active_session_id TEXT,
   created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
   revoked_at BIGINT
+);
+
+CREATE TABLE factory_runs (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('provision', 'teardown')),
+  project_id TEXT,
+  status TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'running', 'waiting', 'done', 'failed', 'cancelled')),
+  step TEXT,
+  spec TEXT NOT NULL,
+  plan TEXT NOT NULL,
+  plan_hash TEXT NOT NULL,
+  note TEXT,
+  created_by TEXT,
+  approved_by TEXT,
+  approved_at BIGINT,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
 );
 
 CREATE TABLE git_commits (
@@ -768,6 +800,24 @@ CREATE TABLE project_repositories (
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
   created_by TEXT,
   created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
+);
+
+CREATE TABLE project_resources (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  run_id TEXT NOT NULL,
+  project_id TEXT,
+  kind TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  name TEXT NOT NULL,
+  external_id TEXT,
+  url TEXT,
+  state TEXT NOT NULL DEFAULT 'planned' CHECK (state IN ('planned', 'created', 'removed', 'archived', 'kept', 'failed')),
+  note TEXT,
+  position BIGINT NOT NULL DEFAULT 0,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  removed_at BIGINT
 );
 
 CREATE TABLE variable_groups (
@@ -1333,6 +1383,8 @@ CREATE INDEX idx_agents_definition_active ON agents(definition_id, active);
 CREATE INDEX idx_approvals_status ON approvals(status, created_at);
 CREATE INDEX idx_approvals_tenant ON approvals(tenant_id, status);
 CREATE INDEX idx_autopilot_log_project ON autopilot_log(tenant_id, project_id, created_at);
+CREATE UNIQUE INDEX idx_deployment_incidents_open ON deployment_incidents(tenant_id, project_id, app, slot) WHERE closed_at IS NULL;
+CREATE INDEX idx_deployment_incidents_project ON deployment_incidents(tenant_id, project_id, opened_at);
 CREATE INDEX idx_deployments_environment ON deployments (tenant_id, project_id, environment, id);
 CREATE INDEX idx_events_tenant ON events(tenant_id, id);
 CREATE INDEX idx_events_tenant_agent ON events(tenant_id, agent_id, id);
@@ -1340,6 +1392,7 @@ CREATE INDEX idx_events_tenant_project ON events(tenant_id, project_id, id);
 CREATE INDEX idx_events_tenant_thread ON events(tenant_id, thread_id, id);
 CREATE INDEX idx_events_tenant_thread_type ON events(tenant_id, thread_id, type, id);
 CREATE INDEX idx_execution_nodes_tenant ON execution_nodes(tenant_id, created_at DESC);
+CREATE INDEX idx_factory_runs_project ON factory_runs(tenant_id, project_id, created_at);
 CREATE INDEX idx_graph_edges_origin ON graph_edges (tenant_id, project_id, origin);
 CREATE INDEX idx_graph_edges_to ON graph_edges (tenant_id, project_id, to_id);
 CREATE INDEX idx_knowledge_chunks_pending ON knowledge_chunks(tenant_id, project_id, embedded);
@@ -1366,6 +1419,8 @@ CREATE INDEX idx_project_bindings_connection ON project_bindings(tenant_id, conn
 CREATE UNIQUE INDEX idx_project_repositories_primary ON project_repositories(tenant_id, project_id) WHERE is_primary = 1 AND status = 'active';
 CREATE INDEX idx_project_repositories_project ON project_repositories(tenant_id, project_id, status);
 CREATE UNIQUE INDEX idx_project_repositories_repo ON project_repositories(tenant_id, lower(repo)) WHERE status = 'active';
+CREATE INDEX idx_project_resources_project ON project_resources(tenant_id, project_id, position);
+CREATE UNIQUE INDEX idx_project_resources_run ON project_resources(tenant_id, run_id, kind, name);
 CREATE INDEX idx_projects_tenant ON projects(tenant_id, status);
 CREATE INDEX idx_runs_account ON runs(tenant_id, account, started_at DESC);
 CREATE INDEX idx_runs_seat ON runs(tenant_id, seat_id, started_at DESC);

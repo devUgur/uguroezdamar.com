@@ -1,6 +1,7 @@
 import { PROTECTED_PATHS } from "../approvals.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
+import { mergeHold } from "../environments/incidents.ts";
 import { githubToken } from "../github/credentials.ts";
 import { AUTOMATIONS, reaches } from "../policy/catalog.ts";
 import { loadProjectPolicy } from "../policy/engine.ts";
@@ -26,7 +27,7 @@ export interface MergeConflict {
   base: string;
 }
 
-export type Completion = { merged: true; number: number; sha: string } | { merged: false; reason: string; conflict?: MergeConflict };
+export type Completion = { merged: true; number: number; sha: string } | { merged: false; reason: string; conflict?: MergeConflict; /** Held because dev does not run: it waits for the repair, not for Ugur. */ hold?: "dev" };
 
 interface ProjectRow {
   id: string;
@@ -56,6 +57,10 @@ export async function completeWithoutOwner(env: Env, run: WorkflowRunRow, branch
   if (!project) return { merged: false, reason: "Projekt nicht aktiv" };
   // The platform's own repository changes only through Ugur (AGENTS.md).
   if (env.DEFAULT_REPO && project.repo.toLowerCase() === env.DEFAULT_REPO.toLowerCase()) return { merged: false, reason: "Repository der Plattform: Merge nur durch Ugur" };
+  // The state after a deployment counts (structure plan SD8): while dev does not run, only its repair is merged. Ugur's own
+  // acceptance waits too, so that he is not the one who piles a change onto a broken dev by a click.
+  const hold = await mergeHold(env, run.tenant_id, project.id, run.task_id);
+  if (hold) return { merged: false, reason: hold, hold: "dev" };
   if (!branch?.startsWith("agent/")) return { merged: false, reason: "kein Branch agent/… gefunden" };
   const base = project.write_mode === "dev-first" ? "dev" : project.default_branch || "main";
 

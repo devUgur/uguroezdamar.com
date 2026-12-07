@@ -38,6 +38,10 @@ export type EventType =
   | "project_key_changed"
   /** The Git mirror changed: a push, a pull request, a CI state or a catch-up (trace/, ADR 0062, N3). */
   | "git_updated"
+  /** A dev environment stopped running or runs again (work/dev-health.ts, ADR 0072). */
+  | "deployment_incident"
+  /** A run of the project factory was planned, approved, moved a step or ended (factory/, ADR 0072). */
+  | "factory_run"
   | "project_goal_approved"
   | "autopilot"
   /** Ugur approved an initiative's design; the platform opened its pull request (orchestration plan O4). */
