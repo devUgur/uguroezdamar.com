@@ -309,6 +309,6 @@ Am 03.12.2026 vom Owner angenommen, jeweils wie empfohlen. UV1 am selben Tag ge�
 | --- | --- |
 | E5 Zugang | nicht gebaut. Die Dev-Adresse eines neuen Projekts ist öffentlich erreichbar, bis der Owner Access im Plattformkonto einschaltet ([Anleitung](../operations/project-deploy.md#zugang-e5-einmal-im-plattformkonto)) |
 | E6 Einrichten | für **neue** Projekte gebaut, als Schritt der Projektfabrik statt als Werkzeug `environments_setup`: Manifest, Aufruf des Ablaufs und Wrangler-Datei kommen mit den Startdateien auf `dev` ([ADR 0072](../architecture/decisions/0072-project-factory-and-state-after-deployment.md)). Für bestehende Repositories offen. Keine Infisical-Identität je Projekt: Die Variablen kommen aus dem Tresor der Plattform |
-| Ablauf | `project-deploy.yml` mit der Eingabe `vault` und der Aktion `platform-vault` (OIDC statt Secrets im Repository); die Version heißt `env-v2`, weil Aufrufer `id-token: write` gewähren müssen. Der Tag ist noch nicht gesetzt (Entscheidung des Owners) |
+| Ablauf | `project-deploy.yml` mit der Eingabe `vault` und der Aktion `platform-vault` (OIDC statt Secrets im Repository); die Version heißt `env-v2`, weil Aufrufer `id-token: write` gewähren müssen. Der Tag ist seit dem 07.12.2026 gesetzt (`811a04d`, Freigabe des Owners) |
 | Nach dem Deployment | Ein gescheitertes Dev-Deployment öffnet eine Störung mit einem Reparatur-Ticket und hält die Merges des Projekts an, bis Dev wieder läuft |
-| Offen | Tag `env-v2`, Schutz der Tags `env-v*` (Ruleset), der erste echte Lauf, E5, E6 für bestehende Repositories, E7, E8 |
+| Offen | Schutz der Tags `env-v*` (Ruleset), der erste echte Lauf, E5, E6 für bestehende Repositories, E7, E8 |

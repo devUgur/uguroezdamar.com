@@ -116,7 +116,7 @@ Läuft Dev wieder, schließt die Störung, und die angehaltenen Merges gehen von
 
 ## Offen
 
-- **Tag `env-v2` veröffentlichen** (Entscheidung des Owners). Bis dahin nennt jeder Plan mit Umgebung das als blockierendes Problem.
+- ~~Tag `env-v2` veröffentlichen~~: gesetzt am 07.12.2026 auf `811a04d` (Freigabe des Owners). Ein Plan mit Umgebung prüft weiterhin, ob der Tag da ist, den seine Startdateien rufen.
 - **Der erste echte Lauf** auf `api-dev`: Repository, Dev-Adresse, Abbau. Getestet ist die Kette gegen nachgebildete Anbieter und im Office gegen eine eigene API mit Testdaten; der geänderte Ablauf selbst ist erst mit einem echten Lauf bewiesen.
 - **Zugang zum Hosting im Tresor:** `CLOUDFLARE_API_TOKEN` und `CLOUDFLARE_ACCOUNT_ID` in einer Variablengruppe für die Stufe „Entwicklung“.
 - **Schutz der Tags `env-v*`** im Repository der Plattform (Ruleset), damit kein Push einen Tag versetzt.

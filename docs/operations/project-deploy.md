@@ -124,6 +124,6 @@ Der Workflow und seine Aktionen (`.github/actions/platform-*`) werden zusammen p
 | Tag | Inhalt |
 | --- | --- |
 | `env-v1` (04.12.2026) | Produktion, Dev, Vorschau je Pull Request; Secrets im Repository |
-| `env-v2` (noch nicht gesetzt) | dazu die Eingabe `vault` und die Aktion `platform-vault`; Aufrufer gewähren `id-token: write` |
+| `env-v2` (07.12.2026) | dazu die Eingabe `vault` und die Aktion `platform-vault`; Aufrufer gewähren `id-token: write` |
 
 Einen Tag setzt der Owner. Seit `env-v2` entscheidet ein Tag `env-v*` mit, welcher Code die Variablen eines Projekts sieht; die Tags gehören deshalb unter ein Ruleset, das Versetzen und Löschen verbietet. Die Projektfabrik lässt einen Plan mit Umgebung erst freigeben, wenn der Tag veröffentlicht ist, den ihre Startdateien rufen.
