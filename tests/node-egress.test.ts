@@ -243,8 +243,9 @@ describe("the network of a container", () => {
 
   it("lists exact names only, and no registry reaches a CLI's host", () => {
     for (const adapter of Object.values(CODERS)) {
-      // A plan whose model runs on the machine itself has no provider and so no host at all.
-      expect(adapter.hosts.length > 0).toBe(adapter.credential.kind !== "local");
+      // A plan whose model runs on the machine itself has no provider and so no host at all; the platform's models
+      // are reached at the platform's own address, which the job names (D2).
+      expect(adapter.hosts.length > 0).toBe(adapter.credential.kind !== "local" && adapter.credential.kind !== "job");
       for (const host of adapter.hosts) {
         expect(allowedHost(`${host}:443`, new Set(adapter.hosts))).toBe(host);
         expect(REGISTRY_HOSTS as readonly string[]).not.toContain(host);

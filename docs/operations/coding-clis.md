@@ -92,6 +92,15 @@ Kostet nichts und schickt den Code an niemanden: Der Container erreicht keinen A
 - Unter Windows und macOS (Docker Desktop) reicht ein Server, der nur auf diesem Rechner hört. Unter Linux muss er für Docker erreichbar sein und ist es dann auch für dein lokales Netz.
 - Ein lokales Modell ist langsam: Die Zeitgrenze eines Tickets bleibt 25 Minuten.
 
+## Plattform-Modelle
+
+Ist kein Abo des Rechners frei, arbeitet er mit den Modellen der Plattform weiter ([Dauerbetrieb](../product/dauerbetrieb-plan.md), D2). Nichts anzumelden: Jeder Agent ab dem 07.12.2026 bietet sie an, solange Docker läuft.
+
+- Claude Code im Container spricht mit `POST /api/nodes/jobs/<id>/model/v1/messages` der Agenten-API statt mit Anthropic. Zugang ist das Einmal-Token des Jobs; der Container erreicht außer den Paketregistries nur den Host der Plattform. Die Plattform muss unter HTTPS laufen.
+- Das Modell wählt der Router wie in der Cloud: Rolle, Stufe des Tickets, Mindestqualität, bei strenger Datenrichtlinie nur Anbieter ohne Training. Jeder Aufruf steht im Verbrauchsbuch.
+- Abos gehen vor. Die Plattform-Modelle haben kein Kontingent und keine Reserve; reicht kein erreichbares Modell für die Rolle, wartet das Ticket oder geht in die Cloud.
+- Sind alle Modelle ausgelastet, zählt der Lauf wie ein erreichtes Limit.
+
 ## Was es nicht gibt
 
 | CLI | Warum |

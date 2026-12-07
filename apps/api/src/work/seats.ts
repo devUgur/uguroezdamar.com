@@ -1,7 +1,7 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { type CoderAccount, coderOutKey, type NodeCoder, safeAccounts, safeClis, safeCoders, SEEN_WITHIN_SECONDS } from "../nodes/port.ts";
-import { idleReason, type WaitReason } from "./reason.ts";
+import { idleReason, wait, type WaitReason } from "./reason.ts";
 import { situationOf } from "./situation.ts";
 
 /**
@@ -289,5 +289,13 @@ export async function handleSeats(request: Request, env: Env, caller: Caller, pa
   if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
   const [seats, situation] = await Promise.all([listSeats(env, caller.tenantId), situationOf(env, caller.tenantId)]);
   const projects = situation.projects.map(({ id, name, waiting }) => ({ id, name, waiting }));
-  return json({ seats: withIdle(seats, projects), idle: situation.idle, projects });
+  // A free machine whose own accounts hold it back says so, not what some project waits for (D1). Loaded here only:
+  // nodes/implement.ts imports this module.
+  const { seatHeldReason } = await import("../nodes/implement.ts");
+  const seated = await Promise.all(withIdle(seats, projects).map(async (seat) => {
+    if (seat.kind !== "node" || !seat.idle || !seat.capabilities || seat.jobs.length || seat.answering) return seat;
+    const own = await seatHeldReason(env, caller.tenantId, seat.id.slice("node:".length), seat.capabilities);
+    return own ? { ...seat, idle: wait("quota", own) } : seat;
+  }));
+  return json({ seats: seated, idle: situation.idle, projects });
 }

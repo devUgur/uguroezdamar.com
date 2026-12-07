@@ -230,6 +230,8 @@ interface CoderInput {
   onRaw?: (chunk: string) => void;
   /** Another command of the same CLI in place of its run (`claude auth status`); the prompt is still sent on stdin. */
   command?: string[];
+  /** Hosts besides the adapter's own: the paired API for the platform's models (jobSession). */
+  hosts?: string[];
   log: (line: string) => void;
 }
 
@@ -237,7 +239,7 @@ interface CoderInput {
 async function runCoder(input: CoderInput): Promise<CoderRun> {
   const { credential } = input.adapter;
   // A plan whose model runs on this machine reaches no provider: its model calls go to that server's port, through the proxy.
-  const egress = await openEgress([...input.adapter.hosts, ...REGISTRY_HOSTS], credential.kind === "local" ? credential.service.port : undefined);
+  const egress = await openEgress([...input.adapter.hosts, ...(input.hosts ?? []), ...REGISTRY_HOSTS], credential.kind === "local" ? credential.service.port : undefined);
   if (typeof egress === "string") return { code: 1, output: egress, timedOut: false, result: null };
   try {
     return await runCoderIn(egress, input);
@@ -469,6 +471,26 @@ export interface CoderTranscript {
   delta(text: string): void;
 }
 
+/**
+ * The platform's models for one job (dauerbetrieb-plan.md, D2): Claude Code talks to the API this node is paired with,
+ * under the job's own path and with its one-time token. The address is the node's own origin, never one from the job;
+ * a container cannot reach a platform on this machine's localhost, so only an HTTPS origin counts.
+ */
+export function jobSession(origin: string, job: Pick<ImplementJob, "id" | "source">): { session: CoderSession; host: string } | null {
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || !/^[0-9a-f-]{36}$/i.test(job.id)) return null;
+  const token = job.source.token;
+  return {
+    session: { env: { ANTHROPIC_BASE_URL: `${url.origin}/api/nodes/jobs/${job.id}/model`, ANTHROPIC_AUTH_TOKEN: token }, mounts: [], secrets: [token], close: async () => undefined },
+    host: url.hostname,
+  };
+}
+
 /** Opens the sign-in of a job's CLI; null when this node has none (coders/vault.ts). */
 export type OpenSession = (adapter: CoderAdapter) => Promise<CoderSession | null>;
 
@@ -498,12 +520,14 @@ export async function runImplement(origin: string, job: ImplementJob, open: Open
     }
 
     phase("coding");
-    const session = await open(adapter);
+    const viaPlatform = adapter.credential.kind === "job" ? jobSession(origin, job) : null;
+    if (adapter.credential.kind === "job" && !viaPlatform) return fail("Die Plattform-Modelle brauchen eine Plattform unter HTTPS; dieser Rechner ist mit einer lokalen gekoppelt.", "auth");
+    const session = viaPlatform?.session ?? (await open(adapter));
     if (!session) return fail(`Auf diesem Node ist ${adapter.label} nicht angemeldet (pnpm ugur node coder login ${adapter.id}).`, "auth");
     const missing = await localProblem(adapter, session);
     if (missing) return fail(missing, "auth");
     const coding = await runCoder({
-      folder: work, container: `ugur-impl-${job.id.slice(0, 8)}`, adapter, session, tier: job.tier ?? "standard", model: job.model, prompt: job.prompt, maxSeconds: job.maxSeconds, log,
+      folder: work, container: `ugur-impl-${job.id.slice(0, 8)}`, adapter, session, tier: job.tier ?? "standard", model: job.model, prompt: job.prompt, maxSeconds: job.maxSeconds, log, hosts: viaPlatform ? [viaPlatform.host] : [],
       onLine: (line) => {
         if (line.items.length) transcript?.items(line.items);
         if (line.delta) transcript?.delta(line.delta);

@@ -155,6 +155,8 @@ describe("the container of a CLI", () => {
   it("gets its own sign-in by name, never the value, and no other variable or mount", () => {
     for (const id of CODER_IDS) {
       const adapter = CODERS[id];
+      // The platform's models need no sign-in: the job's own token reaches them (D2, its own test).
+      if (adapter.credential.kind === "job") continue;
       const args = coderArgs("/job/work", "c", "1000:1000", adapter, { env: { [adapter.credential.variable]: "GEHEIM" }, mounts: [] }, adapter.command("standard"));
       expect(args.join(" ")).not.toContain("GEHEIM");
       expect(args).toEqual(expect.arrayContaining([adapter.credential.variable, coderImage(adapter), "--read-only", "no-new-privileges"]));

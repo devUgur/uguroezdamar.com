@@ -1,5 +1,5 @@
 import { claude } from "./claude.ts";
-import { lmstudio, ollama, zai } from "./claude-plans.ts";
+import { lmstudio, ollama, platform, zai } from "./claude-plans.ts";
 import { codex } from "./codex.ts";
 import { copilot } from "./copilot.ts";
 import { CODER_IDS, type CoderAdapter, type CoderId } from "./port.ts";
@@ -8,7 +8,7 @@ import { CODER_IDS, type CoderAdapter, type CoderId } from "./port.ts";
  * The plans a node can work with. Another CLI is a file next to these, another plan of a CLI an adapter in its file;
  * both need an entry here and the id in the platform's list (apps/api nodes/port.ts).
  */
-export const CODERS: Record<CoderId, CoderAdapter> = { claude, codex, copilot, zai, ollama, lmstudio };
+export const CODERS: Record<CoderId, CoderAdapter> = { claude, codex, copilot, zai, ollama, lmstudio, platform };
 
 export function coderById(id: unknown): CoderAdapter | null {
   return CODER_IDS.includes(id as CoderId) ? CODERS[id as CoderId] : null;

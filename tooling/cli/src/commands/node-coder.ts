@@ -49,6 +49,11 @@ export async function nodeCoder(stage: Stage, action: string, coder?: string, gi
     console.error(coder === undefined && action === "login" ? `Nichts gewählt. Später: pnpm ugur node coder login --stage ${stage}` : `Welches Abo oder lokale Modell? ${CODER_IDS.join(", ")}`);
     return 1;
   }
+  // The platform's models need no sign-in: every job brings its own key (node-implement.ts, jobSession).
+  if (adapter.credential.kind === "job") {
+    console.log(`${adapter.label}: ${adapter.instructions}`);
+    return action === "list" ? 0 : 1;
+  }
   if (options.apiKey && (action !== "login" || !adapter.apiKey)) {
     console.error(action === "login" ? `${adapter.label} meldet sich hier nur über das Abo an. Mit API-Schlüssel: ${CODER_IDS.filter((id) => CODERS[id].apiKey).join(", ")}` : "--api-key gehört zu login.");
     return 1;
@@ -108,7 +113,7 @@ export function loginChoices(clis: readonly CliEntry[], signedIn: readonly Coder
     const adapter = CODERS[id];
     const { credential } = adapter;
     const service = credential.kind === "local" ? services.find((found) => found.name === credential.service.name) : null;
-    if (credential.kind === "local" && !service) return [];
+    if ((credential.kind === "local" && !service) || credential.kind === "job") return [];
     const installed = clis.some((cli) => cli.coder === id && cli.installed);
     const state = signedIn.includes(id)
       ? credential.kind === "local" ? "Modell gewählt (neu wählen ersetzt es)" : "für diesen Rechner angemeldet (neu anmelden ersetzt es)"

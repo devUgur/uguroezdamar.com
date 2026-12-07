@@ -253,11 +253,11 @@ export function workplaceReport(stage: Stage, containers: boolean, signedIn: rea
   const lines: string[] = [];
   const names = (coders: readonly CoderId[]) => coders.map((coder) => CODERS[coder].label).join(", ");
   if (!containers) lines.push("Docker läuft nicht: Dieser Rechner nimmt kein Ticket. Starte Docker Desktop; der Agent meldet es von selbst.");
-  if (!signedIn.length && !resting.length) lines.push(`Kein Coding-CLI angemeldet: Dieser Rechner nimmt kein Ticket. In einem zweiten Terminal: pnpm ugur node coder login${stage === "dev" ? "" : ` --stage ${stage}`}`);
+  if (!signedIn.length && !resting.length) lines.push(`Kein Abo angemeldet: Dieser Rechner arbeitet mit den Plattform-Modellen. Für ein Abo, in einem zweiten Terminal: pnpm ugur node coder login${stage === "dev" ? "" : ` --stage ${stage}`}`);
   else if (signedIn.length) lines.push(`${signedIn.every((coder) => CODERS[coder].credential.kind !== "local") ? "Programmiert mit deinem Abo" : "Programmiert mit"}: ${names(signedIn)}.`);
   // A model on this machine is only offered while its server answers; the agent says when it does again.
   if (resting.length) lines.push(`Gewählt, aber der Modellserver läuft gerade nicht: ${names(resting)}.`);
-  if (containers && signedIn.length) lines.push("Arbeitsbereit: Tickets kommen von selbst, sobald ein Projekt sie auf deinen Rechnern umsetzt.");
+  if (containers) lines.push("Arbeitsbereit: Tickets kommen von selbst, sobald ein Projekt sie auf deinen Rechnern umsetzt; ist kein Abo frei, mit den Plattform-Modellen.");
   return lines;
 }
 
@@ -434,7 +434,7 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
           const snapshot = await snapshotNode();
           // Asking the machine takes a moment; the connection may be gone by now.
           if (socket.readyState !== WebSocket.OPEN) return;
-          socket.send(JSON.stringify({ type: "heartbeat", job: currentJob, capabilities: { host: snapshot.host, containers: snapshot.containers, gpus: snapshot.gpus.slice(0, 16), localModelServices: snapshot.localModelServices.map((service) => ({ name: service.name, models: service.models.slice(0, 25) })), coders: snapshot.containers.available ? offeredCoders(vault.available(), snapshot.localModelServices) : [], accounts: vault.accounts(), jobs: NODE_JOBS, clis: clis.filter((cli) => cli.installed).map(({ id, desktopLogin }) => ({ id, desktopLogin })) } }));
+          socket.send(JSON.stringify({ type: "heartbeat", job: currentJob, capabilities: { host: snapshot.host, containers: snapshot.containers, gpus: snapshot.gpus.slice(0, 16), localModelServices: snapshot.localModelServices.map((service) => ({ name: service.name, models: service.models.slice(0, 25) })), coders: snapshot.containers.available ? offeredCoders([...vault.available(), "platform"], snapshot.localModelServices) : [], accounts: vault.accounts(), jobs: NODE_JOBS, clis: clis.filter((cli) => cli.installed).map(({ id, desktopLogin }) => ({ id, desktopLogin })) } }));
         };
         await send();
         // Every 4 minutes: the session ends after 12 minutes without one (NodeSession). Fewer wake-ups, fewer writes.

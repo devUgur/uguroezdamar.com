@@ -79,10 +79,12 @@ export function validSteps(steps: unknown): steps is NodeStep[] {
  * The plans a node may work with as the developer (ADR 0052), in the order they are taken when a project chose none.
  * An id names a plan and with it who receives the code, not a program: "zai", "ollama" and "lmstudio" all run Claude
  * Code (addendum 3). The node's list is the same (tooling/cli coders/port.ts); a test holds them equal.
+ * "platform" comes last: Claude Code with the platform's own models (nodes/model-gateway.ts), taken when every plan of
+ * the machine is held back or signed out (dauerbetrieb-plan.md, D2).
  */
-export const NODE_CODERS = ["claude", "codex", "copilot", "zai", "ollama", "lmstudio"] as const;
+export const NODE_CODERS = ["claude", "codex", "copilot", "zai", "ollama", "lmstudio", "platform"] as const;
 export type NodeCoder = (typeof NODE_CODERS)[number];
-export const CODER_LABELS: Record<NodeCoder, string> = { claude: "Claude Code", codex: "Codex", copilot: "GitHub Copilot", zai: "Z.ai GLM", ollama: "Ollama (lokal)", lmstudio: "LM Studio (lokal)" };
+export const CODER_LABELS: Record<NodeCoder, string> = { claude: "Claude Code", codex: "Codex", copilot: "GitHub Copilot", zai: "Z.ai GLM", ollama: "Ollama (lokal)", lmstudio: "LM Studio (lokal)", platform: "Plattform-Modelle" };
 
 export function isNodeCoder(value: unknown): value is NodeCoder {
   return NODE_CODERS.includes(value as NodeCoder);
@@ -96,9 +98,11 @@ export function isNodeCoder(value: unknown): value is NodeCoder {
  * - local: a model server on the machine itself. Nothing leaves the computer, so this is the strictest place there is
  *   and every policy allows it. It is taken only when a project chose it: whether such a model gets a ticket done is
  *   not measured, so it never is the silent default.
+ * - platform: the platform's model router. It applies the project's data policy itself (privateContent), so every
+ *   policy allows it; it has no plan quota, only the router's mode, budget and the role's quality floor.
  */
-export type CoderPlace = "plan" | "open" | "local";
-export const CODER_PLACES: Record<NodeCoder, CoderPlace> = { claude: "plan", codex: "plan", copilot: "plan", zai: "open", ollama: "local", lmstudio: "local" };
+export type CoderPlace = "plan" | "open" | "local" | "platform";
+export const CODER_PLACES: Record<NodeCoder, CoderPlace> = { claude: "plan", codex: "plan", copilot: "plan", zai: "open", ollama: "local", lmstudio: "local", platform: "platform" };
 /** The model server a local plan needs, as a node's heartbeat names it (localModelServices). */
 export const CODER_SERVICES: Partial<Record<NodeCoder, string>> = { ollama: "Ollama", lmstudio: "LM Studio" };
 
@@ -172,6 +176,8 @@ export const CODER_MODELS: Record<NodeCoder, { options: readonly CoderModelOptio
   // The model is chosen on the machine, where it is loaded; the platform has nothing to choose.
   ollama: { options: [], tiers: null },
   lmstudio: { options: [], tiers: null },
+  // The platform's router chooses, with the role's alias and the ticket's tier.
+  platform: { options: [], tiers: null },
 };
 
 /** A model as a job may name it; which ones a CLI takes is its adapter's check. */
@@ -234,7 +240,7 @@ export function safeClis(value: unknown): { id: string; desktopLogin: boolean }[
 export function pickCoder(available: readonly NodeCoder[], project: { coder: NodeCoder | null; strict: boolean }): NodeCoder | null {
   const allowed: readonly NodeCoder[] = project.coder
     ? coderAllowed(project.coder, project.strict) ? [project.coder] : []
-    : project.strict ? ["claude"] : NODE_CODERS.filter((coder) => CODER_PLACES[coder] !== "local");
+    : project.strict ? ["claude", "platform"] : NODE_CODERS.filter((coder) => CODER_PLACES[coder] !== "local");
   return allowed.find((coder) => available.includes(coder)) ?? null;
 }
 

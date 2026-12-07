@@ -17,7 +17,7 @@ import { chosen } from "../tooling/cli/src/lib/prompt.ts";
  */
 describe("a machine that is connected but not yet a workplace", () => {
   it("says at the start what is missing, with the command, and when it is ready", () => {
-    expect(workplaceReport("dev", true, []).join("\n")).toContain("In einem zweiten Terminal: pnpm ugur node coder login");
+    expect(workplaceReport("dev", true, []).join("\n")).toContain("in einem zweiten Terminal: pnpm ugur node coder login");
     expect(workplaceReport("prod", true, []).join("\n")).toContain("pnpm ugur node coder login --stage prod");
     expect(workplaceReport("dev", false, ["claude"]).join("\n")).toContain("Docker läuft nicht");
     const ready = workplaceReport("dev", true, ["claude", "codex"]);

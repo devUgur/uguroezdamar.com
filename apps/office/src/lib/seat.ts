@@ -74,9 +74,9 @@ export function readinessOf(seat: SeatFacts): Readiness {
  * The plans a machine can work with, as the platform names them (apps/api nodes/port.ts, NODE_CODERS and CODER_PLACES;
  * a test holds them equal). An id names who receives the code: Z.ai and the two local servers run Claude Code too.
  */
-export const CODER_IDS = ["claude", "codex", "copilot", "zai", "ollama", "lmstudio"] as const;
+export const CODER_IDS = ["claude", "codex", "copilot", "zai", "ollama", "lmstudio", "platform"] as const;
 export type CoderId = (typeof CODER_IDS)[number];
-export const CODER_LABELS: Record<CoderId, string> = { claude: "Claude Code", codex: "Codex", copilot: "GitHub Copilot", zai: "Z.ai GLM", ollama: "Ollama (lokal)", lmstudio: "LM Studio (lokal)" };
+export const CODER_LABELS: Record<CoderId, string> = { claude: "Claude Code", codex: "Codex", copilot: "GitHub Copilot", zai: "Z.ai GLM", ollama: "Ollama (lokal)", lmstudio: "LM Studio (lokal)", platform: "Plattform-Modelle" };
 /** Providers that may evaluate what they receive: a strict data policy rules them out. */
 export const OPEN_CODERS: readonly CoderId[] = ["zai"];
 /** Models on the machine itself: allowed under every policy, taken only when a project chose them. */
@@ -93,6 +93,8 @@ export const coderName = coderLabel;
  * stands the model the owner chose there (ADR 0052, addendum 3).
  */
 export function accountText(account: Pick<SeatAccount, "mode" | "label">, coder?: string | null): string {
+  // The platform's models have no account of the owner's: the router books them (apps/api nodes/model-gateway.ts).
+  if (coder === "platform") return "über die Plattform";
   if (LOCAL_CODERS.includes(coder as CoderId)) return account.label === "Abo" ? "lokales Modell" : `Modell „${account.label}“`;
   const kind = account.mode === "api" ? "API-Schlüssel" : "Abo";
   return account.label === kind || account.label === "Abo" ? kind : `${kind} „${account.label}“`;

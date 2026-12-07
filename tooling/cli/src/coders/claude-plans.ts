@@ -112,3 +112,28 @@ export const lmstudio = local(
   "lmstudio", "LM Studio (lokal)", LM_STUDIO, "lmstudio", { CLAUDE_CODE_ATTRIBUTION_HEADER: "0" },
   "Starte den Server von LM Studio (ab 0.4.1; lms server start --port 1234) und lade ein Modell, das Werkzeuge aufrufen kann, mit mindestens 64k Kontext. Unter Linux muss der Server für Docker erreichbar sein (lms server start --bind 0.0.0.0). Verlangt der Server eine Anmeldung, geht dieser Weg noch nicht.",
 );
+
+/**
+ * Claude Code with the platform's own models (dauerbetrieb-plan.md, D2): the last link of a machine's chain, taken when
+ * its plans are held back or signed out. Its model calls go to the API this node is paired with, under the job's path
+ * and with the job's one-time token (apps/api nodes/model-gateway.ts); the router there picks the model with the
+ * role's floor and the project's data policy. Nothing to sign in, no plan to measure.
+ */
+const PLATFORM_BUSY = /overloaded|ausgelastet/i;
+
+export const platform: CoderAdapter = {
+  ...claudeCode,
+  id: "platform",
+  label: "Plattform-Modelle",
+  credential: { kind: "job" },
+  // The router can take minutes when it has to try several models; Claude Code would give up after ten.
+  env: { ...CLAUDE_ENV, API_TIMEOUT_MS: "1800000", CLAUDE_CODE_MAX_CONTEXT_TOKENS: "120000" },
+  // The API's host comes from the node's own pairing, never from the job (node-implement.ts).
+  hosts: [],
+  instructions: "Keine Anmeldung nötig: Der Rechner nutzt die Modelle der Plattform, sobald seine Abos zurückgehalten sind.",
+  extract: () => null,
+  // The router chooses; a model name from the job would mean nothing here.
+  accepts: () => false,
+  command: () => claudeCommand("sonnet"),
+  failure: (output): CoderFailure | undefined => commonFailure(output) ?? (PLATFORM_BUSY.test(output.slice(-2_000)) ? "limit" : undefined),
+};

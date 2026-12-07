@@ -12,7 +12,9 @@ import { type CoderAccount, type CoderItem, DEFAULT_ACCOUNT_LABEL, type NodeCode
  */
 
 /** The ledger's provider of a CLI: the program, not the company, so plan and API of one company stay apart. */
-export const CODER_PROVIDER: Record<NodeCoder, string> = { claude: "claude-code", codex: "codex", copilot: "copilot", zai: "zai-coding-plan", ollama: "ollama", lmstudio: "lmstudio" };
+export const CODER_PROVIDER: Record<NodeCoder, string> = { claude: "claude-code", codex: "codex", copilot: "copilot", zai: "zai-coding-plan", ollama: "ollama", lmstudio: "lmstudio", platform: "platform" };
+/** The account of the platform's own models on a machine: no sign-in, no plan; the router books each call (model-gateway.ts). */
+export const PLATFORM_ACCOUNT = { label: "Plattform-Modelle", mode: "api" } as const;
 /** Whose price list an API key of this CLI is billed by. */
 const API_PROVIDER: Partial<Record<NodeCoder, string>> = { claude: "anthropic" };
 
@@ -25,6 +27,7 @@ export interface CoderWorker {
 
 /** The account behind a CLI on a node, as its last heartbeat named it. An agent from before accounts runs on a plan. */
 export async function coderAccount(env: Env, tenantId: string, nodeId: string, coder: NodeCoder): Promise<Pick<CoderAccount, "label" | "mode">> {
+  if (coder === "platform") return PLATFORM_ACCOUNT;
   const row = await env.DB.prepare("SELECT capabilities_json FROM execution_nodes WHERE tenant_id = ? AND id = ?").bind(tenantId, nodeId).first<{ capabilities_json: string | null }>();
   let accounts: CoderAccount[] = [];
   try {
@@ -41,7 +44,7 @@ export async function coderAccount(env: Env, tenantId: string, nodeId: string, c
  * its rate limits are the machine's own (coder-pause.ts), so its reports are not kept.
  */
 export async function recordCoderLimit(env: Env, tenantId: string, worker: CoderWorker, item: Extract<CoderItem, { kind: "limit" }>): Promise<void> {
-  if (worker.account?.mode === "api") return;
+  if (worker.account?.mode === "api" || worker.coder === "platform") return;
   await recordQuotaMeasure(env, tenantId, worker.coder, worker.account?.label ?? DEFAULT_ACCOUNT_LABEL, item);
 }
 
@@ -52,6 +55,8 @@ export async function recordCoderUsage(
   worker: CoderWorker,
   item: Extract<CoderItem, { kind: "usage" }>,
 ): Promise<void> {
+  // The platform's models are booked by the gateway with their real provider and price; the CLI's count would double them.
+  if (worker.coder === "platform") return;
   const model = item.model || worker.model || "default";
   const usage = { inputTokens: item.tokensIn, outputTokens: item.tokensOut, cacheReadTokens: item.cacheReadTokens };
   const billed = worker.account?.mode === "api";

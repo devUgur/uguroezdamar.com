@@ -165,10 +165,11 @@ describe("a model on the machine itself", () => {
     expect(workplaceReport("dev", true, ["claude"], ["ollama"])).toEqual([
       "Programmiert mit deinem Abo: Claude Code.",
       "Gewählt, aber der Modellserver läuft gerade nicht: Ollama (lokal).",
-      "Arbeitsbereit: Tickets kommen von selbst, sobald ein Projekt sie auf deinen Rechnern umsetzt.",
+      "Arbeitsbereit: Tickets kommen von selbst, sobald ein Projekt sie auf deinen Rechnern umsetzt; ist kein Abo frei, mit den Plattform-Modellen.",
     ]);
     expect(workplaceReport("dev", true, ["ollama"])[0]).toBe("Programmiert mit: Ollama (lokal).");
-    expect(workplaceReport("dev", true, [], ["ollama"]).some((line) => line.includes("Arbeitsbereit") || line.includes("Kein Coding-CLI"))).toBe(false);
+    // Without a running plan the machine still works, with the platform's models (D2).
+    expect(workplaceReport("dev", true, [], ["ollama"]).at(-1)).toContain("Arbeitsbereit");
   });
 
   it("counts a server that went away during a run like a dead sign-in", () => {

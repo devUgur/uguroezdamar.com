@@ -69,6 +69,7 @@ import { handleToolServers, serverToolByName } from "./mcp/servers.ts";
 import { createMcpToken, listMcpDevices, revokeMcpToken } from "./mcp/tokens.ts";
 import { handleNodeLinks, handlePublicNodeLinkPoll, handlePublicNodeLinkStart } from "./nodes/link.ts";
 import { handleNodes, handlePublicNodeEnroll, handlePublicNodeSource, handlePublicNodeState } from "./nodes/routes.ts";
+import { handleModelGateway } from "./nodes/model-gateway.ts";
 import { nodeSessionName } from "./nodes/port.ts";
 import { handleVoice } from "./voice/routes.ts";
 
@@ -477,6 +478,9 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   // The source archive of one node job (L1); its one-time token is the only authority.
   const nodeSource = path.match(/^\/api\/nodes\/jobs\/([0-9a-f-]{36})\/source$/i);
   if (nodeSource && method === "GET") return handlePublicNodeSource(request, env, nodeSource[1] ?? "");
+  // The platform's models for a CLI in that job's container (D2): the same one-time token, only for the coder "platform".
+  const nodeModel = path.match(/^\/api\/nodes\/jobs\/([0-9a-f-]{36})\/model(\/v1\/messages(?:\/count_tokens)?)$/i);
+  if (nodeModel && method === "POST") return handleModelGateway(request, env, nodeModel[1] ?? "", nodeModel[2] ?? "");
 
   // GitHub's return after registering the platform's app (ADR 0046): public, the signed state is the proof.
   if (path === "/api/github/app/created" && method === "GET") return completeAppRegistration(env, url);

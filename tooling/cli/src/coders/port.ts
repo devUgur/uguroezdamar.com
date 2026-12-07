@@ -8,9 +8,10 @@ import type { LocalService } from "./local.ts";
  *
  * An id names a plan, and with it who receives the code: one CLI can serve several (addendum 3). "claude" is Claude
  * Code with the Anthropic plan, "zai" is Claude Code with Z.ai's coding plan, "ollama" and "lmstudio" are Claude Code
- * with a model server on the machine itself. A project chooses an id, never a CLI.
+ * with a model server on the machine itself. "platform" is Claude Code with the platform's own models, through the
+ * API this node is paired with (dauerbetrieb-plan.md, D2). A project chooses an id, never a CLI.
  */
-export const CODER_IDS = ["claude", "codex", "copilot", "zai", "ollama", "lmstudio"] as const;
+export const CODER_IDS = ["claude", "codex", "copilot", "zai", "ollama", "lmstudio", "platform"] as const;
 export type CoderId = (typeof CODER_IDS)[number];
 
 /** How demanding the ticket is (ADR 0043). The adapter maps it to its own models; the platform names none. */
@@ -34,7 +35,12 @@ export interface CoderReader {
 export type CoderCredential =
   | { kind: "env"; variable: string }
   | { kind: "file"; variable: string; directory: string; file: string; login: string[]; refreshed(before: string, after: string): string | null }
-  | { kind: "local"; variable: string; also: string[]; service: LocalService };
+  | { kind: "local"; variable: string; also: string[]; service: LocalService }
+  /**
+   * `job`: nothing to sign in. The job's one-time token is the key and the API this node is paired with the address
+   * (node-implement.ts, jobSession); it dies with the job.
+   */
+  | { kind: "job" };
 
 /** How a CLI is signed in: with the owner's plan, or with an API key that is billed per token (ADR 0057). */
 export type CoderMode = "subscription" | "api";

@@ -4,7 +4,9 @@ import { emit } from "../events.ts";
 import { liveViewers } from "../live/presence.ts";
 import { batchedLive } from "../runtime/live-batch.ts";
 import { hubObjectName } from "../tenancy.ts";
-import { effectivePolicy } from "../projects/policy.ts";
+import { anyStrict, effectivePolicy } from "../projects/policy.ts";
+import { ModelRouter } from "../models/router.ts";
+import { AGENTS } from "../agents/registry.ts";
 import { AUTOMATIONS, type AutonomyLevel, reaches } from "../policy/catalog.ts";
 import { agentLevel, decide, recordDecision } from "../policy/engine.ts";
 import { SubrequestBudget } from "../runtime/budget.ts";
@@ -21,6 +23,7 @@ import { gateText, planGate, type PlanPolicy, type QuotaClass } from "../usage/p
 import { quotaView, type QuotaWithGates } from "../usage/plan-policy.ts";
 import { coderAccount, type CoderWorker, recordCoderLimit, recordCoderUsage } from "./coder-usage.ts";
 import { digest, type SourceGrant, sourceGrantKey } from "./executor.ts";
+import { sameDigest } from "./routes.ts";
 import { ticketBranch, ticketOf } from "../trace/convention.ts";
 import { type ChangedFile, type CoderAccount, CODER_LABELS, CODER_PLACES, coderAllowed, coderItems, coderLostCause, coderTier, DEFAULT_ACCOUNT_LABEL, type ImplementJob, type ImplementResult, isNodeCoder, type NodeCoder, type NodeJobKind, coderOutKey, nodeSessionName, pickCoder, safeAccounts, safeCoders, safeJobs } from "./port.ts";
 
@@ -150,7 +153,8 @@ interface SeatQuery {
 function planGates(env: Env, tenantId: string, klass: QuotaClass) {
   let loaded: Promise<{ accounts: QuotaWithGates[]; policy: PlanPolicy }> | null = null;
   return async (coder: NodeCoder, account: CoderAccount | undefined): Promise<string | null> => {
-    if (klass === "P0" || (account && account.mode !== "subscription")) return null;
+    // The platform's models have no plan: their limits are the router's mode, budget and floor (model-gateway.ts).
+    if (klass === "P0" || coder === "platform" || (account && account.mode !== "subscription")) return null;
     loaded ??= quotaView(env, tenantId);
     const { accounts, policy } = await loaded;
     const label = account?.label ?? DEFAULT_ACCOUNT_LABEL;
@@ -230,7 +234,8 @@ export async function findLocalSeat(env: Env, tenantId: string, projectId: strin
     } catch {
       // Unreadable capabilities: not a coder.
     }
-    const coders = safeCoders(caps.coders);
+    // Only an implementation reaches the platform's models (the gateway knows implementation jobs only).
+    const coders = safeCoders(caps.coders).filter((entry) => entry !== "platform" || kind === "implement");
     const usable = await withQuota(env, row.id, coders);
     const blockers = blockersOf(
       { online: row.status === "online", lastSeenAt: row.last_seen_at, capabilities: { containers: caps.containers?.available === true, coders, clis: [] } },
@@ -261,7 +266,17 @@ export async function findLocalSeat(env: Env, tenantId: string, projectId: strin
     // The plan's quota for this class of work (ADR 0059, Z2): a held-back plan says most, since the machine could work.
     const accounts = safeAccounts(caps.accounts);
     const held = await Promise.all(usable.map((entry) => gate(entry, accounts.find((account) => account.coder === entry))));
-    const coder = pickCoder(usable.filter((_entry, index) => held[index] === null), choice);
+    const open = usable.filter((_entry, index) => held[index] === null);
+    let coder = pickCoder(open, choice);
+    // The last link of the chain: the platform's models, only while one of them is fit for the role (D2).
+    if (coder === "platform" && !(await platformCanCode(env, tenantId, projectId, query.agentId ?? "developer"))) {
+      coder = pickCoder(open.filter((entry) => entry !== "platform"), choice);
+      if (!coder) {
+        const plan = held.find((text) => text !== null);
+        miss(6, `${plan ?? `${machine} schont sein Abo.`} Die Plattform-Modelle erreichen für diese Rolle gerade kein ausreichend starkes Modell.`, true);
+        continue;
+      }
+    }
     if (!coder) {
       miss(6, held.find((text) => text !== null) ?? `${machine} schont sein Abo.`, true);
       continue;
@@ -273,6 +288,90 @@ export async function findLocalSeat(env: Env, tenantId: string, projectId: strin
     return { nodeId: row.id, name: row.name, coder };
   }
   return best.throttled ? { reason: best.reason, throttled: true } : { reason: best.reason, ...(best.unreachable ? { unreachable: true } : {}) };
+}
+
+/**
+ * Why a free machine takes no ticket because of its own accounts (dauerbetrieb-plan.md, D1): every plan held back or
+ * out, and the platform's models not there or not fit. With what would change that. Null: its accounts could work, so
+ * the reason lies elsewhere (the projects, work/reason.ts).
+ */
+export async function seatHeldReason(env: Env, tenantId: string, nodeId: string, caps: { coders: NodeCoder[]; accounts?: CoderAccount[]; clis: { id: string; desktopLogin: boolean }[] }): Promise<string | null> {
+  const coders = caps.coders.filter((coder) => CODER_PLACES[coder] !== "local");
+  const usable = await withQuota(env, nodeId, coders);
+  const gate = planGates(env, tenantId, "P1");
+  const held = await Promise.all(usable.map((coder) => gate(coder, caps.accounts?.find((account) => account.coder === coder))));
+  const open = usable.filter((_coder, index) => held[index] === null);
+  if (open.some((coder) => coder !== "platform")) return null;
+  const platformFit = open.includes("platform") && (await platformCanServe(env, tenantId));
+  if (platformFit) return null;
+  const parts = [held.find((text) => text !== null) ?? (coders.some((coder) => coder !== "platform") ? "Kein Abo des Rechners hat gerade Kontingent." : "Auf dem Rechner ist kein Abo angemeldet.")];
+  if (!caps.coders.includes("platform")) parts.push("Sein Agent kennt die Plattform-Modelle noch nicht: Starte ihn neu (pnpm ugur node), dann arbeitet er mit ihnen weiter.");
+  else if (open.includes("platform")) parts.push("Die Plattform-Modelle erreichen für den Entwickler gerade kein ausreichend starkes Modell.");
+  for (const cli of caps.clis) {
+    if (cli.desktopLogin && isNodeCoder(cli.id) && CODER_PLACES[cli.id] === "plan" && !caps.coders.includes(cli.id)) {
+      parts.push(`${CODER_LABELS[cli.id]} ist dort angemeldet, aber nicht für Tickets: pnpm ugur node coder login ${cli.id}.`);
+    }
+  }
+  return parts.join(" ");
+}
+
+/** Whether the platform's models can take a developer's step in some project: without the project, its open content. */
+async function platformCanServe(env: Env, tenantId: string): Promise<boolean> {
+  try {
+    return (await ModelRouter.load(env, tenantId)).canServe(AGENTS.developer?.modelAlias ?? "coder", { privateContent: false });
+  } catch {
+    return false;
+  }
+}
+
+/** An implementation job that works with the platform's models, as the gateway needs it (model-gateway.ts). */
+export interface PlatformJob {
+  tenantId: string;
+  projectId: string;
+  taskId: string;
+  threadId: string;
+  runId: string;
+  agentId: string;
+  /** The ticket's class for the router (ADR 0066). */
+  tier: string | null;
+  /** The project's content may only go to providers that do not evaluate it. */
+  strict: boolean;
+}
+
+/** The running job behind a gateway call: its source token must match and its CLI must be "platform"; null otherwise. */
+export async function platformJob(env: Env, jobId: string, token: string): Promise<PlatformJob | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(jobId) || !/^[0-9a-f]{64}$/.test(token)) return null;
+  const [grantRaw, pendingRaw] = await Promise.all([env.CONFIG.get(sourceGrantKey(jobId)), env.CONFIG.get(pendingKey(jobId))]);
+  if (!grantRaw || !pendingRaw) return null;
+  const grant = JSON.parse(grantRaw) as SourceGrant;
+  const pending = JSON.parse(pendingRaw) as Pending;
+  if (!sameDigest(await digest(token), grant.tokenHash) || coderOf(pending) !== "platform" || grant.tenantId !== pending.tenantId) return null;
+  const task = await env.DB.prepare("SELECT model_tier FROM tasks WHERE tenant_id = ? AND id = ?").bind(pending.tenantId, pending.taskId).first<{ model_tier: string | null }>();
+  return {
+    tenantId: pending.tenantId,
+    projectId: pending.projectId,
+    taskId: pending.taskId,
+    threadId: pending.threadId,
+    runId: pending.runId,
+    agentId: workerOf(pending),
+    tier: task?.model_tier ?? null,
+    strict: await anyStrict(env, pending.tenantId, [pending.repo]),
+  };
+}
+
+/**
+ * Whether the platform's models can take a step of this role in this project now: a key, a model above the role's
+ * floor, allowed for the project's content. Without that, "platform" on a machine would only fail its run.
+ */
+export async function platformCanCode(env: Env, tenantId: string, projectId: string, agentId: string): Promise<boolean> {
+  try {
+    const project = await env.DB.prepare("SELECT repo FROM projects WHERE tenant_id = ? AND id = ?").bind(tenantId, projectId).first<{ repo: string | null }>();
+    const [router, strict] = await Promise.all([ModelRouter.load(env, tenantId), project?.repo ? anyStrict(env, tenantId, [project.repo]) : Promise.resolve(true)]);
+    return router.canServe(AGENTS[agentId]?.modelAlias ?? "coder", { privateContent: strict });
+  } catch (error) {
+    console.error("platform model check failed", error instanceof Error ? error.message : error);
+    return false;
+  }
 }
 
 /** A node that can be the developer now; null when none can (findLocalSeat says why). */

@@ -55,6 +55,7 @@ export const CODERS = [
   { id: "zai", label: "Z.ai GLM", plan: "GLM Coding Plan, through Claude Code; open data policy only" },
   { id: "ollama", label: "Ollama (local)", plan: "no plan: a model on the machine, through Claude Code" },
   { id: "lmstudio", label: "LM Studio (local)", plan: "no plan: a model on the machine, through Claude Code" },
+  { id: "platform", label: "Plattform-Modelle", plan: "no plan: the platform's models, through Claude Code; no sign-in" },
 ] as const;
 
 export interface CoderState {

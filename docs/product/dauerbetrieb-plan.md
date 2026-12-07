@@ -60,3 +60,14 @@ Reihenfolge nach Wirkung je Aufwand. Jeder Schritt endet mit grünem `pnpm check
 6. **D3** und **D5** neben D4, weil sie den Planer betreffen.
 
 Jeder Schritt bekommt beim Bau eine Zeile im Masterplan (Abschnitt 1 oder 6) und einen Beleg aus `api-dev` nach dem Deploy.
+
+## 6. Umgesetzt
+
+**D1 und D2, gebaut am 07.12.2026** (`tests/platform-models.test.ts`):
+
+- **Coder `platform`** („Plattform-Modelle“): Claude Code im Container des Rechners, aber mit `ANTHROPIC_BASE_URL` auf die Agenten-API statt auf ein Abo. Keine Anmeldung, kein Konto im Tresor des Rechners. Zugang ist das Einmal-Token, mit dem der Job schon seinen Quellstand holt; es gilt nur für diesen Job. Der Container darf genau den Host der Plattform erreichen.
+- **Modellzugang** `POST /api/nodes/jobs/<id>/model/v1/messages` (`apps/api/src/nodes/model-gateway.ts`): übersetzt das Anthropic-Format in den Router und zurück, mit Streaming, Werkzeugen und Werkzeug-Ergebnissen. Er wählt das Modell der Rolle mit Mindestqualität (`floor`), der Stufe des Tickets und der Datenrichtlinie des Projekts (`strict`: nur Anbieter ohne Training). Kurze Hilfsaufrufe von Claude Code (Haiku) gehen an `worker-cheap`. Jeder Aufruf steht im Verbrauchsbuch (`model_calls`) und als `model_result` mit `via: platform` in den Ereignissen. Sind alle Modelle ausgelastet, antwortet er mit 529 `overloaded_error`; der Rechner zählt das als Limit, nicht als Fehler des Tickets.
+- **Kette der Platzwahl:** Abo → weitere Abos → Plattform-Modelle → Cloud (bei `local-first`) → warten. Die Plattform-Modelle haben kein Abo-Kontingent und keine Owner-Reserve; sie kommen nur zum Zug, wenn der Router für die Rolle ein ausreichend starkes Modell erreicht. Nur für Umsetzungen, nicht für Fragen. `local-only` bleibt auf dem Rechner und arbeitet so auch mit gesperrtem Abo.
+- **D1:** Ein bereiter, freier Rechnerplatz zeigt in `/api/seats` seinen eigenen Grund, wenn alle seine Konten zurückgehalten sind: Abo-Anteil bis wann, und was ihn löst (Agent neu starten, damit er die Plattform-Modelle anbietet; Codex ist angemeldet, aber nicht für Tickets).
+
+**Was der Owner einmal tut:** den Agenten auf beiden Rechnern neu starten (`pnpm ugur node`); erst der neue Agent bietet „Plattform-Modelle“ an. Codex als zweites Abo: `pnpm ugur node coder login codex` (DE1).

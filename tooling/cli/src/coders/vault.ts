@@ -88,7 +88,8 @@ export interface CoderSession {
 
 /** One variable with the sign-in: the plan's, or the API key's own when the owner signed in with a key. */
 export function envSession(adapter: CoderAdapter, credential: string): CoderSession {
-  const variable = adapter.apiKey && credentialOf(adapter, credential)?.mode === "api" ? adapter.apiKey.variable : adapter.credential.variable;
+  const own = adapter.credential.kind === "job" ? "" : adapter.credential.variable;
+  const variable = adapter.apiKey && credentialOf(adapter, credential)?.mode === "api" ? adapter.apiKey.variable : own;
   return { env: { [variable]: credential }, mounts: [], secrets: [credential], close: async () => undefined };
 }
 
@@ -214,6 +215,8 @@ export class CoderVault {
 
   /** Opens a sign-in for one run; null when none is stored. */
   async open(adapter: CoderAdapter): Promise<CoderSession | null> {
+    // A job's own key is no sign-in of this vault (node-implement.ts, jobSession).
+    if (adapter.credential.kind === "job") return null;
     // A renewal the last run could not store comes first; jobs run one at a time, so no folder of ours is in use.
     if (adapter.credential.kind === "file") await this.recover();
     const stored = await this.read(adapter.id);
