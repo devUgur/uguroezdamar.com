@@ -33,6 +33,17 @@ export function cutOffByRouting(summary: string | null): boolean {
   return Boolean(summary?.includes(NO_ANSWER));
 }
 
+/**
+ * A round of implementation that ended without a checkable result: the next step of its run is another round, not
+ * the QA (Planungs-Pipeline PL1). It counts like a failed step. Before, such rounds were never judged, so a model that
+ * never got a ticket to the QA kept the estimate from its name, and the routing preferred it (07.12.2026 on dev:
+ * 70 rounds of free models, none accepted, their quality unchanged at 0.75 to 0.85, while DeepSeek V4 Pro, the only
+ * model with accepted work, stood at 0.37 from its judged rounds alone).
+ */
+export function unverifiedRound(step: { status: string; summary: string | null; next_step: string | null }): boolean {
+  return step.status === "done" && step.next_step === "implement" && !cutOffByRouting(step.summary);
+}
+
 interface DecidedStep {
   tenant_id: string;
   id: string;
@@ -41,6 +52,7 @@ interface DecidedStep {
   summary: string | null;
   started_at: number;
   finished_at: number | null;
+  next_step: string | null;
   qa_status: string | null;
   qa_verdict: string | null;
 }
@@ -63,12 +75,16 @@ export function sharesOf(rows: readonly { provider: string; model: string; token
 export async function creditModelOutcomes(env: Env, now = Date.now()): Promise<number> {
   await forgiveCutOffSteps(env, now);
   const since = Math.floor(now / 1000) - FEEDBACK_WINDOW_DAYS * 86_400;
-  // Implementation steps whose fate is known: failed, or the QA after them decided (or finished without a verdict:
-  // then the owner had to step in). The first QA step started after the implementation is the one that judged it.
+  // Implementation steps whose fate is known: failed, followed by another round instead of the QA (unverifiedRound),
+  // or the QA after them decided (or finished without a verdict: then the owner had to step in). The first QA step
+  // started after the implementation is the one that judged it.
   const { results } = await env.DB.prepare(
-    `SELECT x.tenant_id, x.id, x.thread_id, x.status, x.summary, x.started_at, x.finished_at, q.status AS qa_status, tr.verdict AS qa_verdict
+    `SELECT x.tenant_id, x.id, x.thread_id, x.status, x.summary, x.started_at, x.finished_at, x.next_step, q.status AS qa_status, tr.verdict AS qa_verdict
        FROM (
          SELECT s.tenant_id, s.id, s.thread_id, s.status, s.summary, s.started_at, s.finished_at,
+                (SELECT n.step FROM workflow_steps n
+                  WHERE n.tenant_id = s.tenant_id AND n.run_id = s.run_id AND n.started_at > s.started_at
+                  ORDER BY n.started_at, n.id LIMIT 1) AS next_step,
                 (SELECT n.id FROM workflow_steps n
                   WHERE n.tenant_id = s.tenant_id AND n.run_id = s.run_id AND n.step = 'qa' AND n.started_at >= s.started_at
                   ORDER BY n.started_at, n.id LIMIT 1) AS qa_id
@@ -79,7 +95,7 @@ export async function creditModelOutcomes(env: Env, now = Date.now()): Promise<n
        ) x
        LEFT JOIN workflow_steps q ON q.tenant_id = x.tenant_id AND q.id = x.qa_id
        LEFT JOIN task_reviews tr ON tr.tenant_id = q.tenant_id AND tr.thread_id = q.thread_id
-      WHERE x.status = 'failed' OR (q.id IS NOT NULL AND (tr.verdict IN ('pass', 'changes_requested') OR q.status <> 'running'))
+      WHERE x.status = 'failed' OR x.next_step = 'implement' OR (q.id IS NOT NULL AND (tr.verdict IN ('pass', 'changes_requested') OR q.status <> 'running'))
       ORDER BY x.started_at LIMIT ?`,
   )
     .bind(since, PER_SWEEP)
@@ -88,7 +104,7 @@ export async function creditModelOutcomes(env: Env, now = Date.now()): Promise<n
 
   const byTenant = new Map<string, { step: DecidedStep; verdict: Verdict }[]>();
   for (const step of results) {
-    const outcome = outcomeOf({ status: step.status }, step.qa_status === null ? undefined : { status: step.qa_status, verdict: step.qa_verdict });
+    const outcome = unverifiedRound(step) ? "failed" : outcomeOf({ status: step.status }, step.qa_status === null ? undefined : { status: step.qa_status, verdict: step.qa_verdict });
     if (outcome === "open") continue;
     byTenant.set(step.tenant_id, [...(byTenant.get(step.tenant_id) ?? []), { step, verdict: outcome }]);
   }

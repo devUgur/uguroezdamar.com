@@ -4,6 +4,7 @@ import { type AutopilotFacts, decide, OWNER_GRACE_SECONDS } from "../apps/api/sr
 import type { NextStep } from "../apps/api/src/work/situation.ts";
 import { continueSprint } from "../apps/api/src/workflow/engine.ts";
 import { holdWakes } from "../apps/api/src/work/wake.ts";
+import { ROUNDS_SPENT } from "../apps/api/src/workflow/delivery.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
 /**
@@ -102,6 +103,20 @@ describe("a ticket that waits for Ugur in a sprint", () => {
     await h.db.exec(`UPDATE workflow_runs SET status = 'done' WHERE task_id = '${other}'; UPDATE tasks SET status = 'done' WHERE id = '${other}'`);
     await continueSprint(h.env, "owner", "s1");
     expect(await h.db.prepare("SELECT status FROM sprints WHERE id = 's1'").first()).toEqual({ status: "done" });
+  });
+
+  it("hands a ticket whose rounds are spent to the planner at once: no grace period, no last round (PL2)", async () => {
+    const h = setup();
+    await h.db.exec("INSERT INTO sprints (id, tenant_id, project_id, name, status, starts_at) VALUES ('s1', 'owner', 'uguroezdamar', 'Sprint 1', 'active', unixepoch())");
+    const spent = await sprintTicket(h, "Prüfskript anlegen");
+    expect(await continueSprint(h.env, "owner", "s1")).toBe(spent);
+    await handToUgur(h, spent, `${ROUNDS_SPENT} Die Umsetzung ist nach 3 Runden nicht prüfbar fertig: code_verify ist rot.`, 0);
+    await h.db.exec("UPDATE projects SET goal_at = unixepoch() WHERE id = 'uguroezdamar'");
+    await h.request("/api/projects/uguroezdamar/autopilot", { method: "PUT", body: { enabled: true }, headers: OWNER });
+    expect((await runAutopilot(h.env))[0]).toMatchObject({ move: "lay_aside", outcome: "done", detail: expect.stringContaining("Prüfskript anlegen") });
+    expect(await ticket(h, spent)).toMatchObject({ status: "backlog", sprint_id: null, output: expect.stringContaining("Runden verbraucht") });
+    const log = await h.db.prepare("SELECT reason FROM task_transitions WHERE task_id = ? AND to_status = 'backlog'").bind(spent).first<{ reason: string }>();
+    expect(log?.reason).toBe("Rundenbudget verbraucht");
   });
 
   it("lays a blocked ticket without a flow aside after the grace period", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { creditModelOutcomes, forgiveCutOffSteps, NO_ANSWER, sharesOf } from "../apps/api/src/models/feedback.ts";
+import { creditModelOutcomes, forgiveCutOffSteps, NO_ANSWER, sharesOf, unverifiedRound } from "../apps/api/src/models/feedback.ts";
 import { AUTO_PREFIX } from "../apps/api/src/workflow/recovery.ts";
 import { DEFAULT_MODEL_CONFIG } from "../apps/api/src/models/config.ts";
 import { profileOf } from "../apps/api/src/models/capabilities.ts";
@@ -109,6 +109,28 @@ describe("the maintenance sweep credits the QA's verdicts", () => {
     expect(kimi.quality).toBeGreaterThan(kimi.qualityPrior);
     const llama = health.find((entry) => entry.model === "meta/llama-3.3-70b-instruct")!;
     expect(llama.quality).toBeLessThan(llama.qualityPrior);
+  });
+
+  it("counts a round that ended without a checkable result against its models (PL1)", async () => {
+    // 07.12.2026: 70 rounds of free models on dev, none reached the QA, so none was ever judged and the routing kept
+    // preferring them on the estimate from their name.
+    const h = await seed();
+    const taskId = ((await h.request("/api/tasks", { method: "POST", body: { title: "Runden", description: "x", projectId: "uguroezdamar", acceptanceCriteria: "- y" } })).body as { id: string }).id;
+    await h.db.prepare("INSERT INTO workflow_runs (id, tenant_id, task_id, project_id, kind, status, step, started_by) VALUES ('wrR', 'owner', ?, 'uguroezdamar', 'delivery', 'running', 'implement', 'test')").bind(taskId).run();
+    for (const [id, ago] of [["r1", 300], ["r2", 200], ["r3", 100]] as const) {
+      await h.db.prepare("INSERT INTO threads (id, tenant_id, agent_id, project_id, task_id, title, created_by) VALUES (?, 'owner', 'developer', 'uguroezdamar', ?, 'x', 'test')").bind(`t${id}`, taskId).run();
+      await h.db.prepare("INSERT INTO workflow_steps (id, tenant_id, run_id, step, agent_id, thread_id, attempt, status, started_at, finished_at) VALUES (?, 'owner', 'wrR', 'implement', 'developer', ?, 1, ?, unixepoch() - ?, unixepoch())")
+        .bind(id, `t${id}`, id === "r3" ? "running" : "done", ago).run();
+      await recordModelCall(h.env, { tenantId: "owner", runId: `run-t${id}`, threadId: `t${id}`, provider: "workers-ai", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", status: "ok", tokensOut: 100, costUsd: 0 });
+    }
+    expect(unverifiedRound({ status: "done", summary: null, next_step: "implement" })).toBe(true);
+    expect(unverifiedRound({ status: "done", summary: null, next_step: "qa" })).toBe(false);
+    expect(unverifiedRound({ status: "done", summary: `${NO_ANSWER} x`, next_step: "implement" })).toBe(false);
+    await creditModelOutcomes(h.env);
+    // r1 and r2 were followed by another round: each counts like a failed step. r3 still runs.
+    expect((await loadModelStats(h.env, "owner")).get("workers-ai/@cf/meta/llama-3.3-70b-instruct-fp8-fast")?.bad).toBeCloseTo(1);
+    const seen = await h.db.prepare("SELECT step_id FROM model_feedback WHERE step_id IN ('r1', 'r2', 'r3') ORDER BY step_id").all<{ step_id: string }>();
+    expect(seen.results.map((row) => row.step_id)).toEqual(["r1", "r2"]);
   });
 
   it("does not blame the models that answered for a step the routing ended", async () => {

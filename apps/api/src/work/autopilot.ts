@@ -3,6 +3,7 @@ import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { withinHours } from "../usage/plan-gate.ts";
 import { planPolicy } from "../usage/plan-policy.ts";
+import { ROUNDS_SPENT } from "../workflow/delivery.ts";
 import { TICKET_FLOWS_SQL } from "../workflow/flows.ts";
 import { type AutopilotMove, decide, FAILURES_PER_DAY, MOVES_PER_DAY, OWNER_GRACE_SECONDS } from "./autopilot-plan.ts";
 import { isWaitCode, type WaitCode } from "./reason.ts";
@@ -280,7 +281,8 @@ async function act(
 
 /**
  * Tickets of a project that wait for Ugur's decision, and since when: their flow waits for him (`waiting_owner`), or
- * they are blocked without a flow. A ticket whose flow awaits acceptance is a merge and not among them.
+ * they are blocked without a flow. A ticket whose flow awaits acceptance is a merge and not among them. A ticket that
+ * spent its rounds (ROUNDS_SPENT, PL2) counts as waiting since 0: the autopilot hands it to the planner at once.
  */
 async function stuckTickets(env: Env, tenantId: string, projectId: string): Promise<{ id: string; since: number }[]> {
   const { results } = await env.DB.prepare(
@@ -288,14 +290,16 @@ async function stuckTickets(env: Env, tenantId: string, projectId: string): Prom
             (SELECT w.status FROM workflow_runs w WHERE w.tenant_id = t.tenant_id AND w.task_id = t.id AND w.kind IN ${TICKET_FLOWS_SQL}
                AND w.status IN ('running', 'waiting_owner', 'awaiting_acceptance') ORDER BY w.created_at DESC LIMIT 1) AS run_status,
             (SELECT w.updated_at FROM workflow_runs w WHERE w.tenant_id = t.tenant_id AND w.task_id = t.id AND w.kind IN ${TICKET_FLOWS_SQL}
-               AND w.status IN ('running', 'waiting_owner', 'awaiting_acceptance') ORDER BY w.created_at DESC LIMIT 1) AS run_at
+               AND w.status IN ('running', 'waiting_owner', 'awaiting_acceptance') ORDER BY w.created_at DESC LIMIT 1) AS run_at,
+            (SELECT w.note FROM workflow_runs w WHERE w.tenant_id = t.tenant_id AND w.task_id = t.id AND w.kind IN ${TICKET_FLOWS_SQL}
+               AND w.status IN ('running', 'waiting_owner', 'awaiting_acceptance') ORDER BY w.created_at DESC LIMIT 1) AS run_note
        FROM tasks t
       WHERE t.tenant_id = ? AND t.project_id = ? AND t.kind IN ('task', 'story') AND t.status NOT IN ('done', 'backlog')
         AND (t.status = 'blocked' OR EXISTS (SELECT 1 FROM workflow_runs w WHERE w.tenant_id = t.tenant_id AND w.task_id = t.id AND w.status = 'waiting_owner'))
       LIMIT 50`,
-  ).bind(tenantId, projectId).all<{ id: string; status: string; updated_at: number; run_status: string | null; run_at: number | null }>();
+  ).bind(tenantId, projectId).all<{ id: string; status: string; updated_at: number; run_status: string | null; run_at: number | null; run_note: string | null }>();
   return results.flatMap((row) => {
-    if (row.run_status === "waiting_owner") return [{ id: row.id, since: Number(row.run_at ?? row.updated_at) }];
+    if (row.run_status === "waiting_owner") return [{ id: row.id, since: row.run_note?.startsWith(ROUNDS_SPENT) ? 0 : Number(row.run_at ?? row.updated_at) }];
     if (row.run_status === null && row.status === "blocked") return [{ id: row.id, since: Number(row.updated_at) }];
     return [];
   });

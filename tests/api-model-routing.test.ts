@@ -4,11 +4,11 @@ import api from "../apps/api/src/index.ts";
 import type { Env } from "../apps/api/src/env.ts";
 import { isFreeModel, parameterCount, profileOf, qualityOf } from "../apps/api/src/models/capabilities.ts";
 import { DEFAULT_MODEL_CONFIG } from "../apps/api/src/models/config.ts";
-import { classifyError, emptyStats, observe, reliability, sampleBeta, type ModelStats } from "../apps/api/src/models/health.ts";
+import { classifyError, emptyStats, learnedQuality, observe, reliability, sampleBeta, type ModelStats } from "../apps/api/src/models/health.ts";
 import { profileFor } from "../apps/api/src/models/policy.ts";
 import { busyMessage, busyWaitMs, ModelError, MODELS_BUSY, NO_CAPABLE_MODEL } from "../apps/api/src/models/port.ts";
 import { ModelRouter, priceOf } from "../apps/api/src/models/router.ts";
-import { BELOW_FLOOR, planRoute, type Candidate } from "../apps/api/src/models/strategy.ts";
+import { BELOW_FLOOR, FLOOR_MARGIN, planRoute, PROBATION, workFloor, type Candidate } from "../apps/api/src/models/strategy.ts";
 import { runMaintenance } from "../apps/api/src/maintenance.ts";
 import { pgliteSql } from "../apps/api/src/node/postgres.ts";
 import { sqliteD1 } from "./_helpers/sqlite-d1.ts";
@@ -195,6 +195,31 @@ describe("strategy", () => {
     expect(strict.skipped[0]).toMatchObject({ provider: "anthropic", reason: "kostenpflichtig (Free-Modus)" });
     const fallback = planRoute({ ...base, mode: "free", candidates, paidFallback: true });
     expect(fallback.targets.at(-1)?.provider).toBe("anthropic");
+  });
+
+  it("puts proven work first in a step of work and lowers the floor to the best proven model (PL1)", () => {
+    // 07.12.2026 on dev: DeepSeek V4 Pro had the only accepted work, but its judged rounds put it at 0.37, under the
+    // developer's floor; the free models that never delivered kept their estimate and went first.
+    const proven = candidate("deepseek", "deepseek-v4-pro");
+    const unproven = candidate("nvidia", "moonshotai/kimi-k3.1-pro");
+    const weak = candidate("workers-ai", "@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+    const stats = new Map<string, ModelStats>([
+      ["deepseek/deepseek-v4-pro", { ...emptyStats("deepseek", "deepseek-v4-pro", now), good: 5, bad: 14 }],
+      ["workers-ai/@cf/meta/llama-3.3-70b-instruct-fp8-fast", { ...emptyStats("workers-ai", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", now), good: 0, bad: 20 }],
+    ]);
+    const work = { ...need, floor: true };
+    const quality = learnedQuality(stats.get("deepseek/deepseek-v4-pro"), proven.profile.quality);
+    expect(quality).toBeLessThan(work.profile.minQuality);
+    expect(workFloor([proven, unproven, weak], stats, work)).toBeCloseTo(quality - FLOOR_MARGIN);
+
+    const plan = planRoute({ ...base, mode: "auto", stats, need: work, candidates: [unproven, weak, proven] });
+    expect(plan.targets.map((target) => target.provider)).toEqual(["deepseek", "nvidia"]);
+    expect(plan.skipped.find((entry) => entry.provider === "workers-ai")?.reason).toContain(BELOW_FLOOR);
+
+    // On probation (one of five steps, when exploring) the unproven model may go first; a conversation keeps the score order.
+    const probation = planRoute({ ...base, mode: "auto", stats, need: work, candidates: [unproven, proven], explore: true, random: () => PROBATION / 2 });
+    expect(probation.targets.map((target) => target.provider)).toContain("nvidia");
+    expect(workFloor([unproven], stats, work)).toBe(work.profile.minQuality);
   });
 
   it("auto ranks a strong model above a weak one for the coder, and a waiting model last", () => {

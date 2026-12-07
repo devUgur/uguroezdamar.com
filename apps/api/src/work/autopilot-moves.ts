@@ -2,6 +2,7 @@ import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { approveGoal, reviseGoal, startGoal } from "../projects/goal.ts";
 import { approveGate, approvePlanning, approveReview, atGate, cancelWorkflow, continueSprint, escalateToTeam, replanAside, retryWorkflow, skipReview, startDelivery, startSprint, WorkflowError } from "../workflow/engine.ts";
+import { ROUNDS_SPENT } from "../workflow/delivery.ts";
 import { codeStep, flowDefinition, TICKET_FLOWS_SQL } from "../workflow/flows.ts";
 import type { AutopilotMoves, MoveResult } from "./autopilot.ts";
 import { ASIDE_MARK, type AutopilotMove, autopilotAnswer, NEXT_INITIATIVE_BRIEF, NEXT_INITIATIVE_TITLE } from "./autopilot-plan.ts";
@@ -127,9 +128,10 @@ interface SettleTask {
  * (engine.ts, replanAside; U10). Returns how many tickets moved.
  */
 async function layAside(env: Env, tenantId: string, task: SettleTask, reason: string): Promise<number> {
-  const note = `Vom Autopiloten ${ASIDE_MARK}, nachdem es zu lange auf Ugur wartete: ${reason}`.slice(0, 5_000);
+  const spent = reason.startsWith(ROUNDS_SPENT);
+  const note = `Vom Autopiloten ${ASIDE_MARK}, ${spent ? "nachdem seine Runden verbraucht waren" : "nachdem es zu lange auf Ugur wartete"}: ${reason}`.slice(0, 5_000);
   let moved = await transitionTask(env, {
-    tenantId, taskId: task.id, from: "any", to: "backlog", source: "workflow", actor: "autopilot", reason: "wartete zu lange auf Ugur",
+    tenantId, taskId: task.id, from: "any", to: "backlog", source: "workflow", actor: "autopilot", reason: spent ? "Rundenbudget verbraucht" : "wartete zu lange auf Ugur",
     set: { sql: "sprint_id = NULL, output = ?", binds: [note] },
   });
   if (!task.sprint_id) return moved;
@@ -175,7 +177,8 @@ async function settle(env: Env, caller: Caller, taskId: string): Promise<MoveRes
     const tried = await env.DB.prepare("SELECT 1 FROM autopilot_log WHERE tenant_id = ? AND target_id = ? AND move = 'last_round' AND outcome = 'done' AND created_at >= ?")
       .bind(caller.tenantId, taskId, run.created_at)
       .first();
-    if (!tried) {
+    // Spent rounds get no last round (PL2): the same work again would only repeat them; the planner cuts it anew.
+    if (!tried && !reason.startsWith(ROUNDS_SPENT)) {
       await retryWorkflow(env, caller, taskId, lastRoundNote(reason));
       return { done: true, move: "last_round", detail: `Letzte Runde für „${task.title}“; es wartete auf dich: ${reason.slice(0, 200)}` };
     }

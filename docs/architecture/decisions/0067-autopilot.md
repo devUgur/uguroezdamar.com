@@ -197,6 +197,14 @@ Beleg: `tests/scenario-mode.test.ts`, `tests/delivery-complete.test.ts`, `tests/
 
 Beleg: `tests/scenario-wake.test.ts` (Betriebsart → Vorhaben → Plan → erstes Ticket ohne Takt; Gründe je Projekt, Ticket und Platz; Zurücklegen → Rückblick → Patch), `tests/wait-reason.test.ts`, `tests/office-reasons.test.ts`; SQLite und Postgres. Auf api-dev mit einem echten Projekt ist die Zeit vom Ziel bis zum ersten Ticket noch nicht gemessen.
 
+### Nachtrag 07.12.2026: Rundenbudget statt Frist ([Planungs-Pipeline](../../product/planning-pipeline-plan.md), PL2)
+
+Ein Ticket bekommt höchstens drei Runden Umsetzung ohne prüfbares Ergebnis (`MAX_IMPLEMENT_ATTEMPTS`, vorher vier). Ab der zweiten Runde läuft es eine Stufe stärker (`tasks.escalated`, wie nach einer Rückweisung der QA). Sind die Runden verbraucht, beginnt die Notiz des Ablaufs mit `ROUNDS_SPENT`. Mit eingeschaltetem Autopiloten gibt es dafür keine Frist von 2 Stunden und keine letzte Runde: Dieselbe Arbeit noch einmal würde die Runden nur wiederholen. Der Autopilot legt das Ticket sofort zurück, und der Planer schneidet es im Rückblick neu (`replanAside`). Ohne Autopilot entscheidet weiter Ugur.
+
+Dazu zählt eine Runde ohne prüfbares Ergebnis wie ein gescheiterter Schritt gegen die Modelle, die sie geschrieben haben (`unverifiedRound` in `models/feedback.ts`). In Arbeitsschritten gehen Modelle mit abgenommener Arbeit vor unbewährten. Ein unbewährtes Modell geht nur auf Probe in etwa jedem fünften Schritt zuerst. Die Mindestqualität liegt höchstens knapp unter dem besten bewährten Modell (`workFloor` in `models/strategy.ts`).
+
+Beleg: `tests/delivery-workflow.test.ts`, `tests/autopilot-settle.test.ts`, `tests/api-model-feedback.test.ts`, `tests/api-model-routing.test.ts`.
+
 ## Rückprüfung
 
 Neu entscheiden, wenn:

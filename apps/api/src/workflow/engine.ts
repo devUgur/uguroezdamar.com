@@ -8,7 +8,7 @@ import { writeSprintReport } from "../work/capacity.ts";
 import { CHANGE_REQUEST } from "../work/plan.ts";
 import { loadTask } from "../work/tasks.ts";
 import { transitionStatements, transitionTask } from "../work/transition.ts";
-import { handoffOf, MAX_REWORK, VERIFY_CONVENTION } from "./delivery.ts";
+import { handoffOf, MAX_REWORK, ROUNDS_SPENT, VERIFY_CONVENTION } from "./delivery.ts";
 import { type DeliveryFacts, deliveryFacts, factsText } from "./facts.ts";
 import { latestReview, scoreStep } from "./scorers.ts";
 import { codeStep, findStep, flowDefinition, flowOf, nextStep, onTicket, producedBy, stepLabel, TICKET_FLOWS, TICKET_FLOWS_SQL, type WorkflowKind, verdictStep, writesArtifacts } from "./flows.ts";
@@ -425,8 +425,11 @@ async function waitForModels(env: Env, run: WorkflowRunRow, row: { id: string; s
   await changed(env, run, "running", row.step, reason);
 }
 
-/** Rounds of implementation before Ugur decides; a QA rework also counts as a round. */
-const MAX_IMPLEMENT_ATTEMPTS = 4;
+/**
+ * Rounds of implementation without a checkable result before the ticket leaves the developer (PL2): three, then the
+ * planner cuts it anew (with the autopilot) or Ugur decides. A QA rework also counts as a round.
+ */
+export const MAX_IMPLEMENT_ATTEMPTS = 3;
 
 /** The latest code_verify of this run's code steps: way and state, or null when none ran. */
 async function lastVerification(env: Env, run: WorkflowRunRow): Promise<{ way: string; state: string } | null> {
@@ -496,9 +499,12 @@ async function advance(env: Env, run: WorkflowRunRow, finished: string, output: 
     if (gap) {
       const attempts = await roundsSinceQa(env, run);
       if (attempts >= MAX_IMPLEMENT_ATTEMPTS) {
-        await waitForOwner(env, run, `Die Umsetzung ist nach ${attempts} Runden nicht prüfbar fertig: ${gap} ${handoffOf(output, 400)}`, true);
+        await waitForOwner(env, run, `${ROUNDS_SPENT} Die Umsetzung ist nach ${attempts} Runden nicht prüfbar fertig: ${gap} ${handoffOf(output, 400)}`, true);
         return;
       }
+      // The next round runs a tier higher (PL2): the cheaper model had its try (nodes/port.ts, coderTier).
+      await env.DB.prepare("UPDATE tasks SET escalated = 1, escalated_at = unixepoch() WHERE tenant_id = ? AND id = ? AND COALESCE(escalated, 0) = 0")
+        .bind(run.tenant_id, run.task_id).run();
       next = finished;
       note = `Die Umsetzung ist noch nicht fertig: ${gap}`;
     }

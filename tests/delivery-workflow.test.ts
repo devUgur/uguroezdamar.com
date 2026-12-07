@@ -3,6 +3,7 @@ import type { Env } from "../apps/api/src/env.ts";
 import { busyMessage, NO_CAPABLE_MODEL } from "../apps/api/src/models/port.ts";
 import { resumeWaitingSteps, stepFinished } from "../apps/api/src/workflow/engine.ts";
 import { MAX_BUSY_WAITS } from "../apps/api/src/workflow/recovery.ts";
+import { ROUNDS_SPENT } from "../apps/api/src/workflow/delivery.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
 /**
@@ -143,17 +144,19 @@ describe("delivery workflow", () => {
     expect(chats.at(-1)?.text).toContain("agent/md-config");
     expect((await db.prepare("SELECT COUNT(*) AS n FROM workflow_steps WHERE step = 'qa'").first<{ n: number }>())?.n).toBe(0);
 
-    // Rounds 3 and 4 stay red: after the fourth round Ugur decides, and retrying runs the implementation again.
-    for (let round = 3; round <= 4; round += 1) {
-      const open = await openStep(db);
-      await verified(db, open!.thread_id, "failed");
-      await finish(open!.thread_id)(env);
-    }
+    // A round without a checkable result raises the ticket a tier for the next one (PL2).
+    expect((await db.prepare("SELECT escalated FROM tasks WHERE id = ?").bind(taskId).first<{ escalated: number }>())?.escalated).toBe(1);
+
+    // Round 3 stays red: the budget of three rounds is spent, the note says so, and retrying runs the implementation again.
+    const third = await openStep(db);
+    await verified(db, third!.thread_id, "failed");
+    await finish(third!.thread_id)(env);
     const run = await db.prepare("SELECT status, step, note FROM workflow_runs WHERE task_id = ?").bind(taskId).first<{ status: string; step: string; note: string }>();
     expect(run).toMatchObject({ status: "waiting_owner", step: "implement" });
-    expect(run?.note).toContain("nach 4 Runden");
+    expect(run?.note).toContain("nach 3 Runden");
+    expect(run?.note.startsWith(ROUNDS_SPENT)).toBe(true);
     expect((await request(`/api/tasks/${taskId}/delivery/retry`, { method: "POST" })).status).toBe(200);
-    expect(await openStep(db)).toMatchObject({ step: "implement", attempt: 5 });
+    expect(await openStep(db)).toMatchObject({ step: "implement", attempt: 4 });
     // The new round learns why the run waited.
     expect(chats.at(-1)?.text).toContain("Grund, warum der Ablauf wartete");
   });
