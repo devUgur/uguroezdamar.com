@@ -73,9 +73,22 @@ export interface BudgetBlock {
   limitUsd: number;
   spentUsd: number;
   message: string;
+  /**
+   * The day of the tenant or the project is spent: work goes on, but only on models that cost nothing (models/router.ts,
+   * RouteOptions.freeOnly). A ticket at its own limit stops: the brake against one ticket that never ends.
+   */
+  freeOnly: boolean;
 }
 
-/** The first money limit that is used up, or null. Checked before every stage of a run and before a ticket starts. */
+/** A block that stops work, not one that only leaves the paid models out. */
+export function stops(block: BudgetBlock | null): BudgetBlock | null {
+  return block && !block.freeOnly ? block : null;
+}
+
+/**
+ * The first money limit that is used up, or null; a ticket at its own limit first, since that one stops. Checked before
+ * every stage of a run and before a ticket starts.
+ */
 export async function budgetBlock(env: Env, tenantId: string, projectId: string | null | undefined, taskId?: string | null, known?: SpentToday): Promise<BudgetBlock | null> {
   const limits = await effectiveLimits(env, tenantId, projectId);
   const [day, ticket] = await Promise.all([
@@ -85,17 +98,17 @@ export async function budgetBlock(env: Env, tenantId: string, projectId: string 
       : Promise.resolve(null),
   ]);
   const usd = (value: number) => `${value.toFixed(2)} $`;
+  const spent = Number(ticket?.spent ?? 0);
+  if (taskId && spent >= limits.ticketUsd) {
+    return { scope: "ticket", limitUsd: limits.ticketUsd, spentUsd: spent, freeOnly: false, message: `Dieses Ticket hat sein Budget von ${usd(limits.ticketUsd)} erreicht (${usd(spent)}). Erhöhe das Ticket-Limit oder zerlege das Ticket.` };
+  }
   const total = day.totalUsd;
   if (total >= limits.tenantDailyUsd) {
-    return { scope: "tenant", limitUsd: limits.tenantDailyUsd, spentUsd: total, message: `Das Tagesbudget für alle Projekte (${usd(limits.tenantDailyUsd)}) ist aufgebraucht (${usd(total)}). Weiter geht es morgen oder mit einem höheren Limit.` };
+    return { scope: "tenant", limitUsd: limits.tenantDailyUsd, spentUsd: total, freeOnly: true, message: `Das Tagesbudget für alle Projekte (${usd(limits.tenantDailyUsd)}) ist aufgebraucht (${usd(total)}). Bis morgen geht es nur mit kostenlosen Modellen weiter.` };
   }
   const project = projectId ? (day.byProject[projectId]?.costUsd ?? 0) : 0;
   if (projectId && limits.projectDailyUsd !== null && project >= limits.projectDailyUsd) {
-    return { scope: "project", limitUsd: limits.projectDailyUsd, spentUsd: project, message: `Das Tagesbudget dieses Projekts (${usd(limits.projectDailyUsd)}) ist aufgebraucht (${usd(project)}).` };
-  }
-  const spent = Number(ticket?.spent ?? 0);
-  if (taskId && spent >= limits.ticketUsd) {
-    return { scope: "ticket", limitUsd: limits.ticketUsd, spentUsd: spent, message: `Dieses Ticket hat sein Budget von ${usd(limits.ticketUsd)} erreicht (${usd(spent)}). Erhöhe das Ticket-Limit oder zerlege das Ticket.` };
+    return { scope: "project", limitUsd: limits.projectDailyUsd, spentUsd: project, freeOnly: true, message: `Das Tagesbudget dieses Projekts (${usd(limits.projectDailyUsd)}) ist aufgebraucht (${usd(project)}). Bis morgen geht es nur mit kostenlosen Modellen weiter.` };
   }
   return null;
 }

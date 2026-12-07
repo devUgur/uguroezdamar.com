@@ -2,7 +2,7 @@ import { loadAgentSettings, stepsOf } from "../agents/settings.ts";
 import type { ThreadSummary } from "./context.ts";
 import { serverToolsFor } from "../mcp/servers.ts";
 import { finishRun, recordModelCall, recordToolCall, setRunSeat, startRun } from "../usage/ledger.ts";
-import { budgetBlock } from "../work/limits.ts";
+import { budgetBlock, stops } from "../work/limits.ts";
 import { spentToday } from "../usage/daily.ts";
 import { anyStrict, effectivePolicy } from "../projects/policy.ts";
 import { AGENTS } from "../agents/registry.ts";
@@ -95,6 +95,8 @@ interface RunState {
    * not after STALL_MS (07.12.2026: six deploys of api-dev in 45 minutes cut off every stage that ran).
    */
   stageHost?: string;
+  /** The run was told that a spent budget leaves it the free models only (budget_free); said once per run. */
+  freeOnly?: boolean;
 }
 
 /** What a tool call cut off with its run gets as its result, so the conversation stays valid and the model knows. */
@@ -655,18 +657,23 @@ export class ThreadRuntime implements AgentRuntimePort {
     const settings = await loadAgentSettings(this.env, tenantId, agentId);
     const dailyBudget = settings.dailyBudgetUsd ?? budgetRow?.daily_budget_usd ?? 0.5;
     const spent = spentNow.byAgent[agentId] ?? 0;
-    if (spent >= dailyBudget) {
-      const reply = `Mein Tagesbudget von ${dailyBudget.toFixed(2)} $ ist aufgebraucht (${spent.toFixed(2)} $). Ich mache morgen weiter oder du erhöhst das Budget.`;
-      await emit(this.env, { ...base, type: "budget_blocked", data: { budget: dailyBudget, spent } });
-      await emit(this.env, { ...base, type: "message", data: { text: reply } });
-      return { kind: "failed", reply };
-    }
-    // The owner's limits for the day, the project and this ticket (work/limits.ts).
+    // The owner's limits for the day, the project and this ticket (work/limits.ts). Only a ticket at its own limit stops.
     const blocked = await budgetBlock(this.env, tenantId, projectId, run.taskId, spentNow);
-    if (blocked) {
-      await emit(this.env, { ...base, type: "budget_blocked", data: { scope: blocked.scope, budget: blocked.limitUsd, spent: blocked.spentUsd } });
-      await emit(this.env, { ...base, type: "message", data: { text: blocked.message } });
-      return { kind: "failed", reply: blocked.message };
+    if (stops(blocked)) {
+      await emit(this.env, { ...base, type: "budget_blocked", data: { scope: blocked!.scope, budget: blocked!.limitUsd, spent: blocked!.spentUsd } });
+      await emit(this.env, { ...base, type: "message", data: { text: blocked!.message } });
+      return { kind: "failed", reply: blocked!.message };
+    }
+    // A spent day of the agent, the project or the tenant: the agent goes on, but only on models that cost nothing, so
+    // the spend does not grow (models/router.ts, freeOnly). Said once per run; a step without a free model waits.
+    const freeOnly = spent >= dailyBudget
+      ? { scope: "agent", budget: dailyBudget, spent, text: `Mein Tagesbudget von ${dailyBudget.toFixed(2)} $ ist aufgebraucht (${spent.toFixed(2)} $). Ich arbeite bis morgen mit kostenlosen Modellen weiter.` }
+      : blocked
+        ? { scope: blocked.scope, budget: blocked.limitUsd, spent: blocked.spentUsd, text: blocked.message }
+        : null;
+    if (freeOnly && !run.freeOnly) {
+      run.freeOnly = true;
+      await emit(this.env, { ...base, type: "budget_free", data: freeOnly });
     }
 
     if (project && project.status !== "active") {
@@ -740,7 +747,7 @@ export class ThreadRuntime implements AgentRuntimePort {
     // Every stage may run in a fresh object instance: the summary comes from storage, not from memory.
     await this.memory.load(tenantId, agentId, projectId);
     if (run.stages === 0 && run.historyFrom !== undefined) {
-      await this.memory.summarize({ tenantId, agentId, projectId, threadId, taskId: run.taskId, runId: run.runId, runFrom: run.historyFrom, router, budget, strict: privateContent() });
+      await this.memory.summarize({ tenantId, agentId, projectId, threadId, taskId: run.taskId, runId: run.runId, runFrom: run.historyFrom, router, budget, strict: privateContent(), freeOnly: Boolean(freeOnly) });
     }
     // A conversation bound to an initiative that is no step of its planning: Ugur talks with the planner about the plan.
     const planTalk = run.taskId ? await planConversation(this.env, tenantId, run.taskId, threadId, PLAN_REVISE) : null;
@@ -794,6 +801,7 @@ export class ThreadRuntime implements AgentRuntimePort {
             tier: own ? (taskIntelligence?.model_tier ?? null) : null,
             // Work on a task (a workflow step, a ticket) needs a model that can work with tools; a weak one loops.
             floor: own && Boolean(run.taskId),
+            freeOnly: Boolean(freeOnly),
             // Each model that did not answer is a line of the live view and a sign of life of this stage.
             onAttempt: async (attempt: FailedAttempt) => {
               await this.touch(run);

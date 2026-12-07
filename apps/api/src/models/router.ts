@@ -8,14 +8,14 @@ import { DEFAULT_MODEL_CONFIG, DEFAULT_PAID_PRICE } from "./config.ts";
 import { listModelDefaults, loadTenantKeys, type ModelDefault, type TenantKey } from "./credentials.ts";
 import { OpenAICompatibleModel } from "./openai-compatible.ts";
 import type { ChatRequest, ChatResult, ModelPort, Usage } from "./port.ts";
-import { busyMessage, EmptyResponseError, ModelError, NO_CAPABLE_MODEL } from "./port.ts";
+import { BUSY_MAX_MS, busyMessage, EmptyResponseError, ModelError, NO_CAPABLE_MODEL } from "./port.ts";
 import { addUsage, costOf, effectivePrice, type EffectivePrice, type ModelPrice } from "./pricing.ts";
 import { WorkersAiModel } from "./workers-ai.ts";
 import type { SubrequestBudget } from "../runtime/budget.ts";
 import { estimateTokens, isFreeModel, profileOf } from "./capabilities.ts";
 import { isChatModel } from "./discover.ts";
 import { classifyError, coolingDown, emptyStats, FREE_ROW, learnedQuality, loadModelStats, observe, PAID_ROW, PROVIDER_ROW, reliability, saveModelStats, statsKey, type AttemptOutcome, type ModelStats } from "./health.ts";
-import { ALIAS_PROFILES, DEFAULT_POLICY, loadRoutingPolicy, profileFor, type RoutingPolicy } from "./policy.ts";
+import { ALIAS_PROFILES, DEFAULT_POLICY, loadRoutingPolicy, profileFor, type RoutingMode, type RoutingPolicy } from "./policy.ts";
 import { BELOW_FLOOR, planRoute, PRIVATE_REASON, type Candidate, type CandidateSource, type PlannedTarget, type RouteNeed } from "./strategy.ts";
 
 /** Marker in the attempts of a run: the target was left out because the content is private. The portal reads it. */
@@ -35,6 +35,9 @@ const FAILURES_PER_TURN = 2;
 const FREE_QUOTA_SPENT = "übersprungen (freies Tageskontingent des Anbieters aufgebraucht)";
 /** Marker of a paid model left out because its provider's account has no credit left. */
 const CREDIT_SPENT = "übersprungen (kein Guthaben mehr beim Anbieter)";
+
+/** Why a step whose agent spent its budget waits: no free model may take it (RouteOptions.freeOnly). */
+export const NO_FREE_MODEL = "Budget aufgebraucht, und kein kostenloses Modell kann diesen Schritt übernehmen.";
 
 /** Reasons a model was left out before any call; in an error they are counted, not listed (one step listed 424 models). */
 const SKIP_REASONS = [BELOW_FLOOR, "kostenpflichtig", "skipped (no credentials)", "übersprungen (Anbieter fiel in diesem Schritt aus)", FREE_QUOTA_SPENT, CREDIT_SPENT, PRIVATE_REASON];
@@ -74,6 +77,12 @@ export interface RouteOptions {
   tier?: string | null;
   /** A step of work with tools: no model below the role's quality floor (strategy.ts, RouteNeed.floor). */
   floor?: boolean;
+  /**
+   * Only models that cost nothing, whatever the tenant's mode: the step runs as in the free mode without a paid last
+   * resort, and a paid model chosen for the thread or the employee is left out too. Set when a daily budget is spent:
+   * the agent goes on without spending more (runtime/thread-runtime.ts).
+   */
+  freeOnly?: boolean;
   /**
    * Each model that failed in this step, as it happens. A step can try twelve models for minutes; without this the
    * live view showed "denkt" and nothing else, and nobody could tell a search for a free model from a dead run.
@@ -343,9 +352,14 @@ export class ModelRouter {
    * to the back; the automatic modes rank every usable model and stop after the policy's number of attempts.
    */
   async chat(alias: string, request: Omit<ChatRequest, "model">, options: RouteOptions = {}): Promise<RoutedResult> {
-    const auto = this.policy.mode !== "manual";
+    const mode = this.modeFor(options);
+    const auto = mode !== "manual";
     const plan = this.plan(alias, request, options, this.policy.explore);
     const attempts: string[] = plan.skipped.map((entry) => `${entry.provider}/${entry.model}: ${entry.reason}`);
+    // Spent budget and no free model that may take the step: it waits for the longest pause, by then a free quota may be
+    // back or the day over (the budget then lets paid models answer again). Waiting is not failing (port.ts, MODELS_BUSY).
+    const noFreeModel = () => new ModelError(busyMessage(alias, BUSY_MAX_MS, `${NO_FREE_MODEL} ${summarizeAttempts(attempts)}`), "router", 503);
+    if (!plan.targets.length && options.freeOnly) throw noFreeModel();
     if (!plan.targets.length) {
       if (!plan.skipped.length) throw new ModelError(`Unknown model alias "${alias}"`, "router", 400);
       if (options.privateContent && plan.skipped.some((entry) => entry.reason === PRIVATE_BLOCK)) {
@@ -354,7 +368,7 @@ export class ModelRouter {
       if (plan.skipped.some((entry) => entry.reason.startsWith(BELOW_FLOOR))) {
         throw new ModelError(`${NO_CAPABLE_MODEL} für "${alias}": Jedes Modell mit Schlüssel liegt ${BELOW_FLOOR}. ${summarizeAttempts(attempts)}`, "router", 503);
       }
-      throw new ModelError(`Kein Modell für "${alias}" im Modus ${this.policy.mode}. ${summarizeAttempts(attempts)}`, "router", 400);
+      throw new ModelError(`Kein Modell für "${alias}" im Modus ${mode}. ${summarizeAttempts(attempts)}`, "router", 400);
     }
 
     const need = this.need(alias, request, options);
@@ -410,7 +424,7 @@ export class ModelRouter {
       tried += 1;
       if (port.external) options.budget?.take();
       const provider = this.config.providers[target.provider];
-      const timeoutMs = provider?.autoRoute === false ? undefined : this.policy.mode === "free" ? FREE_TIMEOUT_MS : AUTO_TIMEOUT_MS;
+      const timeoutMs = provider?.autoRoute === false ? undefined : mode === "free" ? FREE_TIMEOUT_MS : AUTO_TIMEOUT_MS;
       const call = { ...request, model: target.model, effort, timeoutMs };
       const started = Date.now();
       let firstToken: number | null = null;
@@ -479,6 +493,7 @@ export class ModelRouter {
     }
     await this.learn(outcomes);
     // Nothing was tried at all: no key for any model that may take the step.
+    if (!tried && options.freeOnly) throw noFreeModel();
     if (!tried) throw new ModelError(`${NO_CAPABLE_MODEL} für "${alias}": Für kein zulässiges Modell ist ein Schlüssel hinterlegt. ${summarizeAttempts(attempts)}`, "router", 503);
     // Only limits, outages and timeouts: the models are busy, not unable. The step can wait until the first is free again.
     // An empty account does not pass by itself, but it does not make the others unable either: it is left out of the count.
@@ -491,14 +506,21 @@ export class ModelRouter {
     throw new ModelError(`All models for "${alias}" failed. ${summarizeAttempts(attempts)}`, "router", lastError instanceof ModelError ? lastError.status : undefined);
   }
 
+  /** The tenant's mode, or the free mode when only free models may answer (RouteOptions.freeOnly). */
+  private modeFor(options: RouteOptions): RoutingMode {
+    return options.freeOnly ? "free" : this.policy.mode;
+  }
+
   /** The order of this step. */
   private plan(alias: string, request: Pick<ChatRequest, "messages" | "tools">, options: RouteOptions, explore: boolean) {
+    const candidates = this.candidates(alias, options);
     return planRoute({
-      mode: this.policy.mode,
-      candidates: this.candidates(alias, options),
+      mode: this.modeFor(options),
+      // A paid model chosen for the thread is exempt from the free mode; with a spent budget it is not.
+      candidates: options.freeOnly ? candidates.filter((candidate) => candidate.free || candidate.source !== "pinned") : candidates,
       stats: this.stats,
       need: this.need(alias, request, options),
-      paidFallback: this.policy.paidFallback,
+      paidFallback: options.freeOnly ? false : this.policy.paidFallback,
       explore,
       now: Date.now(),
       random: this.random,
@@ -524,7 +546,7 @@ export class ModelRouter {
   private candidates(alias: string, options: RouteOptions): Candidate[] {
     const explicit: [PinnedModel | undefined, CandidateSource][] = [[options.pinned, "pinned"], [options.preferred, "preferred"]];
     const list = explicit.filter(([choice]) => choice && this.offers(choice)).map(([choice, source]) => this.candidate(choice!, source));
-    if (this.policy.mode === "manual") {
+    if (this.modeFor(options) === "manual") {
       const chosen = this.defaults.find((entry) => entry.alias === alias);
       const chain = this.ordered(alias).map((target) => this.candidate(target, chosen && sameTarget(target, chosen) ? "default" : "chain"));
       return [...list, ...chain, ...(options.floor ? this.rescue(alias, options, chain) : [])];

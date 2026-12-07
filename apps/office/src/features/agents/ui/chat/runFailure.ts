@@ -26,7 +26,7 @@ export function latestRunFailure(events: AgentEvent[]): RunFailure | null {
 function describe(event: AgentEvent): RunFailure {
   const raw = event.data?.message;
   const detail = typeof raw === "string" ? raw : JSON.stringify(event.data ?? {});
-  if (event.type === "budget_blocked") return { title: "Das Tagesbudget dieses Agenten ist aufgebraucht.", detail };
+  if (event.type === "budget_blocked") return { title: "Das Budget dieses Tickets ist aufgebraucht. Erhöhe das Ticket-Limit oder zerlege das Ticket.", detail };
   if (event.type === "models_busy") {
     return { title: "Gerade ist jedes passende Modell ausgelastet. Ein Ablauf macht von selbst weiter, sobald eines frei ist; hier kannst du es in ein paar Minuten erneut senden.", detail };
   }

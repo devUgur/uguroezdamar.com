@@ -73,6 +73,8 @@ export function noteOf(type: string, data: Record<string, unknown>): Note | null
       return { tone: "error", text: `Fehler: ${str(data.message)}` };
     case "budget_blocked":
       return { tone: "error", text: "Budget erreicht, der Lauf ist angehalten" };
+    case "budget_free":
+      return { tone: "info", text: str(data.text) || "Budget aufgebraucht, es geht mit kostenlosen Modellen weiter" };
     case "models_busy":
       return { tone: "info", text: "Alle passenden Modelle sind gerade ausgelastet; der Schritt wartet und geht von selbst weiter" };
     case "stopped":

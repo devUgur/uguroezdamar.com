@@ -285,6 +285,38 @@ describe("router for a step of work", () => {
   });
 });
 
+describe("router with a spent budget (freeOnly)", () => {
+  it("answers only on free models, even in manual mode and against a paid model chosen for the thread", async () => {
+    const calls = stubProviders((model) => answer(`von ${model}`));
+    const { call, env } = setup();
+    for (const [id, apiKey] of [["nvidia", NVIDIA_KEY], ["openrouter", OPENROUTER_KEY]] as const) await call(`/api/providers/${id}/key`, { method: "PUT", body: { apiKey }, scopes: "providers:write" });
+    const router = await ModelRouter.load(env, "owner", { random: () => 0.5 });
+    const paid = { provider: "openrouter", model: "anthropic/claude-sonnet-5-5" };
+    expect(router.offers(paid)).toBe(true);
+
+    const result = await router.chat("coder", { messages: [{ role: "user", content: "Hallo" }] }, { freeOnly: true, pinned: paid, preferred: paid });
+    expect(result.costUsd).toBe(0);
+    expect(result.priceSource).toBe("free");
+    expect(calls.some((entry) => entry.model === paid.model)).toBe(false);
+
+    // Without the budget limit the thread's choice answers again.
+    const chosen = await router.chat("coder", { messages: [{ role: "user", content: "Hallo" }] }, { pinned: paid });
+    expect(chosen.target).toMatchObject(paid);
+  });
+
+  it("waits instead of failing when no free model may take the step", async () => {
+    stubProviders(() => new Response('{"error":"rate"}', { status: 429 }));
+    const { call, env } = setup({ AI: { run: async () => { throw new ModelError("überlastet", "workers-ai", 503); } } } as Partial<Env>);
+    await call("/api/providers/openrouter/key", { method: "PUT", body: { apiKey: OPENROUTER_KEY }, scopes: "providers:write" });
+    const router = await ModelRouter.load(env, "owner", { random: () => 0.5 });
+    // A private project: the free models of OpenRouter may not see it, so no free model is allowed that answers.
+    const error = await router.chat("coder", { messages: [{ role: "user", content: "x" }] }, { freeOnly: true, privateContent: true }).catch((caught: unknown) => caught as ModelError);
+    expect(error).toBeInstanceOf(ModelError);
+    expect((error as ModelError).message).toContain(MODELS_BUSY);
+    expect(busyWaitMs((error as ModelError).message)).not.toBeNull();
+  });
+});
+
 describe("router in free mode", () => {
   it("tries the free models of all keyed providers, moves on after a rate limit and remembers it for the next step", async () => {
     const calls = stubProviders((model, host) => (host === "integrate.api.nvidia.com" ? new Response('{"error":"rate"}', { status: 429, headers: { "retry-after": "120" } }) : answer(`von ${model}`)));

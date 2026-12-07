@@ -4,7 +4,7 @@ import type { TargetKind } from "./choices.ts";
 import { listProjectPolicies } from "../policy/engine.ts";
 import { blockedProjects } from "../plugins/readiness.ts";
 import { onTicket } from "../workflow/flows.ts";
-import { areaConflict, budgetBlock, capacityBlock, parseAreas } from "./limits.ts";
+import { areaConflict, budgetBlock, capacityBlock, parseAreas, stops } from "./limits.ts";
 import { heldByDev, idleReason, isWaitCode, projectWait, type TicketHold, type TicketWait, ticketWait, wait, type WaitReason } from "./reason.ts";
 
 /**
@@ -269,7 +269,7 @@ export async function situationOf(env: Env, tenantId: string, projectId = ""): P
   await Promise.all(
     startable.map(async (task) => {
       const areas = parseAreas(task.areas);
-      const full = (await capacityBlock(env, tenantId, task.project_id, areas)) ?? (await budgetBlock(env, tenantId, task.project_id, task.id))?.message;
+      const full = (await capacityBlock(env, tenantId, task.project_id, areas)) ?? stops(await budgetBlock(env, tenantId, task.project_id, task.id))?.message;
       if (full) return void holds.set(task.id, { code: "quota", text: full });
       const overlap = await areaConflict(env, tenantId, task.project_id, areas);
       if (overlap) holds.set(task.id, { code: "dependency", text: overlap });

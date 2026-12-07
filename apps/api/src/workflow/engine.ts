@@ -3,7 +3,7 @@ import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { syncTaskIssue } from "../github/issues.ts";
 import { threadObjectName } from "../tenancy.ts";
-import { areaConflict, budgetBlock, capacityBlock, parseAreas } from "../work/limits.ts";
+import { areaConflict, budgetBlock, capacityBlock, parseAreas, stops } from "../work/limits.ts";
 import { writeSprintReport } from "../work/capacity.ts";
 import { CHANGE_REQUEST } from "../work/plan.ts";
 import { loadTask } from "../work/tasks.ts";
@@ -176,7 +176,7 @@ export async function startDelivery(env: Env, caller: Caller, taskId: string, ki
   if (await openRun(env, caller.tenantId, taskId)) throw new WorkflowError("Für diese Aufgabe läuft schon ein Ablauf.");
   // The owner's limits (work/limits.ts): a full team or a used-up budget starts nothing new; the ticket stays ready.
   const areas = parseAreas((await env.DB.prepare("SELECT areas FROM tasks WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, taskId).first<{ areas: string | null }>())?.areas);
-  const full = (await capacityBlock(env, caller.tenantId, task.project_id, areas)) ?? (await budgetBlock(env, caller.tenantId, task.project_id, taskId))?.message;
+  const full = (await capacityBlock(env, caller.tenantId, task.project_id, areas)) ?? stops(await budgetBlock(env, caller.tenantId, task.project_id, taskId))?.message;
   if (full) throw new WorkflowError(full, 429);
   // Room in the project, but maybe not for this ticket: it waits while it would change what another one changes.
   const overlap = await areaConflict(env, caller.tenantId, task.project_id, areas);

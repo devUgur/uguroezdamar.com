@@ -15,6 +15,8 @@ export type EventType =
   | "message"
   | "error"
   | "budget_blocked"
+  /** A daily budget is spent: the run goes on with free models only (work/limits.ts, models/router.ts freeOnly). */
+  | "budget_free"
   /** Every model that may answer is busy for the moment (models/port.ts, MODELS_BUSY): the run waits, no error. */
   | "models_busy"
   /** A model of the step did not answer; the router goes on with the next (models/router.ts, onAttempt). */
