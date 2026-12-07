@@ -103,7 +103,7 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
   // Where the implementation runs is decided before anything is recorded: a step that has to wait for a machine is not
   // started at all (SeatWait; the engine parks it and starts it again when a machine is free).
   const place = definition.produces === "code" && task.project_id ? await placeImplementation(env, caller.tenantId, task.project_id, task.seat_id ?? null, agentId) : null;
-  if (place?.where === "wait") throw new SeatWait(place.reason);
+  if (place?.where === "wait") throw new SeatWait(place.reason, place.cause);
   const threadId = crypto.randomUUID();
   // The step is recorded before its agent starts, so even a very fast run finds it when it ends.
   await env.DB.prepare("INSERT INTO workflow_steps (id, tenant_id, run_id, step, agent_id, thread_id, attempt, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'running')")
@@ -190,7 +190,7 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
       let cloudReason = place?.where === "cloud" ? place.reason : null;
       if (place?.where === "local" && !local) {
         // The machine was chosen and did not take the job. A ticket that may only run on a machine waits for the next one.
-        if (place.mustBeLocal) throw new SeatWait(`Der Rechner „${place.seat.name}“ hat den Auftrag nicht angenommen.`);
+        if (place.mustBeLocal) throw new SeatWait(`Der Rechner „${place.seat.name}“ hat den Auftrag nicht angenommen.`, "connection");
         cloudReason = `Der Rechner „${place.seat.name}“ hat den Auftrag nicht angenommen.`;
       }
       // No silent fallback: the step's conversation says why the cloud implements a ticket that could run on a machine.

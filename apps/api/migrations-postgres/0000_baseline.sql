@@ -717,6 +717,16 @@ CREATE TABLE project_autopilot (
   PRIMARY KEY (tenant_id, project_id)
 );
 
+CREATE TABLE project_bindings (
+  tenant_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  capability TEXT NOT NULL,
+  connection_id TEXT NOT NULL,
+  set_by TEXT,
+  updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  PRIMARY KEY (tenant_id, project_id, capability)
+);
+
 CREATE TABLE project_key_aliases (
   tenant_id TEXT NOT NULL,
   key TEXT NOT NULL,
@@ -1287,7 +1297,7 @@ CREATE TABLE workflow_waits (
   attempt BIGINT NOT NULL DEFAULT 1,
   branch TEXT,
   reason TEXT NOT NULL,
-  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)), cause TEXT,
   PRIMARY KEY (tenant_id, run_id)
 );
 
@@ -1352,6 +1362,7 @@ CREATE INDEX idx_portfolio_project_repositories_repository
   ON portfolio_project_repositories(tenant_id, repository_project_id);
 CREATE UNIQUE INDEX idx_portfolio_projects_tenant_name ON portfolio_projects(tenant_id, lower(name));
 CREATE INDEX idx_portfolio_projects_tenant_status ON portfolio_projects(tenant_id, status, priority, updated_at DESC);
+CREATE INDEX idx_project_bindings_connection ON project_bindings(tenant_id, connection_id);
 CREATE UNIQUE INDEX idx_project_repositories_primary ON project_repositories(tenant_id, project_id) WHERE is_primary = 1 AND status = 'active';
 CREATE INDEX idx_project_repositories_project ON project_repositories(tenant_id, project_id, status);
 CREATE UNIQUE INDEX idx_project_repositories_repo ON project_repositories(tenant_id, lower(repo)) WHERE status = 'active';

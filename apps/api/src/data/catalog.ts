@@ -56,6 +56,7 @@ export const DATA_TABLES: readonly DataTable[] = [
   table("Team", "organization_audit", "Änderungen an der Organisation", "created_at", false),
   table("Projekte", "projects", "Projekte", "created_at"),
   table("Projekte", "project_repositories", "Repositories je Projekt", "created_at"),
+  table("Projekte", "project_bindings", "Bindungen: Verbindung je Fähigkeit", "updated_at"),
   table("Projekte", "project_policies", "Autonomie je Projekt", "updated_at"),
   table("Projekte", "project_autopilot", "Autopilot je Projekt", "updated_at"),
   table("Projekte", "autopilot_log", "Schritte des Autopiloten", "created_at"),

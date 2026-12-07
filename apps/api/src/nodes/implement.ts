@@ -129,6 +129,8 @@ export interface NoLocalSeat {
    * plan rather than going to paid API calls.
    */
   throttled?: boolean;
+  /** No machine can be reached at all (none connected, offline, not ready, not signed in); not: busy or out of quota. */
+  unreachable?: boolean;
 }
 
 interface SeatQuery {
@@ -183,7 +185,7 @@ const BLOCKER_WORDS: Record<SeatBlocker, string> = {
  */
 export async function findLocalSeat(env: Env, tenantId: string, projectId: string, query: SeatQuery = {}): Promise<LocalSeat | NoLocalSeat> {
   const kind = query.kind ?? "implement";
-  if (!env.NODE_SESSIONS) return { reason: "Rechner sind an diesem Host nicht angebunden.", none: true };
+  if (!env.NODE_SESSIONS) return { reason: "Rechner sind an diesem Host nicht angebunden.", none: true, unreachable: true };
   const wanted = query.seatId?.startsWith("node:") ? query.seatId.slice(5) : null;
   if (query.seatId && !wanted) return { reason: "Der gewünschte Arbeitsplatz ist kein Rechner." };
   const columns = "id, name, status, project_id, capabilities_json, last_seen_at";
@@ -194,9 +196,9 @@ export async function findLocalSeat(env: Env, tenantId: string, projectId: strin
           WHERE tenant_id = ? AND status = 'online' AND (project_id IS NULL OR project_id = ?) ORDER BY last_seen_at DESC LIMIT 8`,
       ).bind(tenantId, projectId).all<NodeRow>();
   if (!results.length) {
-    if (wanted) return { reason: "Der gewünschte Rechner ist nicht mehr gekoppelt." };
+    if (wanted) return { reason: "Der gewünschte Rechner ist nicht mehr gekoppelt.", unreachable: true };
     const paired = await env.DB.prepare("SELECT 1 FROM execution_nodes WHERE tenant_id = ? AND status <> 'revoked' AND (project_id IS NULL OR project_id = ?) LIMIT 1").bind(tenantId, projectId).first();
-    return paired ? { reason: "Kein Rechner ist verbunden." } : { reason: "Für dieses Projekt ist kein Rechner gekoppelt.", none: true };
+    return paired ? { reason: "Kein Rechner ist verbunden.", unreachable: true } : { reason: "Für dieses Projekt ist kein Rechner gekoppelt.", none: true, unreachable: true };
   }
 
   if (kind === "implement") {
@@ -210,9 +212,10 @@ export async function findLocalSeat(env: Env, tenantId: string, projectId: strin
   if (choice.coder && !coderAllowed(choice.coder, choice.strict)) return { reason: `Dieses Projekt hat ${CODER_LABELS[choice.coder]} gewählt, seine strenge Datenrichtlinie lässt diesen Anbieter aber nicht zu.` };
   const now = Math.floor(Date.now() / 1000);
   // The reason that says most about why nothing runs: a busy machine is closer to working than one without Docker.
-  let best = { rank: 0, reason: "Kein Rechner ist arbeitsbereit.", throttled: false };
-  const miss = (rank: number, reason: string, throttled = false) => {
-    if (rank > best.rank) best = { rank, reason, throttled };
+  let best = { rank: 0, reason: "Kein Rechner ist arbeitsbereit.", throttled: false, unreachable: true };
+  // `reached`: the machine is there and could work, it is only busy, resting or saving its plan.
+  const miss = (rank: number, reason: string, throttled = false, reached = throttled) => {
+    if (rank > best.rank) best = { rank, reason, throttled, unreachable: !reached };
   };
   const gate = planGates(env, tenantId, query.klass ?? (kind === "implement" ? "P1" : "P0"));
   for (const row of results) {
@@ -235,7 +238,7 @@ export async function findLocalSeat(env: Env, tenantId: string, projectId: strin
       now,
     );
     if (blockers.length) {
-      miss(blockers.includes("offline") ? 2 : 3, `${machine} ${BLOCKER_WORDS[blockers[0]!]}.`);
+      miss(blockers.includes("offline") ? 2 : 3, `${machine} ${BLOCKER_WORDS[blockers[0]!]}.`, false, blockers[0] === "coder_paused");
       continue;
     }
     // An agent from before the list of kinds implements and nothing else.
@@ -247,11 +250,12 @@ export async function findLocalSeat(env: Env, tenantId: string, projectId: strin
     if (!pickCoder(usable, choice)) {
       const need = choice.coder ? CODER_LABELS[choice.coder] : choice.strict ? CODER_LABELS.claude : "ein passendes Coding-CLI";
       const local = choice.coder !== null && CODER_PLACES[choice.coder] === "local";
-      miss(4, pickCoder(coders, choice)
+      const resting = Boolean(pickCoder(coders, choice));
+      miss(4, resting
         ? `Auf dem Rechner „${row.name}“ pausiert ${need} (${local ? "Modellserver oder Modell fehlte" : "Kontingent oder Anmeldung"}).`
         : local
           ? `Auf dem Rechner „${row.name}“ ist ${need} nicht bereit (kein Modell gewählt, oder der Modellserver läuft nicht); dieses Projekt verlangt es.`
-          : `Auf dem Rechner „${row.name}“ ist ${need} nicht angemeldet; dieses Projekt verlangt es.`);
+          : `Auf dem Rechner „${row.name}“ ist ${need} nicht angemeldet; dieses Projekt verlangt es.`, false, resting);
       continue;
     }
     // The plan's quota for this class of work (ADR 0059, Z2): a held-back plan says most, since the machine could work.
@@ -263,12 +267,12 @@ export async function findLocalSeat(env: Env, tenantId: string, projectId: strin
       continue;
     }
     if (await env.CONFIG.get(openJobKey(row.id))) {
-      miss(5, `${machine} arbeitet gerade an einem anderen Auftrag.`);
+      miss(5, `${machine} arbeitet gerade an einem anderen Auftrag.`, false, true);
       continue;
     }
     return { nodeId: row.id, name: row.name, coder };
   }
-  return best.throttled ? { reason: best.reason, throttled: true } : { reason: best.reason };
+  return best.throttled ? { reason: best.reason, throttled: true } : { reason: best.reason, ...(best.unreachable ? { unreachable: true } : {}) };
 }
 
 /** A node that can be the developer now; null when none can (findLocalSeat says why). */

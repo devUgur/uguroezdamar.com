@@ -112,7 +112,7 @@ describe("a machine whose plan is held back", () => {
 
     await used(h, 0.9);
     const ticket = await placeImplementation(h.env, "owner", "mnp", null);
-    expect(ticket).toEqual({ where: "wait", reason: expect.stringContaining("Das 5-Stunden-Fenster des Abos „Max“ ist für Tickets voll (ab 85 %)") });
+    expect(ticket).toEqual({ where: "wait", cause: "quota", reason: expect.stringContaining("Das 5-Stunden-Fenster des Abos „Max“ ist für Tickets voll (ab 85 %)") });
     // The owner's question still goes to the machine; planning yields and the cloud plans.
     expect(await findLocalSeat(h.env, "owner", "mnp", { kind: "ask", klass: "P0" })).toMatchObject({ nodeId: NODE });
     expect(await findLocalSeat(h.env, "owner", "mnp", { kind: "ask", klass: "P2" })).toMatchObject({ throttled: true });
@@ -126,7 +126,7 @@ describe("a machine whose plan is held back", () => {
     // One hour that is never now: the window starts in the next hour and lasts one.
     const next = (Number(new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Berlin", hourCycle: "h23", hour: "numeric" }).format(Date.now())) + 2) % 24;
     const h = await machine({ reservePercent: 30, windowStartHour: next, windowHours: 1 });
-    expect(await placeImplementation(h.env, "owner", "mnp", null)).toEqual({ where: "wait", reason: expect.stringContaining(`Tickets über das Abo „Max“ starten nur zwischen ${next} und`) });
+    expect(await placeImplementation(h.env, "owner", "mnp", null)).toEqual({ where: "wait", cause: "quota", reason: expect.stringContaining(`Tickets über das Abo „Max“ starten nur zwischen ${next} und`) });
   });
 
   it("follows the default hours when the owner saved none: by day the machine takes the ticket, at night it waits", async () => {
@@ -141,7 +141,7 @@ describe("a machine whose plan is held back", () => {
     // Thursday, 03.12.2026, 12:00 in Berlin.
     expect(await at("2026-12-03T11:00:00Z")).toMatchObject({ where: "local", seat: { nodeId: NODE, coder: "claude" } });
     // The same day, 03:00: the ticket waits and says until when. The owner's question is answered all the same.
-    expect(await at("2026-12-03T02:00:00Z")).toEqual({ where: "wait", reason: "Tickets über das Abo „Max“ starten nur zwischen 6 und 0 Uhr; es wartet bis Do., 06:00." });
+    expect(await at("2026-12-03T02:00:00Z")).toEqual({ where: "wait", cause: "quota", reason: "Tickets über das Abo „Max“ starten nur zwischen 6 und 0 Uhr; es wartet bis Do., 06:00." });
     expect(await findLocalSeat(h.env, "owner", "mnp", { kind: "ask", klass: "P0" })).toMatchObject({ nodeId: NODE });
     // 06:00: the hours begin.
     expect(await at("2026-12-03T05:00:00Z")).toMatchObject({ where: "local" });

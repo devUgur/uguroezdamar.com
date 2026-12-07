@@ -105,7 +105,7 @@ async function startOrWait(env: Env, caller: Caller, run: WorkflowRunRow, step: 
     return await startStep(env, caller, run, step, note, attempt, options);
   } catch (error) {
     if (!(error instanceof SeatWait)) throw error;
-    await parkStep(env, run.tenant_id, run.id, { step, note, attempt, branch: options.branch, reason: error.message });
+    await parkStep(env, run.tenant_id, run.id, { step, note, attempt, branch: options.branch, reason: error.message, cause: error.kind });
     await workflowRuns(env.DB).moveTo(run, step, error.message);
     await emit(env, { tenantId: run.tenant_id, taskId: run.task_id, projectId: run.project_id ?? undefined, type: "implementation_placed", data: { where: "waiting", workflowRunId: run.id, reason: error.message } });
     await changed(env, run, "running", step, error.message);
@@ -132,7 +132,7 @@ export async function resumeWaitingSteps(env: Env, tenantId?: string): Promise<n
       await changed(env, run, "running", wait.step, threadId ? "ein Rechner ist frei" : undefined);
     } catch (error) {
       if (error instanceof SeatWait) {
-        await parkStep(env, wait.tenant_id, wait.run_id, { step: wait.step, note: wait.note ?? "", attempt: wait.attempt, branch: wait.branch ?? undefined, reason: error.message });
+        await parkStep(env, wait.tenant_id, wait.run_id, { step: wait.step, note: wait.note ?? "", attempt: wait.attempt, branch: wait.branch ?? undefined, reason: error.message, cause: error.kind });
         // Only a new reason is news: the same wait is not announced with every sign of life of a machine.
         if (error.message !== wait.reason) {
           await workflowRuns(env.DB).setNote(run, error.message);

@@ -19,6 +19,19 @@ describe("why a project stands still", () => {
     expect(projectWait(project({ working: 1, steps: [step("accept", { on: "ticket" })] }))).toBeNull();
   });
 
+  it("names the connection, not quota, for a flow parked because no machine can be reached", () => {
+    const parked = "Kein Rechner mit Claude Code ist verbunden.";
+    expect(projectWait(project({ parked, parkedCause: "connection" }))).toMatchObject({ code: "connection", label: "Verbindung nicht erreichbar", text: parked });
+    expect(projectWait(project({ parked, parkedCause: "quota" }))).toMatchObject({ code: "quota" });
+    expect(projectWait(project({ parked, parkedCause: null }))).toMatchObject({ code: "quota" });
+  });
+
+  it("puts a missing connection before everything but work that is running", () => {
+    const blocked = wait("no_binding", "Für „acme/shop“ ist kein GitHub-Konto verbunden.");
+    expect(projectWait(project({ blocked, autopilot: "off", hasGoal: false }))).toMatchObject({ code: "no_binding", label: "Keine Verbindung für eine Fähigkeit", text: expect.stringContaining("acme/shop") });
+    expect(projectWait(project({ blocked, working: 1 }))).toBeNull();
+  });
+
   it("names quota for a flow that is parked until a machine or a plan has room", () => {
     expect(projectWait(project({ parked: "Das 5-Stunden-Fenster des Abos „Max“ ist für Tickets voll; es wartet bis Mo., 14:00." }))).toMatchObject({ code: "quota", label: "Wartet auf Kontingent", text: expect.stringContaining("5-Stunden-Fenster") });
   });
@@ -71,6 +84,7 @@ describe("why a ticket does not run", () => {
     expect(ticketWait({ ...ticket, flow: { status: "awaiting_acceptance", note: "Wartet auf deinen Merge: QA bestanden.", parked: null } }, none)).toMatchObject({ taskId: "t1", code: "owner", text: "Wartet auf deinen Merge: QA bestanden.", on: "ticket" });
     expect(ticketWait({ ...ticket, flow: { status: "waiting_owner", note: null, parked: null } }, none)).toMatchObject({ code: "owner", text: "Wartet auf deine Entscheidung." });
     expect(ticketWait({ ...ticket, flow: { status: "running", note: null, parked: "Der Rechner „Ugur“ ist offline." } }, none)).toMatchObject({ code: "quota", text: "Der Rechner „Ugur“ ist offline." });
+    expect(ticketWait({ ...ticket, flow: { status: "running", note: null, parked: "Der Rechner „Ugur“ ist offline.", parkedCause: "connection" } }, none)).toMatchObject({ code: "connection" });
     expect(ticketWait({ ...ticket, flow: { status: "running", note: null, parked: null } }, none)).toBeNull();
     expect(ticketWait({ ...ticket, status: "blocked" }, none)).toMatchObject({ code: "owner" });
   });

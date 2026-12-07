@@ -5,11 +5,13 @@ import type { TargetKind } from "./choices.ts";
  * seat and free employee. The situation computes it from its own rows (situation.ts); for a project with the autopilot
  * on, the tick's own verdict is taken (autopilot.ts stores it), so "nothing to do" is only said where it is true.
  */
-export const WAIT_CODES = ["owner", "quota", "dependency", "hours", "autopilot_paused", "autopilot_off", "no_goal", "next_step", "nothing"] as const;
+export const WAIT_CODES = ["owner", "connection", "no_binding", "quota", "dependency", "hours", "autopilot_paused", "autopilot_off", "no_goal", "next_step", "nothing"] as const;
 export type WaitCode = (typeof WAIT_CODES)[number];
 
 export const WAIT_LABEL: Record<WaitCode, string> = {
   owner: "Wartet auf dich",
+  connection: "Verbindung nicht erreichbar",
+  no_binding: "Keine Verbindung für eine Fähigkeit",
   quota: "Wartet auf Kontingent",
   dependency: "Wartet auf eine Abhängigkeit",
   hours: "Außerhalb des Betriebsfensters",
@@ -47,6 +49,9 @@ export function wait(code: WaitCode, text: string, more: Pick<WaitReason, "proje
   return { code, label: WAIT_LABEL[code], text: line.length > TEXT_LENGTH ? `${line.slice(0, TEXT_LENGTH - 1)}…` : line, ...more };
 }
 
+/** A parked step waits for a plan or a machine with room, unless it was parked because no machine can be reached. */
+export const parkedCode = (cause: string | null | undefined): "quota" | "connection" => (cause === "connection" ? "connection" : "quota");
+
 /** A step of the situation, as far as the reason needs it (situation.ts, NextStep). */
 interface Step {
   kind: string;
@@ -70,6 +75,10 @@ export interface ProjectFacts {
   working: number;
   /** The reason of the first flow that is parked until a machine or a plan has room (workflow/waits.ts). */
   parked: string | null;
+  /** Why it is parked: a plan or a busy machine (quota), or no machine that can be reached (connection). */
+  parkedCause?: string | null;
+  /** A capability nothing moves without has no usable connection (plugins/registry.ts). */
+  blocked?: { code: "connection" | "no_binding"; text: string } | null;
   autopilot: "on" | "off" | "paused";
   pausedReason: string | null;
   /** What the autopilot's last tick said when it took no step (autopilot.ts). */
@@ -81,7 +90,9 @@ export interface ProjectFacts {
 export function projectWait(facts: ProjectFacts): WaitReason | null {
   if (facts.working > 0) return null;
   const at = { projectId: facts.id };
-  if (facts.parked) return wait("quota", facts.parked, at);
+  // What nothing moves without comes first: no step the owner or the autopilot takes would get anywhere.
+  if (facts.blocked) return wait(facts.blocked.code, facts.blocked.text, at);
+  if (facts.parked) return wait(parkedCode(facts.parkedCause), facts.parked, at);
   if (facts.autopilot === "paused") return wait("autopilot_paused", facts.pausedReason ?? "Der Autopilot ist angehalten. Wähle die Betriebsart erneut, wenn die Ursache behoben ist.", at);
   if (facts.autopilot === "on") {
     // The tick decided with everything it knows (grace periods, hours, the day's cap); its verdict is the reason.
@@ -97,7 +108,7 @@ export function projectWait(facts: ProjectFacts): WaitReason | null {
 }
 
 /** Which reason of several projects a free person is told: what Ugur can change first, "nothing to do" last. */
-const RANK: Record<WaitCode, number> = { owner: 0, quota: 1, hours: 2, autopilot_paused: 3, autopilot_off: 4, no_goal: 5, dependency: 6, next_step: 7, nothing: 8 };
+const RANK: Record<WaitCode, number> = { owner: 0, connection: 1, no_binding: 2, quota: 3, hours: 4, autopilot_paused: 5, autopilot_off: 6, no_goal: 7, dependency: 8, next_step: 9, nothing: 10 };
 
 /**
  * Why a free seat or employee has no work, over the projects it serves. Projects that work come last: whoever is free
@@ -124,7 +135,7 @@ export interface TicketFacts {
   title: string;
   projectId: string;
   /** The ticket's open flow, if it has one. */
-  flow: { status: string; note: string | null; parked: string | null } | null;
+  flow: { status: string; note: string | null; parked: string | null; parkedCause?: string | null } | null;
   status: string;
   /** A ticket it depends on that is not done. */
   heldBy: { title: string; status: string } | null;
@@ -144,7 +155,7 @@ export function ticketWait(ticket: TicketFacts, around: { project: WaitReason | 
   const base = { taskId: ticket.id, title: ticket.title };
   const at = { projectId: ticket.projectId, targetId: ticket.id, on: "ticket" as const };
   if (ticket.flow) {
-    if (ticket.flow.parked) return { ...base, ...wait("quota", ticket.flow.parked, at) };
+    if (ticket.flow.parked) return { ...base, ...wait(parkedCode(ticket.flow.parkedCause), ticket.flow.parked, at) };
     if (ticket.flow.status === "running") return null;
     const fallback = ticket.flow.status === "awaiting_acceptance" ? "Wartet auf deinen Merge." : "Wartet auf deine Entscheidung.";
     return { ...base, ...wait("owner", ticket.flow.note?.trim() || fallback, at) };

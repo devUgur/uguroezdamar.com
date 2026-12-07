@@ -14,7 +14,7 @@ import { findLocalSeat, type LocalSeat } from "./implement.ts";
 export type Placed =
   | { where: "local"; seat: LocalSeat; /** The ticket may not go to the cloud when the machine does not take it. */ mustBeLocal: boolean }
   | { where: "cloud"; /** Why not a machine; null when the project asked for the cloud or there is no machine at all. */ reason: string | null }
-  | { where: "wait"; reason: string };
+  | { where: "wait"; reason: string; /** A plan or a busy machine, or no machine that can be reached. */ cause: "quota" | "connection" };
 
 export async function placeImplementation(env: Env, tenantId: string, projectId: string, taskSeat: string | null, agentId = "developer"): Promise<Placed> {
   const project = await env.DB.prepare("SELECT placement FROM projects WHERE tenant_id = ? AND id = ?").bind(tenantId, projectId).first<{ placement: string | null }>();
@@ -24,8 +24,8 @@ export async function placeImplementation(env: Env, tenantId: string, projectId:
   const seat = await findLocalSeat(env, tenantId, projectId, { seatId: taskSeat, kind: "implement", agentId });
   if (!("reason" in seat)) return { where: "local", seat, mustBeLocal };
   // A machine could do it, but its plan is held back (ADR 0059, Z2): saving the plan means waiting for it, not paying the API.
-  if (seat.throttled) return { where: "wait", reason: seat.reason };
+  if (seat.throttled) return { where: "wait", reason: seat.reason, cause: "quota" };
   if (!mustBeLocal) return { where: "cloud", reason: seat.none ? null : seat.reason };
   const why = taskSeat ? "Dieses Ticket gehört einem Rechner und wartet auf ihn" : "Das Projekt arbeitet nur auf deinen Rechnern, das Ticket wartet auf einen";
-  return { where: "wait", reason: `${why}: ${seat.reason}` };
+  return { where: "wait", reason: `${why}: ${seat.reason}`, cause: seat.unreachable ? "connection" : "quota" };
 }

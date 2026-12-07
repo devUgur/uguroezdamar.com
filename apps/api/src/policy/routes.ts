@@ -31,7 +31,7 @@ export async function handlePolicies(request: Request, env: Env, caller: Caller,
       version: POLICY_VERSION,
       levels: AUTONOMY_LEVELS,
       defaultLevel: DEFAULT_AUTONOMY,
-      classes: Object.entries(CLASSES).map(([id, rule]) => ({ id, label: rule.label, levels: rule.levels, hard: Boolean(rule.hard) })),
+      classes: Object.entries(CLASSES).map(([id, rule]) => ({ id, label: rule.label, levels: rule.levels, hard: Boolean(rule.hard), frame: rule.frame ?? null })),
       // What the platform does by itself from a level on: shown beside the classes, decided by the same level.
       automations: Object.entries(AUTOMATIONS).map(([id, rule]) => ({ id, ...rule })),
       projects: policies.map((policy) => ({ ...policy, mode: modeOf(on.has(policy.projectId), policy.level), ownerMerges: ownerMerges(repoOf.get(policy.projectId), env.DEFAULT_REPO) })),

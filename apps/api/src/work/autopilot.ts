@@ -168,6 +168,14 @@ export async function runAutopilot(env: Env, options: { tenantId?: string; proje
         out.push({ projectId: row.project_id, move: null, outcome: "paused", detail: settings.pausedReason ?? "pausiert" });
         continue;
       }
+      // No model or no access to the repository (structure plan S6): every step would fail, so none is taken and the
+      // reason is the tick's verdict. It is not a failure and trips no circuit breaker.
+      if (project.blocked) {
+        await env.DB.prepare("UPDATE project_autopilot SET last_note = ?, last_reason = ?, last_tick_at = ? WHERE tenant_id = ? AND project_id = ?")
+          .bind(project.blocked.text.slice(0, 500), project.blocked.code, now, tenantId, row.project_id).run();
+        out.push({ projectId: row.project_id, move: null, outcome: "waiting", detail: project.blocked.text, reason: project.blocked.code });
+        continue;
+      }
       out.push(await tickProject(env, tenantId, settings, project.next, project.hasGoal, hours, now, moves));
     }
   }

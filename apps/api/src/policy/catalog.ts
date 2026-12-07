@@ -22,7 +22,11 @@ export type ActionClass =
   | "deps"
   | "pipeline"
   | "release"
-  | "project";
+  | "project"
+  | "publish"
+  | "secrets"
+  | "spend"
+  | "infra";
 
 export type Verdict = "allow" | "approve";
 
@@ -32,6 +36,8 @@ interface ClassRule {
   levels: Record<AutonomyLevel, Verdict>;
   /** Never automatic, whatever the project says: the global limit of ADR 0040. */
   hard?: boolean;
+  /** For a hard class: what the owner can approve once in place of every single action; nothing implements it yet. */
+  frame?: string;
 }
 
 export const CLASSES: Record<ActionClass, ClassRule> = {
@@ -44,6 +50,13 @@ export const CLASSES: Record<ActionClass, ClassRule> = {
   pipeline: { label: "CI/CD, Deploy-Konfiguration, Anmeldung, Freigaberegeln", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
   release: { label: "Release-PR nach main", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
   project: { label: "Repositories anlegen oder registrieren", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
+  // Platform masterplan, P8 (G2, G3): what reaches beyond the platform stays with the owner at every level. No tool
+  // falls into these yet; a plugin's capability names its class (plugins/capabilities.ts), so the rule is in place
+  // before the first plugin publishes, spends or creates something.
+  publish: { label: "Nach außen veröffentlichen (Beitrag, Video, Paket)", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true, frame: "Ein Redaktionsplan, den du je Kanal freigibst, kann die einzelne Freigabe ersetzen." },
+  secrets: { label: "Variablen und Secrets setzen oder ändern", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
+  spend: { label: "Ein einzelner bezahlter Auftrag (Bild, Stimme, Rendern)", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true, frame: "Ein Geldrahmen, den du je Projekt freigibst, kann die einzelne Freigabe ersetzen." },
+  infra: { label: "Eine Ressource bei einem Anbieter anlegen oder löschen", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true, frame: "Die Freigabe am Anfang der Projektfabrik nennt, was entsteht, und gilt für genau das." },
 };
 
 const rank = (level: AutonomyLevel) => AUTONOMY_LEVELS.indexOf(level);
