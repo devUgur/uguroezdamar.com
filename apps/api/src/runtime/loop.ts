@@ -281,6 +281,12 @@ async function runTool(call: ToolCall, deps: LoopDeps, step: number): Promise<st
     await deps.emit({ type: "tool_result", data: { tool: call.name, callId: call.id, ok: true, preview: preview(done), step, durationMs: Date.now() - started } });
     return JSON.stringify(done);
   }
+  // Cannot work yet: the model hears why and does what is missing first, instead of Ugur approving a sure failure.
+  const blocked = tool.blocked ? await tool.blocked(args, deps.context).catch(() => null) : null;
+  if (blocked) {
+    await deps.emit({ type: "tool_result", data: { tool: call.name, callId: call.id, ok: false, preview: blocked, step, durationMs: Date.now() - started } });
+    return JSON.stringify({ error: blocked });
+  }
   const verdict = await deps.policy(tool, args);
   const policy = { class: verdict.class, level: verdict.level, reason: verdict.reason, version: verdict.policyVersion };
   if (verdict.decision === "deny") {

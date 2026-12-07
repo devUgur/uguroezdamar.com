@@ -24,6 +24,8 @@ export interface ToolDefinition<Input extends z.ZodObject> {
   check?(args: z.output<Input>): string | null;
   /** The result when the call would change nothing because it has already happened; null otherwise. Only reads. */
   already?(args: z.output<Input>, context: ToolContext): Promise<unknown>;
+  /** Why the call cannot work yet, read from the world; null when it can. Only reads, asked before any approval. */
+  blocked?(args: z.output<Input>, context: ToolContext): Promise<string | null>;
   run(args: z.output<Input>, context: ToolContext): Promise<unknown>;
 }
 
@@ -111,6 +113,9 @@ export function defineTool<Input extends z.ZodObject>(definition: ToolDefinition
     },
     ...(definition.already
       ? { already: async (args: Record<string, unknown>, context: ToolContext) => definition.already!(parseInput(input, args), context) }
+      : {}),
+    ...(definition.blocked
+      ? { blocked: async (args: Record<string, unknown>, context: ToolContext) => definition.blocked!(parseInput(input, args), context) }
       : {}),
     // Async, so a bad call is a rejected promise like every other failure of a tool, never a synchronous throw.
     run: async (args, context) => definition.run(parseInput(input, args), context),

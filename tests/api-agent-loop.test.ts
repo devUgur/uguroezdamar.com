@@ -230,6 +230,28 @@ describe("platform agent loop", () => {
     expect(unknown.events.some((event) => event.type === "approval_requested")).toBe(true);
   });
 
+  it("asks for no approval of a call that cannot work yet, and says what is missing", async () => {
+    const pull: Tool = {
+      requiresApproval: true,
+      requiresProject: true,
+      spec: { name: "repo_open_pull_request", description: "", parameters: { type: "object", properties: {} } },
+      blocked: async () => "Den Branch gibt es nicht. Er entsteht erst mit dem ersten Commit.",
+      run: async () => {
+        throw new Error("must not run");
+      },
+    };
+    const call = [toolTurn("repo_open_pull_request", { branch: "agent/x" }), answer("Erst committen.")];
+    const missing = harness(call, { tools: [pull] });
+    await runAgentLoop(missing.deps);
+    expect(missing.events.some((event) => event.type === "approval_requested")).toBe(false);
+    expect(missing.events.find((event) => event.type === "tool_result")?.data).toMatchObject({ ok: false, preview: expect.stringContaining("ersten Commit") });
+
+    // Not to be found out: the ordinary way, with its approval.
+    const unknown = harness(call, { tools: [{ ...pull, blocked: async () => Promise.reject(new Error("GitHub weg")) }] });
+    await runAgentLoop(unknown.deps);
+    expect(unknown.events.some((event) => event.type === "approval_requested")).toBe(true);
+  });
+
   it("reminds at most twice, then accepts the answer", async () => {
     const { deps } = harness([answer("Ich werde lesen."), answer("Ich werde lesen."), answer("Ich werde lesen."), answer("zu viel")]);
     expect(await runAgentLoop(deps)).toMatchObject({ kind: "done", reply: "Ich werde lesen.", steps: 3 });

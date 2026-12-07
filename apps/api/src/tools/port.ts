@@ -56,6 +56,11 @@ export interface Tool {
    * reads. Asked before the policy, so Ugur never has to approve something that has already happened.
    */
   already?(args: Record<string, unknown>, context: ToolContext): Promise<unknown>;
+  /**
+   * Why the call cannot work yet, read from the world (a pull request of a branch that has no commit); null when it
+   * can. Only reads. Asked before the policy, so Ugur is never asked to approve a call that could only fail.
+   */
+  blocked?(args: Record<string, unknown>, context: ToolContext): Promise<string | null>;
 }
 
 export class ToolInputError extends Error {}

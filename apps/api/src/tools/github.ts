@@ -1,3 +1,4 @@
+import type { Env } from "../env.ts";
 import type { Tool, ToolContext } from "./port.ts";
 import { githubToken } from "../github/credentials.ts";
 import { allowedOwnersFor } from "../github/tenants.ts";
@@ -357,6 +358,19 @@ async function branchExists(context: ToolContext, branch: string): Promise<boole
   }
 }
 
+function missingBranch(context: ToolContext, branch: string): string {
+  return `Den Branch "${branch}" gibt es in ${context.repo} nicht. Er entsteht erst mit dem ersten Commit (repo_commit_files); erst danach kann der Pull Request geöffnet werden.`;
+}
+
+/** Whether an open commit approval of the conversation writes this branch: once it is approved, the branch exists. */
+export async function commitWaitingFor(env: Env, tenantId: string, threadId: string | undefined | null, branch: string): Promise<boolean> {
+  if (!threadId) return false;
+  const { results } = await env.DB.prepare(
+    "SELECT details FROM approvals WHERE tenant_id = ? AND thread_id = ? AND action = 'repo_commit_files' AND status = 'pending' AND (expires_at IS NULL OR expires_at > unixepoch())",
+  ).bind(tenantId, threadId).all<{ details: string }>();
+  return results.some((commit) => (JSON.parse(commit.details) as { args?: { branch?: unknown } }).args?.branch === branch);
+}
+
 const openPullRequest = defineTool({
   name: "repo_open_pull_request",
   description: "Pull Request von agent/… nach dev oder von dev nach main (Release). Kein Merge, kein Deploy. Braucht Ugurs Freigabe.",
@@ -372,6 +386,13 @@ const openPullRequest = defineTool({
     assertWritableBranch(args.branch, policy, "pull");
     assertOwnTicketBranch(args.branch, await ticketOf(context.env, context.tenantId, context.taskId));
     return openPull(context, args.branch, pullBase(policy, args.branch));
+  },
+  // A pull request needs its branch, and the branch comes from the first commit; a commit still waiting for approval
+  // counts, because the approval of the pull request waits for it (index.ts, decideApproval).
+  async blocked(args, context) {
+    if (await branchExists(context, args.branch)) return null;
+    if (await commitWaitingFor(context.env, context.tenantId, context.threadId, args.branch)) return null;
+    return missingBranch(context, args.branch);
   },
   async run(args, context) {
     const policy = await policyOf(context);
@@ -389,7 +410,7 @@ const openPullRequest = defineTool({
     }
     // GitHub answers a pull request of a missing branch only with "422 head invalid"; say what is missing instead.
     if (!(await branchExists(context, branch))) {
-      throw new ToolInputError(`Den Branch "${branch}" gibt es in ${context.repo} nicht. Er entsteht erst mit dem ersten Commit (repo_commit_files); erst danach kann der Pull Request geöffnet werden.`);
+      throw new ToolInputError(missingBranch(context, branch));
     }
     const title = ticket ? ticketPullTitle(args.title, ticket.key) : args.title;
     const body = ticket ? ticketPullBody(args.body, ticket.key, context.env.OFFICE_ORIGIN, ticket.closes) : args.body;

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { approvalPreview } from "../apps/api/src/approval-preview.ts";
 import { describeApproval } from "../apps/api/src/approvals.ts";
+import { openApprovalFor } from "../apps/api/src/runtime/thread-runtime.ts";
+import { commitWaitingFor } from "../apps/api/src/tools/github.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
 /** Durchstich D3: Ugur decides an approval in the office inbox, seeing what it would change. */
@@ -27,6 +29,32 @@ describe("previews of approvals", () => {
     const [approval] = (await request("/api/approvals")).body as { projectId: string; preview: { kind: string; files: { path: string }[] } }[];
     expect(approval?.projectId).toBe("mein-neues-projekt");
     expect(approval?.preview.files.map((file) => file.path)).toEqual(["README.md"]);
+  });
+
+  it("gives a conversation asking the same again its open approval, not a second card", async () => {
+    const { db, env } = apiHarness();
+    const args = { branch: "agent/UGR-1-x", title: "UGR-1: Notiz", body: "Was" };
+    await db
+      .prepare("INSERT INTO approvals (id, tenant_id, agent_id, thread_id, action, details, status) VALUES ('ap-open', 'owner', 'developer', 't1', 'repo_open_pull_request', ?, 'pending')")
+      .bind(JSON.stringify({ projectId: "p", args }))
+      .run();
+    // The same arguments in another order are the same call.
+    expect(await openApprovalFor(env as never, "owner", "t1", "repo_open_pull_request", { body: "Was", title: "UGR-1: Notiz", branch: "agent/UGR-1-x" })).toBe("ap-open");
+    expect(await openApprovalFor(env as never, "owner", "t1", "repo_open_pull_request", { ...args, title: "anders" })).toBeNull();
+    expect(await openApprovalFor(env as never, "owner", "t2", "repo_open_pull_request", args)).toBeNull();
+    await db.prepare("UPDATE approvals SET status = 'approved' WHERE id = 'ap-open'").run();
+    expect(await openApprovalFor(env as never, "owner", "t1", "repo_open_pull_request", args)).toBeNull();
+  });
+
+  it("knows when a commit waiting for approval will create the branch a pull request needs", async () => {
+    const { db, env } = apiHarness();
+    await db
+      .prepare("INSERT INTO approvals (id, tenant_id, agent_id, thread_id, action, details, status) VALUES ('ap-commit', 'owner', 'developer', 't1', 'repo_commit_files', ?, 'pending')")
+      .bind(JSON.stringify({ projectId: "p", args: { branch: "agent/a", message: "m", files: [] } }))
+      .run();
+    expect(await commitWaitingFor(env as never, "owner", "t1", "agent/a")).toBe(true);
+    expect(await commitWaitingFor(env as never, "owner", "t1", "agent/b")).toBe(false);
+    expect(await commitWaitingFor(env as never, "owner", undefined, "agent/a")).toBe(false);
   });
 
   it("names the branch a pull request really goes to", () => {

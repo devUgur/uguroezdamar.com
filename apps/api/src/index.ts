@@ -34,6 +34,7 @@ import { SubrequestBudget } from "./runtime/budget.ts";
 import { hubObjectName, officeObjectName, threadObjectName } from "./tenancy.ts";
 import { liveTicket, readLiveTicket } from "./live/ticket.ts";
 import { toolByName } from "./tools/registry.ts";
+import { commitWaitingFor } from "./tools/github.ts";
 import { handleRegression } from "./evaluation/regression.ts";
 import { handleRetrieval } from "./evaluation/retrieval.ts";
 import { handleMemory } from "./knowledge/memory.ts";
@@ -199,14 +200,9 @@ async function pendingApprovals(env: Env, tenantId: string, threadId?: string) {
 }
 
 /** Whether an open commit approval of the same conversation writes the branch this pull request approval needs. */
-async function commitWaitingFor(env: Env, tenantId: string, row: ApprovalRow): Promise<boolean> {
-  if (!row.thread_id) return false;
+async function commitWaitingForPull(env: Env, tenantId: string, row: ApprovalRow): Promise<boolean> {
   const branch = (JSON.parse(row.details) as { args?: { branch?: unknown } }).args?.branch;
-  if (typeof branch !== "string") return false;
-  const { results } = await env.DB.prepare(
-    "SELECT details FROM approvals WHERE tenant_id = ? AND thread_id = ? AND action = 'repo_commit_files' AND status = 'pending' AND (expires_at IS NULL OR expires_at > unixepoch())",
-  ).bind(tenantId, row.thread_id).all<{ details: string }>();
-  return results.some((commit) => (JSON.parse(commit.details) as { args?: { branch?: unknown } }).args?.branch === branch);
+  return typeof branch === "string" && commitWaitingFor(env, tenantId, row.thread_id, branch);
 }
 
 async function decideApproval(env: Env, caller: Caller, id: string, approve: boolean): Promise<Response> {
@@ -221,7 +217,7 @@ async function decideApproval(env: Env, caller: Caller, id: string, approve: boo
 
   // A pull request needs its branch, and the branch comes from the commit: while that commit still waits, the yes to
   // the pull request would only end in GitHub's "head invalid".
-  if (approve && row.action === "repo_open_pull_request" && (await commitWaitingFor(env, caller.tenantId, row))) {
+  if (approve && row.action === "repo_open_pull_request" && (await commitWaitingForPull(env, caller.tenantId, row))) {
     return json({ error: "Zu diesem Branch wartet noch ein Commit auf deine Freigabe. Gib zuerst den Commit frei, dann den Pull Request." }, 409);
   }
 

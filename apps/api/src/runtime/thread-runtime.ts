@@ -87,6 +87,23 @@ interface RunState {
   cloudReason?: string;
 }
 
+/** A value with its object keys sorted: two calls with the same arguments in another order compare equal. */
+function sorted(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sorted);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.keys(value).sort().map((key) => [key, sorted((value as Record<string, unknown>)[key])]));
+}
+
+/** The open approval of the conversation for the same tool with the same arguments; null without one. */
+export async function openApprovalFor(env: Env, tenantId: string, threadId: string, tool: string, args: Record<string, unknown>): Promise<string | null> {
+  const { results } = await env.DB.prepare(
+    "SELECT id, details FROM approvals WHERE tenant_id = ? AND thread_id = ? AND action = ? AND status = 'pending' AND (expires_at IS NULL OR expires_at > unixepoch()) ORDER BY created_at",
+  ).bind(tenantId, threadId, tool).all<{ id: string; details: string }>();
+  const wanted = JSON.stringify(sorted(args));
+  const same = results.find((row) => JSON.stringify(sorted((JSON.parse(row.details) as { args?: unknown }).args ?? {})) === wanted);
+  return same?.id ?? null;
+}
+
 /** How the cloud's answer in a machine's conversation begins, so the owner knows who answered and why. */
 export const cloudNotice = (reason: string) => `Aus der Cloud beantwortet: ${reason}`;
 
@@ -771,10 +788,13 @@ export class ThreadRuntime implements AgentRuntimePort {
         return verdict;
       },
       requestApproval: async (tool, args, decision) => {
-        const approvalId = crypto.randomUUID();
         const described = describeApproval(tool, args, { writeMode, defaultBranch: project?.default_branch ?? undefined });
         // The card names the rule that asked: Ugur sees why this needs him and what a higher level would change.
         const description = { ...described, warnings: [...described.warnings, `Regel: ${decision.reason}`] };
+        // A later run of the conversation that asks the same again gets the open card, not a second one for Ugur.
+        const open = await openApprovalFor(this.env, tenantId, threadId, tool, args);
+        if (open) return { approvalId: open, description };
+        const approvalId = crypto.randomUUID();
         await this.env.DB.prepare(
           `INSERT INTO approvals (id, tenant_id, agent_id, thread_id, task_id, action, details, summary, risk, warnings, expires_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch() + ?)`,
