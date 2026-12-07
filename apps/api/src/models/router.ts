@@ -258,6 +258,17 @@ export class ModelRouter {
   }
 
   /**
+   * Whether a model with a key, above the role's floor and allowed for this content, could answer the alias now. Asks no
+   * model: the placement uses it to decide whether a ticket may leave a held-back plan for the API (nodes/placement.ts).
+   */
+  canServe(alias: string, options: RouteOptions = {}): boolean {
+    // Planned as a step of work with tools, so the role's floor holds (strategy.ts). The plan keeps targets without a
+    // key (chat() reports them as skipped); only one that could be called counts.
+    const work = { messages: [], tools: [{ name: "probe", description: "", parameters: { type: "object" } }] };
+    return this.plan(alias, work, { ...options, floor: true }, false).targets.some((target) => this.hasCredentials(target.provider) && this.port(target.provider, target.model)?.available() === true);
+  }
+
+  /**
    * Starts the GPU behind a model that has its own endpoint (Modal) without waiting for it. A cold start
    * takes longer than the 100 s Cloudflare allows a request, so the first message would otherwise fail
    * and fall back to another provider. The request only needs to arrive; it is not awaited for long.

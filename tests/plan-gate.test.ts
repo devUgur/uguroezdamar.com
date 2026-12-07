@@ -8,7 +8,7 @@ import { apiHarness } from "./_helpers/api-env.ts";
 /**
  * ADR 0059, Z2: work on a plan comes in classes. The owner's conversations always run; tickets, planning and background
  * work start only while the five-hour window, the week and the hours leave room for them. A ticket that the plan holds
- * back waits for it instead of going to paid API calls.
+ * back waits for it, unless a strong API model with a key can take it on a local-first project (07.12.2026).
  */
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -85,8 +85,8 @@ describe("the gate of a plan", () => {
 const NODE = "d6fd9abe-5902-40bc-a333-d2176ffbb709";
 
 /** A machine on a plan; without a policy the owner saved none and the defaults apply. */
-async function machine(policy?: { reservePercent: number; windowStartHour: number; windowHours: number }) {
-  const h = apiHarness({ NODE_SESSIONS: { get: () => ({}) } });
+async function machine(policy?: { reservePercent: number; windowStartHour: number; windowHours: number }, env: Record<string, unknown> = {}) {
+  const h = apiHarness({ NODE_SESSIONS: { get: () => ({}) }, ...env });
   await h.db.prepare("INSERT INTO projects (id, tenant_id, name, repo, status, default_branch, write_mode, model_policy) VALUES ('mnp', 'owner', 'P', 'devUgur/mein-neues-projekt', 'active', 'main', 'pr-only', 'open')").run();
   await h.db.prepare("INSERT INTO project_policies (tenant_id, project_id, level) VALUES ('owner', 'mnp', 'max')").run();
   await h.db.prepare("INSERT INTO node_enrollments (id, tenant_id, name, code_hash, expires_at, created_by) VALUES ('e1', 'owner', 'R', 'h', unixepoch() + 600, 'test')").run();
@@ -120,6 +120,16 @@ describe("a machine whose plan is held back", () => {
     const view = (await h.request("/api/usage/quota")).body as { accounts: { gates: { klass: string; ok: boolean }[] }[]; policy: { reservePercent: number } };
     expect(view.accounts[0]!.gates.map((gate) => [gate.klass, gate.ok])).toEqual([["P0", true], ["P1", false], ["P2", false], ["P3", false]]);
     expect(view.policy.reservePercent).toBe(30);
+  });
+
+  it("hands the ticket to the cloud where a strong API model has a key, unless the project works only on machines (07.12.2026)", async () => {
+    // Ugur chose the API with a daily budget for when his plan is full; the key is only a placeholder, nothing is called.
+    const h = await machine({ reservePercent: 30, windowStartHour: 0, windowHours: 24 }, { ANTHROPIC_API_KEY: "test-key" });
+    await used(h, 0.9);
+    expect(await placeImplementation(h.env, "owner", "mnp", null)).toEqual({ where: "cloud", reason: expect.stringMatching(/ist für Tickets voll .* Die Cloud übernimmt mit einem API-Modell\.$/) });
+    // "Nur Rechner" keeps the ticket for the machine, and a ticket that names its seat waits for it.
+    await h.db.prepare("UPDATE projects SET placement = 'local-only' WHERE id = 'mnp'").run();
+    expect(await placeImplementation(h.env, "owner", "mnp", null)).toMatchObject({ where: "wait", cause: "quota" });
   });
 
   it("holds unattended work outside the owner's hours", async () => {
