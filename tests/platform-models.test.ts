@@ -5,6 +5,7 @@ import { fromAnthropic, streamEvents, toAnthropic } from "../apps/api/src/nodes/
 import { placeImplementation } from "../apps/api/src/nodes/placement.ts";
 import { pickCoder } from "../apps/api/src/nodes/port.ts";
 import { recordQuotaUse } from "../apps/api/src/usage/coder-quota.ts";
+import { recordModelCall } from "../apps/api/src/usage/ledger.ts";
 import { jobSession } from "../tooling/cli/src/commands/node-implement.ts";
 import { CODERS } from "../tooling/cli/src/coders/registry.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
@@ -134,6 +135,36 @@ describe("the gateway to the platform's models", () => {
     expect(names).toEqual(["message_start", "content_block_start", "content_block_delta", "content_block_stop", "content_block_start", "content_block_delta", "content_block_stop", "message_delta", "message_stop"]);
     expect(text).toContain('"partial_json":"{\\"file_path\\":\\"README.md\\"}"');
     expect(text).toContain('"stop_reason":"tool_use"');
+  });
+
+  it("leaves the free models only once the developer's day is spent, and says so once per job", async () => {
+    const h = await machine(["claude", "platform"], { ANTHROPIC_API_KEY: "test-key" });
+    await job(h);
+    await recordModelCall(h.env, { tenantId: "owner", agentId: "developer", projectId: "rc", provider: "deepseek", model: "deepseek-chat", status: "ok", costUsd: 120 });
+    const hosts: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {
+      hosts.push(new URL(String(input instanceof Request ? input.url : input)).host);
+      return new Response('{"error":"rate"}', { status: 429 });
+    }));
+    await ask(h, request);
+    await ask(h, request);
+    // Claude through the platform's key costs money: it is never asked while the day is spent.
+    expect(hosts).not.toContain("api.anthropic.com");
+    const notes = await h.db.prepare("SELECT data FROM events WHERE type = 'budget_free'").all<{ data: string }>();
+    expect(notes.results).toHaveLength(1);
+    expect(JSON.parse(notes.results[0]!.data)).toMatchObject({ scope: "agent", via: "platform" });
+  });
+
+  it("answers no call of a ticket that reached its own limit", async () => {
+    const h = await machine(["claude", "platform"], { ANTHROPIC_API_KEY: "test-key" });
+    await job(h);
+    await recordModelCall(h.env, { tenantId: "owner", agentId: "developer", projectId: "rc", taskId: "t1", provider: "anthropic", model: "claude-sonnet-5-5", status: "ok", costUsd: 3 });
+    const calls = anthropic();
+    const answer = await ask(h, request);
+    expect(answer.status).toBe(403);
+    expect(answer.body).toMatchObject({ type: "error", error: { type: "permission_error", message: expect.stringContaining("Ticket") } });
+    expect(calls).toHaveLength(0);
+    expect(await h.db.prepare("SELECT type FROM events WHERE type = 'budget_blocked'").first()).not.toBeNull();
   });
 
   it("says \"overloaded\" when every model is only busy, so Claude Code waits and tries again", async () => {

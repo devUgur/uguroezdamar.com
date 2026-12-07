@@ -5,6 +5,7 @@ import { type ChatMessage, type ChatRequest, ModelError, MODELS_BUSY, type ToolS
 import { ModelRouter, type RoutedResult } from "../models/router.ts";
 import { anyStrict } from "../projects/policy.ts";
 import { recordModelCall } from "../usage/ledger.ts";
+import { budgetState } from "../work/limits.ts";
 import { platformJob } from "./implement.ts";
 
 /**
@@ -12,7 +13,8 @@ import { platformJob } from "./implement.ts";
  * speaks Anthropic's Messages API to this address, with the job's one-time source token as its key; the gateway turns
  * each request into one routed call: the role's alias, the project's data policy, the ticket's tier and the role's
  * quality floor, as for the cloud developer. So a machine whose plans are held back works on with the free models,
- * in a fresh checkout with its own tests, and every call lands in the same ledger.
+ * in a fresh checkout with its own tests, and every call lands in the same ledger. The money limits hold as in a stage of
+ * the runtime (work/limits.ts, budgetState): a spent day leaves the free models, a ticket at its own limit gets no answer.
  *
  * Only an implementation job on the coder "platform" gets an answer; the token dies with the job (implement.ts).
  */
@@ -23,6 +25,8 @@ const MAX_BODY_BYTES = 6 * 1024 * 1024;
 const MAX_TOKENS = 8_192;
 /** While the router tries models the stream stays open with pings; Cloudflare closes an idle response after 100 s. */
 const PING_MS = 15_000;
+/** Marks a job that was told it goes on with free models; it is said once per job, not per call. */
+const freeNoted = (jobId: string) => `gateway:budget-free:${jobId}`;
 
 interface Block {
   type?: string;
@@ -198,15 +202,26 @@ export async function handleModelGateway(request: Request, env: Env, jobId: stri
   // Claude Code's small model writes titles and summaries in the background: the cheap alias, without the work floor.
   const background = /haiku/i.test(asked);
   const alias = background ? "worker-cheap" : (AGENTS[job.agentId]?.modelAlias ?? "coder");
+  const scope = { tenantId: job.tenantId, agentId: job.agentId, threadId: job.threadId, taskId: job.taskId, projectId: job.projectId };
+  const money = await budgetState(env, job.tenantId, job.agentId, job.projectId, job.taskId);
+  if (money.stop) {
+    // Terminal for Claude Code (no retry): the ticket has spent what the owner allows it.
+    await emit(env, { ...scope, type: "budget_blocked", data: { scope: money.stop.scope, budget: money.stop.limitUsd, spent: money.stop.spentUsd, via: "platform" } });
+    return anthropicError(403, "permission_error", money.stop.message);
+  }
+  if (money.freeOnly && !(await env.CONFIG.get(freeNoted(jobId)))) {
+    await env.CONFIG.put(freeNoted(jobId), "1", { expirationTtl: 86_400 });
+    await emit(env, { ...scope, type: "budget_free", data: { ...money.freeOnly, via: "platform" } });
+  }
   const call = async (): Promise<RoutedResult> => {
     const started = Date.now();
     const base = { tenantId: job.tenantId, runId: job.runId, agentId: job.agentId, projectId: job.projectId, threadId: job.threadId, taskId: job.taskId, alias, strictPolicy: job.strict, plannedTier: job.tier, effectiveAlias: alias };
     try {
       const router = await ModelRouter.load(env, job.tenantId);
-      const result = await router.chat(alias, chat, { privateContent: job.strict, tier: background ? null : job.tier, floor: !background });
+      const result = await router.chat(alias, chat, { privateContent: job.strict, tier: background ? null : job.tier, floor: !background, freeOnly: money.freeOnly !== null });
       await recordModelCall(env, { ...base, provider: result.target.provider, model: result.target.model, status: "ok", tokensIn: result.usage.inputTokens, tokensOut: result.usage.outputTokens, cacheReadTokens: result.usage.cacheReadTokens, price: result.price, priceSource: result.priceSource, costUsd: result.costUsd, uncachedUsd: result.uncachedUsd, latencyMs: Date.now() - started, keySource: result.keySource, attempts: result.attempts });
       if (!background) {
-        await emit(env, { tenantId: job.tenantId, agentId: job.agentId, threadId: job.threadId, taskId: job.taskId, projectId: job.projectId, type: "model_result", data: { model: `${result.target.provider}/${result.target.model}`, attempts: result.attempts.slice(-6), via: "platform" }, tokensIn: result.usage.inputTokens, tokensOut: result.usage.outputTokens, costUsd: result.costUsd });
+        await emit(env, { ...scope, type: "model_result", data: { model: `${result.target.provider}/${result.target.model}`, attempts: result.attempts.slice(-6), via: "platform" }, tokensIn: result.usage.inputTokens, tokensOut: result.usage.outputTokens, costUsd: result.costUsd });
       }
       return result;
     } catch (error) {

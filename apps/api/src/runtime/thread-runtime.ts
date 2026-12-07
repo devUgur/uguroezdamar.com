@@ -2,8 +2,7 @@ import { loadAgentSettings, stepsOf } from "../agents/settings.ts";
 import type { ThreadSummary } from "./context.ts";
 import { serverToolsFor } from "../mcp/servers.ts";
 import { finishRun, recordModelCall, recordToolCall, setRunSeat, startRun } from "../usage/ledger.ts";
-import { budgetBlock, stops } from "../work/limits.ts";
-import { spentToday } from "../usage/daily.ts";
+import { budgetState } from "../work/limits.ts";
 import { anyStrict, effectivePolicy } from "../projects/policy.ts";
 import { AGENTS } from "../agents/registry.ts";
 import { APPROVAL_TTL_SECONDS, describeApproval } from "../approvals.ts";
@@ -648,29 +647,22 @@ export class ThreadRuntime implements AgentRuntimePort {
     const definition = AGENTS[agentId];
     if (!definition) throw new Error(`Unbekannter Agent "${agentId}"`);
 
-    const [project, budgetRow, spentNow, thread] = await Promise.all([
+    const [project, money, thread] = await Promise.all([
       this.env.DB.prepare("SELECT id, name, repo, status, visibility, model_policy, write_mode, default_branch FROM projects WHERE tenant_id = ? AND id = ?").bind(tenantId, projectId).first<ProjectRow>(),
-      this.env.DB.prepare("/* tenant:platform */ SELECT daily_budget_usd FROM agents WHERE id = ?").bind(agentId).first<{ daily_budget_usd: number }>(),
-      spentToday(this.env, tenantId),
+      // The owner's limits for the day, the project and this ticket, and the agent's own budget (work/limits.ts).
+      budgetState(this.env, tenantId, agentId, projectId, run.taskId),
       this.env.DB.prepare("SELECT model, seat_id FROM threads WHERE tenant_id = ? AND id = ?").bind(tenantId, threadId).first<{ model: string | null; seat_id: string | null }>(),
     ]);
     const settings = await loadAgentSettings(this.env, tenantId, agentId);
-    const dailyBudget = settings.dailyBudgetUsd ?? budgetRow?.daily_budget_usd ?? 0.5;
-    const spent = spentNow.byAgent[agentId] ?? 0;
-    // The owner's limits for the day, the project and this ticket (work/limits.ts). Only a ticket at its own limit stops.
-    const blocked = await budgetBlock(this.env, tenantId, projectId, run.taskId, spentNow);
-    if (stops(blocked)) {
-      await emit(this.env, { ...base, type: "budget_blocked", data: { scope: blocked!.scope, budget: blocked!.limitUsd, spent: blocked!.spentUsd } });
-      await emit(this.env, { ...base, type: "message", data: { text: blocked!.message } });
-      return { kind: "failed", reply: blocked!.message };
+    // Only a ticket at its own limit stops.
+    if (money.stop) {
+      await emit(this.env, { ...base, type: "budget_blocked", data: { scope: money.stop.scope, budget: money.stop.limitUsd, spent: money.stop.spentUsd } });
+      await emit(this.env, { ...base, type: "message", data: { text: money.stop.message } });
+      return { kind: "failed", reply: money.stop.message };
     }
     // A spent day of the agent, the project or the tenant: the agent goes on, but only on models that cost nothing, so
     // the spend does not grow (models/router.ts, freeOnly). Said once per run; a step without a free model waits.
-    const freeOnly = spent >= dailyBudget
-      ? { scope: "agent", budget: dailyBudget, spent, text: `Mein Tagesbudget von ${dailyBudget.toFixed(2)} $ ist aufgebraucht (${spent.toFixed(2)} $). Ich arbeite bis morgen mit kostenlosen Modellen weiter.` }
-      : blocked
-        ? { scope: blocked.scope, budget: blocked.limitUsd, spent: blocked.spentUsd, text: blocked.message }
-        : null;
+    const freeOnly = money.freeOnly;
     if (freeOnly && !run.freeOnly) {
       run.freeOnly = true;
       await emit(this.env, { ...base, type: "budget_free", data: freeOnly });

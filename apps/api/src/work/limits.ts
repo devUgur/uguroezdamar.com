@@ -1,3 +1,4 @@
+import { loadAgentSettings } from "../agents/settings.ts";
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
@@ -111,6 +112,41 @@ export async function budgetBlock(env: Env, tenantId: string, projectId: string 
     return { scope: "project", limitUsd: limits.projectDailyUsd, spentUsd: project, freeOnly: true, message: `Das Tagesbudget dieses Projekts (${usd(limits.projectDailyUsd)}) ist aufgebraucht (${usd(project)}). Bis morgen geht es nur mit kostenlosen Modellen weiter.` };
   }
   return null;
+}
+
+/** A spent day that leaves the agent the free models only: what it says once, and what the event carries. */
+export interface FreeOnlyReason {
+  scope: "agent" | BudgetBlock["scope"];
+  budget: number;
+  spent: number;
+  text: string;
+}
+
+/** What money allows a step of an agent now: stop (a ticket at its own limit), go on with free models only, or as usual. */
+export interface BudgetState {
+  stop: BudgetBlock | null;
+  freeOnly: FreeOnlyReason | null;
+}
+
+/**
+ * The money check before a model is asked for an agent, the same in a stage of the runtime and in the gateway a machine
+ * calls (nodes/model-gateway.ts). The agent's budget is its own setting, else its role's default (usage/summary.ts).
+ */
+export async function budgetState(env: Env, tenantId: string, agentId: string, projectId: string | null | undefined, taskId?: string | null, known?: SpentToday): Promise<BudgetState> {
+  const [row, settings, day] = await Promise.all([
+    env.DB.prepare("/* tenant:platform */ SELECT daily_budget_usd FROM agents WHERE id = ?").bind(agentId).first<{ daily_budget_usd: number }>(),
+    loadAgentSettings(env, tenantId, agentId),
+    known ?? spentToday(env, tenantId),
+  ]);
+  const blocked = await budgetBlock(env, tenantId, projectId, taskId, day);
+  const stop = stops(blocked);
+  if (stop) return { stop, freeOnly: null };
+  const budget = settings.dailyBudgetUsd ?? row?.daily_budget_usd ?? 0.5;
+  const spent = day.byAgent[agentId] ?? 0;
+  if (spent >= budget) {
+    return { stop: null, freeOnly: { scope: "agent", budget, spent, text: `Mein Tagesbudget von ${budget.toFixed(2)} $ ist aufgebraucht (${spent.toFixed(2)} $). Ich arbeite bis morgen mit kostenlosen Modellen weiter.` } };
+  }
+  return { stop: null, freeOnly: blocked ? { scope: blocked.scope, budget: blocked.limitUsd, spent: blocked.spentUsd, text: blocked.message } : null };
 }
 
 /** Why no further ticket may start right now, or null. Only tickets a step is working on count, not those waiting for Ugur (a run on waiting_owner, a step on an approval). */
