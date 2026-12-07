@@ -2,14 +2,19 @@ import { z } from "zod";
 import { PLAN_TICKET } from "./plan-draft.ts";
 
 const ref = () => z.string().trim().min(1).max(24);
+/**
+ * Prose of a patch: too long is cut, not refused. One reason of 340 characters made the whole review unreadable, and
+ * the autopilot went on without any of its changes (skip_review, 07.12.2026).
+ */
+const prose = (min: number, max: number) => z.string().trim().min(min).transform((text) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text));
 
 /** The operations of a patch; checked against the plan by patchProblems (work/plan-patch.ts). */
 export const PATCH_OP = z.discriminatedUnion("op", [
-  z.object({ op: z.literal("epic"), key: ref(), title: z.string().trim().min(3).max(200), goal: z.string().trim().min(10) }),
-  z.object({ op: z.literal("sprint"), key: ref(), name: z.string().trim().min(2).max(120), goal: z.string().trim().min(10).max(200) }),
+  z.object({ op: z.literal("epic"), key: ref(), title: prose(3, 200), goal: z.string().trim().min(10) }),
+  z.object({ op: z.literal("sprint"), key: ref(), name: prose(2, 120), goal: prose(10, 200) }),
   PLAN_TICKET.extend({ op: z.literal("add"), epic: ref(), sprint: ref() }),
   z.object({ op: z.literal("move"), ticket: ref(), sprint: ref() }),
-  z.object({ op: z.literal("drop"), ticket: ref(), reason: z.string().trim().min(5).max(300) }),
+  z.object({ op: z.literal("drop"), ticket: ref(), reason: prose(5, 300) }),
 ]);
 export const PLAN_PATCH = z.object({ ops: z.array(PATCH_OP).max(40) });
 export type PlanPatch = z.output<typeof PLAN_PATCH>;

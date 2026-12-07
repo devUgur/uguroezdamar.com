@@ -55,6 +55,12 @@ describe("a patch against a plan", () => {
     expect(patchIn('Passt.\nÜbergabe:\n- nichts\n\n```patch\n{"ops":[]}\n```')).toMatchObject({ text: "Passt.\nÜbergabe:\n- nichts", patch: { ops: [] }, problems: [] });
     expect(patchIn("Kein Block.").problems[0]).toMatch(/Kein Block/);
     expect(patchIn('```patch\n{"ops":[{"op":"drop"}]}\n```').problems.join()).toMatch(/ops/);
+    // A long reason is cut, not a reason to drop the whole review (skip_review on dev, 07.12.2026).
+    const long = patchIn("```patch\n" + JSON.stringify({ ops: [{ op: "drop", ticket: "T1", reason: "x".repeat(340) }] }) + "\n```");
+    expect(long.problems).toEqual([]);
+    const reason = (long.patch?.ops[0] as { reason: string }).reason;
+    expect(reason).toHaveLength(300);
+    expect(reason.endsWith("…")).toBe(true);
     const text = planText(PLAN);
     expect(text).toContain(`[${r(82)}] Sprint 2 (planned)`);
     expect(text).toContain(`[${r(3)}] T3 · backlog · 2 P. · braucht ${r(2)}`);
