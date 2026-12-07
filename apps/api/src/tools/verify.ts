@@ -1,6 +1,6 @@
 import { githubToken } from "../github/credentials.ts";
 import { assertRef, COMMAND_NAMES, isCommitSha } from "../workstation/commands.ts";
-import { gh, readTarget, repoMeta } from "./github.ts";
+import { gh, latestRuns, readTarget, repoMeta } from "./github.ts";
 import type { Tool, ToolContext } from "./port.ts";
 import { z } from "zod";
 import { defineTool, repoInput, text } from "../core/tool.ts";
@@ -40,18 +40,7 @@ export interface CiFailure {
   source: "job_log" | "annotations";
 }
 
-/**
- * The latest run of every check: a run that a newer one of the same name replaced (a cancelled duplicate of a push
- * and a pull request run, a re-run) says nothing about the commit any more.
- */
-export function latestRuns<Run extends Pick<CheckRun, "id" | "name">>(runs: Run[]): Run[] {
-  const latest = new Map<string, Run>();
-  for (const run of runs) {
-    const known = latest.get(run.name);
-    if (!known || run.id > known.id) latest.set(run.name, run);
-  }
-  return [...latest.values()];
-}
+export { latestRuns };
 
 /** Whether the repository's own CI ran on the commit; review bots and deploy previews alone are no CI. */
 export function hasActions(runs: Pick<CheckRun, "app">[]): boolean {

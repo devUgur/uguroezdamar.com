@@ -39,6 +39,27 @@ describe("evidence for a passing review", () => {
     expect(reviewHasPassingEvidence(criteria, [cut, verified("passed")], ["x"])).toBe(false);
   });
 
+  it("passes VS-8: green CI on the head, asked with a short SHA, with a cancelled duplicate left out (07.12.2026)", async () => {
+    const success = { status: "completed", conclusion: "success" };
+    // The tool names the full commit and keeps only the latest run per check.
+    const status = result("repo_check_status", { ref: "d96a857", commit: HEAD, checks: [{ name: "check", ...success }, { name: "CodeRabbit", ...success }] });
+    expect(reviewHasPassingEvidence(criteria, [pull, status, { type: "code_verified", data: JSON.stringify({ way: "ci", state: "passed", commit: HEAD }) }], ["ci: passed"])).toBe(true);
+    expect(reviewHasPassingEvidence(criteria, [pull, status], ["ci: passed"])).toBe(true);
+    expect(reviewHasPassingEvidence(criteria, [pull, checks([{ status: "completed", conclusion: "skipped" }, success])], ["ci"])).toBe(true);
+    // Red checks of the head still block, also when asked with a short SHA.
+    const red = result("repo_check_status", { ref: "d96a857", commit: HEAD, checks: [{ name: "check", status: "completed", conclusion: "failure" }] });
+    expect(reviewHasPassingEvidence(criteria, [pull, red, verified("passed")], ["x"])).toBe(false);
+
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ check_runs: [
+      { id: 1, name: "check", status: "completed", conclusion: "cancelled", html_url: "u", head_sha: HEAD },
+      { id: 2, name: "check", status: "completed", conclusion: "success", html_url: "u", head_sha: HEAD },
+    ] }))));
+    const context: ToolContext = { env: apiHarness({ AGENT_GITHUB_TOKEN: "token" }).env, tenantId: "owner", agentId: "reviewer", projectId: "p", repo: "devUgur/video-studio", budget: new SubrequestBudget() };
+    const read = (await toolByName("repo_check_status")!.run({ ref: "d96a857" }, context)) as { commit: string; checks: { conclusion: string }[]; replaced?: number };
+    expect(read).toMatchObject({ commit: HEAD, checks: [{ conclusion: "success" }], replaced: 1 });
+    vi.unstubAllGlobals();
+  });
+
   it("reads a pull request with a lock file whole: the lock file's diff is left out, not the files after it (MNP-12)", async () => {
     vi.stubGlobal("fetch", vi.fn(async (input: string | URL) => {
       const url = String(input);

@@ -88,20 +88,24 @@ export function reviewHasPassingEvidence(
     }
   }
   const pull = results.get("repo_read_pull_request") as { truncated?: boolean; head?: { sha?: string }; files?: { patch?: string; patchTruncated?: boolean; generated?: boolean }[] } | null | undefined;
-  const checkResult = results.get("repo_check_status") as { ref?: string; checks?: unknown[] } | null | undefined;
+  const checkResult = results.get("repo_check_status") as { ref?: string; commit?: string | null; checks?: unknown[] } | null | undefined;
   const checks = checkResult?.checks;
   const head = pull?.head?.sha;
+  // The commit the checks ran on: the tool names it in full, also when it was asked with a branch or a short SHA.
+  const checked = checkResult?.commit ?? checkResult?.ref;
   const diffComplete = Boolean(
     pull && pull.truncated === false && Array.isArray(pull.files) && pull.files.length > 0 &&
     pull.files.every((file) => typeof file.patch === "string" && !file.patchTruncated),
   );
+  // Skipped and neutral checks are not red (the same rule as code_verify, tools/verify.ts ciState).
   const green = (list: unknown[]) => list.every((check) => check && typeof check === "object" &&
     (check as Record<string, unknown>).status === "completed" &&
-    (check as Record<string, unknown>).conclusion === "success");
-  const ciGreen = Boolean(head && checkResult?.ref === head && Array.isArray(checks) && checks.length > 0 && green(checks));
+    ["success", "neutral", "skipped"].includes(String((check as Record<string, unknown>).conclusion)));
+  const ciGreen = Boolean(head && checked === head && Array.isArray(checks) && checks.length > 0 && green(checks));
   // A real, green run of exactly the head commit counts like CI (local-developer-plan.md); a red or running CI still blocks.
   const runGreen = Boolean(head && runs.some((run) => run.state === "passed" && run.commit === head));
-  const ciNotRed = !Array.isArray(checks) || checks.length === 0 || (checkResult?.ref === head && green(checks));
+  // Checks of another commit say nothing about the head: only red or running checks of the head itself block.
+  const ciNotRed = !Array.isArray(checks) || checks.length === 0 || checked !== head || green(checks);
   return diffComplete && (ciGreen || (runGreen && ciNotRed));
 }
 

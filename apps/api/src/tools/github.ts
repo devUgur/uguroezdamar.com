@@ -497,6 +497,19 @@ const readPullRequest = defineTool({
   },
 });
 
+/**
+ * The latest run of every check: a run that a newer one of the same name replaced (a cancelled duplicate of a push
+ * and a pull request run, a re-run) says nothing about the commit any more.
+ */
+export function latestRuns<Run extends { id: number; name: string }>(runs: Run[]): Run[] {
+  const latest = new Map<string, Run>();
+  for (const run of runs) {
+    const known = latest.get(run.name);
+    if (!known || run.id > known.id) latest.set(run.name, run);
+  }
+  return [...latest.values()];
+}
+
 const checkStatus = defineTool({
   name: "repo_check_status",
   description: "CI-Status (GitHub Checks) eines Branches oder Commits.",
@@ -505,13 +518,17 @@ const checkStatus = defineTool({
   async run(args, context) {
     const { repo } = await readTarget(args, context);
     const { ref } = args;
-    const checks = await gh<{ check_runs: { name: string; status: string; conclusion: string | null; html_url: string }[] }>(
+    const checks = await gh<{ check_runs: { id: number; name: string; status: string; conclusion: string | null; html_url: string; head_sha?: string }[] }>(
       context,
-      `/repos/${repo}/commits/${encodeURIComponent(ref)}/check-runs?per_page=50`,
+      `/repos/${repo}/commits/${encodeURIComponent(ref)}/check-runs?per_page=100`,
     );
+    const latest = latestRuns(checks.check_runs);
     return {
       ref,
-      checks: checks.check_runs.map((run) => ({ name: run.name, status: run.status, conclusion: run.conclusion, url: run.html_url })),
+      // The full commit the checks ran on, also when the call named a branch or a short SHA: QA compares it with the head.
+      commit: checks.check_runs[0]?.head_sha ?? null,
+      checks: latest.map((run) => ({ name: run.name, status: run.status, conclusion: run.conclusion, url: run.html_url })),
+      ...(latest.length < checks.check_runs.length ? { replaced: checks.check_runs.length - latest.length } : {}),
     };
   },
 });
