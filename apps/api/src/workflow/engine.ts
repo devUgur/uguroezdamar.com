@@ -461,6 +461,7 @@ export function verificationGap(verification: { way: string; state: string } | n
     return `code_verify hat nichts ausführen können (kein Prüfskript). Lege es in diesem Ticket an: package.json mit dem Skript „check“, das die Abnahmekriterien prüft (für Markdown z. B. markdownlint-cli2 als devDependency). Dann erneut code_verify. ${VERIFY_CONVENTION}`;
   }
   if (verification.state === "pending") return "Die Prüfung läuft noch. Rufe code_verify erneut auf, bis ein Ergebnis da ist.";
+  if (verification.state === "unavailable") return "Die Prüfumgebung hat den letzten Lauf nicht zu Ende gebracht; das liegt nicht am Code. Rufe code_verify erneut auf, ohne den Code deswegen zu ändern.";
   return "code_verify ist rot. Behebe die Fehler aus dem Log-Ende, committe auf denselben Branch und prüfe erneut.";
 }
 

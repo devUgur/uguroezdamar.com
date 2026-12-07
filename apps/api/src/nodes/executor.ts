@@ -16,6 +16,19 @@ const CACHE_TTL_SECONDS = 60 * 60;
 /** Install plus one command stays below the wall time a Durable Object call may wait. */
 const MAX_JOB_SECONDS = 540;
 
+/** How a node answers a job while it runs another one; older nodes say it as a failed "source" step. */
+const BUSY = "bearbeitet schon einen Auftrag";
+
+/** Where a run stopped because of the machine, not the code: no source (or a busy node), or no time left. */
+export function environmentFailure(failedAt: string | null): boolean {
+  return failedAt === "source" || failedAt === "timeout" || failedAt === "busy";
+}
+
+/** The node refused the job because it is running another one. */
+export function nodeBusy(answer: { failedAt: string | null; steps: { output: string }[] }): boolean {
+  return answer.failedAt === "busy" || (answer.failedAt === "source" && answer.steps.some((step) => step.output.includes(BUSY)));
+}
+
 export interface OnlineNode {
   id: string;
 }
@@ -104,11 +117,13 @@ export type NodeVerifyResult =
   | (WorkstationResult & { way: "node"; nodeId: string; reused: boolean })
   | { way: "node"; nodeId: string; state: "no_check"; next: string };
 
-/** Runs one allowlisted command for a commit on the node; null when the node went away (the caller falls back). */
+/** Runs one allowlisted command for a commit on the node; null when the node is busy or went away (the caller falls back). */
 export async function verifyOnNode(context: ToolContext, node: OnlineNode, input: { repo: string; sha: string; command: WorkstationCommand }): Promise<NodeVerifyResult | null> {
   const cacheKey = `node-verify:${context.tenantId}:${input.repo}:${input.sha}:${input.command}`;
   const cached = await context.env.CONFIG.get(cacheKey);
-  if (cached) return { ...(JSON.parse(cached) as WorkstationResult), way: "node", nodeId: node.id, reused: true };
+  const kept = cached ? (JSON.parse(cached) as WorkstationResult) : null;
+  // Kept before environment failures stopped being kept: such a result is no verdict and is run again.
+  if (kept && !environmentFailure(kept.failedAt)) return { ...kept, way: "node", nodeId: node.id, reused: true };
 
   const plan = await planFor(context, input.repo, input.sha, input.command);
   if ("missing" in plan) return { way: "node", nodeId: node.id, state: "no_check", next: plan.missing };
@@ -135,10 +150,12 @@ export async function verifyOnNode(context: ToolContext, node: OnlineNode, input
     return null;
   });
   await context.env.CONFIG.delete(sourceGrantKey(id));
-  if (!answer) return null;
+  // A busy node ran nothing: the caller takes the next way, as when the node went away.
+  if (!answer || nodeBusy(answer)) return null;
 
   const result: WorkstationResult = { runId: id, commit: input.sha, ok: answer.ok, failedAt: answer.failedAt, steps: answer.steps.map((step) => ({ ...step, output: redact(step.output) })), durationMs: answer.durationMs || Date.now() - started };
-  await context.env.CONFIG.put(cacheKey, JSON.stringify(result), { expirationTtl: CACHE_TTL_SECONDS });
+  // Only a verdict on the code is kept; a run the machine could not finish is tried again next time.
+  if (!environmentFailure(result.failedAt)) await context.env.CONFIG.put(cacheKey, JSON.stringify(result), { expirationTtl: CACHE_TTL_SECONDS });
   await emit(context.env, {
     tenantId: context.tenantId,
     agentId: context.agentId,

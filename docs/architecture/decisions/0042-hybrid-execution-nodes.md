@@ -73,7 +73,7 @@ Gate 4 (Executor) folgt als L1: zuerst `code_verify` auf dem Node, danach das Co
 
 ## Nachtrag 30.11.2026: Gate 4, Prüf-Executor (L1)
 
-- **Weg:** `code_verify` nutzt zuerst einen Node, der online ist, dann die Workstation, dann die CI. Ein Node passt, wenn er online ist, in den letzten 12 Minuten gemeldet hat, für alle Projekte oder genau dieses gilt und Container meldet.
+- **Weg:** `code_verify` nutzt zuerst einen Node, der online ist, dann die Workstation, dann die CI (seit 07.12.2026 geht die eigene CI vor, siehe Nachtrag unten). Ein Node passt, wenn er online ist, in den letzten 12 Minuten gemeldet hat, für alle Projekte oder genau dieses gilt und Container meldet.
 - **Auftragsvertrag (Version 1, `apps/api/src/nodes/port.ts`):**
   - Er enthält Commit-SHA, Schritte, Zeitgrenze, Ausgabegrenze und eine Quelle.
   - **Schritte:** Die Plattform leitet sie aus Lockfile und `package.json` ab: `install`, dann das Skript des Befehls aus der Allowlist. Jeder Schritt beginnt mit `pnpm`, `npm` oder `yarn`, Argumente nur aus einem engen Zeichensatz. Ein Shell-String ist nicht möglich. Fehlt `package.json` oder das Skript, gibt es keinen Lauf, sondern den Hinweis `no_check`.
@@ -194,3 +194,9 @@ Neben `implement` gibt es den nur lesenden Auftrag `ask` für Gespräche: dersel
 - **Was bleibt:** Ein erlaubter Host ist selbst ein Weg. Schadcode kann mit einem fremden Konto bei npm veröffentlichen oder beim Modellanbieter Daten ablegen, bei Copilot auch über `api.github.com`. Das Netz begrenzt die Wege, es schließt sie nicht.
 - **Belegt durch:** `tests/node-egress.test.ts` (Regeln des Proxys mit echtem TLS-Handshake, Argumente der Container) und am 01.12.2026 auf Windows mit Docker Engine 28.3.2 durch `tests/node-egress.docker.test.ts`, 14 von 14: erlaubter Host, fremder Host, direkte Adresse und DNS, der Rechner selbst, fremde Seite hinter erlaubtem Namen, Installation mit npm, pnpm und yarn, Aufräumen nach Lauf, Prozessende und Abbruch. Claude Code, Codex und Copilot beachten den Proxy: Mit einer ungültigen Anmeldung erreicht jedes seinen Anbieter (Antwort 401), und keines wollte zu einem Host außerhalb seiner Liste. Der Lauf ist nicht Teil der CI: `UGUR_DOCKER_TESTS=1 pnpm vitest run tests/node-egress.docker.test.ts`.
 - **Offen:** ein Auftrag mit gültiger Anmeldung je CLI (erst danach zeigt sich, ob die Hosts auch für die Modellantwort reichen) und der Login per Gerätecode; Linux und macOS.
+
+## Nachtrag 07.12.2026: die eigene CI geht vor, der Rechner urteilt nur über Code
+
+- **Reihenfolge:** Hat GitHub Actions auf dem Commit gelaufen, entscheidet die CI des Repositories, mit Commit-SHA; erst ohne einen solchen Lauf prüfen Node, Workstation und zuletzt wieder die CI (wartet kurz auf neue Läufe). Grund: Der Pull Request muss die CI ohnehin bestehen, sie kostet nichts, und der Rechner bleibt für Repositories ohne CI frei. Je Check zählt der neueste Lauf; Review-Bots und Vorschau-Deploys allein sind keine CI.
+- **Belegter Rechner:** Er führt nichts aus und gibt den Lauf an den nächsten Weg ab. Neue Nodes antworten mit `failedAt: "busy"`, ältere mit einem gescheiterten Schritt `source`; die Plattform erkennt beides.
+- **Kein Urteil über den Code:** Was der Rechner nicht zu Ende brachte (`source`, `timeout`), heißt `unavailable` statt `failed` und wird nicht für eine Stunde gespeichert. Der Agent bekommt den Hinweis, dass es nicht am Code liegt.

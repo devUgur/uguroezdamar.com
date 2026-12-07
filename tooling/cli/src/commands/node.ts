@@ -520,7 +520,8 @@ function connectOnce(stage: Stage, nodeId: string, privateKey: ReturnType<typeof
           return;
         }
         if (busy) {
-          reply({ id, ok: false, failedAt: "source", steps: [{ name: "source", command: "Auftrag", exitCode: 1, durationMs: 0, output: "Der Node bearbeitet schon einen Auftrag.", truncated: false }], durationMs: 0 });
+          // "busy" is no verdict on the code: the platform takes the next way (apps/api/src/nodes/executor.ts).
+          reply({ id, ok: false, failedAt: "busy", steps: [{ name: "busy", command: "Auftrag", exitCode: 1, durationMs: 0, output: "Der Node bearbeitet schon einen Auftrag.", truncated: false }], durationMs: 0 });
           return;
         }
         busy = true;

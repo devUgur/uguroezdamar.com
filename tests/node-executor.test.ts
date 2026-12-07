@@ -6,6 +6,7 @@ import { SubrequestBudget } from "../apps/api/src/runtime/budget.ts";
 import type { ToolContext } from "../apps/api/src/tools/port.ts";
 import { toolByName } from "../apps/api/src/tools/registry.ts";
 import { dockerArgs, validJob } from "../tooling/cli/src/commands/node-job.ts";
+import { verificationGap } from "../apps/api/src/workflow/engine.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
 /** L1 (local-developer-plan.md): code_verify runs on the owner's node when one is online, with real exit codes. */
@@ -16,11 +17,11 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const tool = toolByName("code_verify")!;
 const NODE = "d6fd9abe-5902-40bc-a333-d2176ffbb709";
 
-function stubGithub(files: Record<string, string>) {
+function stubGithub(files: Record<string, string>, checkRuns: unknown[] = []) {
   vi.stubGlobal("fetch", vi.fn(async (input: string | URL) => {
     const url = String(input);
     if (url.endsWith("/repos/devUgur/mein-neues-projekt")) return json({ full_name: "devUgur/mein-neues-projekt", private: true, default_branch: "main" });
-    if (url.includes("/check-runs")) return json({ check_runs: [] });
+    if (url.includes("/check-runs")) return json({ check_runs: checkRuns });
     if (url.includes("/commits/agent%2Fmarkdownlint-config")) return json({ sha: SHA });
     if (url.includes(`/contents?ref=${SHA}`)) return json(Object.keys(files).map((name) => ({ name, type: "file" })));
     if (url.includes(`/contents/package.json?ref=${SHA}`)) return json({ content: btoa(files["package.json"] ?? ""), encoding: "base64" });
@@ -122,6 +123,42 @@ describe("code_verify on the node", () => {
     await nodeOnline(h2, false);
     expect(((await tool.run({ ref: "agent/markdownlint-config" }, contextFor(h2.env))) as Record<string, unknown>).way).toBe("ci");
     expect(h2.jobs).toHaveLength(0);
+  });
+});
+
+describe("code_verify between CI and the node", () => {
+  const actions = { id: 7, name: "check", status: "completed", conclusion: "success", html_url: "https://github.com/x", app: { slug: "github-actions" } };
+
+  it("takes the repository's CI once it ran on the commit, and leaves the machine free", async () => {
+    stubGithub({ "package.json": JSON.stringify({ scripts: { check: "x" } }) }, [actions]);
+    const h = harness(passed);
+    await nodeOnline(h);
+    expect(await tool.run({ ref: "agent/markdownlint-config" }, contextFor(h.env))).toMatchObject({ way: "ci", state: "passed", commit: SHA });
+    expect(h.jobs).toHaveLength(0);
+  });
+
+  it("takes the next way when the node is busy", async () => {
+    stubGithub({ "package.json": JSON.stringify({ scripts: { check: "x" } }) });
+    // Nodes before this change answer a busy machine with a failed "source" step; newer ones with "busy".
+    const old = harness((job) => ({ id: job.id, ok: false, failedAt: "source", durationMs: 0, steps: [{ name: "source", command: "Auftrag", exitCode: 1, durationMs: 0, output: "Der Node bearbeitet schon einen Auftrag.", truncated: false }] }));
+    await nodeOnline(old);
+    expect(((await tool.run({ ref: "agent/markdownlint-config" }, contextFor(old.env))) as Record<string, unknown>).way).toBe("ci");
+    const busy = harness((job) => ({ id: job.id, ok: false, failedAt: "busy", durationMs: 0, steps: [] }));
+    await nodeOnline(busy);
+    expect(((await tool.run({ ref: "agent/markdownlint-config" }, contextFor(busy.env))) as Record<string, unknown>).way).toBe("ci");
+  });
+
+  it("calls a run the machine could not finish unavailable, not red, and runs it again next time", async () => {
+    stubGithub({ "package.json": JSON.stringify({ scripts: { check: "x" } }) });
+    const h = harness((job) => ({ id: job.id, ok: false, failedAt: "timeout", durationMs: 300_000, steps: [{ name: "install", command: "pnpm install --frozen-lockfile", exitCode: 124, durationMs: 300_000, output: "Progress: resolved 1", truncated: false }] }));
+    await nodeOnline(h);
+    const first = (await tool.run({ ref: "agent/markdownlint-config" }, contextFor(h.env))) as Record<string, unknown>;
+    expect(first).toMatchObject({ way: "node", state: "unavailable", reused: false });
+    expect(String(first.next)).toContain("nicht am Code");
+    expect(verificationGap({ way: "node", state: "unavailable" })).toContain("nicht am Code");
+    const again = (await tool.run({ ref: SHA }, contextFor(h.env))) as Record<string, unknown>;
+    expect(again).toMatchObject({ state: "unavailable", reused: false });
+    expect(h.jobs).toHaveLength(2);
   });
 });
 

@@ -5,7 +5,7 @@ import type { Tool, ToolContext } from "./port.ts";
 import { z } from "zod";
 import { defineTool, repoInput, text } from "../core/tool.ts";
 import { emit } from "../events.ts";
-import { onlineNode, verifyOnNode } from "../nodes/executor.ts";
+import { environmentFailure, onlineNode, verifyOnNode } from "../nodes/executor.ts";
 import { executeInWorkstation } from "./sandbox.ts";
 
 /**
@@ -30,7 +30,7 @@ interface CheckRun {
   output?: { title?: string | null; summary?: string | null; text?: string | null };
 }
 
-export type VerifyState = "passed" | "failed" | "pending" | "no_ci";
+export type VerifyState = "passed" | "failed" | "pending" | "no_ci" | "unavailable";
 
 export interface CiFailure {
   check: string;
@@ -38,6 +38,24 @@ export interface CiFailure {
   /** The end of the job log, or the check's annotations and summary when the log is not readable. */
   log: string;
   source: "job_log" | "annotations";
+}
+
+/**
+ * The latest run of every check: a run that a newer one of the same name replaced (a cancelled duplicate of a push
+ * and a pull request run, a re-run) says nothing about the commit any more.
+ */
+export function latestRuns<Run extends Pick<CheckRun, "id" | "name">>(runs: Run[]): Run[] {
+  const latest = new Map<string, Run>();
+  for (const run of runs) {
+    const known = latest.get(run.name);
+    if (!known || run.id > known.id) latest.set(run.name, run);
+  }
+  return [...latest.values()];
+}
+
+/** Whether the repository's own CI ran on the commit; review bots and deploy previews alone are no CI. */
+export function hasActions(runs: Pick<CheckRun, "app">[]): boolean {
+  return runs.some((run) => run.app?.slug === "github-actions");
 }
 
 /** Summarises check runs: failed beats pending beats passed; none at all means the repository has no CI. */
@@ -85,10 +103,15 @@ async function failureDetail(context: ToolContext, repo: string, run: CheckRun):
   };
 }
 
-async function verifyInCi(context: ToolContext, repo: string, ref: string) {
-  let runs: CheckRun[] = [];
+/** The latest check runs of a commit, without waiting. */
+async function checkRuns(context: ToolContext, repo: string, sha: string): Promise<CheckRun[]> {
+  return latestRuns((await gh<{ check_runs: CheckRun[] }>(context, `/repos/${repo}/commits/${encodeURIComponent(sha)}/check-runs?per_page=100`)).check_runs);
+}
+
+async function verifyInCi(context: ToolContext, repo: string, ref: string, sha: string, first?: CheckRun[]) {
+  let runs: CheckRun[] = first ?? [];
   for (let poll = 0; poll < CI_POLLS; poll += 1) {
-    runs = (await gh<{ check_runs: CheckRun[] }>(context, `/repos/${repo}/commits/${encodeURIComponent(ref)}/check-runs?per_page=50`)).check_runs;
+    if (poll > 0 || !first) runs = await checkRuns(context, repo, sha);
     const state = ciState(runs);
     if (state !== "pending" || poll === CI_POLLS - 1) break;
     // Waiting costs no external call; the run stays within its stage budget.
@@ -101,6 +124,8 @@ async function verifyInCi(context: ToolContext, repo: string, ref: string) {
     way: "ci" as const,
     repo,
     ref,
+    // The commit the checks ran on: merge and QA accept only a green run of exactly the pull request's head.
+    commit: sha,
     state,
     checks: runs.map((run) => ({ name: run.name, status: run.status, conclusion: run.conclusion })),
     failures,
@@ -147,19 +172,35 @@ async function verify(args: z.output<typeof verifyInput>, context: ToolContext) 
     const command = args.command ?? "check";
     const meta = await repoMeta(context, target.repo);
     if (meta.private) await context.markPrivate?.([meta.full_name]);
+    const sha = isCommitSha(ref) ? ref : (await gh<{ sha: string }>(context, `/repos/${meta.full_name}/commits/${encodeURIComponent(ref)}`)).sha;
+    // The repository's own CI comes first once it ran on this commit: it is the check the pull request has to pass
+    // anyway, it costs nothing, and the machine stays free for repositories without one.
+    const runs = await checkRuns(context, meta.full_name, sha);
+    if (hasActions(runs)) return verifyInCi(context, meta.full_name, ref, sha, runs);
     const node = await onlineNode(context);
     if (node) {
-      const sha = isCommitSha(ref) ? ref : (await gh<{ sha: string }>(context, `/repos/${meta.full_name}/commits/${encodeURIComponent(ref)}`)).sha;
       const result = await verifyOnNode(context, node, { repo: meta.full_name, sha, command });
       if (result && "state" in result) return { ...result, repo: meta.full_name, ref, commit: sha };
-      if (result) return { repo: meta.full_name, ref, state: result.ok ? "passed" : "failed", ...result, next: result.ok ? "Alle Schritte grün (lokaler Node)." : "Fehler anhand des Log-Endes beheben, committen und erneut prüfen." };
-      // The node went away during the job: fall through to the next way.
+      if (result) return { repo: meta.full_name, ref, ...nodeVerdict(result) };
+      // The node is busy or went away during the job: fall through to the next way.
     }
     if (context.env.WORKSTATION) {
       const result = await executeInWorkstation(context, { repo: meta.full_name, ref, private: meta.private, command });
       return { way: "workstation" as const, repo: meta.full_name, ref, state: result.ok ? "passed" : "failed", ...result };
     }
-    return verifyInCi(context, meta.full_name, ref);
+    return verifyInCi(context, meta.full_name, ref, sha);
+}
+
+/**
+ * The state of a run on the node. A run the machine could not finish (no source, a timeout) says nothing about the
+ * code: it is "unavailable", so the agent does not hunt for a bug that is not there.
+ */
+export function nodeVerdict<Result extends { ok: boolean; failedAt: string | null }>(result: Result) {
+  if (result.ok) return { state: "passed" as const, ...result, next: "Alle Schritte grün (lokaler Node)." };
+  if (environmentFailure(result.failedAt)) {
+    return { state: "unavailable" as const, ...result, next: "Die Prüfumgebung auf dem Rechner hat den Lauf nicht zu Ende gebracht (Quelle oder Zeit); das liegt nicht am Code. Rufe code_verify später erneut auf." };
+  }
+  return { state: "failed" as const, ...result, next: "Fehler anhand des Log-Endes beheben, committen und erneut prüfen." };
 }
 
 export const verifyTools: Tool[] = [codeVerify];
