@@ -108,7 +108,8 @@ export function profileOf(providerId: string, provider: ProviderConfig | undefin
 export function isFreeModel(provider: ProviderConfig | undefined, modelId: string): boolean {
   const rule = provider?.free;
   if (!rule) return false;
-  return rule === "all" || modelId.endsWith(rule.suffix);
+  if (rule === "all") return true;
+  return "ids" in rule ? rule.ids.includes(modelId) : modelId.endsWith(rule.suffix);
 }
 
 /** Rough token count of a prompt: four characters per token is close enough to keep a model under its window. */

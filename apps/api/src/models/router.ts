@@ -685,7 +685,7 @@ export class ModelRouter {
       : provider.baseUrl);
     if (!baseUrl) return undefined;
     const shortToolCallIds = provider.shortToolCallIds || provider.models?.find((entry) => entry.id === model)?.shortToolCallIds;
-    return new OpenAICompatibleModel(providerId, baseUrl, apiKey, {}, { shortToolCallIds, reasoningEffort: provider.reasoningEffort, reasoningStyle: provider.reasoningStyle, thoughtSignatures: provider.thoughtSignatures });
+    return new OpenAICompatibleModel(providerId, baseUrl, apiKey, {}, { shortToolCallIds, reasoningEffort: provider.reasoningEffort, reasoningStyle: provider.reasoningStyle, thoughtSignatures: provider.thoughtSignatures, autoToolChoiceOnly: provider.autoToolChoiceOnly });
   }
 }
 

@@ -125,6 +125,43 @@ describe("free rules and prices", () => {
   });
 });
 
+describe("Z.ai (GLM)", () => {
+  const zai = providers.zai!;
+  it("counts exactly its three flash models free, and GLM-5.3-Flash, which is billed, not", () => {
+    for (const id of ["glm-4.7-flash", "glm-4.5-flash", "glm-4.6v-flash"]) expect(isFreeModel(zai, id)).toBe(true);
+    for (const id of ["glm-5.3-flash", "glm-5.4", "glm-4.5-air"]) expect(isFreeModel(zai, id)).toBe(false);
+    expect(priceOf(zai, undefined, "glm-4.7-flash")).toEqual({ inputUsdPerM: 0, outputUsdPerM: 0 });
+    // An unknown GLM costs what the dearest listed one does, never the generic default.
+    expect(priceOf(zai, undefined, "glm-6").inputUsdPerM).toBe(1.4);
+    expect(zai.baseUrl).toBe("https://api.z.ai/api/paas/v4");
+  });
+
+  it("reads Z.ai's empty account (429, code 1113) as no credit and its 1302 as a limit", () => {
+    expect(classifyError(new ModelError('zai 429: {"error":{"code":"1113","message":"Insufficient balance or no resource package. Please recharge."}}', "zai", 429)).kind).toBe("billing");
+    expect(classifyError(new ModelError('zai 429: {"error":{"code":"1302","message":"Rate limit reached for requests"}}', "zai", 429)).kind).toBe("rate_limit");
+  });
+
+  it("answers in free mode with a free GLM and sends no tool_choice other than auto", async () => {
+    const calls = stubProviders((model) => answer(`von ${model}`));
+    const { call, env } = setup({ AI: { run: async () => { throw new Error("Workers AI ist gerade nicht erreichbar"); } } } as Partial<Env>);
+    expect((await call("/api/providers/zai/key", { method: "PUT", body: { apiKey: "zai-test-key-0000" }, scopes: "providers:write" })).status).toBe(200);
+    await call("/api/models/routing", { method: "PUT", body: { mode: "free" }, scopes: "providers:write" });
+    const router = await ModelRouter.load(env, "owner", { random: () => 0.5 });
+    const tools = [{ name: "t", description: "", parameters: { type: "object" } }];
+    const result = await router.chat("coder", { messages: [{ role: "user", content: "x" }], tools });
+    expect(result.target.provider).toBe("zai");
+    expect(["glm-4.7-flash", "glm-4.5-flash", "glm-4.6v-flash"]).toContain(result.target.model);
+    expect(result.costUsd).toBe(0);
+    expect(calls.every((entry) => entry.host === "api.z.ai")).toBe(true);
+
+    // The last step of a loop must answer in words: Z.ai knows only "auto", so it gets no tools instead of "none".
+    calls.length = 0;
+    await router.chat("coder", { messages: [{ role: "user", content: "x" }], tools, toolChoice: "none" });
+    expect(calls[0]?.body.tools).toBeUndefined();
+    expect(calls[0]?.body.tool_choice).toBeUndefined();
+  });
+});
+
 describe("capabilities from the name", () => {
   it("reads sizes and ranks known strong models above small unknown ones", () => {
     expect(parameterCount("qwen/qwen3-235b-a22b:free")).toBe(235);

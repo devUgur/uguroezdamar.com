@@ -68,7 +68,7 @@ export class OpenAICompatibleModel implements ModelPort {
     private readonly baseUrl: string,
     private readonly apiKey: string | undefined,
     private readonly extraHeaders: Record<string, string> = {},
-    private readonly options: { shortToolCallIds?: boolean; reasoningEffort?: boolean; reasoningStyle?: "openai" | "openrouter"; thoughtSignatures?: boolean } = {},
+    private readonly options: { shortToolCallIds?: boolean; reasoningEffort?: boolean; reasoningStyle?: "openai" | "openrouter"; thoughtSignatures?: boolean; autoToolChoiceOnly?: boolean } = {},
   ) {}
 
   available(): boolean {
@@ -94,11 +94,13 @@ export class OpenAICompatibleModel implements ModelPort {
   }
 
   private async send(request: ChatRequest, onDelta?: (text: string) => void): Promise<ChatResult> {
+    // A provider that knows only "auto" gets no tools for a step that must answer in words.
+    const offered = request.toolChoice === "none" && this.options.autoToolChoiceOnly ? undefined : request.tools;
     const body = {
       model: request.model,
       messages: request.messages.map((message) => toWire(message, this.options.shortToolCallIds ? shortId : undefined, this.provider, this.options.thoughtSignatures)),
-      tools: request.tools?.length ? request.tools.map((tool) => ({ type: "function", function: tool })) : undefined,
-      tool_choice: request.toolChoice === "none" && request.tools?.length ? "none" : undefined,
+      tools: offered?.length ? offered.map((tool) => ({ type: "function", function: tool })) : undefined,
+      tool_choice: request.toolChoice === "none" && offered?.length ? "none" : undefined,
       temperature: request.temperature,
       max_tokens: request.maxTokens,
       ...this.effort(request.effort),

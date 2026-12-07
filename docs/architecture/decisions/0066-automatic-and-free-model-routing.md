@@ -40,7 +40,7 @@ In allen Modi gehen das im Gespräch gewählte Modell und das des Mitarbeiters v
 
 ### 3. Was „kostenlos“ ist
 
-Ein Anbieter trägt eine Regel `free`: `"all"` (NVIDIA, Gemini, Workers AI) oder ein Suffix (`":free"` bei OpenRouter). Ein Preis von 0 allein heißt nicht kostenlos: Modal rechnet seine GPUs je Sekunde ab und wird nie automatisch gewählt (`autoRoute: false`). Ein kostenpflichtiger Anbieter mit kostenloser Stufe (Groq, Cerebras, Mistral) wird es, wenn der Owner beim Schlüssel „kostenlose Stufe“ ankreuzt (`provider_credentials.free_tier`); dann zählen dessen Modelle für diesen Mandanten 0 $. Die Plattform kann das nicht selbst prüfen, deshalb sagt es der Owner.
+Ein Anbieter trägt eine Regel `free`: `"all"` (NVIDIA, Gemini, Workers AI), ein Suffix (`":free"` bei OpenRouter) oder eine Liste einzelner Modelle (`ids`, Z.ai). Ein Preis von 0 allein heißt nicht kostenlos: Modal rechnet seine GPUs je Sekunde ab und wird nie automatisch gewählt (`autoRoute: false`). Ein kostenpflichtiger Anbieter mit kostenloser Stufe (Groq, Cerebras, Mistral) wird es, wenn der Owner beim Schlüssel „kostenlose Stufe“ ankreuzt (`provider_credentials.free_tier`); dann zählen dessen Modelle für diesen Mandanten 0 $. Die Plattform kann das nicht selbst prüfen, deshalb sagt es der Owner.
 
 ### 4. Die Rechnung
 
@@ -91,10 +91,11 @@ Geschrieben wird ein Batch je Schritt. Zwei gleichzeitige Läufe können sich de
 
 Die Wartungsrunde (alle 15 Minuten) lädt die Modellliste jedes Schlüssels, die älter als ein Tag ist, neu (höchstens drei je Runde, `models/verify.ts`). Neue Modelle eines Anbieters stehen damit am nächsten Tag in Auto und Auto-Free, mit der Schätzung aus dem Namen; das Lernen übernimmt ab dem ersten Aufruf. Nicht-Chat-Modelle (Einbettungen, Wächter, Retriever, Bildmodelle) bleiben draußen.
 
-### 8. NVIDIA und Cerebras
+### 8. NVIDIA, Cerebras und Z.ai
 
 - **NVIDIA** (`nvidia`): `https://integrate.api.nvidia.com/v1`, OpenAI-Format, Schlüssel `nvapi-…` von build.nvidia.com. Alle Modelle kostenlos (Regel `all`), die Liste lädt der Schlüssel. NVIDIAs Bedingungen sagen nichts Verbindliches zur Auswertung der Eingaben: gilt als auswertend, also nie für private Projekte. Das Limit von etwa 40 Anfragen pro Minute ist nur aus dem Forum belegt; der Schutzschalter fängt es ab.
 - **Cerebras** (`cerebras`): `https://api.cerebras.ai/v1`, kostenpflichtig, kostenlose Stufe per Haken beim Schlüssel.
+- **Z.ai** (`zai`, 08.12.2026): `https://api.z.ai/api/paas/v4`, die normale API, nicht der Coding Plan (der gilt nur in Z.ais eigenen Werkzeugen und läuft als Coder auf einem Rechner). Kostenlos sind `glm-4.7-flash`, `glm-4.5-flash` und `glm-4.6v-flash`, der Rest kostet nach Z.ais Preisliste; die API hat kein `GET /models`, der Katalog steht in `models/config.ts`. Z.ai kennt bei `tool_choice` nur `auto`: Ein Schritt, der in Worten antworten muss, geht ohne Werkzeuge hinaus (`autoToolChoiceOnly`). Ein leeres Konto meldet Z.ai als 429 mit Code 1113 und zählt als `billing`. Wie bei den anderen chinesischen Anbietern gilt Z.ai als auswertend (`trainsOnData`), private Projekte gehen nicht hin.
 
 ### 9. Schnittstellen und Oberfläche
 
