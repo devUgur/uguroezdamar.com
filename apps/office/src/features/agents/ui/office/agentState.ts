@@ -20,6 +20,8 @@ export const ACTIVITY_BY_EVENT: Readonly<Record<string, AgentActivity>> = {
   tool_call: "working",
   tool_result: "working",
   stage_paused: "working",
+  model_attempt: "working",
+  run_resumed: "working",
   approval_decided: "working",
   approval_requested: "waiting",
   error: "error",

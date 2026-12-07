@@ -170,6 +170,11 @@ export function useLiveRun(options: Options) {
   return { run, events, connected, markRunning, sync, prependEvents, dropApproval };
 }
 
+/** The model without its provider's long path: "nvidia/moonshotai/kimi-k3.1-pro" → "kimi-k3.1-pro". */
+function shortModel(value: unknown): string {
+  return text(value).split("/").at(-1) ?? "";
+}
+
 function text(value: unknown): string {
   return typeof value === "string" ? value : value === undefined ? "" : JSON.stringify(value);
 }
@@ -188,7 +193,9 @@ export function reduceRun(current: LiveRun, event: Pick<AgentEvent, "id" | "type
       // Text beside tool calls comes stored with the step (ADR 0049): it takes the place of what streamed in. Without
       // it the text of the step is the answer, which the `message` right after stores.
       const aside = text(data.text).trim();
-      return aside ? { ...current, ...said(current, aside, at) } : current;
+      // Which model took the step; after a search it replaces the line about the models that did not answer.
+      const status = data.model ? `Schritt ${text(data.step)} · ${shortModel(data.model)}` : current.status;
+      return aside ? { ...current, status, ...said(current, aside, at) } : { ...current, status };
     }
     case "message":
       // The answer is stored: it stays as the last line until the history that holds it has loaded.
@@ -204,6 +211,16 @@ export function reduceRun(current: LiveRun, event: Pick<AgentEvent, "id" | "type
       return data.phase === "answered" ? current : { ...current, running: true, status: data.phase === "progress" && data.step === "source" ? "Rechner lädt den Quellstand …" : "antwortet auf dem Rechner …" };
     case "stage_paused":
       return { ...current, status: `Etappe ${text(data.stage)} fertig, geht weiter …` };
+    case "model_attempt":
+      // The step looks for a model that answers: each one that did not is named, so a long search is not silence.
+      return { ...current, running: true, status: `sucht ein freies Modell · ${shortModel(data.model)} ${text(data.text)}, nächstes …` };
+    case "run_resumed":
+      return {
+        ...current,
+        running: true,
+        status: "macht nach einem Neustart weiter …",
+        ...add(current, { label: `Nach einem Neustart der Plattform weitergemacht (Schritt ${text(data.step)})`, state: "note", at }),
+      };
     case "tool_call": {
       // Text streamed before a tool call is the agent thinking aloud; it stays as its words.
       const before = said(current, current.streaming, at);

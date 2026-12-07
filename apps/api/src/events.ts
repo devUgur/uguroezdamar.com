@@ -17,6 +17,10 @@ export type EventType =
   | "budget_blocked"
   /** Every model that may answer is busy for the moment (models/port.ts, MODELS_BUSY): the run waits, no error. */
   | "models_busy"
+  /** A model of the step did not answer; the router goes on with the next (models/router.ts, onAttempt). */
+  | "model_attempt"
+  /** A stage cut off by a restart was taken up again where it stopped (runtime/thread-runtime.ts, cutOff). */
+  | "run_resumed"
   | "limits_changed"
   | "stage_paused"
   | "stopped"
@@ -129,7 +133,7 @@ interface EventRow {
  * The events that can change what an agent does in the office (working, waiting, error, idle). Steps in between
  * (thinking, model and tool results, stage pauses) keep it working and need no call to the office's Durable Object.
  */
-const ACTIVITY_EVENTS = new Set<string>(["user_message", "approval_requested", "approval_decided", "message", "stopped", "error", "budget_blocked", "models_busy", "local_implementation"]);
+const ACTIVITY_EVENTS = new Set<string>(["user_message", "approval_requested", "approval_decided", "message", "stopped", "error", "budget_blocked", "models_busy", "run_resumed", "local_implementation"]);
 
 export async function emit(env: Env, given: AgentEvent): Promise<StoredEvent> {
   const { runId, ...event } = given;

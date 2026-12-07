@@ -1,5 +1,5 @@
 import { EXTERNAL_SUBREQUESTS_PER_STAGE } from "../runtime/budget.ts";
-import { HISTORY_LIMIT, MAX_STEPS, STALE_RUN_MS } from "../runtime/limits.ts";
+import { HISTORY_LIMIT, MAX_RESUMES, MAX_STEPS, STALE_RUN_MS, STALL_MS } from "../runtime/limits.ts";
 import { TOOL_RESULT_CHARS } from "../runtime/loop.ts";
 
 /** Limits fixed in the code of the runtime, with what they do; the settings list them next to the owner's own. */
@@ -17,6 +17,7 @@ export function runtimeLimits(): RuntimeLimit[] {
     { key: "subrequests", label: "Externe Aufrufe je Etappe", value: EXTERNAL_SUBREQUESTS_PER_STAGE, unit: "Aufrufe", effect: "Danach geht der Lauf in einer neuen Etappe weiter, ohne etwas zu verlieren." },
     { key: "history", label: "Nachrichten im Kontext", value: HISTORY_LIMIT, unit: "Nachrichten", effect: "Ältere werden zusammengefasst, das spart Tokens." },
     { key: "toolResult", label: "Länge eines Werkzeugergebnisses", value: TOOL_RESULT_CHARS, unit: "Zeichen", effect: "Längere Ergebnisse werden gekürzt." },
-    { key: "stale", label: "Lauf ohne Fortschritt", value: STALE_RUN_MS / 60_000, unit: "Minuten", effect: "Danach gilt der Lauf als abgebrochen." },
+    { key: "stall", label: "Etappe ohne Lebenszeichen", value: STALL_MS / 60_000, unit: "Minuten", effect: `Danach gilt die Etappe als unterbrochen (z. B. durch einen Neustart) und macht dort weiter, wo sie stand; höchstens ${MAX_RESUMES}-mal hintereinander.` },
+    { key: "stale", label: "Rechnerlauf ohne Fortschritt", value: STALE_RUN_MS / 60_000, unit: "Minuten", effect: "Danach gilt ein Lauf auf einem Rechner als abgebrochen." },
   ];
 }

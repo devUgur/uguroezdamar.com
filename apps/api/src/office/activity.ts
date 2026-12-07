@@ -13,6 +13,9 @@ export const ACTIVITY_BY_EVENT: Readonly<Record<string, AgentActivity>> = {
   tool_call: "working",
   tool_result: "working",
   stage_paused: "working",
+  // The search for a free model and a run taken up after a restart: the agent works, it has not stopped.
+  model_attempt: "working",
+  run_resumed: "working",
   approval_decided: "working",
   approval_requested: "waiting",
   error: "error",
@@ -30,7 +33,7 @@ const LOCAL_PHASES: Readonly<Record<string, AgentActivity>> = { started: "workin
 export const ACTIVITY_EVENT_TYPES: readonly string[] = [...Object.keys(ACTIVITY_BY_EVENT), "local_implementation"];
 
 /** Events in the middle of a run: they show that the agent works, not since when. */
-const CONTINUES: ReadonlySet<string> = new Set(["thinking", "model_result", "tool_call", "tool_result", "stage_paused"]);
+const CONTINUES: ReadonlySet<string> = new Set(["thinking", "model_result", "model_attempt", "tool_call", "tool_result", "stage_paused", "run_resumed"]);
 
 /** Whether an activity begins with this event, as far as the event alone can tell. */
 export function beginsActivity(type: string | null | undefined, phase?: unknown): boolean {

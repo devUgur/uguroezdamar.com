@@ -14,11 +14,11 @@ import { batchedLive, type LiveBatch } from "./live-batch.ts";
 import { loadGithubApp } from "../github/app-store.ts";
 import { emit } from "../events.ts";
 import type { ChatMessage } from "../models/port.ts";
-import { ModelRouter, type PinnedModel, type RoutedResult } from "../models/router.ts";
+import { ModelRouter, type FailedAttempt, type PinnedModel, type RoutedResult } from "../models/router.ts";
 import { TALK_ALIAS } from "../models/config.ts";
 import { OWNER_TENANT } from "../tenancy.ts";
 import { BudgetExhausted, SubrequestBudget } from "./budget.ts";
-import { HISTORY_LIMIT, STALE_RUN_MS } from "./limits.ts";
+import { HEARTBEAT_MS, HISTORY_LIMIT, MAX_RESUMES, STALE_RUN_MS, STALL_MS } from "./limits.ts";
 import { DeltaBuffer } from "./delta-buffer.ts";
 import { finishTaskRun } from "./task-outcome.ts";
 import { SUMMARY, ThreadMemory } from "./thread-memory.ts";
@@ -85,6 +85,42 @@ interface RunState {
   machine?: { jobId: string; nodeId: string; deadline: number; purpose?: MachinePurpose };
   /** Why the cloud answers a conversation that belongs to a machine; the answer opens with it. */
   cloudReason?: string;
+  /** When the stage in progress began; unset between stages. With an old touchedAt it says the stage was cut off. */
+  inStage?: number;
+  /** How often the current stage was taken up again after being cut off (MAX_RESUMES). */
+  resumes?: number;
+}
+
+/** What a tool call cut off with its run gets as its result, so the conversation stays valid and the model knows. */
+export const CUT_OFF =
+  "Unterbrochen: Die Plattform wurde während dieses Aufrufs neu gestartet. Ob er gewirkt hat, ist offen. Prüfe den Stand (lesen), bevor du ihn wiederholst.";
+
+/** The tool calls of the last assistant message that have no result yet; [] when the conversation went on after it. */
+export function openToolCalls(messages: readonly ChatMessage[]): string[] {
+  let index = messages.length - 1;
+  while (index >= 0 && !(messages[index]?.role === "assistant" && messages[index]?.toolCalls?.length)) index -= 1;
+  if (index < 0) return [];
+  const after = messages.slice(index + 1);
+  if (after.some((message) => message.role !== "tool")) return [];
+  const answered = new Set(after.map((message) => message.toolCallId));
+  return (messages[index]?.toolCalls ?? []).map((call) => call.id).filter((id) => !answered.has(id));
+}
+
+/** How a failed model attempt reads in the live view. */
+export function attemptLine(kind: string): string {
+  return (
+    {
+      rate_limit: "Limit erreicht",
+      outage: "überlastet",
+      timeout: "antwortet nicht",
+      not_found: "nicht mehr verfügbar",
+      auth: "Schlüssel abgelehnt",
+      context: "Gespräch zu lang",
+      no_tools: "ohne Werkzeuge",
+      rejected: "lehnt die Anfrage ab",
+      bad_output: "leere Antwort",
+    }[kind] ?? "fehlgeschlagen"
+  );
 }
 
 /** A value with its object keys sorted: two calls with the same arguments in another order compare equal. */
@@ -283,15 +319,69 @@ export class ThreadRuntime implements AgentRuntimePort {
     return { accepted: true };
   }
 
+  /**
+   * The run in progress. A cloud run that went quiet is not dropped: dropping it ended it without a word, and the office
+   * showed the agent at work for good. It is woken instead; its alarm takes it up again or ends it with the reason
+   * (stageAlarm). A machine's run that went quiet ends as before, now with an event.
+   */
   private async activeRun(): Promise<RunState | undefined> {
     const run = await this.state.get<RunState>(RUN);
-    if (run && Date.now() - run.touchedAt > STALE_RUN_MS) {
+    if (!run) return undefined;
+    const quiet = Date.now() - run.touchedAt;
+    if (!run.machine && quiet > 2 * STALL_MS) {
+      await this.scheduler.wakeAt(Date.now());
+      return run;
+    }
+    if (run.machine && quiet > STALE_RUN_MS) {
       await this.state.delete(RUN);
+      const reason = "Agentenlauf ist abgelaufen. Bitte Aufgabe prüfen und erneut starten.";
       if (run.runId) await finishRun(this.env, run.tenantId ?? OWNER_TENANT, run.runId, "failed", { steps: run.steps, stages: run.stages, outcome: "abgelaufen" });
-      if (run.taskId) await finishTaskRun(this.env, run, "failed", "Agentenlauf ist abgelaufen. Bitte Aufgabe prüfen und erneut starten.");
+      if (run.taskId) await finishTaskRun(this.env, run, "failed", reason);
+      await emit(this.env, { tenantId: run.tenantId, threadId: run.threadId, agentId: run.agentId, projectId: run.projectId, taskId: run.taskId, type: "error", data: { message: reason } }).catch(() => undefined);
       return undefined;
     }
     return run;
+  }
+
+  /** The newest moment the stage in progress said it is alive; at most once per 15 s, never for a run that ended. */
+  private touchedAt = 0;
+  private async touch(run: RunState): Promise<void> {
+    const now = Date.now();
+    if (now - this.touchedAt < 15_000) return;
+    this.touchedAt = now;
+    const stored = await this.state.get<RunState>(RUN);
+    // Stopped or replaced meanwhile: a heartbeat must not bring a run back.
+    if (!stored || stored.runId !== run.runId) return;
+    await this.state.put<RunState>(RUN, { ...stored, steps: run.steps, touchedAt: now });
+  }
+
+  /**
+   * A stage that was cut off while it ran (stageAlarm). Alive elsewhere (recent heartbeat): wait for it. Cut off: its
+   * open tool calls get a result that says so, and the run goes on from there, at most MAX_RESUMES times in a row;
+   * then it ends with the reason, which the workflow reads like any failed pass. True when the alarm is done.
+   */
+  private async cutOff(run: RunState): Promise<boolean> {
+    const quiet = Date.now() - run.touchedAt;
+    if (quiet < STALL_MS) {
+      await this.scheduler.wakeAt(run.touchedAt + STALL_MS + 30_000);
+      return true;
+    }
+    const base = { tenantId: run.tenantId, threadId: run.threadId, agentId: run.agentId, projectId: run.projectId, taskId: run.taskId };
+    const resumes = (run.resumes ?? 0) + 1;
+    if (resumes > MAX_RESUMES) {
+      const reason = `Der Lauf wurde ${MAX_RESUMES}-mal hintereinander mitten in einer Etappe unterbrochen (Neustart der Plattform) und hat aufgegeben. Er kann neu gestartet werden.`;
+      await this.state.delete(RUN);
+      if (run.runId) await finishRun(this.env, run.tenantId, run.runId, "failed", { steps: run.steps, stages: run.stages, outcome: reason });
+      if (run.taskId) await finishTaskRun(this.env, run, "failed", reason).catch(() => undefined);
+      await emit(this.env, { ...base, type: "error", data: { message: reason } }).catch(() => undefined);
+      await this.ended(run, "failed", reason).catch(() => undefined);
+      return true;
+    }
+    const open = openToolCalls(await this.memory.recent(40));
+    for (const id of open) await this.append({ role: "tool", toolCallId: id, content: JSON.stringify({ error: CUT_OFF }) });
+    run.resumes = resumes;
+    await emit(this.env, { ...base, type: "run_resumed", data: { step: run.steps, resumes, quietSeconds: Math.round(quiet / 1000), openCalls: open.length } });
+    return false;
   }
 
   async alarm(): Promise<void> {
@@ -483,6 +573,8 @@ export class ThreadRuntime implements AgentRuntimePort {
       await this.toCloud(rest, "Der Rechner hat in der vorgesehenen Zeit nicht geantwortet.");
       return;
     }
+    // A stage that began and never ended was cut off; one that is still alive elsewhere is left alone.
+    if (run.inStage && (await this.cutOff(run))) return;
     // The GitHub tools need the platform's app (ADR 0046); a stage runs outside any API request.
     await loadGithubApp(this.env);
     // A run stored before tenants existed belongs to the owner; one stored before the ledger gets its row now.
@@ -500,9 +592,21 @@ export class ThreadRuntime implements AgentRuntimePort {
       // A conversation with the developer of a machine runs on that machine when it can (ADR 0055).
       if (!run.placed && (await this.askMachine(run))) return;
 
-      const outcome = await this.stage(run);
+      // The stage is marked as running and says it is alive while it runs. If its host dies, the wake-up set here
+      // finds it quiet and takes it up again (cutOff); the stage's own end replaces that wake-up.
+      const began = Date.now();
+      await this.state.put<RunState>(RUN, { ...run, inStage: began, touchedAt: began });
+      await this.scheduler.wakeAt(began + STALL_MS + 30_000);
+      this.touchedAt = began;
+      const beat = setInterval(() => void this.touch(run).catch(() => undefined), HEARTBEAT_MS);
+      let outcome: Awaited<ReturnType<ThreadRuntime["stage"]>>;
+      try {
+        outcome = await this.stage(run);
+      } finally {
+        clearInterval(beat);
+      }
       if (outcome.kind === "paused") {
-        await this.state.put<RunState>(RUN, { ...run, stages: run.stages + 1, touchedAt: Date.now() });
+        await this.state.put<RunState>(RUN, { ...run, stages: run.stages + 1, touchedAt: Date.now(), inStage: undefined, resumes: 0 });
         await emit(this.env, { ...base, type: "stage_paused", data: { steps: run.steps, stage: run.stages + 1 } });
         await this.scheduler.wakeAt(Date.now() + 200);
         return;
@@ -679,6 +783,11 @@ export class ThreadRuntime implements AgentRuntimePort {
             tier: own ? (taskIntelligence?.model_tier ?? null) : null,
             // Work on a task (a workflow step, a ticket) needs a model that can work with tools; a weak one loops.
             floor: own && Boolean(run.taskId),
+            // Each model that did not answer is a line of the live view and a sign of life of this stage.
+            onAttempt: async (attempt: FailedAttempt) => {
+              await this.touch(run);
+              await emit(this.env, { ...base, type: "model_attempt", data: { step: currentStep(), model: `${attempt.provider}/${attempt.model}`, kind: attempt.kind, text: attemptLine(attempt.kind) } });
+            },
           },
         );
       } catch (error) {
@@ -816,6 +925,7 @@ export class ThreadRuntime implements AgentRuntimePort {
         return { approvalId, description };
       },
       emit: async (event: LoopEvent) => {
+        await this.touch(run).catch(() => undefined);
         const data = (event.data ?? {}) as Record<string, unknown>;
         if (event.type === "thinking" && typeof data.step === "number") step = data.step - 1;
         const next = event.type === "message" && conversation ? (offered.length ? offered : optionsFromSituation(situationSteps)) : [];

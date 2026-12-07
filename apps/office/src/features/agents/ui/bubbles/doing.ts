@@ -27,6 +27,10 @@ export function doingOfEvent(type: string, data: Record<string, unknown>): Draft
       return String(data.text ?? "").startsWith("[System]") ? null : { text: "liest deinen Auftrag", tone: "speech", goal: "thread" };
     case "thinking":
       return { text: "denkt nach", tone: "speech", goal: "log" };
+    case "model_attempt":
+      return { text: "sucht ein freies Modell", tone: "tool", goal: "log" };
+    case "run_resumed":
+      return { text: "macht nach einem Neustart weiter", tone: "tool", goal: "log" };
     case "tool_call":
       return tool(data.tool, data.args);
     case "coder_step":

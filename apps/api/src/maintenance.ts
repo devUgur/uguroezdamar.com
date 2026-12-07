@@ -7,12 +7,18 @@ import { settleWaitingClosings } from "./trace/settle.ts";
 import { syncAllProjects } from "./trace/sync.ts";
 import { continueSprints, expireApprovals, reapStaleSteps, resumeWaitingSteps } from "./workflow/engine.ts";
 import { releaseOrphanTickets } from "./workflow/orphans.ts";
+import { wakeQuietRuns } from "./runtime/quiet-runs.ts";
 
 /**
  * What the host's clock does regularly: a cron trigger on Cloudflare, the sweep on a Node host. Kept small on purpose,
  * every call costs a Worker request and a few database rows.
  */
-export async function runMaintenance(env: Env): Promise<{ expiredApprovals: number; staleSteps: number; startedTickets: number; resumedSteps: number; gitSynced: number; gitClosed: number; inboxRetried: number; modelListsRefreshed: number; modelVerdicts: number; retrievalProposals: number; orphansReleased: number; autopilotMoves: number }> {
+export async function runMaintenance(env: Env): Promise<{ expiredApprovals: number; staleSteps: number; startedTickets: number; resumedSteps: number; gitSynced: number; gitClosed: number; inboxRetried: number; modelListsRefreshed: number; modelVerdicts: number; retrievalProposals: number; orphansReleased: number; autopilotMoves: number; quietRunsWoken: number }> {
+  // Runs whose host died mid-stage and whose own wake-up was lost go on or end with a reason (runtime/quiet-runs.ts).
+  const quietRunsWoken = await wakeQuietRuns(env).catch((error: unknown) => {
+    console.error("[runtime] quiet runs not checked", error instanceof Error ? error.message : error);
+    return 0;
+  });
   // First the approvals nobody decided in time: their steps wait no longer and fall under the silence limit below.
   const expiredApprovals = await expireApprovals(env);
   const staleSteps = await reapStaleSteps(env);
@@ -61,7 +67,7 @@ export async function runMaintenance(env: Env): Promise<{ expiredApprovals: numb
     console.error("[autopilot] tick failed", error instanceof Error ? error.message : error);
     return [];
   })).filter((result) => result.outcome === "done").length;
-  return { expiredApprovals, staleSteps, startedTickets, resumedSteps, gitSynced, gitClosed, inboxRetried: inbox.retried, modelListsRefreshed, modelVerdicts, retrievalProposals, orphansReleased, autopilotMoves };
+  return { expiredApprovals, staleSteps, startedTickets, resumedSteps, gitSynced, gitClosed, inboxRetried: inbox.retried, modelListsRefreshed, modelVerdicts, retrievalProposals, orphansReleased, autopilotMoves, quietRunsWoken };
 }
 
 /** Every how many minutes the full maintenance runs; the cron fires more often for the autopilot alone. */

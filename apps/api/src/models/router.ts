@@ -72,6 +72,19 @@ export interface RouteOptions {
   tier?: string | null;
   /** A step of work with tools: no model below the role's quality floor (strategy.ts, RouteNeed.floor). */
   floor?: boolean;
+  /**
+   * Each model that failed in this step, as it happens. A step can try twelve models for minutes; without this the
+   * live view showed "denkt" and nothing else, and nobody could tell a search for a free model from a dead run.
+   */
+  onAttempt?: (attempt: FailedAttempt) => void | Promise<void>;
+}
+
+/** One model of a step that did not answer, and what kind of failure it was (health.ts, AttemptKind). */
+export interface FailedAttempt {
+  provider: string;
+  model: string;
+  kind: string;
+  status?: number;
 }
 
 /** How many models of the catalog may stand in for a manual chain whose own models are all below the floor. */
@@ -428,6 +441,8 @@ export class ModelRouter {
         failedKinds.push(classified.kind);
         triedKeys.push(statsKey(target.provider, target.model));
         outcomes.push({ provider: target.provider, model: target.model, ...classified, latencyMs: Date.now() - started, promptTokens: need.promptTokens, withTools: need.withTools, error: message, at: Date.now() });
+        // Reported, never in the way: a listener that fails does not end the search for a model.
+        await Promise.resolve(options.onAttempt?.({ provider: target.provider, model: target.model, kind: classified.kind, status: classified.status })).catch(() => undefined);
         // A refused key fails for every model of the provider.
         if (classified.kind === "auth") blocked.add(target.provider);
         // A spent daily quota of free requests fails for every free model of the provider until it resets.

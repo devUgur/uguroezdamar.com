@@ -67,6 +67,8 @@ export function noteOf(type: string, data: Record<string, unknown>): Note | null
       return { tone: "info", text: `Automatisch erlaubt: ${str(data.detail) || str(data.tool)}` };
     case "stage_paused":
       return { tone: "info", text: `Etappe ${str(data.stage)} beendet, geht weiter` };
+    case "run_resumed":
+      return { tone: "info", text: `Nach einem Neustart der Plattform weitergemacht (Schritt ${str(data.step)})` };
     case "error":
       return { tone: "error", text: `Fehler: ${str(data.message)}` };
     case "budget_blocked":
