@@ -1,9 +1,11 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { platform, tmpdir } from "node:os";
+import { randomBytes } from "node:crypto";
+import { hostname, platform, tmpdir } from "node:os";
 import { join } from "node:path";
 import { egressArgs, openEgress, refusedLine, REGISTRY_HOSTS, type Egress } from "../egress/egress.ts";
+import { processAlive } from "../lib/process-alive.ts";
 
 /**
  * The check executor of a local node (local-developer-plan.md, L1; ADR 0042 gate 4). It runs only what the job
@@ -88,7 +90,7 @@ export function validJob(value: unknown): value is Job {
  * The docker arguments of one step. Read-only root, no capabilities, no privilege escalation, limits for CPU, memory
  * and processes, a writable home and /tmp in memory, the job folder as the only mount, no network but the one it is given.
  */
-export function dockerArgs(step: JobStep, folder: string, container: string, user = defaultUser(), egress?: Egress): string[] {
+export function dockerArgs(step: JobStep, folder: string, container: string, user = defaultUser(), egress?: Egress, modules?: string): string[] {
   const program = step.argv[0] === "npm" ? step.argv : ["corepack", ...step.argv];
   return [
     "run", "--rm", "--name", container,
@@ -97,13 +99,50 @@ export function dockerArgs(step: JobStep, folder: string, container: string, use
     "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
     "--read-only", "--tmpfs", "/tmp:rw,exec,size=1g,mode=1777", "--tmpfs", "/home/node:rw,exec,size=2g,mode=1777",
     "--mount", `type=bind,source=${folder},target=/work`, "--workdir", "/work",
+    ...(modules ? ["--mount", `type=volume,source=${modules},target=/work/node_modules`] : []),
     "--user", user,
     "--env", "HOME=/home/node", "--env", "CI=true", "--env", "COREPACK_ENABLE_DOWNLOAD_PROMPT=0", "--env", "npm_config_update_notifier=false",
     IMAGE, ...program,
   ];
 }
 
-function defaultUser(): string {
+const MODULES_LABEL = "ugur.modules";
+const modulesOwner = `${platform()}:${hostname().replace(/[^A-Za-z0-9.-]/g, "-")}:`;
+
+/** Removes the node_modules volumes a crashed process of this machine left; nothing of a living one is touched. */
+async function sweepModules(): Promise<void> {
+  const listed = await run("docker", ["volume", "ls", "--filter", `label=${MODULES_LABEL}`, "--format", `{{.Name}}\t{{.Label "${MODULES_LABEL}"}}`], 15_000, 20_000);
+  if (listed.code !== 0) return;
+  for (const line of listed.output.split("\n")) {
+    const [volume = "", owner = ""] = line.trim().split("\t");
+    const pid = owner.startsWith(modulesOwner) ? Number(owner.slice(modulesOwner.length)) : 0;
+    if (/^ugur-modules-[0-9a-f]{16}$/.test(volume) && pid > 0 && !processAlive(pid)) await run("docker", ["volume", "rm", "--force", volume], 30_000, 200);
+  }
+}
+
+/**
+ * node_modules of one job on a volume of its own, inside Docker's own file system. On Windows the job folder is a
+ * mount from the host, and writing thousands of small files there took longer than the whole job may (pnpm install of
+ * video-studio: over 10 minutes, on the volume 21 s). The volume starts empty, belongs to the job's user, is shared by
+ * the job's steps and nobody else, and is removed with the job. Without it (Docker refuses) the job runs as before.
+ */
+export async function withModulesVolume<T>(user: string, body: (volume: string | undefined) => Promise<T>): Promise<T> {
+  await sweepModules();
+  const volume = `ugur-modules-${randomBytes(8).toString("hex")}`;
+  const created = await run("docker", ["volume", "create", "--label", `${MODULES_LABEL}=${modulesOwner}${process.pid}`, volume], 30_000, 400);
+  // A new volume belongs to root; one short container hands it to the job's user and does nothing else.
+  const owned = created.code === 0 && (await run("docker", [
+    "run", "--rm", "--network", "none", "--cap-drop", "ALL", "--cap-add", "CHOWN", "--security-opt", "no-new-privileges", "--read-only",
+    "--mount", `type=volume,source=${volume},target=/modules`, IMAGE, "chown", user, "/modules",
+  ], 60_000, 400)).code === 0;
+  try {
+    return await body(owned ? volume : undefined);
+  } finally {
+    if (created.code === 0) await run("docker", ["volume", "rm", "--force", volume], 30_000, 200);
+  }
+}
+
+export function defaultUser(): string {
   // Docker Desktop (Windows, macOS) maps bind mounts for any user; on Linux the job folder belongs to this user.
   if (platform() === "win32" || typeof process.getuid !== "function") return "1000:1000";
   return `${process.getuid()}:${process.getgid?.() ?? process.getuid()}`;
@@ -203,24 +242,27 @@ export async function runJob(origin: string, job: Job, log: (line: string) => vo
     }
     const image = await run("docker", ["image", "inspect", IMAGE], 15_000, 200);
     if (image.code !== 0) await run("docker", ["pull", IMAGE], Math.max(1_000, deadline - Date.now()), 2_000);
-    for (const [index, step] of job.steps.entries()) {
-      const left = deadline - Date.now();
-      if (left <= 0) return finish("timeout");
-      const container = `ugur-job-${job.id.slice(0, 8)}-${index}`;
-      const stepStarted = Date.now();
-      const result = await withRegistries(step, (egress) => run("docker", dockerArgs(step, join(folder, "work"), container, undefined, egress), Math.min(step.timeoutSeconds * 1000, Math.max(1_000, deadline - Date.now())), job.maxOutputChars, () => {
-        void run("docker", ["kill", container], 10_000, 200);
-      }));
-      if (typeof result === "string") {
-        steps.push({ name: step.name, command: step.argv.join(" "), exitCode: 1, durationMs: Date.now() - stepStarted, output: result, truncated: false });
-        return finish(step.name);
+    const user = defaultUser();
+    return await withModulesVolume(user, async (modules) => {
+      for (const [index, step] of job.steps.entries()) {
+        const left = deadline - Date.now();
+        if (left <= 0) return finish("timeout");
+        const container = `ugur-job-${job.id.slice(0, 8)}-${index}`;
+        const stepStarted = Date.now();
+        const result = await withRegistries(step, (egress) => run("docker", dockerArgs(step, join(folder, "work"), container, user, egress, modules), Math.min(step.timeoutSeconds * 1000, Math.max(1_000, deadline - Date.now())), job.maxOutputChars, () => {
+          void run("docker", ["kill", container], 10_000, 200);
+        }));
+        if (typeof result === "string") {
+          steps.push({ name: step.name, command: step.argv.join(" "), exitCode: 1, durationMs: Date.now() - stepStarted, output: result, truncated: false });
+          return finish(step.name);
+        }
+        steps.push({ name: step.name, command: step.argv.join(" "), exitCode: result.timedOut ? 124 : result.code, durationMs: Date.now() - stepStarted, output: result.output.slice(-job.maxOutputChars), truncated: result.truncated });
+        log(`  ${step.name}: ${result.timedOut ? "Zeit abgelaufen" : `Exit ${result.code}`}`);
+        if (result.timedOut) return finish("timeout");
+        if (result.code !== 0) return finish(step.name);
       }
-      steps.push({ name: step.name, command: step.argv.join(" "), exitCode: result.timedOut ? 124 : result.code, durationMs: Date.now() - stepStarted, output: result.output.slice(-job.maxOutputChars), truncated: result.truncated });
-      log(`  ${step.name}: ${result.timedOut ? "Zeit abgelaufen" : `Exit ${result.code}`}`);
-      if (result.timedOut) return finish("timeout");
-      if (result.code !== 0) return finish(step.name);
-    }
-    return finish(null);
+      return finish(null);
+    });
   } catch (error) {
     steps.push({ name: "source", command: "Auftrag", exitCode: 1, durationMs: Date.now() - started, output: error instanceof Error ? error.message : String(error), truncated: false });
     return finish("source");

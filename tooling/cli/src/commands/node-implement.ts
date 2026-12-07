@@ -9,7 +9,7 @@ import { coderById } from "../coders/registry.ts";
 import type { CoderSession } from "../coders/vault.ts";
 import { openEgress, refusedLine, REGISTRY_HOSTS, type Egress } from "../egress/egress.ts";
 import { type CoderItem, type CoderLine, shapeOf } from "./coder-stream.ts";
-import { dockerArgs, IMAGE, redactOutput, type StepOutcome, withRegistries } from "./node-job.ts";
+import { dockerArgs, IMAGE, redactOutput, type StepOutcome, withModulesVolume, withRegistries } from "./node-job.ts";
 
 /**
  * The developer on the owner's machine (local-developer-plan.md, L3; ADR 0052). A coding CLI works on a fresh checkout
@@ -354,24 +354,28 @@ async function verifyTree(work: string, folder: string, jobId: string, user: str
   const program = existsSync(join(work, "pnpm-lock.yaml")) ? "pnpm" : existsSync(join(work, "yarn.lock")) ? "yarn" : "npm";
   const install = program === "pnpm" ? ["pnpm", "install", "--frozen-lockfile"] : program === "yarn" ? ["yarn", "install", "--immutable"] : existsSync(join(work, "package-lock.json")) ? ["npm", "ci"] : ["npm", "install", "--no-audit", "--no-fund"];
   const steps: StepOutcome[] = [];
-  for (const [index, step] of [
-    { name: "install", argv: install, timeoutSeconds: 300, network: true },
-    { name: "check", argv: [program, "run", "check"], timeoutSeconds: 420, network: false },
-  ].entries()) {
-    const container = `ugur-impl-${jobId.slice(0, 8)}-v${index}`;
-    const started = Date.now();
-    const run = await withRegistries(step, (egress) => exec("docker", dockerArgs(step, work, container, user, egress), { timeoutMs: step.timeoutSeconds * 1000, keep: 16_000, onTimeout: () => void exec("docker", ["kill", container]) }));
-    if (typeof run === "string") {
-      steps.push({ name: step.name, command: step.argv.join(" "), exitCode: 1, durationMs: Date.now() - started, output: run, truncated: false });
-      return { state: "failed", steps };
+  // node_modules on a volume of the check, not in the tree: faster on Windows, and nothing of it reaches the commit.
+  const failed = await withModulesVolume(user, async (modules) => {
+    for (const [index, step] of [
+      { name: "install", argv: install, timeoutSeconds: 300, network: true },
+      { name: "check", argv: [program, "run", "check"], timeoutSeconds: 420, network: false },
+    ].entries()) {
+      const container = `ugur-impl-${jobId.slice(0, 8)}-v${index}`;
+      const started = Date.now();
+      const run = await withRegistries(step, (egress) => exec("docker", dockerArgs(step, work, container, user, egress, modules), { timeoutMs: step.timeoutSeconds * 1000, keep: 16_000, onTimeout: () => void exec("docker", ["kill", container]) }));
+      if (typeof run === "string") {
+        steps.push({ name: step.name, command: step.argv.join(" "), exitCode: 1, durationMs: Date.now() - started, output: run, truncated: false });
+        return true;
+      }
+      steps.push({ name: step.name, command: step.argv.join(" "), exitCode: run.timedOut ? 124 : run.code, durationMs: Date.now() - started, output: run.output, truncated: false });
+      log(`  Prüfung ${step.name}: Exit ${run.code}`);
+      if (run.code !== 0 || run.timedOut) return true;
     }
-    steps.push({ name: step.name, command: step.argv.join(" "), exitCode: run.timedOut ? 124 : run.code, durationMs: Date.now() - started, output: run.output, truncated: false });
-    log(`  Prüfung ${step.name}: Exit ${run.code}`);
-    if (run.code !== 0 || run.timedOut) return { state: "failed", steps };
-  }
-  // node_modules from the check must not end up in the commit.
+    return false;
+  });
+  // node_modules from the check (or the empty mount point of its volume) must not end up in the commit.
   await rm(join(work, "node_modules"), { recursive: true, force: true });
-  return { state: "passed", steps };
+  return { state: failed ? "failed" : "passed", steps };
 }
 
 /** One short prompt on exactly the path a job uses: does the plan answer? */

@@ -81,6 +81,10 @@ describe("steps for a node", () => {
     expect(args.slice(-4)).toEqual(["corepack", "pnpm", "run", "check"]);
     expect(args.filter((arg) => arg.startsWith("type=bind"))).toHaveLength(1);
     expect(dockerArgs({ name: "install", argv: ["npm", "ci"], timeoutSeconds: 10, network: true }, "/w", "c", "1000:1000", { network: "ugur-egress-1", env: {} })).toEqual(expect.arrayContaining(["--network", "ugur-egress-1"]));
+    // node_modules of a job lives on the job's own volume, not in the folder mounted from the host (slow on Windows).
+    const withModules = dockerArgs({ name: "check", argv: ["pnpm", "run", "check"], timeoutSeconds: 10, network: false }, "/w", "c", "1000:1000", undefined, "ugur-modules-0123456789abcdef");
+    expect(withModules).toEqual(expect.arrayContaining(["type=volume,source=ugur-modules-0123456789abcdef,target=/work/node_modules", "--network", "none"]));
+    expect(withModules.filter((arg) => arg.startsWith("type=bind"))).toHaveLength(1);
   });
 });
 
