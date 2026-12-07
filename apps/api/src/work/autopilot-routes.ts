@@ -1,8 +1,7 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
-import { emit } from "../events.ts";
-import { DEFAULT_AUTONOMY, reaches } from "../policy/catalog.ts";
-import { listProjectPolicies, loadProjectPolicy, saveProjectPolicy } from "../policy/engine.ts";
+import { DEFAULT_AUTONOMY } from "../policy/catalog.ts";
+import { listProjectPolicies, loadProjectPolicy } from "../policy/engine.ts";
 import { autopilotLog, listAutopilot, runAutopilot, saveAutopilot } from "./autopilot.ts";
 import { isMode, MODE_LABEL, modeOf, MODES, ownerMerges } from "../policy/mode.ts";
 import { setMode } from "./mode.ts";
@@ -82,22 +81,22 @@ export async function handleAutopilot(request: Request, env: Env, caller: Caller
   const initiativesPerDay = whole(input.initiativesPerDay, PER_DAY);
   if (input.initiativesPerDay !== undefined && initiativesPerDay === undefined) return json({ error: `initiativesPerDay: ${PER_DAY.min} bis ${PER_DAY.max}.` }, 400);
 
-  // The autopilot takes Ugur's decisions, not the policy's: below "high" every commit and pull request would still wait.
-  if (input.enabled === true) {
+  // Switching is the mode's (structure plan 2.6: this route went around it). "On" keeps a project that merges by itself
+  // as it is and makes any other one guided; "off" is the mode "off". Grace period and initiatives stay settings here.
+  if (typeof input.enabled === "boolean") {
     const policy = await loadProjectPolicy(env.DB, caller.tenantId, projectId);
-    if (!reaches(policy.level, "high")) await saveProjectPolicy(env.DB, caller.tenantId, projectId, "high", policy.version, caller.actor);
+    const mode = !input.enabled ? "off" : modeOf(true, policy.level) === "autonomous" ? "autonomous" : "guided";
+    if (!(await setMode(env, caller, projectId, mode))) return json({ error: "Die Stufe wurde gerade anders geändert. Bitte neu laden." }, 409);
   }
   const settings = await saveAutopilot(
     env,
     caller.tenantId,
     projectId,
     {
-      ...(typeof input.enabled === "boolean" ? { enabled: input.enabled } : {}),
       ...(graceMinutes !== undefined ? { graceMinutes } : {}),
       ...(initiativesPerDay !== undefined ? { initiativesPerDay } : {}),
     },
     caller.actor,
   );
-  await emit(env, { tenantId: caller.tenantId, projectId, type: "autopilot", data: { move: settings.enabled ? "on" : "off", outcome: "done", detail: `von ${caller.name ?? caller.actor}` } });
   return json({ autopilot: settings, autonomy: (await loadProjectPolicy(env.DB, caller.tenantId, projectId)).level });
 }

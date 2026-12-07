@@ -91,8 +91,8 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
   trace retry | dismiss <id> Run a failed delivery from GitHub again, or give it up (ids in trace status)
   autopilot [status]         Per project on --stage: switched on, paused, last steps of the autopilot (ADR 0067)
   autopilot mode <p> <mode>  How the project runs: aus | begleitet | selbststaendig (ADR 0071): switch and level together
-  autopilot on|off <p|all>   The platform takes the next step itself (goal, plan, review, questions after a grace
-                             period, sprints); "on" lifts the autonomy to high. Merge, release and CI stay yours
+  autopilot on|off <p|all>   Short for mode: "on" is begleitet (selbststaendig stays so), "off" is aus. The platform
+                             then takes the next step itself (goal, plan, review, sprints); release and CI stay yours
   autopilot run [<project>]  One tick now instead of waiting for the 5-minute clock
   vars ls|set|rm|diff <p>    Variables of a project in the vault of the agent API (ADR 0065), per stage: all,
                              development, preview, production. Values come from a hidden prompt or stdin

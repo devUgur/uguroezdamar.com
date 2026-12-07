@@ -6,6 +6,7 @@ import { NEXT_INITIATIVE_TITLE } from "../apps/api/src/work/autopilot-plan.ts";
 import type { ProjectSituation } from "../apps/api/src/work/situation.ts";
 import type { WaitReason } from "../apps/api/src/work/reason.ts";
 import { refOf } from "../apps/api/src/work/plan-patch.ts";
+import { holdWakes } from "../apps/api/src/work/wake.ts";
 
 /**
  * Structure plan, S2 (06.12.2026): the wake-up call and the reason (platform masterplan, R2 and R3), and U10.
@@ -41,6 +42,21 @@ describe("the wake-up call", () => {
     expect(await h.statusOf("Login")).toBe("in_progress");
     // The ledger is the same as the clock's, and so is what the Office reads.
     expect((await h.view()).lastNote).toBe("Nichts zu tun: Es läuft, was laufen kann.");
+  });
+
+  it("starts a ticket Ugur writes by hand at once, not with the next tick (structure plan 2.6)", async () => {
+    const h = await setup();
+    // The mode was picked earlier and the autopilot found nothing to do; nothing runs, nothing is planned.
+    holdWakes(true);
+    await h.mode("guided");
+    holdWakes(false);
+    expect(await h.ledger()).toEqual([]);
+
+    const created = (await h.request("/api/tasks", { method: "POST", body: { title: "Impressum", projectId: PROJECT } })).body as { id: string };
+    await h.request(`/api/tasks/${created.id}`, { method: "PATCH", body: { status: "ready" } });
+    // Writing it wakes the autopilot (which plans, as the clock would), marking it ready wakes it again: it starts.
+    expect((await h.ledger()).at(-1)).toBe("start_task");
+    expect(await h.statusOf("Impressum")).toBe("in_progress");
   });
 
   it("calls nobody where the mode is off, and nobody but the owner picks it", async () => {

@@ -4,7 +4,8 @@ import type { Stage } from "../lib/stages.ts";
 /**
  * `pnpm ugur autopilot status|mode|on|off|run [<projekt>] [--stage]` (ADR 0067): the autopilot of the agent API, per
  * project. `mode <projekt> aus|begleitet|selbststaendig` sets how the project runs (ADR 0071): switch and level
- * together. "on" alone lifts the project's autonomy to "high" at least (the API does that). Only names and states are printed.
+ * together. "on|off" are its short forms: "on" makes a project guided unless it already merges by itself (the API
+ * routes both through the mode, structure plan 2.6). Only names and states are printed.
  */
 const MODES: Record<string, { id: string; label: string }> = {
   aus: { id: "off", label: "Aus" },
@@ -60,7 +61,7 @@ export async function autopilot(stage: Stage, action: string | undefined, projec
         console.error(`${id}: ${result?.body.error ?? `HTTP ${result?.status ?? "?"}`}`);
         return 1;
       }
-      console.log(`${id}: Autopilot ${action === "on" ? "an" : "aus"}${result.body.autonomy ? `, Autonomie ${result.body.autonomy}` : ""}`);
+      console.log(`${id}: Betriebsart ${action === "off" ? "Aus" : result.body.autonomy === "max" ? "Selbstständig" : "Begleitet"}`);
     }
     return 0;
   }

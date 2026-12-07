@@ -14,6 +14,7 @@ import { syncTaskIssue } from "../github/issues.ts";
 import { GithubAccessError } from "../github/app.ts";
 import { cancelDelivery, completeDelivery, deliveryAccepted, escalateToTeam, listDeliveries, resumeWaitingSteps, retryDelivery, startDelivery, WorkflowError } from "../workflow/engine.ts";
 import { seatExists } from "./seats.ts";
+import { requestWake } from "./wake.ts";
 import { profileBrief } from "../profiles/catalog.ts";
 import { projectProfile } from "../projects/policy.ts";
 import { skillsFor } from "../skills/catalog.ts";
@@ -305,6 +306,9 @@ export async function createTask(env: Env, caller: Caller, input: Record<string,
   const task = await loadTask(env, caller.tenantId, id);
   if (!task) return { error: "Aufgabe konnte nicht geladen werden." };
   await publish(env, caller, task, "task_created");
+  // A ticket written by hand is an event like a finished flow (structure plan 2.6): the autopilot looks now, not
+  // with the clock. Planners writing many tickets ask once per project; the call runs after the request.
+  requestWake(caller.tenantId, task.project_id);
   return { task: asTask(task) };
 }
 
@@ -550,6 +554,7 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
       .bind(...fields.binds, caller.tenantId, id, existing.status).run()).meta.changes;
   }
   if (!changed) return json({ error: "Aufgabe wurde gleichzeitig geändert. Bitte neu laden." }, 409);
+  if (nextStatus !== existing.status) requestWake(caller.tenantId, existing.project_id);
   if (input.status === "done" && existing.status !== "done") await deliveryAccepted(env, caller.tenantId, id);
   const task = await loadTask(env, caller.tenantId, id);
   if (!task) return json({ error: "Aufgabe konnte nicht geladen werden." }, 500);
