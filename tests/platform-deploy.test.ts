@@ -66,7 +66,7 @@ describe("the plan of a deploy run", () => {
 });
 
 describe("the workflow's supply chain", () => {
-  const files = [".github/workflows/project-deploy.yml", ".github/actions/platform-setup/action.yml", ".github/actions/platform-smoke/action.yml", ".github/actions/platform-cloudflare/action.yml"];
+  const files = [".github/workflows/project-deploy.yml", ".github/actions/platform-setup/action.yml", ".github/actions/platform-smoke/action.yml", ".github/actions/platform-cloudflare/action.yml", ".github/actions/platform-vault/action.yml"];
   const uses = files.flatMap((file) => [...readFileSync(resolve(root, file), "utf8").matchAll(/uses:\s*(\S+)/g)].map((match) => match[1] ?? ""));
 
   it("pins third-party actions by commit and its own by the release tag", () => {

@@ -3,10 +3,11 @@
 #   on:
 #     push: { branches: [main, dev] }
 #     pull_request: { types: [opened, synchronize, reopened, closed] }
-#   permissions: { contents: read, deployments: write, pull-requests: read }
+#   permissions: { contents: read, deployments: write, pull-requests: read, id-token: write }
 #   jobs:
 #     deploy:
-#       uses: devUgur/uguroezdamar.com/.github/workflows/project-deploy.yml@env-v1
+#       uses: devUgur/uguroezdamar.com/.github/workflows/project-deploy.yml@env-v2
+#       with: { vault: "https://api.uguroezdamar.com" }   # optional: variables from the platform's vault
 #       secrets: inherit
 #
 # What it does per app of .github/platform.json with target cloudflare-workers:
@@ -17,10 +18,14 @@
 # project's checks. After it: smoke test. GitHub keeps every deployment; the platform mirrors it into the Office.
 #
 # Conventions in the project, all optional: scripts `check` (else `lint`, `typecheck`, `test`) at the root, and
-# `migrate` and `build` in the app's directory (PLATFORM_STAGE says production, dev or preview). Cloudflare
-# credentials come as secrets: repository-wide for dev and previews (platform account), in the environment
-# `<app>-production` for production (the product's account, ADR 0023). Behind Access, the smoke test uses
-# CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET.
+# `migrate` and `build` in the app's directory (PLATFORM_STAGE says production, dev or preview).
+#
+# Variables (ADR 0072): with `vault`, every deploying job reads the project's variables of its stage from the
+# platform's vault and has them as environment variables. The job shows the identity GitHub signs for it (OIDC,
+# hence id-token: write); no secret is kept in the repository. Without `vault`, or where the vault holds no
+# Cloudflare credentials, they come as secrets: repository-wide for dev and previews (platform account), in the
+# environment `<app>-production` for production (the product's account, ADR 0023). Behind Access, the smoke test uses
+# CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET, from the vault or the secrets.
 name: Project deploy
 
 on:
@@ -38,6 +43,10 @@ on:
         description: Node version for checks and builds.
         type: string
         default: "24"
+      vault:
+        description: Origin of the platform's API whose vault holds the project's variables; empty reads the repository's secrets.
+        type: string
+        default: ""
     secrets:
       CLOUDFLARE_API_TOKEN:
         required: false
@@ -73,7 +82,7 @@ jobs:
           sparse-checkout: .github/platform.json
           sparse-checkout-cone-mode: false
       - id: plan
-        uses: devUgur/uguroezdamar.com/.github/actions/platform-plan@env-v1
+        uses: devUgur/uguroezdamar.com/.github/actions/platform-plan@env-v2
         with:
           production_branch: ${{ inputs.production-branch }}
           dev_branch: ${{ inputs.dev-branch }}
@@ -132,7 +141,7 @@ jobs:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
       - id: setup
-        uses: devUgur/uguroezdamar.com/.github/actions/platform-setup@env-v1
+        uses: devUgur/uguroezdamar.com/.github/actions/platform-setup@env-v2
         with:
           node-version: ${{ inputs.node-version }}
       - name: Checks of the project
@@ -169,21 +178,25 @@ jobs:
     permissions:
       contents: read
       deployments: write
+      id-token: write
     env:
       PLATFORM_STAGE: ${{ needs.plan.outputs.stage }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
-      - uses: devUgur/uguroezdamar.com/.github/actions/platform-cloudflare@env-v1
+      - uses: devUgur/uguroezdamar.com/.github/actions/platform-vault@env-v2
         with:
-          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          vault: ${{ inputs.vault }}
+          cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          cloudflare_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - uses: devUgur/uguroezdamar.com/.github/actions/platform-cloudflare@env-v2
+        with:
+          api-token: ${{ env.CLOUDFLARE_API_TOKEN }}
+          account-id: ${{ env.CLOUDFLARE_ACCOUNT_ID }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
       - id: setup
-        uses: devUgur/uguroezdamar.com/.github/actions/platform-setup@env-v1
+        uses: devUgur/uguroezdamar.com/.github/actions/platform-setup@env-v2
         with:
           node-version: ${{ inputs.node-version }}
       - name: Migrate and build
@@ -212,12 +225,12 @@ jobs:
           url="${MANIFEST_URL:-$reported}"
           if [ -z "$url" ]; then echo "::error::Keine Adresse: weder im Manifest noch von wrangler (workers_dev für diese Stufe einschalten)."; exit 1; fi
           echo "url=$url" >> "$GITHUB_OUTPUT"
-      - uses: devUgur/uguroezdamar.com/.github/actions/platform-smoke@env-v1
+      - uses: devUgur/uguroezdamar.com/.github/actions/platform-smoke@env-v2
         with:
           url: ${{ steps.deploy.outputs.url }}
           health: ${{ matrix.app.health }}
-          access-client-id: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-          access-client-secret: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          access-client-id: ${{ env.CF_ACCESS_CLIENT_ID || secrets.CF_ACCESS_CLIENT_ID }}
+          access-client-secret: ${{ env.CF_ACCESS_CLIENT_SECRET || secrets.CF_ACCESS_CLIENT_SECRET }}
 
   preview:
     needs: [plan, secure, verify]
@@ -234,23 +247,27 @@ jobs:
     permissions:
       contents: read
       deployments: write
+      id-token: write
     env:
       PLATFORM_STAGE: preview
       PR: ${{ needs.plan.outputs.pr }}
       APP: ${{ matrix.app.id }}
       GH_TOKEN: ${{ github.token }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       LOG_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
-      - uses: devUgur/uguroezdamar.com/.github/actions/platform-cloudflare@env-v1
+      - uses: devUgur/uguroezdamar.com/.github/actions/platform-vault@env-v2
         with:
-          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          vault: ${{ inputs.vault }}
+          cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          cloudflare_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - uses: devUgur/uguroezdamar.com/.github/actions/platform-cloudflare@env-v2
+        with:
+          api-token: ${{ env.CLOUDFLARE_API_TOKEN }}
+          account-id: ${{ env.CLOUDFLARE_ACCOUNT_ID }}
       # One environment <app>-preview for all pull requests; the payload names the PR, and other PRs' previews stay
       # active (auto_inactive false). The platform places it as pr-<n> (ADR 0063, E1).
       - name: Report start
@@ -263,7 +280,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=in_progress -f log_url="$LOG_URL" --silent
           echo "id=$id" >> "$GITHUB_OUTPUT"
       - id: setup
-        uses: devUgur/uguroezdamar.com/.github/actions/platform-setup@env-v1
+        uses: devUgur/uguroezdamar.com/.github/actions/platform-setup@env-v2
         with:
           node-version: ${{ inputs.node-version }}
       - name: Migrate and build
@@ -288,12 +305,12 @@ jobs:
           url=$({ cat "$WRANGLER_OUTPUT_FILE_DIRECTORY"/*.json 2>/dev/null || true; } | jq -rs '[.[] | select(.type == "preview") | .preview_urls[]?][0] // empty')
           if [ -z "$url" ]; then echo "::error::wrangler meldet keine Adresse für pr-$PR (preview_urls in env.dev einschalten)."; exit 1; fi
           echo "url=$url" >> "$GITHUB_OUTPUT"
-      - uses: devUgur/uguroezdamar.com/.github/actions/platform-smoke@env-v1
+      - uses: devUgur/uguroezdamar.com/.github/actions/platform-smoke@env-v2
         with:
           url: ${{ steps.deploy.outputs.url }}
           health: ${{ matrix.app.health }}
-          access-client-id: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-          access-client-secret: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          access-client-id: ${{ env.CF_ACCESS_CLIENT_ID || secrets.CF_ACCESS_CLIENT_ID }}
+          access-client-secret: ${{ env.CF_ACCESS_CLIENT_SECRET || secrets.CF_ACCESS_CLIENT_SECRET }}
       - name: Report result
         if: always() && steps.start.outputs.id
         env:
@@ -318,22 +335,26 @@ jobs:
     permissions:
       contents: read
       deployments: write
+      id-token: write
     env:
       PR: ${{ needs.plan.outputs.pr }}
       APP: ${{ matrix.app.id }}
       GH_TOKEN: ${{ github.token }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
-      - uses: devUgur/uguroezdamar.com/.github/actions/platform-cloudflare@env-v1
+      - uses: devUgur/uguroezdamar.com/.github/actions/platform-vault@env-v2
         with:
-          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          vault: ${{ inputs.vault }}
+          cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          cloudflare_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - uses: devUgur/uguroezdamar.com/.github/actions/platform-cloudflare@env-v2
+        with:
+          api-token: ${{ env.CLOUDFLARE_API_TOKEN }}
+          account-id: ${{ env.CLOUDFLARE_ACCOUNT_ID }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
-      - uses: devUgur/uguroezdamar.com/.github/actions/platform-setup@env-v1
+      - uses: devUgur/uguroezdamar.com/.github/actions/platform-setup@env-v2
         with:
           node-version: ${{ inputs.node-version }}
       - name: Delete preview

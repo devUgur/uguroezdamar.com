@@ -23,6 +23,7 @@ import { handleGithubWebhook } from "./github/webhook.ts";
 import { handlePlugins } from "./plugins/routes.ts";
 import { handleFactory } from "./factory/routes.ts";
 import { handleVariables, handleVariablesExport } from "./variables/routes.ts";
+import { handleVariablesWorkflow } from "./variables/workflow.ts";
 import { wakeAutopilot } from "./work/wake.ts";
 import { listRepositories, ProjectError, registerProject, unregisterProject } from "./projects/repositories.ts";
 import { handleProjects } from "./projects/routes.ts";
@@ -488,6 +489,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   if (path === "/api/mcp") return handleMcp(request, env);
   // The vault for a CI job (ADR 0065): a read token is the authority for one project and one stage.
   if (path === "/api/variables/export") return handleVariablesExport(request, env);
+  // The vault for the platform's deploy workflow (ADR 0072): the identity GitHub signs for the job is the authority.
+  if (path === "/api/variables/workflow") return handleVariablesWorkflow(request, env);
 
   const caller = await authorize(request, env);
   if (!caller) return json({ error: "Nicht angemeldet" }, 401);

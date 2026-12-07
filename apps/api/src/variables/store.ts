@@ -432,6 +432,8 @@ export interface Delivered {
   value: string;
   origin: Origin;
   test: boolean;
+  /** Configuration, not a secret: a log may show it. */
+  plain: boolean;
 }
 
 /**
@@ -444,7 +446,7 @@ export async function deliver(env: Env, tenantId: string, projectId: string, tar
   const key = winners.size ? await vaultKey(env, tenantId) : null;
   const delivered: Delivered[] = [];
   for (const [name, { row, origin }] of [...winners].sort(([a], [b]) => a.localeCompare(b))) {
-    delivered.push({ name, value: key ? await open(key, bindingOf(tenantId, row), row) : "", origin, test: Boolean(row.is_test) });
+    delivered.push({ name, value: key ? await open(key, bindingOf(tenantId, row), row) : "", origin, test: Boolean(row.is_test), plain: row.kind === "plain" });
   }
   await audit(env, tenantId, { kind: "project", id: projectId }, { action: "deliver", stage: target, actor, detail: `${delivered.length} ${delivered.length === 1 ? "Variable" : "Variablen"}` }).run();
   return delivered;
