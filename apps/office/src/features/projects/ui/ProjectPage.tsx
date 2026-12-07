@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeftIcon, GitCommitHorizontalIcon, KanbanSquareIcon, MessageSquareIcon } from "lucide-react";
+import { ArrowLeftIcon, FileCodeIcon, KanbanSquareIcon, MessageSquareIcon } from "lucide-react";
 import { Button } from "@ugur/ui";
 import { ActionForm, Submit } from "@/src/ui/ActionForm";
 import { Block, Notice, Page } from "@/src/ui/parts";
@@ -35,9 +35,9 @@ function Actions({ project, canManage }: { project: Project; canManage: boolean 
       </Button>
       {project.repo ? (
         <Button asChild variant="outline" size="sm">
-          <Link href={`/settings/projects/${project.id}/history`}>
-            <GitCommitHorizontalIcon />
-            Verlauf
+          <Link href={`/settings/projects/${project.id}/code`}>
+            <FileCodeIcon />
+            Code
           </Link>
         </Button>
       ) : null}

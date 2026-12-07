@@ -1,6 +1,7 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
+import { BROWSE_ROUTES, type BrowseRoute, handleBrowse } from "./browse.ts";
 import { handleCommit } from "./commit.ts";
 import { gitHealth } from "./health.ts";
 import { gitLog } from "./log.ts";
@@ -17,6 +18,9 @@ import { syncProject } from "./sync.ts";
  * GET  /api/projects/:id/git/commits/:sha/diff?path=         the patch of one file
  * GET  /api/projects/:id/git/health                          is the tracing well: webhook, head, inbox, closings (H4)
  * POST /api/projects/:id/git/sync                            read the repository again (github:write)
+ *
+ * The code itself, live from GitHub for every repository of the project (browse.ts): repos, branches, tree, blob,
+ * history and compare.
  */
 
 function json(data: unknown, status = 200): Response {
@@ -66,13 +70,16 @@ interface ProjectRow {
 export async function handleGit(request: Request, env: Env, caller: Caller, path: string, url: URL): Promise<Response | null> {
   const policy = path.match(/^\/api\/projects\/([a-z0-9-]{1,40})\/trace-policy$/);
   if (policy) return tracePolicy(request, env, caller, policy[1] ?? "");
-  const match = path.match(/^\/api\/projects\/([a-z0-9-]{1,40})\/git\/(log|refs|sync|health|commits\/([^/]{1,64})(\/diff)?)$/);
+  const match = path.match(/^\/api\/projects\/([a-z0-9-]{1,40})\/git\/(log|refs|sync|health|repos|branches|tree|blob|history|compare|commits\/([^/]{1,64})(\/diff)?)$/);
   if (!match) return null;
   const projectId = match[1] ?? "";
   const route = match[3] ? "commit" : match[2];
   const project = await env.DB.prepare("SELECT repo, default_branch, write_mode FROM projects WHERE tenant_id = ? AND id = ? AND status = 'active'")
     .bind(caller.tenantId, projectId).first<ProjectRow>();
   if (!project) return json({ error: "Projekt nicht gefunden" }, 404);
+  if ((BROWSE_ROUTES as readonly string[]).includes(route ?? "")) {
+    return request.method === "GET" ? handleBrowse(env, caller.tenantId, projectId, route as BrowseRoute, url) : json({ error: "Methode nicht erlaubt" }, 405);
+  }
   if (route === "log" && request.method === "GET") {
     const page = await gitLog(env, caller.tenantId, projectId, url);
     return json(page.body, page.status);

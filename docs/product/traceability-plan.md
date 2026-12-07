@@ -242,6 +242,12 @@ Tafel (`TaskCard`, `TaskLine`), Ticketdetail, Vorhaben und Plan, Chat (ein `UGR-
 
 Das Portal zeigt nur das Kürzel in Projekt- und Ticketlisten. Der Verlauf lebt im Office ([ADR 0039](../architecture/decisions/0039-office-as-own-app-on-workers.md)). Ein zweiter Graph im Portal wäre doppelte Pflege.
 
+### 7.3a Seite *Code* je Projekt (Office, 08.12.2026)
+
+`/settings/projects/[id]/code` zeigt die Dateien jedes Repositorys des Projekts wie GitHub: Baum mit Suche, Ordner mit README, eine Datei mit Zeilennummern und Ankern (`#L12`), Bilder, darunter den Verlauf dieser Datei. Repository und Branch sind wählbar, jeder Stand ist eine Adresse. `…/code/compare` vergleicht zwei Branches oder Commits mit allen Patches; aus dem Verlauf einer Datei führt „Änderung“ dorthin. Die Seite *Verlauf* (7.1) bleibt der Graph des Spiegels und hängt mit *Dateien* und *Vergleich* unter einer Navigation.
+
+Gelesen wird live von GitHub (`trace/browse.ts`), nicht aus dem Spiegel, deshalb gehen auch weitere Repositorys eines Projekts, die der Spiegel bis P2 aus [ADR 0064](../architecture/decisions/0064-a-project-owns-repositories.md) nicht kennt. Die Antworten liegen im KV: 30 Tage, wenn sie einen Commit nennen, eine Minute, wenn sie einen Branch nennen. Kein Klon, keine Diffs in der Datenbank (Abschnitt 11).
+
 ### 7.4 HTTP-Schnittstelle (`apps/api`, `trace/routes.ts`)
 
 | Route | Zweck |
@@ -249,7 +255,12 @@ Das Portal zeigt nur das Kürzel in Projekt- und Ticketlisten. Der Verlauf lebt 
 | `GET /api/projects/:id/git/log?ref=&cursor=&limit=&author=&ticket=&path=&q=&unlinked=` | Commits mit Eltern, Refs, Tickets, CI; Grundlage des Graphen |
 | `GET /api/projects/:id/git/commits/:sha` | Detail mit Dateien (GitHub, im KV zwischengespeichert) |
 | `GET /api/projects/:id/git/commits/:sha/diff?path=` | Patch einer Datei |
-| `GET /api/projects/:id/git/compare?base=&head=` | Commits, Dateien und Tickets zwischen zwei Ständen |
+| `GET /api/projects/:id/git/compare?repo=&base=&head=` | Commits und Dateien mit Patches zwischen zwei Ständen (`trace/browse.ts`, live von GitHub; Tickets noch nicht) |
+| `GET /api/projects/:id/git/repos` | Repositorys des Projekts, das Haupt-Repository zuerst |
+| `GET /api/projects/:id/git/branches?repo=` | Branches eines Repositorys, live von GitHub |
+| `GET /api/projects/:id/git/tree?repo=&ref=` | Alle Dateien und Ordner eines Branches oder Commits, mit dem Commit, an dem gelesen wurde |
+| `GET /api/projects/:id/git/blob?repo=&ref=&path=` | Eine Datei: Text, Bild oder der Grund, warum sie nicht gezeigt wird (binär, über 1 MB) |
+| `GET /api/projects/:id/git/history?repo=&ref=&path=&page=` | Commits eines Branches oder einer Datei, neueste zuerst, 40 je Seite |
 | `GET /api/projects/:id/git/refs` | Branches und Tags |
 | `POST /api/projects/:id/git/sync` | Neu einlesen (Owner, `github:write`) |
 | `PUT /api/projects/:id/key` | Kürzel setzen oder ändern (Owner) |

@@ -4,6 +4,7 @@ import { Button } from "@ugur/ui";
 import { ActionForm, Submit } from "@/src/ui/ActionForm";
 import { Nothing, Notice, Page } from "@/src/ui/parts";
 import { syncHistory } from "../actions";
+import { CodeNav } from "./CodeNav";
 import type { HistoryView } from "../types";
 import { FilterBar } from "./FilterBar";
 import { HistoryList } from "./HistoryList";
@@ -15,7 +16,7 @@ export function HistoryPage({ view }: { view: HistoryView }) {
   return (
     <Page
       title={`Verlauf · ${view.projectName}`}
-      intro="Alle Commits des Repositorys mit Branches, Tickets, Pull Requests und CI. Ein Klick zeigt Dateien und Diff."
+      intro="Alle Commits des Haupt-Repositorys mit Branches, Tickets, Pull Requests und CI. Ein Klick zeigt Dateien und Diff."
       actions={
         <>
           {view.canManage ? (
@@ -35,6 +36,7 @@ export function HistoryPage({ view }: { view: HistoryView }) {
         </>
       }
     >
+      <CodeNav projectId={view.projectId} current="history" />
       {view.error ? <Notice tone="error">{view.error}</Notice> : null}
       <div className="flex flex-col gap-3">
         <SyncStatus refs={view.refs} health={view.health} />
