@@ -17,6 +17,7 @@ Es gibt genau einen Schritt unter „Jetzt“.
 | erledigt 06.12.2026 | **S1 Betriebsart und Merge-Tor** ([Strukturplan](structure-plan.md), Phase S; SD1 entschieden) | Ein Projekt in „Selbstständig“ mergt nach bestandener Prüfung von selbst und geht zum nächsten Ticket; in „Begleitet“ steht an jedem wartenden Ticket „Wartet auf deinen Merge“ (`tests/scenario-mode.test.ts`) |
 | erledigt 06.12.2026 | **S2 Weckruf und Grund** ([Strukturplan](structure-plan.md)): R2 Weckruf nach Ereignis, R3 Grund für jedes Warten, Umplanen statt Backlog (`tests/scenario-wake.test.ts`) | Zwischen zwei Abläufen (Ziel → Plan → Sprint → nächstes Vorhaben) vergehen Sekunden statt bis zu 15 Minuten; an jeder freien Figur steht, worauf sie wartet |
 | erledigt 06.12.2026 | **S3 Projektakte** ([Strukturplan](structure-plan.md)): eine Seite je Projekt, der Bereich gilt auch in den Einstellungen, jede Einstellung an einem Ort (`tests/office-scope.test.tsx`) | Wer ein Projekt wählt und die Einstellungen öffnet, sieht dieses Projekt, und im Kopf jeder Seite steht, was sie zeigt. Die Projektakte zeigt Betriebsart, Lagebild, Ziel und Adressen auf einen Blick |
+| vorgeschlagen 07.12.2026 | **[Dauerbetrieb](dauerbetrieb-plan.md) D1 bis D6:** Kette der Konten je Rechner mit Modellzugang der Plattform, Rahmen statt Einzelfreigabe, Ziel mit Fortschritt, Dev-Adresse für bestehende Projekte. Konkretisiert R1, R3, R6, S4 und S7; Entscheidungen DE1 bis DE5 beim Owner | Mit gesperrtem Abo arbeiten beide Rechner weiter; Freigaben kommen je Sprint statt je Commit; jede Projektakte zeigt Fortschritt gegen das Ziel und einen Dev-Link |
 | erledigt 06.12.2026 | **Nachprüfung gegen die Ausgangstexte** ([Strukturplan](structure-plan.md), Abschnitt 2.6) und [Video-Plan](video-studio-plan.md) für Phase 5 (Vorschlag) | Nichts Neues im Office. Was fehlt, steht jetzt mit Beleg und Schritt in den Plänen: sieben Lücken, zwei neue Entscheidungen (SD7, SD8), fünf zur Videoproduktion (MD1 bis MD5) |
 
 ## 2. Zielbild
@@ -301,6 +302,7 @@ agent-office/
 | [Umgebungen](environments-plan.md) E5 bis E8 | Phase 3 (Provider Hosting) | – |
 | [Projekte und Variablen](projects-plan.md) P2 bis P6 | P2, P3 in Phase 3 (P6 Secrets je Plugin) | P6 Aufräumen |
 | [Projektfabrik](projektfabrik-plan.md) B2 bis B7 | Phase 3 | bis dahin |
+| [Dauerbetrieb](dauerbetrieb-plan.md) D1 bis D6 | Phase 1 (R1, R3, R6) und Phase S (S4, S7) | – |
 | [Stimme](../architecture/agent-voice.md), [Gespräch mit Haru](voice-conversation-plan.md) | – | bis nach Phase 2 |
 
 ## 9. Was bewusst nicht passiert
