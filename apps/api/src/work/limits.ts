@@ -25,6 +25,14 @@ export const DEFAULT_LIMITS = {
  */
 export const PARALLEL_WITH_AREAS = 3;
 
+/**
+ * A running ticket flow holds a place only while a step works on it. A step that waits for Ugur's approval (a commit
+ * touching CI, a new dependency) costs no model and no machine; on 07.12.2026 three such steps held all three places
+ * of the team for a day, and every other project waited "for capacity". Areas still count (areaConflict): the branch
+ * of a waiting ticket is open, so overlapping work stays apart. After the approval the step goes on even above the limit.
+ */
+const WORKING_SQL = `NOT EXISTS (SELECT 1 FROM workflow_steps s WHERE s.tenant_id = workflow_runs.tenant_id AND s.run_id = workflow_runs.id AND s.status = 'waiting_approval')`;
+
 export const LIMIT_RANGES = { usd: { min: 0, max: 1_000 }, parallel: { min: 1, max: 20 } } as const;
 
 interface LimitRow {
@@ -92,7 +100,7 @@ export async function budgetBlock(env: Env, tenantId: string, projectId: string 
   return null;
 }
 
-/** Why no further ticket may start right now, or null. Only tickets a step is working on count, not those waiting for Ugur. */
+/** Why no further ticket may start right now, or null. Only tickets a step is working on count, not those waiting for Ugur (a run on waiting_owner, a step on an approval). */
 export async function capacityBlock(env: Env, tenantId: string, projectId: string | null | undefined, areas: readonly string[] | null = null): Promise<string | null> {
   const limits = await effectiveLimits(env, tenantId, projectId);
   if (areas?.length && projectId) {
@@ -100,7 +108,7 @@ export async function capacityBlock(env: Env, tenantId: string, projectId: strin
     if (own?.max_parallel == null) limits.projectParallel = PARALLEL_WITH_AREAS;
   }
   const row = await env.DB.prepare(
-    `SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN project_id = ? THEN 1 ELSE 0 END), 0) AS project FROM workflow_runs WHERE tenant_id = ? AND kind IN ${TICKET_FLOWS_SQL} AND status = 'running'`,
+    `SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN project_id = ? THEN 1 ELSE 0 END), 0) AS project FROM workflow_runs WHERE tenant_id = ? AND kind IN ${TICKET_FLOWS_SQL} AND status = 'running' AND ${WORKING_SQL}`,
   ).bind(projectId ?? "", tenantId).first<{ total: number; project: number }>();
   const total = Number(row?.total ?? 0);
   if (total >= limits.tenantParallel) return `Es laufen schon ${total} Tickets gleichzeitig (Obergrenze ${limits.tenantParallel}).`;
@@ -154,7 +162,7 @@ async function limitsView(env: Env, tenantId: string) {
   const [rows, day, running, agents] = await Promise.all([
     env.DB.prepare("SELECT scope, scope_id, daily_usd, ticket_usd, max_parallel, version FROM work_limits WHERE tenant_id = ? ORDER BY scope DESC, scope_id").bind(tenantId).all<LimitRow>(),
     spentToday(env, tenantId),
-    env.DB.prepare(`SELECT COUNT(*) AS n FROM workflow_runs WHERE tenant_id = ? AND kind IN ${TICKET_FLOWS_SQL} AND status = 'running'`).bind(tenantId).first<{ n: number }>(),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM workflow_runs WHERE tenant_id = ? AND kind IN ${TICKET_FLOWS_SQL} AND status = 'running' AND ${WORKING_SQL}`).bind(tenantId).first<{ n: number }>(),
     agentBudgets(env, tenantId),
   ]);
   const tenant = rows.results.find((row) => row.scope === "tenant");

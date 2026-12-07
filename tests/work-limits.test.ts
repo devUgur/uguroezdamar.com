@@ -59,6 +59,21 @@ describe("how many tickets the team implements at once", () => {
     expect((await h.request("/api/limits", { method: "PUT", headers: h.owner, body: { projectId: "uguroezdamar", maxParallel: 2, version: 0 } })).status).toBe(200);
     expect((await start(h, second)).status).toBe(202);
   });
+
+  it("does not count a ticket whose step waits for Ugur's approval (07.12.2026: three approvals held the whole team)", async () => {
+    const h = setup();
+    await secondProject(h);
+    expect((await h.request("/api/limits", { method: "PUT", headers: h.owner, body: { maxParallel: 1, version: 0 } })).status).toBe(200);
+    const waiting = await readyTask(h);
+    expect((await start(h, waiting)).status).toBe(202);
+    const other = await readyTask(h, "zwei");
+    expect((await start(h, other)).body).toMatchObject({ error: expect.stringContaining("Obergrenze 1") });
+
+    await h.db.prepare("UPDATE workflow_steps SET status = 'waiting_approval' WHERE run_id = (SELECT id FROM workflow_runs WHERE task_id = ?)").bind(waiting).run();
+    expect((await start(h, other)).status).toBe(202);
+    const view = (await h.request("/api/limits", { headers: h.owner })).body as { today: { runningTickets: number } };
+    expect(view.today.runningTickets).toBe(1);
+  });
 });
 
 describe("tickets side by side by their areas (ADR 0058, B5)", () => {
