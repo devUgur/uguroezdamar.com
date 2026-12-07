@@ -90,5 +90,15 @@ Neu entscheiden, wenn Werte an Hoster weitergegeben werden sollen (Vercel, Cloud
 **Offen:**
 
 - Der Prüfschritt bekommt noch keine Variablen (Punkt 5, letzter Spiegelstrich; Projektplan P5).
-- Kein Workflow dieses Repositories liest bisher mit einem Lese-Token; Route und Token sind getestet, das Muster für einen Workflow steht in [Secrets](../../operations/secrets.md#der-tresor-der-projekte). Die Projektfabrik benutzt es mit S7.
+- Kein Workflow dieses Repositories liest bisher mit einem Lese-Token; Route und Token sind getestet, das Muster für einen Workflow steht in [Secrets](../../operations/secrets.md#der-tresor-der-projekte). Die Projektfabrik benutzt stattdessen OIDC (Nachtrag vom 07.12.2026).
 - Rotation von `PROVIDER_KEYS_SECRET`: `key_version` ist an jeder Zeile, der Befehl zum Neuverschlüsseln fehlt.
+
+## Nachtrag vom 07.12.2026: OIDC für den Ablauf und die Tür der Fabrik (Strukturplan S7)
+
+Entschieden in [ADR 0072](0072-project-factory-and-state-after-deployment.md), Abschnitte 4 und 5. Für den Tresor heißt das:
+
+1. **Ein zweiter Ausweis zum Lesen.** `GET /api/variables/workflow` nimmt statt eines Lese-Tokens das OIDC-Token eines Laufs von GitHub Actions (`apps/api/src/variables/workflow.ts`). Es gilt nur für `project-deploy.yml` aus dem Repository der Plattform unter einem Tag `env-v<n>`, nur für ein Repository, das genau einem aktiven Projekt zugeordnet ist, und die Stufe folgt allein aus den Angaben des Tokens (Pull Request, Zweig, Umgebung). Die Antwort nennt zusätzlich, welche Namen `plain` sind, damit der Ablauf nur geheime Werte maskiert.
+2. **Protokoll:** Der Abruf steht als ein Eintrag mit dem Akteur `workflow:<repo>#<lauf>`.
+3. **Die Fabrik liest Namen und einmal einen Wert.** Der Abbau eines Projekts braucht den Zugang zum Hosting, um den Dev-Worker zu löschen. Das ist der einzige Wert, den die Plattform selbst aus dem Tresor liest; er geht an den Anbieter und erreicht kein Modell, kein Ereignis und kein Log.
+4. **Wächter erweitert** (`tests/api-variables-guard.test.ts`): Nur `src/index.ts` und `src/factory/vault.ts` importieren das Modul; nur `factory/teardown.ts` ruft den Aufruf, der einen Wert liest; die Fabrik ist nur aus `index.ts` und `work/dev-health.ts` erreichbar.
+5. **Der Abbau löst die Gruppen eines Projekts und widerruft seine Lese-Tokens.** Die Variablen des Projekts selbst bleiben mit dem archivierten Projekt liegen.

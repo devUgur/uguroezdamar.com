@@ -1,6 +1,6 @@
 # Umgebungen je Projekt: eine URL je App und Stufe, sichtbar im Office
 
-- **Stand:** 03.12.2026, geprüft gegen den Code auf `dev` (`7c872da`) und die Cloudflare-Dokumentation vom selben Tag; E1 bis E4 gebaut am selben Tag (Abschnitte 11 und 12)
+- **Stand:** 03.12.2026, geprüft gegen den Code auf `dev` (`7c872da`) und die Cloudflare-Dokumentation vom selben Tag; E1 bis E4 gebaut am selben Tag (Abschnitte 11 und 12); Stand nach S7 des Strukturplans in Abschnitt 13
 - **Zweck:** Jedes Projekt, neu oder bestehend, hat je App und Stufe (Produktion, Dev, Vorschau je PR) eine URL. Die Pipeline baut, prüft, deployt und meldet automatisch, mit Sicherheitsprüfungen. Das Office zeigt die Links mit Zustand und Tickets. Das Modell passt für Backend, Fullstack, statische Seiten, Mobile, CLI und Bibliotheken.
 - **Besitzer:** Owner (Ugur)
 - **Entscheidung dazu:** [ADR 0063](../architecture/decisions/0063-environments-and-urls-per-project.md) (angenommen 03.12.2026 mit den Empfehlungen zu UV1 bis UV8)
@@ -302,3 +302,13 @@ Am 03.12.2026 vom Owner angenommen, jeweils wie empfohlen. UV1 am selben Tag ge�
 | Pilot MNP | `mein-neues-projekt` hat Manifest, Aufruf (mit `workflow_dispatch`) und Wrangler-Datei (`mnp-web`, `env.dev` = `mnp-web-dev` mit Preview URLs, statische Seite aus `public/`) und einen Branch `dev`. Bestanden am 04.12.2026: Dev unter `https://mnp-web-dev.uguroezdamar.workers.dev` (Deployment `web-dev`, Smoke 200), Vorschau aus Test-PR #26 unter `pr-26-mnp-web-dev.uguroezdamar.workers.dev` mit eigenem Stand (Deployment `web-preview`, `{ "pr": 26 }`), beim Schließen gelöscht (404) und auf `inactive` gesetzt. Gefunden und behoben: osv-scanner brach unter `bash -e` ab; Vorschau-Adresse aus der Ausgabedatei statt aus stdout; wrangler meldet ein zu eng gefasstes Token nur als „No access“, daher prüft `platform-cloudflare` den Zugang vorher. Das Token „API token for external CI/CD“ am Worker gilt nur für diesen Worker und taugt nicht |
 | Vorschau am Ergebnis | 04.12.2026: Das Ticket zeigt unter *Umgebungen* die Vorschau seines offenen PRs als „Vorschau öffnen“ (mit „neuester Stand“, „zeigt noch <sha>“ oder „seit n Tagen unverändert“) und Dev und Produktion als Links dorthin, wo sie jetzt laufen. Die Abnahme zeigt die Vorschau über „Passt“, und die Chat-Meldung „… ist fertig und wartet auf dich“ bringt sie als Link mit. Projektseite: Vorschau-Zellen mit PR-Link und Lebensdauer; Projektkarte und Projektliste führen mit „n Vorschauen“ zu `#umgebungen` |
 | Offen | Anzeige im Office prüfen (braucht `deployments: read` an der GitHub App); Produktion von MNP erst mit dem ersten PR `dev` → `main` und Freigabe des Owners; Zugang per Access (E5); dann E6 |
+
+## 13. Stand nach S7 des Strukturplans (07.12.2026)
+
+| Teil | Stand |
+| --- | --- |
+| E5 Zugang | nicht gebaut. Die Dev-Adresse eines neuen Projekts ist öffentlich erreichbar, bis der Owner Access im Plattformkonto einschaltet ([Anleitung](../operations/project-deploy.md#zugang-e5-einmal-im-plattformkonto)) |
+| E6 Einrichten | für **neue** Projekte gebaut, als Schritt der Projektfabrik statt als Werkzeug `environments_setup`: Manifest, Aufruf des Ablaufs und Wrangler-Datei kommen mit den Startdateien auf `dev` ([ADR 0072](../architecture/decisions/0072-project-factory-and-state-after-deployment.md)). Für bestehende Repositories offen. Keine Infisical-Identität je Projekt: Die Variablen kommen aus dem Tresor der Plattform |
+| Ablauf | `project-deploy.yml` mit der Eingabe `vault` und der Aktion `platform-vault` (OIDC statt Secrets im Repository); die Version heißt `env-v2`, weil Aufrufer `id-token: write` gewähren müssen. Der Tag ist noch nicht gesetzt (Entscheidung des Owners) |
+| Nach dem Deployment | Ein gescheitertes Dev-Deployment öffnet eine Störung mit einem Reparatur-Ticket und hält die Merges des Projekts an, bis Dev wieder läuft |
+| Offen | Tag `env-v2`, Schutz der Tags `env-v*` (Ruleset), der erste echte Lauf, E5, E6 für bestehende Repositories, E7, E8 |

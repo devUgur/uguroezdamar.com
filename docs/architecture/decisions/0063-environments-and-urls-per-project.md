@@ -114,3 +114,11 @@ Der Owner will keine Domain kaufen; die Umgebungen laufen auf den Adressen, die 
 - Access schützt `workers.dev` und alle Vorschauen des Kontos mit einem Klick je Worker; die Vorschauen teilen eine Regel des Kontos.
 - Für diese Plattform bleiben `api-dev.` und `office-dev.uguroezdamar.com`, weil die Zone schon dem Plattformkonto gehört.
 - Das Manifest-Feld `dev.host` (Name in der Dev-Zone) entfällt.
+
+## Ergänzt am 07.12.2026: der Zustand zählt, Variablen aus dem Tresor (Strukturplan S7)
+
+Entschieden in [ADR 0072](0072-project-factory-and-state-after-deployment.md):
+
+- **Ein gescheitertes Dev-Deployment hat eine Folge.** Bisher war die Umgebung nur ein Spiegel. Jetzt öffnet der Zustand `failed` auf Dev eine Störung je App mit einem Reparatur-Ticket, und das Projekt mergt nichts anderes, bis Dev wieder läuft (SD8 des Strukturplans). Vorschauen und Produktion lösen nichts aus.
+- **`project-deploy.yml` ab `env-v2`** nimmt die Eingabe `vault` und holt die Variablen der Stufe per OIDC aus dem Tresor der Plattform. Aufrufer gewähren dafür `id-token: write`. Ohne `vault` bleibt es bei den Secrets des Repositories; `env-v1` ist unverändert.
+- **E6 für neue Projekte** übernimmt die Projektfabrik: Manifest, Aufruf und Wrangler-Datei kommen mit den Startdateien auf `dev`. Für bestehende Repositories bleibt E6 offen, ebenso E5 (Access).

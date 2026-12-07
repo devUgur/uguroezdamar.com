@@ -1,6 +1,6 @@
 # Umgebungen für ein Projekt einrichten
 
-Wie ein Projekt Produktion, Dev und eine Vorschau je Pull Request bekommt, mit Links im Office. Grundlage: [ADR 0063](../architecture/decisions/0063-environments-and-urls-per-project.md), [Plan](../product/environments-plan.md), Schritt E4. Gilt heute für Apps mit `target: cloudflare-workers`; Vercel-Apps meldet Vercel selbst.
+Wie ein Projekt Produktion, Dev und eine Vorschau je Pull Request bekommt, mit Links im Office. Grundlage: [ADR 0063](../architecture/decisions/0063-environments-and-urls-per-project.md), [Plan](../product/environments-plan.md), Schritt E4; Variablen aus dem Tresor nach [ADR 0072](../architecture/decisions/0072-project-factory-and-state-after-deployment.md). Ein Projekt aus der Projektfabrik (Office, *Projekte → Neu anlegen*) bekommt alles auf dieser Seite von selbst; sie gilt für Repositories, die man von Hand einrichtet. Gilt heute für Apps mit `target: cloudflare-workers`; Vercel-Apps meldet Vercel selbst.
 
 ## Adressen
 
@@ -52,12 +52,16 @@ Cloudflare setzt Vorschauen keine Frist. Es begrenzt sie auf 100 je Worker (500 
    on:
      push: { branches: [main, dev] }
      pull_request: { types: [opened, synchronize, reopened, closed] }
-   permissions: { contents: read, deployments: write, pull-requests: read }
+   permissions: { contents: read, deployments: write, pull-requests: read, id-token: write }
    jobs:
      deploy:
-       uses: devUgur/uguroezdamar.com/.github/workflows/project-deploy.yml@env-v1
+       uses: devUgur/uguroezdamar.com/.github/workflows/project-deploy.yml@env-v2
+       with:
+         vault: https://api.uguroezdamar.com
        secrets: inherit
    ```
+
+   `vault` und `id-token: write` gehören zusammen: Mit beiden holt der Ablauf die Variablen des Projekts aus dem Tresor der Plattform (Abschnitt *Variablen und Secrets*). Wer seine Secrets im Repository behält, lässt `with` weg; `id-token: write` verlangt `env-v2` trotzdem. `env-v1` kennt beides nicht und bleibt für bestehende Aufrufer gültig.
 
 3. **Wrangler-Datei der App:** der Produktions-Worker oben, `env.dev` für Dev mit eigenem Namen und `workers_dev: true`, ein `previews`-Block für die Vorschauen (Bindings auf Test-Ressourcen, nie auf Produktion), `preview_urls: true`. Wrangler ab 4.135.
 
@@ -72,7 +76,17 @@ Cloudflare setzt Vorschauen keine Frist. Es begrenzt sie auf 100 je Worker (500 
 
 4. **Skripte, alle freiwillig:** `check` an der Wurzel (sonst `lint`, `typecheck`, `test`); `migrate` und `build` im Verzeichnis der App. `PLATFORM_STAGE` sagt `production`, `dev` oder `preview`.
 
-## Secrets
+## Variablen und Secrets
+
+**Aus dem Tresor (ab `env-v2`, mit `vault`).** Jeder Job, der ausliefert, zeigt der Agenten-API das OIDC-Token, das GitHub für ihn signiert, und bekommt die Variablen seiner Stufe als Umgebungsvariablen: Pull Request → Vorschau, Push auf `dev` → Entwicklung, Push auf `main` → Produktion. Das Repository hält dafür kein Secret. Voraussetzungen:
+
+- Das Repository ist im Office genau einem Projekt zugeordnet.
+- `CLOUDFLARE_API_TOKEN` und `CLOUDFLARE_ACCOUNT_ID` liegen im Tresor des Projekts oder in einer eingebundenen Gruppe, für die Stufe oder für „Alle“.
+- Der Aufruf nennt einen Tag `env-v<n>`. Ein Branch oder ein eigener Ablauf bekommt nichts.
+
+Die Aktion `platform-vault` maskiert jeden geheimen Wert in den Logs und ersetzt keine Namen des Runners (`GITHUB_*`, `RUNNER_*`, `PATH` und ähnliche). Jeder Abruf steht im Protokoll des Tresors mit Repository und Lauf. Fehlt der Zugang zu Cloudflare im Tresor, nimmt der Ablauf die Secrets des Repositories aus der Tabelle unten.
+
+**Als Secrets des Repositories (ohne `vault`, und für `env-v1`).**
 
 | Name | Wo | Wofür |
 | --- | --- | --- |
@@ -106,3 +120,10 @@ Ohne Schritt 3 besteht der Smoke-Test hinter Access mit einer Warnung, weil die 
 ## Versionen
 
 Der Workflow und seine Aktionen (`.github/actions/platform-*`) werden zusammen per Tag `env-v<n>` ausgeliefert. Eine Änderung, die Projekte brechen kann, bekommt einen neuen Tag; Fremdaktionen sind per Commit gepinnt, Werkzeuge per Prüfsumme.
+
+| Tag | Inhalt |
+| --- | --- |
+| `env-v1` (04.12.2026) | Produktion, Dev, Vorschau je Pull Request; Secrets im Repository |
+| `env-v2` (noch nicht gesetzt) | dazu die Eingabe `vault` und die Aktion `platform-vault`; Aufrufer gewähren `id-token: write` |
+
+Einen Tag setzt der Owner. Seit `env-v2` entscheidet ein Tag `env-v*` mit, welcher Code die Variablen eines Projekts sieht; die Tags gehören deshalb unter ein Ruleset, das Versetzen und Löschen verbietet. Die Projektfabrik lässt einen Plan mit Umgebung erst freigeben, wenn der Tag veröffentlicht ist, den ihre Startdateien rufen.

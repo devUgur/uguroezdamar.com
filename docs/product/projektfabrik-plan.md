@@ -1,6 +1,6 @@
 # Projektfabrik: ein neues Projekt vom Wunsch bis zum Löschen, automatisch
 
-- **Stand:** 03.12.2026, geprüft gegen den Code auf `dev` (`58f2031`)
+- **Stand:** 03.12.2026, geprüft gegen den Code auf `dev` (`58f2031`); Abschnitt 12 hält fest, was der [Strukturplan](structure-plan.md) mit S7 am 07.12.2026 davon gebaut hat und was dabei anders wurde
 - **Zweck:** Analyse, wie weit die Plattform davon entfernt ist, ein neues Projekt vollständig automatisch anzulegen, zu bauen, zu prüfen und wieder abzubauen, und ein Plan dafür
 - **Besitzer:** Owner (Ugur)
 - **Verhältnis zum Masterplan:** Vorschlag. Er holt „Projektvorlagen“ und „DevOps-Provisionierung“ aus der Park-Liste des [Masterplans](office-master-plan.md) (Abschnitt 3). Das ist Entscheidung P1 unten. Bis dahin gilt die Reihenfolge des Masterplans.
@@ -228,3 +228,18 @@ F1 lohnt sich unabhängig von der Fabrik und ist gebaut; die Abnahme auf dev ste
 - GitHub: [Berechtigungen einer GitHub App wählen](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app) (Anlegen von Repositories, Zugriff auf selbst angelegte Repositories)
 - Infisical: [OIDC-Anmeldung aus GitHub Actions](https://infisical.com/docs/documentation/platform/identities/oidc-auth/github), [GitHub-Actions-Integration](https://infisical.com/docs/integrations/cicd/githubactions)
 - Nicht geprüft, vor F0 nachzulesen: die genauen Rechte für Rulesets und Umgebungen in GitHub, die API zum Anlegen von Infisical-Projekten und die Grenzen der Freikontingente von Neon und GitHub Actions
+
+## 12. Stand nach S7 des Strukturplans (07.12.2026)
+
+Der [Strukturplan](structure-plan.md) hat B2 bis B7 als einen Schritt vorgezogen ([ADR 0072](../architecture/decisions/0072-project-factory-and-state-after-deployment.md)). Gebaut ist der kürzeste Weg zu einem Projekt mit Dev-Adresse, nicht der ganze Plan aus Abschnitt 9.
+
+| Baustein | Stand | Abweichung vom Plan |
+| --- | --- | --- |
+| B2 Blaupause | gebaut: sieben Fragen als ein Formular, zwei Baupläne (`worker-app`, `repository`) als fester Code in `apps/api/src/factory/blueprints.ts` | Kein Fragebaum mit `when`, kein Interview durch den Chef, kein Vorlagen-Repository `tpl-fullstack-mini`. Der Starter ist ein Worker ohne Datenbank (P5 offen) |
+| B3 Repository-Lebenszyklus | gebaut: anlegen, einmal befüllen, archivieren, über den eigenen Zugang des Owners | Keine Sandkasten-Organisation (P2), keine Rulesets, kein Löschen: Archivieren ist bei GitHub rückgängig zu machen |
+| B4 Umgebungen und Secrets | gebaut: Variablengruppen des Tresors am Projekt, der Ablauf liest per OIDC | Kein Infisical je Projekt (P3), kein Neon-Branch. Laufzeit-Secrets des Workers setzt die Fabrik nicht |
+| B5 Preview und Deploy | gebaut über `project-deploy.yml@env-v2`: Dev auf `workers.dev`, Vorschau je Pull Request | Produktion gehört nicht zum Plan der Fabrik; sie entsteht mit dem ersten Pull Request nach `main` |
+| B6 Inventar und Abbau | gebaut: `project_resources`, vor dem Anlegen geschrieben; der Abbau geht nur das Inventar durch | Kein Aufräumer für verwaiste Ressourcen: Was nicht im Inventar steht, kennt die Plattform nicht |
+| B7 End-to-End-Abnahme | gebaut als Tests gegen nachgebildete Anbieter (`tests/api-factory.test.ts`) | Kein Fabriklauf gegen echte Anbieter (`pnpm ugur factory run`, F6); der erste echte Lauf ist ein Klick des Owners im Office |
+
+Von den Schritten aus Abschnitt 9 sind damit F2 (als Formular), F3 und F4 (ohne Vorlage und Sandkasten) und der Teil von F7 gebaut, der die Dev-Adresse betrifft. F0, F5 (Infisical, Neon) und F6 sind es nicht. P2 bis P6 sind nicht entschieden; P4 ist so gebaut, wie empfohlen (der Worker führt die Schritte, nicht der Rechner des Owners).

@@ -122,7 +122,7 @@ Die Vorgaben G2 und G3 sind die Empfehlung, die Ugur am 06.12.2026 übernommen h
 | --- | --- | --- | --- |
 | D1 | Autopilot je Projekt standardmäßig an? | Ja für neue Projekte und für `video-studio`, `Repoan-CLI` und `mein-neues-projekt`; aus für `uguroezdamar`, `viralsync-io` und `albiononlinepro`, bis Ugur dort ein Ziel nennt. Ohne Ziel plant der Autopilot nichts Eigenes, er erarbeitet zuerst das Ziel | mit R1 |
 | SD1 bis SD6 | Betriebsart mit Merge nach `dev`, Portal-Seiten, Betriebsart neuer Projekte (ersetzt D1), Namen in der Oberfläche, API von ViralSync, Umbenennung im Code | siehe [Strukturplan](structure-plan.md), Abschnitt 5 | mit S1 und S3 |
-| SD7, SD8 | Rangfolge zwischen Projekten; was nach einem gescheiterten Dev-Deployment geschieht | siehe [Strukturplan](structure-plan.md), Abschnitt 5 | mit S4 und S7 |
+| SD7, SD8 | Rangfolge zwischen Projekten; was nach einem gescheiterten Dev-Deployment geschieht | siehe [Strukturplan](structure-plan.md), Abschnitt 5 | mit S4 und S7; SD8 gebaut 07.12.2026 |
 | MD1 bis MD5 | Videoproduktion: welche zuerst, Brücke zum Video Studio, Ablageort der Medien, Bestätigungen vor dem Rendern, Geldrahmen | siehe [Video-Plan](video-studio-plan.md), Abschnitt 6 | vor M1 |
 | D3 | Name des Produkts | „Agent Office“ als Arbeitsname; der endgültige Name vor Phase 6, nach Prüfung von Marken und Paketnamen | Phase 6 |
 | D4 | Wo rendert Video Studio? | Lokal auf den Rechnern (FFmpeg, Remotion im Container), Modal als zweiter Provider für GPU-Arbeit; Cloudflare nicht für Rendering | Phase 3 |
@@ -180,7 +180,7 @@ Eingefügt am 06.12.2026 ([ADR 0071](../architecture/decisions/0071-account-proj
 | S4 Besetzung | Team je Projekt, Rolle mehrfach besetzbar | A5, R6 |
 | S5 Tresor | Variablen je Projekt und Stufe (ADR 0065) | P6, Projektplan P3 und P4; erledigt 06.12.2026 |
 | S6 Verbindungen | Plugin-Vertrag, alle Anschlüsse auf einer Seite, Bindung je Projekt und Fähigkeit, Klassen `publish`, `secrets`, `spend` und `infra` | P1 (Katalog), P2, P8; erledigt 07.12.2026 |
-| S7 Projektfabrik | neues Projekt mit Repository, Dev-Adresse und Variablen aus dem Office | Projektfabrik B2 bis B7, Umgebungen E5 und E6 |
+| S7 Projektfabrik | neues Projekt mit Repository, Dev-Adresse und Variablen aus dem Office; ein gescheitertes Dev-Deployment hält die Merges an | Projektfabrik B2 bis B7, Umgebungen E6 für neue Projekte; gebaut 07.12.2026, der erste echte Lauf steht aus ([ADR 0072](../architecture/decisions/0072-project-factory-and-state-after-deployment.md)) |
 | S8 Skills zur Laufzeit | installierte Skills werden geladen, Zuordnung Rolle, Projekt, Besetzung | A3 |
 | S9 Apps verbinden | Ergebnis von Video Studio über ViralSync einplanen | A2, P5 |
 | S10 Aufräumen im Kern | doppelte Tabellen und Seiten weg, `nodes/` wird `machines/` | Projektplan P6, Umgebungen E8 |
