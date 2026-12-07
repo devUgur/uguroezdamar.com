@@ -86,6 +86,12 @@ export interface Approval {
   expiresAt: number | null;
   /** The project the action belongs to; null on the company level or for old records. */
   projectId?: string | null;
+  /** The repository it writes to, owner/name; missing from an older API. */
+  repo?: string | null;
+  /** The ticket whose work asks; null for a conversation without one. */
+  taskId?: string | null;
+  /** The machine whose developer asks ("cloud", "node:<id>"); null: the cloud or no developer. */
+  seatId?: string | null;
   createdAt?: number;
   /** What the action would change, as the API shows it (apps/api/src/approval-preview.ts). */
   preview?: ApprovalPreview;

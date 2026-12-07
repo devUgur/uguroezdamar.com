@@ -179,9 +179,11 @@ interface ApprovalRow {
 
 async function pendingApprovals(env: Env, tenantId: string, threadId?: string) {
   const { results } = await env.DB.prepare(
-    `SELECT id, agent_id, thread_id, action, summary, risk, warnings, expires_at, created_at, details FROM approvals
-      WHERE tenant_id = ? AND status = 'pending' AND (expires_at IS NULL OR expires_at > unixepoch()) AND (? IS NULL OR thread_id = ?)
-      ORDER BY created_at DESC LIMIT 50`,
+    // The conversation's seat says at which machine the developer asked; the office names it (ADR 0051).
+    `SELECT a.id, a.agent_id, a.thread_id, a.task_id, a.action, a.summary, a.risk, a.warnings, a.expires_at, a.created_at, a.details, t.seat_id
+       FROM approvals a LEFT JOIN threads t ON t.tenant_id = a.tenant_id AND t.id = a.thread_id
+      WHERE a.tenant_id = ? AND a.status = 'pending' AND (a.expires_at IS NULL OR a.expires_at > unixepoch()) AND (? IS NULL OR a.thread_id = ?)
+      ORDER BY a.created_at DESC LIMIT 50`,
   )
     .bind(tenantId, threadId ?? null, threadId ?? null)
     .all<Record<string, unknown>>();
@@ -189,13 +191,15 @@ async function pendingApprovals(env: Env, tenantId: string, threadId?: string) {
     id: String(row.id),
     agentId: String(row.agent_id),
     threadId: row.thread_id ? String(row.thread_id) : null,
+    taskId: row.task_id ? String(row.task_id) : null,
+    seatId: row.seat_id ? String(row.seat_id) : null,
     action: String(row.action),
     summary: row.summary ? String(row.summary) : null,
     risk: row.risk ? String(row.risk) : null,
     warnings: row.warnings ? (JSON.parse(String(row.warnings)) as string[]) : [],
     expiresAt: row.expires_at === null ? null : Number(row.expires_at),
     createdAt: Number(row.created_at),
-    // Project and a short preview, so the office inbox can decide without opening the conversation.
+    // Project, repository and a short preview, so the office inbox can decide without opening the conversation.
     ...approvalPreview(String(row.action), row.details ? String(row.details) : null),
   }));
 }

@@ -15,8 +15,8 @@ function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value : null;
 }
 
-export function approvalPreview(action: string, details: string | null): { projectId: string | null; preview: ApprovalPreview } {
-  let parsed: { args?: Record<string, unknown>; projectId?: unknown } = {};
+export function approvalPreview(action: string, details: string | null): { projectId: string | null; repo: string | null; preview: ApprovalPreview } {
+  let parsed: { args?: Record<string, unknown>; projectId?: unknown; repo?: unknown } = {};
   try {
     parsed = details ? (JSON.parse(details) as typeof parsed) : {};
   } catch {
@@ -24,6 +24,7 @@ export function approvalPreview(action: string, details: string | null): { proje
   }
   const args = parsed.args ?? {};
   const projectId = text(parsed.projectId);
+  const repo = text(parsed.repo);
   if (action === "repo_commit_files") {
     const files = (Array.isArray(args.files) ? args.files : []).slice(0, 20).map((entry) => {
       const file = (entry ?? {}) as { path?: unknown; content?: unknown; delete?: unknown };
@@ -35,10 +36,10 @@ export function approvalPreview(action: string, details: string | null): { proje
         excerpt: content.split("\n").slice(0, EXCERPT_LINES).join("\n").slice(0, EXCERPT_CHARS),
       };
     });
-    return { projectId, preview: { kind: "files", branch: text(args.branch), message: text(args.message), files } };
+    return { projectId, repo, preview: { kind: "files", branch: text(args.branch), message: text(args.message), files } };
   }
   if (action === "repo_open_pull_request") {
-    return { projectId, preview: { kind: "pull_request", branch: text(args.branch), title: text(args.title), body: (text(args.body) ?? "").slice(0, EXCERPT_CHARS) } };
+    return { projectId, repo, preview: { kind: "pull_request", branch: text(args.branch), title: text(args.title), body: (text(args.body) ?? "").slice(0, EXCERPT_CHARS) } };
   }
-  return { projectId, preview: null };
+  return { projectId, repo, preview: null };
 }

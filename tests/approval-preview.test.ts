@@ -17,17 +17,19 @@ describe("previews of approvals", () => {
     expect(files[0]?.excerpt.split("\n")).toHaveLength(40);
     expect(files[1]).toMatchObject({ path: "alt.md", delete: true });
     expect(approvalPreview("repo_open_pull_request", JSON.stringify({ args: { branch: "agent/x", title: "CI", body: "Fügt CI hinzu" } })).preview).toEqual({ kind: "pull_request", branch: "agent/x", title: "CI", body: "Fügt CI hinzu" });
-    expect(approvalPreview("repo_create", "kaputt")).toEqual({ projectId: null, preview: null });
+    expect(approvalPreview("repo_create", "kaputt")).toEqual({ projectId: null, repo: null, preview: null });
   });
 
   it("comes with every pending approval the API lists", async () => {
     const { request, db } = apiHarness();
+    await db.prepare("INSERT INTO tasks (id, tenant_id, project_id, title, status) VALUES ('k1', 'owner', 'uguroezdamar', 'Severity', 'in_progress')").run();
+    await db.prepare("INSERT INTO threads (id, tenant_id, agent_id, project_id, title, created_by, seat_id) VALUES ('t1', 'owner', 'developer', 'uguroezdamar', 'x', 'test', 'node:pc')").run();
     await db
-      .prepare("INSERT INTO approvals (id, tenant_id, agent_id, action, details, status) VALUES ('11111111-1111-4111-8111-111111111111', 'owner', 'developer', 'repo_commit_files', ?, 'pending')")
-      .bind(JSON.stringify({ projectId: "mein-neues-projekt", args: { branch: "agent/a", message: "m", files: [{ path: "README.md", content: "# Titel" }] } }))
+      .prepare("INSERT INTO approvals (id, tenant_id, agent_id, thread_id, task_id, action, details, status) VALUES ('11111111-1111-4111-8111-111111111111', 'owner', 'developer', 't1', 'k1', 'repo_commit_files', ?, 'pending')")
+      .bind(JSON.stringify({ projectId: "mein-neues-projekt", repo: "ugur/neu", args: { branch: "agent/a", message: "m", files: [{ path: "README.md", content: "# Titel" }] } }))
       .run();
-    const [approval] = (await request("/api/approvals")).body as { projectId: string; preview: { kind: string; files: { path: string }[] } }[];
-    expect(approval?.projectId).toBe("mein-neues-projekt");
+    const [approval] = (await request("/api/approvals")).body as { projectId: string; repo: string; taskId: string; seatId: string; preview: { kind: string; files: { path: string }[] } }[];
+    expect(approval).toMatchObject({ projectId: "mein-neues-projekt", repo: "ugur/neu", taskId: "k1", seatId: "node:pc" });
     expect(approval?.preview.files.map((file) => file.path)).toEqual(["README.md"]);
   });
 

@@ -88,7 +88,7 @@ export const InspectorContent = memo(function InspectorContent({ selection, tab,
     case "work":
       return <WorkView title={title} tasks={tasks} projects={projects} company={scope === null} onBoard={onBoard} onSelect={onSelect} onBack={back} />;
     case "approvals":
-      return <ApprovalsView title={title} approvals={approvals} onDecided={onDecided} onBack={back} />;
+      return <ApprovalsView title={title} approvals={approvals} people={people} seats={board.seats} tasks={board.tasks} projects={projects} onSelect={onSelect} onDecided={onDecided} onBack={back} />;
     case "autonomy":
       return <AutonomyView scope={scope} projects={projects} policies={board.policies} canManage={canManage} onBack={back} />;
     case "initiatives":
