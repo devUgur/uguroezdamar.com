@@ -121,6 +121,7 @@ export function attemptLine(kind: string): string {
       timeout: "antwortet nicht",
       not_found: "nicht mehr verfügbar",
       auth: "Schlüssel abgelehnt",
+      billing: "kein Guthaben mehr",
       context: "Gespräch zu lang",
       no_tools: "ohne Werkzeuge",
       rejected: "lehnt die Anfrage ab",

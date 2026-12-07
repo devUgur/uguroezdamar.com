@@ -23,10 +23,14 @@ const MAX_RETRY_AFTER_MS = 6 * 60 * 60 * 1000;
 const BASE_COOLDOWN_MS: Partial<Record<AttemptKind, number>> = { rate_limit: 30_000, outage: 20_000, timeout: 60_000 };
 const NOT_FOUND_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 const AUTH_COOLDOWN_MS = 60 * 60 * 1000;
+/** An empty account is topped up by hand; until then its paid models wait, and every half hour one try finds out. */
+const BILLING_COOLDOWN_MS = 30 * 60 * 1000;
 /** The row of a provider as a whole: a refused key or an account-wide rate limit affects all its models. */
 export const PROVIDER_ROW = "";
 /** The row of a provider's free quota as a whole: a spent daily quota of free requests affects all its free models. */
 export const FREE_ROW = ":free";
+/** The row of a provider's paid models as a whole: an account without credit affects all of them, not its free ones. */
+export const PAID_ROW = ":paid";
 /** A daily quota is waited out to its reset, a little more than a day at most. */
 const MAX_DAILY_WAIT_MS = 26 * 60 * 60 * 1000;
 
@@ -39,6 +43,8 @@ export type AttemptKind =
   | "timeout"
   /** The key was refused: the whole provider waits. */
   | "auth"
+  /** The account has no credit left (402, "Insufficient Balance"): its paid models wait, its free ones still answer. */
+  | "billing"
   /** The provider does not know the model (renamed or retired). */
   | "not_found"
   /** The prompt was too long for this model. */
@@ -59,6 +65,8 @@ export interface AttemptOutcome {
   /** A daily quota ran out: the model (or, with scope "free", every free model of the provider) waits until then. */
   until?: number;
   scope?: QuotaScope;
+  /** The model costs nothing for this tenant (a refused credit then concerns the whole provider). */
+  free?: boolean;
   /** Estimated prompt size, to learn a context window from a refusal. */
   promptTokens?: number;
   /** The request offered tools. */
@@ -133,7 +141,8 @@ export function learnedQuality(stats: ModelStats | undefined, prior: number): nu
   return (QUALITY_PRIOR_WEIGHT * prior + good) / (QUALITY_PRIOR_WEIGHT + good + bad);
 }
 
-export type QuotaScope = "model" | "free";
+/** What a spent quota or credit holds back: the one model, the provider's free models, or its paid ones. */
+export type QuotaScope = "model" | "free" | "paid";
 
 /** The next time `hour`:00 UTC comes round. */
 function nextUtcHour(now: number, hour: number): number {
@@ -170,6 +179,11 @@ export function classifyError(error: unknown, now = Date.now()): { kind: Attempt
   let retryAfterMs = error instanceof ModelError ? error.retryAfterMs : undefined;
   const message = error instanceof Error ? `${error.name} ${error.message}` : String(error);
   if (/timeout|timed out|aborted/i.test(message) && (status === undefined || status === 408)) return { kind: "timeout", status };
+  // No credit left (07.12.2026: DeepSeek 402 "Insufficient Balance", OpenRouter 402 "exceed your available credits"). Read
+  // as a refused request, two of them ended the step as "the request is at fault" before any other provider was asked.
+  // OpenAI says the same with a 429 ("insufficient_quota"), which no waiting cures either. Not "check your plan and billing":
+  // Gemini's ordinary free-tier 429 says that too.
+  if (status === 402 || /insufficient[_ ](?:balance|quota|credits?|funds)|exceed your available credits/i.test(message)) return { kind: "billing", status, scope: "paid" };
   if (status === 401 || status === 403) return { kind: "auth", status };
   // 410: the provider retired the model (NVIDIA, Qwen3 Coder 480B, 07.12.2026); it is as gone as a 404.
   if (status === 404 || status === 410) return { kind: "not_found", status };
@@ -240,6 +254,10 @@ export function observe(previous: ModelStats, outcome: AttemptOutcome): ModelSta
     case "auth":
       next.failed += 1;
       next.cooldownUntil = now + AUTH_COOLDOWN_MS;
+      break;
+    case "billing":
+      // The account's fault, not the model's: only the wait is learned.
+      next.cooldownUntil = now + BILLING_COOLDOWN_MS;
       break;
     case "context":
       // Not the model's fault: only its window is learned.

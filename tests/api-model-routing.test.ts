@@ -449,6 +449,40 @@ describe("router in free mode", () => {
     expect(busyWaitMs((failed as Error).message)).toBeNull();
   });
 
+  it("leaves the paid models of an account without credit out and asks the others, instead of blaming the request (07.12.2026)", async () => {
+    // DeepSeek and OpenRouter both said 402; read as two refusals of the request, the step ended after three attempts.
+    const empty = (host: string) => new Response(JSON.stringify({ error: { message: host === "api.deepseek.com" ? "Insufficient Balance" : "This request would exceed your available credits", code: 402 } }), { status: 402 });
+    const calls = stubProviders((model, host) => (host === "api.deepseek.com" || (host === "openrouter.ai" && !model.endsWith(":free")) ? empty(host) : host === "openrouter.ai" ? answer(`von ${model}`) : new Response('{"title":"Gone"}', { status: 410 })));
+    const { call, env } = setup({ AI: { run: async () => { throw new Error("Workers AI ist gerade nicht erreichbar"); } } } as Partial<Env>);
+    for (const [id, apiKey] of [["deepseek", "sk-deepseek-test-0000"], ["openrouter", OPENROUTER_KEY], ["nvidia", NVIDIA_KEY]] as const) await call(`/api/providers/${id}/key`, { method: "PUT", body: { apiKey }, scopes: "providers:write" });
+    await call("/api/models/routing", { method: "PUT", body: { mode: "auto", maxAttempts: 12 }, scopes: "providers:write" });
+    expect(classifyError(new ModelError('deepseek 402: {"error":{"message":"Insufficient Balance"}}', "deepseek", 402))).toMatchObject({ kind: "billing", scope: "paid" });
+    // Gemini's ordinary limit names billing as well; it stays a limit.
+    expect(classifyError(new ModelError("gemini 429: You exceeded your current quota, please check your plan and billing details", "gemini", 429)).kind).toBe("rate_limit");
+
+    for (const random of [0.01, 0.5, 0.99]) {
+      calls.length = 0;
+      const result = await (await ModelRouter.load(env, "owner", { random: () => random })).chat("coder", { messages: [{ role: "user", content: "x" }] });
+      expect(result.target.model.endsWith(":free")).toBe(true);
+      expect(calls.filter((entry) => entry.host === "openrouter.ai" && !entry.model.endsWith(":free")).length).toBeLessThanOrEqual(1);
+      expect(calls.filter((entry) => entry.host === "api.deepseek.com").length).toBeLessThanOrEqual(1);
+    }
+    // The next steps know it: the empty accounts' paid models wait, the free ones do not.
+    const health = (await call("/api/models/health")).body as { health: { provider: string; model: string; cooldownUntil: number | null }[] };
+    expect(health.health.find((entry) => entry.provider === "deepseek" && entry.model === ":paid")?.cooldownUntil).toBeGreaterThan(Date.now() + 60_000);
+  });
+
+  it("fails with the empty accounts named when no model with credit is left, without calling the models busy", async () => {
+    stubProviders((_model, host) => (host === "api.deepseek.com" ? new Response('{"error":{"message":"Insufficient Balance"}}', { status: 402 }) : new Response('{"title":"Gone"}', { status: 410 })));
+    const { call, env } = setup({ AI: { run: async () => { throw new ModelError("Workers AI 402: insufficient credits", "workers-ai", 402); } } } as Partial<Env>);
+    await call("/api/providers/deepseek/key", { method: "PUT", body: { apiKey: "sk-deepseek-test-0000" }, scopes: "providers:write" });
+    await call("/api/models/routing", { method: "PUT", body: { mode: "auto" }, scopes: "providers:write" });
+    const failed = await (await ModelRouter.load(env, "owner", { random: () => 0.5 })).chat("coder", { messages: [{ role: "user", content: "x" }] }).catch((error: Error) => error);
+    expect(failed).toBeInstanceOf(ModelError);
+    expect((failed as Error).message).toContain("Insufficient Balance");
+    expect((failed as Error).message).not.toContain(MODELS_BUSY);
+  });
+
   it("a key marked as free tier makes a paid provider's models free for this tenant", async () => {
     stubProviders(() => answer("x"));
     const { call } = setup();
