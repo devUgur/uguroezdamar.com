@@ -7,7 +7,7 @@ import { isProfileId, type ProfileId, PROFILES } from "../profiles/catalog.ts";
 import { OWNER_TENANT } from "../tenancy.ts";
 import { effectiveLimits } from "../work/limits.ts";
 import { BLUEPRINTS, type BlueprintId, blueprintsFor, DEV_BRANCH, devWorker, isBlueprintId, WORKFLOW_TAG } from "./blueprints.ts";
-import { FactoryError, findRepository, githubAccount } from "./providers.ts";
+import { FactoryError, findRepository, githubAccount, workflowPublished } from "./providers.ts";
 import type { Provider, ResourceKind } from "./store.ts";
 import { groupNames, listGroups } from "./vault.ts";
 
@@ -165,6 +165,16 @@ export async function planProject(env: Env, tenantId: string, spec: ProjectSpec,
   if (groups.length !== spec.groups.length) problems.push({ text: "Eine gewählte Variablengruppe gibt es nicht mehr.", blocks: true });
   if (blueprint.environment) {
     if (!env.DEFAULT_REPO) problems.push({ text: "Das Repository der Plattform ist nicht konfiguriert (DEFAULT_REPO); daraus ruft das Projekt seinen Ablauf.", blocks: true });
+    else if (account) {
+      try {
+        if (!(await workflowPublished(env, tenantId, env.DEFAULT_REPO, WORKFLOW_TAG))) {
+          problems.push({ text: `Der Ablauf der Plattform ist unter dem Tag ${WORKFLOW_TAG} noch nicht veröffentlicht (${env.DEFAULT_REPO}). Ohne ihn startet im neuen Repository kein Deployment.`, blocks: true });
+        }
+      } catch (error) {
+        if (!(error instanceof FactoryError)) throw error;
+        problems.push({ text: error.message, blocks: true });
+      }
+    }
     const missing = await missingVariables(env, tenantId, groups.map((group) => group.id), blueprint.needs);
     if (missing.length) {
       problems.push({

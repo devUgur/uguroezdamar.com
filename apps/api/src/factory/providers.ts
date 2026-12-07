@@ -90,6 +90,18 @@ export async function findRepository(env: Env, tenantId: string, fullName: strin
   return asRepo(found.body);
 }
 
+/**
+ * Whether the platform's deploy workflow is published under this tag. A project that calls a tag that is not there
+ * gets no run at all: GitHub refuses the caller, no deployment is reported, and the factory would wait for a dev
+ * address that never comes.
+ */
+export async function workflowPublished(env: Env, tenantId: string, platformRepo: string, tag: string): Promise<boolean> {
+  const found = await github<{ message?: string }>(ownToken(env, tenantId), `/repos/${platformRepo}/git/ref/tags/${tag}`);
+  if (found.status === 404) return false;
+  if (!found.ok) throw refusal(`Tag ${tag} in ${platformRepo} lesen`, found);
+  return true;
+}
+
 /** Creates the repository with a first commit, or returns the one this run already made. */
 export async function createRepository(env: Env, tenantId: string, input: { owner: string; name: string; description: string; private: boolean }): Promise<RepoFacts> {
   const existing = await findRepository(env, tenantId, `${input.owner}/${input.name}`);

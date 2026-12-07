@@ -39,6 +39,8 @@ interface FakeRepo {
 function world() {
   const repos = new Map<string, FakeRepo>();
   const workers = new Set<string>();
+  /** Tags of the platform's own repository: the deploy workflow a new project calls is published as one. */
+  const tags = new Set(["env-v2"]);
   const calls: { method: string; url: string }[] = [];
   /** Answers placed before the world's own: a test makes one call fail this way. */
   const faults: ((url: string, method: string) => Response | null)[] = [];
@@ -61,6 +63,8 @@ function world() {
     }
     const path = url.replace("https://api.github.com", "");
     if (path === "/user") return json({ login: "devUgur" });
+    const tag = path.match(/^\/repos\/devUgur\/uguroezdamar\.com\/git\/ref\/tags\/(.+)$/);
+    if (tag) return tags.has(tag[1] as string) ? json({ ref: `refs/tags/${tag[1]}` }) : json({ message: "Not Found" }, 404);
     if (path === "/user/repos" && method === "POST") {
       const name = String(body.name);
       const repo: FakeRepo = { id: 1000 + repos.size, name, full_name: `devUgur/${name}`, html_url: `https://github.com/devUgur/${name}`, private: body.private !== false, archived: false, default_branch: "main", refs: new Map([["main", "m".repeat(40)]]), files: new Map() };
@@ -91,7 +95,7 @@ function world() {
     }
     return json({ message: "Not Found" }, 404);
   }));
-  return { repos, workers, calls, faults, cloudflareAuth: () => cloudflareAuth, count: (method: string, part: string) => calls.filter((call) => call.method === method && call.url.includes(part)).length };
+  return { repos, workers, tags, calls, faults, cloudflareAuth: () => cloudflareAuth, count: (method: string, part: string) => calls.filter((call) => call.method === method && call.url.includes(part)).length };
 }
 
 interface RunBody {
@@ -207,7 +211,14 @@ describe("the plan of a new project", () => {
     expect(refused.body.error).toContain("Noch nicht freigebbar");
     expect(h.gh.count("POST", "/user/repos")).toBe(0);
 
-    const planned = (await h.plan(h.answers({ groups: [await h.hosting()] }))).body.run;
+    // The starter calls the platform's deploy workflow by tag. A tag that is not published would start no run at all.
+    const groups = [await h.hosting()];
+    h.gh.tags.clear();
+    const untagged = (await h.plan(h.answers({ groups, name: "Ohne Ablauf" }))).body.run;
+    expect(untagged.plan.problems).toEqual([expect.objectContaining({ blocks: true, text: expect.stringContaining("env-v2 noch nicht veröffentlicht") })]);
+    h.gh.tags.add("env-v2");
+
+    const planned = (await h.plan(h.answers({ groups }))).body.run;
     expect(planned.plan.problems).toEqual([]);
     expect(planned.plan).toMatchObject({ repo: "devUgur/terminbuch", vault: "https://api.test" });
     expect(planned.plan.resources.map((entry) => `${entry.provider}:${entry.kind}:${entry.name}`)).toEqual([
