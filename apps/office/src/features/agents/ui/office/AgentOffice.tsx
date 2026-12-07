@@ -9,9 +9,11 @@ import { useSettingsShown } from "@/src/lib/settingsShown";
 import { DRAWER_MS } from "@/src/ui/menuFrame";
 import { useStage } from "@/src/ui/stage";
 import { equipmentOf, type OfficeOutside } from "../../links";
-import type { OfficeBoard, OfficeRoom } from "../../types";
+import type { AgentEvent, OfficeBoard, OfficeRoom } from "../../types";
 import { BoardDialog } from "../board/BoardDialog";
-import { bubblesByPerson, withAsks } from "../bubbles/bubbles";
+import { bubblesByPerson, goalOf, withAsks, type ShownBubble } from "../bubbles/bubbles";
+import { useDoing } from "../bubbles/useDoing";
+import { NowList, type NowTarget } from "../hud/NowList";
 import { bubbleFilterOf } from "../bubbles/filter";
 import { useSpeechBubbles } from "../bubbles/useSpeechBubbles";
 import { ChatsDialog } from "../chat/ChatsDialog";
@@ -108,7 +110,19 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
   // Known only with the seats, which come with the data; the bubbles ask at the moment somebody speaks.
   const [chosen, setChosen] = useState<string | null>(null);
   const speech = useSpeechBubbles(bubbleFilter, chosen);
-  const { board, tasks, counts, waiting, tickets, approvals, people, states, absent, signs, simulation, team, live, feed, asks, reload, decide } = useOfficeData(room, initialBoard, liveOrigin, scope, speech.push, (delta, speaker) => speech.write(speaker, delta.text, delta.threadId), equipmentOf(projects, outside));
+  // What everybody does now, for the list "Gerade aktiv": fed by the same events, whatever the bubbles show.
+  const now = useDoing();
+  const { push: pushSpeech, write: writeSpeech } = speech;
+  const { push: pushDoing, write: writeDoing } = now;
+  const onEvent = useCallback((event: AgentEvent, speaker: string | null) => {
+    pushSpeech(event, speaker);
+    pushDoing(event, speaker);
+  }, [pushSpeech, pushDoing]);
+  const onDelta = useCallback((delta: { text: string; threadId?: string }, speaker: string) => {
+    writeSpeech(speaker, delta.text, delta.threadId);
+    writeDoing(speaker, delta.threadId);
+  }, [writeSpeech, writeDoing]);
+  const { board, tasks, counts, waiting, tickets, approvals, people, states, absent, signs, simulation, team, live, feed, asks, reload, decide } = useOfficeData(room, initialBoard, liveOrigin, scope, onEvent, onDelta, equipmentOf(projects, outside));
   const [canDraw, giveUp] = useCanDraw();
   const [worldReady, setWorldReady] = useState(false);
   const markReady = useCallback(() => setWorldReady(true), []);
@@ -155,7 +169,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
   const selected = people.find((person) => person.id === selectedId) ?? null;
   if (chosen !== selectedId) setChosen(selectedId);
   const bubbles = useMemo(
-    () => (bubbleFilter ? withAsks(bubblesByPerson(speech.bubbles, bubbleFilter, selectedId), asks) : null),
+    () => (bubbleFilter ? withAsks(bubblesByPerson(speech.bubbles, bubbleFilter, selectedId), asks, bubbleFilter.compact) : null),
     [bubbleFilter, speech.bubbles, selectedId, asks],
   );
 
@@ -237,6 +251,14 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
   const openLogOf = useEvent((id: string) => actOn(id, { kind: "open", tab: "log" }));
   const openLog = useEvent(() => selected && actOn(selected.id, { kind: "open", tab: "log" }));
   const hideStream = useEvent(() => setPrefs({ stream: false }));
+  const hideNow = useEvent(() => setPrefs({ nowList: false }));
+  /** A bubble or a row of "Gerade aktiv" leads where it is about: the approvals, the conversation, or the history. */
+  const openTarget = useEvent(({ personId, goal, threadId }: NowTarget) => {
+    if (goal === "approvals") openApprovals();
+    else if (goal === "thread" && threadId) openThread(threadId);
+    else openLogOf(personId);
+  });
+  const openBubble = useEvent((bubble: ShownBubble) => openTarget({ personId: bubble.agentId, goal: goalOf(bubble), threadId: bubble.threadId ?? null }));
   const closeFigure = useEvent(() => setClick(null));
   const actOnFigure = useEvent((action: AgentAction) => click && actOn(click.id, action));
   const here = useMemo(() => <ScopeSwitch projects={projects} look="title" />, [projects]);
@@ -262,7 +284,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
         onCover={cover}
         world={
           agents.length ? (
-            <OfficeWorld agents={people} states={states} simulation={simulation} team={team} selectedId={follow} onSelect={pick} onMenu={setClick} board={wallBoard} projects={projectWall} work={work} reasons={reasons} scope={scope} onServers={openServers} equipment={equipment} signs={deskSigns} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} onReady={markReady} onFailure={giveUp} bubbles={bubbles} onBubble={openLogOf} />
+            <OfficeWorld agents={people} states={states} simulation={simulation} team={team} selectedId={follow} onSelect={pick} onMenu={setClick} board={wallBoard} projects={projectWall} work={work} reasons={reasons} scope={scope} onServers={openServers} equipment={equipment} signs={deskSigns} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} onReady={markReady} onFailure={giveUp} bubbles={bubbles} onBubble={openBubble} />
           ) : (
             <Empty className="h-full">
               <EmptyHeader>
@@ -319,17 +341,23 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
               <TeamMenu team={crew} scope={scope} simulation={simulation} onPick={pick} onAction={actOn} onOverview={seeAll} />
               {prefs ? <ViewMenu prefs={prefs} canDraw={canDraw !== false} camera={camera} agents={people} onChange={setPrefs} /> : null}
             </TopBar>
-            {/* Who is selected, under the bar on the right: the way to the inspector, where it opens. It steps aside
-                while a window is to be seen, as the row at the bottom does: it would lie over the window. */}
-            {open || sheetShown ? null : (
+            {/* Under the bar: on the left who works on what right now, on the right who is selected, the way to the
+                inspector, where it opens. Both step aside while a window is to be seen, as the row at the bottom does:
+                they would lie over the window. */}
+            {sheetShown ? null : (
               <div
                 inert={covered}
                 className={cn(
-                  "pointer-events-none mt-2 flex justify-end transition-[opacity,translate] duration-300 ease-out empty:hidden motion-reduce:transition-none",
+                  "pointer-events-none mt-2 flex items-start gap-2 transition-[opacity,translate] duration-300 ease-out motion-reduce:transition-none",
                   covered && "-translate-y-2 opacity-0 *:pointer-events-none!",
                 )}
               >
-                <InspectorPill agent={selected} state={selected ? states[selected.id] : undefined} ticket={selected ? tickets[selected.id]?.title : undefined} onOpen={openInspector} />
+                {prefs?.nowList && !phone ? <NowList people={people} states={states} doing={now.doing} asks={asks} onOpen={openTarget} onHide={hideNow} /> : null}
+                {open ? null : (
+                  <div className="ml-auto flex">
+                    <InspectorPill agent={selected} state={selected ? states[selected.id] : undefined} ticket={selected ? tickets[selected.id]?.title : undefined} onOpen={openInspector} />
+                  </div>
+                )}
               </div>
             )}
           </div>

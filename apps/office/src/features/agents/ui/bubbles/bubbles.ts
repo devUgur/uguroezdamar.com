@@ -1,4 +1,5 @@
 import type { AgentEvent } from "../../types";
+import { actionLine } from "./actions";
 
 /**
  * Speech bubbles over the figures, in the manner of a hotel game: what an agent says or does appears over its head as
@@ -19,6 +20,12 @@ export const BUBBLE_KIND_LABEL: Record<BubbleKind, string> = {
 /** How a bubble looks: plain speech, a tool at work, a message from the owner, something that needs attention. */
 export type BubbleTone = "speech" | "tool" | "order" | "alert";
 
+/**
+ * Where a click on a bubble leads: the approvals for an approval, the history of the person for what they did or an
+ * error, and the conversation for what was said in it.
+ */
+export type BubbleGoal = "approvals" | "log" | "thread";
+
 /** Ugur as the one spoken to. */
 export const OWNER = "owner";
 
@@ -33,6 +40,16 @@ export interface Bubble {
   projectId?: string | null;
   /** Whom it is said to: a person, an agent, or OWNER. */
   to?: string | null;
+  /** The conversation it was said in. */
+  threadId?: string | null;
+  /** Where a click leads; missing: see `goalOf`. */
+  goal?: BubbleGoal;
+}
+
+/** Where a click on `bubble` leads: words go to their conversation when it is known, everything else to the history. */
+export function goalOf(bubble: Pick<Bubble, "kind" | "goal" | "threadId">): BubbleGoal {
+  if (bubble.goal) return bubble.goal;
+  return (bubble.kind === "speech" || bubble.kind === "order") && bubble.threadId ? "thread" : "log";
 }
 
 export interface ShownBubble extends Bubble {
@@ -78,6 +95,10 @@ export const BUBBLE_QUICK_PAUSE_MS = 300;
 const QUICK_FROM = 3;
 /** The rows over one head, enough to reach the top of a large window; whatever moves beyond the last leaves. */
 export const MAX_SHOWN = 28;
+/** Compact: the lines over one head, the newest at the bottom; older ones leave instead of rising to the top. */
+export const COMPACT_ROWS = 3;
+/** Compact: a text becomes this many lines at most. */
+export const COMPACT_PARTS = 2;
 /** What waits beyond this is old news: the oldest waiting bubble is dropped. */
 export const MAX_QUEUED = 14;
 /** One bubble is four lines at most (the width is in SpeechBubbles.tsx): longer text is said in several. */
@@ -182,16 +203,14 @@ export function argumentHint(args: unknown): string {
 }
 
 function toolLine(tool: unknown, args: unknown): string {
-  const hint = argumentHint(args);
-  const name = cut(tool, 40) || "Werkzeug";
-  return hint ? `${name} · ${hint}` : name;
+  return actionLine(tool, args, argumentHint(args));
 }
 
-const LOCAL_PHASE: Record<string, string> = {
+export const LOCAL_PHASE: Record<string, string> = {
   started: "fängt lokal an",
-  committed: "Commit ist fertig",
+  committed: "hat committet",
   discarded: "verwirft die Änderung",
-  lost: "Verbindung zum Rechner verloren",
+  lost: "hat die Verbindung zum Rechner verloren",
 };
 
 /** What Ugur wrote, without the note the office adds for the agent about who else got it (actions.ts: forTeam, forGroup). */
@@ -254,7 +273,7 @@ export function bubblesOfEvent(type: string, data: Record<string, unknown>, part
       // System notes the runtime writes itself (approvals) are no order of the owner.
       return String(data.text ?? "").startsWith("[System]") ? [] : said(ownWords(String(data.text ?? "")), "order", "order", 3);
     case "approval_requested":
-      return one("status", "alert", cut(`Braucht deine Freigabe: ${String(data.summary ?? data.tool ?? "")}`.trim()));
+      return [{ kind: "status", tone: "alert", goal: "approvals", text: cut(`Braucht deine Freigabe: ${String(data.summary ?? data.tool ?? "")}`.trim()) }];
     case "error":
       return one("status", "alert", cut(`Fehler: ${String(data.message ?? "unbekannt")}`));
     case "budget_blocked":
@@ -274,7 +293,7 @@ export function bubbleOfEvent(type: string, data: Record<string, unknown>): Draf
 /** The bubbles of a live event over `speaker`, numbered by `nextId`. */
 export function bubblesOf(event: AgentEvent, nextId: () => number, speaker = event.agentId, parts = BUBBLE_PARTS): Bubble[] {
   if (!speaker) return [];
-  return bubblesOfEvent(event.type, event.data ?? {}, parts).map((draft) => ({ ...draft, id: nextId(), agentId: speaker, projectId: event.projectId || null }));
+  return bubblesOfEvent(event.type, event.data ?? {}, parts).map((draft) => ({ ...draft, id: nextId(), agentId: speaker, projectId: event.projectId || null, threadId: event.threadId ?? null }));
 }
 
 /** Adds a bubble to its agent's queue; the same words twice in a row are said once. */
@@ -368,6 +387,14 @@ export interface BubbleFilter {
   writing?: boolean;
   /** A long text in more bubbles, instead of ending early. */
   long?: boolean;
+  /** Only the newest few lines over a head, short, instead of a chat that rises to the top. */
+  compact?: boolean;
+}
+
+/** How many bubbles one text becomes under `filter`. */
+export function partsOf(filter: BubbleFilter | null): number {
+  if (filter?.compact) return COMPACT_PARTS;
+  return filter?.long ? BUBBLE_LONG_PARTS : BUBBLE_PARTS;
 }
 
 /** Whether a bubble of this person and kind is shown. */
@@ -381,20 +408,22 @@ export function passes(filter: BubbleFilter, person: string, kind: BubbleKind, s
 export function bubblesByPerson(state: BubbleState, filter: BubbleFilter, selected: string | null): Record<string, ShownBubble[]> {
   const result: Record<string, ShownBubble[]> = {};
   for (const [person, { shown }] of Object.entries(state)) {
-    const visible = shown.filter((bubble) => passes(filter, person, bubble.kind, selected));
+    const passing = shown.filter((bubble) => passes(filter, person, bubble.kind, selected));
+    // Compact: the newest few only, one under the other; older ones are gone instead of rising over the others.
+    const visible = filter.compact ? passing.filter((bubble) => !bubble.leaving).slice(-COMPACT_ROWS) : passing;
     if (visible.length) result[person] = visible;
   }
   return result;
 }
 
 /** Whoever waits for an approval says so until it is decided; with everybody silent, too, as nothing goes on without it. */
-export function withAsks(bubbles: Readonly<Record<string, readonly ShownBubble[]>>, asks: Readonly<Record<string, readonly { id: string; summary: string | null; action: string; projectId?: string | null }[]>>): Record<string, readonly ShownBubble[]> {
+export function withAsks(bubbles: Readonly<Record<string, readonly ShownBubble[]>>, asks: Readonly<Record<string, readonly { id: string; summary: string | null; action: string; projectId?: string | null }[]>>, compact = false): Record<string, readonly ShownBubble[]> {
   const result: Record<string, readonly ShownBubble[]> = { ...bubbles };
   for (const [person, [first]] of Object.entries(asks)) {
     if (!first) continue;
-    const ask: ShownBubble = { id: -2, agentId: person, kind: "status", tone: "alert", text: cut(`Wartet auf deine Freigabe: ${first.summary ?? first.action}`), bornAt: 0, sticky: true, to: OWNER, projectId: first.projectId };
+    const ask: ShownBubble = { id: -2, agentId: person, kind: "status", tone: "alert", text: cut(`Wartet auf deine Freigabe: ${first.summary ?? first.action}`), bornAt: 0, sticky: true, to: OWNER, projectId: first.projectId, goal: "approvals" };
     // The event of the request said the same: once is enough.
-    result[person] = [...(result[person] ?? []).filter((bubble) => bubble.kind !== "status"), ask].slice(-MAX_SHOWN);
+    result[person] = [...(result[person] ?? []).filter((bubble) => bubble.kind !== "status"), ask].slice(-(compact ? COMPACT_ROWS : MAX_SHOWN));
   }
   return result;
 }

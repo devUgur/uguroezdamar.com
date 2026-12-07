@@ -3,14 +3,16 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Button, ThemeToggle, TooltipProvider } from "@ugur/ui";
 import { equipmentOf, linksOf, type OfficeOutside } from "../../links";
-import { TASK_STATUSES, type AgentSummary } from "../../types";
+import { TASK_STATUSES, type AgentEvent, type AgentSummary, type Approval } from "../../types";
 import { countByStatus } from "../board/board";
 import { bubblesByPerson } from "../bubbles/bubbles";
 import { bubbleFilterOf } from "../bubbles/filter";
 import { sampleEvents, sampleStream } from "../bubbles/samples";
+import { useDoing } from "../bubbles/useDoing";
 import { useSpeechBubbles } from "../bubbles/useSpeechBubbles";
 import { CommandBar } from "../command/CommandBar";
 import { CameraDock } from "../hud/CameraDock";
+import { NowList } from "../hud/NowList";
 import { OfficeWorld, useCanDraw } from "../hud/OfficeWorld";
 import { PlacesMenu } from "../hud/PlacesMenu";
 import { useStagePrefs } from "../hud/useStagePrefs";
@@ -27,6 +29,9 @@ function sample(id: string, name: string, role: string, x: number, y: number): A
 }
 
 /** The team as the migrations of the API seed it. */
+/** The lab asks for no approvals. */
+const NO_ASKS: Readonly<Record<string, readonly Approval[]>> = {};
+
 const TEAM = [
   sample("chef", "Assistent", "ceo", 1, 1),
   sample("product-owner", "Product Owner", "product-analyst", 2, 1),
@@ -85,7 +90,16 @@ export function WorldLab() {
   const speech = useSpeechBubbles(bubbleFilter, selectedId);
   const bubbles = useMemo(() => (bubbleFilter ? bubblesByPerson(speech.bubbles, bubbleFilter, selectedId) : null), [bubbleFilter, speech.bubbles, selectedId]);
   /** An answer as a real run sends it: text in bursts, then the events that store it. */
-  const { push, write } = speech;
+  const { doing, push: pushDoing, write: writeDoing } = useDoing();
+  const { push: pushSpeech, write: writeSpeech } = speech;
+  const push = useCallback((event: AgentEvent) => {
+    pushSpeech(event);
+    pushDoing(event);
+  }, [pushSpeech, pushDoing]);
+  const write = useCallback((agentId: string, text: string) => {
+    writeSpeech(agentId, text);
+    writeDoing(agentId);
+  }, [writeSpeech, writeDoing]);
   const writeAnswer = useCallback(() => {
     const { agentId, steps } = sampleStream(selectedId ?? undefined);
     for (const { after, event, text } of steps) setTimeout(() => (event ? push(event) : write(agentId, text ?? "")), after);
@@ -106,7 +120,7 @@ export function WorldLab() {
           <Button variant="secondary" size="sm" onClick={() => setLarge((value) => !value)}>
             {large ? "kleines Team" : "großes Team"}
           </Button>
-          <Button variant="secondary" size="sm" disabled={!prefs?.bubbles} title={prefs?.bubbles ? undefined : "Erst unter Ansicht einschalten"} onClick={() => sampleEvents().forEach((event) => speech.push(event))}>
+          <Button variant="secondary" size="sm" disabled={!prefs?.bubbles} title={prefs?.bubbles ? undefined : "Erst unter Ansicht einschalten"} onClick={() => sampleEvents().forEach(push)}>
             Sprechblasen-Szene
           </Button>
           <Button variant="secondary" size="sm" disabled={!prefs?.bubbles} title={prefs?.bubbles ? "Eine Antwort, live geschrieben wie von einem Modell" : "Erst unter Ansicht einschalten"} onClick={writeAnswer}>
@@ -117,6 +131,11 @@ export function WorldLab() {
         </div>
         <div className="relative min-h-0 flex-1">
           <OfficeWorld agents={agents} states={states} simulation={simulation} team={team} selectedId={selectedId} onSelect={select} onMenu={({ id }) => select(id)} board={board} projects={projects} equipment={equipment} work={NO_WORK} reasons={reasons} scope={null} signs={NO_SIGNS} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} onFailure={giveUp} bubbles={bubbles} />
+          {prefs?.nowList ? (
+            <div className="absolute top-3 left-3">
+              <NowList people={agents} states={states} doing={doing} asks={NO_ASKS} onOpen={() => undefined} onHide={() => setPrefs({ nowList: false })} />
+            </div>
+          ) : null}
           <div className="absolute bottom-3 left-3 flex gap-2">
             <PlacesMenu simulation={simulation} agents={agents} camera={camera} onSelect={select} onAction={() => undefined} />
             <CameraDock camera={camera} />

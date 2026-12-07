@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AgentEvent } from "../../types";
-import { advance, BUBBLE_LONG_PARTS, BUBBLE_PARTS, bubblesOf, endsWriting, enqueue, passes, sentences, type Bubble, type BubbleFilter, type BubbleState } from "./bubbles";
+import { advance, bubblesOf, endsWriting, enqueue, partsOf, passes, sentences, type Bubble, type BubbleFilter, type BubbleState } from "./bubbles";
 import { beginsAnew, newVoice, release, speak, unsaid, VOICE_IDLE_MS, wordsOf, written, type Voice } from "./voice";
 
 /** How often the bubbles move on. */
@@ -39,8 +39,8 @@ export function useSpeechBubbles(filter: BubbleFilter | null, selected: string |
     (voice: Voice, how: "sentences" | "all" | "over" = "sentences", more = "") => {
       const { ready, rest } = release(voice.rest, how !== "sentences");
       const pieces = sentences(more ? `${ready}\n${more}` : ready);
-      const line = (text: string): Bubble => ({ id: (ids.current += 1), agentId: voice.speaker, kind: "speech", tone: "speech", text, projectId: voice.projectId });
-      const said = speak(store.current, { ...voice, rest }, pieces, line, latest.current.filter?.long ? BUBBLE_LONG_PARTS : BUBBLE_PARTS, Date.now());
+      const line = (text: string): Bubble => ({ id: (ids.current += 1), agentId: voice.speaker, kind: "speech", tone: "speech", text, projectId: voice.projectId, threadId: voice.threadId ?? null });
+      const said = speak(store.current, { ...voice, rest }, pieces, line, partsOf(latest.current.filter), Date.now());
       voices.current.set(voice.speaker, how === "over" ? { ...said.voice, open: null, closed: true } : said.voice);
       commit(said.state);
     },
@@ -63,9 +63,9 @@ export function useSpeechBubbles(filter: BubbleFilter | null, selected: string |
       }
       if (voice && !voice.closed && (endsWriting(event.type, data) || beginsAnew(event.type))) say(voice, "over");
       if (beginsAnew(event.type)) voices.current.delete(speaker);
-      const said = bubblesOf(event, () => (ids.current += 1), speaker, current.long ? BUBBLE_LONG_PARTS : BUBBLE_PARTS).filter((bubble) => passes(current, bubble.agentId, bubble.kind, chosen));
+      const said = bubblesOf(event, () => (ids.current += 1), speaker, partsOf(current)).filter((bubble) => passes(current, bubble.agentId, bubble.kind, chosen));
       // Words that come stored right away are known, too: the same text right after (the answer of a coder) is not said twice.
-      if (words) voices.current.set(speaker, { ...newVoice(speaker, event.projectId, Date.now()), all: words, closed: true });
+      if (words) voices.current.set(speaker, { ...newVoice(speaker, event.projectId, Date.now(), event.threadId ?? null), all: words, closed: true });
       if (said.length) commit(said.reduce(enqueue, store.current));
     },
     [commit, say],
@@ -77,7 +77,7 @@ export function useSpeechBubbles(filter: BubbleFilter | null, selected: string |
       if (!current || current.writing === false || !passes(current, speaker, "speech", chosen)) return;
       const now = Date.now();
       const before = voices.current.get(speaker);
-      const voice = before && !before.closed ? before : newVoice(speaker, projects.current.get(threadId ?? "") ?? null, now);
+      const voice = before && !before.closed ? before : newVoice(speaker, projects.current.get(threadId ?? "") ?? null, now, threadId ?? null);
       say(written(voice, text, now));
     },
     [say],

@@ -12,7 +12,9 @@ import {
   bubblesOf,
   bubblesOfEvent,
   bubblesByPerson,
+  COMPACT_ROWS,
   cut,
+  goalOf,
   endsWriting,
   enqueue,
   extend,
@@ -31,6 +33,8 @@ import {
 } from "../apps/office/src/features/agents/ui/bubbles/bubbles.ts";
 import { defaultRecipients, followSelection, recipientLabel, runsFor, toggleRecipient } from "../apps/office/src/features/agents/ui/command/recipients.ts";
 import { bubbleFilterOf } from "../apps/office/src/features/agents/ui/bubbles/filter.ts";
+import { actionLine } from "../apps/office/src/features/agents/ui/bubbles/actions.ts";
+import { doingAfter, doingOfEvent, writingNow } from "../apps/office/src/features/agents/ui/bubbles/doing.ts";
 import { newVoice, release, speak, unsaid, wordsOf, written, type Voice } from "../apps/office/src/features/agents/ui/bubbles/voice.ts";
 import { DEFAULT_PREFS, parsePrefs, speakersOf, withSpeakers } from "../apps/office/src/features/agents/ui/hud/stagePrefs.ts";
 
@@ -50,8 +54,41 @@ describe("speech bubbles from events", () => {
   it("says what a tool works on", () => {
     expect(argumentHint('{"path":"README.md","limit":4}')).toBe("README.md");
     expect(argumentHint("kein json")).toBe("");
-    expect(bubbleOfEvent("tool_call", { tool: "repo_read_file", args: '{"path":"a.ts"}' })).toEqual({ kind: "action", tone: "tool", text: "repo_read_file · a.ts" });
-    expect(bubbleOfEvent("coder_step", { kind: "tool_call", tool: "Edit", args: { file_path: "b.ts" } })?.text).toBe("Edit · b.ts");
+    expect(bubbleOfEvent("tool_call", { tool: "repo_read_file", args: '{"path":"a.ts"}' })).toEqual({ kind: "action", tone: "tool", text: "liest a.ts" });
+    expect(bubbleOfEvent("coder_step", { kind: "tool_call", tool: "Edit", args: { file_path: "src/b.ts" } })?.text).toBe("ändert b.ts");
+  });
+
+  it("says what a tool does in a few words", () => {
+    expect(actionLine("Read", { file_path: "apps/site/app/page.tsx" })).toBe("liest app/page.tsx");
+    expect(actionLine("Grep", '{"pattern":"useDoing"}')).toBe("sucht „useDoing“");
+    expect(actionLine("repo_commit_files", { files: [{}, {}, {}] })).toBe("committet 3 Dateien");
+    expect(actionLine("repo_open_pull_request", { title: "Blasen kompakt" })).toBe("öffnet Pull Request: Blasen kompakt");
+    expect(actionLine("WebFetch", { url: "https://www.example.com/a" })).toBe("liest example.com");
+    expect(actionLine("mcp__github__create_issue", {}, "Titel")).toBe("nutzt create issue · Titel");
+    expect(actionLine(undefined, {})).toBe("nutzt ein Werkzeug");
+  });
+
+  it("leads a click where the bubble is about", () => {
+    const [approval] = bubblesOfEvent("approval_requested", { summary: "Deploy" });
+    expect(approval && goalOf(approval)).toBe("approvals");
+    const [error] = bubblesOfEvent("error", { message: "kaputt" });
+    expect(error && goalOf(error)).toBe("log");
+    const said = bubblesOf({ id: 1, ts: 0, type: "message", agentId: "chef", threadId: "t1", data: { text: "Fertig." } }, () => 1);
+    expect(said[0] && goalOf(said[0])).toBe("thread");
+    expect(goalOf({ kind: "speech" })).toBe("log");
+  });
+
+  it("knows what somebody does now, and keeps it until something else", () => {
+    const event = (type: string, data: Record<string, unknown>, threadId = "t1") => ({ id: 1, ts: 0, type, agentId: "chef", threadId, data });
+    let doing = doingAfter({}, event("tool_call", { tool: "Read", args: { file_path: "a.ts" } }), "chef", 1);
+    expect(doing.chef).toMatchObject({ text: "liest a.ts", goal: "log", threadId: "t1", at: 1 });
+    expect(doingAfter(doing, event("tool_result", {}), "chef", 2)).toBe(doing);
+    doing = writingNow(doing, "chef", "t1", 3);
+    expect(doing.chef).toMatchObject({ text: "schreibt eine Antwort", goal: "thread" });
+    expect(writingNow(doing, "chef", "t1", 4)).toBe(doing);
+    doing = doingAfter(doing, event("approval_requested", { summary: "Deploy" }), "chef", 5);
+    expect(doing.chef).toMatchObject({ goal: "approvals", tone: "alert" });
+    expect(doingOfEvent("user_message", { text: "[System] Freigabe erteilt" })).toBeNull();
   });
 
   it("turns speech, orders and trouble into bubbles and leaves the rest out", () => {
@@ -215,6 +252,21 @@ describe("bubbles one after another", () => {
     // An agent's id mutes it at every seat, a person's only there.
     expect(passes({ ...filter, muted: ["developer"] }, "developer@cloud", "speech", null)).toBe(false);
     expect(passes({ ...filter, muted: ["developer@node:1"] }, "developer@cloud", "speech", null)).toBe(true);
+  });
+
+  it("shows only the newest few lines when compact, and compact is the default", () => {
+    expect(bubbleFilterOf(DEFAULT_PREFS)?.compact).toBe(true);
+    const filter = bubbleFilterOf({ ...DEFAULT_PREFS, ...withSpeakers("all") })!;
+    expect(parsePrefs(JSON.stringify({ bubbleDensity: "chat" })).bubbleDensity).toBe("chat");
+    expect(parsePrefs(JSON.stringify({ bubbleDensity: "laut" })).bubbleDensity).toBe("compact");
+    let state: BubbleState = {};
+    let now = 10_000;
+    for (let id = 1; id <= 6; id += 1) state = advance(enqueue(state, bubble(id)), (now += 2_000));
+    expect(bubblesByPerson(state, filter, null).chef?.map((entry) => entry.id)).toEqual([4, 5, 6].slice(-COMPACT_ROWS));
+    expect(bubblesByPerson(state, { ...filter, compact: false }, null).chef).toHaveLength(6);
+    const asked = withAsks(bubblesByPerson(state, filter, null), { chef: [{ id: "a", action: "x", summary: "Deploy" }] }, true);
+    expect(asked.chef).toHaveLength(COMPACT_ROWS);
+    expect(asked.chef?.at(-1)).toMatchObject({ sticky: true, goal: "approvals" });
   });
 
   it("speaks only for the selection when everybody else is silent", () => {

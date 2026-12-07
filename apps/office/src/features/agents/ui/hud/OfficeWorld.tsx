@@ -89,8 +89,8 @@ interface OfficeWorldProps {
   onFailure: () => void;
   /** Speech bubbles by person; null while they are switched off. */
   bubbles: Readonly<Record<string, readonly ShownBubble[]>> | null;
-  /** A double click on somebody's bubble: their history is asked for. */
-  onBubble?: (personId: string) => void;
+  /** A click on somebody's bubble: it leads where the bubble says (`goalOf`). */
+  onBubble?: (bubble: ShownBubble) => void;
   /** The project everybody works in, by person. */
   work: Readonly<Record<string, string | null>>;
   /** Why whoever is free has no work, by person (masterplan R3). */
@@ -134,7 +134,7 @@ export const OfficeWorld = memo(function OfficeWorld({ agents, states, simulatio
       <SceneBoundary onError={onFailure}>
         <OfficeScene team={team} simulation={simulation} selectedId={selectedId} onSelect={onSelect} onMenu={onMenu} onHover={hover} follow={prefs.cameraFollow} labels={labels} camera={camera} insets={insets} quality={prefs.quality} onReady={markReady} board={board} projects={projects} signs={signs} onServers={onServers} equipment={equipment} />
       </SceneBoundary>
-      <FigureLabels agents={agents} states={states} simulation={simulation} selectedId={selectedId} hoveredId={hoveredId} elements={labels} mode={prefs.names} bubbles={bubbles} work={work} reasons={reasons} scope={scope} onBubble={onBubble} />
+      <FigureLabels agents={agents} states={states} simulation={simulation} selectedId={selectedId} hoveredId={hoveredId} elements={labels} mode={prefs.names} bubbles={bubbles} work={work} reasons={reasons} scope={scope} onBubble={onBubble} compact={prefs.bubbleDensity === "compact"} />
       {/* The same office, drawn at once: it is there before the scene is, and gives way to it. */}
       {fading ? (
         <div className={cn("absolute inset-0 z-20 bg-muted pt-16 pb-16 transition-opacity duration-500", FREE, ready && "pointer-events-none opacity-0")}>

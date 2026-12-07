@@ -8,6 +8,8 @@ import { BUBBLE_CHARS, enqueue, extend, plain, type Bubble, type BubbleState } f
 export interface Voice {
   speaker: string;
   projectId?: string | null;
+  /** The conversation it is written in. */
+  threadId?: string | null;
   /** Everything written in this text, to know it again when it is stored. */
   all: string;
   /** Written but not said yet: a sentence that has not ended. */
@@ -29,8 +31,8 @@ export const VOICE_IDLE_MS = 2_500;
 /** Enough of a text to know it again. */
 const PROBE_CHARS = 48;
 
-export function newVoice(speaker: string, projectId: string | null | undefined, now: number): Voice {
-  return { speaker, projectId, all: "", rest: "", open: null, lines: 0, at: now };
+export function newVoice(speaker: string, projectId: string | null | undefined, now: number, threadId: string | null = null): Voice {
+  return { speaker, projectId, threadId, all: "", rest: "", open: null, lines: 0, at: now };
 }
 
 /** `voice` after `text` more was written. */

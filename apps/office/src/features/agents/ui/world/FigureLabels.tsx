@@ -28,8 +28,10 @@ interface LabelProps {
   bubbles: readonly ShownBubble[] | undefined;
   /** Names by person, for whoever a bubble is said to. */
   names: Readonly<Record<string, string>>;
-  /** A double click on a bubble. */
-  onOpen?: (personId: string) => void;
+  /** A click on a bubble. */
+  onOpen?: (bubble: ShownBubble) => void;
+  /** Only the newest few short lines over the head. */
+  compact: boolean;
   /** Only the bubbles: the names are switched off. */
   nameless: boolean;
   /** The project of the ticket at hand. */
@@ -45,11 +47,14 @@ interface LabelProps {
 const NONE: readonly ShownBubble[] = [];
 
 /** Agents on a pause show only their name, so work stands out. */
-const Label = memo(function Label({ agent, state, simulation, selected, hovered, elements, bubbles, names, onOpen, nameless, projectId, elsewhere, talk, reason }: LabelProps) {
+const Label = memo(function Label({ agent, state, simulation, selected, hovered, elements, bubbles, names, onOpen, compact, nameless, projectId, elsewhere, talk, reason }: LabelProps) {
   const caption = useCaption(simulation, agent.id);
   const activity = state?.activity ?? "idle";
   const detailed = activity !== "idle" || caption === "handoff" || caption === "toMeeting" || selected || hovered || talk !== null;
   const why = activity === "idle" && (selected || hovered) && !talk ? reason : null;
+  // Compact: one line over every head, so neighbours do not cover each other; whoever is chosen or under the pointer
+  // shows the few before it, too.
+  const lines = bubbles && compact && !selected && !hovered ? bubbles.slice(-1) : bubbles;
   return (
     <div
       ref={(element) => {
@@ -58,7 +63,7 @@ const Label = memo(function Label({ agent, state, simulation, selected, hovered,
       }}
       className={cn("invisible absolute left-0 top-0 flex flex-col items-center gap-1 whitespace-nowrap will-change-transform select-none", detailed && "z-10", elsewhere && !selected && "opacity-45")}
     >
-      {bubbles ? <SpeechBubbles bubbles={bubbles} speaker={agent} names={names} onOpen={onOpen} /> : null}
+      {lines ? <SpeechBubbles bubbles={lines} speaker={agent} names={names} onOpen={onOpen} compact={compact} /> : null}
       {!bubbles && state?.bubble ? <div className="max-w-56 truncate rounded-md border border-border bg-card px-2 py-1 text-xs shadow-sm">{state.bubble}</div> : null}
       {activity === "waiting" ? <span className="text-xl font-bold leading-none text-primary">!</span> : null}
       {talk ? (
@@ -99,12 +104,14 @@ interface FigureLabelsProps {
   /** Why whoever is free has no work, by person. */
   reasons?: Readonly<Record<string, WaitReason>>;
   scope: OfficeScope;
-  /** A double click on somebody's bubble: their history is asked for. */
-  onBubble?: (personId: string) => void;
+  /** A click on somebody's bubble: where it leads is the bubble's (`goalOf`). */
+  onBubble?: (bubble: ShownBubble) => void;
+  /** Only the newest few short lines over a head. */
+  compact?: boolean;
 }
 
 /** Name, state and speech bubble of every figure as ordinary DOM above the 3D canvas; the scene moves them. */
-export function FigureLabels({ agents, states, simulation, selectedId, hoveredId, elements, mode, bubbles, work, reasons, scope, onBubble }: FigureLabelsProps) {
+export function FigureLabels({ agents, states, simulation, selectedId, hoveredId, elements, mode, bubbles, work, reasons, scope, onBubble, compact = false }: FigureLabelsProps) {
   const talk = useTalkPresence();
   const named = (id: string) => wearsName({ mode, selected: id === selectedId, hovered: id === hoveredId, busy: (states[id]?.activity ?? "idle") !== "idle" });
   // Whoever speaks or waits for the owner is shown also without a name: then only the bubbles or the "!".
@@ -125,6 +132,7 @@ export function FigureLabels({ agents, states, simulation, selectedId, hoveredId
           bubbles={bubbles ? (bubbles[agent.id] ?? NONE) : undefined}
           names={names}
           onOpen={onBubble}
+          compact={compact}
           nameless={!named(agent.id) && talk?.partner !== agent.id}
           projectId={work[agent.id] ?? null}
           talk={talk?.partner === agent.id ? talk.part : null}
