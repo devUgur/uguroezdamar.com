@@ -36,8 +36,10 @@ interface ClassRule {
   levels: Record<AutonomyLevel, Verdict>;
   /** Never automatic, whatever the project says: the global limit of ADR 0040. */
   hard?: boolean;
-  /** For a hard class: what the owner can approve once in place of every single action; nothing implements it yet. */
+  /** For a hard class: what the owner can approve once in place of every single action. */
   frame?: string;
+  /** Whether that frame exists: until then the class only says what is planned. */
+  framed?: boolean;
 }
 
 export const CLASSES: Record<ActionClass, ClassRule> = {
@@ -56,7 +58,7 @@ export const CLASSES: Record<ActionClass, ClassRule> = {
   publish: { label: "Nach außen veröffentlichen (Beitrag, Video, Paket)", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true, frame: "Ein Redaktionsplan, den du je Kanal freigibst, kann die einzelne Freigabe ersetzen." },
   secrets: { label: "Variablen und Secrets setzen oder ändern", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
   spend: { label: "Ein einzelner bezahlter Auftrag (Bild, Stimme, Rendern)", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true, frame: "Ein Geldrahmen, den du je Projekt freigibst, kann die einzelne Freigabe ersetzen." },
-  infra: { label: "Eine Ressource bei einem Anbieter anlegen oder löschen", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true, frame: "Die Freigabe am Anfang der Projektfabrik nennt, was entsteht, und gilt für genau das." },
+  infra: { label: "Eine Ressource bei einem Anbieter anlegen oder löschen", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true, frame: "Die Freigabe am Anfang der Projektfabrik nennt, was entsteht, und gilt für genau das.", framed: true },
 };
 
 const rank = (level: AutonomyLevel) => AUTONOMY_LEVELS.indexOf(level);

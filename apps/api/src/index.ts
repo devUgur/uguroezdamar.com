@@ -21,6 +21,7 @@ import { handleInbox } from "./github/inbox.ts";
 import type { BackgroundPort } from "./platform/ports.ts";
 import { handleGithubWebhook } from "./github/webhook.ts";
 import { handlePlugins } from "./plugins/routes.ts";
+import { handleFactory } from "./factory/routes.ts";
 import { handleVariables, handleVariablesExport } from "./variables/routes.ts";
 import { wakeAutopilot } from "./work/wake.ts";
 import { listRepositories, ProjectError, registerProject, unregisterProject } from "./projects/repositories.ts";
@@ -507,6 +508,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   if (variables) return variables;
   const plugins = await handlePlugins(request, env, caller, path);
   if (plugins) return plugins;
+  const factory = await handleFactory(request, env, caller, path, url);
+  if (factory) return factory;
   const githubApp = await handleGithubAppRoutes(request, env, caller, path, url.origin);
   if (githubApp) return githubApp;
   const inbox = await handleInbox(request, env, caller, path, url);

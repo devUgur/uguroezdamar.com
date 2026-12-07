@@ -1,6 +1,7 @@
 import type { Env } from "../env.ts";
 import { type Incident, openIncidents } from "../environments/incidents.ts";
 import { emit } from "../events.ts";
+import { advanceWaiting } from "../factory/runs.ts";
 import { continueAfterDev, workflowCaller } from "../workflow/engine.ts";
 import { createTask } from "./tasks.ts";
 import { transitionTask } from "./transition.ts";
@@ -67,6 +68,8 @@ export async function followDev(env: Env, tenantId: string, projectId: string): 
     await closeIncident(env, tenantId, incident, "App nicht mehr im Projekt");
     result.closed.push(incident.app);
   }
+  // A run of the factory that waits for this project's first dev address looks again (factory/provision.ts, step "dev").
+  await advanceWaiting(env, tenantId, projectId);
   if (result.closed.length && !(await openIncidents(env, tenantId, projectId)).length) {
     result.merged = (await continueAfterDev(env, tenantId, projectId)).merged;
   }

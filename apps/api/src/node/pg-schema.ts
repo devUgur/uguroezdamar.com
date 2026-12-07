@@ -12,7 +12,7 @@ import { applyMigrations } from "./sql.ts";
  */
 
 /** Tables whose code orders by SQLite's implicit rowid; Postgres gets an identity column of that name. */
-const ROWID_TABLES = new Set(["tasks", "workflow_steps"]);
+const ROWID_TABLES = new Set(["tasks", "workflow_steps", "workflow_runs"]);
 
 const FTS_INDEX = "CREATE INDEX knowledge_fts_search ON knowledge_fts USING GIN (to_tsvector('simple', coalesce(heading, '') || ' ' || coalesce(text, '')));";
 
