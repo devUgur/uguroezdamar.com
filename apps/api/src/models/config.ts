@@ -82,6 +82,16 @@ export interface ProviderConfig {
   reasoningStyle?: "openai" | "openrouter";
   /** False: never chosen by automatic routing, only when picked by name (own GPUs with cold starts). */
   autoRoute?: boolean;
+  /**
+   * Rate limits count per model, not per account (Gemini: requests per day per project and model). A 429 of one model
+   * then says nothing about the next, and does not take the provider out of the step.
+   */
+  limitsPerModel?: boolean;
+  /**
+   * Thinking models want each tool call's thought signature back on the next turn (Gemini 3:
+   * `extra_content.google.thought_signature`); without one they refuse the request with 400.
+   */
+  thoughtSignatures?: boolean;
 }
 
 /** Assumed price of a paid model without a known price: deliberately high, so an unknown model cannot run up a bill. */
@@ -260,6 +270,10 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
       baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
       gatewayPath: "google-ai-studio/v1beta/openai",
       apiKeySecret: "GEMINI_API_KEY",
+      // 07.12.2026: a 429 of a model without free quota took all of Gemini out of the step, and a missing thought
+      // signature failed every step after the first tool call (400); see models/openai-compatible.ts.
+      limitsPerModel: true,
+      thoughtSignatures: true,
       reasoningEffort: true,
       free: "all",
     },

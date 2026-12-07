@@ -308,6 +308,32 @@ describe("router in free mode", () => {
     expect(calls.filter((entry) => entry.host === "integrate.api.nvidia.com").length).toBeGreaterThanOrEqual(3);
   });
 
+  it("keeps trying Gemini after a 429, because its limits count per model (07.12.2026)", async () => {
+    // Two Gemini models without free quota answered 429; before, that took all of Gemini out of the step and its flash
+    // models, which had quota left, were never tried.
+    const quota = (limit: number) => new Response(JSON.stringify([{ error: { code: 429, message: `You exceeded your current quota. Quota exceeded for metric: generate_content_free_tier_requests, limit: ${limit}` } }]), { status: 429 });
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input instanceof Request ? input.url : input));
+      if (url.pathname.endsWith("/models")) return new Response(JSON.stringify({ data: ["gemini-omni-1.2-flash", "gemini-omni-1.1-flash", "gemini-3.1-flash-live-preview", "gemini-flash-latest"].map((id) => ({ id })) }), { status: 200 });
+      const model = String((JSON.parse(String(init?.body ?? "{}")) as { model?: string }).model);
+      calls.push(model);
+      // The first two models called are out of quota, the third answers.
+      return calls.length > 2 ? answer(`von ${model}`) : quota(20);
+    }));
+    const { call, env } = setup({ AI: { run: async () => { throw new Error("Workers AI ist gerade nicht erreichbar"); } } } as Partial<Env>);
+    await call("/api/providers/gemini/key", { method: "PUT", body: { apiKey: "AIza-test-key-0000" }, scopes: "providers:write" });
+    await call("/api/models/routing", { method: "PUT", body: { mode: "free" }, scopes: "providers:write" });
+    expect(classifyError(new ModelError("gemini 429: ... limit: 0, model: x", "gemini", 429)).kind).toBe("not_found");
+    expect(classifyError(new ModelError("gemini 429: ... limit: 20, model: x", "gemini", 429)).kind).toBe("rate_limit");
+
+    const result = await (await ModelRouter.load(env, "owner", { random: () => 0.5 })).chat("coder", { messages: [{ role: "user", content: "x" }] });
+    expect(result.target.provider).toBe("gemini");
+    expect(calls).toHaveLength(3);
+    // A model that only speaks over a WebSocket is no candidate.
+    expect(calls).not.toContain("gemini-3.1-flash-live-preview");
+  });
+
   it("a key marked as free tier makes a paid provider's models free for this tenant", async () => {
     stubProviders(() => answer("x"));
     const { call } = setup();

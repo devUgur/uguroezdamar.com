@@ -137,6 +137,8 @@ export function classifyError(error: unknown): { kind: AttemptKind; status?: num
   // 410: the provider retired the model (NVIDIA, Qwen3 Coder 480B, 07.12.2026); it is as gone as a 404.
   if (status === 404 || status === 410) return { kind: "not_found", status };
   if (status === 408 || status === 504) return { kind: "timeout", status };
+  // A quota of nought: this key may not use the model at all (Gemini's pro models in the free tier); waiting does not help.
+  if (status === 429 && /\blimit:\s*0\b/.test(message)) return { kind: "not_found", status };
   if (status === 429) return { kind: "rate_limit", status, retryAfterMs };
   if (status === undefined || status >= 500) return { kind: "outage", status, retryAfterMs };
   if (/context|too long|too many tokens|maximum.{0,40}tokens|token limit|prompt is too large|reduce the length/i.test(message)) return { kind: "context", status };

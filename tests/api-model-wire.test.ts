@@ -51,3 +51,44 @@ describe("an empty answer", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("what a thinking model wants back (07.12.2026)", () => {
+  it("returns Gemini's thought signature with its tool call, and a stand-in for a call another model made", async () => {
+    const { fromWire, SKIP_SIGNATURE, toWire } = await import("../apps/api/src/models/openai-compatible.ts");
+    const answer = fromWire({ role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "repo_read_file", arguments: "{}" }, extra_content: { google: { thought_signature: "sig-1" } } }] }, "gemini");
+    expect(answer.raw).toEqual({ provider: "gemini", content: { extras: { c1: { google: { thought_signature: "sig-1" } } } } });
+    expect(toWire(answer, undefined, "gemini", true).tool_calls).toEqual([{ id: "c1", type: "function", function: { name: "repo_read_file", arguments: "{}" }, extra_content: { google: { thought_signature: "sig-1" } } }]);
+    // Made by another model: Gemini would refuse it without any signature.
+    const foreign = { role: "assistant" as const, content: null, toolCalls: [{ id: "a", name: "x", arguments: "{}" }, { id: "b", name: "y", arguments: "{}" }] };
+    expect((toWire(foreign, undefined, "gemini", true).tool_calls as { extra_content?: unknown }[]).map((call) => call.extra_content)).toEqual([{ google: { thought_signature: SKIP_SIGNATURE } }, undefined]);
+    // Other providers get neither the signature nor the stand-in.
+    expect(toWire(answer, undefined, "deepseek", false).tool_calls).toEqual([{ id: "c1", type: "function", function: { name: "repo_read_file", arguments: "{}" } }]);
+  });
+
+  it("keeps DeepSeek's reasoning of a streamed tool call and sends it back", async () => {
+    const { ModelRouter } = await import("../apps/api/src/models/router.ts");
+    const { toWire } = await import("../apps/api/src/models/openai-compatible.ts");
+    const chunks = [{ choices: [{ delta: { reasoning_content: "Erst lesen, " } }] }, { choices: [{ delta: { reasoning_content: "dann ändern." } }] }, { choices: [{ delta: { tool_calls: [{ index: 0, id: "t1", function: { name: "repo_read_file", arguments: "{}" } }] }, finish_reason: "tool_calls" }] }];
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(`${chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("")}data: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } })));
+    const env = { CONFIG: { get: async () => null }, DEEPSEEK_API_KEY: "k", MODEL_VIA_GATEWAY: "false" } as unknown as import("../apps/api/src/env.ts").Env;
+    const result = await (await ModelRouter.load(env)).chat("coder", { messages: [{ role: "user", content: "Hi" }], tools: [{ name: "repo_read_file", description: "", parameters: {} }] }, { preferred: { provider: "deepseek", model: "deepseek-v4-pro" }, onDelta: () => undefined });
+    expect(result.message.raw).toEqual({ provider: "deepseek", content: { reasoning: "Erst lesen, dann ändern." } });
+    expect(toWire(result.message, undefined, "deepseek").reasoning_content).toBe("Erst lesen, dann ändern.");
+    expect(toWire(result.message, undefined, "gemini").reasoning_content).toBeUndefined();
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("the error of a step without a model", () => {
+  it("names every model it called and counts those it left out", async () => {
+    const { summarizeAttempts } = await import("../apps/api/src/models/router.ts");
+    const { isChatModel } = await import("../apps/api/src/models/discover.ts");
+    const below = Array.from({ length: 300 }, (_, index) => `gemini/m${index}: unter der Mindestqualität der Rolle (0.45 < 0.77)`);
+    const text = summarizeAttempts([...below, "openrouter/x: kostenpflichtig (Free-Modus)", "nvidia/kimi: nvidia: timeout, no answer within 45000 ms"]);
+    expect(text).toBe("nvidia/kimi: nvidia: timeout, no answer within 45000 ms | 300 Modelle unter der Mindestqualität der Rolle (z. B. gemini/m0, gemini/m1, gemini/m2) | openrouter/x: kostenpflichtig (Free-Modus)");
+    expect(isChatModel("gemini-3.1-flash-live-preview")).toBe(false);
+    expect(isChatModel("gemini-4-live")).toBe(false);
+    expect(isChatModel("gemini-flash-latest")).toBe(true);
+    expect(isChatModel("meta/llama-3.3-70b-instruct")).toBe(true);
+  });
+});

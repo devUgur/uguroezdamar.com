@@ -6,13 +6,35 @@ interface WireToolCall {
   id?: string;
   type?: string;
   function?: { name?: string; arguments?: string | Record<string, unknown> };
+  /** Provider fields beside the call (Gemini: `{ google: { thought_signature } }`); they go back unchanged. */
+  extra_content?: Record<string, unknown>;
 }
 
 interface WireMessage {
   role?: string;
   content?: string | null;
   tool_calls?: WireToolCall[];
+  /** DeepSeek's thinking; in thinking mode it has to come back with the tool calls it led to. */
+  reasoning_content?: string | null;
 }
+
+/**
+ * What a provider wants back on the next turn beyond text and tool calls, kept in ChatMessage.raw under the provider's
+ * name: DeepSeek's reasoning, and each tool call's extra fields (Gemini's thought signature) by the call's id.
+ */
+interface ReturnedContent {
+  reasoning?: string;
+  extras?: Record<string, Record<string, unknown>>;
+}
+
+/**
+ * Gemini's documented stand-in for a missing thought signature: for tool calls another model made, or that were
+ * stored before signatures were kept. Without any signature Gemini 3 refuses the whole request.
+ */
+export const SKIP_SIGNATURE = "skip_thought_signature_validator";
+
+/** Reasoning kept for the next turn; beyond it the thinking is cut (DeepSeek only checks that it is there). */
+const KEPT_REASONING = 60_000;
 
 interface WireUsage {
   prompt_tokens?: number;
@@ -29,7 +51,7 @@ interface WireResponse {
 }
 
 interface WireChunk {
-  choices?: { delta?: WireMessage & { reasoning_content?: string | null }; finish_reason?: string | null }[];
+  choices?: { delta?: WireMessage; finish_reason?: string | null }[];
   usage?: WireUsage;
 }
 
@@ -45,7 +67,7 @@ export class OpenAICompatibleModel implements ModelPort {
     private readonly baseUrl: string,
     private readonly apiKey: string | undefined,
     private readonly extraHeaders: Record<string, string> = {},
-    private readonly options: { shortToolCallIds?: boolean; reasoningEffort?: boolean; reasoningStyle?: "openai" | "openrouter" } = {},
+    private readonly options: { shortToolCallIds?: boolean; reasoningEffort?: boolean; reasoningStyle?: "openai" | "openrouter"; thoughtSignatures?: boolean } = {},
   ) {}
 
   available(): boolean {
@@ -73,7 +95,7 @@ export class OpenAICompatibleModel implements ModelPort {
   private async send(request: ChatRequest, onDelta?: (text: string) => void): Promise<ChatResult> {
     const body = {
       model: request.model,
-      messages: request.messages.map((message) => toWire(message, this.options.shortToolCallIds ? shortId : undefined)),
+      messages: request.messages.map((message) => toWire(message, this.options.shortToolCallIds ? shortId : undefined, this.provider, this.options.thoughtSignatures)),
       tools: request.tools?.length ? request.tools.map((tool) => ({ type: "function", function: tool })) : undefined,
       tool_choice: request.toolChoice === "none" && request.tools?.length ? "none" : undefined,
       temperature: request.temperature,
@@ -107,7 +129,8 @@ export class OpenAICompatibleModel implements ModelPort {
     }
 
     if (!response.ok) {
-      throw new ModelError(`${this.provider} ${response.status}: ${(await response.text()).slice(0, 500)}`, this.provider, response.status, retryAfter(response.headers.get("retry-after")));
+      // Long enough for the details after the message (Gemini names the quota and its limit there).
+      throw new ModelError(`${this.provider} ${response.status}: ${(await response.text()).slice(0, 1_500)}`, this.provider, response.status, retryAfter(response.headers.get("retry-after")));
     }
     if (onDelta && response.body && (response.headers.get("content-type") ?? "").includes("text/event-stream")) {
       return readStream(response.body, onDelta, this.provider);
@@ -116,7 +139,7 @@ export class OpenAICompatibleModel implements ModelPort {
     const data = JSON.parse(await response.text()) as WireResponse;
     const message = data.choices?.[0]?.message;
     if (!message) throw new ModelError(`${this.provider}: response without a message`, this.provider);
-    return { message: fromWire(message), usage: usageOf(data.usage) };
+    return { message: fromWire(message, this.provider), usage: usageOf(data.usage) };
   }
 }
 
@@ -144,8 +167,8 @@ async function readStream(body: ReadableStream<Uint8Array>, onDelta: (text: stri
   let content = "";
   let usage: Usage = { inputTokens: 0, outputTokens: 0 };
   let finish: string | null = null;
-  let reasoning = 0;
-  const calls = new Map<number, { id?: string; name: string; arguments: string }>();
+  let reasoning = "";
+  const calls = new Map<number, { id?: string; name: string; arguments: string; extra?: Record<string, unknown> }>();
 
   const handle = (line: string) => {
     if (!line.startsWith("data:")) return;
@@ -161,7 +184,7 @@ async function readStream(body: ReadableStream<Uint8Array>, onDelta: (text: stri
     finish = chunk.choices?.[0]?.finish_reason ?? finish;
     const delta = chunk.choices?.[0]?.delta;
     if (!delta) return;
-    if (delta.reasoning_content) reasoning += delta.reasoning_content.length;
+    if (delta.reasoning_content && reasoning.length < KEPT_REASONING) reasoning += delta.reasoning_content;
     if (delta.content) {
       content += delta.content;
       onDelta(delta.content);
@@ -173,6 +196,7 @@ async function readStream(body: ReadableStream<Uint8Array>, onDelta: (text: stri
       if (call.function?.name) current.name += call.function.name;
       const args = call.function?.arguments;
       if (args !== undefined) current.arguments += typeof args === "string" ? args : JSON.stringify(args);
+      if (call.extra_content && typeof call.extra_content === "object") current.extra = call.extra_content;
       calls.set(index, current);
     }
   };
@@ -187,18 +211,34 @@ async function readStream(body: ReadableStream<Uint8Array>, onDelta: (text: stri
   }
   if (buffer) handle(buffer);
 
-  const toolCalls: ToolCall[] = [...calls.entries()]
+  const named = [...calls.entries()]
     .sort(([a], [b]) => a - b)
     .filter(([, call]) => call.name)
-    .map(([index, call]) => ({ id: call.id ?? `call_${Date.now()}_${index}`, name: call.name, arguments: call.arguments || "{}" }));
+    .map(([index, call]) => ({ id: call.id ?? `call_${Date.now()}_${index}`, name: call.name, arguments: call.arguments || "{}", extra: call.extra }));
+  const toolCalls: ToolCall[] = named.map(({ id, name, arguments: args }) => ({ id, name, arguments: args }));
   if (!content && !toolCalls.length) {
     // Name why: "length" with reasoning means the limit went to thinking, not that the provider failed.
-    throw new EmptyResponseError(`${provider}: empty stream (finish=${finish ?? "none"}, reasoning=${reasoning}, out=${usage.outputTokens})`, provider, finish === "length", usage);
+    throw new EmptyResponseError(`${provider}: empty stream (finish=${finish ?? "none"}, reasoning=${reasoning.length}, out=${usage.outputTokens})`, provider, finish === "length", usage);
   }
+  const raw = returned(provider, reasoning, named);
   return {
-    message: { role: "assistant", content: content || null, toolCalls: toolCalls.length ? toolCalls : undefined },
+    message: { role: "assistant", content: content || null, toolCalls: toolCalls.length ? toolCalls : undefined, ...(raw ? { raw } : {}) },
     usage,
   };
+}
+
+/** What the provider wants back with this answer, or undefined when nothing: only an answer with tool calls needs it. */
+function returned(provider: string, reasoning: string, calls: readonly { id: string; extra?: Record<string, unknown> }[]): ChatMessage["raw"] {
+  if (!calls.length) return undefined;
+  const extras = Object.fromEntries(calls.filter((call) => call.extra).map((call) => [call.id, call.extra as Record<string, unknown>]));
+  const content: ReturnedContent = { ...(reasoning ? { reasoning: reasoning.slice(0, KEPT_REASONING) } : {}), ...(Object.keys(extras).length ? { extras } : {}) };
+  return Object.keys(content).length ? { provider, content } : undefined;
+}
+
+function returnedOf(message: ChatMessage, provider: string | undefined): ReturnedContent {
+  if (!provider || message.raw?.provider !== provider) return {};
+  const content = message.raw.content;
+  return content && typeof content === "object" ? (content as ReturnedContent) : {};
 }
 
 /**
@@ -215,33 +255,44 @@ export function shortId(id: string): string {
   return (a.toString(36).padStart(7, "0") + b.toString(36)).slice(0, 9).padEnd(9, "0");
 }
 
-function toWire(message: ChatMessage, mapId: (id: string) => string = (id) => id): Record<string, unknown> {
+/**
+ * A message in the OpenAI format for `provider`. What this provider returned with it comes back unchanged (reasoning,
+ * signatures); with `signatures`, a tool call without one (made by another model) gets Gemini's stand-in on the first
+ * call of the message, which is the one Gemini checks.
+ */
+export function toWire(message: ChatMessage, mapId: (id: string) => string = (id) => id, provider?: string, signatures = false): Record<string, unknown> {
   if (message.role === "tool") {
     return { role: "tool", tool_call_id: message.toolCallId ? mapId(message.toolCallId) : message.toolCallId, content: message.content ?? "" };
   }
   const wire: Record<string, unknown> = { role: message.role, content: message.content ?? "" };
   if (message.toolCalls?.length) {
-    wire.tool_calls = message.toolCalls.map((call) => ({
-      id: mapId(call.id),
-      type: "function",
-      function: { name: call.name, arguments: call.arguments },
-    }));
+    const { reasoning, extras = {} } = returnedOf(message, provider);
+    const signed = message.toolCalls.some((call) => extras[call.id]);
+    wire.tool_calls = message.toolCalls.map((call, index) => {
+      const extra = extras[call.id] ?? (signatures && !signed && index === 0 ? { google: { thought_signature: SKIP_SIGNATURE } } : undefined);
+      return { id: mapId(call.id), type: "function", function: { name: call.name, arguments: call.arguments }, ...(extra ? { extra_content: extra } : {}) };
+    });
+    if (reasoning) wire.reasoning_content = reasoning;
   }
   return wire;
 }
 
-export function fromWire(message: WireMessage): ChatMessage {
-  const toolCalls: ToolCall[] = (message.tool_calls ?? [])
+export function fromWire(message: WireMessage, provider = ""): ChatMessage {
+  const calls = (message.tool_calls ?? [])
     .filter((call) => call.function?.name)
     .map((call, index) => ({
       id: call.id ?? `call_${Date.now()}_${index}`,
       name: call.function?.name ?? "",
       arguments:
         typeof call.function?.arguments === "string" ? call.function.arguments : JSON.stringify(call.function?.arguments ?? {}),
+      extra: call.extra_content && typeof call.extra_content === "object" ? call.extra_content : undefined,
     }));
+  const toolCalls: ToolCall[] = calls.map(({ id, name, arguments: args }) => ({ id, name, arguments: args }));
+  const raw = provider ? returned(provider, message.reasoning_content ?? "", calls) : undefined;
   return {
     role: "assistant",
     content: message.content ?? null,
     toolCalls: toolCalls.length ? toolCalls : undefined,
+    ...(raw ? { raw } : {}),
   };
 }

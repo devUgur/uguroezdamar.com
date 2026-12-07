@@ -22,6 +22,27 @@ import { BELOW_FLOOR, planRoute, PRIVATE_REASON, type Candidate, type CandidateS
 export const PRIVATE_BLOCK = PRIVATE_REASON;
 /** Failures that concern a provider's account, not one model: two of them in a step and the provider is left out. */
 const PROVIDER_WIDE = new Set<string>(["rate_limit", "outage"]);
+
+/** Reasons a model was left out before any call; in an error they are counted, not listed (one step listed 424 models). */
+const SKIP_REASONS = [BELOW_FLOOR, "kostenpflichtig", "skipped (no credentials)", "übersprungen (Anbieter fiel in diesem Schritt aus)", PRIVATE_REASON];
+/** Up to this many of one reason stay named, model by model. */
+const NAMED_SKIPS = 3;
+
+/**
+ * The attempts of a step as its error says them: every model that was called, word for word, and those left out
+ * counted by their reason, with the first few named.
+ */
+export function summarizeAttempts(attempts: readonly string[]): string {
+  const left = new Map<string, string[]>();
+  const kept: string[] = [];
+  for (const entry of attempts) {
+    const reason = SKIP_REASONS.find((prefix) => entry.slice(entry.indexOf(": ") + 2).startsWith(prefix));
+    if (reason) left.set(reason, [...(left.get(reason) ?? []), entry]);
+    else kept.push(entry);
+  }
+  const counted = [...left].flatMap(([reason, entries]) => (entries.length <= NAMED_SKIPS ? entries : [`${entries.length} Modelle ${reason} (z. B. ${entries.slice(0, NAMED_SKIPS).map((entry) => entry.slice(0, entry.indexOf(": "))).join(", ")})`]));
+  return [...kept, ...counted].join(" | ");
+}
 /** How long an automatic attempt waits for the provider to start answering before the next model gets the step. */
 const AUTO_TIMEOUT_MS = 60_000;
 const FREE_TIMEOUT_MS = 45_000;
@@ -302,12 +323,12 @@ export class ModelRouter {
     if (!plan.targets.length) {
       if (!plan.skipped.length) throw new ModelError(`Unknown model alias "${alias}"`, "router", 400);
       if (options.privateContent && plan.skipped.some((entry) => entry.reason === PRIVATE_BLOCK)) {
-        throw new ModelError(`Dieses Projekt ist privat: Es darf nur ein Modell ohne Datenauswertung antworten (z. B. Claude, OpenAI, Workers AI oder Modal), und keines davon ist für diese Rolle eingetragen. ${attempts.join(" | ")}`, "router", 400);
+        throw new ModelError(`Dieses Projekt ist privat: Es darf nur ein Modell ohne Datenauswertung antworten (z. B. Claude, OpenAI, Workers AI oder Modal), und keines davon ist für diese Rolle eingetragen. ${summarizeAttempts(attempts)}`, "router", 400);
       }
       if (plan.skipped.some((entry) => entry.reason.startsWith(BELOW_FLOOR))) {
-        throw new ModelError(`${NO_CAPABLE_MODEL} für "${alias}": Jedes Modell mit Schlüssel liegt ${BELOW_FLOOR}. ${attempts.join(" | ")}`, "router", 503);
+        throw new ModelError(`${NO_CAPABLE_MODEL} für "${alias}": Jedes Modell mit Schlüssel liegt ${BELOW_FLOOR}. ${summarizeAttempts(attempts)}`, "router", 503);
       }
-      throw new ModelError(`Kein Modell für "${alias}" im Modus ${this.policy.mode}. ${attempts.join(" | ")}`, "router", 400);
+      throw new ModelError(`Kein Modell für "${alias}" im Modus ${this.policy.mode}. ${summarizeAttempts(attempts)}`, "router", 400);
     }
 
     const need = this.need(alias, request, options);
@@ -378,7 +399,7 @@ export class ModelRouter {
           // Two failures of one provider in one step: its account is likely exhausted; the others get the attempts. Only a
           // failure of the account counts: a retired or slow model says nothing about the next one (07.12.2026: a timeout
           // and a 410 of NVIDIA kept Kimi K2 from being tried at all).
-          if (PROVIDER_WIDE.has(classified.kind)) {
+          if (PROVIDER_WIDE.has(classified.kind) && !(classified.kind === "rate_limit" && provider?.limitsPerModel)) {
             const failures = (failuresByProvider.get(target.provider) ?? 0) + 1;
             failuresByProvider.set(target.provider, failures);
             if (failures >= 2) blocked.add(target.provider);
@@ -393,8 +414,8 @@ export class ModelRouter {
     }
     await this.learn(outcomes);
     // Nothing was tried at all: no key for any model that may take the step.
-    if (!tried) throw new ModelError(`${NO_CAPABLE_MODEL} für "${alias}": Für kein zulässiges Modell ist ein Schlüssel hinterlegt. ${attempts.join(" | ")}`, "router", 503);
-    throw new ModelError(`All models for "${alias}" failed. ${attempts.join(" | ")}`, "router", lastError instanceof ModelError ? lastError.status : undefined);
+    if (!tried) throw new ModelError(`${NO_CAPABLE_MODEL} für "${alias}": Für kein zulässiges Modell ist ein Schlüssel hinterlegt. ${summarizeAttempts(attempts)}`, "router", 503);
+    throw new ModelError(`All models for "${alias}" failed. ${summarizeAttempts(attempts)}`, "router", lastError instanceof ModelError ? lastError.status : undefined);
   }
 
   /** The order of this step. */
@@ -548,7 +569,7 @@ export class ModelRouter {
       : provider.baseUrl);
     if (!baseUrl) return undefined;
     const shortToolCallIds = provider.shortToolCallIds || provider.models?.find((entry) => entry.id === model)?.shortToolCallIds;
-    return new OpenAICompatibleModel(providerId, baseUrl, apiKey, {}, { shortToolCallIds, reasoningEffort: provider.reasoningEffort, reasoningStyle: provider.reasoningStyle });
+    return new OpenAICompatibleModel(providerId, baseUrl, apiKey, {}, { shortToolCallIds, reasoningEffort: provider.reasoningEffort, reasoningStyle: provider.reasoningStyle, thoughtSignatures: provider.thoughtSignatures });
   }
 }
 
