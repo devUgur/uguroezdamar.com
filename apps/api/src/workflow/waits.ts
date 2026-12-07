@@ -24,13 +24,16 @@ export interface WaitRow {
   branch: string | null;
   reason: string;
   cause: string | null;
+  /** No earlier than this (unix seconds); null: as soon as the reason is gone. */
+  not_before: number | null;
 }
 
-export async function parkStep(env: Env, tenantId: string, runId: string, wait: { step: string; note: string; attempt: number; branch?: string; reason: string; cause?: WaitKind }): Promise<void> {
+/** `notBefore` (ms): the step starts no earlier, whoever asks (busy models, models/port.ts). */
+export async function parkStep(env: Env, tenantId: string, runId: string, wait: { step: string; note: string; attempt: number; branch?: string; reason: string; cause?: WaitKind; notBefore?: number }): Promise<void> {
   await env.DB.prepare(
-    `INSERT INTO workflow_waits (tenant_id, run_id, step, note, attempt, branch, reason, cause) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (tenant_id, run_id) DO UPDATE SET step = excluded.step, note = excluded.note, attempt = excluded.attempt, branch = excluded.branch, reason = excluded.reason, cause = excluded.cause`,
-  ).bind(tenantId, runId, wait.step, wait.note || null, wait.attempt, wait.branch ?? null, wait.reason.slice(0, 500), wait.cause ?? "quota").run();
+    `INSERT INTO workflow_waits (tenant_id, run_id, step, note, attempt, branch, reason, cause, not_before) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (tenant_id, run_id) DO UPDATE SET step = excluded.step, note = excluded.note, attempt = excluded.attempt, branch = excluded.branch, reason = excluded.reason, cause = excluded.cause, not_before = excluded.not_before`,
+  ).bind(tenantId, runId, wait.step, wait.note || null, wait.attempt, wait.branch ?? null, wait.reason.slice(0, 500), wait.cause ?? "quota", wait.notBefore ? Math.ceil(wait.notBefore / 1000) : null).run();
 }
 
 /** Takes a waiting step out of the queue; false when someone else took it first, so it starts only once. */
@@ -42,7 +45,7 @@ export async function takeWait(env: Env, tenantId: string, runId: string): Promi
 /** The steps that wait, oldest first; without a tenant for all of them (the host's clock). */
 export async function waitingSteps(env: Env, tenantId?: string): Promise<WaitRow[]> {
   const { results } = await env.DB.prepare(
-    "/* tenant:platform */ SELECT tenant_id, run_id, step, note, attempt, branch, reason, cause FROM workflow_waits WHERE (? = '' OR tenant_id = ?) ORDER BY created_at, run_id LIMIT 20",
+    "/* tenant:platform */ SELECT tenant_id, run_id, step, note, attempt, branch, reason, cause, not_before FROM workflow_waits WHERE (? = '' OR tenant_id = ?) AND (not_before IS NULL OR not_before <= unixepoch()) ORDER BY created_at, run_id LIMIT 20",
   ).bind(tenantId ?? "", tenantId ?? "").all<WaitRow>();
   return results;
 }

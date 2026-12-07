@@ -7,7 +7,7 @@ export interface RunFailure {
   detail: string;
 }
 
-const ENDED = new Set(["error", "budget_blocked"]);
+const ENDED = new Set(["error", "budget_blocked", "models_busy"]);
 
 /**
  * The failure of the latest run, if it ended in one. A failed run stores no assistant message, so
@@ -27,6 +27,9 @@ function describe(event: AgentEvent): RunFailure {
   const raw = event.data?.message;
   const detail = typeof raw === "string" ? raw : JSON.stringify(event.data ?? {});
   if (event.type === "budget_blocked") return { title: "Das Tagesbudget dieses Agenten ist aufgebraucht.", detail };
+  if (event.type === "models_busy") {
+    return { title: "Gerade ist jedes passende Modell ausgelastet. Ein Ablauf macht von selbst weiter, sobald eines frei ist; hier kannst du es in ein paar Minuten erneut senden.", detail };
+  }
   const blocked = [...detail.matchAll(/([\w.-]+)\/[^:|]+: gesperrt \((?:strenge Datenrichtlinie|privates Repository)/g)].map((match) => match[1]);
   if (blocked.length && !/: ok\b/.test(detail)) {
     return {

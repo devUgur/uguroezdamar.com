@@ -79,6 +79,29 @@ export interface ModelPort {
  */
 export const NO_CAPABLE_MODEL = "Kein geeignetes Modell erreichbar";
 
+/**
+ * Every model that may take the step was tried and failed only for the moment: a rate limit, an outage, a timeout
+ * (07.12.2026: VS-11 ran twelve passes in a row against exhausted free tiers). Running the step again at once changes
+ * nothing; the workflow engine parks it until the first of them is free again (`busyWaitMs`).
+ */
+export const MODELS_BUSY = "Alle passenden Modelle sind gerade ausgelastet";
+/** The shortest and the longest wait of a busy step; the host's clock looks every five minutes. */
+export const BUSY_MIN_MS = 5 * 60_000;
+export const BUSY_MAX_MS = 60 * 60_000;
+
+/** The error text of a busy step, with the wait in minutes the engine reads back. */
+export function busyMessage(alias: string, waitMs: number, attempts: string): string {
+  const minutes = Math.ceil(Math.min(Math.max(waitMs, BUSY_MIN_MS), BUSY_MAX_MS) / 60_000);
+  return `${MODELS_BUSY} für "${alias}", frühestens wieder in ${minutes} min. ${attempts}`;
+}
+
+/** How long a step whose run ended with `text` should wait (ms); null when no busy model ended it. */
+export function busyWaitMs(text: string): number | null {
+  if (!text.includes(MODELS_BUSY)) return null;
+  const minutes = Number(/frühestens wieder in (\d+) min/.exec(text)?.[1]);
+  return Math.min(Math.max(Number.isFinite(minutes) ? minutes * 60_000 : 0, BUSY_MIN_MS), BUSY_MAX_MS);
+}
+
 export class ModelError extends Error {
   constructor(
     message: string,

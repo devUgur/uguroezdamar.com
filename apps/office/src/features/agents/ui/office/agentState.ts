@@ -24,6 +24,7 @@ export const ACTIVITY_BY_EVENT: Readonly<Record<string, AgentActivity>> = {
   approval_requested: "waiting",
   error: "error",
   budget_blocked: "error",
+  models_busy: "idle",
   message: "idle",
   stopped: "idle",
 };

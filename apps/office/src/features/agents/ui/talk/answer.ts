@@ -86,6 +86,7 @@ export function heardEvent(answer: Answer, type: string, data: Record<string, un
     case "approval_requested":
       return ended(answer, APPROVAL_NOTE);
     case "error":
+    case "models_busy":
       return ended(answer, FAILED_NOTE);
     case "budget_blocked":
       return ended(answer, LIMIT_NOTE);

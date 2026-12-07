@@ -180,7 +180,7 @@ export class Conversation {
     if (this.stale) {
       // Only a new step, or the end of the run, brings the partner back into the conversation.
       if (type === "thinking") this.stale = false;
-      else if (type !== "message" && type !== "stopped" && type !== "error" && type !== "budget_blocked" && type !== "approval_requested") return;
+      else if (type !== "message" && type !== "stopped" && type !== "error" && type !== "budget_blocked" && type !== "models_busy" && type !== "approval_requested") return;
     }
     const next = heardEvent(this.answer, type, data);
     this.answer = next.answer;

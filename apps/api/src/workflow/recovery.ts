@@ -18,6 +18,16 @@ import type { StepDefinition } from "./flows.ts";
 export const AUTO_RETRIES = 2;
 /** Marks a failed pass the engine already ran again by itself; the passes in a row with it are counted. */
 export const AUTO_PREFIX = "Automatisch wiederholt:";
+/** Marks a pass that ended because every model was busy; the step waited and ran again (models/port.ts, MODELS_BUSY). */
+export const BUSY_PREFIX = "Modelle ausgelastet:";
+/** Waits for busy models in a row before Ugur decides: with waits of up to an hour, most of a day. */
+export const MAX_BUSY_WAITS = 12;
+
+/** When a parked step goes on, as a time of day in Germany. */
+export function resumeTime(at: number): string {
+  return new Date(at).toLocaleTimeString("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" });
+}
+
 /** Marks a pass that ended without delivering what its step produces. */
 export const GAP_PREFIX = "Ergebnis unvollständig:";
 

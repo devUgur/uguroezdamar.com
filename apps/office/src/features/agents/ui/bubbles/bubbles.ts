@@ -247,6 +247,12 @@ export function handoffSpeaker(data: Record<string, unknown>): string | null {
   return typeof speaker === "string" ? speaker : null;
 }
 
+/** A run that waits for busy models, with the time it goes on where the API named it. */
+export function busyLine(message: unknown): string {
+  const minutes = /frühestens wieder in (\d+) min/.exec(String(message ?? ""))?.[1];
+  return minutes ? `wartet auf ein freies Modell (ca. ${minutes} min)` : "wartet auf ein freies Modell";
+}
+
 /** The bubbles an event gives: most events (thinking, results, usage) say nothing, a long text says several. */
 export function bubblesOfEvent(type: string, data: Record<string, unknown>, parts = BUBBLE_PARTS): Draft[] {
   const one = (kind: BubbleKind, tone: BubbleTone, text: string): Draft[] => (text ? [{ kind, tone, text }] : []);
@@ -278,6 +284,9 @@ export function bubblesOfEvent(type: string, data: Record<string, unknown>, part
       return one("status", "alert", cut(`Fehler: ${String(data.message ?? "unbekannt")}`));
     case "budget_blocked":
       return one("status", "alert", "Budget aufgebraucht");
+    case "models_busy":
+      // No error: the step waits for a free model and goes on by itself (apps/api, models/port.ts).
+      return one("status", "tool", busyLine(data.message));
     case "stopped":
       return one("status", "alert", "gestoppt");
     default:

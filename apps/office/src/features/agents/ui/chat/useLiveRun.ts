@@ -89,7 +89,7 @@ interface Options {
   onSettled: () => void;
 }
 
-const SETTLED = new Set(["message", "error", "stopped", "budget_blocked"]);
+const SETTLED = new Set(["message", "error", "stopped", "budget_blocked", "models_busy"]);
 /** A local run (coder on a node) ends with one of these phases instead of a message. */
 const LOCAL_ENDED = new Set(["committed", "lost", "discarded"]);
 

@@ -12,6 +12,7 @@ export function threadMarker(lastEvent: string | null): ThreadMarker | null {
   if (!lastEvent) return null;
   if (lastEvent === "approval_requested") return { label: "wartet auf Freigabe", className: "bg-room-planning" };
   if (lastEvent === "error" || lastEvent === "budget_blocked") return { label: "Fehler", className: "bg-destructive" };
+  if (lastEvent === "models_busy") return { label: "wartet auf ein freies Modell", className: "bg-room-planning" };
   if (WORKING.has(lastEvent)) return { label: "arbeitet", className: "bg-room-dev motion-safe:animate-pulse" };
   return null;
 }

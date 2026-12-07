@@ -1,6 +1,6 @@
 import type { AgentEvent } from "../../types";
 import { actionLine } from "./actions";
-import { cut, LOCAL_PHASE, type BubbleGoal, type BubbleTone } from "./bubbles";
+import { busyLine, cut, LOCAL_PHASE, type BubbleGoal, type BubbleTone } from "./bubbles";
 
 /**
  * What somebody does at this moment, in one short line: the newest thing they started, kept until the next. Unlike the
@@ -40,6 +40,8 @@ export function doingOfEvent(type: string, data: Record<string, unknown>): Draft
       return { text: cut(`Fehler: ${String(data.message ?? "unbekannt")}`, DOING_CHARS), tone: "alert", goal: "log" };
     case "budget_blocked":
       return { text: "Budget aufgebraucht", tone: "alert", goal: "log" };
+    case "models_busy":
+      return { text: busyLine(data.message), tone: "tool", goal: "log" };
     case "stopped":
       return { text: "gestoppt", tone: "alert", goal: "log" };
     case "local_implementation": {

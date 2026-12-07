@@ -6,7 +6,7 @@ import { isFreeModel, parameterCount, profileOf, qualityOf } from "../apps/api/s
 import { DEFAULT_MODEL_CONFIG } from "../apps/api/src/models/config.ts";
 import { classifyError, emptyStats, observe, reliability, sampleBeta, type ModelStats } from "../apps/api/src/models/health.ts";
 import { profileFor } from "../apps/api/src/models/policy.ts";
-import { ModelError, NO_CAPABLE_MODEL } from "../apps/api/src/models/port.ts";
+import { busyMessage, busyWaitMs, ModelError, MODELS_BUSY, NO_CAPABLE_MODEL } from "../apps/api/src/models/port.ts";
 import { ModelRouter, priceOf } from "../apps/api/src/models/router.ts";
 import { BELOW_FLOOR, planRoute, type Candidate } from "../apps/api/src/models/strategy.ts";
 import { runMaintenance } from "../apps/api/src/maintenance.ts";
@@ -132,6 +132,16 @@ describe("capabilities from the name", () => {
     expect(qualityOf("moonshotai/kimi-k2-instruct")).toBeGreaterThan(qualityOf("meta/llama-3.1-8b-instruct"));
     expect(qualityOf("some-lab/unknown-405b")).toBeGreaterThan(qualityOf("some-lab/unknown-7b"));
     expect(profileOf("groq", providers.groq, undefined, "llama-3.3-70b-versatile").speed).toBeGreaterThan(profileOf("together", providers.together, undefined, "llama-3.3-70b-versatile").speed);
+  });
+});
+
+describe("busy models", () => {
+  it("names the wait in whole minutes, between five minutes and an hour, and reads it back", () => {
+    expect(busyMessage("coder", 90_000, "")).toContain("frühestens wieder in 5 min");
+    expect(busyWaitMs(busyMessage("coder", 7.5 * 60_000, ""))).toBe(8 * 60_000);
+    expect(busyWaitMs(busyMessage("coder", 3 * 3_600_000, ""))).toBe(60 * 60_000);
+    expect(busyWaitMs(`Das Modell hat nicht geantwortet: ${MODELS_BUSY} für "coder"`)).toBe(5 * 60_000);
+    expect(busyWaitMs("All models for \"coder\" failed.")).toBeNull();
   });
 });
 
@@ -332,6 +342,28 @@ describe("router in free mode", () => {
     expect(calls).toHaveLength(3);
     // A model that only speaks over a WebSocket is no candidate.
     expect(calls).not.toContain("gemini-3.1-flash-live-preview");
+  });
+
+  it("calls the models busy, with the time until the first is free, when every one only hit a limit or a timeout (07.12.2026)", async () => {
+    stubProviders(() => new Response('{"error":"rate"}', { status: 429, headers: { "retry-after": "600" } }));
+    const { call, env } = setup({ AI: { run: async () => { throw new Error("Workers AI ist gerade nicht erreichbar"); } } } as Partial<Env>);
+    for (const [id, apiKey] of [["nvidia", NVIDIA_KEY], ["openrouter", OPENROUTER_KEY]] as const) await call(`/api/providers/${id}/key`, { method: "PUT", body: { apiKey }, scopes: "providers:write" });
+    await call("/api/models/routing", { method: "PUT", body: { mode: "free" }, scopes: "providers:write" });
+    const failed = await (await ModelRouter.load(env, "owner", { random: () => 0.5 })).chat("coder", { messages: [{ role: "user", content: "x" }] }).catch((error: Error) => error);
+    expect(failed).toBeInstanceOf(ModelError);
+    expect((failed as Error).message).toContain(MODELS_BUSY);
+    // The limits ask for 600 s, Workers AI's outage clears sooner: the step waits for the first free model, at least 5 min.
+    expect(busyWaitMs((failed as Error).message)).toBe(5 * 60_000);
+  });
+
+  it("says the models failed, not that they are busy, when one refused the request itself", async () => {
+    stubProviders((model, host) => (host === "integrate.api.nvidia.com" ? new Response('{"error":"rate"}', { status: 429 }) : new Response('{"error":{"message":"invalid request"}}', { status: 400 })));
+    const { call, env } = setup({ AI: { run: async () => { throw new Error("Workers AI ist gerade nicht erreichbar"); } } } as Partial<Env>);
+    for (const [id, apiKey] of [["nvidia", NVIDIA_KEY], ["openrouter", OPENROUTER_KEY]] as const) await call(`/api/providers/${id}/key`, { method: "PUT", body: { apiKey }, scopes: "providers:write" });
+    await call("/api/models/routing", { method: "PUT", body: { mode: "free" }, scopes: "providers:write" });
+    const failed = await (await ModelRouter.load(env, "owner", { random: () => 0.5 })).chat("coder", { messages: [{ role: "user", content: "x" }] }).catch((error: Error) => error);
+    expect((failed as Error).message).not.toContain(MODELS_BUSY);
+    expect(busyWaitMs((failed as Error).message)).toBeNull();
   });
 
   it("a key marked as free tier makes a paid provider's models free for this tenant", async () => {

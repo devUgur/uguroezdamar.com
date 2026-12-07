@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Env } from "../apps/api/src/env.ts";
-import { NO_CAPABLE_MODEL } from "../apps/api/src/models/port.ts";
-import { stepFinished } from "../apps/api/src/workflow/engine.ts";
+import { busyMessage, NO_CAPABLE_MODEL } from "../apps/api/src/models/port.ts";
+import { resumeWaitingSteps, stepFinished } from "../apps/api/src/workflow/engine.ts";
+import { MAX_BUSY_WAITS } from "../apps/api/src/workflow/recovery.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
 /**
@@ -190,6 +191,52 @@ describe("delivery workflow", () => {
     expect((await db.prepare("SELECT status FROM workflow_runs WHERE task_id = ?").bind(taskId).first())?.status).toBe("cancelled");
     // a run that ends after the cancel changes nothing
     expect(await stepFinished(env, { tenantId: "owner", threadId: "unbekannt", outcome: "done", output: "" })).toBe(false);
+  });
+
+  it("parks a step whose models were all busy until the first is free, starts it then and asks Ugur only after many waits", async () => {
+    const { request, env, db, chats } = setup();
+    const taskId = await readyTask(request);
+    await request(`/api/tasks/${taskId}/delivery`, { method: "POST" });
+    const busy = `Das Modell hat nicht geantwortet: ${busyMessage("coder", 10 * 60_000, "nvidia/x: 429")}`;
+    const first = await openStep(db);
+    await stepFinished(env, { tenantId: "owner", threadId: first!.thread_id, outcome: "failed", output: busy });
+
+    // Not run again at once, not handed to Ugur: the run waits and says until when.
+    const run = await db.prepare("SELECT status, note FROM workflow_runs WHERE task_id = ?").bind(taskId).first<{ status: string; note: string }>();
+    expect(run).toMatchObject({ status: "running" });
+    expect(run?.note).toMatch(/ausgelastet; „.+“ geht um \d\d:\d\d Uhr weiter/);
+    expect(await openStep(db)).toBeNull();
+    const wait = await db.prepare("SELECT not_before, attempt FROM workflow_waits").first<{ not_before: number; attempt: number }>();
+    expect(wait?.attempt).toBe(2);
+    expect(wait!.not_before * 1000 - Date.now()).toBeGreaterThan(9 * 60_000);
+
+    // The clock before the time: nothing starts. After it: the step runs again and knows why it was interrupted.
+    expect(await resumeWaitingSteps(env as Env)).toBe(0);
+    const resumeNow = () => db.prepare("UPDATE workflow_waits SET not_before = unixepoch() - 1").run();
+    await resumeNow();
+    expect(await resumeWaitingSteps(env as Env)).toBe(1);
+    expect(await openStep(db)).toMatchObject({ step: "implement", attempt: 2 });
+    expect(chats.at(-1)?.text).toContain("unterbrochen, weil kein Modell antworten konnte");
+    expect((await db.prepare("SELECT status FROM workflow_runs WHERE task_id = ?").bind(taskId).first<{ status: string }>())?.status).toBe("running");
+
+    // A wait is no failed round: an ordinary failure afterwards is still repeated by itself.
+    const second = await openStep(db);
+    await stepFinished(env, { tenantId: "owner", threadId: second!.thread_id, outcome: "failed", output: "Ich habe nach 24 Schritten angehalten, damit nichts aus dem Ruder läuft." });
+    expect(await openStep(db)).toMatchObject({ step: "implement", attempt: 3 });
+
+    // Busy again and again: after MAX_BUSY_WAITS waits in a row Ugur decides.
+    for (let wait = 1; wait <= MAX_BUSY_WAITS; wait += 1) {
+      const open = await openStep(db);
+      await stepFinished(env, { tenantId: "owner", threadId: open!.thread_id, outcome: "failed", output: busy });
+      await resumeNow();
+      expect(await resumeWaitingSteps(env as Env)).toBe(1);
+    }
+    const last = await openStep(db);
+    await stepFinished(env, { tenantId: "owner", threadId: last!.thread_id, outcome: "failed", output: busy });
+    const held = await db.prepare("SELECT status, note FROM workflow_runs WHERE task_id = ?").bind(taskId).first<{ status: string; note: string }>();
+    expect(held).toMatchObject({ status: "waiting_owner" });
+    expect(held?.note).toContain(`${MAX_BUSY_WAITS + 1}-mal hintereinander ausgelastet`);
+    expect((await db.prepare("SELECT COUNT(*) AS n FROM workflow_waits").first<{ n: number }>())?.n).toBe(0);
   });
 
   it("hands a step no capable model can take to Ugur at once, without repeating it", async () => {

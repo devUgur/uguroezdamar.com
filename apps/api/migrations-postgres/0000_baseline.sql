@@ -1349,7 +1349,7 @@ CREATE TABLE workflow_waits (
   attempt BIGINT NOT NULL DEFAULT 1,
   branch TEXT,
   reason TEXT NOT NULL,
-  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)), cause TEXT,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)), cause TEXT, not_before BIGINT,
   PRIMARY KEY (tenant_id, run_id)
 );
 

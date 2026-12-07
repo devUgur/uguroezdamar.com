@@ -71,6 +71,8 @@ export function noteOf(type: string, data: Record<string, unknown>): Note | null
       return { tone: "error", text: `Fehler: ${str(data.message)}` };
     case "budget_blocked":
       return { tone: "error", text: "Budget erreicht, der Lauf ist angehalten" };
+    case "models_busy":
+      return { tone: "info", text: "Alle passenden Modelle sind gerade ausgelastet; der Schritt wartet und geht von selbst weiter" };
     case "stopped":
       return { tone: "info", text: "Gestoppt" };
     case "sandbox_run":
@@ -82,7 +84,7 @@ export function noteOf(type: string, data: Record<string, unknown>): Note | null
     case "local_ask":
       return ask(data);
     case "implementation_placed":
-      return { tone: "info", text: `${data.where === "waiting" ? "Wartet auf einen Rechner" : "Umsetzung in der Cloud"}: ${str(data.reason)}` };
+      return { tone: "info", text: data.where === "waiting" && str(data.reason).startsWith("Alle passenden Modelle") ? `Wartet: ${str(data.reason)}` : `${data.where === "waiting" ? "Wartet auf einen Rechner" : "Umsetzung in der Cloud"}: ${str(data.reason)}` };
     default:
       return null;
   }

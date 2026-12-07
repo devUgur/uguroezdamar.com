@@ -29,7 +29,8 @@ import { type MachineProgress, machineProgress } from "./progress.ts";
 import { startStep, type WorkflowRunRow } from "./steps.ts";
 import { parkStep, SeatWait, takeWait, waitingSteps } from "./waits.ts";
 import { OPEN, workflowRuns } from "./run-store.ts";
-import { AUTO_PREFIX, AUTO_RETRIES, GAP_PREFIX, noModelNote, resultGap, retryHelps, retryNote } from "./recovery.ts";
+import { AUTO_PREFIX, AUTO_RETRIES, BUSY_PREFIX, GAP_PREFIX, MAX_BUSY_WAITS, noModelNote, resultGap, resumeTime, retryHelps, retryNote } from "./recovery.ts";
+import { busyWaitMs } from "../models/port.ts";
 
 /**
  * The workflow engine on SQL (ADR 0040 P3, ADR 0041). A step is an agent run; when the run ends, the runtime reports
@@ -365,6 +366,11 @@ async function openQuestions(env: Env, run: WorkflowRunRow): Promise<number> {
  */
 async function recover(env: Env, run: WorkflowRunRow, row: { id: string; step: string }, output: string, gap: string | null): Promise<void> {
   const label = stepLabel(run.kind, row.step);
+  const busy = gap ? null : busyWaitMs(output);
+  if (busy !== null) {
+    await waitForModels(env, run, row, label, output, busy);
+    return;
+  }
   const why = gap ? `${label} ist unvollständig: ${gap}` : `${label} ist nicht durchgelaufen: ${output.slice(0, 500)}`;
   if (!gap && !retryHelps(output)) {
     await waitForOwner(env, run, noModelNote(label, output), true);
@@ -392,6 +398,31 @@ async function recover(env: Env, run: WorkflowRunRow, row: { id: string; step: s
   } catch (error) {
     await waitForOwner(env, run, `${why} Der neue Durchgang konnte nicht starten: ${error instanceof Error ? error.message : String(error)}`, true);
   }
+}
+
+/**
+ * Every model that may take the step was busy (models/port.ts, MODELS_BUSY): the step does not run again at once, it
+ * is parked until the first of them is free and the host's clock starts it then (resumeWaitingSteps). Only after
+ * MAX_BUSY_WAITS such waits in a row does Ugur decide; a pass that waited counts as no failed round.
+ */
+async function waitForModels(env: Env, run: WorkflowRunRow, row: { id: string; step: string }, label: string, output: string, waitMs: number): Promise<void> {
+  await env.DB.prepare("UPDATE workflow_steps SET summary = ? || COALESCE(summary, '') WHERE tenant_id = ? AND id = ?").bind(`${BUSY_PREFIX} `, run.tenant_id, row.id).run();
+  const { results } = await env.DB.prepare("SELECT summary FROM workflow_steps WHERE tenant_id = ? AND run_id = ? AND step = ? ORDER BY started_at DESC, rowid DESC LIMIT ?")
+    .bind(run.tenant_id, run.id, row.step, MAX_BUSY_WAITS + 1).all<{ summary: string | null }>();
+  const inRow = results.findIndex((entry) => !entry.summary?.startsWith(BUSY_PREFIX));
+  const waits = inRow === -1 ? results.length : inRow;
+  if (waits > MAX_BUSY_WAITS) {
+    await waitForOwner(env, run, `${label} wartet: Die passenden Modelle waren ${waits}-mal hintereinander ausgelastet. Hinterlege einen Schlüssel für ein weiteres Modell oder lass den Schritt auf deinem Rechner laufen, dann „Erneut versuchen“. Zuletzt: ${output.slice(0, 300)}`, true);
+    return;
+  }
+  const at = Date.now() + waitMs;
+  const reason = `Alle passenden Modelle sind gerade ausgelastet; „${label}“ geht um ${resumeTime(at)} Uhr weiter.`;
+  const hint = `${label} wurde unterbrochen, weil kein Modell antworten konnte. Mach dort weiter, wo der letzte Durchgang aufgehört hat.`;
+  const note = row.step === codeStep(run.kind) ? await withBranch(env, run, hint) : hint;
+  await parkStep(env, run.tenant_id, run.id, { step: row.step, note, attempt: (await attemptsOf(env, run, row.step)) + 1, reason, cause: "quota", notBefore: at });
+  await workflowRuns(env.DB).moveTo(run, row.step, reason);
+  await emit(env, { tenantId: run.tenant_id, taskId: run.task_id, projectId: run.project_id ?? undefined, type: "implementation_placed", data: { where: "waiting", workflowRunId: run.id, reason } });
+  await changed(env, run, "running", row.step, reason);
 }
 
 /** Rounds of implementation before Ugur decides; a QA rework also counts as a round. */

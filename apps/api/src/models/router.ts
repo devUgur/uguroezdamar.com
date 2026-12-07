@@ -8,7 +8,7 @@ import { DEFAULT_MODEL_CONFIG, DEFAULT_PAID_PRICE } from "./config.ts";
 import { listModelDefaults, loadTenantKeys, type ModelDefault, type TenantKey } from "./credentials.ts";
 import { OpenAICompatibleModel } from "./openai-compatible.ts";
 import type { ChatRequest, ChatResult, ModelPort, Usage } from "./port.ts";
-import { EmptyResponseError, ModelError, NO_CAPABLE_MODEL } from "./port.ts";
+import { busyMessage, EmptyResponseError, ModelError, NO_CAPABLE_MODEL } from "./port.ts";
 import { addUsage, costOf, effectivePrice, type EffectivePrice, type ModelPrice } from "./pricing.ts";
 import { WorkersAiModel } from "./workers-ai.ts";
 import type { SubrequestBudget } from "../runtime/budget.ts";
@@ -22,6 +22,8 @@ import { BELOW_FLOOR, planRoute, PRIVATE_REASON, type Candidate, type CandidateS
 export const PRIVATE_BLOCK = PRIVATE_REASON;
 /** Failures that concern a provider's account, not one model: two of them in a step and the provider is left out. */
 const PROVIDER_WIDE = new Set<string>(["rate_limit", "outage"]);
+/** Failures that pass by themselves; a step whose every attempt ended so waits instead of failing (port.ts, MODELS_BUSY). */
+const PASSING = new Set<string>(["rate_limit", "outage", "timeout", "not_found"]);
 
 /** Reasons a model was left out before any call; in an error they are counted, not listed (one step listed 424 models). */
 const SKIP_REASONS = [BELOW_FLOOR, "kostenpflichtig", "skipped (no credentials)", "übersprungen (Anbieter fiel in diesem Schritt aus)", PRIVATE_REASON];
@@ -337,6 +339,8 @@ export class ModelRouter {
     const failuresByProvider = new Map<string, number>();
     const blocked = new Set<string>();
     const refusedBy = new Set<string>();
+    const failedKinds: string[] = [];
+    const triedKeys: string[] = [];
     let tried = 0;
     let lastError: unknown;
     for (const [index, target] of plan.targets.entries()) {
@@ -392,6 +396,8 @@ export class ModelRouter {
         const message = error instanceof Error ? error.message : String(error);
         attempts.push(`${target.provider}/${target.model}: ${message.slice(0, 200)}`);
         const classified = classifyError(error);
+        failedKinds.push(classified.kind);
+        triedKeys.push(statsKey(target.provider, target.model));
         outcomes.push({ provider: target.provider, model: target.model, ...classified, latencyMs: Date.now() - started, promptTokens: need.promptTokens, withTools: need.withTools, error: message, at: Date.now() });
         // A refused key fails for every model of the provider.
         if (classified.kind === "auth") blocked.add(target.provider);
@@ -415,6 +421,12 @@ export class ModelRouter {
     await this.learn(outcomes);
     // Nothing was tried at all: no key for any model that may take the step.
     if (!tried) throw new ModelError(`${NO_CAPABLE_MODEL} für "${alias}": Für kein zulässiges Modell ist ein Schlüssel hinterlegt. ${summarizeAttempts(attempts)}`, "router", 503);
+    // Only limits, outages and timeouts: the models are busy, not unable. The step can wait until the first is free again.
+    if (failedKinds.length && failedKinds.every((kind) => PASSING.has(kind)) && failedKinds.some((kind) => kind !== "not_found")) {
+      const now = Date.now();
+      const free = triedKeys.map((key) => this.stats.get(key)?.cooldownUntil ?? 0).filter((until) => until > now);
+      throw new ModelError(busyMessage(alias, free.length ? Math.min(...free) - now : 0, summarizeAttempts(attempts)), "router", 503);
+    }
     throw new ModelError(`All models for "${alias}" failed. ${summarizeAttempts(attempts)}`, "router", lastError instanceof ModelError ? lastError.status : undefined);
   }
 

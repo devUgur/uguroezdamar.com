@@ -89,6 +89,8 @@ describe("speech bubbles from events", () => {
     doing = doingAfter(doing, event("approval_requested", { summary: "Deploy" }), "chef", 5);
     expect(doing.chef).toMatchObject({ goal: "approvals", tone: "alert" });
     expect(doingOfEvent("user_message", { text: "[System] Freigabe erteilt" })).toBeNull();
+    // Busy models are a wait, not a red error.
+    expect(doingOfEvent("models_busy", { message: 'Alle passenden Modelle sind gerade ausgelastet für "coder", frühestens wieder in 7 min.' })).toEqual({ text: "wartet auf ein freies Modell (ca. 7 min)", tone: "tool", goal: "log" });
   });
 
   it("turns speech, orders and trouble into bubbles and leaves the rest out", () => {

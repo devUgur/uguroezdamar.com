@@ -1,6 +1,6 @@
 import type { ApprovalDescription } from "../approvals.ts";
 import type { EventType } from "../events.ts";
-import type { ChatMessage, ToolCall, ToolSpec, Usage } from "../models/port.ts";
+import { MODELS_BUSY, type ChatMessage, type ToolCall, type ToolSpec, type Usage } from "../models/port.ts";
 import type { Tool, ToolContext } from "../tools/port.ts";
 import type { PolicyDecision } from "../policy/engine.ts";
 import { BudgetExhausted, type SubrequestBudget } from "./budget.ts";
@@ -154,7 +154,8 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
     } catch (error) {
       if (error instanceof BudgetExhausted) return { kind: "paused", steps: step - 1 };
       const message = error instanceof Error ? error.message : String(error);
-      await deps.emit({ type: "error", data: { step, message } });
+      // Busy models are no error: the run waits for them, and the workflow parks the step (workflow/engine.ts).
+      await deps.emit({ type: message.startsWith(MODELS_BUSY) ? "models_busy" : "error", data: { step, message } });
       return { kind: "failed", reply: `Das Modell hat nicht geantwortet: ${message}`, steps: step };
     }
 

@@ -17,6 +17,8 @@ export const ACTIVITY_BY_EVENT: Readonly<Record<string, AgentActivity>> = {
   approval_requested: "waiting",
   error: "error",
   budget_blocked: "error",
+  // The models are busy: the agent waits at rest, the workflow wakes it again (port.ts, MODELS_BUSY).
+  models_busy: "idle",
   message: "idle",
   stopped: "idle",
 };
