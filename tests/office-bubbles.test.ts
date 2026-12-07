@@ -25,6 +25,7 @@ import {
   OWNER,
   passes,
   sentences,
+  settle,
   split,
   withAsks,
   writeMs,
@@ -448,5 +449,24 @@ describe("recipients of the central input", () => {
     expect(followSelection(["chef", "reviewer"], team, "developer")).toEqual(["chef", "reviewer"]);
     expect(followSelection("all", team, "developer")).toBe("all");
     expect(followSelection(["chef"], team, null)).toEqual(["chef"]);
+  });
+});
+
+describe("bubbles of somebody who stopped working", () => {
+  it("takes away what it was doing and keeps what it said", () => {
+    let state = enqueue({}, { id: 1, agentId: "po", kind: "speech", tone: "speech", text: "Ich schaue es mir an." });
+    state = enqueue(state, { id: 2, agentId: "po", kind: "action", tone: "tool", text: "sieht sich ./ an" });
+    state = advance(state, 0);
+    state = advance(state, 60_000);
+    state = enqueue(state, { id: 3, agentId: "po", kind: "action", tone: "tool", text: "liest README.md" });
+    const now = 61_000;
+    const rested = settle(state, "po", now);
+    expect(rested.po?.queue).toEqual([]);
+    const shown = rested.po?.shown ?? [];
+    expect(shown.find((bubble) => bubble.id === 1)?.leaving).toBeUndefined();
+    expect(shown.find((bubble) => bubble.id === 2)).toMatchObject({ leaving: true, leaveAt: now + BUBBLE_EXIT_MS });
+    expect(advance(rested, now + BUBBLE_EXIT_MS).po?.shown.map((bubble) => bubble.id)).toEqual([1]);
+    expect(settle(rested, "po", now)).toBe(rested);
+    expect(settle(rested, "qa", now)).toBe(rested);
   });
 });

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AgentEvent } from "../../types";
-import { advance, bubblesOf, endsWriting, enqueue, partsOf, passes, sentences, type Bubble, type BubbleFilter, type BubbleState } from "./bubbles";
+import { advance, bubblesOf, endsWriting, enqueue, partsOf, passes, sentences, settle, type Bubble, type BubbleFilter, type BubbleState } from "./bubbles";
 import { beginsAnew, newVoice, release, speak, unsaid, VOICE_IDLE_MS, wordsOf, written, type Voice } from "./voice";
 
 /** How often the bubbles move on. */
@@ -83,6 +83,9 @@ export function useSpeechBubbles(filter: BubbleFilter | null, selected: string |
     [say],
   );
 
+  /** `person` stopped working: what it was doing goes (see `settle`). */
+  const rest = useCallback((person: string) => commit(settle(store.current, person, Date.now())), [commit]);
+
   const enabled = filter !== null;
   useEffect(() => {
     if (!enabled) {
@@ -99,5 +102,5 @@ export function useSpeechBubbles(filter: BubbleFilter | null, selected: string |
     return () => clearInterval(timer);
   }, [enabled, commit, say]);
 
-  return { bubbles: state, push, write };
+  return { bubbles: state, push, write, rest };
 }

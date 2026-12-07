@@ -316,6 +316,21 @@ export function enqueue(state: BubbleState, bubble: Bubble): BubbleState {
 
 const stays = (bubble: ShownBubble, now: number) => bubble.leaveAt === undefined || now < bubble.leaveAt;
 
+/**
+ * `person` stopped working: what it was doing ("liest index.html") is said in the present and no longer true, so those
+ * lines leave now instead of rising for a minute over somebody resting in the lounge. Its words stay. The same state
+ * comes back when there is nothing to take away.
+ */
+export function settle(state: BubbleState, person: string, now: number): BubbleState {
+  const entry = state[person];
+  if (!entry) return state;
+  const doing = (bubble: Bubble) => bubble.kind === "action";
+  const going = entry.shown.some((bubble) => doing(bubble) && !bubble.leaving);
+  if (!going && !entry.queue.some(doing)) return state;
+  const shown = going ? entry.shown.map((bubble) => (doing(bubble) && !bubble.leaving ? { ...bubble, leaving: true, leaveAt: now + BUBBLE_EXIT_MS } : bubble)) : entry.shown;
+  return { ...state, [person]: { ...entry, shown, queue: entry.queue.filter((bubble) => !doing(bubble)) } };
+}
+
 /** Everything moves up a row; what moves beyond the last row is on its way out. */
 function rise(shown: readonly ShownBubble[], now: number): ShownBubble[] {
   return shown.map((bubble) => {

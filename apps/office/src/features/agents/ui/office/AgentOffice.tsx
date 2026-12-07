@@ -15,6 +15,7 @@ import { bubblesByPerson, goalOf, withAsks, type ShownBubble } from "../bubbles/
 import { useDoing } from "../bubbles/useDoing";
 import { NowList, type NowTarget } from "../hud/NowList";
 import { bubbleFilterOf } from "../bubbles/filter";
+import { useSettle } from "../bubbles/useSettle";
 import { useSpeechBubbles } from "../bubbles/useSpeechBubbles";
 import { ChatsDialog } from "../chat/ChatsDialog";
 import { openThread } from "../chat/ThreadLink";
@@ -123,6 +124,8 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
     writeDoing(speaker, delta.threadId);
   }, [writeSpeech, writeDoing]);
   const { board, tasks, counts, waiting, tickets, approvals, people, states, absent, signs, simulation, team, live, feed, asks, reload, decide } = useOfficeData(room, initialBoard, liveOrigin, scope, onEvent, onDelta, equipmentOf(projects, outside));
+  // Somebody who stopped working no longer does what its last lines say.
+  useSettle(states, speech.rest);
   const [canDraw, giveUp] = useCanDraw();
   const [worldReady, setWorldReady] = useState(false);
   const markReady = useCallback(() => setWorldReady(true), []);
