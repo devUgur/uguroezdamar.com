@@ -3,7 +3,7 @@ import { classifyError } from "../apps/api/src/models/health.ts";
 import { ModelError } from "../apps/api/src/models/port.ts";
 import { toWire } from "../apps/api/src/models/openai-compatible.ts";
 import { argumentsObject, wireArguments } from "../apps/api/src/models/tool-arguments.ts";
-import { STALL_MS } from "../apps/api/src/runtime/limits.ts";
+import { HEARTBEAT_MS, STALL_MS } from "../apps/api/src/runtime/limits.ts";
 import { wakeQuietRuns } from "../apps/api/src/runtime/quiet-runs.ts";
 import { CUT_OFF, openToolCalls, ThreadRuntime } from "../apps/api/src/runtime/thread-runtime.ts";
 import { actorThread } from "../apps/api/src/runtime/thread-store.ts";
@@ -96,12 +96,19 @@ describe("a stage cut off by a restart", () => {
   });
 
   it("is left alone while it still says it is alive", async () => {
-    const { runtime, clock, events, values } = await cutOffThread(60_000);
+    const { runtime, clock, events, values } = await cutOffThread(30_000);
     await runtime.alarm();
     expect(await events()).toEqual([]);
     expect(values.get("run")).toBeDefined();
-    // It looks again once the stage could count as cut off.
-    expect(clock.alarm).toBeGreaterThan(Date.now() + STALL_MS - 90_000);
+    // Another instance ran it: it looks again once two heartbeats were missed, not after STALL_MS.
+    expect(clock.alarm).toBeGreaterThan(Date.now() + 2 * HEARTBEAT_MS - 30_000 - 1000);
+    expect(clock.alarm).toBeLessThan(Date.now() + STALL_MS);
+  });
+
+  it("is taken up after two missed heartbeats when the instance that ran it is gone (a deploy)", async () => {
+    const { runtime, events } = await cutOffThread(2 * HEARTBEAT_MS + 10_000, 0, "nobody");
+    await runtime.alarm();
+    expect((await events()).map((event) => event.type)[0]).toBe("run_resumed");
   });
 
   it("closes the open tool call with a note and goes on where it stopped", async () => {

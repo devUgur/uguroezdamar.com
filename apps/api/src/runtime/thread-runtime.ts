@@ -89,6 +89,12 @@ interface RunState {
   inStage?: number;
   /** How often the current stage was taken up again after being cut off (MAX_RESUMES). */
   resumes?: number;
+  /**
+   * The runtime instance that runs the stage. A host keeps one instance per thread (a Durable Object; the Node host's
+   * map), so another instance means the one that ran it is gone: the stage is taken up after two missed heartbeats,
+   * not after STALL_MS (07.12.2026: six deploys of api-dev in 45 minutes cut off every stage that ran).
+   */
+  stageHost?: string;
 }
 
 /** What a tool call cut off with its run gets as its result, so the conversation stays valid and the model knows. */
@@ -343,6 +349,8 @@ export class ThreadRuntime implements AgentRuntimePort {
     return run;
   }
 
+  /** This instance, for RunState.stageHost. */
+  private readonly hostId = crypto.randomUUID();
   /** The newest moment the stage in progress said it is alive; at most once per 15 s, never for a run that ended. */
   private touchedAt = 0;
   private async touch(run: RunState): Promise<void> {
@@ -362,8 +370,10 @@ export class ThreadRuntime implements AgentRuntimePort {
    */
   private async cutOff(run: RunState): Promise<boolean> {
     const quiet = Date.now() - run.touchedAt;
-    if (quiet < STALL_MS) {
-      await this.scheduler.wakeAt(run.touchedAt + STALL_MS + 30_000);
+    // Its own instance still beats while the stage runs; another one cannot, once two heartbeats are missed.
+    const limit = run.stageHost === this.hostId ? STALL_MS : 2 * HEARTBEAT_MS;
+    if (quiet < limit) {
+      await this.scheduler.wakeAt(run.touchedAt + limit + 15_000);
       return true;
     }
     const base = { tenantId: run.tenantId, threadId: run.threadId, agentId: run.agentId, projectId: run.projectId, taskId: run.taskId };
@@ -595,7 +605,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       // The stage is marked as running and says it is alive while it runs. If its host dies, the wake-up set here
       // finds it quiet and takes it up again (cutOff); the stage's own end replaces that wake-up.
       const began = Date.now();
-      await this.state.put<RunState>(RUN, { ...run, inStage: began, touchedAt: began });
+      await this.state.put<RunState>(RUN, { ...run, inStage: began, touchedAt: began, stageHost: this.hostId });
       await this.scheduler.wakeAt(began + STALL_MS + 30_000);
       this.touchedAt = began;
       const beat = setInterval(() => void this.touch(run).catch(() => undefined), HEARTBEAT_MS);
@@ -927,7 +937,11 @@ export class ThreadRuntime implements AgentRuntimePort {
       emit: async (event: LoopEvent) => {
         await this.touch(run).catch(() => undefined);
         const data = (event.data ?? {}) as Record<string, unknown>;
-        if (event.type === "thinking" && typeof data.step === "number") step = data.step - 1;
+        if (event.type === "thinking" && typeof data.step === "number") {
+          step = data.step - 1;
+          // Kept with the heartbeat: a stage taken up after a restart counts on from here, not from its beginning.
+          run.steps = Math.max(run.steps, step);
+        }
         const next = event.type === "message" && conversation ? (offered.length ? offered : optionsFromSituation(situationSteps)) : [];
         await emit(this.env, {
           ...base,
