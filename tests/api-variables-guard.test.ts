@@ -27,9 +27,24 @@ describe("the vault's boundary", () => {
     expect(outside).toEqual([]);
   });
 
-  it("is imported by the HTTP entry and by nothing an agent runs", () => {
+  it("is imported by the HTTP entry and the factory's one door, and by nothing an agent runs", () => {
     const importers = sources.filter(({ path, text }) => !path.startsWith("variables/") && /from\s+"[^"]*\/variables\/[^"]+"/.test(text)).map(({ path }) => path);
-    expect(importers).toEqual(["index.ts"]);
+    expect(importers).toEqual(["factory/vault.ts", "index.ts"]);
+  });
+
+  it("lets the factory read a value in its teardown alone, and no agent reach the factory", () => {
+    // ADR 0072: the factory is the platform's own machinery behind the owner's approval. Its door to the vault reads
+    // values in one function, for deleting a Worker at the provider, and only the teardown calls it.
+    const door = sources.find((source) => source.path === "factory/vault.ts")?.text ?? "";
+    expect(door.match(/\b(?:deliver|revealVariable|open)\(/g)).toEqual(["deliver("]);
+    const readers = sources.filter(({ path, text }) => path !== "factory/vault.ts" && /\bhostingAccess\b/.test(text)).map(({ path }) => path);
+    expect(readers).toEqual(["factory/teardown.ts"]);
+    // The factory is reached from the HTTP entry and from the follow-up of a dev deployment: no tool, no workflow
+    // step, no agent runtime and no MCP server.
+    const reach = sources.filter(({ path, text }) => !path.startsWith("factory/") && /from\s+"[^"]*\/factory\/[^"]+"/.test(text)).map(({ path }) => path);
+    expect(reach).toEqual(["index.ts", "work/dev-health.ts"]);
+    const followers = sources.filter(({ path, text }) => path !== "work/dev-health.ts" && /from\s+"[^"]*\/dev-health\.ts"/.test(text)).map(({ path }) => path);
+    expect(followers).toEqual(["github/events/deployment.ts", "trace/sync.ts"]);
   });
 
   it("writes no value into an event or a console line", () => {

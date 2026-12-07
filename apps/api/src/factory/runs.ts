@@ -1,12 +1,12 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { GithubAccessError } from "../github/app.ts";
-import { VaultError } from "../variables/crypto.ts";
 import { STEP_LABEL } from "./plan.ts";
 import { PROVISION_STEPS, provisionOrder, type StepContext, type StepResult } from "./provision.ts";
 import { FactoryError } from "./providers.ts";
 import { type FactoryRun, inventoryOf, type Resource, resourcesOfRun, setRun, waitingRuns } from "./store.ts";
 import { TEARDOWN_LABEL, TEARDOWN_STEPS, teardownNote, teardownOrder } from "./teardown.ts";
+import { VaultError } from "./vault.ts";
 
 /**
  * Runs the steps of an approved plan, one after the other (ADR 0072). A step that fails stops the run at that step

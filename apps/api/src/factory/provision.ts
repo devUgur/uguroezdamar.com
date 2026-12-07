@@ -4,13 +4,13 @@ import { emit } from "../events.ts";
 import { startGoal } from "../projects/goal.ts";
 import { setProjectProfile } from "../projects/policy.ts";
 import { ProjectError, registerProject } from "../projects/repositories.ts";
-import { setProjectGroups } from "../variables/groups.ts";
 import { setMode } from "../work/mode.ts";
 import { WorkflowError } from "../workflow/engine.ts";
 import { BLUEPRINTS, DEV_BRANCH, devWorker, STARTER_APP } from "./blueprints.ts";
 import type { ProjectSpec, ProvisionPlan, ProvisionStep } from "./plan.ts";
 import { commitStarter, createRepository, FactoryError, findRepository, teamSees } from "./providers.ts";
 import { adoptResources, type FactoryRun, markResource, resourcesOfRun, setRun, writeAhead } from "./store.ts";
+import { setProjectGroups } from "./vault.ts";
 
 /**
  * The steps that build a project (ADR 0072), in the plan's order. Each one can be repeated: it first looks at what its

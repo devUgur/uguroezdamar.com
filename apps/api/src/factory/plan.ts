@@ -5,12 +5,11 @@ import { digest } from "../nodes/routes.ts";
 import { isMode, type Mode, MODE_LABEL } from "../policy/mode.ts";
 import { isProfileId, type ProfileId, PROFILES } from "../profiles/catalog.ts";
 import { OWNER_TENANT } from "../tenancy.ts";
-import { listGroups } from "../variables/groups.ts";
-import { listOwn } from "../variables/store.ts";
 import { effectiveLimits } from "../work/limits.ts";
 import { BLUEPRINTS, type BlueprintId, blueprintsFor, DEV_BRANCH, devWorker, isBlueprintId, WORKFLOW_TAG } from "./blueprints.ts";
 import { FactoryError, findRepository, githubAccount } from "./providers.ts";
 import type { Provider, ResourceKind } from "./store.ts";
+import { groupNames, listGroups } from "./vault.ts";
 
 /**
  * The plan of a new project (project factory plan, "Plan, Freigabe, Ausführung"; ADR 0072): from Ugur's answers to
@@ -122,7 +121,7 @@ const usd = (value: number) => `${value.toLocaleString("de-DE", { maximumFractio
 async function missingVariables(env: Env, tenantId: string, groups: string[], needs: readonly string[]): Promise<string[]> {
   const held = new Set<string>();
   for (const id of groups) {
-    for (const entry of await listOwn(env, tenantId, { kind: "group", id }, { plain: false })) {
+    for (const entry of await groupNames(env, tenantId, id)) {
       if (entry.stage === "all" || entry.stage === "development") held.add(entry.name);
     }
   }

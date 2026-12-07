@@ -1,15 +1,13 @@
 import type { Env } from "../env.ts";
 import { ProjectError, unregisterProject } from "../projects/repositories.ts";
 import { OWNER_TENANT } from "../tenancy.ts";
-import { setProjectGroups } from "../variables/groups.ts";
-import { deliver, projectVariables } from "../variables/store.ts";
-import { listTokens, revokeToken } from "../variables/tokens.ts";
 import { setMode } from "../work/mode.ts";
 import { cancelWorkflow, WorkflowError } from "../workflow/engine.ts";
 import type { PlanProblem, PlanResource } from "./plan.ts";
 import type { StepContext, StepResult } from "./provision.ts";
 import { archiveRepository, deleteWorker, FactoryError } from "./providers.ts";
 import { type FactoryRun, inventoryOf, markResource, type Resource } from "./store.ts";
+import { developmentNames, HOSTING, hostingAccess, releaseProject } from "./vault.ts";
 
 /**
  * Taking a project of the factory down (project factory plan B6; ADR 0072): the teardown walks the inventory and
@@ -34,7 +32,6 @@ export interface TeardownPlan {
   problems: PlanProblem[];
 }
 
-const HOSTING = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"] as const;
 /** What still exists, as far as the inventory knows. */
 const live = (resource: Resource) => resource.state === "planned" || resource.state === "created" || resource.state === "kept";
 
@@ -54,7 +51,7 @@ export async function planTeardown(env: Env, tenantId: string, projectId: string
 
   const problems: PlanProblem[] = [];
   if (inventory.some((entry) => entry.kind === "worker")) {
-    const names = new Set((await projectVariables(env, tenantId, projectId, { plain: false })).matrix.filter((row) => row.stages.development).map((row) => row.name));
+    const names = await developmentNames(env, tenantId, projectId);
     const missing = HOSTING.filter((name) => !names.has(name));
     if (missing.length) problems.push({ text: `Im Tresor fehlt für dieses Projekt ${missing.join(", ")} (Stufe „Entwicklung“). Ohne sie bleibt der Worker beim Anbieter stehen und im Inventar als „geblieben“.`, blocks: false });
   }
@@ -88,16 +85,14 @@ async function worker({ env, caller, run }: StepContext): Promise<StepResult> {
   const workers = await mine(env, run, "worker");
   if (!workers.length) return { done: true, run };
   // The platform uses the project's own access to its hosting, read here and handed to the provider; no model sees it.
-  const delivered = await deliver(env, run.tenantId, projectOf(run), "development", `factory:${caller.actor}`);
-  const token = delivered.find((entry) => entry.name === HOSTING[0])?.value;
-  const accountId = delivered.find((entry) => entry.name === HOSTING[1])?.value;
+  const access = await hostingAccess(env, run.tenantId, projectOf(run), `factory:${caller.actor}`);
   for (const entry of workers) {
-    if (!token || !accountId) {
+    if (!access) {
       await markResource(env, run.tenantId, entry.id, { state: "kept", note: `Nicht gelöscht: Im Tresor fehlt der Zugang zum Hosting (${HOSTING.join(", ")}). Im Dashboard des Anbieters löschen.` });
       continue;
     }
     try {
-      const outcome = await deleteWorker({ token, accountId }, entry.name);
+      const outcome = await deleteWorker(access, entry.name);
       await markResource(env, run.tenantId, entry.id, { state: "removed", note: outcome === "gone" ? "Beim Anbieter war keiner (mehr) da." : "Beim Anbieter gelöscht." });
     } catch (error) {
       if (!(error instanceof FactoryError) || error.status !== 403) throw error;
@@ -109,8 +104,7 @@ async function worker({ env, caller, run }: StepContext): Promise<StepResult> {
 
 async function variables({ env, caller, run }: StepContext): Promise<StepResult> {
   const projectId = projectOf(run);
-  await setProjectGroups(env, run.tenantId, caller.actor, projectId, []);
-  for (const token of await listTokens(env, run.tenantId, projectId)) await revokeToken(env, run.tenantId, caller.actor, projectId, token.id);
+  await releaseProject(env, run.tenantId, caller.actor, projectId);
   for (const entry of await mine(env, run, "variables")) await markResource(env, run.tenantId, entry.id, { state: "removed", note: "Gruppen gelöst, Lese-Tokens widerrufen." });
   return { done: true, run };
 }

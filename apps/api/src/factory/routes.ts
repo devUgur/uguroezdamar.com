@@ -3,12 +3,12 @@ import { openIncidents } from "../environments/incidents.ts";
 import type { Env } from "../env.ts";
 import { MODE_LABEL, MODES } from "../policy/mode.ts";
 import { PROFILE_IDS, PROFILES } from "../profiles/catalog.ts";
-import { listGroups } from "../variables/groups.ts";
 import { BLUEPRINT_IDS, BLUEPRINTS, blueprintsFor } from "./blueprints.ts";
 import { checkSpec, DEFAULT_MODE, planHash, planProject, type ProvisionPlan, QUESTIONS, slugOf } from "./plan.ts";
 import { advance, viewRun } from "./runs.ts";
 import { approveRun, createRun, type FactoryRun, inventoryOf, listRuns, loadRun, setRun } from "./store.ts";
 import { planTeardown, type TeardownPlan } from "./teardown.ts";
+import { listGroups } from "./vault.ts";
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
