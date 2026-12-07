@@ -533,7 +533,7 @@ export interface PolicyCatalog {
   version: string;
   levels: AutonomyLevel[];
   defaultLevel: AutonomyLevel;
-  classes: { id: string; label: string; levels: Record<AutonomyLevel, "allow" | "approve">; hard: boolean }[];
+  classes: { id: string; label: string; levels: Record<AutonomyLevel, "allow" | "approve">; hard: boolean; frame?: string }[];
   /** `mode` and `ownerMerges` are missing from an API before the structure plan's S1. */
   projects: { projectId: string; level: AutonomyLevel; version: number; updatedBy: string | null; mode?: Mode; ownerMerges?: boolean }[];
   /** What the platform does by itself from a level on; missing from an API before ADR 0054, like the two below. */

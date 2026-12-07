@@ -1,10 +1,13 @@
 import Link from "next/link";
 import { Badge } from "@ugur/ui";
+import { projectFile } from "@/src/lib/scope";
 import { listBox, Nothing, textLink } from "@/src/ui/parts";
 import type { NextStep, ProjectStanding } from "../types";
 
 const MAX_WAITS = 5;
 const ID = /^[A-Za-z0-9-]{1,60}$/;
+/** Reasons that are settled in the part Verbindungen of the file (structure plan S6). */
+const AT_CONNECTIONS = ["connection", "no_binding"];
 
 /** Where in the office a step or a waiting ticket is decided; the board of the project when nothing nearer is known. */
 export function placeOf(projectId: string, target: Pick<NextStep, "targetId" | "on">): string {
@@ -41,6 +44,13 @@ export function Standing({ standing, projectId }: StandingProps) {
               <Badge variant="outline">wartet</Badge>
             </p>
             <p className="text-sm text-muted-foreground">{waiting.text}</p>
+            {AT_CONNECTIONS.includes(waiting.code) ? (
+              <p className="text-sm">
+                <Link href={projectFile(projectId, "connections")} className={textLink}>
+                  Verbindungen dieses Projekts ansehen
+                </Link>
+              </p>
+            ) : null}
           </>
         ) : waiting === null ? (
           <>

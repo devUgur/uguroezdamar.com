@@ -4,10 +4,12 @@ import { Button } from "@ugur/ui";
 import { ActionForm, Submit } from "@/src/ui/ActionForm";
 import { Block, Notice, Page } from "@/src/ui/parts";
 import { startProjectChat } from "../actions";
+import type { ProjectBindingsData } from "../connection-queries";
 import type { ProjectDetail, ProjectTab } from "../queries";
 import type { ProjectVariablesData } from "../variable-queries";
 import type { Project } from "../types";
 import { AppsTab } from "./AppsTab";
+import { ConnectionsTab } from "./connections/ConnectionsTab";
 import { Knowledge } from "./Knowledge";
 import { OverviewTab } from "./OverviewTab";
 import { PlanningTab } from "./PlanningTab";
@@ -56,12 +58,20 @@ function intro(project: Project): string {
   return `${where} · ${project.visibility === "private" ? "privat" : "öffentlich"} · Ziel ${project.defaultBranch}`;
 }
 
-function Body({ tab, project, data, variables }: { tab: ProjectTab; project: Project; data: ProjectDetail; variables: ProjectVariablesData | null }) {
+interface Parts {
+  /** Loaded for their part only. */
+  variables: ProjectVariablesData | null;
+  bindings: ProjectBindingsData | null;
+}
+
+function Body({ tab, project, data, variables, bindings }: Parts & { tab: ProjectTab; project: Project; data: ProjectDetail }) {
   switch (tab) {
     case "apps":
       return <AppsTab project={project} data={data} />;
     case "variables":
       return variables ? <VariablesTab project={project} data={variables} /> : null;
+    case "connections":
+      return bindings ? <ConnectionsTab project={project} data={bindings} /> : null;
     case "work":
       return <PlanningTab project={project} data={data} />;
     case "knowledge":
@@ -87,10 +97,10 @@ function Body({ tab, project, data, variables }: { tab: ProjectTab; project: Pro
 
 /**
  * /settings/projects/[id]: the file of one project (structure plan 3.5), the one page that says everything about it,
- * in parts (`?tab=`): overview, apps and environments, variables, work, knowledge, settings. `variables` is loaded for
- * its part only.
+ * in parts (`?tab=`): overview, apps and environments, variables, connections, work, knowledge, settings. `variables`
+ * and `bindings` are loaded for their part only.
  */
-export function ProjectPage({ data, tab, variables = null }: { data: ProjectDetail; tab: ProjectTab; variables?: ProjectVariablesData | null }) {
+export function ProjectPage({ data, tab, variables = null, bindings = null }: Partial<Parts> & { data: ProjectDetail; tab: ProjectTab }) {
   const { project, error } = data;
   const backlog = data.tasks.filter((task) => task.status !== "done").length;
   return (
@@ -103,7 +113,7 @@ export function ProjectPage({ data, tab, variables = null }: { data: ProjectDeta
       {project ? (
         <>
           <ProjectTabs projectId={project.id} active={tab} counts={{ work: backlog }} />
-          <Body tab={tab} project={project} data={data} variables={variables} />
+          <Body tab={tab} project={project} data={data} variables={variables} bindings={bindings} />
         </>
       ) : null}
     </Page>

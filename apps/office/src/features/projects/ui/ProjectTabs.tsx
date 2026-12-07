@@ -7,6 +7,7 @@ const LABELS: Record<ProjectTab, string> = {
   overview: "Übersicht",
   apps: "Apps und Umgebungen",
   variables: "Variablen",
+  connections: "Verbindungen",
   work: "Arbeit",
   knowledge: "Wissen",
   settings: "Einstellungen",

@@ -111,6 +111,8 @@ export function AutonomyPage({ policies, names, team, autopilot, scope, canManag
                   <td>
                     {rule.label}
                     {rule.hard ? <span className="text-xs text-muted-foreground"> · fest</span> : null}
+                    {/* No frame is built yet (structure plan S6): the sentence says what is to come, not what works. */}
+                    {rule.frame ? <span className="block max-w-sm text-xs text-muted-foreground">Geplant: {rule.frame}</span> : null}
                   </td>
                   {policies.levels.map((level) => (
                     <td key={level}>

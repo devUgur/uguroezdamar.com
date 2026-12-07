@@ -3,7 +3,7 @@
  * reads, the code in a few words, and the sentence behind it. The Office only shows it; the API decides it.
  */
 export interface WaitReason {
-  /** owner | quota | dependency | hours | autopilot_paused | autopilot_off | no_goal | next_step | nothing */
+  /** owner | connection | no_binding | quota | dependency | hours | autopilot_paused | autopilot_off | no_goal | next_step | nothing */
   code: string;
   label: string;
   text: string;
