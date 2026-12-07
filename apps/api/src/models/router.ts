@@ -20,6 +20,8 @@ import { BELOW_FLOOR, planRoute, PRIVATE_REASON, type Candidate, type CandidateS
 
 /** Marker in the attempts of a run: the target was left out because the content is private. The portal reads it. */
 export const PRIVATE_BLOCK = PRIVATE_REASON;
+/** Failures that concern a provider's account, not one model: two of them in a step and the provider is left out. */
+const PROVIDER_WIDE = new Set<string>(["rate_limit", "outage"]);
 /** How long an automatic attempt waits for the provider to start answering before the next model gets the step. */
 const AUTO_TIMEOUT_MS = 60_000;
 const FREE_TIMEOUT_MS = 45_000;
@@ -373,10 +375,14 @@ export class ModelRouter {
         // A refused key fails for every model of the provider.
         if (classified.kind === "auth") blocked.add(target.provider);
         if (auto) {
-          // Two failures of one provider in one step: its account is likely exhausted; the others get the attempts.
-          const failures = (failuresByProvider.get(target.provider) ?? 0) + 1;
-          failuresByProvider.set(target.provider, failures);
-          if (failures >= 2) blocked.add(target.provider);
+          // Two failures of one provider in one step: its account is likely exhausted; the others get the attempts. Only a
+          // failure of the account counts: a retired or slow model says nothing about the next one (07.12.2026: a timeout
+          // and a 410 of NVIDIA kept Kimi K2 from being tried at all).
+          if (PROVIDER_WIDE.has(classified.kind)) {
+            const failures = (failuresByProvider.get(target.provider) ?? 0) + 1;
+            failuresByProvider.set(target.provider, failures);
+            if (failures >= 2) blocked.add(target.provider);
+          }
           // Two providers refusing the same request: the request is at fault, not the models.
           if (classified.kind === "rejected") refusedBy.add(target.provider);
           if (refusedBy.size >= 2) break;

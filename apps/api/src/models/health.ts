@@ -134,7 +134,8 @@ export function classifyError(error: unknown): { kind: AttemptKind; status?: num
   const message = error instanceof Error ? `${error.name} ${error.message}` : String(error);
   if (/timeout|timed out|aborted/i.test(message) && (status === undefined || status === 408)) return { kind: "timeout", status };
   if (status === 401 || status === 403) return { kind: "auth", status };
-  if (status === 404) return { kind: "not_found", status };
+  // 410: the provider retired the model (NVIDIA, Qwen3 Coder 480B, 07.12.2026); it is as gone as a 404.
+  if (status === 404 || status === 410) return { kind: "not_found", status };
   if (status === 408 || status === 504) return { kind: "timeout", status };
   if (status === 429) return { kind: "rate_limit", status, retryAfterMs };
   if (status === undefined || status >= 500) return { kind: "outage", status, retryAfterMs };

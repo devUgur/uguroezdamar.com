@@ -279,7 +279,6 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
       apiKeySecret: "NVIDIA_API_KEY",
       models: [
         { id: "moonshotai/kimi-k2-instruct", label: "Kimi K2", note: "stark mit Werkzeugen" },
-        { id: "qwen/qwen3-coder-480b-a35b-instruct", label: "Qwen3 Coder 480B", note: "Code" },
         { id: "openai/gpt-oss-120b", label: "gpt-oss 120B", note: "denkt nach" },
         { id: "meta/llama-3.3-70b-instruct", label: "Llama 3.3 70B", note: "schnell, solide" },
       ],

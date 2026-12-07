@@ -294,6 +294,20 @@ describe("router in free mode", () => {
     expect(result.target.provider).toBe("openrouter");
   });
 
+  it("keeps trying a provider whose models were retired, because a gone model says nothing about its account (07.12.2026)", async () => {
+    // NVIDIA retired two models (410 Gone); before, two failures left the whole provider out and its working model untried.
+    const gone = () => new Response('{"status":410,"title":"Gone","detail":"The model has reached its end of life"}', { status: 410 });
+    const calls = stubProviders((model, host) => (host === "integrate.api.nvidia.com" && model !== "meta/llama-3.3-70b-instruct" ? gone() : answer(`von ${model}`)));
+    const { call, env } = setup({ AI: { run: async () => { throw new Error("Workers AI ist gerade nicht erreichbar"); } } } as Partial<Env>);
+    await call("/api/providers/nvidia/key", { method: "PUT", body: { apiKey: NVIDIA_KEY }, scopes: "providers:write" });
+    await call("/api/models/routing", { method: "PUT", body: { mode: "free" }, scopes: "providers:write" });
+    expect(classifyError(new ModelError("Gone", "nvidia", 410)).kind).toBe("not_found");
+
+    const result = await (await ModelRouter.load(env, "owner", { random: () => 0.5 })).chat("coder", { messages: [{ role: "user", content: "x" }] });
+    expect(result.target).toMatchObject({ provider: "nvidia", model: "meta/llama-3.3-70b-instruct" });
+    expect(calls.filter((entry) => entry.host === "integrate.api.nvidia.com").length).toBeGreaterThanOrEqual(3);
+  });
+
   it("a key marked as free tier makes a paid provider's models free for this tenant", async () => {
     stubProviders(() => answer("x"));
     const { call } = setup();
