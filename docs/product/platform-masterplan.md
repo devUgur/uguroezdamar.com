@@ -179,7 +179,7 @@ Eingefügt am 06.12.2026 ([ADR 0071](../architecture/decisions/0071-account-proj
 | S3 Projektakte | eine Seite je Projekt, der Bereich gilt überall, jede Einstellung an einem Ort | O7; erledigt 06.12.2026 |
 | S4 Besetzung | Team je Projekt, Rolle mehrfach besetzbar | A5, R6 |
 | S5 Tresor | Variablen je Projekt und Stufe (ADR 0065) | P6, Projektplan P3 und P4; erledigt 06.12.2026 |
-| S6 Verbindungen | Plugin-Vertrag, alle Anschlüsse auf einer Seite, Bindung je Projekt und Fähigkeit, Klassen `publish`, `secrets`, `spend` und `infra` | P1, P2, P8 |
+| S6 Verbindungen | Plugin-Vertrag, alle Anschlüsse auf einer Seite, Bindung je Projekt und Fähigkeit, Klassen `publish`, `secrets`, `spend` und `infra` | P1 (Katalog), P2, P8; erledigt 07.12.2026 |
 | S7 Projektfabrik | neues Projekt mit Repository, Dev-Adresse und Variablen aus dem Office | Projektfabrik B2 bis B7, Umgebungen E5 und E6 |
 | S8 Skills zur Laufzeit | installierte Skills werden geladen, Zuordnung Rolle, Projekt, Besetzung | A3 |
 | S9 Apps verbinden | Ergebnis von Video Studio über ViralSync einplanen | A2, P5 |
@@ -204,14 +204,14 @@ Eingefügt am 06.12.2026 ([ADR 0071](../architecture/decisions/0071-account-proj
 
 | Schritt | Inhalt |
 | --- | --- |
-| P1 Fähigkeiten | Katalog der Fähigkeiten (`model.chat`, `code.execute`, `media.render`, `media.transcribe`, `browser.session`, `storage.blob`, `publish.youtube` …) und ein Werkzeug, mit dem ein Agent eine Fähigkeit anfordert |
-| P2 Plugin-Vertrag | Version, deklarierte Rechte, Gesundheitsprüfung, Kostenmeldung ans Verbrauchsbuch. Die vorhandenen Modellanbieter, Coding-CLIs und MCP-Server werden die ersten Plugins |
+| P1 Fähigkeiten | Katalog der Fähigkeiten (`model.chat`, `code.execute`, `media.render`, `media.transcribe`, `browser.session`, `storage.blob`, `publish.youtube` …) und ein Werkzeug, mit dem ein Agent eine Fähigkeit anfordert. **Stand 07.12.2026 (S6):** Der Katalog steht mit zehn Fähigkeiten (`plugins/capabilities.ts`); das Werkzeug kommt mit dem ersten Plugin, das selbst handelt |
+| P2 Plugin-Vertrag | Version, deklarierte Rechte, Gesundheitsprüfung, Kostenmeldung ans Verbrauchsbuch. Die vorhandenen Modellanbieter, Coding-CLIs und MCP-Server werden die ersten Plugins. **Gebaut 07.12.2026 (S6)** als Vertrag in Fassung 1 mit fünf Plugins (dazu GitHub und Hosting); ein Plugin meldet noch nicht selbst ans Verbrauchsbuch |
 | P3 Projektmanifest | `agent-office.yaml` im Repository des Projekts, aus `.github/platform.json` gewachsen: Identität, Teams, Skills, Provider je Fähigkeit, Abläufe, Speicher, Autonomie, Rechte, Oberflächen-Module. Schema mit Version, Prüfung im CI |
 | P4 Rechenleistung | Rechner und Container als Provider für `code.execute` und `media.render`; Modal für GPU; Docker lokal |
 | P5 Speicher und Browser | `BlobPort` (R2, Dateisystem, S3) für Ergebnisse; kontrollierte Browser-Sitzungen (Playwright) als Provider, nie zum Umgehen von Plattformregeln |
 | P6 Secrets je Plugin | `SecretPort` und der Tresor je Projekt (ADR 0065, Schritt P3 des Projektplans, gebaut 06.12.2026 mit S5); Werte nur für deklarierte Fähigkeiten, protokolliert |
 | P7 Git als Provider | `GitPort` statt direkter Aufrufe von GitHub; GitHub bleibt erster Adapter |
-| P8 Klassen für Außenwirkung | Im Policy-Katalog zwei neue Aktionsklassen, bevor ein Plugin nach außen veröffentlicht oder Werte setzt: `publish` (je Kanal einstellbar, Vorgabe Freigabe, G3) und `secrets` (Variablen und Secrets ändern, immer beim Owner, hart). Dazu seit der Nachprüfung vom 06.12.2026: `spend` (ein einzelner bezahlter Auftrag, etwa Bild oder Stimme auf einer GPU; bei Ugur oder in einem Rahmen, den er freigegeben hat) und `infra` (eine Ressource bei einem Anbieter anlegen oder löschen). Heute gibt es keine der vier ([Gegenprüfung](../architecture/external-audit-check-2026-12-06.md), Abschnitt 3) |
+| P8 Klassen für Außenwirkung | Im Policy-Katalog zwei neue Aktionsklassen, bevor ein Plugin nach außen veröffentlicht oder Werte setzt: `publish` (je Kanal einstellbar, Vorgabe Freigabe, G3) und `secrets` (Variablen und Secrets ändern, immer beim Owner, hart). Dazu seit der Nachprüfung vom 06.12.2026: `spend` (ein einzelner bezahlter Auftrag, etwa Bild oder Stimme auf einer GPU; bei Ugur oder in einem Rahmen, den er freigegeben hat) und `infra` (eine Ressource bei einem Anbieter anlegen oder löschen). Seit S6 (07.12.2026) stehen alle vier im Katalog, fest und mit Freigabe auf jeder Stufe; den Rahmen gibt es noch nicht, und noch kein Werkzeug fällt in eine der vier. Vorher gab es keine ([Gegenprüfung](../architecture/external-audit-check-2026-12-06.md), Abschnitt 3) |
 
 **Abnahme:** Dieselbe Fähigkeit `media.render` läuft einmal auf einem Rechner und einmal auf Modal, nur durch eine Zeile im Manifest umgestellt, und beide Läufe stehen im Verbrauch.
 
