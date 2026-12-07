@@ -72,6 +72,13 @@ Am Morgen des 06.12.2026 lief auf dev kein Ticket. Alle drei Arbeitsplätze (zwe
 
 **Nachtrag vom selben Tag:** Der [Strukturplan](structure-plan.md), Abschnitt 2.3, belegt drei weitere Ursachen. U8: Bei „Hoch“ endet jedes Ticket beim Merge durch Ugur, und abhängige Tickets und das Sprint-Ende warten darauf. U9: ein Ticket je Projekt zur selben Zeit. U10: Was in den Backlog zurückgeht, startet nicht von selbst wieder.
 
+**Nachtrag vom 07.12.2026** (Live-Zustand von `api-dev` gegen 15:30, `GET /api/situation`, `/api/limits`, `/api/approvals`, `/api/seats`):
+
+| # | Ursache | Beleg | Stand |
+| --- | --- | --- | --- |
+| U11 | **Freigaben belegen alle Plätze.** Ein Ablauf, dessen Schritt auf eine Freigabe wartet (Commit an CI, neue Abhängigkeit), zählte gegen die Obergrenze der Firma. Drei solche Schritte (RC-8, RC-10, UGR-11) hielten seit dem Vormittag alle drei Plätze; jedes andere Ticket stand auf „Wartet auf Kontingent“ | `work/limits.ts` (`capacityBlock`), `today.runningTickets: 3` bei 0 $ Verbrauch | **behoben 07.12.2026:** zählt nur, woran ein Schritt arbeitet; Bereiche zählen weiter (`tests/work-limits.test.ts`) |
+| U12 | **Kein starkes Modell erreichbar.** Beide Rechner offline, für Anthropic kein Schlüssel, OpenRouter antwortet 402, Gemini ist für private Repositories gesperrt; übrig bleibt Llama 3.3 auf Workers AI, das für `planner-strong` unter der Mindestqualität liegt. Der Planer von `video-studio` hängt daran, und die Umsetzungen der Entwickler sind unbrauchbar (Prüfskript `echo "Check"`, vier Runden ohne Commit) | Notiz des Vorhabens „Nächster Meilenstein“ in `video-studio`, `machinesOnline: 0` | offen, beim Owner: Rechner starten (`pnpm ugur node up`) oder einen Modellschlüssel setzen. Vorher keine weitere Betriebsart „Selbstständig“, sonst mergt die Plattform, was ein zu schwaches Modell schreibt |
+
 **Was nicht die Ursache ist:** Budgets und Grenzen (0 $ von 10 $, 0 von 3 Tickets), die Rechner (online, frei) und die Laufzeit selbst. Wo Arbeit ankam, lief sie: Am 03.12.2026 wurden in einer Stunde sechs Tickets gemergt.
 
 **Folge:** Der größte Hebel ist kein neuer Baustein, sondern dass jeder Wartezustand eine Frist, eine Regel und einen sichtbaren Grund bekommt und dass ein Stillstand nicht mehr den ganzen Sprint anhält. Das ist Phase 1, R1 bis R5.
