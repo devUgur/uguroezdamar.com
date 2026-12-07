@@ -132,13 +132,16 @@ Jeder Schritt endet auf `dev` mit grünem `pnpm check`, einem Test, der die Abna
 
 ## 6. Entscheidungen des Owners
 
-| # | Frage | Empfehlung |
+Ugur hat MD1 bis MD5 am 07.12.2026 wie empfohlen entschieden und MD6 dazugenommen. Die Agenten planen M1 bis M9 darauf.
+
+| # | Frage | Entscheidung |
 | --- | --- | --- |
 | MD1 | Welche Produktion zuerst: Videos erzeugen (Video Studio, vorhanden) oder Shorts aus vorhandenem Material schneiden (nichts vorhanden)? | Erzeugen zuerst, weil die Werkstatt steht. Schneiden als M9, nur mit eigenem oder lizenziertem Material |
 | MD2 | Wie erreicht die Plattform das Video Studio: über den Rechner, oder meldet sich das Video Studio selbst mit einem Token bei der Plattform? | Über den Rechner. Das Video Studio bleibt ohne Anmeldung und ohne Wissen über die Plattform |
 | MD3 | Wo liegen fertige Medien? | Originale lokal im Video Studio; Beschreibung und eine kleine Vorschau im Dateispeicher der Plattform (R2, vorhanden). Alles in R2 erst, wenn ein zweiter Rechner oder ein Team es braucht |
 | MD4 | Wer setzt die Bestätigungen vor dem Rendern? | Rechte nur Ugur, je Quelle. Alle anderen die QA; in „Begleitet“ sieht Ugur vor dem Produktions-Render die Vorschau, in „Selbstständig“ erst bei der Abnahme des Videos |
 | MD5 | Gibt es einen Geldrahmen, in dem bezahlte Aufträge ohne einzelne Freigabe laufen? | Ja, je Projekt und Tag, von Ugur gesetzt; Vorgabe 0 $, also wartet zunächst jeder bezahlte Auftrag |
+| MD6 | Unter welcher Adresse erreicht Ugur das Video Studio von unterwegs? | `video-studio.uguroezdamar.com`. Die Oberfläche läuft weiter auf seinem Rechner und wird über einen Cloudflare Tunnel erreicht, der nur nach außen verbindet: kein offener Port, kein Rendering in der Cloud (D4). Davor steht Cloudflare Access, nur für Ugur; das Video Studio selbst bleibt ohne eigene Anmeldung (MD2). Tunnel, DNS-Eintrag und Access legt Ugur im Cloudflare-Konto von uguroezdamar.com an, nicht ein Agent. Das Repository des Video Studios bekommt dafür nur, was es braucht: eine Basisadresse aus der Konfiguration, `/health` und eine Anleitung |
 
 D4 (wo gerendert wird) und D5 (welche Plattformen) stehen im Masterplan, Abschnitt 4. Zu D4 zeigt der Bestand: Das Video Studio rendert lokal mit Remotion und nutzt Modal für Sprache und Bilder.
 
