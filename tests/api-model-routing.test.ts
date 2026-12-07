@@ -344,6 +344,64 @@ describe("router in free mode", () => {
     expect(calls).not.toContain("gemini-3.1-flash-live-preview");
   });
 
+  it("reads daily quotas and waits them out to their reset instead of minutes (07.12.2026)", () => {
+    const now = Date.UTC(2026, 11, 7, 15, 30);
+    const openrouter = classifyError(new ModelError('openrouter 429: {"error":{"message":"Rate limit exceeded: free-models-per-day. Add 10 credits"}}', "openrouter", 429), now);
+    expect(openrouter).toMatchObject({ kind: "rate_limit", scope: "free", until: Date.UTC(2026, 11, 8, 0, 0) });
+    const geminiDay = classifyError(new ModelError('gemini 429: [{"error":{"code":429,"details":[{"violations":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}]}}]', "gemini", 429), now);
+    expect(geminiDay).toMatchObject({ kind: "rate_limit", scope: "model", until: Date.UTC(2026, 11, 8, 8, 0) });
+    const geminiMinute = classifyError(new ModelError('gemini 429: [{"error":{"details":[{"violations":[{"quotaId":"GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}]},{"retryDelay":"34s"}]}}]', "gemini", 429), now);
+    expect(geminiMinute).toMatchObject({ kind: "rate_limit", retryAfterMs: 34_000 });
+    expect(geminiMinute.until).toBeUndefined();
+    // A daily quota outlasts the 30-minute backoff and the six-hour cap of Retry-After.
+    const after = observe(emptyStats("openrouter", "x:free", now), { provider: "openrouter", model: "x:free", ...openrouter, at: now });
+    expect(after.cooldownUntil).toBe(Date.UTC(2026, 11, 8, 0, 0));
+  });
+
+  it("asks one free OpenRouter model per step once its daily free quota is spent, and keeps the wait to the reset (07.12.2026)", async () => {
+    // Every other model is gone, so OpenRouter's free models are surely reached; before, each of them spent an attempt.
+    const calls = stubProviders((_model, host) => (host === "openrouter.ai" ? new Response('{"error":{"message":"Rate limit exceeded: free-models-per-day"}}', { status: 429 }) : new Response('{"title":"Gone"}', { status: 410 })));
+    const { call, env } = setup({ AI: { run: async () => { throw new Error("Workers AI ist gerade nicht erreichbar"); } } } as Partial<Env>);
+    for (const [id, apiKey] of [["nvidia", NVIDIA_KEY], ["openrouter", OPENROUTER_KEY]] as const) await call(`/api/providers/${id}/key`, { method: "PUT", body: { apiKey }, scopes: "providers:write" });
+    await call("/api/models/routing", { method: "PUT", body: { mode: "free", maxAttempts: 12 }, scopes: "providers:write" });
+    for (const word of ["eins", "zwei"]) {
+      calls.length = 0;
+      const failed = await (await ModelRouter.load(env, "owner", { random: () => 0.5 })).chat("coder", { messages: [{ role: "user", content: word }] }).catch((error: Error) => error);
+      expect(failed).toBeInstanceOf(ModelError);
+      expect(calls.filter((entry) => entry.host === "openrouter.ai")).toHaveLength(1);
+    }
+    const health = (await call("/api/models/health")).body as { health: { provider: string; model: string; cooldownUntil: number | null }[] };
+    expect(health.health.find((entry) => entry.provider === "openrouter" && entry.model === ":free")?.cooldownUntil).toBeGreaterThan(Date.now() + 60_000);
+  });
+
+  it("gives every provider a turn before one gets a third failure in a step (07.12.2026)", async () => {
+    // Gemini's limits count per model, so it is never left out as a whole; before, its models took seven of twelve attempts.
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input instanceof Request ? input.url : input));
+      if (url.pathname.endsWith("/models")) {
+        const ids = url.host === "integrate.api.nvidia.com" ? ["moonshotai/kimi-k2-instruct", "deepseek-ai/deepseek-v3.1", "meta/llama-3.1-8b-instruct"] : ["gemini-omni-1.2-flash", "gemini-omni-1.1-flash", "gemini-3.6-flash", "gemini-3.7-flash", "gemini-flash-latest"];
+        return new Response(JSON.stringify({ data: ids.map((id) => ({ id })) }), { status: 200 });
+      }
+      const model = String((JSON.parse(String(init?.body ?? "{}")) as { model?: string }).model);
+      calls.push(`${url.host} ${model}`);
+      if (url.host !== "integrate.api.nvidia.com") return new Response(JSON.stringify([{ error: { code: 429, message: "You exceeded your current quota. limit: 20" } }]), { status: 429 });
+      // NVIDIA's strong models are retired, so its small one, which answers, ranks behind Gemini's flash models.
+      return model === "meta/llama-3.1-8b-instruct" ? answer(`von ${model}`) : new Response('{"status":410,"title":"Gone"}', { status: 410 });
+    }));
+    const { call, env } = setup({ AI: { run: async () => { throw new Error("Workers AI ist gerade nicht erreichbar"); } } } as Partial<Env>);
+    await call("/api/providers/gemini/key", { method: "PUT", body: { apiKey: "AIza-test-key-0000" }, scopes: "providers:write" });
+    await call("/api/providers/nvidia/key", { method: "PUT", body: { apiKey: NVIDIA_KEY }, scopes: "providers:write" });
+    await call("/api/models/routing", { method: "PUT", body: { mode: "free", maxAttempts: 12 }, scopes: "providers:write" });
+    // Each draw orders the models differently; the first step is the one that counts, later ones see Gemini waiting.
+    for (const random of [0.01, 0.5, 0.99]) {
+      calls.length = 0;
+      const result = await (await ModelRouter.load(env, "owner", { random: () => random })).chat("coder", { messages: [{ role: "user", content: "x" }] });
+      expect(result.target.provider).toBe("nvidia");
+      expect(calls.filter((entry) => entry.startsWith("generativelanguage")).length).toBeLessThanOrEqual(2);
+    }
+  });
+
   it("calls the models busy, with the time until the first is free, when every one only hit a limit or a timeout (07.12.2026)", async () => {
     stubProviders(() => new Response('{"error":"rate"}', { status: 429, headers: { "retry-after": "600" } }));
     const { call, env } = setup({ AI: { run: async () => { throw new Error("Workers AI ist gerade nicht erreichbar"); } } } as Partial<Env>);

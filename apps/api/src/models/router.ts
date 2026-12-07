@@ -14,7 +14,7 @@ import { WorkersAiModel } from "./workers-ai.ts";
 import type { SubrequestBudget } from "../runtime/budget.ts";
 import { estimateTokens, isFreeModel, profileOf } from "./capabilities.ts";
 import { isChatModel } from "./discover.ts";
-import { classifyError, coolingDown, emptyStats, learnedQuality, loadModelStats, observe, PROVIDER_ROW, reliability, saveModelStats, statsKey, type AttemptOutcome, type ModelStats } from "./health.ts";
+import { classifyError, coolingDown, emptyStats, FREE_ROW, learnedQuality, loadModelStats, observe, PROVIDER_ROW, reliability, saveModelStats, statsKey, type AttemptOutcome, type ModelStats } from "./health.ts";
 import { ALIAS_PROFILES, DEFAULT_POLICY, loadRoutingPolicy, profileFor, type RoutingPolicy } from "./policy.ts";
 import { BELOW_FLOOR, planRoute, PRIVATE_REASON, type Candidate, type CandidateSource, type PlannedTarget, type RouteNeed } from "./strategy.ts";
 
@@ -24,9 +24,18 @@ export const PRIVATE_BLOCK = PRIVATE_REASON;
 const PROVIDER_WIDE = new Set<string>(["rate_limit", "outage"]);
 /** Failures that pass by themselves; a step whose every attempt ended so waits instead of failing (port.ts, MODELS_BUSY). */
 const PASSING = new Set<string>(["rate_limit", "outage", "timeout", "not_found"]);
+/**
+ * Failures that cost a provider its turn: after this many in a step, its further models wait until every other provider
+ * had its turn (07.12.2026: seven of twelve attempts of a step went to Gemini, each a 429, and eight models of other
+ * providers were never tried). A retired model or a refused request says nothing about the account and costs nothing.
+ */
+const TURN_ENDING = new Set<string>(["rate_limit", "outage", "timeout"]);
+const FAILURES_PER_TURN = 2;
+/** Marker of a free model left out because its provider's daily free quota is spent. */
+const FREE_QUOTA_SPENT = "übersprungen (freies Tageskontingent des Anbieters aufgebraucht)";
 
 /** Reasons a model was left out before any call; in an error they are counted, not listed (one step listed 424 models). */
-const SKIP_REASONS = [BELOW_FLOOR, "kostenpflichtig", "skipped (no credentials)", "übersprungen (Anbieter fiel in diesem Schritt aus)", PRIVATE_REASON];
+const SKIP_REASONS = [BELOW_FLOOR, "kostenpflichtig", "skipped (no credentials)", "übersprungen (Anbieter fiel in diesem Schritt aus)", FREE_QUOTA_SPENT, PRIVATE_REASON];
 /** Up to this many of one reason stay named, model by model. */
 const NAMED_SKIPS = 3;
 
@@ -214,7 +223,7 @@ export class ModelRouter {
     return [...this.stats.values()]
       .map((stats) => {
         const provider = this.config.providers[stats.provider];
-        const whole = stats.model === PROVIDER_ROW;
+        const whole = stats.model === PROVIDER_ROW || stats.model === FREE_ROW;
         const prior = whole ? 0 : profileOf(stats.provider, provider, provider?.models.find((model) => model.id === stats.model), stats.model).quality;
         return {
           provider: stats.provider,
@@ -341,15 +350,35 @@ export class ModelRouter {
     const refusedBy = new Set<string>();
     const failedKinds: string[] = [];
     const triedKeys: string[] = [];
+    // Breadth first: a provider that failed FAILURES_PER_TURN times waits with its other models for a second round.
+    const queue = [...plan.targets];
+    const secondRound: PlannedTarget[] = [];
+    const failuresInTurn = new Map<string, number>();
+    const freeQuotaSpent = new Set<string>();
+    let inSecondRound = false;
     let tried = 0;
     let lastError: unknown;
-    for (const [index, target] of plan.targets.entries()) {
+    for (;;) {
+      if (!queue.length && !inSecondRound && secondRound.length) {
+        queue.push(...secondRound.splice(0));
+        inSecondRound = true;
+      }
+      const target = queue.shift();
+      if (!target) break;
       if (auto && tried >= this.policy.maxAttempts) {
-        attempts.push(`${plan.targets.length - index} weitere nicht versucht (höchstens ${this.policy.maxAttempts} Versuche je Schritt)`);
+        attempts.push(`${queue.length + secondRound.length + 1} weitere nicht versucht (höchstens ${this.policy.maxAttempts} Versuche je Schritt)`);
         break;
       }
       if (blocked.has(target.provider)) {
         attempts.push(`${target.provider}/${target.model}: übersprungen (Anbieter fiel in diesem Schritt aus)`);
+        continue;
+      }
+      if (target.free && freeQuotaSpent.has(target.provider)) {
+        attempts.push(`${target.provider}/${target.model}: ${FREE_QUOTA_SPENT}`);
+        continue;
+      }
+      if (auto && !inSecondRound && (failuresInTurn.get(target.provider) ?? 0) >= FAILURES_PER_TURN) {
+        secondRound.push(target);
         continue;
       }
       let discarded: Usage | undefined;
@@ -401,6 +430,9 @@ export class ModelRouter {
         outcomes.push({ provider: target.provider, model: target.model, ...classified, latencyMs: Date.now() - started, promptTokens: need.promptTokens, withTools: need.withTools, error: message, at: Date.now() });
         // A refused key fails for every model of the provider.
         if (classified.kind === "auth") blocked.add(target.provider);
+        // A spent daily quota of free requests fails for every free model of the provider until it resets.
+        if (classified.scope === "free") freeQuotaSpent.add(target.provider);
+        if (TURN_ENDING.has(classified.kind)) failuresInTurn.set(target.provider, (failuresInTurn.get(target.provider) ?? 0) + 1);
         if (auto) {
           // Two failures of one provider in one step: its account is likely exhausted; the others get the attempts. Only a
           // failure of the account counts: a retired or slow model says nothing about the next one (07.12.2026: a timeout
@@ -514,11 +546,15 @@ export class ModelRouter {
     if (!outcomes.length) return;
     const changed = new Map<string, ModelStats>();
     for (const outcome of outcomes.splice(0)) {
-      const model = outcome.kind === "auth" ? PROVIDER_ROW : outcome.model;
-      const key = statsKey(outcome.provider, model);
-      const next = observe(changed.get(key) ?? this.stats.get(key) ?? emptyStats(outcome.provider, model, outcome.at), { ...outcome, model });
-      changed.set(key, next);
-      this.stats.set(key, next);
+      const rows = [outcome.kind === "auth" ? PROVIDER_ROW : outcome.model];
+      // The provider's free quota as a whole: the next steps leave all its free models out until it resets (strategy.ts).
+      if (outcome.scope === "free") rows.push(FREE_ROW);
+      for (const model of rows) {
+        const key = statsKey(outcome.provider, model);
+        const next = observe(changed.get(key) ?? this.stats.get(key) ?? emptyStats(outcome.provider, model, outcome.at), { ...outcome, model });
+        changed.set(key, next);
+        this.stats.set(key, next);
+      }
     }
     await saveModelStats(this.env, this.tenantId, [...changed.values()]);
   }

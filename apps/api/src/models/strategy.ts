@@ -1,5 +1,5 @@
 import type { ModelProfile } from "./capabilities.ts";
-import { coolingDown, learnedQuality, PROVIDER_ROW, reliability, sampleReliability, statsKey, type ModelStats } from "./health.ts";
+import { coolingDown, FREE_ROW, learnedQuality, PROVIDER_ROW, reliability, sampleReliability, statsKey, type ModelStats } from "./health.ts";
 import type { AliasProfile, RoutingMode } from "./policy.ts";
 import type { ModelPrice } from "./pricing.ts";
 
@@ -104,6 +104,8 @@ export function planRoute(input: PlanInput): RoutePlan {
     }
     const record = stats.get(statsKey(candidate.provider, candidate.model));
     const providerRecord = stats.get(statsKey(candidate.provider, PROVIDER_ROW));
+    // A spent daily quota of free requests (OpenRouter's "free-models-per-day") holds back all free models of the provider.
+    const freeRecord = candidate.free ? stats.get(statsKey(candidate.provider, FREE_ROW)) : undefined;
     const window = Math.min(record?.contextLimit ?? Number.POSITIVE_INFINITY, candidate.profile.context ?? Number.POSITIVE_INFINITY);
     if (need.promptTokens >= window && !(candidate.source === "pinned")) {
       skipped.push({ provider: candidate.provider, model: candidate.model, reason: `Kontext zu klein (${Math.round(window / 1000)} Tsd. Tokens)` });
@@ -127,7 +129,7 @@ export function planRoute(input: PlanInput): RoutePlan {
     const target: PlannedTarget = { ...candidate, score, note: noteOf(candidate) };
 
     // Waiting out a rate limit, an outage or a refused key: tried only after everything else.
-    const cooling = [record, providerRecord].filter((entry) => coolingDown(entry, now)).map((entry) => entry!.cooldownUntil!);
+    const cooling = [record, providerRecord, freeRecord].filter((entry) => coolingDown(entry, now)).map((entry) => entry!.cooldownUntil!);
     const toolless = need.withTools && (record?.noTools === true || !candidate.profile.tools);
     if (!(candidate.source === "pinned") && (cooling.length || toolless)) {
       const until = cooling.length ? Math.max(...cooling) : now;

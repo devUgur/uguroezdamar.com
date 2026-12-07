@@ -25,6 +25,10 @@ const NOT_FOUND_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 const AUTH_COOLDOWN_MS = 60 * 60 * 1000;
 /** The row of a provider as a whole: a refused key or an account-wide rate limit affects all its models. */
 export const PROVIDER_ROW = "";
+/** The row of a provider's free quota as a whole: a spent daily quota of free requests affects all its free models. */
+export const FREE_ROW = ":free";
+/** A daily quota is waited out to its reset, a little more than a day at most. */
+const MAX_DAILY_WAIT_MS = 26 * 60 * 60 * 1000;
 
 export type AttemptKind =
   | "ok"
@@ -52,6 +56,9 @@ export interface AttemptOutcome {
   latencyMs?: number;
   firstTokenMs?: number | null;
   retryAfterMs?: number;
+  /** A daily quota ran out: the model (or, with scope "free", every free model of the provider) waits until then. */
+  until?: number;
+  scope?: QuotaScope;
   /** Estimated prompt size, to learn a context window from a refusal. */
   promptTokens?: number;
   /** The request offered tools. */
@@ -126,11 +133,41 @@ export function learnedQuality(stats: ModelStats | undefined, prior: number): nu
   return (QUALITY_PRIOR_WEIGHT * prior + good) / (QUALITY_PRIOR_WEIGHT + good + bad);
 }
 
+export type QuotaScope = "model" | "free";
+
+/** The next time `hour`:00 UTC comes round. */
+function nextUtcHour(now: number, hour: number): number {
+  const at = new Date(now);
+  at.setUTCHours(hour, 0, 0, 0);
+  return at.getTime() > now ? at.getTime() : at.getTime() + 24 * 60 * 60 * 1000;
+}
+
+/**
+ * A quota that counts per day, read from the provider's refusal, and when it resets. Waiting minutes for it only spends
+ * one attempt of every following step on it (07.12.2026: OpenRouter's "free-models-per-day" and Gemini's daily free
+ * tier took 7 of 12 attempts of a step). OpenRouter counts its free requests per account and resets at midnight UTC;
+ * Google counts per project and model (the quotaId says "PerModel") and resets at midnight Pacific time, which is 08:00
+ * UTC in winter and an hour earlier in summer: waiting to 08:00 is the safe side.
+ */
+export function dailyQuota(message: string, now = Date.now()): { until: number; scope: QuotaScope } | null {
+  if (/free-models-per-day/i.test(message)) return { until: nextUtcHour(now, 0), scope: "free" };
+  const quotaId = /"quotaId"\s*:\s*"([^"]+)"/.exec(message)?.[1];
+  if (quotaId && /PerDay/i.test(quotaId)) return { until: nextUtcHour(now, 8), scope: /PerModel/i.test(quotaId) ? "model" : "free" };
+  if (/requests?[ _-]per[ _-]day|per[ _-]day[ _-]limit|daily (?:request )?(?:limit|quota)/i.test(message)) return { until: nextUtcHour(now, 0), scope: "model" };
+  return null;
+}
+
+/** Google names the wait in the body ("retryDelay": "34s") instead of a Retry-After header. */
+function retryDelayMs(message: string): number | undefined {
+  const seconds = Number(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(message)?.[1]);
+  return Number.isFinite(seconds) ? seconds * 1000 : undefined;
+}
+
 /** Names what went wrong in a way routing can act on. */
-export function classifyError(error: unknown): { kind: AttemptKind; status?: number; retryAfterMs?: number } {
+export function classifyError(error: unknown, now = Date.now()): { kind: AttemptKind; status?: number; retryAfterMs?: number; until?: number; scope?: QuotaScope } {
   if (error instanceof EmptyResponseError) return { kind: "bad_output" };
   const status = error instanceof ModelError ? error.status : undefined;
-  const retryAfterMs = error instanceof ModelError ? error.retryAfterMs : undefined;
+  let retryAfterMs = error instanceof ModelError ? error.retryAfterMs : undefined;
   const message = error instanceof Error ? `${error.name} ${error.message}` : String(error);
   if (/timeout|timed out|aborted/i.test(message) && (status === undefined || status === 408)) return { kind: "timeout", status };
   if (status === 401 || status === 403) return { kind: "auth", status };
@@ -139,7 +176,12 @@ export function classifyError(error: unknown): { kind: AttemptKind; status?: num
   if (status === 408 || status === 504) return { kind: "timeout", status };
   // A quota of nought: this key may not use the model at all (Gemini's pro models in the free tier); waiting does not help.
   if (status === 429 && /\blimit:\s*0\b/.test(message)) return { kind: "not_found", status };
-  if (status === 429) return { kind: "rate_limit", status, retryAfterMs };
+  if (status === 429) {
+    const daily = dailyQuota(message, now);
+    if (daily) return { kind: "rate_limit", status, retryAfterMs, ...daily };
+    retryAfterMs ??= retryDelayMs(message);
+    return { kind: "rate_limit", status, retryAfterMs };
+  }
   if (status === undefined || status >= 500) return { kind: "outage", status, retryAfterMs };
   if (/context|too long|too many tokens|maximum.{0,40}tokens|token limit|prompt is too large|reduce the length/i.test(message)) return { kind: "context", status };
   if (/tool|function.?call/i.test(message)) return { kind: "no_tools", status };
@@ -184,6 +226,7 @@ export function observe(previous: ModelStats, outcome: AttemptOutcome): ModelSta
       next.streak = previous.streak + 1;
       const backoff = Math.min((BASE_COOLDOWN_MS[outcome.kind] ?? 30_000) * 2 ** (next.streak - 1), MAX_COOLDOWN_MS);
       next.cooldownUntil = now + Math.max(backoff, Math.min(outcome.retryAfterMs ?? 0, MAX_RETRY_AFTER_MS));
+      if (outcome.until) next.cooldownUntil = Math.max(next.cooldownUntil, Math.min(outcome.until, now + MAX_DAILY_WAIT_MS));
       break;
     }
     case "not_found":
