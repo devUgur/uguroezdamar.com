@@ -41,7 +41,7 @@ Ein Bauplan ist fester, versionierter Code in `apps/api/src/factory/blueprints.t
 - `worker-app`: eine kleine App als Cloudflare Worker mit Dev-Umgebung, für die Arten, zu denen sie passt.
 - `repository`: nur das Repository, ohne Umgebung; für jede Art.
 
-Es gibt **kein Vorlagen-Repository**. Ein zweites Repository müsste aktuell gehalten werden und bräuchte ein eigenes Recht bei GitHub. `starter/package-lock.json` legt jede Paketfassung fest, die das erste Deployment installiert.
+Es gibt **kein Vorlagen-Repository**. Ein zweites Repository müsste aktuell gehalten werden und bräuchte ein eigenes Recht bei GitHub. `starter/lock.json` legt jede Paketfassung fest, die das erste Deployment installiert; im neuen Repository wird daraus `package-lock.json`.
 
 ### 3. Inventar vor dem Anlegen, Abbau nur aus dem Inventar
 

@@ -1,12 +1,12 @@
 import { MANIFEST_PATH, MANIFEST_SCHEMA_URL } from "../environments/manifest.ts";
 import type { ProfileId } from "../profiles/catalog.ts";
-import lock from "./starter/package-lock.json" with { type: "json" };
+import lock from "./starter/lock.json" with { type: "json" };
 
 /**
  * What the factory builds (project factory plan B2; ADR 0072). A blueprint is fixed and versioned here: the same
  * answers give the same files, no model writes a line of them, and a test checks that the manifest they carry is
  * one the platform accepts. The starter lives in this repository instead of a template repository, so there is no
- * second repository to keep current and no extra right at GitHub; `starter/package-lock.json` pins every package
+ * second repository to keep current and no extra right at GitHub; `starter/lock.json` pins every package
  * the first deployment installs.
  */
 export const BLUEPRINT_IDS = ["worker-app", "repository"] as const;
