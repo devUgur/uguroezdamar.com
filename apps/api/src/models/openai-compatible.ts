@@ -1,5 +1,6 @@
 import type { ChatMessage, ChatRequest, ChatResult, ModelPort, ToolCall, Usage } from "./port.ts";
 import { EmptyResponseError, ModelError } from "./port.ts";
+import { wireArguments } from "./tool-arguments.ts";
 
 interface WireToolCall {
   index?: number;
@@ -168,7 +169,12 @@ async function readStream(body: ReadableStream<Uint8Array>, onDelta: (text: stri
   let usage: Usage = { inputTokens: 0, outputTokens: 0 };
   let finish: string | null = null;
   let reasoning = "";
-  const calls = new Map<number, { id?: string; name: string; arguments: string; extra?: Record<string, unknown> }>();
+  type Assembled = { id?: string; name: string; arguments: string; extra?: Record<string, unknown> };
+  // In the order they began. A provider's index says which call a piece belongs to; Gemini gives parallel calls the
+  // same index (or none) but each its own id, so a new id begins a new call (07.12.2026: two calls became one,
+  // "repo_search_codecode_verify" with `{…}{…}`, and every later request of the conversation was refused).
+  const calls: Assembled[] = [];
+  const open = new Map<number, Assembled>();
 
   const handle = (line: string) => {
     if (!line.startsWith("data:")) return;
@@ -191,13 +197,17 @@ async function readStream(body: ReadableStream<Uint8Array>, onDelta: (text: stri
     }
     for (const [position, call] of (delta.tool_calls ?? []).entries()) {
       const index = call.index ?? position;
-      const current = calls.get(index) ?? { name: "", arguments: "" };
+      let current = open.get(index);
+      if (!current || (call.id && current.id && call.id !== current.id)) {
+        current = { name: "", arguments: "" };
+        calls.push(current);
+        open.set(index, current);
+      }
       if (call.id) current.id = call.id;
       if (call.function?.name) current.name += call.function.name;
       const args = call.function?.arguments;
       if (args !== undefined) current.arguments += typeof args === "string" ? args : JSON.stringify(args);
       if (call.extra_content && typeof call.extra_content === "object") current.extra = call.extra_content;
-      calls.set(index, current);
     }
   };
 
@@ -211,10 +221,10 @@ async function readStream(body: ReadableStream<Uint8Array>, onDelta: (text: stri
   }
   if (buffer) handle(buffer);
 
-  const named = [...calls.entries()]
-    .sort(([a], [b]) => a - b)
-    .filter(([, call]) => call.name)
-    .map(([index, call]) => ({ id: call.id ?? `call_${Date.now()}_${index}`, name: call.name, arguments: call.arguments || "{}", extra: call.extra }));
+  const named = calls
+    .map((call, index) => ({ call, index }))
+    .filter(({ call }) => call.name)
+    .map(({ call, index }) => ({ id: call.id ?? `call_${Date.now()}_${index}`, name: call.name, arguments: call.arguments || "{}", extra: call.extra }));
   const toolCalls: ToolCall[] = named.map(({ id, name, arguments: args }) => ({ id, name, arguments: args }));
   if (!content && !toolCalls.length) {
     // Name why: "length" with reasoning means the limit went to thinking, not that the provider failed.
@@ -270,7 +280,7 @@ export function toWire(message: ChatMessage, mapId: (id: string) => string = (id
     const signed = message.toolCalls.some((call) => extras[call.id]);
     wire.tool_calls = message.toolCalls.map((call, index) => {
       const extra = extras[call.id] ?? (signatures && !signed && index === 0 ? { google: { thought_signature: SKIP_SIGNATURE } } : undefined);
-      return { id: mapId(call.id), type: "function", function: { name: call.name, arguments: call.arguments }, ...(extra ? { extra_content: extra } : {}) };
+      return { id: mapId(call.id), type: "function", function: { name: call.name, arguments: wireArguments(call.arguments) }, ...(extra ? { extra_content: extra } : {}) };
     });
     if (reasoning) wire.reasoning_content = reasoning;
   }

@@ -184,6 +184,10 @@ export function classifyError(error: unknown, now = Date.now()): { kind: Attempt
   }
   if (status === undefined || status >= 500) return { kind: "outage", status, retryAfterMs };
   if (/context|too long|too many tokens|maximum.{0,40}tokens|token limit|prompt is too large|reduce the length/i.test(message)) return { kind: "context", status };
+  // The provider checked the conversation we sent and found a message wrong (Mistral: "messages[24].tool_calls[0].function
+  // .arguments must be a valid JSON object string"): the request is at fault, not the model. Read as "cannot use tools"
+  // it held a strong model back for every later step (07.12.2026).
+  if (/messages\[\d+\]|invalid argument/i.test(message)) return { kind: "rejected", status };
   if (/tool|function.?call/i.test(message)) return { kind: "no_tools", status };
   return { kind: "rejected", status };
 }
