@@ -32,7 +32,8 @@ function RunLine({ run }: { run: FactoryRun }) {
  */
 export function NewProjectPage({ data }: { data: FactoryStart }) {
   const { options, runs } = data;
-  const mayDecide = data.canManage && options?.mayDecide !== false;
+  // Who may decide is the session's to say: a read of the API carries no rights, so its own answer to that is "no".
+  const mayDecide = data.canManage;
   return (
     <Page
       title="Neues Projekt"

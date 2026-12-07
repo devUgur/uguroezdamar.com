@@ -21,7 +21,6 @@ export interface FactoryOptions {
   modes: { id: string; label: string }[];
   defaultMode: string;
   groups: { id: string; name: string; note: string | null; variables: number }[];
-  mayDecide: boolean;
 }
 
 export interface PlanResource {

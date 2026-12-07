@@ -33,11 +33,14 @@ export function projectFile(projectId: string, tab?: string): string {
   return `/settings/projects/${encodeURIComponent(projectId)}${tab ? `?tab=${tab}` : ""}`;
 }
 
+/** Under /settings/projects this is the project factory, not a project; the API gives no project this id (S7). */
+const FACTORY = "new";
+
 /** The project a page of the settings belongs to by its path (the project's own file), if any. */
 export function projectOfPath(pathname: string): string | null {
   const match = /^\/settings\/projects\/([^/]+)/.exec(pathname);
   const id = match?.[1] ? decodeURIComponent(match[1]) : null;
-  return id && PROJECT_ID.test(id) ? id : null;
+  return id && id !== FACTORY && PROJECT_ID.test(id) ? id : null;
 }
 
 /** The project an address of the settings names: by its path (a project's file) or by `?project=`. */

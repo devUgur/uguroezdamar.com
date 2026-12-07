@@ -41,6 +41,9 @@ describe("the scope in an address", () => {
     expect(projectFile("shop", "apps")).toBe("/settings/projects/shop?tab=apps");
     expect(projectOfPath("/settings/projects/shop/history")).toBe("shop");
     expect(projectOfPath("/settings/projects")).toBeNull();
+    // The project factory lives under the same path and is no project.
+    expect(projectOfPath("/settings/projects/new")).toBeNull();
+    expect(projectOfPath("/settings/projects/new/11111111-2222-4333-8444-555555555555")).toBeNull();
     expect(scopeInAddress("/settings/projects/shop", new URLSearchParams("tab=work"))).toBe("shop");
     expect(scopeInAddress("/settings/skills", new URLSearchParams("project=blog"))).toBe("blog");
   });

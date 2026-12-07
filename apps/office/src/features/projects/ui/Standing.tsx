@@ -31,7 +31,8 @@ function DevDown({ incident, projectId }: { incident: DevIncident; projectId: st
         <Badge variant="destructive">Merges angehalten</Badge>
         <span className="text-xs font-normal text-muted-foreground">seit {ago(incident.since)}</span>
       </p>
-      <p className="text-sm text-muted-foreground">{incident.text}</p>
+      {/* The API's sentence opens with the words of the heading above. */}
+      <p className="text-sm text-muted-foreground">{incident.text.replace(/^Dev läuft nicht:\s*/, "")}</p>
       <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
         {incident.taskId ? (
           <Link href={placeOf(projectId, { targetId: incident.taskId, on: "ticket" })} className={textLink}>

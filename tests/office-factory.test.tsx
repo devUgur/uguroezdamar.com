@@ -41,7 +41,6 @@ const options: FactoryOptions = {
   ],
   defaultMode: "autonomous",
   groups: [{ id: "99999999-2222-4333-8444-555555555555", name: "Cloudflare Dev", note: "Zugang der Plattform", variables: 2 }],
-  mayDecide: true,
 };
 
 const resource = (kind: string, name: string, more: Partial<FactoryResource> = {}): FactoryResource => ({ id: `${kind}-${name}`, runId: RUN, projectId: "terminbuch", kind, provider: kind === "worker" ? "cloudflare" : kind === "repository" ? "github" : "platform", name, url: null, state: "created", note: null, updatedAt: now - 30, ...more });
@@ -110,10 +109,9 @@ describe("/settings/projects/new", () => {
   });
 
   it("shows no form to somebody who may not decide, and says so", () => {
-    for (const html of [start({ canManage: false }), start({ options: { ...options, mayDecide: false } })]) {
-      expect(html).not.toContain('name="wish"');
-      expect(text(html)).toContain("Nur der Owner plant und gibt einen Lauf der Projektfabrik frei.");
-    }
+    const html = start({ canManage: false });
+    expect(html).not.toContain('name="wish"');
+    expect(text(html)).toContain("Nur der Owner plant und gibt einen Lauf der Projektfabrik frei.");
   });
 
   it("lists the runs with where each stands, and says when the API cannot answer", () => {
@@ -266,6 +264,10 @@ describe("dev does not run", () => {
     const html = renderToStaticMarkup(<Standing standing={standing({ logUrl: "javascript:alert(1)", taskId: null })} projectId="terminbuch" />);
     expect(html).not.toContain("javascript:");
     expect(text(html)).not.toContain("Reparatur-Ticket");
+    // The API's sentence opens with the heading's words; the box says them once.
+    const said = text(renderToStaticMarkup(<Standing standing={standing({ text: "Dev läuft nicht: Das Deployment 501 der App „web“ ist gescheitert." })} projectId="terminbuch" />));
+    expect(said.match(/Dev läuft nicht/g)).toHaveLength(1);
+    expect(said).toContain("Das Deployment 501 der App „web“ ist gescheitert.");
     expect(text(renderToStaticMarkup(<Standing standing={{ id: "terminbuch", next: [], waiting: null, waits: [], incident: null }} projectId="terminbuch" />))).not.toContain("Dev läuft nicht");
   });
 });
