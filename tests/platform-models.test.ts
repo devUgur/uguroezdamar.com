@@ -187,8 +187,10 @@ describe("a free machine's own reason (D1)", () => {
     const idle = seats.seats.find((seat) => seat.id === `node:${NODE}`)?.idle;
     expect(idle?.code).toBe("quota");
     expect(idle?.text).toContain("ist für Tickets voll");
-    expect(idle?.text).toContain("Starte ihn neu (pnpm ugur node)");
-    expect(idle?.text).toContain("Codex ist dort angemeldet, aber nicht für Tickets: pnpm ugur node coder login codex.");
+    expect(idle?.text).toContain("Neu starten (pnpm ugur node)");
+    // The command is what solves it, so a long plan text never cuts it off (reasons end at 300 characters).
+    expect(idle?.text).toContain("Codex ist angemeldet, nicht für Tickets: pnpm ugur node coder login codex.");
+    expect(idle?.text).not.toContain("…");
     expect(idle?.text).not.toContain("cursor");
   });
 

@@ -305,11 +305,11 @@ export async function seatHeldReason(env: Env, tenantId: string, nodeId: string,
   const platformFit = open.includes("platform") && (await platformCanServe(env, tenantId));
   if (platformFit) return null;
   const parts = [held.find((text) => text !== null) ?? (coders.some((coder) => coder !== "platform") ? "Kein Abo des Rechners hat gerade Kontingent." : "Auf dem Rechner ist kein Abo angemeldet.")];
-  if (!caps.coders.includes("platform")) parts.push("Sein Agent kennt die Plattform-Modelle noch nicht: Starte ihn neu (pnpm ugur node), dann arbeitet er mit ihnen weiter.");
+  if (!caps.coders.includes("platform")) parts.push("Neu starten (pnpm ugur node), dann nimmt er die Plattform-Modelle.");
   else if (open.includes("platform")) parts.push("Die Plattform-Modelle erreichen für den Entwickler gerade kein ausreichend starkes Modell.");
   for (const cli of caps.clis) {
     if (cli.desktopLogin && isNodeCoder(cli.id) && CODER_PLACES[cli.id] === "plan" && !caps.coders.includes(cli.id)) {
-      parts.push(`${CODER_LABELS[cli.id]} ist dort angemeldet, aber nicht für Tickets: pnpm ugur node coder login ${cli.id}.`);
+      parts.push(`${CODER_LABELS[cli.id]} ist angemeldet, nicht für Tickets: pnpm ugur node coder login ${cli.id}.`);
     }
   }
   return parts.join(" ");
