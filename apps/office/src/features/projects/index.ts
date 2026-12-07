@@ -1,6 +1,9 @@
 export { findTaskByKey, getProject, getProjects, projectTab } from "./queries";
 export { getProjectVariables, getVariableGroups } from "./variable-queries";
 export { getConnections, getProjectBindings } from "./connection-queries";
+export { getFactoryRun, getFactoryStart, getProjectInventory } from "./factory-queries";
+export { NewProjectPage } from "./ui/factory/NewProjectPage";
+export { RunPage } from "./ui/factory/RunPage";
 export { ConnectionsPage } from "./ui/connections/ConnectionsPage";
 export { ConnectDesk } from "./ui/ConnectDesk";
 export { ProjectPage } from "./ui/ProjectPage";

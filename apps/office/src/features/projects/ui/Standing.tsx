@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { Badge } from "@ugur/ui";
 import { projectFile } from "@/src/lib/scope";
+import { ago } from "@/src/lib/time";
 import { listBox, Nothing, textLink } from "@/src/ui/parts";
-import type { NextStep, ProjectStanding } from "../types";
+import { safeUrl } from "../factory-types";
+import type { DevIncident, NextStep, ProjectStanding } from "../types";
 
 const MAX_WAITS = 5;
 const ID = /^[A-Za-z0-9-]{1,60}$/;
@@ -17,6 +19,33 @@ export function placeOf(projectId: string, target: Pick<NextStep, "targetId" | "
   if (id && target.on === "initiative") return `/?project=${project}&select=initiative:${id}`;
   if (id && (target.on === "ticket" || !target.on)) return `/?project=${project}&view=board&select=task:${id}`;
   return `/?project=${project}&view=board`;
+}
+
+/** Dev does not run (structure plan S7, SD8): what failed, the one repair ticket, and the run as proof. */
+function DevDown({ incident, projectId }: { incident: DevIncident; projectId: string }) {
+  const log = safeUrl(incident.logUrl);
+  return (
+    <div role="alert" className="flex flex-col gap-1 rounded-lg border border-destructive/40 bg-card/60 p-4">
+      <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
+        Dev läuft nicht
+        <Badge variant="destructive">Merges angehalten</Badge>
+        <span className="text-xs font-normal text-muted-foreground">seit {ago(incident.since)}</span>
+      </p>
+      <p className="text-sm text-muted-foreground">{incident.text}</p>
+      <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        {incident.taskId ? (
+          <Link href={placeOf(projectId, { targetId: incident.taskId, on: "ticket" })} className={textLink}>
+            Reparatur-Ticket{incident.taskKey ? ` ${incident.taskKey}` : ""} öffnen
+          </Link>
+        ) : null}
+        {log ? (
+          <a href={log} target="_blank" rel="noreferrer" className={textLink}>
+            Gescheiterter Lauf bei GitHub
+          </a>
+        ) : null}
+      </p>
+    </div>
+  );
 }
 
 interface StandingProps {
@@ -36,6 +65,7 @@ export function Standing({ standing, projectId }: StandingProps) {
   const rest = waits.length - MAX_WAITS;
   return (
     <div className="flex flex-col gap-3">
+      {standing.incident ? <DevDown incident={standing.incident} projectId={projectId} /> : null}
       <div className="flex flex-col gap-1 rounded-lg border border-border/60 bg-card/60 p-4">
         {waiting ? (
           <>

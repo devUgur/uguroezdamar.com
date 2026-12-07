@@ -74,6 +74,7 @@ export const DEFAULT_MODE: Mode = "autonomous";
 const WISH_MIN = 10;
 const WISH_MAX = 2000;
 const SLUG = /^[a-z][a-z0-9-]{0,38}[a-z0-9]$/;
+const RESERVED_SLUGS = ["new"];
 
 /** A repository name from a project's name: lower case, German letters written out, at most forty characters. */
 export function slugOf(name: string): string {
@@ -101,6 +102,8 @@ export function checkSpec(input: Record<string, unknown>): { spec: ProjectSpec }
   if (name.length < 2 || name.length > 60 || /[\p{C}<>"'`\\]/u.test(name)) errors.push("Der Name: 2 bis 60 Zeichen, ohne < > \" ' ` \\ und Steuerzeichen.");
   const slug = typeof input.slug === "string" && input.slug.trim() ? input.slug.trim() : slugOf(name);
   if (!SLUG.test(slug)) errors.push("Der Name des Repositorys: 2 bis 40 Zeichen, klein, Buchstabe am Anfang, nur a-z, 0-9 und Bindestrich.");
+  // The project's id is its repository's name, and the Office keeps these paths under /settings/projects for itself.
+  else if (RESERVED_SLUGS.includes(slug)) errors.push(`„${slug}“ ist als Name vergeben; wähle einen anderen.`);
   const profile = isProfileId(input.profile) ? input.profile : null;
   if (!profile) errors.push("Die Art des Projekts fehlt oder ist unbekannt.");
   const blueprint = isBlueprintId(input.blueprint) ? input.blueprint : null;

@@ -5,6 +5,7 @@ import { ActionForm, Submit } from "@/src/ui/ActionForm";
 import { Block, Notice, Page } from "@/src/ui/parts";
 import { startProjectChat } from "../actions";
 import type { ProjectBindingsData } from "../connection-queries";
+import type { ProjectInventoryData } from "../factory-queries";
 import type { ProjectDetail, ProjectTab } from "../queries";
 import type { ProjectVariablesData } from "../variable-queries";
 import type { Project } from "../types";
@@ -62,9 +63,10 @@ interface Parts {
   /** Loaded for their part only. */
   variables: ProjectVariablesData | null;
   bindings: ProjectBindingsData | null;
+  inventory: ProjectInventoryData | null;
 }
 
-function Body({ tab, project, data, variables, bindings }: Parts & { tab: ProjectTab; project: Project; data: ProjectDetail }) {
+function Body({ tab, project, data, variables, bindings, inventory }: Parts & { tab: ProjectTab; project: Project; data: ProjectDetail }) {
   switch (tab) {
     case "apps":
       return <AppsTab project={project} data={data} />;
@@ -89,7 +91,7 @@ function Body({ tab, project, data, variables, bindings }: Parts & { tab: Projec
         </Block>
       );
     case "settings":
-      return <SettingsTab project={project} canManage={data.canManage} />;
+      return <SettingsTab project={project} canManage={data.canManage} inventory={inventory} />;
     default:
       return <OverviewTab project={project} data={data} />;
   }
@@ -97,10 +99,10 @@ function Body({ tab, project, data, variables, bindings }: Parts & { tab: Projec
 
 /**
  * /settings/projects/[id]: the file of one project (structure plan 3.5), the one page that says everything about it,
- * in parts (`?tab=`): overview, apps and environments, variables, connections, work, knowledge, settings. `variables`
- * and `bindings` are loaded for their part only.
+ * in parts (`?tab=`): overview, apps and environments, variables, connections, work, knowledge, settings. `variables`,
+ * `bindings` and `inventory` are loaded for their part only.
  */
-export function ProjectPage({ data, tab, variables = null, bindings = null }: Partial<Parts> & { data: ProjectDetail; tab: ProjectTab }) {
+export function ProjectPage({ data, tab, variables = null, bindings = null, inventory = null }: Partial<Parts> & { data: ProjectDetail; tab: ProjectTab }) {
   const { project, error } = data;
   const backlog = data.tasks.filter((task) => task.status !== "done").length;
   return (
@@ -113,7 +115,7 @@ export function ProjectPage({ data, tab, variables = null, bindings = null }: Pa
       {project ? (
         <>
           <ProjectTabs projectId={project.id} active={tab} counts={{ work: backlog }} />
-          <Body tab={tab} project={project} data={data} variables={variables} bindings={bindings} />
+          <Body tab={tab} project={project} data={data} variables={variables} bindings={bindings} inventory={inventory} />
         </>
       ) : null}
     </Page>

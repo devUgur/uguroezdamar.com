@@ -144,6 +144,8 @@ describe("the answers of the form", () => {
     expect(slugOf("2 Größen")).toBe("groessen");
     const bad = checkSpec({ wish: "kurz", name: "x", profile: "raumschiff", blueprint: "worker-app", mode: "vollgas", groups: "alle" });
     expect("errors" in bad && bad.errors).toHaveLength(6);
+    // The Office keeps /settings/projects/new for the factory itself: no project may take that id.
+    expect(checkSpec({ wish: WISH, name: "New", profile: "web-app", blueprint: "worker-app" })).toMatchObject({ errors: [expect.stringContaining("vergeben")] });
     // A blueprint is offered for the kinds it fits; the bare repository for every kind.
     expect(blueprintsFor("web-app").map((entry) => entry.id)).toEqual(["worker-app", "repository"]);
     expect(blueprintsFor("game").map((entry) => entry.id)).toEqual(["repository"]);

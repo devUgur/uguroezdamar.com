@@ -104,13 +104,21 @@ export function ProjectsPage({ data, notice, error }: ProjectsPageProps) {
         ) : null}
       </Block>
       {canManage ? (
-        <Block title="Neues Projekt" hint="Die GitHub-Verbindung und alle Repositories, die sie sieht, stehen im Projekte-Fenster des Büros unter „Verbinden“. Weitere Repositories eines Projekts ordnest du in seiner Akte zu, entfernt wird es dort unter „Einstellungen“.">
-          <Box className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-muted-foreground">Ein Repository verbinden macht daraus ein Projekt.</p>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/?view=projects">Im Büro verbinden</Link>
-            </Button>
-          </Box>
+        <Block title="Neues Projekt" hint="Neu anlegen lässt die Projektfabrik Repository, Projekt und Dev-Umgebung bauen, nach einem Plan, den du einmal freigibst. Ein vorhandenes Repository verbindest du im Projekte-Fenster des Büros; weitere Repositories eines Projekts ordnest du in seiner Akte zu.">
+          <div className="grid gap-3 @2xl:grid-cols-2">
+            <Box className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-muted-foreground">Aus einem Satz entsteht ein Projekt mit laufender Dev-Adresse.</p>
+              <Button asChild size="sm">
+                <Link href="/settings/projects/new">Neu anlegen</Link>
+              </Button>
+            </Box>
+            <Box className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-muted-foreground">Ein Repository verbinden macht daraus ein Projekt.</p>
+              <Button asChild variant="outline" size="sm">
+                <Link href="/?view=projects">Im Büro verbinden</Link>
+              </Button>
+            </Box>
+          </div>
         </Block>
       ) : null}
     </Page>

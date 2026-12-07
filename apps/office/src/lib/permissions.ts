@@ -13,8 +13,10 @@ export interface PolicyClass {
   label: string;
   levels: Record<Level, "allow" | "approve">;
   hard: boolean;
-  /** What an approval of the owner in advance may replace later, for a class that is his at every level (S6). */
+  /** What an approval of the owner in advance replaces, for a class that is his at every level (S6). */
   frame?: string;
+  /** The frame is built: the approval it names exists (S7: the plan of a run of the project factory). */
+  framed?: boolean;
 }
 
 export interface Automation {

@@ -236,6 +236,19 @@ export interface ProjectStanding {
   waiting?: WaitReason | null;
   /** Its tickets that do not run, each with its reason; missing from an API before S2. */
   waits?: TicketWait[];
+  /** A dev environment that does not run: the project merges only its repair until it does (S7); missing before S7. */
+  incident?: DevIncident | null;
+}
+
+export interface DevIncident {
+  app: string;
+  text: string;
+  /** The repair ticket. */
+  taskId: string | null;
+  taskKey: string | null;
+  /** The run that failed, at GitHub. */
+  logUrl: string | null;
+  since: number;
 }
 
 export interface Connections {
