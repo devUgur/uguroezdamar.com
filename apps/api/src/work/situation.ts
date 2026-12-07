@@ -83,7 +83,8 @@ interface Rows {
   /** Projects in which an initiative is being planned, drafted or reviewed right now. */
   planning: { project_id: string; n: number }[];
   /** Flows that run; `parked` is the reason of one that waits for a machine or a plan (workflow/waits.ts). */
-  running?: { task_id: string; project_id: string; title: string; kind: string; parked: string | null; parked_cause?: string | null }[];
+  /** awaiting: the flow's step waits for Ugur's approval; nobody works on it meanwhile (07.12.2026). */
+  running?: { task_id: string; project_id: string; title: string; kind: string; parked: string | null; parked_cause?: string | null; awaiting?: number }[];
   /** Ready tickets with a dependency that is not done, and that dependency. */
   held?: { task_id: string; project_id: string; title: string; status: string }[];
 }
@@ -119,7 +120,8 @@ async function read(env: Env, tenantId: string, projectId: string): Promise<Rows
     ).bind(...bind).all<Rows["planning"][number]>(),
     env.DB.prepare(
       `SELECT w.task_id, t.project_id, t.title, w.kind, (SELECT x.reason FROM workflow_waits x WHERE x.tenant_id = w.tenant_id AND x.run_id = w.id) AS parked,
-              (SELECT x.cause FROM workflow_waits x WHERE x.tenant_id = w.tenant_id AND x.run_id = w.id) AS parked_cause
+              (SELECT x.cause FROM workflow_waits x WHERE x.tenant_id = w.tenant_id AND x.run_id = w.id) AS parked_cause,
+              (SELECT COUNT(*) FROM workflow_steps a WHERE a.tenant_id = w.tenant_id AND a.run_id = w.id AND a.status = 'waiting_approval') AS awaiting
          FROM workflow_runs w JOIN tasks t ON t.tenant_id = w.tenant_id AND t.id = w.task_id
         WHERE w.tenant_id = ? AND w.status = 'running' AND ${scoped("t.project_id")} ORDER BY w.updated_at LIMIT 100`,
     ).bind(...bind).all<NonNullable<Rows["running"]>[number]>(),
@@ -288,7 +290,8 @@ export async function situationOf(env: Env, tenantId: string, projectId = ""): P
       name: row.name,
       hasGoal: row.goal_at !== null,
       steps: next,
-      working: flows.filter((flow) => !flow.parked).length,
+      // A flow that waits for a machine or for Ugur's approval is not at work: the project then says why it stands.
+      working: flows.filter((flow) => !flow.parked && !Number(flow.awaiting ?? 0)).length,
       parked: parked?.parked ?? null,
       parkedCause: parked?.parked_cause ?? null,
       blocked: problem,

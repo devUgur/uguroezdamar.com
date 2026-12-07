@@ -109,13 +109,18 @@ export function projectWait(facts: ProjectFacts): WaitReason | null {
   }
   const owner = facts.steps.find((step) => OWNER_STEPS.includes(step.kind));
   if (owner) return wait("owner", `${owner.label}. ${owner.stuck ?? owner.detail ?? ""}`, { ...at, targetId: owner.targetId, on: owner.on });
-  if (!facts.hasGoal) return wait("no_goal", `„${facts.name}“ hat noch kein Ziel (PRODUCT.md). Ohne Ziel plant das Team nichts.`, at);
+  // "Aus" is Ugur's own choice, so it is the state; what the project would need first is said in the sentence. Before,
+  // "no goal" read like a blocker and every free person of the office showed it (07.12.2026, albiononlinepro).
+  if (!facts.hasGoal) return wait("autopilot_off", `„${facts.name}“ steht auf „Aus“ und hat noch kein Ziel (PRODUCT.md). Ohne Ziel plant das Team nichts.`, at);
   const start = facts.steps.find((step) => START_STEPS.includes(step.kind));
   if (start) return wait("autopilot_off", `${start.label}: wartet auf deinen Klick. In „Begleitet“ oder „Selbstständig“ ginge es von selbst.`, { ...at, targetId: start.targetId, on: start.on });
   return wait("nothing", `In „${facts.name}“ läuft nichts und nichts ist geplant.`, at);
 }
 
 /** Which reason of several projects a free person is told: what Ugur can change first, "nothing to do" last. */
+/** Reasons that describe a project at rest, not something that holds it back. */
+const RESTING: readonly WaitCode[] = ["autopilot_off", "nothing"];
+
 const RANK: Record<WaitCode, number> = { owner: 0, connection: 1, no_binding: 2, dev_broken: 3, quota: 4, hours: 5, autopilot_paused: 6, autopilot_off: 7, no_goal: 8, dependency: 9, next_step: 10, nothing: 11 };
 
 /**
@@ -126,9 +131,11 @@ export function idleReason(projects: readonly { id: string; name: string; waitin
   if (!projects.length) return wait("nothing", "Es gibt noch kein Projekt.");
   const waiting = projects.flatMap((project) => (project.waiting ? [{ project, reason: project.waiting }] : []));
   const working = projects.filter((project) => !project.waiting);
-  const first = [...waiting].sort((a, b) => RANK[a.reason.code] - RANK[b.reason.code])[0];
-  // Something that holds a project back counts before "another one is at work"; only "nothing to do" does not.
-  if (first && (first.reason.code !== "nothing" || !working.length)) {
+  // Among equals, a reason with something to click comes before one that only describes a state.
+  const first = [...waiting].sort((a, b) => RANK[a.reason.code] - RANK[b.reason.code] || Number(Boolean(b.reason.targetId)) - Number(Boolean(a.reason.targetId)))[0];
+  // Something that holds a project back counts before "another one is at work". A project that rests by Ugur's choice
+  // ("Aus") or has nothing to do does not: whoever is free waits for the projects that run, not for one switched off.
+  if (first && (!RESTING.includes(first.reason.code) || !working.length)) {
     const named = projects.length > 1 && !first.reason.text.includes(`„${first.project.name}“`) ? `„${first.project.name}“: ` : "";
     return { ...first.reason, text: wait(first.reason.code, `${named}${first.reason.text}`).text };
   }

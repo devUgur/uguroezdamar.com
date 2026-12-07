@@ -36,10 +36,10 @@ describe("why a project stands still", () => {
     expect(projectWait(project({ parked: "Das 5-Stunden-Fenster des Abos „Max“ ist für Tickets voll; es wartet bis Mo., 14:00." }))).toMatchObject({ code: "quota", label: "Wartet auf Kontingent", text: expect.stringContaining("5-Stunden-Fenster") });
   });
 
-  it("with the autopilot off: Ugur first, then the missing goal, then the step he could start, and only then nothing", () => {
+  it("with the autopilot off: Ugur first, then \"Aus\" with the missing goal, then the step he could start, and only then nothing", () => {
     const accept = step("accept", { label: "Plan freigeben: „Kundenportal“", detail: "Fertig und wartet auf dein Okay.", targetId: "ini", on: "initiative" });
     expect(projectWait(project({ steps: [accept, step("start_task")] }))).toMatchObject({ code: "owner", text: "Plan freigeben: „Kundenportal“. Fertig und wartet auf dein Okay.", targetId: "ini", on: "initiative" });
-    expect(projectWait(project({ hasGoal: false, steps: [step("goal"), step("plan")] }))).toMatchObject({ code: "no_goal", text: expect.stringContaining("PRODUCT.md") });
+    expect(projectWait(project({ hasGoal: false, steps: [step("goal"), step("plan")] }))).toMatchObject({ code: "autopilot_off", label: "Betriebsart „Aus“", text: expect.stringMatching(/steht auf „Aus“ und hat noch kein Ziel \(PRODUCT\.md\)/) });
     expect(projectWait(project({ steps: [step("start_sprint", { label: "Sprint „Anmeldung“ in „Shop“ starten", targetId: "s1", on: "sprint" })] }))).toMatchObject({
       code: "autopilot_off", label: "Betriebsart „Aus“", text: expect.stringMatching(/^Sprint „Anmeldung“ in „Shop“ starten: wartet auf deinen Klick\./), targetId: "s1",
     });
@@ -118,6 +118,16 @@ describe("why whoever is free has no work", () => {
     expect(idleReason([])).toMatchObject({ code: "nothing", text: "Es gibt noch kein Projekt." });
     // What holds another project back still counts more than the one that works.
     expect(idleReason([busy, shop]).code).toBe("owner");
+  });
+
+  it("does not blame a project that rests by Ugur's choice while another one works (07.12.2026)", () => {
+    // Before, every free person of the office said that "albiononlinepro" (off, no goal) had no goal.
+    const off = { id: "albion", name: "Albion", waiting: wait("autopilot_off", "„Albion“ steht auf „Aus“ und hat noch kein Ziel (PRODUCT.md).", { projectId: "albion" }) };
+    expect(idleReason([off, busy, idle])).toMatchObject({ code: "dependency", projectId: "app" });
+    // With nothing at work, the state is told, and a step to click comes before a project that only rests.
+    expect(idleReason([off, idle]).code).toBe("autopilot_off");
+    const start = { ...blog, waiting: { ...blog.waiting, targetId: "s1", on: "sprint" as const } };
+    expect(idleReason([off, start])).toMatchObject({ code: "autopilot_off", projectId: "blog", targetId: "s1" });
   });
 
   it("is given to every ready seat over its own project, and to no seat that works or cannot take a ticket", () => {

@@ -78,7 +78,7 @@ describe("the reason", () => {
     // Off and nothing planned: the next step is Ugur's click.
     expect((await situation(h)).waiting).toMatchObject({ code: "autopilot_off", label: "Betriebsart „Aus“", projectId: PROJECT });
     await h.db.exec(`UPDATE projects SET goal_at = NULL WHERE id = '${PROJECT}'`);
-    expect((await situation(h)).waiting).toMatchObject({ code: "no_goal" });
+    expect((await situation(h)).waiting).toMatchObject({ code: "autopilot_off", text: expect.stringContaining("hat noch kein Ziel") });
     await h.db.exec(`UPDATE projects SET goal_at = unixepoch() WHERE id = '${PROJECT}'`);
 
     await h.planned([ticket("login", "Login"), ticket("reset", "Passwort zurücksetzen", ["login"]), ticket("profil", "Profil bearbeiten")]);
@@ -107,6 +107,19 @@ describe("the reason", () => {
     expect(seats.seats.find((seat) => seat.id === "cloud")?.idle).toMatchObject({ code: "owner", projectId: PROJECT, text: expect.stringMatching(/^„Mein neues Projekt“: .*Wartet auf deinen Merge/) });
     expect(seats.idle).toMatchObject({ code: "owner", projectId: PROJECT });
     expect(seats.projects.find((entry) => entry.id === PROJECT)?.waiting?.code).toBe("owner");
+  });
+});
+
+describe("a flow that waits for Ugur's approval", () => {
+  it("is not work in progress: the project says it waits for him (07.12.2026)", async () => {
+    const h = await setup();
+    await h.planned([ticket("login", "Login")]);
+    await h.mode("guided");
+    expect((await situation(h)).waiting).toBeNull();
+    // Mode off, and the developer's commit waits for approval: before, the project counted as at work and said nothing.
+    await h.mode("off");
+    await h.db.prepare("UPDATE workflow_steps SET status = 'waiting_approval' WHERE status = 'running' AND run_id IN (SELECT r.id FROM workflow_runs r JOIN tasks t ON t.id = r.task_id WHERE t.title = 'Login')").run();
+    expect((await situation(h)).waiting).toMatchObject({ code: "owner", projectId: PROJECT, text: expect.stringContaining("Freigabe") });
   });
 });
 
