@@ -67,6 +67,11 @@ export interface RouteOptions {
   /** Each external attempt takes one subrequest; without a budget nothing is counted. */
   budget?: SubrequestBudget;
   onDelta?: (text: string) => void;
+  /**
+   * What streamed of an attempt is void: the model failed or answered empty after it began, and another attempt
+   * writes the step anew. Called only when something streamed; the listener drops the text it holds of the step.
+   */
+  onRestart?: () => void;
   /** Only providers that never train on content: set for private repositories. */
   privateContent?: boolean;
   /** A model chosen in the portal for this thread; tried first, the alias chain stays as fallback. */
@@ -428,12 +433,19 @@ export class ModelRouter {
       const call = { ...request, model: target.model, effort, timeoutMs };
       const started = Date.now();
       let firstToken: number | null = null;
+      let streamed = false;
       const onDelta = options.onDelta
         ? (text: string) => {
             firstToken ??= Date.now() - started;
+            if (text) streamed = true;
             options.onDelta?.(text);
           }
         : undefined;
+      const restart = () => {
+        if (!streamed) return;
+        streamed = false;
+        options.onRestart?.();
+      };
       try {
         const result = await port.chat(call, onDelta).catch(async (error: unknown) => {
           // One more try of the same model after an empty answer; anything else goes to the next target.
@@ -441,6 +453,7 @@ export class ModelRouter {
           attempts.push(`${target.provider}/${target.model}: ${error.message.slice(0, 200)}, erneut`);
           if (port.external) options.budget?.take();
           discarded = error.usage;
+          restart();
           // Cut off while thinking: the second try gets room for the answer as well.
           const maxTokens = error.lengthLimited ? Math.min((request.maxTokens ?? 8_192) * 3, 32_768) : request.maxTokens;
           return port.chat({ ...call, maxTokens }, onDelta);
@@ -456,6 +469,7 @@ export class ModelRouter {
         return { ...result, usage, target: modelTarget, price, ...costOf(usage, price), attempts, priceSource, keySource: this.keySource(target.provider) };
       } catch (error) {
         lastError = error;
+        restart();
         const message = error instanceof Error ? error.message : String(error);
         attempts.push(`${target.provider}/${target.model}: ${message.slice(0, 200)}`);
         const classified = classifyError(error);

@@ -3,6 +3,7 @@ import { SET_LIVE_VIEWERS } from "../live/presence.ts";
 import type { CloudflareBindings } from "./platform.ts";
 
 const TICKET_TTL_MS = 60_000;
+const HUB_NAME_KEY = "hub-name";
 
 /**
  * One instance per tenant (`hubObjectName`: the owner's is "main") fans the tenant's events out to its open
@@ -39,13 +40,17 @@ export class LiveHub extends DurableObject<CloudflareBindings> {
     if (request.headers.get("upgrade") !== "websocket") {
       return new Response("Expected a WebSocket upgrade", { status: 426 });
     }
-    if (!(await this.redeem(new URL(request.url).searchParams.get("ticket")))) {
+    const url = new URL(request.url);
+    if (!(await this.redeem(url.searchParams.get("ticket")))) {
       return new Response("Ticket ungültig oder abgelaufen", { status: 401 });
     }
+    await this.rememberName(url.searchParams.get("hub"));
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
     pair[1].serializeAttachment({ office: false });
     pair[1].send(JSON.stringify({ type: "hello", ts: Date.now() }));
+    // Every socket counts as a listener: senders skip the broadcast while live_presence says nobody is there.
+    await this.syncOfficeViewers().catch((error) => console.error("live viewer registration failed", error));
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
@@ -84,19 +89,37 @@ export class LiveHub extends DurableObject<CloudflareBindings> {
   }
 
   override webSocketClose(socket: WebSocket, code: number): void {
-    const attachment = socket.deserializeAttachment() as { office?: boolean } | null;
     const validCloseCode = code >= 1000 && code < 5000 && ![1004, 1005, 1006, 1015].includes(code);
     if (validCloseCode) socket.close(code, "closed");
     else socket.close();
-    if (attachment?.office) {
-      void this.syncOfficeViewers(socket).catch((error) => console.error("office viewer removal failed", error));
-    }
+    void this.syncOfficeViewers(socket).catch((error) => console.error("live viewer removal failed", error));
   }
 
-  /** Writes the open connections to D1 (migration 0029): senders read it there instead of calling this object. */
+  override webSocketError(socket: WebSocket): void {
+    void this.syncOfficeViewers(socket).catch((error) => console.error("live viewer removal failed", error));
+  }
+
+  /**
+   * The hub's name as the Worker addressed it (`hubObjectName`). `ctx.id.name` is not reliably set inside the
+   * object, and a wrong name would count this tenant's sockets under another tenant's row.
+   */
+  private async rememberName(name: string | null): Promise<void> {
+    if (!name || this.name === name) return;
+    this.name = name;
+    if ((await this.ctx.storage.get<string>(HUB_NAME_KEY)) !== name) await this.ctx.storage.put(HUB_NAME_KEY, name);
+  }
+
+  private name: string | undefined;
+
+  private async hubName(): Promise<string> {
+    this.name ??= (await this.ctx.storage.get<string>(HUB_NAME_KEY)) ?? this.ctx.id.name ?? "main";
+    return this.name;
+  }
+
+  /** Writes the open connections (all sockets, and those showing the office) to D1 (migration 0029): senders read it there instead of calling this object. */
   private async syncOfficeViewers(excluded?: WebSocket): Promise<void> {
     const sockets = this.ctx.getWebSockets().filter((socket) => socket !== excluded);
     const office = sockets.filter((socket) => (socket.deserializeAttachment() as { office?: boolean } | null)?.office).length;
-    await this.env.DB.prepare(SET_LIVE_VIEWERS).bind(this.ctx.id.name ?? "main", sockets.length, office).run();
+    await this.env.DB.prepare(SET_LIVE_VIEWERS).bind(await this.hubName(), sockets.length, office).run();
   }
 }

@@ -92,3 +92,33 @@ describe("the error of a step without a model", () => {
     expect(isChatModel("meta/llama-3.3-70b-instruct")).toBe(true);
   });
 });
+
+describe("a model that fails after it began writing", () => {
+  it("tells the listener that what streamed is void, and only when something streamed", async () => {
+    const { ModelRouter } = await import("../apps/api/src/models/router.ts");
+    const encoder = new TextEncoder();
+    let reads = 0;
+    const broken = () =>
+      new Response(
+        new ReadableStream({
+          // The first piece arrives, the next read fails: the connection broke in the middle of the answer.
+          pull(controller) {
+            if (reads++ === 0) controller.enqueue(encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: "Halb geschrie" } }] })}\n\n`));
+            else controller.error(new Error("connection reset"));
+          },
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    vi.stubGlobal("fetch", vi.fn(async () => broken()));
+    const env = { CONFIG: { get: async () => null }, DEEPSEEK_API_KEY: "k", MODEL_VIA_GATEWAY: "false" } as unknown as import("../apps/api/src/env.ts").Env;
+    const router = await ModelRouter.load(env);
+    const streamed: string[] = [];
+    let restarts = 0;
+    await expect(
+      router.chat("coder", { messages: [{ role: "user", content: "Hi" }] }, { pinned: { provider: "deepseek", model: "deepseek-v4-pro" }, onDelta: (text) => void streamed.push(text), onRestart: () => void (restarts += 1) }),
+    ).rejects.toThrow();
+    expect(streamed.join("")).toContain("Halb geschrie");
+    expect(restarts).toBeGreaterThanOrEqual(1);
+    vi.unstubAllGlobals();
+  });
+});

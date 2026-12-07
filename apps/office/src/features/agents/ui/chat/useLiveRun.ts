@@ -117,29 +117,37 @@ export function useLiveRun(options: Options) {
   const [run, setRun] = useState<LiveRun>({ ...NO_RUN, running: options.initialRunning, status: options.initialRunning ? "arbeitet …" : "", approvals: options.initialApprovals });
   const [events, setEvents] = useState<AgentEvent[]>(options.initialEvents);
   const lastId = useRef(options.initialEvents.at(-1)?.id ?? 0);
+  /** Ids already applied: events can arrive out of order (a bundle waits up to a second, others go at once). */
+  const applied = useRef(new Set(options.initialEvents.map((event) => event.id)));
   const settledRef = useRef(onSettled);
   settledRef.current = onSettled;
 
   const apply = useCallback(
     (event: AgentEvent) => {
-      if (event.threadId !== threadId || event.id <= lastId.current) return;
-      lastId.current = event.id;
+      if (event.threadId !== threadId || applied.current.has(event.id)) return;
+      applied.current.add(event.id);
+      lastId.current = Math.max(lastId.current, event.id);
       const data = event.data ?? {};
-      setEvents((current) => [...current, event]);
+      setEvents((current) => insertById(current, event));
       setRun((current) => reduceRun(current, event));
       if (settles(event.type, data)) settledRef.current();
     },
     [threadId],
   );
 
+  // Catches up on what happened since the page was read: on the first open (the page may be seconds old) and after
+  // every reconnect.
+  const catchUp = useCallback(async () => (await eventsSince(threadId, lastId.current)).forEach(apply), [threadId, apply]);
+
   const { connected } = useLiveSocket(origin, {
     onEvent: apply,
     onDelta: (delta) => {
       if (delta.threadId !== threadId) return;
       const seen = lastId.current;
-      setRun((current) => ({ ...current, running: true, streaming: current.streaming + delta.text, streamingFrom: current.streaming ? current.streamingFrom : seen }));
+      setRun((current) => streamed(current, delta.text, Boolean(delta.reset), seen));
     },
-    onReconnect: async () => (await eventsSince(threadId, lastId.current)).forEach(apply),
+    onOpen: catchUp,
+    onReconnect: catchUp,
   });
 
   const markRunning = useCallback(() => setRun((current) => ({ ...current, running: true, status: "arbeitet …" })), []);
@@ -154,6 +162,7 @@ export function useLiveRun(options: Options) {
     setRun((current) => settle(current, { running, approvals, covered: last, seen }));
     // Live events newer than the page (they arrived while it loaded) stay behind it.
     setEvents((current) => [...current.filter((event) => event.id < first), ...fresh, ...current.filter((event) => event.id > last)]);
+    for (const event of fresh) applied.current.add(event.id);
     lastId.current = Math.max(seen, last);
   }, []);
   const prependEvents = useCallback((older: AgentEvent[]) => {
@@ -168,6 +177,20 @@ export function useLiveRun(options: Options) {
   );
 
   return { run, events, connected, markRunning, sync, prependEvents, dropApproval };
+}
+
+/** `event` in its place by id: one that arrives late goes before the newer ones it was overtaken by. */
+export function insertById(events: AgentEvent[], event: AgentEvent): AgentEvent[] {
+  if (!events.length || (events.at(-1)?.id ?? 0) < event.id) return [...events, event];
+  if (events.some((known) => known.id === event.id)) return events;
+  const index = events.findIndex((known) => known.id > event.id);
+  return [...events.slice(0, index), event, ...events.slice(index)];
+}
+
+/** Streamed text added to the live layer; a reset drops what this step streamed so far. */
+export function streamed(current: LiveRun, text: string, reset: boolean, seen: number): LiveRun {
+  const before = reset ? "" : current.streaming;
+  return { ...current, running: true, streaming: before + text, streamingFrom: before ? current.streamingFrom : seen };
 }
 
 /** The model without its provider's long path: "nvidia/moonshotai/kimi-k3.1-pro" → "kimi-k3.1-pro". */
@@ -195,7 +218,9 @@ export function reduceRun(current: LiveRun, event: Pick<AgentEvent, "id" | "type
       const aside = text(data.text).trim();
       // Which model took the step; after a search it replaces the line about the models that did not answer.
       const status = data.model ? `Schritt ${text(data.step)} · ${shortModel(data.model)}` : current.status;
-      return aside ? { ...current, status, ...said(current, aside, at) } : { ...current, status };
+      // The stored text is cut to a preview; what streamed in whole stays until the history holds the full words.
+      const words = current.streaming.trim().length > aside.length ? current.streaming : aside;
+      return aside ? { ...current, status, ...said(current, words, at) } : { ...current, status };
     }
     case "message":
       // The answer is stored: it stays as the last line until the history that holds it has loaded.
@@ -224,10 +249,13 @@ export function reduceRun(current: LiveRun, event: Pick<AgentEvent, "id" | "type
     case "tool_call": {
       // Text streamed before a tool call is the agent thinking aloud; it stays as its words.
       const before = said(current, current.streaming, at);
-      return { ...current, streaming: "", status: `nutzt ${text(data.tool)}`, ...add(before, { label: text(data.tool), detail: text(data.args), state: "running", at }) };
+      const callId = data.callId ? text(data.callId) : undefined;
+      return { ...current, streaming: "", status: `nutzt ${text(data.tool)}`, ...add(before, { label: text(data.tool), detail: text(data.args), state: "running", callId, at }) };
     }
     case "tool_result": {
-      const index = current.activity.findLastIndex((line) => line.label === text(data.tool) && line.state === "running");
+      // Paired by the call's id: two calls of the same tool in one step each get their own result.
+      const callId = data.callId ? text(data.callId) : undefined;
+      const index = current.activity.findLastIndex((line) => line.state === "running" && (callId && line.callId ? line.callId === callId : line.label === text(data.tool)));
       if (index < 0) return current;
       const activity = current.activity.slice();
       const line = activity[index];
@@ -245,7 +273,12 @@ export function reduceRun(current: LiveRun, event: Pick<AgentEvent, "id" | "type
         warnings: Array.isArray(data.warnings) ? data.warnings.map(text) : [],
         expiresAt: null,
       };
-      return { ...current, status: "wartet auf deine Freigabe", approvals: [...current.approvals.filter((a) => a.id !== approval.id), approval] };
+      // The call waits for the decision and gets no result before it: its line says so instead of running on.
+      const index = current.activity.findLastIndex((line) => line.state === "running" && line.label === approval.action);
+      const activity = current.activity.slice();
+      const line = activity[index];
+      if (line) activity[index] = { ...line, state: "note", detail: "wartet auf deine Freigabe" };
+      return { ...current, activity, status: "wartet auf deine Freigabe", approvals: [...current.approvals.filter((a) => a.id !== approval.id), approval] };
     }
     case "policy_allowed": {
       const policy = (data.policy ?? {}) as Record<string, unknown>;

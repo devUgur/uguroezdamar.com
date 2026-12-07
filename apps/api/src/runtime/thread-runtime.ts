@@ -795,6 +795,8 @@ export class ThreadRuntime implements AgentRuntimePort {
               firstToken ??= Date.now() - started;
               onDelta(text);
             },
+            // A model that failed after it began writing: what it wrote leaves the browsers' view of the step.
+            onRestart: () => deltas.restart(),
             pinned: own && pinned && router.offers(pinned) ? pinned : undefined,
             privateContent: strict,
             // The ticket's class steers how much quality the automatic modes ask for (ADR 0066).
@@ -864,30 +866,30 @@ export class ThreadRuntime implements AgentRuntimePort {
       model: async (request, onDelta) => {
         // Talking is cheap, working is strong (flow-plan.md, K2): the first step of a conversation goes to the talk
         // model. Its answer counts only when it is plain text; when it wants a tool, the role's model takes the step
-        // from the start, so no tool call is ever made by the small model. Its text is held back until it counts.
-        // In a spoken conversation it is said while it is written: a listener waits for the first word, not for the
-        // last. Where the small model then wanted a tool, what it said was the announcement ("ich schau kurz nach");
+        // from the start, so no tool call is ever made by the small model. Its text streams while it is written, in
+        // a spoken conversation and in a written one alike: whoever watches sees the answer grow, not appear at once.
+        // Where the small model then wanted a tool, a spoken announcement ("ich schau kurz nach") was heard and stays:
         // the role's model does the step without saying its own, and its answer, if that is one, comes when stored.
+        // A written one is withdrawn (a reset delta), and the role's model streams the step it writes instead.
         if (talkFirst && !talked) {
           talked = true;
           let held = "";
           const cheap = await callModel(TALK_ALIAS, request, (text) => {
             held += text;
-            if (spoken) onDelta(text);
+            onDelta(text);
           }).catch((error: unknown) => {
             if (error instanceof BudgetExhausted) throw error;
             return null;
           });
-          if (cheap && (cheap.message.toolCalls ?? []).every((call) => call.name === CHOICES_TOOL)) {
-            if (held && !spoken) onDelta(held);
-            return cheap;
-          }
-          if (spoken && held.trim()) {
+          if (cheap && (cheap.message.toolCalls ?? []).every((call) => call.name === CHOICES_TOOL)) return cheap;
+          if (spoken && cheap && held.trim()) {
             const strong = await callModel(effectiveAlias, request, () => undefined);
             // One text per step: beside the strong model's tool calls stands what was said, not a second wording of
             // it that nobody heard ("Ich schau kurz über alle Projekte." said, "... in die Projektlage." stored).
             return strong.message.toolCalls?.length ? { ...strong, message: { ...strong.message, content: held.trim() } } : strong;
           }
+          // Written, or the small model failed: what it wrote of the step is void, the role's model writes it anew.
+          if (held) deltas.restart();
         }
         return callModel(effectiveAlias, request, onDelta);
       },

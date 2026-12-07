@@ -445,6 +445,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     if (!ticket) return new Response("Ticket ungültig oder abgelaufen", { status: 401 });
     const forwarded = new URL(request.url);
     forwarded.searchParams.set("ticket", ticket.secret);
+    forwarded.searchParams.set("hub", ticket.hub);
     return env.HUB.get(ticket.hub).fetch(new Request(forwarded, request));
   }
 

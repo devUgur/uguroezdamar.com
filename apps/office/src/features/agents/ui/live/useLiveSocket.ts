@@ -11,6 +11,8 @@ export interface LiveDelta {
   seatId?: string;
   step?: number;
   text: string;
+  /** What streamed for this step so far is void (a model failed halfway, another one answers): start it over. */
+  reset?: boolean;
 }
 
 type LivePayload = { type: string; event?: AgentEvent; snapshot?: OfficeSnapshot; messages?: LivePayload[] } & Partial<LiveDelta>;
@@ -82,8 +84,8 @@ export function useLiveSocket(origin: string | null, handlers: Handlers): { conn
           if (payload.type === "batch") for (const part of payload.messages ?? []) handle(part);
           if (payload.type === "event" && payload.event) latest.current.onEvent(payload.event);
           if (payload.type === "office" && payload.snapshot) latest.current.onOffice?.(payload.snapshot);
-          if (payload.type === "delta" && payload.text) {
-            latest.current.onDelta?.({ agentId: payload.agentId, threadId: payload.threadId, seatId: payload.seatId, step: payload.step, text: payload.text });
+          if (payload.type === "delta" && (payload.text || payload.reset)) {
+            latest.current.onDelta?.({ agentId: payload.agentId, threadId: payload.threadId, seatId: payload.seatId, step: payload.step, text: payload.text ?? "", ...(payload.reset ? { reset: true } : {}) });
           }
         };
         handle(JSON.parse(String(message.data)) as LivePayload);

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "../apps/office/src/features/agents/types";
 import { closeOpenMarks } from "../apps/office/src/features/agents/ui/chat/MessageText";
 import { unstored } from "../apps/office/src/features/agents/ui/chat/pending";
-import { liveLines, NO_RUN, reduceRun, settle, type LiveRun } from "../apps/office/src/features/agents/ui/chat/useLiveRun";
+import { insertById, liveLines, NO_RUN, reduceRun, settle, streamed, type LiveRun } from "../apps/office/src/features/agents/ui/chat/useLiveRun";
 import { carriedOver, carry, forget, revealed, speedFor, STREAM_PACE } from "../apps/office/src/features/agents/ui/typing/reveal";
 
 /**
@@ -136,5 +136,45 @@ describe("messages just sent", () => {
     const again = [{ text: "Hallo", after: 2 }];
     expect(unstored(again, history)).toBe(again);
     expect(unstored(again, [...history, message("assistant", "Hallo")])).toBe(again);
+  });
+});
+
+describe("live events and text that do not come in order", () => {
+  const event = (id: number) => ({ id, ts: id, tenantId: "owner", threadId: "t1", agentId: "chef", projectId: "", type: "thinking", data: {} }) as never;
+
+  it("puts an event that arrives late in its place, and a known one only once", () => {
+    const events = insertById(insertById(insertById([], event(1)), event(3)), event(2));
+    expect(events.map((known: { id: number }) => known.id)).toEqual([1, 2, 3]);
+    expect(insertById(events, event(2))).toBe(events);
+  });
+
+  it("starts the text of a step over when the server says so", () => {
+    const writing = streamed(NO_RUN, "Halb geschrie", false, 4);
+    expect(streamed(writing, "Neu", false, 4).streaming).toBe("Halb geschrieNeu");
+    expect(streamed(writing, "", true, 4).streaming).toBe("");
+  });
+
+  it("pairs a tool's result with its own call, not the last call of the same tool", () => {
+    let run: LiveRun = { ...NO_RUN, running: true };
+    run = reduceRun(run, { id: 1, type: "tool_call", data: { tool: "repo_read_file", callId: "a", args: "A" } });
+    run = reduceRun(run, { id: 2, type: "tool_call", data: { tool: "repo_read_file", callId: "b", args: "B" } });
+    run = reduceRun(run, { id: 3, type: "tool_result", data: { tool: "repo_read_file", callId: "a", ok: true, preview: "von A" } });
+    expect(run.activity.map((line) => [line.callId, line.state])).toEqual([
+      ["a", "ok"],
+      ["b", "running"],
+    ]);
+  });
+
+  it("does not leave a call that waits for an approval running", () => {
+    let run: LiveRun = { ...NO_RUN, running: true };
+    run = reduceRun(run, { id: 1, type: "tool_call", data: { tool: "repo_write_file", callId: "a" } });
+    run = reduceRun(run, { id: 2, type: "approval_requested", data: { approvalId: "x", tool: "repo_write_file", summary: "schreiben" } });
+    expect(run.activity[0]).toMatchObject({ state: "note", detail: "wartet auf deine Freigabe" });
+  });
+
+  it("keeps the whole streamed words of a step when the stored text is only a preview", () => {
+    let run = streamed(NO_RUN, "Ich lese zuerst die Konfiguration und dann die Tests, bevor ich etwas ändere.", false, 0);
+    run = reduceRun(run, { id: 5, type: "model_result", data: { step: 1, text: "Ich lese zuerst die Konfi…" } });
+    expect(run.activity.at(-1)?.label).toBe("Ich lese zuerst die Konfiguration und dann die Tests, bevor ich etwas ändere.");
   });
 });

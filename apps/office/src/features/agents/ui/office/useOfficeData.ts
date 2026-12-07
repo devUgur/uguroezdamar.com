@@ -86,7 +86,7 @@ export function useOfficeData(
   );
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  const live = useOfficeLive(agents, liveOrigin, room.presence, room.presenceError, onLiveEvent, onLiveDelta);
+  const live = useOfficeLive(agents, liveOrigin, room.presence, room.presenceError, onLiveEvent, onLiveDelta, feed.resync);
   const { seats } = board;
   seatsNow.current = seats;
   const people = useMemo(() => peopleOf(agents, seats), [agents, seats]);
