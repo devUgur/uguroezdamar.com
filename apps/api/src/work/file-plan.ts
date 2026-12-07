@@ -31,7 +31,13 @@ export async function filePlan(env: Env, caller: Caller, input: { projectId: str
         kind: ticket.kind,
         parentId: ids.get(ticket.epic),
         title: ticket.title,
-        description: `${ticket.description}\n\nBereiche: ${ticket.areas.join(", ")}`,
+        // What of the goal it serves stays with the ticket, for the developer and the QA (PL4).
+        description: [
+          ticket.description,
+          ticket.serves ? `Zahlt ein auf: ${ticket.serves}` : "",
+          ticket.enabler ? "Befähiger: Arbeit am Repository, die Tickets des Ziels brauchen." : "",
+          `Bereiche: ${ticket.areas.join(", ")}`,
+        ].filter(Boolean).join("\n\n"),
         acceptanceCriteria: ticket.acceptanceCriteria.join("\n"),
         role: ticket.role ?? "developer",
         storyPoints: ticket.points,

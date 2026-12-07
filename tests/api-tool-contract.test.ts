@@ -19,7 +19,8 @@ import { ToolInputError, type ToolContext } from "../apps/api/src/tools/port.ts"
 // it himself, and lost his writing tools for it: 15,054.
 // +work_amend (05.12.2026), only in conversations: an answer of Ugur goes into the running ticket or initiative instead
 // of a new initiative; with separate on initiative_start and delegate: 15,885.
-const SPEC_BUDGET_CHARS = 15_950;
+// +serves and enabler on each ticket of plan_submit (Planungs-Pipeline PL4, 08.12.2026): 15,971.
+const SPEC_BUDGET_CHARS = 16_000;
 
 describe("tool contract", () => {
   it("every registered tool is defined with a schema and a unique name", () => {

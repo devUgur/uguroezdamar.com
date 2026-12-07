@@ -96,7 +96,7 @@ Jedes Projekt hat ein Profil (ADR 0058, B1): Typ (Web-App, Mobile-App, Spiel, Bi
 
 ## Was entsteht
 
-- Im Repository: der Code des Tickets und, wenn es fehlt, ein Prüfskript (`package.json` mit `check`); nach Freigabe des Ziels die `PRODUCT.md` per Pull Request. Keine Pläne, ADRs oder Vorlagen.
+- Im Repository: der Code des Tickets und, wenn es fehlt, ein Prüfskript (`package.json` mit `check`), das die Plattform aus einer Vorlage selbst anlegt (`workflow/verify-bootstrap.ts`); nach Freigabe des Ziels die `PRODUCT.md` per Pull Request. Keine Pläne, ADRs oder Vorlagen.
 - Ein neues Repository (`repo_create`) ist leer und privat.
 - In der Datenbank: Vorhaben, Epics, Tickets mit Abhängigkeiten, Sprints, Artefakte, Bewertungen je Schritt (`step_scores`). In GitHub: Issues nach der Freigabe.
 

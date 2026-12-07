@@ -495,7 +495,11 @@ async function advance(env: Env, run: WorkflowRunRow, finished: string, output: 
   const code = codeStep(run.kind);
   // A verdict needs something to check: code is done only with a pull request and a real, green run.
   if (produced === "code") {
-    const gap = (await pullRequestOpened(env, run)) ? verificationGap(await lastVerification(env, run)) : "Es gibt noch keinen Pull Request. Öffne ihn mit repo_open_pull_request.";
+    const opened = await pullRequestOpened(env, run);
+    const verification = opened ? await lastVerification(env, run) : null;
+    let gap = opened ? verificationGap(verification) : "Es gibt noch keinen Pull Request. Öffne ihn mit repo_open_pull_request.";
+    // No check script: the platform writes it from a template instead of the model (PL3; loaded here, it uses tools).
+    if (gap && verification?.state === "no_check") gap = (await (await import("./verify-bootstrap.ts")).setUpCheck(env, run)) ?? gap;
     if (gap) {
       const attempts = await roundsSinceQa(env, run);
       if (attempts >= MAX_IMPLEMENT_ATTEMPTS) {

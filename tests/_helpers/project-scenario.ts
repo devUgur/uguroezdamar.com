@@ -21,7 +21,7 @@ export const PULLS: Record<string, { number: number; sha: string }> = {
 };
 
 export const ticket = (key: string, title: string, dependsOn: string[] = []) => ({
-  key, title, kind: "story", description: `${title}, mit Tests.`, acceptanceCriteria: [`${title} klappt`], points: 2, dependsOn, areas: [`src/${key}`],
+  key, title, kind: "story", description: `${title}, mit Tests.`, acceptanceCriteria: [`${title} klappt`], serves: `Meilenstein 1: ${title}`, points: 2, dependsOn, areas: [`src/${key}`],
 });
 type PlanTicket = ReturnType<typeof ticket>;
 

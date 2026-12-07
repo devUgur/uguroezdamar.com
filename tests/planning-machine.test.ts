@@ -13,8 +13,8 @@ const plan = {
     title: "Anmeldung",
     goal: "Kunden können sich anmelden.",
     tickets: [
-      { key: "login", title: "Login", kind: "story", description: "Anmeldung per E-Mail, mit Tests.", acceptanceCriteria: ["Login klappt"], points: 3, areas: ["src/auth"] },
-      { key: "reset", title: "Passwort zurücksetzen", kind: "story", description: "Link per E-Mail, mit Tests.", acceptanceCriteria: ["Reset klappt"], points: 2, dependsOn: ["login"], areas: ["src/auth/reset"] },
+      { key: "login", title: "Login", kind: "story", description: "Anmeldung per E-Mail, mit Tests.", acceptanceCriteria: ["Login klappt"], serves: "Meilenstein 1: Anmeldung klappt", points: 3, areas: ["src/auth"] },
+      { key: "reset", title: "Passwort zurücksetzen", kind: "story", description: "Link per E-Mail, mit Tests.", acceptanceCriteria: ["Reset klappt"], serves: "Meilenstein 1: Anmeldung klappt", points: 2, dependsOn: ["login"], areas: ["src/auth/reset"] },
     ],
   }],
   sprints: [{ name: "Sprint 1", goal: "Kunden melden sich an und setzen ihr Passwort zurück.", tickets: ["login", "reset"] }],

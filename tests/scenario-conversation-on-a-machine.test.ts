@@ -531,7 +531,7 @@ describe("where a project is implemented", () => {
 
 describe("the planning step of an initiative (ADR 0058, B3)", () => {
   const PLAN = JSON.stringify({
-    epics: [{ key: "web", title: "Startseite", goal: "Besucher sehen das Projekt.", tickets: [{ key: "home", title: "Startseite bauen", kind: "story", description: "Startseite mit Titel und Text, mit Test.", acceptanceCriteria: ["Startseite zeigt den Titel"], points: 2, areas: ["app/"] }] }],
+    epics: [{ key: "web", title: "Startseite", goal: "Besucher sehen das Projekt.", tickets: [{ key: "home", title: "Startseite bauen", kind: "story", description: "Startseite mit Titel und Text, mit Test.", acceptanceCriteria: ["Startseite zeigt den Titel"], serves: "Meilenstein 1: Anmeldung klappt", points: 2, areas: ["app/"] }] }],
     sprints: [{ name: "Sprint 1", goal: "Die Startseite steht.", tickets: ["home"] }],
   });
 

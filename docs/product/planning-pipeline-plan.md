@@ -68,6 +68,7 @@ Drei Regeln tragen das Muster:
 
 - **PL0** ist auf api-dev gesetzt: Modellwahl „automatisch“ (bezahlte Modelle zugelassen), Tagesbudget 3 $; Repoan-CLI und mein-neues-projekt laufen in „Begleitet“. Die Rangfolge (PE2) ist notiert, wirkt aber erst mit PL7.
 - **PL1 und PL2 sind gebaut** (ADR 0067, Nachtrag 07.12.2026). Abweichung vom Plan: Bewährte Modelle gehen vor, statt einer festen Schwelle. Die Cloud bekommt die höhere Stufe über die Reihenfolge, die Rechner über `escalated`. `thread-runtime.ts` bleibt unverändert.
+- **PL3 und PL4 sind gebaut** (08.12.2026). PL3: Meldet die Prüfung eines Tickets „kein Prüfskript“, legt `workflow/verify-bootstrap.ts` ohne Modell eines aus der Vorlage an (Node: `check` aus vorhandenen Skripten; statisch: HTML- und Markdown-Prüfung) und committet es auf den Branch des Tickets. Bei Autonomie „manuell“ bleibt es bei der Bitte an den Coder. Statt eines eigenen Pull Requests vor der Planung läuft es im ersten Ticket mit, so braucht es keinen Sonderablauf. PL4: Jedes Ticket nennt `serves` (Meilenstein oder Kriterium) oder ist als `enabler` markiert; höchstens ein Befähiger je Sprint und ein Viertel insgesamt; reine Repository-Arbeit (CI, Prüfskript, Konfiguration) muss Befähiger sein, und kein Sprint besteht nur daraus. `backlog-slicing` verliert die Regel „Prüfskript in Sprint 1“.
 
 **Reihenfolge:** PL0 heute, dann PL1 und PL2 (der größte Hebel, B1, B8), dann PL3 und PL4 (B3, B4), danach PL5, PL6, PL7, PL8. PL6 kann neben PL3 laufen, weil es andere Dateien ändert.
 
