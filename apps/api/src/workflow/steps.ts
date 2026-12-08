@@ -21,6 +21,7 @@ import { designForTicket, designSummary } from "./design.ts";
 import { productTemplate } from "./onboarding.ts";
 import { reviewBrief } from "./review-brief.ts";
 import { goalLine, projectGoal, projectName } from "../projects/goal-state.ts";
+import { criteriaForPlanning, goalProgress } from "../projects/progress.ts";
 import { PLANNING_RULE } from "./planning.ts";
 import { workflowRuns } from "./run-store.ts";
 
@@ -161,6 +162,9 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
       const skills = skillsFor({ role: agentId, step, profile: settings?.profile ?? null });
       // The project's approved goal (ADR 0059, Z3): planning measures the wish against PRODUCT.md.
       const goal = task.project_id && definition.reads.includes("goal") ? goalLine(await projectGoal(env, caller.tenantId, task.project_id)) : "";
+      // Where the goal stands and the current milestone's criteria with their ids, for serves (PL7).
+      const progress = goal && task.project_id ? await goalProgress(env, caller.tenantId, task.project_id) : null;
+      const goalAndProgress = [goal, progress ? criteriaForPlanning(progress) : ""].filter(Boolean).join("\n\n");
       // A review (ADR 0059, Z4) reads the plan as it is now and the last sprint's report, and only its own round of talk.
       const ownRound = definition.reads.includes("own-round");
       // The ticket's key and, for the code, its branch (ADR 0062, N4): the platform adds the key to commits and pull request itself.
@@ -177,7 +181,7 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
             `Ugurs Wunsch (in seinen Worten):\n${task.description ?? task.title}`,
             await planningContext(env, caller.tenantId, task.id, run.kind, ownRound ? { since, only: step } : { self: step }),
             definition.reads.includes("sprint-report") ? await reviewBrief(env, caller.tenantId, task.id, task.project_id) : "",
-            goal,
+            goalAndProgress,
             profile,
             definition.reads.includes("product-template") && settings ? `Vorlage der PRODUCT.md:\n\n${productTemplate({ ...settings, name: await projectName(env, caller.tenantId, task.project_id) })}` : "",
             capacity,

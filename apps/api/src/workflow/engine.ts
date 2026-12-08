@@ -1125,7 +1125,9 @@ export async function continueSprints(env: Env, tenantId?: string): Promise<numb
         AND EXISTS (SELECT 1 FROM tasks t WHERE t.tenant_id = s.tenant_id AND t.sprint_id = s.id AND t.status = 'ready' AND t.kind IN ('story', 'task'))
       -- Fair share across projects (ADR 0058, B5): the project with the fewest tickets at work goes first, so with three
       -- projects none waits behind another's whole sprint; then the older sprint.
+      -- Among equals the owner's order of the projects decides (PL7, SD7): a ranked project before an unranked one.
       ORDER BY (SELECT COUNT(*) FROM workflow_runs w WHERE w.tenant_id = s.tenant_id AND w.project_id = s.project_id AND w.kind IN ${TICKET_FLOWS_SQL} AND w.status = 'running'),
+               COALESCE((SELECT p.rank FROM projects p WHERE p.tenant_id = s.tenant_id AND p.id = s.project_id), 999),
                s.starts_at, s.created_at LIMIT 10`,
   ).bind(tenantId ?? "", tenantId ?? "").all<{ id: string; tenant_id: string }>();
   let started = 0;
@@ -1157,7 +1159,11 @@ export async function continueSprint(env: Env, tenantId: string, sprintId: strin
       WHERE t.tenant_id = ? AND t.sprint_id = ? AND t.status = 'ready' AND t.kind IN ('story', 'task')
         AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks b ON b.id = d.depends_on AND b.tenant_id = d.tenant_id
                          WHERE d.tenant_id = t.tenant_id AND d.task_id = t.id AND b.status != 'done')
-      ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, t.created_at, t.rowid LIMIT ?`,
+      -- The ticket's rank (PL7): priority, then the earlier milestone, then what unblocks most, then the smaller one.
+      ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,
+               COALESCE(t.milestone, 99),
+               (SELECT COUNT(*) FROM task_dependencies x WHERE x.tenant_id = t.tenant_id AND x.depends_on = t.id) DESC,
+               COALESCE(t.story_points, 3), t.created_at, t.rowid LIMIT ?`,
   ).bind(tenantId, sprintId, SPRINT_STARTS).all<{ id: string }>();
   let first: string | null = null;
   for (const next of results) {

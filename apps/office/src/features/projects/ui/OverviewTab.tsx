@@ -4,6 +4,7 @@ import { Block, Stat, textLink } from "@/src/ui/parts";
 import type { ProjectDetail } from "../queries";
 import type { Project } from "../types";
 import { Addresses } from "./Addresses";
+import { GoalProgress } from "./GoalProgress";
 import { ProjectGoal } from "./ProjectGoal";
 import { ProjectMode } from "./ProjectMode";
 import { Standing } from "./Standing";
@@ -54,6 +55,11 @@ export function OverviewTab({ project, data }: { project: Project; data: Project
       <Block id="ziel" title="Ziel" hint="PRODUCT.md im primären Repository: wozu das Projekt da ist und woran es sich messen lässt. Jede Planung richtet sich danach.">
         <ProjectGoal view={data.goal} projectId={project.id} hasRepo={Boolean(project.repo)} canManage={data.canManage} />
       </Block>
+      {data.goal?.goal ? (
+        <Block id="fortschritt" title="Fortschritt" hint="Erfüllte Abnahmekriterien je Meilenstein: Ein Kriterium ist erfüllt, wenn jedes Ticket, das darauf einzahlt, gemergt ist.">
+          <GoalProgress progress={data.progress} />
+        </Block>
+      ) : null}
       <Block
         title="Adressen"
         hint="Produktion und Dev je App."

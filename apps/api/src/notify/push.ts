@@ -2,6 +2,7 @@ import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { decryptSecret, encryptSecret, keyStoreConfigured } from "../models/credentials.ts";
 import { answerOwnerQuestions } from "../work/initiatives.ts";
+import { goalProgress } from "../projects/progress.ts";
 import { type InboxCard, ownerInbox } from "./inbox.ts";
 import { allowedEndpoint, generateVapidKeys, type PushTarget, sendPush, type VapidKeys } from "./web-push.ts";
 
@@ -165,6 +166,19 @@ export function localClock(now: Date): { day: string; hour: number } {
   return { day: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) };
 }
 
+/** Per project with a goal, in the owner's order: where the current milestone stands (PL7). */
+async function goalLines(env: Env, tenantId: string): Promise<string[]> {
+  const { results } = await env.DB.prepare("SELECT id, name FROM projects WHERE tenant_id = ? AND status = 'active' AND goal_sha IS NOT NULL ORDER BY COALESCE(rank, 999), name LIMIT 6")
+    .bind(tenantId).all<{ id: string; name: string }>();
+  const lines: string[] = [];
+  for (const project of results) {
+    const progress = await goalProgress(env, tenantId, project.id).catch(() => null);
+    const current = progress?.milestones.find((milestone) => milestone.id === progress.current);
+    if (current) lines.push(`${project.name} ${current.id}: ${current.met} von ${current.criteria.length} Kriterien`);
+  }
+  return lines;
+}
+
 /** The morning report: once a day after REPORT_HOUR, what waits, what got done in the last day, what runs. */
 export async function dailyReport(env: Env, tenantId: string, now = new Date(), options: { fetcher?: typeof fetch } = {}): Promise<boolean> {
   const { day, hour } = localClock(now);
@@ -179,10 +193,11 @@ export async function dailyReport(env: Env, tenantId: string, now = new Date(), 
   ]);
   const lines = [
     `${done?.n ?? 0} Tickets seit gestern fertig, ${running?.n ?? 0} Abläufe laufen.`,
+    ...(await goalLines(env, tenantId)),
     cards.length ? `${cards.length} ${cards.length === 1 ? "Entscheidung wartet" : "Entscheidungen warten"} auf dich:` : "Nichts wartet auf dich.",
     ...cards.slice(0, 3).map((card) => `• ${card.projectName ? `${card.projectName}: ` : ""}${card.subject}`),
   ];
-  await deliver(env, tenantId, [{ title: "Guten Morgen: der Tagesbericht", body: lines.join("\n").slice(0, 400), url: "/", tag: `report:${day}` }], options.fetcher);
+  await deliver(env, tenantId, [{ title: "Guten Morgen: der Tagesbericht", body: lines.join("\n").slice(0, 700), url: "/", tag: `report:${day}` }], options.fetcher);
   // Old marks go; a card that waits longer than this would be announced again, which is fine.
   await env.DB.prepare("DELETE FROM push_sent WHERE tenant_id = ? AND sent_at < ?").bind(tenantId, since - 29 * 24 * 3600).run();
   return true;

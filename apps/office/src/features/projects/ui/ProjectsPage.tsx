@@ -7,7 +7,9 @@ import { projectFile } from "@/src/lib/scope";
 import { EnvironmentDot } from "@/src/ui/environment";
 import { Block, Box, Nothing, Notice, Page, textLink } from "@/src/ui/parts";
 import type { Projects } from "../queries";
+import { rankOrder } from "../rank";
 import type { EnvironmentOverview, Project, ProjectRun } from "../types";
+import { ProjectRanking } from "./ProjectRanking";
 
 interface ProjectsPageProps {
   data: Projects;
@@ -87,6 +89,7 @@ function ProjectTile({ project, overview, run }: { project: Project; overview: E
  */
 export function ProjectsPage({ data, notice, error }: ProjectsPageProps) {
   const { projects, environments, runs, canManage } = data;
+  const ranked = rankOrder(projects.value ?? []);
   return (
     <Page title="Projekte" intro="Ein Projekt fasst seine Repositories, Tickets, Sprints und Einstellungen zusammen. Seine Betriebsart sagt, was das Team von selbst tut. Die Agenten schreiben nur im primären Repository eines Projekts, auf eigenen Branches; bei strenger Datenrichtlinie antworten nur Anbieter ohne Datenauswertung.">
       {notice ? <Notice>{notice}</Notice> : null}
@@ -95,7 +98,7 @@ export function ProjectsPage({ data, notice, error }: ProjectsPageProps) {
         {projects.error ? <Notice tone="error">{projects.error}</Notice> : null}
         {projects.value?.length ? (
           <ul className="grid gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3">
-            {projects.value.map((project) => (
+            {ranked.map((project) => (
               <ProjectTile key={project.id} project={project} overview={environments.find((entry) => entry.projectId === project.id)} run={runs.find((entry) => entry.projectId === project.id)} />
             ))}
           </ul>
@@ -103,6 +106,11 @@ export function ProjectsPage({ data, notice, error }: ProjectsPageProps) {
           <Nothing>Noch kein Projekt registriert.</Nothing>
         ) : null}
       </Block>
+      {ranked.length > 1 ? (
+        <Block title="Rangfolge" hint="Wenn Tickets um einen freien Platz konkurrieren, geht das höhere Projekt vor. Innerhalb eines Sprints ordnen Priorität, Meilenstein und Größe.">
+          <ProjectRanking projects={ranked} canManage={canManage} />
+        </Block>
+      ) : null}
       {canManage ? (
         <Block title="Neues Projekt" hint="Neu anlegen lässt die Projektfabrik Repository, Projekt und Dev-Umgebung bauen, nach einem Plan, den du einmal freigibst. Ein vorhandenes Repository verbindest du im Projekte-Fenster des Büros; weitere Repositories eines Projekts ordnest du in seiner Akte zu.">
           <div className="grid gap-3 @2xl:grid-cols-2">

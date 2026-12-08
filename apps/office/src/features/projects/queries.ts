@@ -6,7 +6,7 @@ import { reason } from "@/src/adapters/viewer";
 import { PROJECT_ID } from "@/src/lib/action";
 import { type Mode, modeOf } from "@/src/lib/mode";
 import type { Level } from "@/src/lib/permissions";
-import type { Connections, EnvironmentOverview, GithubApp, GithubRepository, GoalView, KnowledgeHit, KnowledgeStatus, Part, Project, ProjectEnvironments, ProjectPreviews, ProjectRun, ProjectStanding, ProjectTask, Sprint, WorkingMemoryEntry } from "./types";
+import type { Connections, EnvironmentOverview, GithubApp, GithubRepository, GoalProgress, GoalView, KnowledgeHit, KnowledgeStatus, Part, Project, ProjectEnvironments, ProjectPreviews, ProjectRun, ProjectStanding, ProjectTask, Sprint, WorkingMemoryEntry } from "./types";
 
 /** A part that fails is reported in its place; the rest of the page still works. */
 const part = <T>(load: Promise<T>): Promise<Part<T>> =>
@@ -118,6 +118,8 @@ export interface ProjectDetail {
   run: ProjectRun | null;
   /** What is due and why the project waits; null when the API could not say. Loaded for the overview only. */
   standing: ProjectStanding | null;
+  /** Criteria met per milestone of the approved goal (PL7); null without a goal. Loaded for the overview only. */
+  progress: GoalProgress | null;
   query: string;
   hits: KnowledgeHit[];
   /** What GitHub shows, for attaching repositories; loaded on the part Apps und Umgebungen only. */
@@ -157,11 +159,11 @@ async function loadProject(id: string, email: string): Promise<Project | null> {
 export async function getProject(id: string, search: string, tab: ProjectTab = "overview"): Promise<ProjectDetail> {
   const { email, canManage } = await requireSession("/settings/projects");
   const query = search.trim().slice(0, 300);
-  const empty: ProjectDetail = { project: null, sprints: [], tasks: [], previews: { available: false, previews: [] }, environments: null, knowledge: null, memory: [], notes: [], goal: null, run: null, standing: null, query, hits: [], connections: null, canManage, error: null };
+  const empty: ProjectDetail = { project: null, sprints: [], tasks: [], previews: { available: false, previews: [] }, environments: null, knowledge: null, memory: [], notes: [], goal: null, run: null, standing: null, progress: null, query, hits: [], connections: null, canManage, error: null };
   if (!PROJECT_ID.test(id)) return empty;
   const path = `/api/projects/${id}`;
   try {
-    const [project, sprints, tasks, previews, environments, knowledge, memory, notes, goal, runs, standing, hits, connections] = await Promise.all([
+    const [project, sprints, tasks, previews, environments, knowledge, memory, notes, goal, runs, standing, hits, connections, progress] = await Promise.all([
       loadProject(id, email),
       agentsApi<Sprint[]>(`${path}/sprints`, email).catch(() => []),
       agentsApi<ProjectTask[]>(`/api/tasks?project=${id}`, email),
@@ -177,8 +179,9 @@ export async function getProject(id: string, search: string, tab: ProjectTab = "
         : null,
       query ? agentsApi<KnowledgeHit[]>(`${path}/knowledge/search?q=${encodeURIComponent(query)}`, email).catch(() => []) : [],
       tab === "apps" && canManage ? part(agentsApi<GithubRepository[]>("/api/github/repositories", email)) : null,
+      tab === "overview" ? agentsApi<GoalProgress | null>(`${path}/progress`, email, { quiet: true }).catch(() => null) : null,
     ]);
-    return { ...empty, project, sprints, tasks, previews, environments, knowledge, memory, notes, goal, run: runs.find((run) => run.projectId === id) ?? null, standing, hits, connections };
+    return { ...empty, project, sprints, tasks, previews, environments, knowledge, memory, notes, goal, run: runs.find((run) => run.projectId === id) ?? null, standing, hits, connections, progress };
   } catch (error) {
     return { ...empty, error: reason(error) };
   }

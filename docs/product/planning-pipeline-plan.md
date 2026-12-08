@@ -77,6 +77,21 @@ Drei Regeln tragen das Muster:
   - **Ein Tipp:** Eine Frage mit Empfehlung bekommt in der Benachrichtigung einen Knopf. Er beantwortet sie über `/inbox/answer` im Office mit der Sitzung des Owners. Freigaben gehen bewusst nur im Office, wo Vorschau und Warnungen stehen.
   - **Office:** neue Seite `/settings/notifications` mit Schalter je Browser, Postfach und Empfängern, dazu `public/sw.js` und das Manifest. Auf dem iPhone kommt Push erst an, wenn das Office auf dem Home-Bildschirm liegt.
   - **Daten:** Migration `0084_push.sql` mit `push_subscriptions`, `push_sent` und `push_keys`.
+- **PL7 ist gebaut** (08.12.2026):
+  - **Rangfolge der Projekte** (SD7): `projects.rank`, gesetzt über `PUT /api/projects/ranking` und die Pfeile unter Einstellungen → Projekte. Der Verteiler (`continueSprints`) gibt weiter zuerst dem Projekt mit den wenigsten laufenden Tickets einen Platz. Bei Gleichstand entscheidet jetzt der Rang, ein Projekt mit Rang vor einem ohne. Abweichung vom Plan: Der Rang geht nicht vor die faire Verteilung, sonst stünde ein Projekt mit niedrigem Rang ganz still.
+  - **Rang der Tickets** im Sprint (`continueSprint`), in dieser Reihenfolge:
+    1. Priorität
+    2. früherer Meilenstein
+    3. was mehr andere Tickets freigibt
+    4. kleinere Story Points
+    5. Alter
+  - **Fortschritt** (D5): `projects/progress.ts` liest die freigegebene PRODUCT.md, die Fassung mit dem freigegebenen Fingerabdruck. Kriterien ohne eigene Kennung bekommen ihre Nummer nach der Stelle (M1.1, M1.2 …). Ein Kriterium ist erfüllt, wenn mindestens ein Ticket darauf einzahlt und alle diese Tickets gemergt sind. Tickets merken sich `serves`, `milestone` und `criterion` (Migration `0085_rank.sql`); ältere lesen es aus der Beschreibung.
+  - **Wo der Fortschritt steht:**
+    - im Block „Fortschritt“ der Projektakte
+    - unter `GET /api/projects/:id/progress`
+    - im Tagesbericht je Projekt nach Rang
+    - im Prompt des Planers, mit den Kriterien des aktuellen Meilensteins samt Kennung, damit seine Tickets sie in `serves` nennen
+  - **Grenze:** Ändert jemand die PRODUCT.md direkt im Repository, zählt weiter die freigegebene Fassung, bis ein neues Ziel freigegeben ist.
 
 **Reihenfolge:** PL0 heute, dann PL1 und PL2 (der größte Hebel, B1, B8), dann PL3 und PL4 (B3, B4), danach PL5, PL6, PL7, PL8. PL6 kann neben PL3 laufen, weil es andere Dateien ändert.
 

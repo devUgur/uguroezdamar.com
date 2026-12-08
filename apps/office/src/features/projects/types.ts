@@ -9,6 +9,8 @@ export interface Project {
   /** Short key of the project (ADR 0062), e.g. UGR; its tickets read UGR-42. Null until the API gave it one. */
   key: string | null;
   name: string;
+  /** The owner's order of the projects (PL7): 1 goes first when tickets compete for a place; null after the ranked ones. */
+  rank: number | null;
   /** What the project is, in a sentence or two; null until the owner writes one. */
   summary: string | null;
   /** The primary repository: the one agents write to (ADR 0064). Its further ones are in `repositories`. */
@@ -293,4 +295,28 @@ export interface GoalDraft {
 export interface GoalView {
   goal: ProjectGoal | null;
   draft: GoalDraft | null;
+}
+
+/** Progress against the approved goal (PL7), as apps/api/src/projects/progress.ts counts it. */
+export interface GoalCriterion {
+  id: string;
+  text: string;
+  tickets: number;
+  done: number;
+  met: boolean;
+}
+
+export interface GoalMilestone {
+  id: string;
+  number: number;
+  title: string;
+  criteria: GoalCriterion[];
+  met: number;
+}
+
+export interface GoalProgress {
+  projectId: string;
+  milestones: GoalMilestone[];
+  current: string | null;
+  unassigned: number;
 }
