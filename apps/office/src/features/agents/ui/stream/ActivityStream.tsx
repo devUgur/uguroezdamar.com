@@ -12,6 +12,8 @@ import { useDecisions } from "../chat/decided";
 import { openThread } from "../chat/ThreadLink";
 import { personOfThread } from "../office/seats";
 import { TokenMeter } from "../transcript/TokenMeter";
+import { autopilotMoves } from "./autopilot";
+import { AutopilotLog } from "./AutopilotLog";
 import { RunCard } from "./RunCard";
 import { filterRuns, RUN_FILTERS, runsOf, sumTotals, type RunFilter, type StreamRun } from "./runs";
 import { useActivity, type ActivityOf } from "./useActivity";
@@ -91,6 +93,7 @@ function Stream({ of, tasks, people, seats, scopeName, onOpen }: StreamProps) {
   const [loading, setLoading] = useState(false);
   const now = useNow(true, 60_000);
   const runs = useMemo(() => runsOf(events, { tasks, threads }, now ?? 0), [events, tasks, threads, now]);
+  const moves = useMemo(() => autopilotMoves(events), [events]);
   const decided = (key: string) => decisions.has(key);
   const counts = Object.fromEntries(RUN_FILTERS.map((entry) => [entry, filterRuns(runs, entry, decided).length])) as Record<RunFilter, number>;
   const shown = filterRuns(runs, filter, decided);
@@ -107,8 +110,8 @@ function Stream({ of, tasks, people, seats, scopeName, onOpen }: StreamProps) {
     }
   }
 
-  if (status === "loading" && !runs.length) return <p className="p-4 text-sm text-muted-foreground">Verlauf wird geladen …</p>;
-  if (status === "failed" && !runs.length) return <p className="p-4 text-sm text-destructive">Der Verlauf konnte nicht geladen werden.</p>;
+  if (status === "loading" && !runs.length && !moves.length) return <p className="p-4 text-sm text-muted-foreground">Verlauf wird geladen …</p>;
+  if (status === "failed" && !runs.length && !moves.length) return <p className="p-4 text-sm text-destructive">Der Verlauf konnte nicht geladen werden.</p>;
   return (
     <>
       <div className="@container flex shrink-0 flex-col gap-1.5 border-b border-border px-3 py-2">
@@ -130,6 +133,7 @@ function Stream({ of, tasks, people, seats, scopeName, onOpen }: StreamProps) {
         </p>
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        {filter === "all" || filter === "ticket" ? <AutopilotLog moves={moves} now={now} showProject={company} /> : null}
         {shown.length ? (
           shown.map((run, index) => (
             <RunCard
@@ -145,7 +149,7 @@ function Stream({ of, tasks, people, seats, scopeName, onOpen }: StreamProps) {
               onOpen={onOpen}
             />
           ))
-        ) : (
+        ) : moves.length && filter !== "open" ? null : (
           <Empty className="p-4">
             <EmptyHeader>
               <EmptyTitle className="text-sm">{filter === "open" ? "Nichts wartet auf dich" : company ? "Noch nichts passiert" : `Noch nichts in ${scopeName ?? "diesem Projekt"}`}</EmptyTitle>

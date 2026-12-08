@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "../apps/office/src/features/agents/types";
 import { closeOpenMarks } from "../apps/office/src/features/agents/ui/chat/MessageText";
 import { unstored } from "../apps/office/src/features/agents/ui/chat/pending";
+import { noteOf } from "../apps/office/src/features/agents/ui/transcript/notes";
+import { autopilotMoves, moveLabel } from "../apps/office/src/features/agents/ui/stream/autopilot";
 import { insertById, liveLines, NO_RUN, reduceRun, settle, streamed, type LiveRun } from "../apps/office/src/features/agents/ui/chat/useLiveRun";
 import { carriedOver, carry, forget, revealed, speedFor, STREAM_PACE } from "../apps/office/src/features/agents/ui/typing/reveal";
 
@@ -176,5 +178,29 @@ describe("live events and text that do not come in order", () => {
     let run = streamed(NO_RUN, "Ich lese zuerst die Konfiguration und dann die Tests, bevor ich etwas ändere.", false, 0);
     run = reduceRun(run, { id: 5, type: "model_result", data: { step: 1, text: "Ich lese zuerst die Konfi…" } });
     expect(run.activity.at(-1)?.label).toBe("Ich lese zuerst die Konfiguration und dann die Tests, bevor ich etwas ändere.");
+  });
+});
+
+describe("a flow that goes on in the next step's conversation", () => {
+  it("ends the live run with a line that points there", () => {
+    let run = streamed({ ...NO_RUN, running: true }, "Fertig umgesetzt.", false, 0);
+    run = reduceRun(run, { id: 9, type: "workflow_handoff", data: { label: "QA", step: "qa", nextThreadId: "t2" } });
+    expect(run.running).toBe(false);
+    expect(run.streaming).toBe("");
+    expect(run.activity.at(-1)).toMatchObject({ state: "note", label: "Weiter im nächsten Schritt: QA", threadId: "t2" });
+  });
+
+  it("keeps the line in the stored transcript, with its link", () => {
+    expect(noteOf("workflow_handoff", { label: "QA", nextThreadId: "t2" })).toEqual({ tone: "info", text: "Weiter im nächsten Schritt: QA", threadId: "t2" });
+  });
+});
+
+describe("the autopilot in the history", () => {
+  it("lists its moves newest first, in the owner's words", () => {
+    const event = (id: number, data: Record<string, unknown>) => ({ id, ts: id * 1000, type: "autopilot", projectId: "p", data }) as never;
+    const moves = autopilotMoves([event(1, { move: "start_task", outcome: "done", detail: "UGR-1 gestartet" }), event(2, { move: "settle", outcome: "failed", detail: "kein Planer frei" })]);
+    expect(moves.map((move) => [move.move, move.outcome])).toEqual([["settle", "failed"], ["start_task", "done"]]);
+    expect(moveLabel("start_task")).toBe("Ticket gestartet");
+    expect(moveLabel("unbekannt")).toBe("unbekannt");
   });
 });

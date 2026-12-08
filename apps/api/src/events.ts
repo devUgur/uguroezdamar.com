@@ -56,6 +56,7 @@ export type EventType =
   | "initiative_design_approved"
   | "policy_allowed"
   | "workflow_updated"
+  | "workflow_handoff"
   | "workflow_step_timeout"
   | "workflow_step_lost"
   | "knowledge_indexed"
@@ -239,7 +240,8 @@ export async function recentEvents(
     conditions.push(`thread_id IN (${seat})`, `id >= ${edge("ASC")}`, `id <= ${edge("DESC")}`);
     params.push(...of, options.tenantId, ...of, options.tenantId, ...of);
   }
-  if (options.agentsOnly) conditions.push("agent_id IS NOT NULL");
+  // The autopilot works for a project, not as an agent: its moves belong in the history all the same.
+  if (options.agentsOnly) conditions.push("(agent_id IS NOT NULL OR type = 'autopilot')");
   const more = conditions.map((condition) => ` AND ${condition}`).join("");
   const { results } = await env.DB.prepare(`SELECT * FROM events WHERE tenant_id = ?${more} ORDER BY id DESC LIMIT ?`)
     .bind(...params, limit)

@@ -105,11 +105,30 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
   const place = definition.produces === "code" && task.project_id ? await placeImplementation(env, caller.tenantId, task.project_id, task.seat_id ?? null, agentId) : null;
   if (place?.where === "wait") throw new SeatWait(place.reason, place.cause);
   const threadId = crypto.randomUUID();
+  // The conversation of the step before: whoever reads it learns where the work goes on (a step is its own thread).
+  // Steps that began in the same second are told apart by the newest event of their conversation.
+  const before = await env.DB.prepare(
+    `SELECT s.thread_id, s.agent_id FROM workflow_steps s WHERE s.tenant_id = ? AND s.run_id = ?
+      ORDER BY s.started_at DESC, (SELECT MAX(e.id) FROM events e WHERE e.tenant_id = s.tenant_id AND e.thread_id = s.thread_id) DESC LIMIT 1`,
+  )
+    .bind(caller.tenantId, run.id)
+    .first<{ thread_id: string; agent_id: string }>();
   // The step is recorded before its agent starts, so even a very fast run finds it when it ends.
   await env.DB.prepare("INSERT INTO workflow_steps (id, tenant_id, run_id, step, agent_id, thread_id, attempt, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'running')")
     .bind(crypto.randomUUID(), caller.tenantId, run.id, step, agentId, threadId, attempt)
     .run();
   await workflowRuns(env.DB).moveTo({ tenant_id: caller.tenantId, id: run.id }, step, null);
+  if (before) {
+    await emit(env, {
+      tenantId: caller.tenantId,
+      agentId: before.agent_id,
+      threadId: before.thread_id,
+      taskId: task.id,
+      projectId: task.project_id ?? undefined,
+      type: "workflow_handoff",
+      data: { workflowRunId: run.id, nextThreadId: threadId, step, label: stepLabel(run.kind, step), agentId, attempt },
+    });
+  }
 
   try {
     if (definition.produces === "verdict") {

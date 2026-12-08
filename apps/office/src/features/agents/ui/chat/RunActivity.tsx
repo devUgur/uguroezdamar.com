@@ -1,4 +1,5 @@
 import { cn } from "@ugur/core";
+import { ThreadLink } from "./ThreadLink";
 import type { ActivityLine } from "./useLiveRun";
 import { TypedText } from "./TypedText";
 
@@ -48,6 +49,14 @@ export function RunActivity({ pending, lines, running, status, compact = false }
               line.state === "note" ? (
                 <li key={line.key} className="font-sans text-sm text-foreground/80">
                   {line.label}
+                  {line.threadId ? (
+                    <>
+                      {" · "}
+                      <ThreadLink threadId={line.threadId} className="underline underline-offset-2">
+                        öffnen
+                      </ThreadLink>
+                    </>
+                  ) : null}
                 </li>
               ) : (
                 <li key={line.key} className={cn(line.state === "failed" && "text-destructive")}>

@@ -13,6 +13,8 @@ export interface ActivityLine {
   state: "running" | "ok" | "failed" | "note" | "said";
   /** Pairs a tool call with its result where the event names it (ADR 0049). */
   callId?: string;
+  /** A remark that points to another conversation: where the work goes on. */
+  threadId?: string;
   /** The event it comes from: stored history that reaches this far holds it, and the live line goes. */
   at: number;
 }
@@ -239,6 +241,17 @@ export function reduceRun(current: LiveRun, event: Pick<AgentEvent, "id" | "type
     case "model_attempt":
       // The step looks for a model that answers: each one that did not is named, so a long search is not silence.
       return { ...current, running: true, status: `sucht ein freies Modell · ${shortModel(data.model)} ${text(data.text)}, nächstes …` };
+    case "workflow_handoff": {
+      // The step is over; the next one of the flow works in its own conversation.
+      const before = said(current, current.streaming, at);
+      return {
+        ...current,
+        running: false,
+        status: "",
+        streaming: "",
+        ...add(before, { label: `Weiter im nächsten Schritt: ${text(data.label) || text(data.step)}`, state: "note", threadId: data.nextThreadId ? text(data.nextThreadId) : undefined, at }),
+      };
+    }
     case "run_resumed":
       return {
         ...current,

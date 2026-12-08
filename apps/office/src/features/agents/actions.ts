@@ -315,8 +315,10 @@ export async function loadActivity(of: { agentId?: string; seatId?: string; proj
   }
   if (beforeId) query.set("before", String(Math.max(1, Math.floor(beforeId))));
   const events = await agentsApi<AgentEvent[]>(`/api/events?${query}`, who);
-  // An API from before these filters answers with everything.
-  return events.filter((event) => event.agentId && (!of.agentId || event.agentId === of.agentId) && (!of.projectId || event.projectId === of.projectId));
+  // An API from before these filters answers with everything. The autopilot's moves belong to a project, not an agent:
+  // they are part of everybody's history, not of one agent's or one workplace's.
+  const autopilot = (event: AgentEvent) => event.type === "autopilot" && !of.agentId && !of.seatId;
+  return events.filter((event) => (event.agentId || autopilot(event)) && (!of.agentId || event.agentId === of.agentId) && (!of.projectId || event.projectId === of.projectId));
 }
 
 /** Settings form of an agent: its stored settings, the models it may use and whether the viewer may change them. */

@@ -15,7 +15,7 @@ export type TranscriptEntry =
   | { key: string; kind: "text"; text: string; final: boolean; /** Of a final answer: when it was written and who produced it. */ at?: number; by?: Origin; /** The choice under a final answer (flow-plan K4). */ next?: NextOption[]; nextQuestion?: string }
   | { key: string; kind: "thinking"; text: string }
   | { key: string; kind: "tool"; tool: string; callId?: string; args: string; result?: string; state: ToolState; durationMs?: number }
-  | { key: string; kind: "note"; text: string; tone: "info" | "error" };
+  | { key: string; kind: "note"; text: string; tone: "info" | "error"; threadId?: string };
 
 export interface TranscriptTotals {
   tokensIn: number;

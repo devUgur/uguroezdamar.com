@@ -83,12 +83,18 @@ describe("delivery workflow", () => {
     // QA starts through the existing independent review and asks for rework once
     const qa = await openStep(db);
     expect(qa).toMatchObject({ step: "qa", agent_id: "reviewer" });
+    // Each step is its own conversation: the one before points to where the work goes on.
+    const handoff = await db.prepare("SELECT agent_id, data FROM events WHERE type = 'workflow_handoff' AND thread_id = ?").bind(implement!.thread_id).first<{ agent_id: string; data: string }>();
+    expect(handoff?.agent_id).toBe("developer");
+    expect(JSON.parse(handoff?.data ?? "{}")).toMatchObject({ nextThreadId: qa!.thread_id, step: "qa", agentId: "reviewer" });
     expect((await db.prepare("SELECT status FROM tasks WHERE id = ?").bind(taskId).first())?.status).toBe("qa");
     await db.prepare("UPDATE task_reviews SET status = 'completed', verdict = 'changes_requested', summary = 'Link fehlt im Footer' WHERE thread_id = ?").bind(qa!.thread_id).run();
     await db.prepare("UPDATE tasks SET status = 'in_progress' WHERE id = ?").bind(taskId).run();
     await finish(qa!.thread_id)(env);
     const rework = await openStep(db);
     expect(rework).toMatchObject({ step: "implement", attempt: 2 });
+    const back = await db.prepare("SELECT data FROM events WHERE type = 'workflow_handoff' AND thread_id = ?").bind(qa!.thread_id).first<{ data: string }>();
+    expect(JSON.parse(back?.data ?? "{}")).toMatchObject({ nextThreadId: rework!.thread_id, attempt: 2 });
     expect(chats.at(-1)?.text).toContain("QA hat Nacharbeit verlangt");
     expect(chats.at(-1)?.text).toContain("Link fehlt im Footer");
     // The rework continues the open pull request.

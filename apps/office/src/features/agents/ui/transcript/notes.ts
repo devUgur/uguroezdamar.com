@@ -7,6 +7,8 @@ import { CODER_LABELS } from "../../../../lib/seat";
 export interface Note {
   text: string;
   tone: "info" | "error";
+  /** The conversation the line points to: where the work goes on. */
+  threadId?: string;
 }
 
 const str = (value: unknown): string => (typeof value === "string" ? value : value === undefined || value === null ? "" : JSON.stringify(value));
@@ -67,6 +69,9 @@ export function noteOf(type: string, data: Record<string, unknown>): Note | null
       return { tone: "info", text: `Automatisch erlaubt: ${str(data.detail) || str(data.tool)}` };
     case "stage_paused":
       return { tone: "info", text: `Etappe ${str(data.stage)} beendet, geht weiter` };
+    case "workflow_handoff":
+      // Each step of a flow is its own conversation: this one ended, the next step works there.
+      return { tone: "info", text: `Weiter im nächsten Schritt: ${str(data.label) || str(data.step)}`, ...(typeof data.nextThreadId === "string" ? { threadId: data.nextThreadId } : {}) };
     case "run_resumed":
       return { tone: "info", text: `Nach einem Neustart der Plattform weitergemacht (Schritt ${str(data.step)})` };
     case "error":

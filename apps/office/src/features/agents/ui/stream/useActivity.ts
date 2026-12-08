@@ -53,7 +53,9 @@ export function useActivity({ agentId, seatId, personId, projectId = null }: Act
     () =>
       feed?.subscribe({
         onEvent: (event, speaker) => {
-          if (!event.agentId || (agentId && event.agentId !== agentId) || (personId && speaker !== personId) || (projectId && event.projectId !== projectId)) return;
+          // The autopilot works for a project, not as anyone: only everybody's history shows it.
+          const autopilot = event.type === "autopilot" && !agentId && !seatId;
+          if ((!event.agentId && !autopilot) || (agentId && event.agentId !== agentId) || (personId && speaker !== personId) || (projectId && event.projectId !== projectId)) return;
           setEvents((known) => mergeEvents(known, [event]));
           const { threadId } = event;
           if (threadId && endsWriting(event.type, event.data ?? {})) setWriting((current) => Object.fromEntries(Object.entries(current).filter(([id]) => id !== threadId)));
