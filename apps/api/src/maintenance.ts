@@ -97,5 +97,6 @@ export function clockWork(env: Env, scheduledTime: number): Promise<unknown> {
   const minute = new Date(scheduledTime).getUTCMinutes();
   // Every tick: what waits on Ugur since the last one, and in the morning the daily report (PL6).
   const pushed = pushTick(env, new Date(scheduledTime)).catch((error: unknown) => console.error("[push] tick failed", error instanceof Error ? error.message : error));
-  return Promise.all([minute % MAINTENANCE_EVERY_MINUTES === 0 ? runMaintenance(env) : runAutopilotTick(env), pushed]);
+  const work: Promise<unknown> = minute % MAINTENANCE_EVERY_MINUTES === 0 ? runMaintenance(env) : runAutopilotTick(env);
+  return Promise.all([work, pushed]).then(([result]) => result);
 }
