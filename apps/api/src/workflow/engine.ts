@@ -55,6 +55,10 @@ async function changed(env: Env, run: WorkflowRunRow, status: string, step: stri
   await emit(env, { tenantId: run.tenant_id, taskId: run.task_id, projectId: run.project_id ?? undefined, type: "workflow_updated", data: { workflowRunId: run.id, kind: run.kind, status, step, note } });
   // A flow that stopped running is an event for the project's autopilot (masterplan R2): it looks once this change is through.
   if (status !== "running") requestWake(run.tenant_id, run.project_id);
+  // Something now waits on Ugur: the inbox announces it at once (PL6); loaded here, push.ts reaches back into the engine.
+  if (status === "waiting_owner" || status === "awaiting_acceptance") {
+    await (await import("../notify/push.ts")).notifyOwner(env, run.tenant_id).catch((error: unknown) => console.error("[push] not announced", error instanceof Error ? error.message : error));
+  }
   // Delegated work says in the conversation it came from what it does (orchestration plan O2); a failed note stops nothing.
   await reportFlow(env, run, status, step, note).catch((error: unknown) => console.error("delegation report failed", error instanceof Error ? error.message : error));
 }

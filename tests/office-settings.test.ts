@@ -41,7 +41,7 @@ describe("the menu", () => {
     expect(SETTINGS.map((group) => [group.label, group.sections.map((section) => section.label)])).toEqual([
       ["Arbeit", ["Projekte", "Team", "Berechtigungen", "Wissen", "Qualität"]],
       ["Ressourcen", ["Verbindungen", "Modelle", "Werkzeuge", "Skills", "Variablen", "Rechner", "Aktivität", "Verbrauch"]],
-      ["Office", ["Daten", "Darstellung"]],
+      ["Office", ["Benachrichtigungen", "Daten", "Darstellung"]],
     ]);
     for (const section of SECTIONS) {
       expect(section.label).toMatch(/^[A-ZÄÖÜ][a-zäöüß]+$/);

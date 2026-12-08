@@ -12,6 +12,7 @@ import { sqlThread } from "../runtime/thread-store.ts";
 import { actorHost, type ActorHost } from "./actors.ts";
 import { NodeLiveHub } from "./hub.ts";
 import { runMaintenance } from "../maintenance.ts";
+import { pushTick } from "../notify/push.ts";
 import { pgliteSql } from "./postgres.ts";
 import type { SqlPort } from "../platform/ports.ts";
 import { fileBlobs, memoryBlobs, noInference, noVectors, sqliteKeyValue } from "./storage.ts";
@@ -166,6 +167,8 @@ export function nodePlatform(options: NodePlatformOptions): NodePlatform {
   async function poll(): Promise<number> {
     if (closed) return 0;
     void runMaintenance(env).catch(report("maintenance failed"));
+    // What waits on Ugur goes out as a push, and in the morning the daily report (PL6).
+    void pushTick(env).catch(report("push tick failed"));
     let started = 0;
     for (const job of await dueJobs(DB)) {
       if (running.has(job.threadKey)) continue;

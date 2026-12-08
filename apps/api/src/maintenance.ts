@@ -8,6 +8,7 @@ import { syncAllProjects } from "./trace/sync.ts";
 import { continueSprints, expireApprovals, reapStaleSteps, resumeWaitingSteps } from "./workflow/engine.ts";
 import { releaseOrphanTickets } from "./workflow/orphans.ts";
 import { wakeQuietRuns } from "./runtime/quiet-runs.ts";
+import { pushTick } from "./notify/push.ts";
 
 /**
  * What the host's clock does regularly: a cron trigger on Cloudflare, the sweep on a Node host. Kept small on purpose,
@@ -94,5 +95,7 @@ export async function runAutopilotTick(env: Env): Promise<{ orphansReleased: num
 /** What the clock runs at a minute: the full maintenance on every quarter hour, otherwise the autopilot alone. */
 export function clockWork(env: Env, scheduledTime: number): Promise<unknown> {
   const minute = new Date(scheduledTime).getUTCMinutes();
-  return minute % MAINTENANCE_EVERY_MINUTES === 0 ? runMaintenance(env) : runAutopilotTick(env);
+  // Every tick: what waits on Ugur since the last one, and in the morning the daily report (PL6).
+  const pushed = pushTick(env, new Date(scheduledTime)).catch((error: unknown) => console.error("[push] tick failed", error instanceof Error ? error.message : error));
+  return Promise.all([minute % MAINTENANCE_EVERY_MINUTES === 0 ? runMaintenance(env) : runAutopilotTick(env), pushed]);
 }

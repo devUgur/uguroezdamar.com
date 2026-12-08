@@ -880,6 +880,34 @@ CREATE TABLE pull_requests (
   PRIMARY KEY (tenant_id, project_id, number)
 );
 
+CREATE TABLE push_keys (
+  id TEXT PRIMARY KEY,
+  public_key TEXT NOT NULL,
+  private_ciphertext TEXT NOT NULL,
+  private_iv TEXT NOT NULL,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
+);
+
+CREATE TABLE push_sent (
+  tenant_id TEXT NOT NULL,
+  card_id TEXT NOT NULL,
+  sent_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  PRIMARY KEY (tenant_id, card_id)
+);
+
+CREATE TABLE push_subscriptions (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  endpoint TEXT NOT NULL,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  label TEXT,
+  failures BIGINT NOT NULL DEFAULT 0,
+  last_ok_at BIGINT,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
+);
+
 CREATE TABLE retrieval_cases (
   id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL,
@@ -1466,6 +1494,7 @@ CREATE INDEX idx_workflow_steps_status ON workflow_steps(status, tenant_id);
 CREATE UNIQUE INDEX idx_workflow_steps_thread ON workflow_steps(thread_id);
 CREATE INDEX mcp_tokens_tenant ON mcp_tokens (tenant_id, created_at);
 CREATE UNIQUE INDEX projects_tenant_key ON projects (tenant_id, key);
+CREATE UNIQUE INDEX push_subscriptions_endpoint ON push_subscriptions (tenant_id, endpoint);
 CREATE UNIQUE INDEX retrieval_cases_question ON retrieval_cases (tenant_id, project_id, question);
 CREATE INDEX retrieval_rounds_project ON retrieval_rounds (tenant_id, project_id, created_at);
 CREATE INDEX task_transitions_task ON task_transitions (tenant_id, task_id, id);

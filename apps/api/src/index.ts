@@ -46,6 +46,7 @@ import { CLOUD_SEAT, handleSeats, localJobRunning, seatExists } from "./work/sea
 import { handleQuota } from "./usage/plan-policy.ts";
 import { handleGoal } from "./projects/goal.ts";
 import { handleAutopilot } from "./work/autopilot-routes.ts";
+import { handleNotify } from "./notify/routes.ts";
 import { infraUsage } from "./usage/infra.ts";
 import { sharedThreadView } from "./runtime/shared-view.ts";
 import { approvalPreview } from "./approval-preview.ts";
@@ -572,6 +573,9 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   if (quota) return quota;
   const goal = await handleGoal(request, env, caller, path);
   if (goal) return goal;
+  const notify = await handleNotify(request, env, caller, path);
+  if (notify) return notify;
+
   const autopilot = await handleAutopilot(request, env, caller, path);
   if (autopilot) return autopilot;
   const usage = await handleUsage(request, env, caller, path);

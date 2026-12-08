@@ -1,4 +1,4 @@
-import { ActivityIcon, BadgeCheckIcon, BookOpenCheckIcon, ChartColumnIcon, NetworkIcon, PlugIcon, WrenchIcon, CpuIcon, DatabaseIcon, FolderGit2Icon, KeyRoundIcon, LayoutDashboardIcon, MonitorIcon, PaletteIcon, ShieldCheckIcon, UsersIcon, type LucideIcon } from "lucide-react";
+import { ActivityIcon, BadgeCheckIcon, BellIcon, BookOpenCheckIcon, ChartColumnIcon, NetworkIcon, PlugIcon, WrenchIcon, CpuIcon, DatabaseIcon, FolderGit2Icon, KeyRoundIcon, LayoutDashboardIcon, MonitorIcon, PaletteIcon, ShieldCheckIcon, UsersIcon, type LucideIcon } from "lucide-react";
 
 export interface SettingsSection {
   path: string;
@@ -51,6 +51,7 @@ export const SETTINGS: SettingsGroup[] = [
   {
     label: "Office",
     sections: [
+      { path: "/settings/notifications", label: "Benachrichtigungen", hint: "Was auf dich wartet, als Postfach und als Push auf deine Geräte, morgens der Tagesbericht", icon: BellIcon, level: "firm" },
       { path: "/settings/data", label: "Daten", hint: "Die Datenbank ansehen, nur lesend", icon: DatabaseIcon, level: "firm" },
       { path: "/settings/appearance", label: "Darstellung", hint: "Farben, Ansicht des Büros und dein Konto", icon: PaletteIcon, level: "firm" },
     ],
