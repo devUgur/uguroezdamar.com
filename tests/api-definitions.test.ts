@@ -54,12 +54,13 @@ describe("roles and skills as files", () => {
   });
 
   it("keep the skills bound to the roles, steps and profiles their files name", () => {
-    expect(SKILL_FILES.map((file) => file.id)).toEqual(["architecture-sketch", "backlog-slicing", "game-planning", "git-workflow", "interface-states", "release-tickets", "review-checklist", "wireframes"]);
+    expect(SKILL_FILES.map((file) => file.id)).toEqual(["architecture-sketch", "backlog-slicing", "game-planning", "git-workflow", "interface-states", "milestone-planning", "playbook-library", "playbook-service", "playbook-web-app", "playbook-website", "project-charter", "question-design", "release-tickets", "review-checklist", "ticket-writing", "verification-bootstrap", "wireframes"]);
     expect(skillsFor({ role: "designer", step: "design" })).toContain("### wireframes");
     expect(skillsFor({ role: "developer", step: "implement" })).toContain("### git-workflow");
     expect(skillsFor({ role: "product-owner", step: "plan", profile: "game" })).toContain("### game-planning");
     expect(skillsFor({ role: "product-owner", step: "plan", profile: "library" })).not.toContain("### game-planning");
-    expect(skillsFor({ role: "devops", step: "implement" })).toBe("");
+    expect(skillsFor({ role: "devops", step: "implement" })).not.toContain("### git-workflow");
+    expect(skillsFor({ role: "devops", step: "implement" })).toContain("### verification-bootstrap");
     // A skill leaves the platform as the same kind of file it came from.
     expect(skillMarkdown(SKILLS[0]!)).toMatch(/^---\nname: architecture-sketch\ndescription: .+\n---\n\n- /);
   });

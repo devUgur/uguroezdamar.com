@@ -27,6 +27,20 @@ describe("skills", () => {
     expect(skillsFor({ role: "product-owner", step: "plan", profile: null })).not.toContain("release-tickets");
   });
 
+  it("gives the planner its own skills with examples, and the playbook of the project's profile (PL5)", () => {
+    const plan = skillsFor({ role: "product-owner", step: "plan", profile: "website" });
+    for (const id of ["ticket-writing", "milestone-planning", "question-design", "playbook-website"]) expect(plan).toContain(`### ${id}`);
+    expect(plan).not.toContain("playbook-web-app");
+    expect(plan).toContain("Beispiel:");
+    const goal = skillsFor({ role: "product-owner", step: "goal", profile: null });
+    expect(goal).toContain("### project-charter");
+    expect(goal).not.toContain("ticket-writing");
+    const implement = skillsFor({ role: "developer", step: "implement" });
+    expect(implement).toContain("### verification-bootstrap");
+    expect(implement).toContain("### question-design");
+    expect(implement).not.toContain("project-charter");
+  });
+
   it("keeps each role to its own step", () => {
     expect(skillsFor({ role: "developer", step: "implement" })).toContain("git-workflow");
     expect(skillsFor({ role: "developer", step: "implement" })).not.toContain("review-checklist");

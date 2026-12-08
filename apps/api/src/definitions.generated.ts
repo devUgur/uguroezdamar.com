@@ -347,6 +347,141 @@ export const SKILL_FILES: SkillFile[] = [
     ]
   },
   {
+    "id": "milestone-planning",
+    "description": "Meilensteine schneiden und in Sprints übersetzen: Ergebnis, Abnahmekriterien, Appetit. Für den Product Owner beim Ziel und in der Planung.",
+    "roles": [
+      "product-owner"
+    ],
+    "steps": [
+      "goal",
+      "plan"
+    ],
+    "profiles": [],
+    "rules": [
+      "Ein Meilenstein ist ein Ergebnis für den Nutzer, kein Arbeitspaket. Beispiel: „M1: Ein Clip lässt sich hochladen, schneiden und herunterladen“, nicht „M1: Backend aufsetzen“.",
+      "Jeder Meilenstein hat zwei bis fünf Abnahmekriterien mit Kennung (M1.1, M1.2 …); Tickets nennen in serves genau diese Kennung.",
+      "Appetit ist die Obergrenze, nicht die Schätzung: Reicht er nicht, wird der Meilenstein kleiner, nicht länger.",
+      "Geplant wird nur der nächste offene Meilenstein im Detail; spätere bleiben Überschriften, bis der vorige erreicht ist.",
+      "Ein Sprint liefert mindestens ein Abnahmekriterium vollständig; das Sprintziel nennt es. Beispiel: „Sprint 1: M1.1 – Upload bis 500 MB mit Fortschrittsanzeige“.",
+      "Was die Kapazität der letzten Sprints übersteigt, fällt in den nächsten Sprint; nie mehr Punkte als die zuletzt gelieferten plus ein Viertel."
+    ]
+  },
+  {
+    "id": "playbook-library",
+    "description": "Spielbuch für Bibliotheken: öffentliche API, Beispiele, Kompatibilität. Für den Planer, wenn das Projekt eine Bibliothek ist.",
+    "roles": [
+      "product-owner"
+    ],
+    "steps": [
+      "plan"
+    ],
+    "profiles": [
+      "library"
+    ],
+    "rules": [
+      "Die öffentliche API ist das Produkt: Jedes Ticket nennt die Signaturen, die es hinzufügt oder ändert.",
+      "Jede exportierte Funktion bekommt einen Test und ein Beispiel in der README; die Abnahme nennt beides.",
+      "Ein Bruch der API ist ein eigenes Ticket mit Migrationshinweis und gehört in ein Major-Release."
+    ]
+  },
+  {
+    "id": "playbook-service",
+    "description": "Spielbuch für Dienste und CLIs ohne Oberfläche: Schnittstelle zuerst, Verträge als Tests. Für den Planer, wenn das Projekt ein Dienst ist.",
+    "roles": [
+      "product-owner"
+    ],
+    "steps": [
+      "plan"
+    ],
+    "profiles": [
+      "service"
+    ],
+    "rules": [
+      "Das erste Ticket legt die Schnittstelle fest (Endpunkte oder Befehle mit Ein- und Ausgabe) und belegt sie mit einem Test, der den Vertrag prüft.",
+      "Jedes weitere Ticket ist ein Endpunkt oder Befehl von der Eingabe bis zur Antwort. Beispiel: „`repoan scan <pfad>` gibt JSON mit files und languages aus“.",
+      "Fehlerfälle gehören in die Abnahme: ungültige Eingabe, fehlende Rechte, Zeitüberschreitung, je mit erwartetem Code oder Exit-Status."
+    ]
+  },
+  {
+    "id": "playbook-web-app",
+    "description": "Spielbuch für Web-Apps: vertikale Schnitte von Oberfläche bis Daten, Zustände, Tests. Für den Planer, wenn das Projekt eine Web-App ist.",
+    "roles": [
+      "product-owner"
+    ],
+    "steps": [
+      "plan"
+    ],
+    "profiles": [
+      "web-app"
+    ],
+    "rules": [
+      "Erst der kürzeste Weg eines Nutzers durch die App (Anmelden, Kernaktion, Ergebnis sehen), dann Breite.",
+      "Jedes Ticket mit Oberfläche nennt die Zustände leer, lädt und Fehler in den Abnahmekriterien.",
+      "Schemaänderungen sind eigene, frühe Tickets mit Migration; Abnahme: Migration läuft auf leerer und auf bestehender Datenbank.",
+      "Abnahme über einen Test pro Route oder Aktion (Komponente oder Ende-zu-Ende), den code_verify ausführt."
+    ]
+  },
+  {
+    "id": "playbook-website",
+    "description": "Spielbuch für statische Websites: Seiten, Inhalte, Prüfung ohne Build. Für den Planer, wenn das Projekt eine Website ist.",
+    "roles": [
+      "product-owner"
+    ],
+    "steps": [
+      "plan"
+    ],
+    "profiles": [
+      "website"
+    ],
+    "rules": [
+      "Ein Ticket ist eine Seite oder ein Abschnitt, der im Browser sichtbar fertig ist: Inhalt, Gestaltung, mobile Ansicht und Meta-Daten zusammen.",
+      "Abnahme über HTML-Prüfung, Links und Lighthouse-Werte (z. B. „Lighthouse Accessibility ≥ 95 auf /“), nicht über Augenschein.",
+      "Inhalte, die fehlen, werden nicht erfunden: Platzhalter mit Vermerk und eine Frage an Ugur."
+    ]
+  },
+  {
+    "id": "project-charter",
+    "description": "Die PRODUCT.md eines Projekts als Charta schreiben: fester Aufbau, messbare Kriterien, Meilensteine mit Appetit. Für den Product Owner im Schritt goal.",
+    "roles": [
+      "product-owner"
+    ],
+    "steps": [
+      "goal"
+    ],
+    "profiles": [],
+    "rules": [
+      "Aufbau genau wie die Vorlage: Zweck, Nutzer, Erfolgskriterien, Nicht-Ziele, Leitplanken, Technik, Meilensteine, Offene Fragen; keine weiteren Überschriften.",
+      "Zweck in zwei Sätzen: wer hat welches Problem, und was ist danach anders. Beispiel: „Kreative schneiden Kurzvideos ohne Schnittprogramm. Nach dem Upload liegt in unter zwei Minuten ein fertiger Clip vor.“",
+      "Ein Erfolgskriterium ist eine Zahl oder eine Bedingung, die eine Maschine prüfen kann. Beispiel: „`repoan scan .` läuft auf einem Repository mit 10.000 Dateien in unter 30 s“, nicht „schnell“.",
+      "Nicht-Ziele nennen, was naheliegt und trotzdem nicht gebaut wird; jedes verhindert später ein Ticket.",
+      "Leitplanken in drei Stufen: Immer (gilt ohne Frage), Erst fragen (braucht Ugur), Nie (wird abgelehnt). Geld, Domains, Konten und Veröffentlichung stehen unter „Erst fragen“.",
+      "Höchstens fünf Meilensteine; M1 ist in zwei Sprints erreichbar und für einen Nutzer sichtbar, nicht nur Grundgerüst.",
+      "Jede offene Frage trägt einen Vorschlag; was ohne Antwort gilt, ist der Vorschlag."
+    ]
+  },
+  {
+    "id": "question-design",
+    "description": "Wann Ugur gefragt wird und wie: eine Entscheidung je Frage, Optionen, Empfehlung, Folge. Für Planer und Entwickler, die ask_owner nutzen.",
+    "roles": [
+      "product-owner",
+      "developer",
+      "devops"
+    ],
+    "steps": [
+      "goal",
+      "plan",
+      "implement"
+    ],
+    "profiles": [],
+    "rules": [
+      "Gefragt wird nur, was Ugur entscheiden muss: Geld, Konten, Veröffentlichung, Leitplanken, ein Ziel, das sich widerspricht. Was im Repository, in PRODUCT.md oder in den ADRs steht, wird nachgelesen.",
+      "Eine Frage, eine Entscheidung. Wo möglich yes_no oder choice mit zwei bis vier Optionen; text nur, wenn die Antwort ein Name oder Wert ist.",
+      "proposal ist deine Empfehlung als eine der Optionen; why nennt in einem Satz die Folge jeder Wahl. Beispiel: „Postgres oder SQLite? – Empfehlung SQLite: ein Nutzer, keine Kosten; Postgres erst ab mehreren Instanzen.“",
+      "Bis zur Antwort arbeitest du an allem weiter, was nicht davon abhängt, und nennst das im Ergebnis.",
+      "Höchstens drei Fragen auf einmal; die wichtigste zuerst."
+    ]
+  },
+  {
     "id": "release-tickets",
     "description": "Releases planen, wenn das Projekt nach SemVer versioniert. Für den Planer im Schritt plan.",
     "roles": [
@@ -379,6 +514,44 @@ export const SKILL_FILES: SkillFile[] = [
       "Sicherheit: Eingaben validiert, keine Secrets im Diff, Berechtigungen serverseitig geprüft.",
       "Umfang: Änderungen außerhalb der Bereiche des Tickets sind ein Befund, außer Prüfskript und Korrekturen, die die Prüfung grün machen.",
       "Tests: Neue Logik hat einen Test, der ohne die Änderung fehlschlagen würde."
+    ]
+  },
+  {
+    "id": "ticket-writing",
+    "description": "Tickets so schreiben, dass ein Entwickler ohne Rückfrage beginnt und eine Maschine die Abnahme prüft. Für den Planer im Schritt plan.",
+    "roles": [
+      "product-owner"
+    ],
+    "steps": [
+      "plan"
+    ],
+    "profiles": [],
+    "rules": [
+      "Titel als Ergebnis im Imperativ, höchstens zehn Wörter. Beispiel: „Upload zeigt Fortschritt und bricht bei 500 MB ab“.",
+      "Beschreibung in vier Teilen: Ziel (ein Satz), Kontext (was es schon gibt, mit Pfad), Dateien (wo die Änderung hingehört), Test (welcher Test die Abnahme belegt).",
+      "Abnahmekriterien als beobachtbares Verhalten, je eines prüfbar durch Test, Befehl oder Aufruf. Beispiel: „`npm test` enthält einen Test, der bei 501 MB den Fehler ‚Datei zu groß‘ erwartet“, nicht „Fehler werden gut behandelt“.",
+      "Höchstens 5 Story Points; was größer ist, wird an einer Nutzergrenze geteilt, nicht an einer Schichtgrenze.",
+      "areas so eng wie möglich (Ordner oder Datei), damit zwei Tickets nebeneinander laufen; dependsOn nur, wo ein Ticket das Ergebnis eines anderen liest.",
+      "serves nennt Meilenstein und Kriterium (z. B. „M1.2 Schnitt per Zeitleiste“); ohne Ziel des Projekts den Satz aus Ugurs Wunsch, den das Ticket erfüllt."
+    ]
+  },
+  {
+    "id": "verification-bootstrap",
+    "description": "Was ein Entwickler tut, wenn die Prüfung fehlt, rot ist oder nichts prüft. Für Entwickler in der Umsetzung.",
+    "roles": [
+      "developer",
+      "devops"
+    ],
+    "steps": [
+      "implement"
+    ],
+    "profiles": [],
+    "rules": [
+      "Fertig ist ein Ticket erst mit Pull Request und grüner Prüfung; code_verify sagt, was fehlt.",
+      "Fehlt das Prüfskript, legt die Plattform es aus einer Vorlage an; ändere es nur, wenn es für das Ticket nötig ist, und nie, um einen Fehler zu verstecken.",
+      "Ein roter Lauf wird gelesen, nicht wiederholt: erst die erste Fehlermeldung beheben, dann neu prüfen. Beispiel: Typfehler in `src/upload.ts:42` → Typ korrigieren, nicht `// @ts-ignore`.",
+      "Ein neues Verhalten bekommt einen Test, der ohne die Änderung rot wäre; das Abnahmekriterium nennt, welcher.",
+      "Läuft die Prüfung aus einem Grund außerhalb des Tickets rot (fremder Test, Netzwerk), steht das mit Beleg im Pull Request; dann ask_owner statt weiterer Runden."
     ]
   },
   {
