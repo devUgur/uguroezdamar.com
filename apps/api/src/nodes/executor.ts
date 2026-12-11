@@ -17,7 +17,7 @@ const CACHE_TTL_SECONDS = 60 * 60;
 const MAX_JOB_SECONDS = 540;
 
 /** How a node answers a job while it runs another one; older nodes say it as a failed "source" step. */
-const BUSY = "bearbeitet schon einen Auftrag";
+export const BUSY = "bearbeitet schon einen Auftrag";
 
 /** Where a run stopped because of the machine, not the code: no source (or a busy node), or no time left. */
 export function environmentFailure(failedAt: string | null): boolean {

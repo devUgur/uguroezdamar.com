@@ -415,6 +415,27 @@ describe("what the owner asks to have built in that conversation", () => {
     expect((await h.db.prepare("SELECT COUNT(*) AS n FROM workflow_waits").first<{ n: number }>())?.n).toBe(0);
   });
 
+  it("keeps a working machine busy when its note is not readable yet, and a refused job waits instead of failing", async () => {
+    const h = setup();
+    await office(h);
+    const first = await ticket(h, { title: "Footer", seatId: SEAT });
+    expect((await deliver(h, first)).status).toBe(202);
+    expect(h.dispatched).toHaveLength(1);
+
+    // The configuration store is only eventually consistent: the note of the first job is not there for the next reader.
+    await h.env.CONFIG.delete(`node-impl-open:${DESKTOP}`);
+    const second = await ticket(h, { title: "Header", seatId: SEAT });
+    expect((await deliver(h, second)).status).toBe(202);
+    expect(h.dispatched).toHaveLength(1);
+    expect((await runOf(h, second))?.note).toContain("arbeitet gerade an einem anderen Auftrag");
+
+    // A machine that refuses a job because it works: nothing failed, the ticket does not go to the owner.
+    const jobId = h.dispatched[0]!.job.id;
+    await h.env.CONFIG.put(`node-impl-open:${DESKTOP}`, jobId);
+    await localImplementationFinished(h.env, "owner", DESKTOP, { id: jobId, ok: false, summary: "Der Node bearbeitet schon einen Auftrag.", files: [], verify: { state: "no_check", steps: [] }, durationMs: 0 } as never);
+    expect((await runOf(h, first))?.status).toBe("running");
+  });
+
   it("is filed by the cloud developer for that machine as well, and a ticket can be freed for any seat", async () => {
     const h = setup();
     await office(h);

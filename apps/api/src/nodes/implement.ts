@@ -22,7 +22,7 @@ import { pauseCoder, pauseText } from "./coder-pause.ts";
 import { gateText, planGate, type PlanPolicy, type QuotaClass } from "../usage/plan-gate.ts";
 import { quotaView, type QuotaWithGates } from "../usage/plan-policy.ts";
 import { coderAccount, type CoderWorker, recordCoderLimit, recordCoderUsage } from "./coder-usage.ts";
-import { digest, type SourceGrant, sourceGrantKey } from "./executor.ts";
+import { BUSY, digest, type SourceGrant, sourceGrantKey } from "./executor.ts";
 import { sameDigest } from "./routes.ts";
 import { ticketBranch, ticketOf } from "../trace/convention.ts";
 import { type ChangedFile, type CoderAccount, CODER_LABELS, CODER_PLACES, coderAllowed, coderItems, coderLostCause, coderTier, DEFAULT_ACCOUNT_LABEL, type ImplementJob, type ImplementResult, isNodeCoder, type NodeCoder, type NodeJobKind, coderOutKey, nodeSessionName, pickCoder, safeAccounts, safeCoders, safeJobs } from "./port.ts";
@@ -281,7 +281,7 @@ export async function findLocalSeat(env: Env, tenantId: string, projectId: strin
       miss(6, held.find((text) => text !== null) ?? `${machine} schont sein Abo.`, true);
       continue;
     }
-    if (await env.CONFIG.get(openJobKey(row.id))) {
+    if ((await env.CONFIG.get(openJobKey(row.id))) || (await seatWorks(env, tenantId, row.id))) {
       miss(5, `${machine} arbeitet gerade an einem anderen Auftrag.`, false, true);
       continue;
     }
@@ -560,12 +560,28 @@ export async function machineFree(env: Env, tenantId: string): Promise<void> {
   await resumeWaitingSteps(env, tenantId).catch((error: unknown) => console.error("waiting steps not resumed", error instanceof Error ? error.message : error));
 }
 
+/**
+ * Whether the machine's seat has a job running, read from the runs. The note in the configuration store alone is not
+ * enough: it is only eventually consistent, so two tickets started within seconds both saw a free machine. The second
+ * was refused by the machine, and its answer cleared the note of the first; from then on every ticket was sent to the
+ * busy machine and failed within seconds (dev, 11.12.2026).
+ */
+async function seatWorks(env: Env, tenantId: string, nodeId: string): Promise<boolean> {
+  const since = Date.now() - (IMPLEMENT_SECONDS + 15 * 60) * 1000;
+  return Boolean(await env.DB.prepare("SELECT 1 FROM runs WHERE tenant_id = ? AND seat_id = ? AND status = 'running' AND started_at > ?").bind(tenantId, nodeSeat(nodeId), since).first());
+}
+
+/** The machine's note goes only with the job it names: an answer to another job must not free a machine that works. */
+async function closeOpenJob(env: Env, nodeId: string, id: string): Promise<void> {
+  if ((await env.CONFIG.get(openJobKey(nodeId))) === id) await env.CONFIG.delete(openJobKey(nodeId));
+}
+
 async function deliver(env: Env, tenantId: string, nodeId: string, result: ImplementResult): Promise<void> {
   const raw = await env.CONFIG.get(pendingKey(result.id));
   if (!raw) return;
   const pending = JSON.parse(raw) as Pending;
   if (pending.tenantId !== tenantId || pending.nodeId !== nodeId) return;
-  await Promise.all([env.CONFIG.delete(pendingKey(result.id)), env.CONFIG.delete(sourceGrantKey(result.id)), env.CONFIG.delete(openJobKey(nodeId))]);
+  await Promise.all([env.CONFIG.delete(pendingKey(result.id)), env.CONFIG.delete(sourceGrantKey(result.id)), closeOpenJob(env, nodeId, result.id)]);
 
   const finish = async (outcome: "done" | "failed", output: string) => {
     await emit(env, { tenantId, agentId: workerOf(pending), threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "message", data: { text: output.slice(0, 8_000) }, runId: pending.runId });
@@ -578,6 +594,15 @@ async function deliver(env: Env, tenantId: string, nodeId: string, result: Imple
   if (!open) {
     await finishRun(env, tenantId, pending.runId, "failed", { outcome: "Antwort des Nodes kam nach dem Ende des Schritts und wurde verworfen." });
     await emit(env, { tenantId, agentId: workerOf(pending), threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "local_implementation", data: { phase: "discarded", jobId: result.id, reason: "step_closed" } });
+    return;
+  }
+
+  // The machine refused because it works on another job: nothing ran and nothing failed. The step runs again and waits
+  // for a free machine like any other.
+  if (!result.ok && !result.files.length && result.summary.includes(BUSY)) {
+    const cause = "Der Rechner arbeitete schon an einem anderen Auftrag.";
+    await finishRun(env, tenantId, pending.runId, "failed", { outcome: cause });
+    await stepLost(env, { tenantId, threadId: pending.threadId, cause });
     return;
   }
 
