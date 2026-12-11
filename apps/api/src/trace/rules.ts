@@ -19,7 +19,10 @@ import { revertOf } from "./refs.ts";
  * R6 (a reference without a closing word) only links; R8 and R9 are shown at the ticket (N7).
  *
  * Guard rails: only stories and tasks move; blocked is never left (transition.ts); while an agent's workflow runs on
- * a ticket, R1 to R3 stay silent and the flow decides. Each rule acts at most once per ticket and Git object
+ * a ticket, R1 to R3 stay silent and the flow decides. For a bot they stay silent on every ticket a flow ever worked
+ * on: the platform's own App pushes and opens what its flows made, and such an event can arrive after the flow ended.
+ * On dev a push of the App moved a ticket back to "in progress" one second after the autopilot had laid it aside, and
+ * it stood there for three days with nothing running (video-studio, 08.12.2026). Each rule acts at most once per ticket and Git object
  * (trace_rules), so a webhook delivered twice changes nothing twice. Only webhooks call these rules: the catch-up and
  * the reconciliation link history and never move a ticket.
  *
@@ -64,6 +67,13 @@ async function markLinks(env: Env, project: RuleProject, row: Pick<RuleRow, "tas
 
 async function agentRuns(env: Env, tenantId: string, taskId: string): Promise<boolean> {
   return Boolean(await env.DB.prepare(`SELECT 1 FROM workflow_runs WHERE tenant_id = ? AND task_id = ? AND status IN ${OPEN}`).bind(tenantId, taskId).first());
+}
+
+/** The flow decides this ticket: one runs on it, or a bot acts on a ticket a flow worked on, an echo of that flow. */
+async function flowDecides(env: Env, tenantId: string, taskId: string, actor: string | null): Promise<boolean> {
+  if (await agentRuns(env, tenantId, taskId)) return true;
+  if (!actor?.endsWith("[bot]")) return false;
+  return Boolean(await env.DB.prepare("SELECT 1 FROM workflow_runs WHERE tenant_id = ? AND task_id = ?").bind(tenantId, taskId).first());
 }
 
 async function announce(env: Env, project: RuleProject, taskId: string, status: TaskStatus, rule: Rule, evidence: string | null): Promise<void> {
@@ -168,7 +178,7 @@ export async function applyPushRules(env: Env, project: RuleProject, push: PushF
     for (const { task_id } of named) starts.set(task_id, push.branch);
     for (const link of links) if (!starts.has(link.task_id)) starts.set(link.task_id, link.ref);
     for (const [taskId, ref] of starts) {
-      if (await agentRuns(env, project.tenantId, taskId)) continue;
+      if (await flowDecides(env, project.tenantId, taskId, push.actor)) continue;
       const row: RuleRow = { task_id: taskId, rule: "R1", ref, ci_sha: null, actor: push.actor, note: null, evidence: ref === push.branch ? `branch:${ref}` : `commit:${ref}` };
       if (await move(env, project, row, ["backlog", "ready"], "in_progress", ref === push.branch ? `Branch ${ref}` : `Commit ${short(ref)}`)) changed += 1;
     }
@@ -229,14 +239,14 @@ export async function applyPullRules(env: Env, project: RuleProject, pull: PullF
 
   if (["opened", "reopened", "ready_for_review"].includes(pull.action) && !pull.draft) {
     for (const taskId of tasks) {
-      if (await agentRuns(env, project.tenantId, taskId)) continue;
+      if (await flowDecides(env, project.tenantId, taskId, pull.actor)) continue;
       if (await move(env, project, { task_id: taskId, rule: "R2", ref: change, ci_sha: null, actor: pull.actor, note: null, evidence }, ["in_progress"], "review", `PR #${pull.number}`)) changed += 1;
     }
   }
 
   if (pull.action === "closed" && !pull.merged) {
     for (const taskId of tasks) {
-      if (await agentRuns(env, project.tenantId, taskId)) continue;
+      if (await flowDecides(env, project.tenantId, taskId, pull.actor)) continue;
       const other = await env.DB.prepare(
         `SELECT 1 FROM work_links l JOIN pull_requests p ON p.tenant_id = l.tenant_id AND p.project_id = l.project_id AND CAST(p.number AS TEXT) = l.ref
           WHERE l.tenant_id = ? AND l.task_id = ? AND l.kind = 'pull_request' AND p.state = 'open' AND p.number <> ?`,

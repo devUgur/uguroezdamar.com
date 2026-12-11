@@ -161,6 +161,20 @@ describe("tickets moved by Git (ADR 0062, N5)", () => {
     expect(await status(login.id)).toBe("review");
   });
 
+  it("moves nothing for a bot's push or pull request on a ticket a flow worked on: an echo of the flow, also after it ended", async () => {
+    const { gh, h, hook, ticket, status, moves } = await setup();
+    const aside = await ticket("Zurückgelegt");
+    await h.db.prepare("INSERT INTO workflow_runs (id, tenant_id, task_id, project_id, kind, status, step, started_by) VALUES ('wrAside', 'owner', ?, 'uguroezdamar', 'delivery', 'cancelled', 'implement', 'test')").bind(aside.id).run();
+    const bot = { sender: { login: "uguroezdamar-agents-dev[bot]" } };
+    const work = gh.commit("late", "Pfade\n\nRefs: UGR-1");
+    gh.branches.set("agent/UGR-1-zuruckgelegt", work);
+    await hook("push", { ref: "refs/heads/agent/UGR-1-zuruckgelegt", after: work, commits: [{ id: work }], ...bot });
+    expect(await status(aside.id)).toBe("backlog");
+    await hook("pull_request", { action: "opened", pull_request: { number: 40, title: "UGR-1: Pfade", body: "Refs UGR-1", state: "open", draft: false, merged: false, user: { login: "devUgur" }, updated_at: "2026-12-08T08:25:29Z", head: { ref: "agent/UGR-1-zuruckgelegt", sha: work }, base: { ref: "dev" } }, ...bot });
+    expect(await status(aside.id)).toBe("backlog");
+    expect(await moves(aside.id)).toEqual([]);
+  });
+
   it("leaves blocked tickets, epics and a release into main alone", async () => {
     const { gh, h, env, ticket, push, pull, ci, status } = await setup();
     const blocked = await ticket("Blockiert");

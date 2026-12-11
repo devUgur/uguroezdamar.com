@@ -71,6 +71,48 @@ describe("work that only looks busy", () => {
     expect(await releaseOrphanTickets(h.env)).toBe(0);
   });
 
+  it("releases a ticket the platform itself left in progress, and none a person or a running flow holds", async () => {
+    const h = await project();
+    const old = Math.floor(Date.now() / 1000) - ORPHAN_QUIET_SECONDS - 60;
+    await h.db.exec(`
+      INSERT INTO tasks (id, tenant_id, project_id, title, status, kind, updated_at) VALUES
+        ('bot', 'owner', 'shop', 'Nach dem Zurücklegen von der App gepusht', 'in_progress', 'task', ${old}),
+        ('person', 'owner', 'shop', 'Ugur arbeitet daran', 'in_progress', 'task', ${old}),
+        ('byhand', 'owner', 'shop', 'Nie ein Ablauf', 'in_progress', 'task', ${old}),
+        ('running', 'owner', 'shop', 'Im Ablauf', 'in_progress', 'task', ${old});
+      INSERT INTO workflow_runs (id, tenant_id, task_id, project_id, kind, status, step, started_by) VALUES
+        ('w1', 'owner', 'bot', 'shop', 'delivery', 'cancelled', 'implement', 'test'),
+        ('w2', 'owner', 'person', 'shop', 'delivery', 'cancelled', 'implement', 'test'),
+        ('w3', 'owner', 'running', 'shop', 'delivery', 'running', 'implement', 'test');
+      INSERT INTO task_transitions (tenant_id, task_id, from_status, to_status, source, actor, reason) VALUES
+        ('owner', 'bot', 'blocked', 'backlog', 'workflow', 'autopilot', 'Rundenbudget verbraucht'),
+        ('owner', 'bot', 'backlog', 'in_progress', 'git', 'agents-dev[bot]', 'R1: Branch agent/SHOP-1'),
+        ('owner', 'person', 'backlog', 'in_progress', 'git', 'devUgur', 'R1: Branch feature/shop-2');
+    `);
+    expect((await situation(h)).projects[0]?.next.map((step) => step.kind)).not.toContain("start_task");
+
+    expect(await releaseOrphanTickets(h.env)).toBe(1);
+    expect(await statusOf(h, "bot")).toBe("backlog");
+    for (const id of ["person", "byhand", "running"]) expect(await statusOf(h, id)).toBe("in_progress");
+  });
+
+  it("sends a sprint's ticket after the laid-aside ticket it waits for, and closes the sprint it emptied", async () => {
+    const h = await project();
+    await h.db.exec(`
+      INSERT INTO sprints (id, tenant_id, project_id, name, status) VALUES ('s6', 'owner', 'shop', 'S6', 'active');
+      INSERT INTO tasks (id, tenant_id, project_id, title, status, kind, output) VALUES ('aside', 'owner', 'shop', 'Pfade', 'backlog', 'task', 'Vom Autopiloten zurück ins Backlog gelegt, nachdem seine Runden verbraucht waren: rot');
+      INSERT INTO tasks (id, tenant_id, project_id, title, status, kind, sprint_id) VALUES ('health', 'owner', 'shop', 'Health', 'ready', 'task', 's6');
+      INSERT INTO task_dependencies (tenant_id, task_id, depends_on) VALUES ('owner', 'health', 'aside');
+    `);
+
+    expect(await releaseOrphanTickets(h.env)).toBe(1);
+    const health = await h.db.one<{ status: string; sprint_id: string | null; output: string }>("SELECT status, sprint_id, output FROM tasks WHERE id = 'health'");
+    expect(health).toMatchObject({ status: "backlog", sprint_id: null });
+    expect(health?.output).toContain("Pfade");
+    expect((await h.db.one<{ status: string }>("SELECT status FROM sprints WHERE id = 's6'"))?.status).toBe("done");
+    expect(await releaseOrphanTickets(h.env)).toBe(0);
+  });
+
   it("says why a flow waits for Ugur, and the autopilot names it while the ticket is still his", async () => {
     const h = await project();
     const why = "Die Umsetzung ist nach 4 Runden nicht prüfbar fertig: code_verify hat nichts ausführen können (kein Prüfskript).";
