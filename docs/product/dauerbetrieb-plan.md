@@ -71,3 +71,22 @@ Jeder Schritt bekommt beim Bau eine Zeile im Masterplan (Abschnitt 1 oder 6) und
 - **D1:** Ein bereiter, freier Rechnerplatz zeigt in `/api/seats` seinen eigenen Grund, wenn alle seine Konten zurückgehalten sind: Abo-Anteil bis wann, und was ihn löst (Agent neu starten, damit er die Plattform-Modelle anbietet; Codex ist angemeldet, aber nicht für Tickets).
 
 **Was der Owner einmal tut:** den Agenten auf beiden Rechnern neu starten (`pnpm ugur node`); erst der neue Agent bietet „Plattform-Modelle“ an. Codex als zweites Abo: `pnpm ugur node coder login codex` (DE1).
+
+## 7. Befund und Korrektur vom 11.12.2026
+
+Live-Zustand von `api-dev` am 11.12.2026 gegen 20:15 Uhr (`/api/situation`, `/api/deliveries`, `/api/seats`, `/api/approvals`, `task_transitions`): `video-studio` stand seit dem 08.12.2026 still, obwohl Betriebsart „Selbstständig“ und Stufe „Maximal“ galten.
+
+| # | Ursache | Beleg | Korrektur |
+| --- | --- | --- | --- |
+| D-B6 | **Die eigene App holte zurückgelegte Tickets nach „in Arbeit“.** Eine Sekunde, nachdem der Autopilot VS-27 zurückgelegt hatte, bewegte die Regel R1 es wegen eines Pushs von `uguroezdamar-agents-dev[bot]` wieder nach „in Arbeit“. Kein Ablauf gehörte dazu; das Lagebild zählte es drei Tage als laufende Arbeit | `task_transitions` 249 und 250 zu VS-27; dasselbe bei VS-29 und RC-11 | R1 bis R3 schweigen für einen Bot bei jedem Ticket, an dem schon ein Ablauf gearbeitet hat (`trace/rules.ts`). Ein Ticket „in Arbeit“ oder „Review“ ohne offenen Ablauf, dessen letzter Ablauf abgebrochen oder gescheitert ist und das zuletzt ein Ablauf oder ein Bot bewegt hat, geht nach einer ruhigen Stunde ins Backlog (`workflow/orphans.ts`) |
+| D-B7 | **Ein Sprint-Ticket wartete auf ein zurückgelegtes.** VS-28 im aktiven Sprint S6 hing an VS-27, das in keinem Sprint mehr lag. Der Autopilot nimmt beim Zurücklegen nur Abhängige desselben Sprints mit | `/api/situation`, `waits` von video-studio | Solche Tickets folgen ihrer Abhängigkeit ins Backlog, ein dadurch leerer Sprint schließt, und der Planer bekommt den Plan wieder (`releaseStrandedTickets`) |
+| D-B8 | **Die Rechner konnten Python und Go nicht prüfen.** Von 25 Lieferungen seit dem 06.12.2026 wurden vier gemergt; die übrigen endeten nach drei bis fünf Runden mit roter Prüfung auf dem Rechner (`install: Exit 1`, `check: Exit 127`) | `/api/deliveries`, Zusammenfassungen der Schritte | Werkzeug-Image mit Python und Go, PyPI und Go-Proxy als Paketquellen (ADR 0042, Nachtrag „Toolchains“) |
+| D-B9 | **Einzelfreigaben halten weiter an** (D-B3, D4 offen): vier offene Freigaben in `repoan-cli` und `mein-neues-projekt`, drei davon Klasse `deps` bei Stufe „Hoch“, eine `pipeline` | `/api/approvals` | Mit Stufe „Maximal“ entstehen `deps`-Freigaben nicht mehr (Einstellungen unten); die vier offenen entscheidet der Owner, `pipeline` bleibt immer bei ihm. D4 bleibt der eigentliche Schritt |
+
+**Was der Owner einmal tut:** den Agenten auf beiden Rechnern neu starten (`pnpm ugur node up`); erst der neue Agent baut das Werkzeug-Image.
+
+**Einstellungen auf `dev` seit dem 11.12.2026** (alles im Office oder per `pnpm ugur autopilot mode` änderbar):
+
+- Selbstständig (Stufe „Maximal“, Merge nach QA): `video-studio`, `repoan-cli`, `mein-neues-projekt`, `albiononlinepro`. Begleitet (Owner mergt): `uguroezdamar`, `viralsync-io`.
+- Alle Projekte: Ausführung `local-only`, Coder `claude`. Tickets laufen damit nur auf den Rechnern und nur über das Claude-Abo, nie über freie oder Cloud-Modelle; ohne Rechner warten sie.
+- Abo-Fenster 0–24 Uhr, Owner-Reserve 20 %. `video-studio`: zwei Tickets gleichzeitig (ein Ticket je Rechner).
