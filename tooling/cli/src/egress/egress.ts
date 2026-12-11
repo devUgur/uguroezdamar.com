@@ -21,8 +21,11 @@ export const LOCAL_MODEL_ENV = { ANTHROPIC_BASE_URL: LOCAL_MODEL_URL, NO_PROXY: 
 const LABEL = "ugur.egress";
 const START_TIMEOUT_MS = 180_000;
 
-/** Where packages come from. Package managers only; no release downloads, no git hosts. */
-export const REGISTRY_HOSTS = ["registry.npmjs.org", "registry.yarnpkg.com", "repo.yarnpkg.com"] as const;
+/**
+ * Where packages come from: npm and Yarn, PyPI, and Go's module proxy with its checksum database. Package managers
+ * only; no release downloads, no git hosts. Go fetches a newer toolchain as a module from its proxy, too.
+ */
+export const REGISTRY_HOSTS = ["registry.npmjs.org", "registry.yarnpkg.com", "repo.yarnpkg.com", "pypi.org", "files.pythonhosted.org", "proxy.golang.org", "sum.golang.org"] as const;
 
 /** The network a container gets. Without one it has none at all. */
 export interface Egress {

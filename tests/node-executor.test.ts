@@ -5,7 +5,7 @@ import { validSteps } from "../apps/api/src/nodes/port.ts";
 import { SubrequestBudget } from "../apps/api/src/runtime/budget.ts";
 import type { ToolContext } from "../apps/api/src/tools/port.ts";
 import { toolByName } from "../apps/api/src/tools/registry.ts";
-import { dockerArgs, validJob } from "../tooling/cli/src/commands/node-job.ts";
+import { dockerArgs, IMAGE, TOOL_CACHE, TOOLS_DOCKERFILE, validJob } from "../tooling/cli/src/commands/node-job.ts";
 import { verificationGap } from "../apps/api/src/workflow/engine.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
@@ -85,6 +85,12 @@ describe("steps for a node", () => {
     const withModules = dockerArgs({ name: "check", argv: ["pnpm", "run", "check"], timeoutSeconds: 10, network: false }, "/w", "c", "1000:1000", undefined, "ugur-modules-0123456789abcdef");
     expect(withModules).toEqual(expect.arrayContaining(["type=volume,source=ugur-modules-0123456789abcdef,target=/work/node_modules", "--network", "none"]));
     expect(withModules.filter((arg) => arg.startsWith("type=bind"))).toHaveLength(1);
+    // What pip and Go fetch lives on a second volume of the job, where the image's variables point (GOPATH, PYTHONUSERBASE).
+    expect(withModules).toContain(`type=volume,source=ugur-modules-0123456789abcdef-tools,target=/work/${TOOL_CACHE}`);
+    expect(withModules).toContain(IMAGE);
+    for (const tool of ["python3", "python3-venv", "/usr/local/go"]) expect(TOOLS_DOCKERFILE).toContain(tool);
+    expect(TOOLS_DOCKERFILE).toContain(`GOPATH=/work/${TOOL_CACHE}/go`);
+    expect(TOOLS_DOCKERFILE).toContain(`PYTHONUSERBASE=/work/${TOOL_CACHE}/python`);
   });
 });
 

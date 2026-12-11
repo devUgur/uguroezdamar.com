@@ -61,6 +61,7 @@ Beides ist derselbe Vorgang ([ADR 0057](../architecture/decisions/0057-accounts-
 
 - Docker Engine 28 oder neuer ist nötig: Jeder Lauf bekommt ein eigenes Netz und erreicht nur die Hosts seines CLI (`hosts` im Adapter) und die Paketregistries ([ADR 0042](../architecture/decisions/0042-hybrid-execution-nodes.md), Nachtrag „Netz der Container“). Meldet der Node „Vom Netz des Containers abgelehnt“, fehlt ein Host oder etwas wollte woandershin.
 - Das CLI selbst muss auf dem Rechner nicht installiert sein; der Node bringt es in einem eigenen Container mit.
+- Im Container gibt es Node, Python 3 und Go; Pakete kommen aus npm, PyPI und dem Go-Proxy (ADR 0042, Nachtrag „Toolchains“). Das Image `ugur-tools` baut der Rechner beim ersten Auftrag einmal (einige Minuten, knapp 900 MB).
 - Jede Anmeldung liegt verschlüsselt unter `~/.ugur/nodes/<id>.<cli>.json`. Deine Desktop-Anmeldungen bleiben unberührt.
 - Nie eine Anmeldedatei von einem Rechner auf einen anderen kopieren: Beide würden sich gegenseitig abmelden. Auf jedem Rechner einmal `login`.
 - Ein Abo arbeitet nur für seinen Inhaber, auf dessen eigenen Rechnern (ADR 0052, „Was die Anbieter erlauben“). Im Container liegt nie ein `ANTHROPIC_API_KEY` neben dem Abo: Er hätte Vorrang.

@@ -392,6 +392,7 @@ const LOCAL_RULES = [
   "Du arbeitest lokal im Arbeitsverzeichnis, einem frischen Checkout des Repositories. Die Werkzeuge repo_commit_files, repo_open_pull_request und code_verify gibt es hier nicht: Ändere die Dateien direkt.",
   "Committe und pushe nicht. Die Plattform committet deine Änderungen auf den Ticket-Branch, öffnet oder aktualisiert den Pull Request und prüft den Commit erneut.",
   "Prüfe selbst, bevor du aufhörst: Installiere mit dem Paketmanager des Repositories und führe das Skript „check“ aus package.json aus, bis es grün ist. Fehlt es, lege es an.",
+  "Im Container gibt es Node, Python 3 (pip, venv) und Go; Pakete kommen aus npm, PyPI und dem Go-Proxy, sonst gibt es kein Netz. Das Skript „check“ ruft die echten Tests der Sprache auf (pytest, go vet und go test), kein Ersatz, der nur Dateien zählt. Die Plattform prüft danach mit „install“ (mit Netz) und „check“ (ohne Netz): Was „check“ braucht, installiert ein „postinstall“ in package.json (pip install -r …, go mod download).",
   "Ändere nichts außerhalb des Arbeitsverzeichnisses, keine Secrets, keine CI- oder Deploy-Konfiguration, wenn das Ticket es nicht verlangt.",
 ].join("\n");
 

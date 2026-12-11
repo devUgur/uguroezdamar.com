@@ -9,7 +9,7 @@ import { coderById } from "../coders/registry.ts";
 import type { CoderSession } from "../coders/vault.ts";
 import { openEgress, refusedLine, REGISTRY_HOSTS, type Egress } from "../egress/egress.ts";
 import { type CoderItem, type CoderLine, shapeOf } from "./coder-stream.ts";
-import { dockerArgs, IMAGE, redactOutput, type StepOutcome, withModulesVolume, withRegistries } from "./node-job.ts";
+import { build, dockerArgs, ensureToolsImage, IMAGE, redactOutput, type StepOutcome, TOOL_CACHE, withModulesVolume, withRegistries } from "./node-job.ts";
 
 /**
  * The developer on the owner's machine (local-developer-plan.md, L3; ADR 0052). A coding CLI works on a fresh checkout
@@ -19,11 +19,13 @@ import { dockerArgs, IMAGE, redactOutput, type StepOutcome, withModulesVolume, w
  * changed files and checks them itself with the repository's own "check" script; the platform commits them. The CLI
  * never commits or pushes. Which CLI it is, is the adapter's business (coders/).
  */
-/** One image per CLI and version: the plans of one CLI differ in variables only. */
-export const coderImage = (adapter: CoderAdapter): string => `ugur-coder:${adapter.cli}-${adapter.version}`;
+/**
+ * One image per CLI and version: the plans of one CLI differ in variables only. Named after the tools image too, so a
+ * new one rebuilds every coder image on top of it.
+ */
+export const coderImage = (adapter: CoderAdapter): string => `ugur-coder:${adapter.cli}-${adapter.version}-${IMAGE.replace(/[^a-z0-9]+/g, "")}`;
 
 const dockerfile = (adapter: CoderAdapter): string => `FROM ${IMAGE}
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
 RUN npm install -g ${adapter.package}@${adapter.version} && npm cache clean --force
 `;
 const WINDOWS_TAR = "C:/Windows/System32/tar.exe";
@@ -153,10 +155,12 @@ type Git = (args: string[]) => ReturnType<typeof exec>;
 
 /** Builds a coder image once; later jobs reuse it. */
 export async function ensureCoderImage(adapter: CoderAdapter, log: (line: string) => void): Promise<string | null> {
+  const tools = await ensureToolsImage(log);
+  if (tools) return tools;
   const image = coderImage(adapter);
   if ((await exec("docker", ["image", "inspect", image], { timeoutMs: 15_000 })).code === 0) return null;
   log(`Baue das Coder-Image ${image} (einmalig, einige Minuten) …`);
-  const built = await exec("docker", ["build", "-t", image, "-"], { input: dockerfile(adapter), timeoutMs: 15 * 60_000, keep: 4_000 });
+  const built = await build(image, dockerfile(adapter), 15 * 60_000);
   return built.code === 0 ? null : `Coder-Image ließ sich nicht bauen: ${built.output.slice(-600)}`;
 }
 
@@ -314,7 +318,8 @@ async function plainFile(path: string, max: number): Promise<Buffer | null> {
 
 /** The changed files against the checkout, as the platform's commit tool takes them. */
 async function changedFiles(work: string, git: Git, secrets: string[]): Promise<ImplementOutcome["files"] | string> {
-  const added = await git(["add", "-A"]);
+  // What the CLI installed while it worked (Go modules, Python packages) is no change of the repository.
+  const added = await git(["add", "-A", "--", ".", `:(exclude)${TOOL_CACHE}`]);
   if (added.code !== 0) return `git add gescheitert: ${added.output.slice(-300)}`;
   const status = await git(["diff", "--cached", "--name-status", "--no-renames", "-z"]);
   if (status.code !== 0) return `git diff gescheitert: ${status.output.slice(-300)}`;
@@ -373,8 +378,9 @@ async function verifyTree(work: string, folder: string, jobId: string, user: str
     }
     return false;
   });
-  // node_modules from the check (or the empty mount point of its volume) must not end up in the commit.
+  // node_modules from the check (or the empty mount point of its volume) and its tool cache must not end up in the commit.
   await rm(join(work, "node_modules"), { recursive: true, force: true });
+  await rm(join(work, TOOL_CACHE), { recursive: true, force: true });
   return { state: failed ? "failed" : "passed", steps };
 }
 
