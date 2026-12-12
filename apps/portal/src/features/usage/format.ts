@@ -33,6 +33,7 @@ export const PRICE_SOURCE: Record<string, string> = {
   catalog: "Katalogpreis",
   provider_default: "Anbieter-Schätzung",
   paid_default: "Sicherheitsschätzung",
+  reported: "vom Anbieter berechnet",
   free: "kostenlos",
 };
 

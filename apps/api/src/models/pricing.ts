@@ -70,6 +70,18 @@ export function costOf(usage: Usage, price: EffectivePrice): { costUsd: number; 
   };
 }
 
+/**
+ * The provider's own bill for a call, where it sent one: the price list is then only an estimate, and for a model
+ * without a listed price a deliberately high one (07.12.2026: 22 $ booked for calls OpenRouter billed a fraction of,
+ * and the daily budget stopped three agents).
+ */
+export function billedCost(usage: Usage, listed: { costUsd: number; uncachedUsd: number }): { costUsd: number; uncachedUsd: number; reported: boolean } {
+  const reported = usage.reportedCostUsd;
+  if (reported === undefined || !Number.isFinite(reported) || reported < 0) return { ...listed, reported: false };
+  // What the call would have cost without the cache is not on the bill.
+  return { costUsd: reported, uncachedUsd: reported, reported: true };
+}
+
 /** Adds the tokens of a discarded attempt to the answer that counted: the provider bills both. */
 export function addUsage(usage: Usage, other: Usage | undefined): Usage {
   if (!other) return usage;
@@ -78,5 +90,7 @@ export function addUsage(usage: Usage, other: Usage | undefined): Usage {
     outputTokens: usage.outputTokens + other.outputTokens,
     cacheReadTokens: (usage.cacheReadTokens ?? 0) + (other.cacheReadTokens ?? 0),
     cacheWriteTokens: (usage.cacheWriteTokens ?? 0) + (other.cacheWriteTokens ?? 0),
+    // Only when both attempts carry the provider's bill is their sum one; a missing part would hide cost.
+    ...(usage.reportedCostUsd !== undefined && other.reportedCostUsd !== undefined ? { reportedCostUsd: usage.reportedCostUsd + other.reportedCostUsd } : {}),
   };
 }

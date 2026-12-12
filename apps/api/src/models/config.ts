@@ -81,6 +81,8 @@ export interface ProviderConfig {
   free?: FreeRule;
   /** How thinking effort is sent: OpenAI's `reasoning_effort` (see reasoningEffort) or OpenRouter's `reasoning.effort`. */
   reasoningStyle?: "openai" | "openrouter";
+  /** The provider names the cost of each call in its answer (`usage.cost` in USD); the ledger books that, not a list price. */
+  reportsCost?: boolean;
   /** False: never chosen by automatic routing, only when picked by name (own GPUs with cold starts). */
   autoRoute?: boolean;
   /**
@@ -366,6 +368,8 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
       free: { suffix: ":free" },
       reasoningEffort: true,
       reasoningStyle: "openrouter",
+      // Every answer carries usage.cost in credits, one credit is one US dollar (openrouter.ai/docs/use-cases/usage-accounting).
+      reportsCost: true,
     },
     // Own GPUs on Modal (apps/api/modal/llm.py), billed per second and idle at zero. Never part of
     // an alias chain: only used when a thread picks one of these models explicitly.

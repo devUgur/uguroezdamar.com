@@ -9,7 +9,7 @@ import { listModelDefaults, loadTenantKeys, type ModelDefault, type TenantKey } 
 import { OpenAICompatibleModel } from "./openai-compatible.ts";
 import type { ChatRequest, ChatResult, ModelPort, Usage } from "./port.ts";
 import { BUSY_MAX_MS, busyMessage, EmptyResponseError, ModelError, NO_CAPABLE_MODEL } from "./port.ts";
-import { addUsage, costOf, effectivePrice, type EffectivePrice, type ModelPrice } from "./pricing.ts";
+import { addUsage, billedCost, costOf, effectivePrice, type EffectivePrice, type ModelPrice } from "./pricing.ts";
 import { WorkersAiModel } from "./workers-ai.ts";
 import type { SubrequestBudget } from "../runtime/budget.ts";
 import { estimateTokens, isFreeModel, profileOf } from "./capabilities.ts";
@@ -182,7 +182,8 @@ export interface RoutedResult extends ChatResult {
   keySource: KeySource;
 }
 
-export type PriceSource = "catalog" | "provider_default" | "paid_default" | "free";
+/** reported: the provider's own bill for the call, not a price list. */
+export type PriceSource = "catalog" | "provider_default" | "paid_default" | "free" | "reported";
 
 /** Resolves an alias to providers and falls back along the configured chain, with the tenant's own keys and choices. */
 export class ModelRouter {
@@ -465,8 +466,9 @@ export class ModelRouter {
         const usage = addUsage(result.usage, discarded);
         const modelTarget = this.target(target);
         const price = effectivePrice(modelTarget, result.usage.inputTokens);
-        const priceSource = priceSourceOf(provider, provider?.models?.find((model) => model.id === target.model), modelTarget);
-        return { ...result, usage, target: modelTarget, price, ...costOf(usage, price), attempts, priceSource, keySource: this.keySource(target.provider) };
+        const { reported, ...cost } = billedCost(usage, costOf(usage, price));
+        const priceSource = reported ? "reported" : priceSourceOf(provider, provider?.models?.find((model) => model.id === target.model), modelTarget);
+        return { ...result, usage, target: modelTarget, price, ...cost, attempts, priceSource, keySource: this.keySource(target.provider) };
       } catch (error) {
         lastError = error;
         restart();
@@ -497,8 +499,10 @@ export class ModelRouter {
             failuresByProvider.set(target.provider, failures);
             if (failures >= 2) blocked.add(target.provider);
           }
-          // Two providers refusing the same request: the request is at fault, not the models.
-          if (classified.kind === "rejected") refusedBy.add(target.provider);
+          // Two providers refusing the same request: the request is at fault, not the models. Only a model that has
+          // answered before is a witness: one from a provider's list that never did may be no chat model at all, and two
+          // of those ended the step before a capable model was asked (08.12.2026).
+          if (classified.kind === "rejected" && (this.stats.get(statsKey(target.provider, target.model))?.ok ?? 0) >= 0.5) refusedBy.add(target.provider);
           if (refusedBy.size >= 2) break;
         } else if (classified.kind === "rejected" && error instanceof ModelError && !error.retryable) {
           break;
@@ -685,7 +689,7 @@ export class ModelRouter {
       : provider.baseUrl);
     if (!baseUrl) return undefined;
     const shortToolCallIds = provider.shortToolCallIds || provider.models?.find((entry) => entry.id === model)?.shortToolCallIds;
-    return new OpenAICompatibleModel(providerId, baseUrl, apiKey, {}, { shortToolCallIds, reasoningEffort: provider.reasoningEffort, reasoningStyle: provider.reasoningStyle, thoughtSignatures: provider.thoughtSignatures, autoToolChoiceOnly: provider.autoToolChoiceOnly });
+    return new OpenAICompatibleModel(providerId, baseUrl, apiKey, {}, { shortToolCallIds, reasoningEffort: provider.reasoningEffort, reasoningStyle: provider.reasoningStyle, thoughtSignatures: provider.thoughtSignatures, autoToolChoiceOnly: provider.autoToolChoiceOnly, reportsCost: provider.reportsCost });
   }
 }
 

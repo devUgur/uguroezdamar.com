@@ -83,8 +83,13 @@ Quellen sind die jeweils verlinkten Seiten, gelesen am 12.12.2026.
 | E3 | `memory_save` nimmt höchstens 1.000 Zeichen, wie die Route des Owners | `tools/workspace.ts` |
 | E4 | Läufe, die einen Tag nach ihrem letzten Modellaufruf noch als „läuft“ im Protokoll stehen, enden mit Grund | `usage/ledger.ts` (`closeAbandonedRuns`), `maintenance.ts` |
 | E5 | Ein Wartungsschritt, der einen Fehler wirft, kostet die übrigen nicht mehr ihren Durchgang | `maintenance.ts` |
+| E6 | Eine Anfrage, die einem Modell zu groß ist (413, Tokens je Minute), gilt als „passt nicht“ statt als „abgelehnt“: das genannte Limit wird gelernt, das Modell bei größeren Aufträgen übersprungen. Zwei Ablehnungen beenden einen Schritt nur noch, wenn die Modelle schon einmal geantwortet haben. Ein Modell, das nie geantwortet und zweimal abgelehnt hat, wartet sechs Stunden. Extraktoren, Code-Vervollständiger und Kalibriermodelle stehen nicht mehr in der Liste | `models/health.ts`, `models/router.ts`, `models/discover.ts` |
+| E7 | Was OpenRouter in der Antwort als Kosten nennt (`usage.cost`), wird gebucht, nicht der Listen- oder Schätzpreis; Preisquelle „vom Anbieter berechnet“ | `models/openai-compatible.ts`, `models/pricing.ts` (`billedCost`), `models/router.ts` |
+| E8 | Wer ein Ticket von Hand an QA gibt (Ugur im Office, der Assistent per `delegate`), bekommt den Grund statt eines Laufs, wenn Abnahmekriterien und Prüfaussagen fehlen oder es keinen Pull Request gibt | `work/tasks.ts` (`reviewGap`) |
 
-Tests: `tests/audit-efficiency.test.ts`.
+Tests: `tests/audit-efficiency.test.ts`, `tests/efficiency-e6-e8.test.ts`, `tests/api-model-routing.test.ts`.
+
+**Was E6 bis E8 nicht abdecken.** Die Untersuchung für E6 hat gezeigt, dass das Warten auf einen freien Rechner und auf ausgelastete Modelle schon gebaut war; die Ausfälle vom 07. und 08.12. kamen aus der automatischen Auswahl (Modelle, die keine Chat-Modelle sind; ein Minutenlimit kleiner als der Auftrag; zwei solche Ablehnungen beendeten den Schritt). Das ist behoben. Offen bleibt: Läufe, die die Zeitgrenze von 25 Minuten ohne Commit erreichen, und Schritte, die 40 Minuten schweigen. E7 gilt für OpenRouter; ein unbekanntes Modell eines anderen bezahlten Anbieters zählt weiter mit dem Schätzpreis. E8 gilt für den Start von Hand; in der Lieferung prüft der Ablauf schon den Pull Request, ein Ticket ohne Kriterien läuft dort aber weiter bis zur QA (kommt mit E8b).
 
 ## 6. Plan
 
@@ -92,9 +97,8 @@ Reihenfolge nach Wirkung auf „das Team schließt allein ab“. Jeder Schritt i
 
 | Nr. | Schritt | Behebt | Größe |
 | --- | --- | --- | --- |
-| **E6** | **Zuteilung vor dem Start prüfen:** Ein Schritt beginnt erst, wenn ein taugliches Modell (Kontext reicht für den Auftrag, Werkzeugaufrufe möglich) oder ein freier Rechner da ist; sonst wartet er, statt zu scheitern. Modelle unter einer Mindestgröße des Kontexts fallen aus den Ketten für Arbeitsschritte | 116 gescheiterte Umsetzungen, 51 gescheiterte Entwürfe | mittel |
-| **E7** | **Echter Preis statt Schätzpreis:** Kosten, die der Anbieter in der Antwort nennt (OpenRouter), gelten; Preise unbekannter Modelle kommen aus der Modellliste des Anbieters. Der Schätzpreis bleibt nur, wo beides fehlt | 22 $ Scheinkosten, gestoppte Agenten | klein |
-| **E8** | **QA nur für Prüfbares:** Ohne Pull Request oder ohne Prüfaussagen startet keine QA; das Ticket geht mit dem Grund zurück an die Umsetzung oder Planung | 23 Urteile an Ugur | klein |
+| **E6b** | **Lange Läufe ohne Ergebnis:** Ein Lauf auf einem Rechner meldet nach der Hälfte der Zeit seinen Stand; ohne Änderung an Dateien endet er früh mit dem Grund, statt 25 Minuten Tokens zu verbrauchen | 12 Läufe an der Zeitgrenze, 17 Schritte ohne Meldung | mittel |
+| **E8b** | **Kriterien vor der Lieferung:** Ein Ticket ohne Abnahmekriterien und ohne Prüfaussagen startet keine Lieferung; die Planung ergänzt sie zuerst | QA-Urteile „keine Kriterien“ | klein |
 | **E9** | **Werkzeugfehler, die sich selbst erklären:** Fehlt ein Argument, nennt die Antwort das erwartete Schema mit einem Beispiel; beim zweiten gleichen Fehler wechselt der Lauf auf das stärkere Modell. `ask_owner` für Entwickler und DevOps, `sandbox_run` einer Rolle geben oder streichen | 71 Fehlaufrufe bei Commits, 29 bei Fragen | klein |
 | **E10** | **Projektlandkarte im Auftrag:** Welche Leitdateien ein Repository hat (und welche nicht), steht einmal im Projektprofil und im Auftrag | über 100 vergebliche Lesezugriffe | klein |
 | **E11** | **Kontext räumen und Grenze je Lauf:** Werkzeugergebnisse älter als einige Schritte schrumpfen im laufenden Lauf auf eine Zeile; Kosten- und Tokengrenze je Lauf, geprüft je Schritt. Eskalation nach Nacharbeit auch in der Cloud | Läufe mit über 1 Mio. Tokens | mittel |
@@ -108,7 +112,7 @@ Reihenfolge nach Wirkung auf „das Team schließt allein ab“. Jeder Schritt i
 | **E19** | **Aufbewahrung und Filter:** Altersgrenzen je Protokolltabelle im Wartungslauf; der Geheimnis-Filter der Rechner auch für Cloud-Werkzeuge | Protokolle | klein |
 | **E20** | **Spuren nach OpenTelemetry-Namen**, zuerst nur als Abbildung der eigenen Tabellen; Export erst, wenn ein Ziel gewählt ist | Protokolle | klein, später |
 
-H1 (echter Lauf vom Handy) bleibt der Maßstab: E6 bis E10 entscheiden, ob er gelingt. H10 (Zahlen je Projekt) und H11 (Risikostufe) laufen unverändert weiter; E13 und H10 teilen sich die Ansicht.
+H1 (echter Lauf vom Handy) bleibt der Maßstab: E6b bis E10 entscheiden, ob er gelingt. H10 (Zahlen je Projekt) und H11 (Risikostufe) laufen unverändert weiter; E13 und H10 teilen sich die Ansicht.
 
 ## 7. Eigene Skills
 

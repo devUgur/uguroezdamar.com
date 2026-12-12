@@ -598,9 +598,31 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
   return json(asTask(task));
 }
 
+/**
+ * Why a QA run of this ticket could only end with "a person must look", or null (efficiency plan E8): nothing to check
+ * against, or nothing to check. 14 of 23 undecided verdicts on dev said one of the two (12.12.2026), each after a
+ * full run of the reviewer. The delivery workflow has its own gate for the pull request (workflow/engine.ts), so this
+ * asks only where Ugur or the Assistent hands a ticket to QA by hand.
+ */
+export async function reviewGap(env: Env, tenantId: string, task: Pick<TaskRow, "id" | "project_id" | "acceptance_criteria">): Promise<string | null> {
+  if (!task.acceptance_criteria?.trim() && !(await claimsOf(env.DB, tenantId, task.id)).length) {
+    return "Das Ticket hat weder Abnahmekriterien noch Prüfaussagen: QA hätte nichts, wogegen sie prüft. Ergänze sie am Ticket, dann kann die Prüfung starten.";
+  }
+  if (!task.project_id) return null;
+  const facts = await deliveryFacts(env.DB, tenantId, task.project_id, task.id);
+  if (facts.pullRequest) return null;
+  // The Git mirror knows pull requests the platform's own tools did not open (a machine, a person).
+  const linked = await env.DB.prepare("SELECT 1 AS found FROM work_links WHERE tenant_id = ? AND task_id = ? AND kind = 'pull_request' LIMIT 1")
+    .bind(tenantId, task.id).first<{ found: number }>();
+  return linked ? null : "Zu diesem Ticket gibt es noch keinen Pull Request: QA hätte nichts zu prüfen. Erst die Umsetzung, dann die Prüfung.";
+}
+
 /** Hands a task in review to the QA reviewer; `threadId` lets the delivery workflow record the step first. */
 export async function startTaskReview(env: Env, caller: Caller, task: TaskRow, reservedThreadId?: string): Promise<Response> {
   if (task.status !== "review") return json({ error: "Nur Aufgaben im Code Review können an QA übergeben werden." }, 409);
+  // A step of the delivery workflow (it reserved the thread) passed the engine's own gate already.
+  const gap = reservedThreadId ? null : await reviewGap(env, caller.tenantId, task);
+  if (gap) return json({ error: gap }, 409);
   const reviewerId = "reviewer";
   const definition = AGENTS[reviewerId];
   if (!definition) return json({ error: "QA-Reviewer ist nicht ausführbar." }, 503);

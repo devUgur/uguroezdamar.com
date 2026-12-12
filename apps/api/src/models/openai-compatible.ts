@@ -44,6 +44,8 @@ interface WireUsage {
   prompt_tokens_details?: { cached_tokens?: number };
   /** DeepSeek. */
   prompt_cache_hit_tokens?: number;
+  /** OpenRouter: what this call cost, in credits (US dollars). */
+  cost?: number;
 }
 
 interface WireResponse {
@@ -68,7 +70,7 @@ export class OpenAICompatibleModel implements ModelPort {
     private readonly baseUrl: string,
     private readonly apiKey: string | undefined,
     private readonly extraHeaders: Record<string, string> = {},
-    private readonly options: { shortToolCallIds?: boolean; reasoningEffort?: boolean; reasoningStyle?: "openai" | "openrouter"; thoughtSignatures?: boolean; autoToolChoiceOnly?: boolean } = {},
+    private readonly options: { shortToolCallIds?: boolean; reasoningEffort?: boolean; reasoningStyle?: "openai" | "openrouter"; thoughtSignatures?: boolean; autoToolChoiceOnly?: boolean; reportsCost?: boolean } = {},
   ) {}
 
   available(): boolean {
@@ -136,13 +138,13 @@ export class OpenAICompatibleModel implements ModelPort {
       throw new ModelError(`${this.provider} ${response.status}: ${(await response.text()).slice(0, 1_500)}`, this.provider, response.status, retryAfter(response.headers.get("retry-after")));
     }
     if (onDelta && response.body && (response.headers.get("content-type") ?? "").includes("text/event-stream")) {
-      return readStream(response.body, onDelta, this.provider);
+      return readStream(response.body, onDelta, this.provider, this.options.reportsCost);
     }
 
     const data = JSON.parse(await response.text()) as WireResponse;
     const message = data.choices?.[0]?.message;
     if (!message) throw new ModelError(`${this.provider}: response without a message`, this.provider);
-    return { message: fromWire(message, this.provider), usage: usageOf(data.usage) };
+    return { message: fromWire(message, this.provider), usage: usageOf(data.usage, this.options.reportsCost) };
   }
 }
 
@@ -155,16 +157,19 @@ export function retryAfter(header: string | null, now = Date.now()): number | un
   return Number.isFinite(at) ? Math.max(0, at - now) : undefined;
 }
 
-function usageOf(usage: WireUsage | undefined): Usage {
+/** `reportsCost`: only a provider known to send its bill is believed; another one's `cost` field could mean anything. */
+export function usageOf(usage: WireUsage | undefined, reportsCost = false): Usage {
+  const cost = reportsCost ? usage?.cost : undefined;
   return {
     inputTokens: usage?.prompt_tokens ?? 0,
     outputTokens: usage?.completion_tokens ?? 0,
     cacheReadTokens: usage?.prompt_tokens_details?.cached_tokens ?? usage?.prompt_cache_hit_tokens ?? 0,
+    ...(typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? { reportedCostUsd: cost } : {}),
   };
 }
 
 /** Reads a server-sent-events stream and assembles text and tool calls from the deltas. */
-async function readStream(body: ReadableStream<Uint8Array>, onDelta: (text: string) => void, provider: string): Promise<ChatResult> {
+async function readStream(body: ReadableStream<Uint8Array>, onDelta: (text: string) => void, provider: string, reportsCost = false): Promise<ChatResult> {
   const reader = body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
   let content = "";
@@ -188,7 +193,7 @@ async function readStream(body: ReadableStream<Uint8Array>, onDelta: (text: stri
     } catch {
       return;
     }
-    if (chunk.usage) usage = usageOf(chunk.usage);
+    if (chunk.usage) usage = usageOf(chunk.usage, reportsCost);
     finish = chunk.choices?.[0]?.finish_reason ?? finish;
     const delta = chunk.choices?.[0]?.delta;
     if (!delta) return;

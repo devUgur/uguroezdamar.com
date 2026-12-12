@@ -22,6 +22,13 @@ const MAX_COOLDOWN_MS = 30 * 60 * 1000;
 const MAX_RETRY_AFTER_MS = 6 * 60 * 60 * 1000;
 const BASE_COOLDOWN_MS: Partial<Record<AttemptKind, number>> = { rate_limit: 30_000, outage: 20_000, timeout: 60_000 };
 const NOT_FOUND_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+/**
+ * A model that never answered and refused twice is most likely no chat model at all (a PII extractor, a code-completion
+ * model from a provider's list, 08.12.2026): it waits this long before one more try finds out.
+ */
+const UNPROVEN_REFUSAL_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+/** Refusals (half a failure each) after which an unproven model waits: two of them, with room for the decay between. */
+const UNPROVEN_REFUSALS = 0.9;
 const AUTH_COOLDOWN_MS = 60 * 60 * 1000;
 /** An empty account is topped up by hand; until then its paid models wait, and every half hour one try finds out. */
 const BILLING_COOLDOWN_MS = 30 * 60 * 1000;
@@ -67,6 +74,8 @@ export interface AttemptOutcome {
   scope?: QuotaScope;
   /** The model costs nothing for this tenant (a refused credit then concerns the whole provider). */
   free?: boolean;
+  /** The limit the provider named in a refusal for size (tokens per request or per minute). */
+  limitTokens?: number;
   /** Estimated prompt size, to learn a context window from a refusal. */
   promptTokens?: number;
   /** The request offered tools. */
@@ -173,7 +182,7 @@ function retryDelayMs(message: string): number | undefined {
 }
 
 /** Names what went wrong in a way routing can act on. */
-export function classifyError(error: unknown, now = Date.now()): { kind: AttemptKind; status?: number; retryAfterMs?: number; until?: number; scope?: QuotaScope } {
+export function classifyError(error: unknown, now = Date.now()): { kind: AttemptKind; status?: number; retryAfterMs?: number; until?: number; scope?: QuotaScope; limitTokens?: number } {
   if (error instanceof EmptyResponseError) return { kind: "bad_output" };
   const status = error instanceof ModelError ? error.status : undefined;
   let retryAfterMs = error instanceof ModelError ? error.retryAfterMs : undefined;
@@ -188,6 +197,13 @@ export function classifyError(error: unknown, now = Date.now()): { kind: Attempt
   // 410: the provider retired the model (NVIDIA, Qwen3 Coder 480B, 07.12.2026); it is as gone as a 404.
   if (status === 404 || status === 410) return { kind: "not_found", status };
   if (status === 408 || status === 504) return { kind: "timeout", status };
+  // The request is bigger than the model takes at once: its window, or the tokens the key may send per minute (Groq 413,
+  // "Request too large ... tokens per minute (TPM): Limit 8000", 08.12.2026). The model is fine for smaller requests, and
+  // the request is fine for bigger models: read as "refused", two of these ended the step for every other provider.
+  if (status === 413 || /request too large/i.test(message)) {
+    const limit = /\blimit:?\s*(\d{3,})/i.exec(message);
+    return { kind: "context", status, ...(limit ? { limitTokens: Number(limit[1]) } : {}) };
+  }
   // A quota of nought: this key may not use the model at all (Gemini's pro models in the free tier); waiting does not help.
   if (status === 429 && /\blimit:\s*0\b/.test(message)) return { kind: "not_found", status };
   if (status === 429) {
@@ -261,7 +277,8 @@ export function observe(previous: ModelStats, outcome: AttemptOutcome): ModelSta
       break;
     case "context":
       // Not the model's fault: only its window is learned.
-      if (outcome.promptTokens) next.contextLimit = Math.min(previous.contextLimit ?? Number.POSITIVE_INFINITY, outcome.promptTokens);
+      // The limit the provider named counts; without one, the size of the request that did not fit.
+      if (outcome.limitTokens || outcome.promptTokens) next.contextLimit = Math.min(previous.contextLimit ?? Number.POSITIVE_INFINITY, outcome.limitTokens || outcome.promptTokens!);
       break;
     case "no_tools":
       next.noTools = true;
@@ -269,6 +286,7 @@ export function observe(previous: ModelStats, outcome: AttemptOutcome): ModelSta
     case "rejected":
       // Could be the request's fault as much as the model's.
       next.failed += 0.5;
+      if (previous.ok < 0.5 && next.failed >= UNPROVEN_REFUSALS) next.cooldownUntil = now + UNPROVEN_REFUSAL_COOLDOWN_MS;
       break;
   }
   if (outcome.kind !== "ok" && outcome.error) next.lastError = outcome.error.slice(0, 300);

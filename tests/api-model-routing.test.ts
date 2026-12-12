@@ -398,6 +398,17 @@ describe("router in free mode", () => {
     expect(result.target.provider).toBe("openrouter");
   });
 
+  it("books what OpenRouter says the call cost, not the safety estimate for a model without a listed price (E7)", async () => {
+    const billed = (model: string) => new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: `von ${model}` } }], usage: { prompt_tokens: 40_000, completion_tokens: 700, cost: 0.0042 } }), { status: 200, headers: { "content-type": "application/json" } });
+    stubProviders((model) => billed(model));
+    const { call, env } = setup();
+    await call("/api/providers/openrouter/key", { method: "PUT", body: { apiKey: OPENROUTER_KEY }, scopes: "providers:write" });
+    const router = await ModelRouter.load(env, "owner", { random: () => 0.5 });
+    const result = await router.chat("coder", { messages: [{ role: "user", content: "x" }] }, { pinned: { provider: "openrouter", model: "anthropic/claude-sonnet-5-5" } });
+    expect(result.target).toMatchObject({ provider: "openrouter", model: "anthropic/claude-sonnet-5-5" });
+    expect(result).toMatchObject({ priceSource: "reported", costUsd: 0.0042, uncachedUsd: 0.0042 });
+  });
+
   it("keeps trying a provider whose models were retired, because a gone model says nothing about its account (07.12.2026)", async () => {
     // NVIDIA retired two models (410 Gone); before, two failures left the whole provider out and its working model untried.
     const gone = () => new Response('{"status":410,"title":"Gone","detail":"The model has reached its end of life"}', { status: 410 });

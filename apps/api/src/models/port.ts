@@ -55,6 +55,8 @@ export interface Usage {
   cacheReadTokens?: number;
   /** Input written to the prompt cache (Anthropic). */
   cacheWriteTokens?: number;
+  /** What the provider says it billed for this call, where it reports that (OpenRouter). It beats every price list. */
+  reportedCostUsd?: number;
 }
 
 export interface ChatResult {

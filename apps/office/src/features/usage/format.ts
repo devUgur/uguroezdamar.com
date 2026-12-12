@@ -17,6 +17,7 @@ export const PRICE_SOURCE: Record<string, string> = {
   catalog: "Listenpreis",
   provider_default: "Schätzung je Anbieter",
   paid_default: "Sicherheitsschätzung",
+  reported: "vom Anbieter berechnet",
   free: "kostenlos",
   subscription: "im Abo, ohne Preis je Token",
 };
