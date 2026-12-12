@@ -617,7 +617,7 @@ CREATE TABLE owner_mandates (
   version BIGINT NOT NULL DEFAULT 1,
   updated_by TEXT,
   updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
-, inherit BIGINT NOT NULL DEFAULT 1);
+, inherit BIGINT NOT NULL DEFAULT 1, verify BIGINT NOT NULL DEFAULT 1);
 
 CREATE TABLE owner_questions (
   id TEXT PRIMARY KEY,

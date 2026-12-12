@@ -26,6 +26,11 @@ export interface ToolContext {
    */
   markPrivate?: (repos: string[]) => Promise<void>;
   /**
+   * Call before text that a third party wrote reaches the model (a pull request from a fork or of a foreign bot,
+   * tools/foreign.ts): a run that carries the owner's mandate lets it rest from here on (ADR 0073, section 9).
+   */
+  markForeign?: () => Promise<void>;
+  /**
    * The run acts on the owner's own order, and his mandate lets a ticket inherit it (ADR 0073): a ticket this run
    * creates or starts is marked (policy/mandate.ts, markOrdered). Only the Assistent's conversation ever sets it.
    */

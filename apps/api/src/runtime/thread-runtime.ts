@@ -10,6 +10,7 @@ import { CLASSES } from "../policy/catalog.ts";
 import type { Env } from "../env.ts";
 import type { ThreadHost, ThreadStorePort, SchedulerPort } from "./thread-store.ts";
 import { agentLevel, decide, loadProjectPolicy, recordDecision } from "../policy/engine.ts";
+import { INTENT_ASKS, intentPrompt, parseIntent, withOrder, type OwnerOrder } from "../policy/intent.ts";
 import { ASSISTANT_TOOLS, loadMandate, MANDATE_ACTS_PER_RUN, MANDATE_RESTS, mandateFor, mandateRule, readsForeign, ticketLevel } from "../policy/mandate.ts";
 import { batchedLive, type LiveBatch } from "./live-batch.ts";
 import { loadGithubApp } from "../github/app-store.ts";
@@ -172,9 +173,13 @@ interface VoiceState {
  * owner's mandate (ADR 0073).
  */
 const OWN_TOOLS: ReadonlySet<string> = new Set(TOOL_NAMES);
+/** The roles whose ticket inherits the owner's order when the Assistent gives work on (work/delegation.ts). */
+const ORDER_ROLES: ReadonlySet<string> = new Set(["developer", "devops"]);
 const ASKED = "asked";
 /** The run read foreign content: the owner's mandate rests until he writes again (policy/mandate.ts, readsForeign). */
 const FOREIGN = "foreign";
+/** The owner's own last messages, verbatim: what an action under the mandate is checked against (policy/intent.ts). */
+const ORDERS = "orders";
 /** Notes of the platform that came while a run was going (orchestration plan O2); they follow its answer. */
 const NOTICES = "notices";
 /** Private repositories whose content entered this thread (legacy: true); see ToolContext.markPrivate. */
@@ -227,6 +232,11 @@ export class ThreadRuntime implements AgentRuntimePort {
     if (input.owner) {
       await this.state.put(ASKED, true);
       await this.state.delete(FOREIGN);
+      // Kept apart from the history: there the platform's notes are "user" messages too, here are only his words.
+      if (!input.taskId) {
+        const before = (await this.state.messages.recent(12)).reverse().find((message) => message.role === "assistant" && !message.toolCalls?.length && typeof message.content === "string" && message.content.trim());
+        await this.state.put(ORDERS, withOrder(await this.state.get<OwnerOrder[]>(ORDERS), input.text, typeof before?.content === "string" ? before.content : null));
+      }
     }
     else if (!(await this.activeRun())) await this.state.delete(ASKED);
     return this.enqueue(input.tenantId, input.threadId, input.agentId, input.projectId, input.text, input.taskId);
@@ -701,7 +711,7 @@ export class ThreadRuntime implements AgentRuntimePort {
     // The owner may have limited this agent below the level of the project (ADR 0054).
     // A ticket the owner ordered through the Assistent works at "max" (ADR 0073); a limit of this agent still narrows it.
     const autonomy = await agentLevel(this.env.DB, tenantId, projectId, agentId, await ticketLevel(this.env.DB, tenantId, run.taskId, projectPolicy.level));
-    const writeMode = project?.write_mode === "dev-first" ? "dev-first" : "pr-only";
+    const writeMode: "dev-first" | "pr-only" = project?.write_mode === "dev-first" ? "dev-first" : "pr-only";
     // The owner's mandate (ADR 0073): in a conversation with the Assistent his order is the approval.
     const ownerMandate = await loadMandate(this.env.DB, tenantId);
     const granted = mandateFor(ownerMandate, { agentId, conversation: !run.taskId && (await this.state.get<boolean>(ASKED)) === true });
@@ -720,6 +730,10 @@ export class ThreadRuntime implements AgentRuntimePort {
     }
     const mandate = granted;
     const held = () => (rests ? undefined : granted);
+    const orders = granted && ownerMandate.verify ? ((await this.state.get<OwnerOrder[]>(ORDERS)) ?? []) : [];
+    const checked = new Map<string, string | null>();
+    // Whether the call in flight may mark a ticket as the owner's order: his words must cover the work given on.
+    let orderCovered = true;
     const budget = new SubrequestBudget();
     const router = await ModelRouter.load(this.env, tenantId);
     const taskIntelligence = run.taskId
@@ -761,13 +775,19 @@ export class ThreadRuntime implements AgentRuntimePort {
       agentId,
       // Read at each call: a mandate that rests marks no ticket.
       get ownerOrder() {
-        return Boolean(held() && ownerMandate.inherit) || undefined;
+        return Boolean(held() && ownerMandate.inherit && orderCovered) || undefined;
       },
       taskId: run.taskId,
       threadId,
       projectId,
       repo,
       budget,
+      // Text of a third party reached the run (tools/foreign.ts): the mandate rests until the owner writes again.
+      markForeign: async () => {
+        if (!granted || rests) return;
+        rests = "foreign";
+        await this.state.put(FOREIGN, true);
+      },
       markPrivate: async (repos) => {
         const seen = await this.state.get<PrivateMark>(PRIVATE_THREAD);
         const known = Array.isArray(seen) ? seen : [];
@@ -879,6 +899,37 @@ export class ThreadRuntime implements AgentRuntimePort {
         attempts: result.attempts,
       };
     };
+    /**
+     * The check of an action under the mandate against the owner's own words (hardening plan H2, policy/intent.ts):
+     * null when they cover it, else the sentence that says why a card comes instead. The model sees his messages and
+     * the call, nothing of the run. Any failure asks him: a check that did not answer covers nothing.
+     */
+    const uncovered = async (tool: string, detail: string, args: Record<string, unknown>): Promise<string | null> => {
+      if (!orders.length) return INTENT_ASKS.silent;
+      const key = `${tool}\u0000${JSON.stringify(args)}`;
+      const known = checked.get(key);
+      if (known !== undefined) return known;
+      const started = Date.now();
+      const strict = privateContent();
+      const call = { tenantId, runId: run.runId, agentId, projectId, threadId, step: currentStep(), alias: "intent-check", strictPolicy: strict };
+      let asks: string | null;
+      try {
+        const result = await router.chat("worker-cheap", { messages: intentPrompt(orders, { tool, detail, args }), temperature: 0, maxTokens: 200 }, { budget, privateContent: strict, freeOnly: Boolean(freeOnly) });
+        const verdict = parseIntent(result.message.content);
+        asks = !verdict ? INTENT_ASKS.unknown : verdict.covered ? null : INTENT_ASKS.uncovered(verdict.reason);
+        await recordModelCall(this.env, {
+          ...call, provider: result.target.provider, model: result.target.model, status: "ok",
+          tokensIn: result.usage.inputTokens, tokensOut: result.usage.outputTokens, cacheReadTokens: result.usage.cacheReadTokens,
+          price: result.price, priceSource: result.priceSource, costUsd: result.costUsd, uncachedUsd: result.uncachedUsd,
+          latencyMs: Date.now() - started, keySource: result.keySource, attempts: result.attempts,
+        });
+      } catch (error) {
+        asks = INTENT_ASKS.unknown;
+        await recordModelCall(this.env, { ...call, provider: "router", model: "worker-cheap", status: "error", latencyMs: Date.now() - started, error: error instanceof Error ? error.message : String(error) }).catch(() => undefined);
+      }
+      checked.set(key, asks);
+      return asks;
+    };
     // A conversation's first step talks on the cheap model when nobody pinned one and the alias has a usable target.
     // The owner talks by voice (ADR 0060): the answer is written to be heard, and its first words leave at once.
     const spoken = !run.taskId && !planTalk && (await this.state.get<VoiceState>(VOICE))?.spoken === true;
@@ -939,7 +990,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       context,
       budget,
       policy: async (tool, args) => {
-        const verdict = decide({
+        const facts = {
           tool: tool.spec.name,
           args,
           writes: Boolean(tool.requiresApproval),
@@ -948,8 +999,21 @@ export class ThreadRuntime implements AgentRuntimePort {
           level: autonomy.level,
           projectLevel: autonomy.projectLevel,
           writeMode,
-          mandate: held(),
-        });
+        };
+        let verdict = decide({ ...facts, mandate: held() });
+        // What only the mandate lets run is checked against his words first; uncovered, the level decides and says why.
+        if (granted && !rests && ownerMandate.verify && verdict.decision === "allow" && verdict.reason.includes("Vollmacht")) {
+          const asks = await uncovered(tool.spec.name, verdict.detail ?? tool.spec.name, args);
+          if (asks) {
+            verdict = decide(facts);
+            verdict.reason = `${verdict.reason} ${asks}`;
+          }
+        }
+        // Work given on inherits his order only when his words ask for it; given on it is either way.
+        orderCovered = true;
+        if (tool.spec.name === DELEGATE && ORDER_ROLES.has(String(args.role)) && verdict.decision === "allow" && held() && ownerMandate.inherit && ownerMandate.verify) {
+          orderCovered = !(await uncovered(tool.spec.name, verdict.detail ?? tool.spec.name, args));
+        }
         if (granted) {
           // What the mandate would have covered says why it asks now.
           if (rests && verdict.decision === "approve" && granted.includes(verdict.class)) verdict.reason = `${verdict.reason} ${MANDATE_RESTS[rests]}`;
@@ -1061,7 +1125,7 @@ export class ThreadRuntime implements AgentRuntimePort {
 }
 
 /** The keyed values a thread keeps besides its messages; moved along when a thread changes host (R6a). */
-export const THREAD_VALUES = [RUN, INBOX, SUMMARY, PRIVATE_THREAD, NOTICES, VOICE, ASKED, FOREIGN] as const;
+export const THREAD_VALUES = [RUN, INBOX, SUMMARY, PRIVATE_THREAD, NOTICES, VOICE, ASKED, FOREIGN, ORDERS] as const;
 
 /** The window the portal shows: the last messages, never opening with tool results whose call fell outside it. */
 function visibleWindow(messages: ChatMessage[]): ChatMessage[] {

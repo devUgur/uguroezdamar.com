@@ -1,4 +1,5 @@
 import type { Env } from "../env.ts";
+import { FOREIGN_NOTE, FOREIGN_TITLE, foreignPull, visibleText, type PullOrigin } from "./foreign.ts";
 import type { Tool, ToolContext } from "./port.ts";
 import { githubToken } from "../github/credentials.ts";
 import { allowedOwnersFor } from "../github/tenants.ts";
@@ -435,11 +436,15 @@ const listPullRequests = defineTool({
   async run(args, context) {
     const { repo } = await readTarget(args, context);
     const state = args.state ?? "open";
-    const pulls = await gh<{ number: number; title: string; head: { ref: string }; html_url: string; draft: boolean }[]>(
+    const pulls = await gh<({ number: number; title: string; head: { ref: string }; html_url: string; draft: boolean } & PullOrigin)[]>(
       context,
       `/repos/${repo}/pulls?state=${state}&per_page=30`,
     );
-    return pulls.map((pull) => ({ number: pull.number, title: pull.title, branch: pull.head.ref, url: pull.html_url }));
+    // A title from outside stays out of the list (tools/foreign.ts): the list itself never brings foreign text into a run.
+    return pulls.map((pull) => {
+      const foreign = foreignPull(pull, context.env.AGENT_GH_APP_SLUG);
+      return { number: pull.number, title: foreign ? FOREIGN_TITLE : visibleText(pull.title), branch: pull.head.ref, url: pull.html_url, ...(foreign ? { foreign: true } : {}) };
+    });
   },
 });
 
@@ -461,9 +466,12 @@ const readPullRequest = defineTool({
     const { number } = args;
     if (number < 1) throw new ToolInputError("Ungültige Pull-Request-Nummer.");
     const [pull, files] = await Promise.all([
-      gh<{ number: number; title: string; body: string | null; state: string; draft: boolean; head: { ref: string; sha: string }; base: { ref: string } }>(context, `/repos/${repo}/pulls/${number}`),
+      gh<{ number: number; title: string; body: string | null; state: string; draft: boolean; head: { ref: string; sha: string }; base: { ref: string } } & PullOrigin>(context, `/repos/${repo}/pulls/${number}`),
       gh<{ filename: string; status: string; additions: number; deletions: number; patch?: string }[]>(context, `/repos/${repo}/pulls/${number}/files?per_page=21`),
     ]);
+    // From outside (tools/foreign.ts): said before its text reaches the model, so a run under the mandate rests.
+    const foreign = foreignPull(pull, context.env.AGENT_GH_APP_SLUG);
+    if (foreign) await context.markForeign?.();
     let remainingPatchChars = 30_000;
     const boundedFiles = files.slice(0, 20).map((file) => {
       // A lock file is written by the package manager: its diff takes the whole budget and says nothing a review needs
@@ -485,8 +493,9 @@ const readPullRequest = defineTool({
     });
     return {
       number: pull.number,
-      title: pull.title,
-      body: (pull.body ?? "").slice(0, 6_000),
+      ...(foreign ? { foreign: true, note: FOREIGN_NOTE } : {}),
+      title: visibleText(pull.title),
+      body: visibleText(pull.body ?? "").slice(0, 6_000),
       state: pull.state,
       draft: pull.draft,
       base: pull.base.ref,

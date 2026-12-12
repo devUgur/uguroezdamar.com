@@ -27,7 +27,7 @@ export function MandateBlock({ mandate, canManage }: MandateBlockProps) {
       hint="Was du dem Assistenten im Gespräch aufträgst, führt er sofort aus: Dein Wort ist die Freigabe. Das gilt nur für ihn und nur im Gespräch mit dir, nicht für das Team, nicht für Tickets und nicht für den Autopiloten. Jede Handlung steht im Verlauf."
     >
       {mandate ? (
-        <ActionForm action={setMandate} values={{ version: mandate.version, enabled: String(mandate.enabled), inherit: String(mandate.inherit ?? false), classes: mandate.classes.join(",") }} aria-label="Vollmacht einstellen" className="flex flex-col gap-3">
+        <ActionForm action={setMandate} values={{ version: mandate.version, enabled: String(mandate.enabled), inherit: String(mandate.inherit ?? false), verify: mandate.verify === undefined ? "" : String(mandate.verify), classes: mandate.classes.join(",") }} aria-label="Vollmacht einstellen" className="flex flex-col gap-3">
           <InstantChoice name="toggle" value="enabled" chosen={mandate.enabled} disabled={!canManage} className={cn(choice, mandate.enabled ? "border-ring bg-card" : "border-border/60 bg-card/60 hover:border-border")}>
             <span className="flex min-w-0 flex-col gap-1">
               <span className="flex items-center gap-2 text-sm font-semibold">
@@ -77,6 +77,20 @@ export function MandateBlock({ mandate, canManage }: MandateBlockProps) {
                 </span>
               </span>
               {mandate.inherit ? <CheckIcon aria-hidden className="size-4 shrink-0" /> : null}
+            </InstantChoice>
+          )}
+
+          {mandate.verify === undefined ? null : (
+            <InstantChoice name="toggle" value="verify" chosen={mandate.verify} disabled={!canManage || !mandate.enabled} className={cn(choice, mandate.verify && mandate.enabled ? "border-ring bg-card" : "border-border/60 bg-card/60 hover:border-border")}>
+              <span className="flex min-w-0 flex-col gap-1">
+                <span className="text-sm font-medium">Abgleich mit deinen Worten</span>
+                <span className="text-xs text-muted-foreground">
+                  {mandate.verify
+                    ? "Vor jeder Handlung auf dein Wort prüft ein zweites Modell, ob du sie verlangt hast. Es sieht nur deine Nachrichten und die Handlung, nichts aus Dateien oder Werkzeugen. Passt es nicht, kommt eine Freigabe."
+                    : "Der Assistent handelt ohne diese Prüfung. Untergeschobener Text in einem eigenen Repository kann ihn dann eher zu einer Handlung bringen."}
+                </span>
+              </span>
+              {mandate.verify ? <CheckIcon aria-hidden className="size-4 shrink-0" /> : null}
             </InstantChoice>
           )}
 

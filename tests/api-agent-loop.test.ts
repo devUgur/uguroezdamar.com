@@ -164,6 +164,31 @@ describe("platform agent loop", () => {
     expect(choices).toEqual([undefined, undefined, undefined, undefined, undefined, "none"]);
   });
 
+  it("tells the model when different calls end on the same error, and wraps the run up when they keep doing so (H7)", async () => {
+    const miss = (path: string) => toolTurn("repo_read_file", { path });
+    const choices: (string | undefined)[] = [];
+    const { deps, messages } = harness([miss("a"), miss("b"), miss("c"), miss("d"), miss("e"), answer("Die Datei gibt es nicht; offen bleibt, wo die Regeln stehen.")]);
+    deps.tools = deps.tools.map((tool) => (tool.spec.name === "repo_read_file" ? { ...tool, run: async () => { throw new Error("GitHub: nicht gefunden"); } } : tool));
+    const model = deps.model;
+    deps.model = async (request, onDelta) => {
+      choices.push(request.toolChoice);
+      return model(request, onDelta);
+    };
+    expect(await runAgentLoop(deps)).toMatchObject({ kind: "done", steps: 6 });
+    const results = messages.filter((message) => message.role === "tool").map((message) => message.content ?? "");
+    expect(results.slice(0, 2).every((text) => !text.includes("Dieser Weg führt nicht weiter"))).toBe(true);
+    expect(results.slice(2).every((text) => text.includes("Dieser Weg führt nicht weiter") && text.includes("GitHub: nicht gefunden"))).toBe(true);
+    expect(choices).toEqual([undefined, undefined, undefined, undefined, undefined, "none"]);
+  });
+
+  it("does not count errors that a result or another error interrupts", async () => {
+    let n = 0;
+    const { deps, messages } = harness([toolTurn("repo_read_file", { path: "a" }), toolTurn("repo_read_file", { path: "b" }), toolTurn("repo_read_file", { path: "c" }), toolTurn("repo_read_file", { path: "d" }), answer("Fertig.")]);
+    deps.tools = deps.tools.map((tool) => (tool.spec.name === "repo_read_file" ? { ...tool, run: async () => { if ((n += 1) === 3) return { content: "x" }; throw new Error("GitHub: nicht gefunden"); } } : tool));
+    expect(await runAgentLoop(deps)).toMatchObject({ kind: "done", reply: "Fertig." });
+    expect(messages.some((message) => message.role === "tool" && message.content?.includes("Dieser Weg führt nicht weiter"))).toBe(false);
+  });
+
   it("sends a reminder when a turn only announces work, without storing it as a chat message", async () => {
     const requests: ChatMessage[][] = [];
     const { deps, messages, events } = harness([

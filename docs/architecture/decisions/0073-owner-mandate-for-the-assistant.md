@@ -103,7 +103,21 @@ Das Restrisiko bis hierher war untergeschobener Text in einem Lauf, den der Owne
 - **Fremde Inhalte:** Ruft der Lauf ein Werkzeug eines angebundenen Servers auf oder liest er ein Repository, das kein eigenes Projekt ist (`readsForeign`), ruht die Vollmacht für den Rest des Laufs. Was sie gedeckt hätte, kommt als Karte, und die Karte nennt den Grund.
 - **Menge:** Ein Auftrag deckt höchstens zwölf Handlungen (`MANDATE_ACTS_PER_RUN`); danach kommen Karten.
 - **Folgen:** Ein ruhender Lauf kennzeichnet kein Ticket als Auftrag (Abschnitt 8). Mit der nächsten Nachricht des Owners gilt die Vollmacht wieder.
-- **Grenze:** Inhalte der eigenen Projekte gelten nicht als fremd, auch wenn ein Dritter sie dorthin gebracht hat (Pull Request von außen, Abhängigkeit). Das bleibt Restrisiko; der Plan nennt die nächsten Schritte (H2, H4).
+- **Pull Requests von außen:** Ein Pull Request aus einem Fork oder von einem fremden Bot zählt als fremd, auch im eigenen Repository (`tools/foreign.ts`). Die Liste der Pull Requests zeigt seinen Titel nicht; wer ihn liest, bekommt Titel und Beschreibung ohne versteckte Teile (HTML-Kommentare, unsichtbare Zeichen) und mit dem Hinweis, dass es Material ist, und ein Lauf unter Vollmacht ruht danach.
+- **Grenze:** Dateien der eigenen Projekte gelten nicht als fremd, auch wenn ein Dritter sie dorthin gebracht hat (gemergter Beitrag, Abhängigkeit). Dagegen steht Abschnitt 10.
+
+### 10. Abgleich mit den Worten des Owners
+
+Seit dem 12.12.2026 ([Plan](../../product/autonomy-hardening-plan.md), H2; Vorbild ist der Prüfer im Auto-Modus von Claude Code). Bevor eine Handlung allein wegen der Vollmacht läuft, beantwortet ein zweiter, billiger Modellaufruf eine Frage: Hat Ugur das verlangt?
+
+- **Was der Prüfer sieht:** die letzten vier Nachrichten des Owners im Wortlaut und die Handlung (Werkzeug, Worte des Katalogs, Argumente). Nichts aus dem Lauf: keine Begründung des Assistenten, kein Werkzeugergebnis. Text aus einer Datei oder einem Pull Request kann deshalb nicht für sich selbst sprechen.
+- **„Ja, mach das“:** Neben einer Nachricht steht gekürzt die Antwort des Assistenten, auf die der Owner geantwortet hat. Er hat sie gelesen und ihr zugestimmt; das ist dieselbe Zustimmung wie auf einer Karte. Sie klärt nur den Bezug und gilt nie als Auftrag. Das ist die bewusste Abweichung vom Vorbild, das nur Nutzernachrichten zeigt.
+- **Ergebnis:** „Gedeckt“ lässt die Handlung laufen. „Nicht gedeckt“, keine Antwort oder eine unlesbare Antwort machen aus ihr eine Karte mit dem Grund. Der Abgleich verbietet nichts; er nimmt nur die Abkürzung weg.
+- **Weitergegebene Arbeit:** `delegate` an Entwickler oder DevOps läuft immer. Das Ticket erbt den Auftrag (Abschnitt 8) aber nur, wenn die Worte des Owners die Arbeit decken.
+- **Wo die Worte liegen:** getrennt vom Verlauf im Zustand des Gesprächs (`orders`). Im Verlauf sind auch Notizen der Plattform Nachrichten der Rolle „user“; dort ließe sich nicht sagen, was der Owner selbst geschrieben hat.
+- **Kosten und Schalter:** ein Aufruf des Alias `worker-cheap` je Handlung, höchstens zwölf je Lauf, im Verbrauch unter `intent-check`. Der Owner kann den Abgleich bei der Vollmacht abschalten (`owner_mandates.verify`, Migration 0089); Vorgabe ist an.
+
+Grenze: Der Prüfer ist ein Modell und kann irren, in beide Richtungen. Ein falsches „nicht gedeckt“ kostet eine Karte. Ein falsches „gedeckt“ lässt laufen, was die Vollmacht ohnehin erlaubt hätte; die Regeln aus Abschnitt 9 und die Prüfungen vor einem Merge gelten weiter.
 
 ## Offen
 

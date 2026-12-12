@@ -64,7 +64,7 @@ describe("evidence for a passing review", () => {
     vi.stubGlobal("fetch", vi.fn(async (input: string | URL) => {
       const url = String(input);
       const json = (value: unknown) => new Response(JSON.stringify(value));
-      if (url.endsWith("/pulls/18")) return json({ number: 18, title: "MNP-12: Startseite", body: "", state: "open", draft: false, head: { ref: "agent/MNP-12-startseite", sha: HEAD }, base: { ref: "main" } });
+      if (url.endsWith("/pulls/18")) return json({ number: 18, title: "MNP-12: Startseite", body: "", state: "open", draft: false, head: { ref: "agent/MNP-12-startseite", sha: HEAD, repo: { full_name: "devUgur/mein-neues-projekt" } }, base: { ref: "main", repo: { full_name: "devUgur/mein-neues-projekt" } }, user: { login: "devUgur", type: "User" } });
       return json([
         { filename: "index.html", status: "added", additions: 100, deletions: 0, patch: "+<!doctype html>" },
         { filename: "package-lock.json", status: "added", additions: 2_000, deletions: 0, patch: `+${"x".repeat(60_000)}` },
@@ -74,6 +74,7 @@ describe("evidence for a passing review", () => {
     const context: ToolContext = { env: apiHarness({ AGENT_GITHUB_TOKEN: "token" }).env, tenantId: "owner", agentId: "reviewer", projectId: "p", repo: "devUgur/mein-neues-projekt", budget: new SubrequestBudget() };
     const read = (await toolByName("repo_read_pull_request")!.run({ number: 18 }, context)) as { truncated: boolean; files: { path: string; patch: string; generated?: boolean }[] };
     expect(read.truncated).toBe(false);
+    expect(read).not.toHaveProperty("foreign");
     expect(read.files.find((file) => file.path === "package.json")?.patch).toContain("html-validate");
     expect(read.files.find((file) => file.path === "package-lock.json")).toMatchObject({ generated: true, patch: expect.stringMatching(/Lockfile/) });
     expect(isLockFile("apps/web/pnpm-lock.yaml")).toBe(true);

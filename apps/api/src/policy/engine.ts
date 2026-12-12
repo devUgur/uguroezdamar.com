@@ -7,7 +7,7 @@ import { AUTONOMY_LEVELS, CLASSES, classify, DEFAULT_AUTONOMY, stricter, type Ac
  */
 
 /** Changes whenever the catalog or a rule changes; every logged decision names it. */
-export const POLICY_VERSION = "2026-12-12.3";
+export const POLICY_VERSION = "2026-12-12.4";
 
 export type Decision = "allow" | "approve" | "deny";
 

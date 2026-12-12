@@ -99,6 +99,13 @@ export function preview(value: unknown, maxChars = PREVIEW_CHARS): string {
  */
 export const REPEAT_REFUSE = 3;
 export const REPEAT_STOP = 5;
+/**
+ * The same error from different calls is the same dead end (hardening plan H7, after the stuck detector of OpenHands):
+ * from the third time in a row the model is told so with the result, from the fifth the run goes to its last round.
+ */
+export const SAME_ERROR_HINT = 3;
+export const SAME_ERROR_STOP = 5;
+const SAME_ERROR = "Derselbe Fehler zum wiederholten Mal: Dieser Weg führt nicht weiter. Nimm einen anderen oder liefere dein Ergebnis und nenne das Hindernis.";
 const REPEATED =
   "Diesen Aufruf hast du mit denselben Argumenten schon mehrmals gemacht; sein Ergebnis steht oben und ändert sich nicht. Mach mit etwas anderem weiter oder liefere dein Ergebnis.";
 /**
@@ -133,6 +140,9 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
   let answered = "";
   let offeredAgain = 0;
   const repeats = new Map<string, number>();
+  // The error the last calls ended on, and how many in a row.
+  let lastError = "";
+  let sameErrors = 0;
 
   while (step < deps.maxSteps) {
     if (deps.budget.remaining < STEP_RESERVE) return { kind: "paused", steps: step };
@@ -247,7 +257,14 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
         await deps.history.append({ role: "tool", toolCallId: call.id, content: JSON.stringify({ error: REPEATED, repeated: seen }) });
         continue;
       }
-      const output = await runTool(call, deps, step);
+      let output = await runTool(call, deps, step);
+      const failure = errorOf(output);
+      sameErrors = failure && failure === lastError ? sameErrors + 1 : failure ? 1 : 0;
+      lastError = failure;
+      if (sameErrors >= SAME_ERROR_HINT) {
+        if (sameErrors >= SAME_ERROR_STOP) wrapUp = true;
+        output = JSON.stringify({ error: failure, stuck: SAME_ERROR, sameError: sameErrors });
+      }
       await deps.history.append({ role: "tool", toolCallId: call.id, content: output.slice(0, TOOL_RESULT_CHARS) });
     }
     if (deferred) return { kind: "paused", steps: step };
@@ -256,6 +273,17 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
   const reply = `Ich habe nach ${deps.maxSteps} Schritten angehalten, damit nichts aus dem Ruder läuft. Sag mir, ob ich weitermachen soll.`;
   await deps.emit({ type: "message", data: { text: reply, step } });
   return { kind: "step_limit", reply, steps: step };
+}
+
+/** The error a tool call ended on, "" for a result. An approval that waits is no error. */
+function errorOf(output: string): string {
+  if (!output.startsWith('{"error"')) return "";
+  try {
+    const error = (JSON.parse(output) as { error?: unknown }).error;
+    return typeof error === "string" ? error : "";
+  } catch {
+    return "";
+  }
 }
 
 async function runTool(call: ToolCall, deps: LoopDeps, step: number): Promise<string> {

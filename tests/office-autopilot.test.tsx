@@ -66,6 +66,12 @@ describe("the mandate of the Assistent (ADR 0073)", () => {
   it("shows whether an order runs up to its merge", () => {
     const on = renderToStaticMarkup(<MandateBlock mandate={{ enabled: true, classes: ["project"], inherit: true, version: 1, available }} canManage />);
     expect(on).toMatch(/aria-pressed="true"[^>]*value="inherit"|value="inherit"[^>]*aria-pressed="true"/);
+    // An API before the check against his words: no switch for it. With it, the switch says what it does.
+    expect(on).not.toContain("Abgleich mit deinen Worten");
+    const checked = renderToStaticMarkup(<MandateBlock mandate={{ enabled: true, classes: ["project"], inherit: true, verify: true, version: 1, available }} canManage />);
+    expect(checked).toMatch(/aria-pressed="true"[^>]*value="verify"|value="verify"[^>]*aria-pressed="true"/);
+    expect(checked).toContain("Es sieht nur deine Nachrichten und die Handlung");
+    expect(renderToStaticMarkup(<MandateBlock mandate={{ enabled: true, classes: ["project"], inherit: true, verify: false, version: 1, available }} canManage />)).toContain("ohne diese Prüfung");
     expect(on).toContain("arbeitet selbstständig");
     const off = renderToStaticMarkup(<MandateBlock mandate={{ enabled: true, classes: ["project"], inherit: false, version: 1, available }} canManage />);
     expect(off).toContain("folgt der Betriebsart seines Projekts");

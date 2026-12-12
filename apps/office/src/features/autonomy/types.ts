@@ -10,6 +10,8 @@ export interface Mandate {
   classes: string[];
   /** A ticket the Assistent starts on the owner's word runs by itself up to its merge; missing from an API before it. */
   inherit?: boolean;
+  /** Every action on his word is checked against his own messages first; missing from an API before it. */
+  verify?: boolean;
   version: number;
   /** What it can cover, in the order of the catalog. */
   available: { id: string; label: string; hard: boolean; hasTool: boolean }[];

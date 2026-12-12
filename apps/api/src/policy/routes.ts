@@ -50,14 +50,14 @@ export async function handlePolicies(request: Request, env: Env, caller: Caller,
   }
   if (path === "/api/mandate" && request.method === "PUT") {
     if (!caller.scopes.includes("organization:write")) return json({ error: "Nur der Owner erteilt oder ändert die Vollmacht." }, 403);
-    const input = (await request.json().catch(() => ({}))) as { enabled?: unknown; classes?: unknown; inherit?: unknown; version?: unknown };
+    const input = (await request.json().catch(() => ({}))) as { enabled?: unknown; classes?: unknown; inherit?: unknown; verify?: unknown; version?: unknown };
     if (typeof input.enabled !== "boolean") return json({ error: "enabled: true oder false" }, 400);
     if (!Array.isArray(input.classes) || !input.classes.every(isMandateClass)) return json({ error: `classes: eine Auswahl aus ${MANDATE_CLASSES.join(", ")}` }, 400);
     const version = Number(input.version ?? 0);
     if (!Number.isInteger(version) || version < 0) return json({ error: "Ungültige Version." }, 400);
-    const saved = await saveMandate(env.DB, caller.tenantId, { enabled: input.enabled, classes: input.classes, ...(typeof input.inherit === "boolean" ? { inherit: input.inherit } : {}) }, version, caller.actor);
+    const saved = await saveMandate(env.DB, caller.tenantId, { enabled: input.enabled, classes: input.classes, ...(typeof input.inherit === "boolean" ? { inherit: input.inherit } : {}), ...(typeof input.verify === "boolean" ? { verify: input.verify } : {}) }, version, caller.actor);
     if (!saved) return json({ error: "Die Vollmacht wurde gerade anders geändert. Bitte neu laden." }, 409);
-    await emit(env, { tenantId: caller.tenantId, agentId: ASSISTANT, type: "project_policy_changed", data: { mandate: saved.enabled, classes: saved.classes, inherit: saved.inherit, by: caller.actor } });
+    await emit(env, { tenantId: caller.tenantId, agentId: ASSISTANT, type: "project_policy_changed", data: { mandate: saved.enabled, classes: saved.classes, inherit: saved.inherit, verify: saved.verify, by: caller.actor } });
     return json(saved);
   }
 
