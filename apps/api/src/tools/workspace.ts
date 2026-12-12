@@ -79,7 +79,8 @@ const createRepositoryTool = defineTool({
 const remember = defineTool({
   name: "memory_save",
   description: "Speichert eine dauerhafte Projektnotiz, z. B. eine Entscheidung oder Konvention.",
-  input: z.object({ content: text() }),
+  // Every note goes into every prompt of the project, so it is as short here as on the owner's route (NOTE_CHARS).
+  input: z.object({ content: text().max(1_000, "Höchstens 1.000 Zeichen: eine Notiz ist ein Satz, keine Zusammenfassung.") }),
   async run(args, context) {
     const id = crypto.randomUUID();
     await context.env.DB.prepare("INSERT INTO memories (id, tenant_id, agent_id, project_id, content) VALUES (?, ?, ?, ?, ?)")

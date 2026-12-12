@@ -9,27 +9,35 @@ import { continueSprints, expireApprovals, reapStaleSteps, resumeWaitingSteps } 
 import { releaseOrphanTickets } from "./workflow/orphans.ts";
 import { wakeQuietRuns } from "./runtime/quiet-runs.ts";
 import { pushTick } from "./notify/push.ts";
+import { closeAbandonedRuns } from "./usage/ledger.ts";
 
 /**
  * What the host's clock does regularly: a cron trigger on Cloudflare, the sweep on a Node host. Kept small on purpose,
  * every call costs a Worker request and a few database rows.
  */
-export async function runMaintenance(env: Env): Promise<{ expiredApprovals: number; staleSteps: number; startedTickets: number; resumedSteps: number; gitSynced: number; gitClosed: number; inboxRetried: number; modelListsRefreshed: number; modelVerdicts: number; retrievalProposals: number; orphansReleased: number; autopilotMoves: number; quietRunsWoken: number }> {
+export async function runMaintenance(env: Env): Promise<{ expiredApprovals: number; staleSteps: number; startedTickets: number; resumedSteps: number; gitSynced: number; gitClosed: number; inboxRetried: number; modelListsRefreshed: number; modelVerdicts: number; retrievalProposals: number; orphansReleased: number; autopilotMoves: number; quietRunsWoken: number; abandonedRuns: number }> {
+  // One step that throws must not cost the others their turn: it is logged and counts as nothing done.
+  const guarded = async (what: string, work: () => Promise<number>): Promise<number> => work().catch((error: unknown) => {
+    console.error(`[maintenance] ${what} failed`, error instanceof Error ? error.message : error);
+    return 0;
+  });
   // Runs whose host died mid-stage and whose own wake-up was lost go on or end with a reason (runtime/quiet-runs.ts).
   const quietRunsWoken = await wakeQuietRuns(env).catch((error: unknown) => {
     console.error("[runtime] quiet runs not checked", error instanceof Error ? error.message : error);
     return 0;
   });
   // First the approvals nobody decided in time: their steps wait no longer and fall under the silence limit below.
-  const expiredApprovals = await expireApprovals(env);
-  const staleSteps = await reapStaleSteps(env);
+  const expiredApprovals = await guarded("expire approvals", () => expireApprovals(env));
+  const staleSteps = await guarded("stale steps", () => reapStaleSteps(env));
+  // Runs the ledger still calls running a day after their last sign of life (usage/ledger.ts).
+  const abandonedRuns = await guarded("abandoned runs", () => closeAbandonedRuns(env));
   // Steps that wait for a machine start when one reports in; this catches what no event announced (ADR 0055).
-  const resumedSteps = await resumeWaitingSteps(env);
+  const resumedSteps = await guarded("waiting steps", () => resumeWaitingSteps(env));
   // Sprints that waited for a free place or a new day's budget go on here.
   // So do rounds of the regression collection whose tickets waited for room.
   // Loaded here, not at the top: that module starts deliveries itself and would close an import circle.
   const { continueRounds } = await import("./evaluation/regression.ts");
-  const startedTickets = (await continueSprints(env)) + (await continueRounds(env));
+  const startedTickets = (await guarded("sprints", () => continueSprints(env))) + (await guarded("regression rounds", () => continueRounds(env)));
   // The Git mirror catches up and picks up what a lost webhook left out (ADR 0062, N3).
   const gitSynced = await syncAllProjects(env).catch((error: unknown) => {
     console.error("[git] mirror sync failed", error instanceof Error ? error.message : error);
@@ -56,7 +64,7 @@ export async function runMaintenance(env: Env): Promise<{ expiredApprovals: numb
     return 0;
   });
   // Once a day: searches after which an agent still read files become questions for the retrieval collection (W1).
-  const retrievalProposals = await proposeDaily(env);
+  const retrievalProposals = await guarded("retrieval proposals", () => proposeDaily(env));
   // Tickets left in QA by a flow that ended: they looked busy and held back every next step of their project.
   const orphansReleased = await releaseOrphanTickets(env).catch((error: unknown) => {
     console.error("[workflow] orphan tickets not released", error instanceof Error ? error.message : error);
@@ -68,7 +76,7 @@ export async function runMaintenance(env: Env): Promise<{ expiredApprovals: numb
     console.error("[autopilot] tick failed", error instanceof Error ? error.message : error);
     return [];
   })).filter((result) => result.outcome === "done").length;
-  return { expiredApprovals, staleSteps, startedTickets, resumedSteps, gitSynced, gitClosed, inboxRetried: inbox.retried, modelListsRefreshed, modelVerdicts, retrievalProposals, orphansReleased, autopilotMoves, quietRunsWoken };
+  return { expiredApprovals, staleSteps, startedTickets, resumedSteps, gitSynced, gitClosed, inboxRetried: inbox.retried, modelListsRefreshed, modelVerdicts, retrievalProposals, orphansReleased, autopilotMoves, quietRunsWoken, abandonedRuns };
 }
 
 /** Every how many minutes the full maintenance runs; the cron fires more often for the autopilot alone. */

@@ -7,6 +7,7 @@ Diese Dokumentation ist die zentrale, gepflegte Referenz für Architektur, Engin
 | Bereich | Inhalt |
 | --- | --- |
 | [Architektur](architecture/README.md) | Systemkontext, Anwendungen, Pakete, Abhängigkeitsregeln, Architekturentscheidungen |
+| [Effizienz, Protokolle, Skills und Workflows](product/efficiency-and-workflows-plan.md) | Audit aller Schichten gegen Code und Laufdaten (12.12.2026), was gebaut ist (E1 bis E5), Plan E6 bis E20 mit eigenen Skills, Werkzeugen und Abläufen |
 | [Autonomie härten](product/autonomy-hardening-plan.md) | Vergleich mit anderen Systemen (12.12.2026), Befunde aus dem Betrieb, was gebaut ist, Plan H1 bis H11 |
 | [Masterplan Agentenplattform](product/platform-masterplan.md) | Gültiger Fahrplan seit 06.12.2026: drei Produkte auf einer Infrastruktur, Bestandsaufnahme, Phasen 1–6, Entscheidungen ([ADR 0070](architecture/decisions/0070-one-platform-three-products.md)) |
 | [Strukturplan](product/structure-plan.md) | Vorgeschlagen 06.12.2026, S0 bis S3, S5 und S6 erledigt, S7 gebaut ([ADR 0072](architecture/decisions/0072-project-factory-and-state-after-deployment.md); der erste echte Lauf steht aus), Nachprüfung gegen die Ausgangstexte in Abschnitt 2.6; Phase S des Masterplans: Konto, Projekt, App, Umgebung; Verbindungen statt fünf Speichern; eine Projektakte; eine Betriebsart je Projekt; Schritte S0 bis S10 mit Abnahme ([ADR 0071](architecture/decisions/0071-account-project-app-connection.md)) |

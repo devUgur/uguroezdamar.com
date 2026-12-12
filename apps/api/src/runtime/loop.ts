@@ -11,6 +11,16 @@ import { BudgetExhausted, type SubrequestBudget } from "./budget.ts";
  * many steps it took, and the runtime schedules the next stage.
  */
 export const TOOL_RESULT_CHARS = 20_000;
+
+/**
+ * A result longer than the limit is cut, and says so: a silent cut leaves half a JSON document, and the model either
+ * trusts a file or diff that ends in the middle or reads it again.
+ */
+export function clipResult(output: string): string {
+  if (output.length <= TOOL_RESULT_CHARS) return output;
+  const note = `\n[Gekürzt: ${TOOL_RESULT_CHARS} von ${output.length} Zeichen. Der Rest fehlt; lies gezielter (Abschnitt, Pfad, Filter).]`;
+  return output.slice(0, TOOL_RESULT_CHARS - note.length) + note;
+}
 const PREVIEW_CHARS = 600;
 /** Text the model writes beside its tool calls, as stored with the step. */
 const ASIDE_CHARS = 4_000;
@@ -207,7 +217,7 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
       for (const call of calls) {
         const output = await runTool(call, deps, step);
         refused ||= output.startsWith('{"error"');
-        await deps.history.append({ role: "tool", toolCallId: call.id, content: output.slice(0, TOOL_RESULT_CHARS) });
+        await deps.history.append({ role: "tool", toolCallId: call.id, content: clipResult(output) });
       }
       const content: unknown = turn.message.content;
       const text = (typeof content === "string" ? content : content == null ? "" : JSON.stringify(content)).trim();
@@ -265,7 +275,7 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
         if (sameErrors >= SAME_ERROR_STOP) wrapUp = true;
         output = JSON.stringify({ error: failure, stuck: SAME_ERROR, sameError: sameErrors });
       }
-      await deps.history.append({ role: "tool", toolCallId: call.id, content: output.slice(0, TOOL_RESULT_CHARS) });
+      await deps.history.append({ role: "tool", toolCallId: call.id, content: clipResult(output) });
     }
     if (deferred) return { kind: "paused", steps: step };
   }

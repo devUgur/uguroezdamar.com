@@ -1,0 +1,163 @@
+# Effizienz, Protokolle, Skills und Workflows: Audit und Plan
+
+- **Stand:** 12.12.2026, gegen den Code auf `dev` und die Laufdaten von `api-dev` der letzten 14 Tage (Tabellen `runs`, `model_calls`, `tool_calls`, `workflow_runs`, `workflow_steps`, `task_reviews`, nur gelesen)
+- **Zweck:** Wo die Agenten Tokens, Zeit und Läufe verlieren, was sich nicht nachverfolgen lässt, was an Skills, Werkzeugen und Workflows fehlt, und in welcher Reihenfolge das behoben wird
+- **Einordnung:** Ergänzt [Autonomie härten](autonomy-hardening-plan.md) (H1 bis H11) und die Phasen 2 und 3 des [Masterplans](platform-masterplan.md) (A3, A4, P5) sowie [ADR 0068](../architecture/decisions/0068-installed-skills.md) (O7c bis O7e). Kein neuer Baustein und keine neue Bibliothek, solange hier keiner benannt ist
+
+## 1. Kurzurteil
+
+Die Plattform misst fast alles, aber sie nutzt die Zahlen noch nicht, um sich zu steuern. Die Laufdaten zeigen drei Dinge, die schwerer wiegen als jede Feinarbeit am Prompt:
+
+1. **Fast jeder zweite Umsetzungsschritt scheitert** (116 von 240), und ein gescheiterter Lauf kostet im Schnitt mehr als das Doppelte eines gelungenen. Die Gründe sind selten die Aufgabe und meist die Umgebung: kein Modell erreichbar, der Rechner belegt, die Zeitgrenze erreicht.
+2. **Fast die Hälfte aller QA-Urteile geht an Ugur** (23 von 50 „needs_human“). Das Team arbeitet, aber es schließt nicht allein ab.
+3. **Skills und Workflows sind als Gerüst da, aber dünn belegt:** 17 kurze Skills, von denen der Assistent keinen bekommt; installierte Skills erreichen nie einen Lauf; fünf Abläufe, keiner davon für Release, rote CI oder wiederkehrende Pflege.
+
+Der feste Teil der Prompts ist dagegen schon klein, das Caching greift (bei den meistgenutzten Modellen kommen rund 90 % der Eingabe aus dem Cache), und Kosten werden je Aufruf mit dem damaligen Preis festgehalten.
+
+## 2. Befunde aus den Laufdaten (14 Tage, dev)
+
+| Befund | Zahl | Folge |
+| --- | --- | --- |
+| Umsetzungsschritte | 124 fertig, 116 gescheitert; gescheiterte dauern im Schnitt rund 3 Stunden | Tickets hängen, Wiederholungen kosten erneut |
+| Läufe des Entwicklers | 175 fertig, 72 gescheitert; gescheiterte im Schnitt 664.000 Eingabe-Tokens, fertige 271.000 | Der teuerste Lauf ist der, der nichts liefert |
+| Gründe des Scheiterns | „Alle Modelle für … ausgefallen“ über 60-mal (alle am 07.12.); Zeitgrenze von 25 Minuten ohne Commit 12-mal, meist mit über 1 Mio. Tokens; „40 Minuten ohne Meldung“ 17-mal; Rechner belegt oder getrennt 13-mal | Kein Fehler der Aufgabe, sondern der Zuteilung |
+| Entwurfsschritt | 13 fertig, 51 gescheitert | Die Kette für `planner-strong` fiel bis auf Modelle mit 5.000 Tokens Kontext durch |
+| QA-Urteile | 13 bestanden, 14 Nacharbeit, 23 an Ugur; davon 7-mal „nicht ausreichend belegt“, 4-mal „Ergebnis fehlt oder ungültig“, mehrfach „kein Pull Request“ und „keine Abnahmekriterien“ | QA wird für Tickets gestartet, die nichts Prüfbares haben |
+| Lieferungen | 11 fertig, 33 abgebrochen, 6 warten auf einen Rechner | Zwei von drei Lieferungen enden ohne Ergebnis |
+| Kosten | 22 $ von rund 30 $ an einem Tag stammen aus einem Schätzpreis (5 $/25 $ je Mio.) für OpenRouter-Modelle ohne Katalogpreis | Das Tagesbudget von 3 $ galt als aufgebraucht (22,91 $) und stoppte Designer, DevOps und Assistent |
+| Werkzeugfehler | `repo_commit_files` 71 von 200 (41-mal fehlte `files`), `repo_open_pull_request` 37 von 83, `ask_owner` 29 von 44, `plan_submit` 20 von 32 | Schwache Modelle treffen das Schema nicht und wiederholen den Aufruf bis zur Sperre |
+| Vergebliche Lesezugriffe | über 100-mal `AGENTS.md` oder `PRODUCT.md` in Repositories, die sie nicht haben | Jeder Lauf probiert dieselben Pfade neu |
+| Läufe ohne Ende | 5 Läufe standen als „läuft“ im Protokoll, einer seit dem 30.11. | Aktivität und Zahlen zeigten Läufe, die es nicht mehr gab (behoben, Abschnitt 5) |
+
+Die Daten stammen aus der Entwicklungsumgebung und enthalten Probeläufe. Die Verhältnisse sind trotzdem eindeutig genug, um die Reihenfolge in Abschnitt 6 zu bestimmen.
+
+## 3. Befunde aus dem Code
+
+### 3.1 Tokens
+
+- **Der Kontext eines Laufs wächst ohne Grenze.** Der laufende Lauf geht vollständig in jeden Schritt (`runtime/context.ts`), jedes Werkzeugergebnis mit bis zu 20.000 Zeichen, bis zu 24 Schritte. Alte Ergebnisse werden innerhalb eines Laufs nie geräumt.
+- **Werkzeugergebnisse wurden stumm abgeschnitten**, auch mitten im JSON; `repo_read_file` meldete dabei `truncated: false` (behoben, Abschnitt 5).
+- **Der erste Schritt eines Gesprächs wird doppelt bezahlt**, sobald ein Werkzeug nötig ist: Das günstige Modell bekommt alles, seine Antwort wird verworfen, das starke Modell beginnt neu (`runtime/thread-runtime.ts`).
+- **Eskalation wirkt nur auf Rechnern.** `tasks.escalated` wird nach Nacharbeit gesetzt, der Lauf in der Cloud nimmt aber dasselbe Modell wieder.
+- **Budgets werden einmal je Etappe geprüft**, und es gibt keine Grenze je Lauf (`maxCostUsd` ist immer leer).
+- **Projektnotizen stehen vorn im Prompt, die neueste zuerst:** Jede neue Notiz bricht den Cache aller Agenten des Projekts. `memory_save` hatte keine Längengrenze (behoben).
+- **Alle Werkzeuge einer Rolle gehen in jeden Schritt** (8 bis 25, dazu bis zu 30 von MCP-Servern). Kein Nachladen bei Bedarf.
+- **Der Größentest schützt zwei von acht Rollen** und keine der Zugaben im Gespräch (Team-Werkzeuge, Vollmacht, Sprache).
+
+### 3.2 Protokolle
+
+- **Es gibt keine Kennung vom Auftrag bis zum Merge.** `events` hat keine Lauf-Kennung, eine Übergabe kennt nur den Ausgangs-Thread, ein vom Assistenten angelegtes oder gestartetes Ticket weder Thread noch Lauf. Mehrere Aufträge in einem Gespräch trennt nur die Uhrzeit.
+- **Freigegebene Aktionen laufen am Protokoll vorbei:** Sie schreiben weder `tool_calls` noch `policy_decisions`; wer entschieden hat, steht nur im Ereignis.
+- **Werkzeugaufrufe auf Rechnern** stehen nur als Ereignisse da, nicht im Protokoll der Läufe.
+- **Ein Lauf an der Schrittgrenze heißt „gescheitert“;** `step_limit` wird nie geschrieben, der Ablauf erkennt es an einem Textmuster.
+- **Aufgezeichnet, aber ohne Ansicht:** Regelentscheidungen, Statuswechsel der Tickets (`task_transitions`), Verknüpfungen zu Commits, Lieferungen älter als 14 Tage.
+- **Nichts wird je gelöscht** (`events`, `thread_messages`, `model_calls`, `tool_calls`), die Datenbank von dev hat 115 MB. Ausgaben von Cloud-Werkzeugen werden nicht auf Geheimnisse gefiltert, nur die der Rechner.
+- **Kein Standard für Spuren:** kein OpenTelemetry, kein Export.
+
+### 3.3 Skills, Werkzeuge, Workflows
+
+- **Skills:** 17 eingebaute, jeder 450 bis 1.300 Zeichen Regelliste. Die Plattform wählt sie nach Rolle und Schritt und setzt sie ganz in den Auftrag; der Assistent bekommt im Gespräch keinen. Installierte Skills (ADR 0068) liegen geprüft im Speicher und werden von keinem Lauf gelesen (O7c offen). Kein Skill hat einen Test seiner Wirkung.
+- **Unstimmigkeiten:** `question-design` und `verification-bootstrap` verlangen vom Entwickler `ask_owner`, das er nicht hat. `sandbox_run` gehört keiner Rolle. Tech-Lead und Scrum-Master stehen in keinem Ablauf.
+- **Werkzeuge:** 37, fast alle für GitHub und die eigene Planung. Es fehlen: Log einer roten CI, Suche und Diff auf dem Ticket-Branch, Teiländerung statt ganzer Datei, Kommentar am Pull Request, Websuche und Doku, Browser.
+- **Workflows:** fünf Abläufe als Dateien (`definitions/flows`), aber nur zwei Arten (Ticket, Vorhaben) und Start nur aus Code. GitHub-Ereignisse (CI rot, Deployment gescheitert) werden gespiegelt und starten nichts. Wiederkehrendes gibt es nur als fester Wartungslauf.
+
+## 4. Was andere machen
+
+Quellen sind die jeweils verlinkten Seiten, gelesen am 12.12.2026.
+
+- **Skills in drei Stufen** ([Agent Skills, Spezifikation](https://agentskills.io/specification.md)): Name und Beschreibung immer im Prompt (rund 100 Tokens), der Text erst bei Bedarf, Beilagen erst auf Zugriff. Die Beschreibung ist der Auslöser und wird mit rund 20 Beispielanfragen gemessen ([Beschreibungen optimieren](https://agentskills.io/skill-creation/optimizing-descriptions.md)).
+- **Skills werden geprüft wie Code** ([Skills bewerten](https://agentskills.io/skill-creation/evaluating-skills.md)): dieselben Fälle mit und ohne Skill, Bestehensquote, Zeit und Tokens als Differenz; nach einem Modellwechsel erneut ([Anthropic, skill-creator](https://claude.com/blog/improving-skill-creator-test-measure-and-refine-agent-skills)).
+- **Skills entstehen aus beobachteten Fehlern** ([Anthropic, Agent Skills](https://www.anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills)); selbst geschriebene Skills brauchen eine Prüfung beim Schreiben und beim Laden ([„Practice Makes Unsafe“](https://arxiv.org/abs/2608.12851)). Fremde Skills sind zu einem Viertel angreifbar ([„Agent Skills in the Wild“](https://arxiv.org/html/2601.10338)); die Prüfung aus ADR 0068 bleibt Pflicht.
+- **Fertige Workflow-Kataloge:** [githubnext/agentics](https://github.com/githubnext/agentics) (CI Doctor, PR Fix, Issue Triage, Doku nach Push, täglicher Test- und Sicherheitslauf, Kostenbericht am Pull Request) und [OpenHands](https://docs.openhands.dev/openhands/usage/use-cases/overview.md) (wöchentliche Abhängigkeiten, Vorfall-Sichtung, QA als Nutzer). Neue Abläufe beginnen dort mit Bericht und Kommentar, erst später mit Pull Requests ([GitHub Agentic Workflows](https://blog.github.com/ai-and-ml/automate-repository-tasks-with-github-agentic-workflows/)).
+- **Prüfer, der nie repariert, und Vertrag vor der Arbeit** ([Factory Missions](https://factory.com/news/missions-architecture)): entspricht H5 dieser Plattform; dort kommen 34 % der Umsetzungsarbeit aus den Befunden der Prüfer.
+- **Kontext:** alte Werkzeugergebnisse räumen und Werkzeuge nachladen ([Kontext bearbeiten](https://platform.claude.com/docs/en/build-with-claude/context-editing), [Werkzeugsuche](https://www.anthropic.com/engineering/advanced-tool-use)); Reihenfolge Werkzeuge, System, Nachrichten, das Veränderliche zuletzt ([Prompt-Caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)).
+- **Messen:** 20 bis 50 Fälle aus echten Fehlschlägen als Regressionssammlung, bewertet am Endzustand, mit der Quote „alle k Versuche bestehen“ ([Anthropic, Evals für Agenten](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents)). Vergleichswerte für Agenten-Pull-Requests: 68 % gemergt, 30 % ohne Nacharbeit ([dotnet/runtime](https://devblogs.microsoft.com/dotnet/ten-months-with-cca-in-dotnet-runtime/)).
+- **Spuren:** [OpenTelemetry für GenAI](https://github.com/open-telemetry/semantic-conventions-genai) benennt Spannen für Agent, Ablauf und Werkzeug; der Stand ist noch „Development“.
+
+## 5. Heute gebaut
+
+| Nr. | Was | Wo |
+| --- | --- | --- |
+| E1 | Ein zu langes Werkzeugergebnis wird gekürzt und sagt, wie viel fehlt | `runtime/loop.ts` (`clipResult`) |
+| E2 | `repo_read_file` liefert Abschnitte bis 14.000 Zeichen, an einer Zeilengrenze geschnitten, mit `nextLine` zur Fortsetzung über `fromLine`; `truncated` stimmt | `tools/github.ts` (`fileSection`) |
+| E3 | `memory_save` nimmt höchstens 1.000 Zeichen, wie die Route des Owners | `tools/workspace.ts` |
+| E4 | Läufe, die einen Tag nach ihrem letzten Modellaufruf noch als „läuft“ im Protokoll stehen, enden mit Grund | `usage/ledger.ts` (`closeAbandonedRuns`), `maintenance.ts` |
+| E5 | Ein Wartungsschritt, der einen Fehler wirft, kostet die übrigen nicht mehr ihren Durchgang | `maintenance.ts` |
+
+Tests: `tests/audit-efficiency.test.ts`.
+
+## 6. Plan
+
+Reihenfolge nach Wirkung auf „das Team schließt allein ab“. Jeder Schritt ist einzeln lieferbar.
+
+| Nr. | Schritt | Behebt | Größe |
+| --- | --- | --- | --- |
+| **E6** | **Zuteilung vor dem Start prüfen:** Ein Schritt beginnt erst, wenn ein taugliches Modell (Kontext reicht für den Auftrag, Werkzeugaufrufe möglich) oder ein freier Rechner da ist; sonst wartet er, statt zu scheitern. Modelle unter einer Mindestgröße des Kontexts fallen aus den Ketten für Arbeitsschritte | 116 gescheiterte Umsetzungen, 51 gescheiterte Entwürfe | mittel |
+| **E7** | **Echter Preis statt Schätzpreis:** Kosten, die der Anbieter in der Antwort nennt (OpenRouter), gelten; Preise unbekannter Modelle kommen aus der Modellliste des Anbieters. Der Schätzpreis bleibt nur, wo beides fehlt | 22 $ Scheinkosten, gestoppte Agenten | klein |
+| **E8** | **QA nur für Prüfbares:** Ohne Pull Request oder ohne Prüfaussagen startet keine QA; das Ticket geht mit dem Grund zurück an die Umsetzung oder Planung | 23 Urteile an Ugur | klein |
+| **E9** | **Werkzeugfehler, die sich selbst erklären:** Fehlt ein Argument, nennt die Antwort das erwartete Schema mit einem Beispiel; beim zweiten gleichen Fehler wechselt der Lauf auf das stärkere Modell. `ask_owner` für Entwickler und DevOps, `sandbox_run` einer Rolle geben oder streichen | 71 Fehlaufrufe bei Commits, 29 bei Fragen | klein |
+| **E10** | **Projektlandkarte im Auftrag:** Welche Leitdateien ein Repository hat (und welche nicht), steht einmal im Projektprofil und im Auftrag | über 100 vergebliche Lesezugriffe | klein |
+| **E11** | **Kontext räumen und Grenze je Lauf:** Werkzeugergebnisse älter als einige Schritte schrumpfen im laufenden Lauf auf eine Zeile; Kosten- und Tokengrenze je Lauf, geprüft je Schritt. Eskalation nach Nacharbeit auch in der Cloud | Läufe mit über 1 Mio. Tokens | mittel |
+| **E12** | **Eine Kennung vom Auftrag bis zum Merge:** `order_id` (das Ereignis der Owner-Nachricht) und `run_id` an Ereignissen, Übergaben, Tickets, Abläufen und Pull Requests; freigegebene Aktionen und Rechner-Werkzeuge ins Protokoll; `step_limit` als eigener Status | Nachverfolgung | mittel |
+| **E13** | **Ticket-Zeitleiste im Office:** Statuswechsel, Schritte, Läufe mit Kosten, Urteile, Regelentscheidungen, Commits und Merge an einer Stelle; vom Lauf zurück zum Ticket | Aufgezeichnetes ohne Ansicht | mittel |
+| **E14** | **Skills in Stufen (O7c):** je Skill eine Zeile im Prompt, Werkzeug `skill_read` für den Text, auch im Gespräch des Assistenten; installierte Skills erreichen damit zum ersten Mal einen Lauf | Skills | mittel |
+| **E15** | **Eigene Skills aus den Befunden** (Abschnitt 7), jeder mit Prüffällen | Skills | mittel |
+| **E16** | **Skill-Prüfung in der CI:** Formatprüfung, je Skill Fälle mit und ohne Skill aus der Regressionssammlung, Differenz in Bestehensquote und Tokens; Pflicht vor Änderung eines Skills und nach Modellwechsel | Skills | mittel |
+| **E17** | **Werkzeuge für die Lücken** (Abschnitt 8) | Werkzeuge | je klein |
+| **E18** | **Abläufe aus Ereignissen und nach Uhr** (Abschnitt 9): Start eines Ablaufs als Angabe in `FLOW.md` (`on: check_failed`, `on: schedule`), nicht mehr im Code | Workflows | groß |
+| **E19** | **Aufbewahrung und Filter:** Altersgrenzen je Protokolltabelle im Wartungslauf; der Geheimnis-Filter der Rechner auch für Cloud-Werkzeuge | Protokolle | klein |
+| **E20** | **Spuren nach OpenTelemetry-Namen**, zuerst nur als Abbildung der eigenen Tabellen; Export erst, wenn ein Ziel gewählt ist | Protokolle | klein, später |
+
+H1 (echter Lauf vom Handy) bleibt der Maßstab: E6 bis E10 entscheiden, ob er gelingt. H10 (Zahlen je Projekt) und H11 (Risikostufe) laufen unverändert weiter; E13 und H10 teilen sich die Ansicht.
+
+## 7. Eigene Skills
+
+Jeder Skill nennt Rolle und Schritt, hat eine Beschreibung als Auslöser und mindestens fünf Prüffälle aus echten Läufen.
+
+| Skill | Rolle, Schritt | Anlass |
+| --- | --- | --- |
+| `claim-verification` | QA | QA muss jede Prüfaussage belegen (H5b); `review-checklist` hat drei Zeilen und kennt keine Aussagen |
+| `rework-from-findings` | Entwickler, Umsetzung | Der Nachbesserungsauftrag nennt die Aussagen (H5c), aber nicht, wie man nur sie behebt und das Belegte grün hält |
+| `root-cause-investigation` | Entwickler, Planung | Untersuchungen sollen mit Pfad, Zeile, Test oder Log belegt sein; das lehrt bisher nichts |
+| `security-review` | QA | Auth, Migrationen, CI und Abhängigkeiten gelten als riskant (H11); Vorlage ist der lokale Skill `differential-review` |
+| `schema-migration` | Entwickler, Planung | Das Playbook verlangt „läuft auf leerer und bestehender Datenbank“ ohne Anleitung |
+| `dependency-change` | Entwickler, DevOps | Die Regelklasse `deps` gibt es, eine Regel zum Anheben und Prüfen nicht |
+| `ci-and-preview` | DevOps | DevOps hat keinen eigenen Skill, besitzt aber CI, Vorschau und Release |
+| `order-triage` | Assistent, Gespräch | Der Assistent bekommt keinen Skill; seine Arbeitsregeln stehen fest im Prompt und in `tools/team.ts` |
+| `ui-implementation` | Entwickler | Nur der Designer hat Oberflächen-Skills; Vorlage sind `design-system` und `web-design-guidelines` |
+
+## 8. Werkzeuge
+
+| Werkzeug | Rolle | Anlass |
+| --- | --- | --- |
+| `ci_logs` | Entwickler, DevOps, QA | `repo_check_status` nennt nur Status und Link; eine rote CI ist ohne Log nicht zu beheben |
+| `repo_edit` (Teiländerung) | Entwickler, DevOps | Ein Commit verlangt ganze Dateien; das kostet Tokens und überschreibt versehentlich |
+| Suche und Diff auf einem Branch | Entwickler, QA | `repo_search_code` kennt nur den Standard-Branch |
+| `pr_comment` | QA | Das Urteil bleibt in der Plattform; am Pull Request steht nichts |
+| `skill_read` | alle | Voraussetzung für E14 |
+| `web_fetch`, `docs_search` | Planung, Entwickler | Kein Blick nach außen; mit G1 gilt: Wer Fremdtext liest, verliert im Lauf die Vollmacht |
+| Befehle über `pnpm` hinaus | Entwickler, QA | Sechs feste Befehle; kein einzelner Test, kein Audit, keine Migration auf leerer Datenbank |
+| Browser mit Bildschirmfoto | QA | H8; braucht die Vorschau je Ticket |
+
+## 9. Workflows
+
+| Ablauf | Auslöser | Schritte | Erste Stufe |
+| --- | --- | --- | --- |
+| **CI rot** | `check_suite` gescheitert auf `dev` oder einem `agent/…`-Branch | DevOps liest das Log, benennt die Ursache, Entwickler behebt, QA prüft | nur Bericht im Posteingang |
+| **Release** | Assistent auf Ugurs Wort oder alle Tickets eines Sprints fertig | DevOps schreibt Änderungsliste und Pull Request `dev` → `main`, Ugur gibt frei, Deployment wird geprüft | Pull Request ohne Merge (bleibt Owner-Sache) |
+| **Untersuchung** | Ticket der Art „Analyse“ | Entwickler liefert einen Bericht mit Belegen statt Code; braucht die Ergebnisart „Bericht“ (Masterplan A2) | Bericht |
+| **Pflege nach Uhr** | wöchentlich je Projekt | Abhängigkeiten und Sicherheitsmeldungen, verwaiste Branches, veraltete Doku; Ergebnis sind Tickets, keine Änderungen | Tickets im Backlog |
+| **Skill-Pflege** | täglich (O7e) und nach jeder abgelehnten QA | Vergleich installierter Skills mit ihrer Quelle; aus wiederholten Befunden ein Vorschlag für einen Skill, nie automatisch aktiv | Vorschlag an Ugur |
+| **QA am laufenden Produkt** | Schritt in der Lieferung (H8) | Vorschau des Pull Requests, QA prüft die Aussagen im Browser | nach Vorschau je Ticket |
+
+## 10. Was bewusst nicht passiert
+
+- Kein Framework für Orchestrierung und kein externer Dienst für Spuren, solange die eigenen Tabellen die Fragen beantworten.
+- Kein Agent schreibt oder aktiviert einen Skill ohne Ugurs Freigabe; fremde Skills bleiben an einen Commit gebunden und geprüft (ADR 0068).
+- Neue Abläufe ändern zuerst nichts: Bericht, dann Ticket, dann Pull Request. Ein Merge nach `main` bleibt Ugurs Entscheidung.
+- Keine mehrfachen Agenten für eine Aufgabe, wo einer reicht: Mehr-Agenten-Läufe kosten ein Vielfaches an Tokens.
+
+## 11. Verwandte Dokumente
+
+- [Autonomie härten](autonomy-hardening-plan.md), [Plattform-Masterplan](platform-masterplan.md), [Dauerbetrieb](dauerbetrieb-plan.md), [Nachverfolgbarkeit](traceability-plan.md)
+- [ADR 0068: Installierte Skills](../architecture/decisions/0068-installed-skills.md), [So arbeiten die Agenten](../architecture/agents-operating-model.md)

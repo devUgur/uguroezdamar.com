@@ -11,7 +11,24 @@ import { taskBaseSha } from "../work/base.ts";
 import { foreignTicketKey, ticketBranch, ticketOf, ticketPullBody, ticketPullTitle, withTicketTrailer, type TicketInGit } from "../trace/convention.ts";
 
 const API = "https://api.github.com";
-const MAX_FILE_CHARS = 60_000;
+/**
+ * One read returns this much of a file, cut at a line end. It stays under the loop's limit for a tool result
+ * (TOOL_RESULT_CHARS, with room for JSON escaping), so what the model gets is whole and "truncated" is true.
+ */
+export const FILE_SECTION_CHARS = 14_000;
+
+/** The lines of a file from one line on, as many as fit into a section. A single longer line is cut and counts as truncated. */
+export function fileSection(content: string, fromLine = 1): { lines: number; fromLine: number; toLine: number; truncated: boolean; nextLine?: number; content: string } {
+  const all = content.split("\n");
+  const first = Math.min(Math.max(1, Math.floor(fromLine) || 1), all.length);
+  let size = 0;
+  let last = first - 1;
+  while (last < all.length && size + all[last]!.length + 1 <= FILE_SECTION_CHARS) size += all[last++]!.length + 1;
+  // Not even the first line fits (minified code): its beginning is better than nothing.
+  if (last === first - 1) return { lines: all.length, fromLine: first, toLine: first, truncated: true, ...(first < all.length ? { nextLine: first + 1 } : {}), content: all[first - 1]!.slice(0, FILE_SECTION_CHARS) };
+  const more = last < all.length;
+  return { lines: all.length, fromLine: first, toLine: last, truncated: more, ...(more ? { nextLine: last + 1 } : {}), content: all.slice(first - 1, last).join("\n") };
+}
 /**
  * People work on dev (it deploys to the dev environment); main changes only through a pull request from dev. Agents
  * commit only to their own agent/... branches and open a pull request (AGENTS.md; owner, 03.12.2026): in a dev-first
@@ -179,11 +196,12 @@ const listFiles = defineTool({
 
 const readFile = defineTool({
   name: "repo_read_file",
-  description: "Liest eine Textdatei (bis 60.000 Zeichen).",
+  description: "Liest eine Textdatei in Abschnitten; nextLine setzt mit fromLine fort.",
   input: z.object({
     repo: repoInput(),
     path: text(),
     ref: z.string().optional().describe("Branch/Commit, Standard dev"),
+    fromLine: z.number().int().min(1).optional().describe("ab Zeile"),
   }),
   async run(args, context) {
     const { repo, ref: defaultRef } = await readTarget(args, context);
@@ -196,15 +214,7 @@ const readFile = defineTool({
     if (file.type !== "file" || file.encoding !== "base64" || file.content === undefined) {
       return { path, note: "Keine lesbare Textdatei (Ordner, zu groß oder binär)." };
     }
-    const content = decodeBase64(file.content);
-    return {
-      repo: repo,
-      path,
-      ref,
-      sha: file.sha,
-      truncated: content.length > MAX_FILE_CHARS,
-      content: content.slice(0, MAX_FILE_CHARS),
-    };
+    return { repo: repo, path, ref, sha: file.sha, ...fileSection(decodeBase64(file.content), args.fromLine) };
   },
 });
 

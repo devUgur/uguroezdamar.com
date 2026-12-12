@@ -24,7 +24,8 @@ describe("prompt budget", () => {
     // +what QA does not send back (MNP-12 three times, 03.12.2026): the design in the order, no CI, another ticket's pull
     // request, what only a person can check; measured 5,930.
     // +the claims field of the result (hardening plan H5b, 12.12.2026): one sentence, the form stands in the order.
-    expect(fixedPart("reviewer").size).toBeLessThan(6_050);
+    // +fromLine of repo_read_file (audit, 12.12.2026): a file comes in whole sections instead of cut in the middle.
+    expect(fixedPart("reviewer").size).toBeLessThan(6_150);
   });
 
   it("keeps every working rule of the Assistent, who reads and hands work on (orchestration plan O2)", () => {
