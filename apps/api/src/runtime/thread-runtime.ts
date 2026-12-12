@@ -9,6 +9,7 @@ import { APPROVAL_TTL_SECONDS, describeApproval } from "../approvals.ts";
 import type { Env } from "../env.ts";
 import type { ThreadHost, ThreadStorePort, SchedulerPort } from "./thread-store.ts";
 import { agentLevel, decide, loadProjectPolicy, recordDecision } from "../policy/engine.ts";
+import { loadMandate, mandateFor, mandateRule } from "../policy/mandate.ts";
 import { batchedLive, type LiveBatch } from "./live-batch.ts";
 import { loadGithubApp } from "../github/app-store.ts";
 import { emit } from "../events.ts";
@@ -34,6 +35,7 @@ import { nodeSeat } from "../work/seats.ts";
 import { projectMemories } from "../tools/workspace.ts";
 import type { ToolContext } from "../tools/port.ts";
 import { toolsByName } from "../tools/registry.ts";
+import { APPROVALS_DECIDE, PROJECT_MANAGE } from "../tools/authority.ts";
 import { conversationRule, DELEGATE, interjectionNote, SITUATION, TEAM_STATUS, voiceRule, WORK_AMEND } from "../tools/team.ts";
 import { CHOICES_TOOL, optionsFromSituation, type NextOption } from "../work/choices.ts";
 import { reportConversation } from "../work/delegation-report.ts";
@@ -681,6 +683,8 @@ export class ThreadRuntime implements AgentRuntimePort {
     // The owner may have limited this agent below the level of the project (ADR 0054).
     const autonomy = await agentLevel(this.env.DB, tenantId, projectId, agentId, projectPolicy.level);
     const writeMode = project?.write_mode === "dev-first" ? "dev-first" : "pr-only";
+    // The owner's mandate (ADR 0073): in a conversation with the Assistent his order is the approval.
+    const mandate = mandateFor(await loadMandate(this.env.DB, tenantId), { agentId, conversation: !run.taskId });
     const budget = new SubrequestBudget();
     const router = await ModelRouter.load(this.env, tenantId);
     const taskIntelligence = run.taskId
@@ -849,7 +853,7 @@ export class ThreadRuntime implements AgentRuntimePort {
           repo,
           projectName: project?.name ?? projectId,
           memories: definition.useProjectMemory === false ? [] : await projectMemories(this.env.DB, tenantId, projectId),
-        }) + (run.taskId ? (planTalk ?? "") : conversationRule(seat ? { ...seat, cloudReason: run.cloudReason } : null) + (spoken ? voiceRule() : "")),
+        }) + (run.taskId ? (planTalk ?? "") : conversationRule(seat ? { ...seat, cloudReason: run.cloudReason } : null) + (mandate ? mandateRule() : "") + (spoken ? voiceRule() : "")),
       },
       history: {
         recent: () => this.memory.context(run.historyFrom),
@@ -889,7 +893,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       // conversation about a plan the planner reads and sends the plan back; it does not write the draft itself. The
       // developer of a machine can also file what the owner wants built: the ticket then belongs to that machine (tools/work.ts).
       tools: [
-        ...toolsByName(planTalk ? planConversationTools(definition.tools) : run.taskId ? definition.tools : [...new Set([...definition.tools, TEAM_STATUS, SITUATION, ...(planTalk ? [] : [CHOICES_TOOL, DELEGATE, WORK_AMEND]), ...(seat ? ["task_create"] : [])])]),
+        ...toolsByName(planTalk ? planConversationTools(definition.tools) : run.taskId ? definition.tools : [...new Set([...definition.tools, TEAM_STATUS, SITUATION, ...(planTalk ? [] : [CHOICES_TOOL, DELEGATE, WORK_AMEND]), ...(seat ? ["task_create"] : []), ...(mandate && !planTalk ? [PROJECT_MANAGE, APPROVALS_DECIDE] : [])])]),
         // The conversation about a plan only reads and sends the plan back; it gets no tools from outside.
         ...(planTalk ? [] : serverTools),
       ],
@@ -905,6 +909,7 @@ export class ThreadRuntime implements AgentRuntimePort {
           level: autonomy.level,
           projectLevel: autonomy.projectLevel,
           writeMode,
+          mandate,
         });
         await recordDecision(this.env.DB, { tenantId, runId: run.runId, threadId, agentId, projectId, tool: tool.spec.name, decision: verdict });
         return verdict;

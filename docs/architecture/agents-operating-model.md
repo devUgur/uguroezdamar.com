@@ -10,7 +10,7 @@ Definiert in `apps/api/src/agents/registry.ts` (Vertrag `core/agent.ts`, ADR 005
 
 | Rolle | Rollenprofil | Arbeitet in | Modell-Alias | Schreibt |
 | --- | --- | --- | --- | --- |
-| Assistent (id `chef`) | `chief` | Gespräch mit dem Owner; Planung, Schritt „Eingang“ | `chef-smart` | nichts im Repository; `initiative_start`, `delegate` |
+| Assistent (id `chef`) | `chief` | Gespräch mit dem Owner; Planung, Schritt „Eingang“ | `chef-smart` | nichts im Repository; `initiative_start`, `delegate`; unter Vollmacht `project_manage`, `approvals_decide` (ADR 0073) |
 | Product Owner (Planer) | `product-analyst` | Planung, Schritt „Planung“ | lokal Opus über das Abo, sonst `planner-strong` | den ganzen Plan mit `plan_submit` oder als Block vom Rechner |
 | Entwickler | `coding-agent` | Ticket, Schritt „Umsetzung“ | `coder`, oder lokal das Coding-CLI des Abos | Branch `agent/…`, Commit, PR |
 | QA-Reviewer | `qa-reviewer` | Ticket, Schritt „QA“ | `chef-smart` | nichts, liest und prüft mit `code_verify` |
@@ -56,6 +56,15 @@ Eingeschaltet wird er mit der **Betriebsart** des Projekts (ADR 0071, seit 06.12
 | Selbstständig | auch der Merge nach bestandener QA (Stufe „Maximal“), Sprint für Sprint | die festen Grenzen |
 
 Fest in jeder Betriebsart: Release nach `main`, Produktion, CI/CD und Anmeldung, neue Repositories, geschützte Dateien, und jeder Merge im Repository der Plattform.
+
+### Vollmacht des Assistenten
+
+Die Betriebsart sagt, was das Team von sich aus tut. Die **Vollmacht** ([ADR 0073](decisions/0073-owner-mandate-for-the-assistant.md), seit 12.12.2026) sagt, was der Assistent tut, wenn du es ihm im Gespräch aufträgst: Dein Wort ist dann die Freigabe, auch für harte Klassen.
+
+- **Gilt für:** den Assistenten, im Gespräch mit dir. Nie für andere Rollen, Tickets, den Autopiloten oder Werkzeuge angebundener Server.
+- **Vorgabe:** eingeschaltet für Projekte und Repositories (`project`) und die Betriebsart (`rules`). Weitere Klassen schaltest du unter Berechtigungen dazu.
+- **Was er damit kann:** `project_manage` (Projekt registrieren, Repository anlegen, Projekt aus der Liste nehmen, umbenennen, Repositories verbinden und lösen, Betriebsart setzen) und `approvals_decide` (wartende Freigaben des Teams nach deinem Wort erteilen oder ablehnen).
+- **Entfernen heißt archivieren:** Das Repository bei GitHub und der Verlauf bleiben; nichts wird gelöscht.
 
 ## Lokale Rechner
 

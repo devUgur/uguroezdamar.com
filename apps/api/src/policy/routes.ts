@@ -4,6 +4,7 @@ import { emit } from "../events.ts";
 import { AGENTS } from "../agents/registry.ts";
 import { AUTOMATIONS, AUTONOMY_LEVELS, CLASSES, classesOf, DEFAULT_AUTONOMY } from "./catalog.ts";
 import { modeOf, ownerMerges } from "./mode.ts";
+import { ASSISTANT, DEFAULT_MANDATE, isMandateClass, loadMandate, MANDATE_CLASSES, saveMandate } from "./mandate.ts";
 import { isAutonomyLevel, listAgentLimits, listProjectPolicies, POLICY_VERSION, saveAgentLimit, saveProjectPolicy } from "./engine.ts";
 
 function json(data: unknown, status = 200): Response {
@@ -15,6 +16,8 @@ function json(data: unknown, status = 200): Response {
  * - GET  /api/policies                 catalog, levels, every project's level, what each agent can do and its limits
  * - PUT  /api/projects/:id/policy      set a project's level (owner: organization:write), with version check
  * - PUT  /api/agents/:id/policy        limit one agent, in every project or in one; level null removes the limit
+ * - GET  /api/mandate                  the owner's mandate for the Assistent (ADR 0073) and what it can cover
+ * - PUT  /api/mandate                  switch it and choose its classes (owner: organization:write), with version check
  * - GET  /api/policy/decisions         the log of decisions about writing actions, newest first
  */
 export async function handlePolicies(request: Request, env: Env, caller: Caller, path: string): Promise<Response | null> {
@@ -36,9 +39,26 @@ export async function handlePolicies(request: Request, env: Env, caller: Caller,
       automations: Object.entries(AUTOMATIONS).map(([id, rule]) => ({ id, ...rule })),
       projects: policies.map((policy) => ({ ...policy, mode: modeOf(on.has(policy.projectId), policy.level), ownerMerges: ownerMerges(repoOf.get(policy.projectId), env.DEFAULT_REPO) })),
       // What each agent can do at all follows from its tools; the classes it never reaches are not its business.
-      agents: Object.values(AGENTS).map((agent) => ({ id: agent.id, classes: classesOf(agent.tools) })),
+      // The Assistent carries project_manage only in conversations under the mandate (ADR 0073); it is still what he can do.
+      agents: Object.values(AGENTS).map((agent) => ({ id: agent.id, classes: classesOf(agent.id === ASSISTANT ? [...agent.tools, "project_manage"] : agent.tools) })),
       limits: await listAgentLimits(env.DB, caller.tenantId),
     });
+  }
+
+  if (path === "/api/mandate" && request.method === "GET") {
+    return json({ ...(await loadMandate(env.DB, caller.tenantId)), agent: ASSISTANT, defaults: DEFAULT_MANDATE, available: MANDATE_CLASSES.map((id) => ({ id, label: CLASSES[id].label, hard: Boolean(CLASSES[id].hard), hasTool: classesOf([...AGENTS[ASSISTANT]!.tools, "project_manage"]).includes(id) })) });
+  }
+  if (path === "/api/mandate" && request.method === "PUT") {
+    if (!caller.scopes.includes("organization:write")) return json({ error: "Nur der Owner erteilt oder ändert die Vollmacht." }, 403);
+    const input = (await request.json().catch(() => ({}))) as { enabled?: unknown; classes?: unknown; version?: unknown };
+    if (typeof input.enabled !== "boolean") return json({ error: "enabled: true oder false" }, 400);
+    if (!Array.isArray(input.classes) || !input.classes.every(isMandateClass)) return json({ error: `classes: eine Auswahl aus ${MANDATE_CLASSES.join(", ")}` }, 400);
+    const version = Number(input.version ?? 0);
+    if (!Number.isInteger(version) || version < 0) return json({ error: "Ungültige Version." }, 400);
+    const saved = await saveMandate(env.DB, caller.tenantId, { enabled: input.enabled, classes: input.classes }, version, caller.actor);
+    if (!saved) return json({ error: "Die Vollmacht wurde gerade anders geändert. Bitte neu laden." }, 409);
+    await emit(env, { tenantId: caller.tenantId, agentId: ASSISTANT, type: "project_policy_changed", data: { mandate: saved.enabled, classes: saved.classes, by: caller.actor } });
+    return json(saved);
   }
 
   const limit = path.match(/^\/api\/agents\/([a-z0-9-]{1,60})\/policy$/);

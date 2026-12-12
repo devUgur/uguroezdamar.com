@@ -15,7 +15,7 @@ export const MODE: Record<Mode, { label: string; hint: string; yours: string }> 
 };
 
 /** What no mode changes (apps/api/src/policy/catalog.ts, the hard classes). */
-export const ALWAYS_YOURS = "Immer bei dir: Release nach main, Produktion, CI/CD und Anmeldung, neue Repositories.";
+export const ALWAYS_YOURS = "Immer bei dir: Release nach main, Produktion, CI/CD und Anmeldung, neue Repositories. Was du dem Assistenten selbst aufträgst, deckt deine Vollmacht.";
 
 /** The platform's own repository is never merged by an agent, in any mode. */
 export const OWNER_MERGES = "In diesem Repository mergst immer du: Es ist das Repository der Plattform.";

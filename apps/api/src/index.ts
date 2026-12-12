@@ -50,6 +50,7 @@ import { handleNotify } from "./notify/routes.ts";
 import { infraUsage } from "./usage/infra.ts";
 import { sharedThreadView } from "./runtime/shared-view.ts";
 import { approvalPreview } from "./approval-preview.ts";
+import { decideApproval } from "./approval-decision.ts";
 import { completeAppRegistration, handleGithubAppRoutes } from "./github/app-routes.ts";
 import { loadGithubApp } from "./github/app-store.ts";
 import { completeUserAuthorization } from "./github/user-auth.ts";
@@ -166,18 +167,6 @@ async function officeSnapshot(env: Env, tenantId: string) {
   );
 }
 
-interface ApprovalRow {
-  id: string;
-  agent_id: string;
-  thread_id: string | null;
-  task_id: string | null;
-  action: string;
-  details: string;
-  status: string;
-  expires_at: number | null;
-  created_at: number;
-}
-
 async function pendingApprovals(env: Env, tenantId: string, threadId?: string) {
   const { results } = await env.DB.prepare(
     // The conversation's seat says at which machine the developer asked; the office names it (ADR 0051).
@@ -203,94 +192,6 @@ async function pendingApprovals(env: Env, tenantId: string, threadId?: string) {
     // Project, repository and a short preview, so the office inbox can decide without opening the conversation.
     ...approvalPreview(String(row.action), row.details ? String(row.details) : null),
   }));
-}
-
-/** Whether an open commit approval of the same conversation writes the branch this pull request approval needs. */
-async function commitWaitingForPull(env: Env, tenantId: string, row: ApprovalRow): Promise<boolean> {
-  const branch = (JSON.parse(row.details) as { args?: { branch?: unknown } }).args?.branch;
-  return typeof branch === "string" && commitWaitingFor(env, tenantId, row.thread_id, branch);
-}
-
-async function decideApproval(env: Env, caller: Caller, id: string, approve: boolean): Promise<Response> {
-  const row = await env.DB.prepare("SELECT * FROM approvals WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, id).first<ApprovalRow>();
-  if (!row) return json({ error: "Freigabe nicht gefunden" }, 404);
-  if (row.status !== "pending") return json({ error: `Bereits entschieden: ${row.status}` }, 409);
-  if (row.expires_at && row.expires_at * 1000 < Date.now()) {
-    await env.DB.prepare("/* tenant:parent */ UPDATE approvals SET status = 'expired' WHERE id = ? AND status = 'pending'").bind(id).run();
-    if (row.thread_id) await approvalSettled(env, caller.tenantId, row.thread_id);
-    return json({ error: "Freigabe abgelaufen; der Agent muss sie neu vorschlagen." }, 410);
-  }
-
-  // A pull request needs its branch, and the branch comes from the commit: while that commit still waits, the yes to
-  // the pull request would only end in GitHub's "head invalid".
-  if (approve && row.action === "repo_open_pull_request" && (await commitWaitingForPull(env, caller.tenantId, row))) {
-    return json({ error: "Zu diesem Branch wartet noch ein Commit auf deine Freigabe. Gib zuerst den Commit frei, dann den Pull Request." }, 409);
-  }
-
-  // Claim it first so a double click cannot run the action twice.
-  const claimed = await env.DB.prepare("/* tenant:parent */ UPDATE approvals SET status = ?, decided_at = unixepoch() WHERE id = ? AND status = 'pending'")
-    .bind(approve ? "approved" : "rejected", id)
-    .run();
-  if (!claimed.meta.changes) return json({ error: "Bereits entschieden" }, 409);
-
-  const details = JSON.parse(row.details) as { args: Record<string, unknown>; projectId: string; repo: string };
-  let outcome = `Abgelehnt von ${caller.actor}.`;
-  let ok = false;
-  let carried: unknown = null;
-  if (approve) {
-    // A built-in tool, or one of a server the owner connected (mcp/servers.ts).
-    const tool = toolByName(row.action) ?? (await serverToolByName(env, caller.tenantId, row.action).catch(() => undefined));
-    try {
-      if (!tool) throw new Error(`Werkzeug ${row.action} existiert nicht mehr.`);
-      const budget = new SubrequestBudget();
-      const result = await tool.run(details.args, { env, tenantId: caller.tenantId, agentId: row.agent_id, threadId: row.thread_id ?? undefined, taskId: row.task_id ?? undefined, projectId: details.projectId, repo: details.repo, budget });
-      outcome = JSON.stringify(result);
-      carried = result;
-      ok = true;
-    } catch (error) {
-      outcome = `Fehler: ${error instanceof Error ? error.message : String(error)}`;
-      await env.DB.prepare("/* tenant:parent */ UPDATE approvals SET status = 'failed' WHERE id = ?").bind(id).run();
-    }
-  }
-
-  await emit(env, {
-    tenantId: caller.tenantId,
-    agentId: row.agent_id,
-    threadId: row.thread_id ?? undefined,
-    taskId: row.task_id ?? undefined,
-    projectId: details.projectId,
-    type: "approval_decided",
-    data: { approvalId: id, tool: row.action, approved: approve, ok, by: caller.actor, outcome: outcome.slice(0, 600) },
-  });
-
-  // Decided: the step no longer waits for Ugur, whoever goes on with it now (the agent below, or the silence limit).
-  if (row.thread_id) await approvalSettled(env, caller.tenantId, row.thread_id);
-
-  // A node's delivery that waited for this yes is finished by the platform; no agent has to be woken for it.
-  const follow = approve && ok ? followUpIn(JSON.parse(row.details)) : null;
-  if (follow) {
-    await continueAfterApproval(env, caller.tenantId, follow, row.action, carried);
-    return json({ approved: approve, ok, outcome });
-  }
-
-  // An archived conversation stays quiet: the decision is recorded, the agent is not woken up again.
-  const live = row.thread_id
-    ? await env.DB.prepare("SELECT 1 FROM threads WHERE tenant_id = ? AND id = ? AND archived = 0").bind(caller.tenantId, row.thread_id).first()
-    : null;
-  if (row.thread_id && live) {
-    await threadStub(env, caller.tenantId, row.thread_id).resume({
-      tenantId: caller.tenantId,
-      threadId: row.thread_id,
-      agentId: row.agent_id,
-      projectId: details.projectId,
-      taskId: row.task_id ?? undefined,
-      approvalId: id,
-      tool: row.action,
-      approved: approve,
-      outcome: outcome.slice(0, 4000),
-    });
-  }
-  return json({ approved: approve, ok, outcome });
 }
 
 async function handleThreads(request: Request, env: Env, caller: Caller, path: string): Promise<Response | null> {
@@ -702,7 +603,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   if (approvalMatch && method === "POST") {
     const { decision } = await body<{ decision: "approve" | "reject" }>(request);
     if (decision !== "approve" && decision !== "reject") return json({ error: "decision: approve | reject" }, 400);
-    return decideApproval(env, caller, approvalMatch[1] ?? "", decision === "approve");
+    const { status, ...decided } = await decideApproval(env, caller, approvalMatch[1] ?? "", decision === "approve");
+    return json(decided, status);
   }
 
   // The link behind the portal's "Connect GitHub" button.

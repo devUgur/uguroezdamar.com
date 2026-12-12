@@ -95,7 +95,8 @@ describe("policy over the API", () => {
     expect(classes("reviewer")).toEqual(["read"]);
     expect(classes("product-owner")).toEqual(["read", "work"]);
     expect(classes("developer")).toEqual(["read", "branch", "pr", "deps", "pipeline", "release"]);
-    expect(classes("chef")).toEqual(["read", "work"]);
+    // The Assistent manages projects and the mode on the owner's word (ADR 0073, project_manage under the mandate).
+    expect(classes("chef")).toEqual(["read", "work", "project", "rules"]);
     expect(classes("devops")).toContain("project");
     // What the platform does by itself from a level on is part of the answer, not hidden in the code.
     expect(before.automations).toMatchObject([{ id: "local", from: "balanced" }, { id: "merge", from: "max" }]);

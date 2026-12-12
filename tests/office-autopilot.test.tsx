@@ -3,9 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { AutopilotProject } from "../apps/office/src/features/autonomy/types";
 import type { ProjectRun } from "../apps/office/src/features/projects/types";
 
-vi.mock("../apps/office/src/features/autonomy/actions", () => ({ setGrace: async () => null, setAutonomy: async () => null }));
+vi.mock("../apps/office/src/features/autonomy/actions", () => ({ setGrace: async () => null, setAutonomy: async () => null, setMandate: async () => null }));
 vi.mock("../apps/office/src/features/projects/mode-actions", () => ({ setProjectMode: async () => null }));
 const { AutopilotBlock } = await import("../apps/office/src/features/autonomy/ui/AutopilotBlock");
+const { MandateBlock } = await import("../apps/office/src/features/autonomy/ui/MandateBlock");
 const { ProjectMode } = await import("../apps/office/src/features/projects/ui/ProjectMode");
 
 /**
@@ -40,6 +41,29 @@ describe("the block under Berechtigungen", () => {
     expect(paused).toContain("3 Fehlschläge");
     expect(paused).toContain("Wieder einschalten");
     expect(renderToStaticMarkup(<AutopilotBlock projects={null} canManage={false} />)).toContain("kennt die Betriebsart noch nicht");
+  });
+});
+
+describe("the mandate of the Assistent (ADR 0073)", () => {
+  const available = [
+    { id: "release", label: "Release-PR nach main", hard: true, hasTool: false },
+    { id: "project", label: "Projekte und Repositories anlegen, verbinden oder entfernen", hard: true, hasTool: true },
+  ];
+
+  it("shows the switch and each class with whether the owner's word is enough", () => {
+    const html = renderToStaticMarkup(<MandateBlock mandate={{ enabled: true, classes: ["project"], version: 1, available }} canManage />);
+    expect(html).toContain("Vollmacht erteilt");
+    expect(html).toMatch(/aria-pressed="true"[^>]*value="project"|value="project"[^>]*aria-pressed="true"/);
+    expect(html).toMatch(/aria-pressed="false"[^>]*value="release"|value="release"[^>]*aria-pressed="false"/);
+    expect(html).toContain("Dein Wort genügt");
+    expect(html).toContain("noch kein Werkzeug");
+  });
+
+  it("locks the classes while it is off, and says when the API does not know it", () => {
+    const off = renderToStaticMarkup(<MandateBlock mandate={{ enabled: false, classes: ["project"], version: 2, available }} canManage />);
+    expect(off).toContain("Keine Vollmacht");
+    expect(off).toMatch(/<button[^>]*disabled=""[^>]*value="project"|<button[^>]*value="project"[^>]*disabled=""/);
+    expect(renderToStaticMarkup(<MandateBlock mandate={null} canManage />)).toContain("kennt die Vollmacht noch nicht");
   });
 });
 

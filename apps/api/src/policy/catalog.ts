@@ -23,6 +23,7 @@ export type ActionClass =
   | "pipeline"
   | "release"
   | "project"
+  | "rules"
   | "publish"
   | "secrets"
   | "spend"
@@ -51,7 +52,9 @@ export const CLASSES: Record<ActionClass, ClassRule> = {
   deps: { label: "Abhängigkeiten ändern", levels: { manual: "approve", balanced: "approve", high: "approve", max: "allow" } },
   pipeline: { label: "CI/CD, Deploy-Konfiguration, Anmeldung, Freigaberegeln", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
   release: { label: "Release-PR nach main", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
-  project: { label: "Repositories anlegen oder registrieren", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
+  project: { label: "Projekte und Repositories anlegen, verbinden oder entfernen", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
+  // ADR 0073: the rules themselves. Only the Assistent has a tool for it, and it runs only on the owner's word.
+  rules: { label: "Betriebsart und Autonomie eines Projekts ändern", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
   // Platform masterplan, P8 (G2, G3): what reaches beyond the platform stays with the owner at every level. No tool
   // falls into these yet; a plugin's capability names its class (plugins/capabilities.ts), so the rule is in place
   // before the first plugin publishes, spends or creates something.
@@ -110,6 +113,7 @@ const TOOL_CLASSES: Record<string, ActionClass[]> = {
   preview_deploy: ["preview"],
   project_register: ["project"],
   repo_create: ["project"],
+  project_manage: ["project", "rules"],
 };
 
 /** What an agent with these tools can do at all, in the order of the catalog. Everybody reads. */
@@ -177,6 +181,12 @@ export function classify(tool: string, args: Record<string, unknown>, writeMode:
       return { class: "project", detail: `Projekt registrieren: ${String(args.repo ?? "?")}` };
     case "repo_create":
       return { class: "project", detail: `Repository anlegen: ${String(args.name ?? "?")}` };
+    case "project_manage": {
+      const action = String(args.action ?? "?");
+      const subject = [args.project, args.repo, args.name].filter((part) => typeof part === "string" && part).join(", ");
+      if (action === "mode") return { class: "rules", detail: `Betriebsart „${String(args.mode ?? "?")}“: ${subject}` };
+      return { class: "project", detail: `Projekt ${action}: ${subject}` };
+    }
     default:
       return { class: "read", detail: tool };
   }

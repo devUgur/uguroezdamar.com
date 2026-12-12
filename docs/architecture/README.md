@@ -39,6 +39,8 @@ Woran die Dinge der Plattform hängen und wo man sie einstellt (vier Ebenen Kont
 
 Wie ein neues Projekt aus dem Office entsteht und wieder verschwindet (Plan, eine Freigabe für genau diesen Plan, wiederholbare Schritte, Inventar vor dem Anlegen, Abbau nur aus dem Inventar), wie der Ablauf eines Projekts seine Variablen per GitHub-OIDC aus dem Tresor holt und was auf ein gescheitertes Dev-Deployment folgt (eine Störung, ein Reparatur-Ticket, kein weiterer Merge), legt [ADR 0072](decisions/0072-project-factory-and-state-after-deployment.md) fest (gebaut 07.12.2026, Strukturplan S7).
 
+Dass der Assistent im Gespräch mit dem Owner unter einer Vollmacht selbst handelt (der Auftrag ist die Freigabe; Projekte und Repositories verwalten, Betriebsart setzen, Freigaben des Teams entscheiden; nie für andere Rollen, Tickets oder den Autopiloten), legt [ADR 0073](decisions/0073-owner-mandate-for-the-assistant.md) fest (gebaut 12.12.2026).
+
 Wie die Wissenssuche gemessen und auf Stufe 3 gebracht wird (Abrufsammlung mit Recall@8 und MRR ohne Modell, dann Reranker, Kontext je Abschnitt, Code-Graph; kein Vertex, keine Graphdatenbank), legt [ADR 0069](decisions/0069-knowledge-system-stage-3.md) fest (angenommen 04.12.2026; W1 gebaut), nach dem Plan [Wissenssystem](../product/knowledge-plan.md).
 
 Ein Projekt besitzt mehrere Repositories ([ADR 0064](decisions/0064-a-project-owns-repositories.md), ersetzt ADR 0034); seine Umgebungsvariablen liegen verschlüsselt im Tresor der Agenten-API ([ADR 0065](decisions/0065-project-variables-vault.md)). Umgesetzt nach dem Plan [Projekte, Repositories und Variablen](../product/projects-plan.md).

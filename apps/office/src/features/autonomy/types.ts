@@ -4,6 +4,15 @@ import type { Level } from "@/src/lib/permissions";
 
 export { LEVEL, type Level, type Policies } from "@/src/lib/permissions";
 
+/** The owner's mandate for the Assistent (ADR 0073), as GET /api/mandate returns it. */
+export interface Mandate {
+  enabled: boolean;
+  classes: string[];
+  version: number;
+  /** What it can cover, in the order of the catalog. */
+  available: { id: string; label: string; hard: boolean; hasTool: boolean }[];
+}
+
 /** The autopilot of a project (ADR 0067), as GET /api/autopilot returns it. */
 export interface AutopilotProject {
   projectId: string;

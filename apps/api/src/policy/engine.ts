@@ -7,7 +7,7 @@ import { AUTONOMY_LEVELS, CLASSES, classify, DEFAULT_AUTONOMY, stricter, type Ac
  */
 
 /** Changes whenever the catalog or a rule changes; every logged decision names it. */
-export const POLICY_VERSION = "2026-12-01.2";
+export const POLICY_VERSION = "2026-12-12.1";
 
 export type Decision = "allow" | "approve" | "deny";
 
@@ -34,6 +34,11 @@ export interface DecisionInput {
   /** The level of the project itself, when the agent has a lower one: the reason then says whose limit asked. */
   projectLevel?: AutonomyLevel;
   writeMode?: "pr-only" | "dev-first";
+  /**
+   * The classes the owner's mandate covers for this call (policy/mandate.ts, ADR 0073): set only where he gave the
+   * order himself, in a conversation with the Assistent. His order is then the approval, hard class or not.
+   */
+  mandate?: readonly ActionClass[];
 }
 
 const LEVEL_LABEL: Record<AutonomyLevel, string> = { manual: "Manuell", balanced: "Ausgewogen", high: "Hoch", max: "Maximal" };
@@ -52,6 +57,9 @@ export function decide(input: DecisionInput): PolicyDecision {
   const limited = input.projectLevel && input.projectLevel !== input.level ? ` Das ist die Grenze dieses Mitarbeiters; das Projekt steht auf „${LEVEL_LABEL[input.projectLevel]}“.` : "";
   if (verdict === "allow") {
     return { ...base, decision: "allow", reason: action.class === "read" ? "Lesen ist immer erlaubt." : `${rule.label}: automatisch bei Autonomie „${LEVEL_LABEL[input.level]}“.` };
+  }
+  if (input.mandate?.includes(action.class)) {
+    return { ...base, decision: "allow", reason: `${rule.label}: Vollmacht, Ugurs Auftrag im Gespräch ist die Freigabe.` };
   }
   return {
     ...base,

@@ -610,6 +610,15 @@ CREATE TABLE organization_audit (
   created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000 AS BIGINT))
 );
 
+CREATE TABLE owner_mandates (
+  tenant_id TEXT PRIMARY KEY,
+  enabled BIGINT NOT NULL DEFAULT 0,
+  classes TEXT NOT NULL DEFAULT '[]',
+  version BIGINT NOT NULL DEFAULT 1,
+  updated_by TEXT,
+  updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
+);
+
 CREATE TABLE owner_questions (
   id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL,

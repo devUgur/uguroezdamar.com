@@ -18,6 +18,24 @@ export async function setAutonomy(_: ActionState | null, form: FormData): Promis
   });
 }
 
+/**
+ * The mandate of the Assistent (ADR 0073): one tap switches it, or one of its classes. The form carries what is shown;
+ * the API checks the version, so two taps on an old page cannot undo each other.
+ */
+export async function setMandate(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction("organization:write", async ({ actor, scopes }) => {
+    const toggle = field(form, "toggle");
+    const classes = new Set(field(form, "classes").split(",").filter(Boolean));
+    let enabled = field(form, "enabled") === "true";
+    if (toggle === "enabled") enabled = !enabled;
+    else if (!/^[a-z]{2,20}$/.test(toggle)) throw new Error("Ungültige Angabe.");
+    else if (!classes.delete(toggle)) classes.add(toggle);
+    await agentsApi("/api/mandate", actor, { method: "PUT", body: { enabled, classes: [...classes], version: Number(field(form, "version")) }, scopes });
+    revalidatePath("/settings/autonomy");
+    return toggle === "enabled" ? (enabled ? "Vollmacht erteilt." : "Vollmacht entzogen.") : "Vollmacht gespeichert.";
+  });
+}
+
 /** How long a question waits for the owner before the platform answers it with its proposal (ADR 0067). The mode itself is set on the project's page. */
 export async function setGrace(_: ActionState | null, form: FormData): Promise<ActionState> {
   return ownerAction("organization:write", async ({ actor, scopes }) => {
