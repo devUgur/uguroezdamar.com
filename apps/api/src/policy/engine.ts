@@ -7,7 +7,7 @@ import { AUTONOMY_LEVELS, CLASSES, classify, DEFAULT_AUTONOMY, stricter, type Ac
  */
 
 /** Changes whenever the catalog or a rule changes; every logged decision names it. */
-export const POLICY_VERSION = "2026-12-12.2";
+export const POLICY_VERSION = "2026-12-12.3";
 
 export type Decision = "allow" | "approve" | "deny";
 
@@ -41,6 +41,9 @@ export interface DecisionInput {
   mandate?: readonly ActionClass[];
 }
 
+/** Calls of writing tools that change nothing. */
+const READS = new Set(["team_settings:get"]);
+
 const LEVEL_LABEL: Record<AutonomyLevel, string> = { manual: "Manuell", balanced: "Ausgewogen", high: "Hoch", max: "Maximal" };
 
 export function decide(input: DecisionInput): PolicyDecision {
@@ -49,7 +52,8 @@ export function decide(input: DecisionInput): PolicyDecision {
   if (input.needsProject && !input.repo) {
     return { ...base, decision: "deny", reason: "Firmenebene ohne Projekt: Schreiben geht nur in einem Projekt. Ugur öffnet das Gespräch im Office im passenden Projekt, oder du schlägst mit project_register ein Repository vor." };
   }
-  if (action.class === "read" && input.writes) {
+  // A tool with an entry in the catalog whose call only reads (team_settings get) is a read like any other.
+  if (action.class === "read" && input.writes && !READS.has(`${input.tool}:${String(input.args.action ?? "")}`)) {
     return { ...base, decision: "approve", reason: "Schreibendes Werkzeug ohne Eintrag im Aktionskatalog: immer mit Freigabe." };
   }
   const rule = CLASSES[action.class];

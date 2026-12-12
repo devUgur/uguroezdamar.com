@@ -164,6 +164,12 @@ interface VoiceState {
   /** The sentence he heard last when he cut in. */
   cutOff?: string;
 }
+/**
+ * Whether the run in progress (or the next one) answers a message of the owner himself (ChatInput.owner). A run that
+ * the platform began, with the outcome of an approval or the message of another agent, does not: it works without the
+ * owner's mandate (ADR 0073).
+ */
+const ASKED = "asked";
 /** Notes of the platform that came while a run was going (orchestration plan O2); they follow its answer. */
 const NOTICES = "notices";
 /** Private repositories whose content entered this thread (legacy: true); see ToolContext.markPrivate. */
@@ -212,6 +218,9 @@ export class ThreadRuntime implements AgentRuntimePort {
     } else if ((await this.state.get<VoiceState>(VOICE))?.spoken) {
       await this.state.put<VoiceState>(VOICE, { spoken: false });
     }
+    // His own words begin or join the run: from here on it acts on his order. Anything else that begins a run takes it away.
+    if (input.owner) await this.state.put(ASKED, true);
+    else if (!(await this.activeRun())) await this.state.delete(ASKED);
     return this.enqueue(input.tenantId, input.threadId, input.agentId, input.projectId, input.text, input.taskId);
   }
 
@@ -271,6 +280,8 @@ export class ThreadRuntime implements AgentRuntimePort {
     const note = `[System] Freigabe ${input.approvalId} für ${input.tool} wurde ${
       input.approved ? "erteilt und ausgeführt" : "abgelehnt"
     }. Ergebnis: ${input.outcome}`;
+    // The outcome of an approval is the platform's note, not a new order of the owner.
+    if (!(await this.activeRun())) await this.state.delete(ASKED);
     return this.enqueue(input.tenantId, input.threadId, input.agentId, input.projectId, note, input.taskId);
   }
 
@@ -683,7 +694,7 @@ export class ThreadRuntime implements AgentRuntimePort {
     const autonomy = await agentLevel(this.env.DB, tenantId, projectId, agentId, projectPolicy.level);
     const writeMode = project?.write_mode === "dev-first" ? "dev-first" : "pr-only";
     // The owner's mandate (ADR 0073): in a conversation with the Assistent his order is the approval.
-    const mandate = mandateFor(await loadMandate(this.env.DB, tenantId), { agentId, conversation: !run.taskId });
+    const mandate = mandateFor(await loadMandate(this.env.DB, tenantId), { agentId, conversation: !run.taskId && (await this.state.get<boolean>(ASKED)) === true });
     const budget = new SubrequestBudget();
     const router = await ModelRouter.load(this.env, tenantId);
     const taskIntelligence = run.taskId
@@ -1006,7 +1017,7 @@ export class ThreadRuntime implements AgentRuntimePort {
 }
 
 /** The keyed values a thread keeps besides its messages; moved along when a thread changes host (R6a). */
-export const THREAD_VALUES = [RUN, INBOX, SUMMARY, PRIVATE_THREAD, NOTICES, VOICE] as const;
+export const THREAD_VALUES = [RUN, INBOX, SUMMARY, PRIVATE_THREAD, NOTICES, VOICE, ASKED] as const;
 
 /** The window the portal shows: the last messages, never opening with tool results whose call fell outside it. */
 function visibleWindow(messages: ChatMessage[]): ChatMessage[] {

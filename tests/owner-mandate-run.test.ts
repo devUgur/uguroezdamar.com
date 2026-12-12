@@ -1,0 +1,115 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ThreadRuntime } from "../apps/api/src/runtime/thread-runtime.ts";
+import { actorThread } from "../apps/api/src/runtime/thread-store.ts";
+import { apiHarness } from "./_helpers/api-env.ts";
+import { memoryActorState } from "./_helpers/memory-actor.ts";
+
+/**
+ * ADR 0073, end to end: the mandate holds in the Assistent's conversation for a run that the owner's own message
+ * began. A run the platform began (the outcome of an approval) and a conversation without the mandate do not even
+ * carry the tools.
+ */
+type Turn = { content: string | null; toolCalls?: { id: string; name: string; arguments: string }[] };
+const model = vi.hoisted(() => ({ script: [] as Turn[], tools: [] as string[][], prompts: [] as string[] }));
+vi.mock("../apps/api/src/models/router.ts", async (original) => ({
+  ...(await original<typeof import("../apps/api/src/models/router.ts")>()),
+  ModelRouter: {
+    load: async () => ({
+      chat: async (_alias: string, request: { tools?: { name: string }[]; messages: { role: string; content: string | null }[] }) => {
+        model.tools.push((request.tools ?? []).map((tool) => tool.name));
+        model.prompts.push(request.messages.find((message) => message.role === "system")?.content ?? "");
+        const turn = model.script.shift() ?? { content: "Ende." };
+        return { message: { role: "assistant", ...turn }, usage: { inputTokens: 10, outputTokens: 5 }, costUsd: 0, uncachedUsd: 0, target: { provider: "test", model: "m" }, priceSource: "catalog", keySource: null, attempts: [] };
+      },
+      chain: () => [],
+      offers: () => false,
+      keepsContentPrivate: () => false,
+    }),
+  },
+}));
+
+afterEach(() => {
+  model.script.length = 0;
+  model.tools.length = 0;
+  model.prompts.length = 0;
+});
+
+const OWNER = { "x-portal-scopes": "organization:write" };
+const rename = (summary: string): Turn => ({ content: null, toolCalls: [{ id: "c1", name: "project_manage", arguments: JSON.stringify({ action: "rename", project: "uguroezdamar", summary }) }] });
+
+function setup() {
+  const h = apiHarness({ HUB: { get: () => ({ broadcast: async () => undefined }) } });
+  const threads = new Map<string, ThreadRuntime>();
+  (h.env as { AGENTS: unknown }).AGENTS = {
+    get: (name: string) => {
+      let runtime = threads.get(name);
+      if (!runtime) threads.set(name, (runtime = new ThreadRuntime(actorThread(memoryActorState().state), h.env)));
+      return runtime;
+    },
+  };
+  const summary = async () => (await h.db.prepare("SELECT summary FROM projects WHERE id = 'uguroezdamar'").first<{ summary: string | null }>())?.summary ?? null;
+  const open = async () => ((await h.request("/api/threads", { method: "POST", body: {} })).body as { id: string }).id;
+  return { ...h, runtime: (threadId: string) => threads.get(`thread:${threadId}`)!, summary, open };
+}
+
+describe("the mandate in a real conversation (ADR 0073)", () => {
+  it("runs what the owner asks for at once, without an approval, and logs why", async () => {
+    const h = setup();
+    const threadId = await h.open();
+    model.script.push(rename("Auf Ugurs Wort"), { content: "Erledigt." });
+    await h.request(`/api/threads/${threadId}/chat`, { method: "POST", body: { text: "Setz die Beschreibung auf „Auf Ugurs Wort“." } });
+    await h.runtime(threadId).alarm();
+
+    expect(model.tools[0]).toEqual(expect.arrayContaining(["project_manage", "ticket_control", "approvals_decide"]));
+    expect(model.prompts[0]).toContain("Vollmacht");
+    expect(await h.summary()).toBe("Auf Ugurs Wort");
+    expect((await h.db.prepare("SELECT COUNT(*) AS n FROM approvals").first<{ n: number }>())?.n).toBe(0);
+    const logged = await h.db.prepare("SELECT action_class, decision, reason FROM policy_decisions WHERE tool = 'project_manage'").first<{ action_class: string; decision: string; reason: string }>();
+    expect(logged).toMatchObject({ action_class: "project", decision: "allow", reason: expect.stringContaining("Vollmacht") });
+    // The office shows it under the mandate.
+    const view = (await h.request("/api/mandate")).body as { recent: { tool: string; class: string; detail: string }[] };
+    expect(view.recent).toEqual([expect.objectContaining({ tool: "project_manage", class: "project", detail: expect.stringContaining("umbenennen") })]);
+  });
+
+  it("gives a run that the platform began neither the tools nor the mandate", async () => {
+    const h = setup();
+    const threadId = await h.open();
+    // The owner talked here before; the run below is still not his order.
+    model.script.push({ content: "Hallo." });
+    await h.request(`/api/threads/${threadId}/chat`, { method: "POST", body: { text: "Hallo" } });
+    await h.runtime(threadId).alarm();
+    model.tools.length = 0;
+    model.prompts.length = 0;
+
+    model.script.push(rename("Untergeschoben"), { content: "Ging nicht." });
+    await h.runtime(threadId).resume({ tenantId: "owner", threadId, agentId: "chef", projectId: "", approvalId: "x", tool: "repo_commit_files", approved: true, outcome: "ok" });
+    await h.runtime(threadId).alarm();
+
+    expect(model.tools[0]).not.toContain("project_manage");
+    expect(model.prompts[0]).not.toContain("Vollmacht");
+    expect(await h.summary()).not.toBe("Untergeschoben");
+    expect((await h.db.prepare("SELECT COUNT(*) AS n FROM policy_decisions WHERE tool = 'project_manage'").first<{ n: number }>())?.n).toBe(0);
+  });
+
+  it("leaves the Assistent as he was when the owner switched the mandate off", async () => {
+    const h = setup();
+    await h.request("/api/mandate", { method: "PUT", headers: OWNER, body: { enabled: false, classes: [], version: 0 } });
+    const threadId = await h.open();
+    model.script.push(rename("Ohne Vollmacht"), { content: "Das darf ich nicht." });
+    await h.request(`/api/threads/${threadId}/chat`, { method: "POST", body: { text: "Setz die Beschreibung." } });
+    await h.runtime(threadId).alarm();
+    expect(model.tools[0]).not.toContain("project_manage");
+    expect(await h.summary()).not.toBe("Ohne Vollmacht");
+  });
+
+  it("asks for an approval where the mandate does not cover the class", async () => {
+    const h = setup();
+    await h.request("/api/mandate", { method: "PUT", headers: OWNER, body: { enabled: true, classes: ["rules"], version: 0 } });
+    const threadId = await h.open();
+    model.script.push(rename("Mit Karte"), { content: "Wartet auf deine Freigabe." });
+    await h.request(`/api/threads/${threadId}/chat`, { method: "POST", body: { text: "Setz die Beschreibung." } });
+    await h.runtime(threadId).alarm();
+    expect(await h.summary()).not.toBe("Mit Karte");
+    expect(await h.db.prepare("SELECT action, status FROM approvals").first()).toEqual({ action: "project_manage", status: "pending" });
+  });
+});

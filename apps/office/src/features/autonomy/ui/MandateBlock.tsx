@@ -2,7 +2,7 @@ import { CheckIcon } from "lucide-react";
 import { cn } from "@ugur/core";
 import { Badge } from "@ugur/ui";
 import { ActionForm, InstantChoice } from "@/src/ui/ActionForm";
-import { Block, Dot, Nothing } from "@/src/ui/parts";
+import { Block, Dot, listBox, Nothing } from "@/src/ui/parts";
 import { setMandate } from "../actions";
 import type { Mandate } from "../types";
 
@@ -11,6 +11,8 @@ interface MandateBlockProps {
   mandate: Mandate | null;
   canManage: boolean;
 }
+
+const time = (at: number) => new Date(at).toLocaleString("de-DE", { timeZone: "Europe/Berlin", dateStyle: "short", timeStyle: "short" });
 
 const choice = "flex min-w-0 items-start justify-between gap-3 rounded-lg border p-4 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-70";
 
@@ -63,6 +65,20 @@ export function MandateBlock({ mandate, canManage }: MandateBlockProps) {
               );
             })}
           </div>
+
+          {mandate.recent?.length ? (
+            <div className="flex flex-col gap-2">
+              <p className="text-xs font-medium text-muted-foreground">Zuletzt in deinem Auftrag</p>
+              <ul className={listBox}>
+                {mandate.recent.map((act) => (
+                  <li key={`${act.at}:${act.tool}`} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 py-2 text-sm">
+                    <span className="min-w-0 break-words">{act.detail}</span>
+                    <span className="text-xs text-muted-foreground">{time(act.at)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </ActionForm>
       ) : (
         <Nothing>Diese Agenten-API kennt die Vollmacht noch nicht.</Nothing>

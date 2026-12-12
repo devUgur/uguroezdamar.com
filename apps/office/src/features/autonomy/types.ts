@@ -11,6 +11,8 @@ export interface Mandate {
   version: number;
   /** What it can cover, in the order of the catalog. */
   available: { id: string; label: string; hard: boolean; hasTool: boolean }[];
+  /** What the Assistent last did on the owner's word, newest first; missing from an API before the log. */
+  recent?: { tool: string; class: string; detail: string; projectId: string | null; at: number }[];
 }
 
 /** The autopilot of a project (ADR 0067), as GET /api/autopilot returns it. */

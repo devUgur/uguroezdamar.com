@@ -23,7 +23,8 @@ import { ToolInputError, type ToolContext } from "../apps/api/src/tools/port.ts"
 // +project_manage and approvals_decide (ADR 0073, 12.12.2026), only in the Assistent's conversations and only while the
 // owner's mandate is on: he manages projects and decides the team's approvals on Ugur's word, one tool with an action
 // instead of seven: 17,315. +ticket_control and the release action, under the same conditions: 17,910.
-const SPEC_BUDGET_CHARS = 18_000;
+// +team_settings, likewise.
+const SPEC_BUDGET_CHARS = 18_600;
 
 describe("tool contract", () => {
   it("every registered tool is defined with a schema and a unique name", () => {

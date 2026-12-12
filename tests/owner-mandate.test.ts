@@ -34,7 +34,7 @@ function office() {
     AGENTS: { get: () => ({ chat: async () => ({ accepted: true }), stop: async () => undefined, notice: async () => undefined, resume: async (input: { approvalId: string; approved: boolean }) => void resumed.push(input) }) },
   });
   const context = (extra: Partial<ToolContext> = {}): ToolContext => ({ env: h.env, tenantId: "owner", agentId: "chef", threadId: "talk", projectId: "", repo: "", budget: new SubrequestBudget(), ...extra });
-  return { ...h, resumed, context, manage: toolByName("project_manage")!, ticket: toolByName("ticket_control")!, approvals: toolByName("approvals_decide")! };
+  return { ...h, resumed, context, manage: toolByName("project_manage")!, settings: toolByName("team_settings")!, ticket: toolByName("ticket_control")!, approvals: toolByName("approvals_decide")! };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -153,6 +153,24 @@ describe("ticket_control and the release", () => {
     const h = office();
     await h.db.prepare("UPDATE projects SET write_mode = 'pr-only' WHERE id = 'uguroezdamar'").run();
     expect(await h.manage.run({ action: "release", project: "uguroezdamar" }, h.context())).toMatchObject({ error: expect.stringContaining("ohne dev-Zweig") });
+  });
+});
+
+describe("team_settings", () => {
+  it("reads without an approval and changes only what was named, on the owner's word", async () => {
+    const h = office();
+    expect(decide({ ...base, tool: "team_settings", args: { action: "get", agent: "developer" } })).toMatchObject({ decision: "allow", class: "read" });
+    expect(decide({ ...base, tool: "team_settings", args: { action: "set", agent: "developer", effort: "high" } })).toMatchObject({ decision: "approve", class: "rules" });
+    expect(decide({ ...base, tool: "team_settings", args: { action: "set", agent: "developer", effort: "high" }, mandate: ["rules"] })).toMatchObject({ decision: "allow" });
+
+    expect(h.settings.check?.({ action: "set", agent: "developer" })).toMatch(/mindestens ein Feld/);
+    expect(await h.settings.run({ action: "set", agent: "Developer", effort: "high", dailyBudgetUsd: "5" }, h.context())).toMatchObject({ ok: true, agent: "developer", effort: "high", dailyBudgetUsd: 5, maxSteps: null });
+    // The second change keeps the first.
+    expect(await h.settings.run({ action: "set", agent: "developer", maxSteps: 30 }, h.context())).toMatchObject({ ok: true, effort: "high", dailyBudgetUsd: 5, maxSteps: 30 });
+    expect(await h.settings.run({ action: "set", agent: "developer", maxSteps: 900 }, h.context())).toMatchObject({ error: expect.stringContaining("Schritte") });
+    expect(await h.settings.run({ action: "get", agent: "developer" }, h.context())).toMatchObject({ effort: "high", maxSteps: 30 });
+    expect(await h.settings.run({ action: "set", agent: "developer", default: true }, h.context())).toMatchObject({ ok: true, effort: null, maxSteps: null, dailyBudgetUsd: null });
+    await expect(h.settings.run({ action: "get", agent: "niemand" }, h.context())).rejects.toThrow(/Kein Mitarbeiter/);
   });
 });
 

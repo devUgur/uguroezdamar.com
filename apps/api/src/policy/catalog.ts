@@ -58,7 +58,7 @@ export const CLASSES: Record<ActionClass, ClassRule> = {
   merge: { label: "Ticket abnehmen: Pull Request mergen", levels: { manual: "approve", balanced: "approve", high: "approve", max: "allow" } },
   project: { label: "Projekte und Repositories anlegen, verbinden oder entfernen", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
   // ADR 0073: the rules themselves. Only the Assistent has a tool for it, and it runs only on the owner's word.
-  rules: { label: "Betriebsart und Autonomie eines Projekts ändern", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
+  rules: { label: "Betriebsart eines Projekts und Einstellungen der Mitarbeiter ändern", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
   // Platform masterplan, P8 (G2, G3): what reaches beyond the platform stays with the owner at every level. No tool
   // falls into these yet; a plugin's capability names its class (plugins/capabilities.ts), so the rule is in place
   // before the first plugin publishes, spends or creates something.
@@ -119,6 +119,7 @@ const TOOL_CLASSES: Record<string, ActionClass[]> = {
   repo_create: ["project"],
   project_manage: ["release", "project", "rules"],
   ticket_control: ["work", "merge"],
+  team_settings: ["rules"],
 };
 
 /** What an agent with these tools can do at all, in the order of the catalog. Everybody reads. */
@@ -126,6 +127,16 @@ export function classesOf(tools: readonly string[]): ActionClass[] {
   const reachable = new Set<ActionClass>(["read", ...tools.flatMap((tool) => TOOL_CLASSES[tool] ?? [])]);
   return (Object.keys(CLASSES) as ActionClass[]).filter((id) => reachable.has(id));
 }
+
+/** project_manage's actions in the words of the log and the approval card. */
+const PROJECT_ACTS: Record<string, string> = {
+  register: "Projekt registrieren",
+  create: "Repository anlegen",
+  archive: "Projekt aus der Liste nehmen",
+  rename: "Projekt umbenennen oder beschreiben",
+  attach: "Repository verbinden",
+  detach: "Repository lösen",
+};
 
 const DEPENDENCY_FILES = /(^|\/)(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|package-lock\.json|yarn\.lock|requirements[^/]*\.txt|pyproject\.toml|poetry\.lock|go\.mod|go\.sum|Cargo\.(toml|lock))$/;
 
@@ -191,13 +202,17 @@ export function classify(tool: string, args: Record<string, unknown>, writeMode:
       const subject = [args.project, args.repo, args.name].filter((part) => typeof part === "string" && part).join(", ");
       if (action === "release") return { class: "release", detail: `Pull Request dev → main: ${subject}` };
       if (action === "mode") return { class: "rules", detail: `Betriebsart „${String(args.mode ?? "?")}“: ${subject}` };
-      return { class: "project", detail: `Projekt ${action}: ${subject}` };
+      return { class: "project", detail: `${PROJECT_ACTS[action] ?? `Projekt ${action}`}: ${subject}` };
     }
     case "ticket_control": {
       const action = String(args.action ?? "?");
       if (action === "accept") return { class: "merge", detail: `Ticket abnehmen: ${String(args.ticket ?? "?")}` };
       return { class: "work", detail: `Ticket ${action}: ${String(args.ticket ?? "?")}` };
     }
+    case "team_settings":
+      // Reading them changes nothing.
+      if (args.action !== "set") return { class: "read", detail: tool };
+      return { class: "rules", detail: `Mitarbeiter einstellen: ${String(args.agent ?? "?")} (${["model", "effort", "maxSteps", "dailyBudgetUsd"].filter((key) => args[key] !== undefined).join(", ")})` };
     default:
       return { class: "read", detail: tool };
   }

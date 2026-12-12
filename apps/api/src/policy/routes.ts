@@ -4,7 +4,7 @@ import { emit } from "../events.ts";
 import { AGENTS } from "../agents/registry.ts";
 import { AUTOMATIONS, AUTONOMY_LEVELS, CLASSES, classesOf, DEFAULT_AUTONOMY } from "./catalog.ts";
 import { modeOf, ownerMerges } from "./mode.ts";
-import { ASSISTANT, ASSISTANT_TOOLS, DEFAULT_MANDATE, isMandateClass, loadMandate, MANDATE_CLASSES, saveMandate } from "./mandate.ts";
+import { ASSISTANT, ASSISTANT_TOOLS, DEFAULT_MANDATE, mandateActs, isMandateClass, loadMandate, MANDATE_CLASSES, saveMandate } from "./mandate.ts";
 import { isAutonomyLevel, listAgentLimits, listProjectPolicies, POLICY_VERSION, saveAgentLimit, saveProjectPolicy } from "./engine.ts";
 
 function json(data: unknown, status = 200): Response {
@@ -46,7 +46,7 @@ export async function handlePolicies(request: Request, env: Env, caller: Caller,
   }
 
   if (path === "/api/mandate" && request.method === "GET") {
-    return json({ ...(await loadMandate(env.DB, caller.tenantId)), agent: ASSISTANT, defaults: DEFAULT_MANDATE, available: MANDATE_CLASSES.map((id) => ({ id, label: CLASSES[id].label, hard: Boolean(CLASSES[id].hard), hasTool: classesOf([...AGENTS[ASSISTANT]!.tools, ...ASSISTANT_TOOLS]).includes(id) })) });
+    return json({ ...(await loadMandate(env.DB, caller.tenantId)), recent: await mandateActs(env.DB, caller.tenantId), agent: ASSISTANT, defaults: DEFAULT_MANDATE, available: MANDATE_CLASSES.map((id) => ({ id, label: CLASSES[id].label, hard: Boolean(CLASSES[id].hard), hasTool: classesOf([...AGENTS[ASSISTANT]!.tools, ...ASSISTANT_TOOLS]).includes(id) })) });
   }
   if (path === "/api/mandate" && request.method === "PUT") {
     if (!caller.scopes.includes("organization:write")) return json({ error: "Nur der Owner erteilt oder ändert die Vollmacht." }, 403);

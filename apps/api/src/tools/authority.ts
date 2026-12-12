@@ -1,3 +1,5 @@
+import { AGENTS } from "../agents/registry.ts";
+import { EFFORTS, loadAgentSettings, saveAgentSettings } from "../agents/settings.ts";
 import { defineTool, z } from "../core/tool.ts";
 import { emit } from "../events.ts";
 import { loadMandate } from "../policy/mandate.ts";
@@ -16,6 +18,7 @@ export const APPROVALS_DECIDE = "approvals_decide";
 const ACTIONS = ["register", "create", "archive", "rename", "attach", "detach", "mode", "release"] as const;
 const TICKET_ACTIONS = ["start", "quick", "retry", "cancel", "team", "accept"] as const;
 export const TICKET_CONTROL = "ticket_control";
+export const TEAM_SETTINGS = "team_settings";
 
 /** A project by id or name, as the owner says it ("Albion Online"); only active ones. */
 async function findProject(context: ToolContext, said: string | undefined): Promise<{ id: string; name: string }> {
@@ -163,6 +166,53 @@ const controlTicket = defineTool({
   },
 });
 
+/** An agent by id or by the name the owner says ("der Entwickler", "QA"). */
+function findAgent(said: string): string {
+  const plain = (value: string) => value.toLowerCase().replace(/[^a-z0-9äöüß]+/g, "");
+  const wanted = plain(said);
+  const all = Object.values(AGENTS);
+  const exact = all.filter((agent) => plain(agent.id) === wanted || plain(agent.name) === wanted);
+  const found = exact.length ? exact : all.filter((agent) => wanted.length >= 3 && (plain(agent.name).includes(wanted) || plain(agent.id).includes(wanted)));
+  if (found.length === 1) return found[0]!.id;
+  throw new Error(`${found.length ? "Mehrere" : "Kein"} Mitarbeiter für „${said}“. Es gibt: ${all.map((agent) => `${agent.id} (${agent.name})`).join(", ")}.`);
+}
+
+const teamSettings = defineTool({
+  name: TEAM_SETTINGS,
+  description: "Einstellungen eines Mitarbeiters in Ugurs Auftrag: get liest sie, set ändert nur die genannten Felder (leer lassen = unverändert; default: true setzt alles auf die Vorgabe zurück).",
+  input: z.object({
+    action: z.enum(["get", "set"]),
+    agent: z.string().min(2).max(60).describe("ID oder Name"),
+    model: z.string().max(120).optional().describe("anbieter/modell"),
+    effort: z.enum(EFFORTS).optional(),
+    maxSteps: z.coerce.number().int().optional(),
+    dailyBudgetUsd: z.coerce.number().optional(),
+    default: z.boolean().optional(),
+  }),
+  requiresApproval: true,
+  check(args) {
+    if (args.action === "set" && !args.default && args.model === undefined && args.effort === undefined && args.maxSteps === undefined && args.dailyBudgetUsd === undefined) return "set braucht mindestens ein Feld: model, effort, maxSteps, dailyBudgetUsd oder default.";
+    if (args.model !== undefined && !/^[^/\s]+\/\S+$/.test(args.model)) return 'Argument "model": anbieter/modell.';
+    return null;
+  },
+  async run(args, context) {
+    const agentId = findAgent(args.agent);
+    const current = await loadAgentSettings(context.env, context.tenantId, agentId);
+    const view = (settings: typeof current) => ({ agent: agentId, model: settings.model ? `${settings.model.provider}/${settings.model.model}` : null, effort: settings.effort, maxSteps: settings.maxSteps, dailyBudgetUsd: settings.dailyBudgetUsd, note: "null = Vorgabe der Rolle" });
+    if (args.action === "get") return view(current);
+    const [provider = "", ...rest] = (args.model ?? "").split("/");
+    const saved = await saveAgentSettings(context.env, { actor: actor(context), tenantId: context.tenantId, scopes: ["organization:write"], name: "Assistent" }, agentId, {
+      model: args.default ? null : args.model !== undefined ? { provider, model: rest.join("/") } : current.model,
+      effort: args.default ? null : (args.effort ?? current.effort),
+      maxSteps: args.default ? null : (args.maxSteps ?? current.maxSteps),
+      dailyBudgetUsd: args.default ? null : (args.dailyBudgetUsd ?? current.dailyBudgetUsd),
+      version: current.version,
+    });
+    if ("error" in saved) return { error: saved.error };
+    return { ok: true, ...view(saved.settings) };
+  },
+});
+
 const decideApprovals = defineTool({
   name: APPROVALS_DECIDE,
   description: "Wartende Freigaben des Teams: list zeigt sie, approve oder reject entscheidet sie nach Ugurs Wort (ids leer = alle).",
@@ -196,4 +246,4 @@ const decideApprovals = defineTool({
   },
 });
 
-export const authorityTools: Tool[] = [manageProject, controlTicket, decideApprovals];
+export const authorityTools: Tool[] = [manageProject, controlTicket, teamSettings, decideApprovals];

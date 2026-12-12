@@ -39,6 +39,7 @@ export const TOOL_NAMES = [
   "work_amend",
   "project_manage",
   "ticket_control",
+  "team_settings",
   "approvals_decide",
 ] as const;
 

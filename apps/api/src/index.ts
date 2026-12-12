@@ -328,7 +328,7 @@ async function handleThreads(request: Request, env: Env, caller: Caller, path: s
       .bind(text.replace(/\s+/g, " ").slice(0, 80), threadId)
       .run();
     return json(
-      await stub.chat({ tenantId: caller.tenantId, threadId, agentId: thread.agent_id, projectId: thread.project_id ?? "", taskId: thread.task_id ?? undefined, text: text.slice(0, 20_000), ...voiceTurn(input) }),
+      await stub.chat({ tenantId: caller.tenantId, threadId, agentId: thread.agent_id, projectId: thread.project_id ?? "", taskId: thread.task_id ?? undefined, text: text.slice(0, 20_000), owner: true, ...voiceTurn(input) }),
     );
   }
 

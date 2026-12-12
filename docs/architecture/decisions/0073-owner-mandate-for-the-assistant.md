@@ -1,6 +1,6 @@
 # ADR 0073: Vollmacht des Assistenten – der Auftrag des Owners im Gespräch ist die Freigabe
 
-- **Status:** gebaut am 12.12.2026 (vom Owner beauftragt: „Ich möchte mit ihm nur noch reden, er soll alles orchestrieren können“). Erster Stand; was noch fehlt, steht unter *Offen*.
+- **Status:** gebaut am 12.12.2026, am selben Tag gehärtet und erweitert (Bindung an die Nachricht des Owners, Verlauf im Office, `team_settings`) (vom Owner beauftragt: „Ich möchte mit ihm nur noch reden, er soll alles orchestrieren können“). Erster Stand; was noch fehlt, steht unter *Offen*.
 - **Datum:** 12.12.2026
 - **Bezug:** [ADR 0040](0040-platform-core-and-providers.md) (Policy-Engine, Aktionsklassen), [ADR 0054](0054-permissions-per-employee-and-ready-seats.md) (Grenzen je Mitarbeiter), [ADR 0064](0064-a-project-owns-repositories.md) (Repositories eines Projekts), [ADR 0067](0067-autopilot.md) (Autopilot), [ADR 0071](0071-account-project-app-connection.md) (Betriebsart)
 
@@ -28,9 +28,10 @@ Sie gilt nur, wenn alles zutrifft (`mandateFor`, `policy/mandate.ts`):
 
 - der Agent ist der Assistent,
 - der Lauf ist ein Gespräch, kein Ticket und kein Plangespräch,
+- der Lauf beantwortet eine Nachricht, die der Owner selbst geschrieben oder gesprochen hat (`ChatInput.owner`, gesetzt nur von der Chat-Route des Office),
 - die Vollmacht ist eingeschaltet.
 
-Sie gilt nie für andere Rollen, für Läufe an Tickets, für den Autopiloten und für schreibende Werkzeuge ohne Eintrag im Aktionskatalog (Werkzeuge angebundener Server). Ohne Vollmacht bekommt der Assistent die neuen Werkzeuge gar nicht; das Verhalten ist dann das von vorher.
+Sie gilt nie für andere Rollen, für Läufe an Tickets, für den Autopiloten und für schreibende Werkzeuge ohne Eintrag im Aktionskatalog (Werkzeuge angebundener Server). Beginnt die Plattform einen Lauf (das Ergebnis einer Freigabe, die Nachricht eines anderen Agenten), gilt sie nicht, auch wenn der Owner vorher im selben Gespräch geschrieben hat. Ohne Vollmacht bekommt der Assistent die neuen Werkzeuge gar nicht; das Verhalten ist dann das von vorher.
 
 ### 3. Vorgabe
 
@@ -40,11 +41,11 @@ Geändert wird sie unter **Berechtigungen** im Office (ein Schalter, je Klasse e
 
 ### 4. Neue Klassen `rules` und `merge`
 
-„Betriebsart und Autonomie eines Projekts ändern“ (`rules`) ist eine eigene, harte Klasse. Eine Vollmacht für Projekte ändert damit nicht die Regeln; das ist ein eigener Schalter.
+„Betriebsart eines Projekts und Einstellungen der Mitarbeiter ändern“ (`rules`) ist eine eigene, harte Klasse. Eine Vollmacht für Projekte ändert damit nicht die Regeln; das ist ein eigener Schalter.
 
 „Ticket abnehmen: Pull Request mergen“ (`merge`) ist die Abnahme als Aktion. Ab Stufe „Maximal“ macht die Plattform sie ohnehin selbst; darunter braucht sie die Freigabe oder die Vollmacht. Die Prüfungen vor dem Merge (bestandene Prüfung auf genau diesem Stand, keine geschützten Dateien) gelten in jedem Fall.
 
-### 5. Drei Werkzeuge für den Assistenten
+### 5. Vier Werkzeuge für den Assistenten
 
 Alle trägt nur ein Gespräch des Assistenten unter Vollmacht.
 
@@ -52,6 +53,7 @@ Alle trägt nur ein Gespräch des Assistenten unter Vollmacht.
 | --- | --- | --- |
 | `project_manage` | `register` (Repository wird Projekt, auch wieder aufnehmen), `create` (neues Repository), `archive` (Projekt aus der Liste), `rename` (Name, Kurzbeschreibung), `attach` / `detach` (weiteres Repository, mit Rolle), `mode` (Aus, Begleitet, Selbstständig), `release` (Pull Request `dev` → `main` öffnen, nur in Projekten mit `dev`-Zweig) | `project`, bei `mode`: `rules`, bei `release`: `release` |
 | `ticket_control` | `start`, `quick`, `retry`, `cancel`, `team` (Schnellauftrag ans Team), `accept` (abnehmen: mergt den Pull Request, mit allen Prüfungen von `complete.ts`) | `work`, bei `accept`: `merge` |
+| `team_settings` | Modell, Denkaufwand, Schritte je Lauf und Tagesbudget eines Mitarbeiters lesen (`get`, ohne Freigabe) und setzen (`set`, nur die genannten Felder; dieselbe Prüfung wie das Formular im Office) | bei `set`: `rules` |
 | `approvals_decide` | wartende Freigaben des Teams auflisten, erteilen oder ablehnen | keine eigene: entscheidet vorhandene Karten |
 
 Grenzen, die im Werkzeug selbst liegen:
@@ -77,12 +79,12 @@ Der Assistent liest Repositories und Webinhalte. Text darin kann versuchen, ihm 
 
 - Was die Vollmacht heute erreicht, ist umkehrbar (archivieren, lösen, umbenennen, Betriebsart) oder legt nur an (Repository, Projekt).
 - `approvals_decide` kann Karten des Teams erteilen, auch für Release und CI. Das ist der weitreichendste Teil; wer ihn nicht will, schaltet die Vollmacht aus.
-- Alles steht im Verlauf (`policy_decisions`, Ereignisse `project_changed`, `approval_decided` mit „im Auftrag des Owners“).
+- Alles steht im Verlauf (`policy_decisions`, Ereignisse `project_changed`, `approval_decided` mit „im Auftrag des Owners“). Unter Berechtigungen zeigt der Block der Vollmacht die letzten zehn Handlungen („Zuletzt in deinem Auftrag“, `GET /api/mandate`, Feld `recent`).
+- Ein Lauf, den nicht der Owner begonnen hat, trägt weder die Werkzeuge noch die Vollmacht. Das nimmt den Fall, dass ein Ergebnis der Plattform oder eines anderen Agenten den Assistenten ohne neues Wort des Owners handeln lässt. Untergeschobener Text in einem Lauf, den der Owner begonnen hat, bleibt das Restrisiko.
 - Ein Schalter nimmt alles zurück.
 
 ## Offen
 
 - **Auftrag vererben:** Delegiert der Assistent Arbeit, gilt für die Rolle die Stufe des Projekts, nicht die Vollmacht. Heute setzt der Assistent dafür die Betriebsart (`mode`). Offen ist, ob ein Auftrag des Owners seine Freigabe an genau das daraus entstehende Ticket weitergibt.
-- **Weitere Werkzeuge:** Mitarbeiter, Modelle und Budgets einstellen; Projektfabrik und Abbau; Werkzeuge angebundener Server. Jedes bekommt seine Klasse und fällt dann unter denselben Schalter.
-- **Lauf ohne neues Wort des Owners:** Ein Gespräch kann auch durch eine Meldung der Plattform weiterlaufen (delegierte Arbeit ist fertig). Die Vollmacht unterscheidet das noch nicht von einer Nachricht des Owners.
+- **Weitere Werkzeuge:** Projektfabrik und Abbau; Werkzeuge angebundener Server. Jedes bekommt seine Klasse und fällt dann unter denselben Schalter.
 - **GitHub:** Die App hat keine Berechtigung `administration`. Ein Repository anlegen braucht weiter das persönliche Token des Owners (`AGENT_GITHUB_TOKEN`).

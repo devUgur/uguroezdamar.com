@@ -51,7 +51,9 @@ describe("the mandate of the Assistent (ADR 0073)", () => {
   ];
 
   it("shows the switch and each class with whether the owner's word is enough", () => {
-    const html = renderToStaticMarkup(<MandateBlock mandate={{ enabled: true, classes: ["project"], version: 1, available }} canManage />);
+    const html = renderToStaticMarkup(<MandateBlock mandate={{ enabled: true, classes: ["project"], version: 1, available, recent: [{ tool: "project_manage", class: "project", detail: "Projekt aus der Liste nehmen: Albion Online", projectId: null, at: 1_765_500_000_000 }] }} canManage />);
+    expect(html).toContain("Zuletzt in deinem Auftrag");
+    expect(html).toContain("Projekt aus der Liste nehmen: Albion Online");
     expect(html).toContain("Vollmacht erteilt");
     expect(html).toMatch(/aria-pressed="true"[^>]*value="project"|value="project"[^>]*aria-pressed="true"/);
     expect(html).toMatch(/aria-pressed="false"[^>]*value="release"|value="release"[^>]*aria-pressed="false"/);
