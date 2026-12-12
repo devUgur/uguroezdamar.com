@@ -6,7 +6,10 @@ import { answerOptions } from "../work/questions.ts";
  * text. A card names the question, the options, the recommendation, the deadline and what follows. Its id changes when
  * a new wait begins, so a push goes out once per wait.
  */
-export type CardKind = "question" | "approval" | "acceptance" | "waiting";
+export type CardKind = "question" | "approval" | "acceptance" | "waiting" | "stuck";
+
+/** After this long something that should have gone on by itself is a card (hardening plan, H6). */
+export const STUCK_AFTER_SECONDS = 6 * 3600;
 
 export interface InboxCard {
   id: string;
@@ -41,10 +44,13 @@ const clip = (text: string | null | undefined, max: number): string | null => {
 
 const projectQuery = (projectId: string | null) => (projectId ? `project=${encodeURIComponent(projectId)}&` : "");
 
-const ORDER: Record<CardKind, number> = { approval: 0, question: 1, waiting: 2, acceptance: 3 };
+const ORDER: Record<CardKind, number> = { approval: 0, question: 1, waiting: 2, stuck: 3, acceptance: 4 };
+
+const hours = (seconds: number) => (seconds >= 2 * 86_400 ? `${Math.floor(seconds / 86_400)} Tagen` : `${Math.max(1, Math.floor(seconds / 3600))} Std.`);
 
 export async function ownerInbox(env: Env, tenantId: string): Promise<InboxCard[]> {
-  const [questions, approvals, runs] = await Promise.all([
+  const now = Math.floor(Date.now() / 1000);
+  const [questions, approvals, runs, closings, dead] = await Promise.all([
     env.DB.prepare(
       `SELECT q.id, q.initiative_id, q.question, q.why, q.proposal, q.kind, q.options, q.created_at, t.title, t.project_id, p.name AS project_name
          FROM owner_questions q JOIN tasks t ON t.tenant_id = q.tenant_id AND t.id = q.initiative_id
@@ -66,6 +72,21 @@ export async function ownerInbox(env: Env, tenantId: string): Promise<InboxCard[
           AND NOT EXISTS (SELECT 1 FROM owner_questions q WHERE q.tenant_id = w.tenant_id AND q.initiative_id = w.task_id AND q.answer IS NULL)
         ORDER BY w.updated_at LIMIT 50`,
     ).bind(tenantId).all<{ id: string; task_id: string; status: string; note: string | null; updated_at: number; task_kind: string; title: string; project_id: string | null; project_name: string | null }>(),
+    // What should have gone on by itself and did not (H6): closings that wait on a CI that never answers. Three tickets
+    // of one project waited four days and only the CLI said so (08.12.2026).
+    env.DB.prepare(
+      `SELECT r.project_id, p.name AS project_name, COUNT(*) AS n, MIN(r.created_at) AS oldest, MIN(t.title) AS title
+         FROM trace_rules r JOIN projects p ON p.tenant_id = r.tenant_id AND p.id = r.project_id
+         JOIN tasks t ON t.tenant_id = r.tenant_id AND t.id = r.task_id
+        WHERE r.tenant_id = ? AND r.state = 'pending' AND r.ci_sha IS NOT NULL AND r.created_at < ? AND p.status = 'active'
+        GROUP BY r.project_id, p.name ORDER BY oldest LIMIT 20`,
+    ).bind(tenantId, now - STUCK_AFTER_SECONDS).all<{ project_id: string; project_name: string; n: number; oldest: number; title: string | null }>(),
+    // Deliveries of GitHub the platform gave up on: what they said (a merge, a green run) never arrived.
+    env.DB.prepare(
+      `/* tenant:platform */ SELECT p.id AS project_id, p.name AS project_name, COUNT(*) AS n, MIN(g.received_at) AS oldest, MAX(g.event) AS event
+         FROM github_inbox g JOIN projects p ON LOWER(p.repo) = g.repo
+        WHERE p.tenant_id = ? AND p.status = 'active' AND g.state = 'dead' GROUP BY p.id, p.name ORDER BY oldest LIMIT 20`,
+    ).bind(tenantId).all<{ project_id: string; project_name: string; n: number; oldest: number; event: string }>(),
   ]);
 
   const cards: InboxCard[] = [
@@ -119,6 +140,35 @@ export async function ownerInbox(env: Env, tenantId: string): Promise<InboxCard[
         href: `/?${projectQuery(row.project_id)}select=${row.task_kind === "initiative" ? "initiative" : "task"}:${row.task_id}`,
       };
     }),
+    ...closings.results.map((row): InboxCard => ({
+      // One card per wait: it changes when the oldest closing does.
+      id: `s:ci:${row.project_id}:${row.oldest}`,
+      kind: "stuck",
+      projectId: row.project_id,
+      projectName: row.project_name,
+      subject: Number(row.n) === 1 ? (row.title ?? "Ein Abschluss") : `${row.n} Abschlüsse`,
+      question: `${Number(row.n) === 1 ? "Der Abschluss wartet" : "Sie warten"} seit ${hours(now - Number(row.oldest))} auf die CI des gemergten Commits.`,
+      options: [],
+      recommendation: null,
+      consequence: "Gemergt ist, aber das Ticket bleibt offen, und was darauf aufbaut, beginnt nicht. Prüf die CI bei GitHub, oder nimm das Ticket von Hand ab.",
+      since: Number(row.oldest),
+      deadline: null,
+      href: `/?${projectQuery(row.project_id)}`.replace(/&$/, ""),
+    })),
+    ...dead.results.map((row): InboxCard => ({
+      id: `s:gh:${row.project_id}:${row.oldest}:${row.n}`,
+      kind: "stuck",
+      projectId: row.project_id,
+      projectName: row.project_name,
+      subject: Number(row.n) === 1 ? `Zustellung von GitHub (${row.event})` : `${row.n} Zustellungen von GitHub`,
+      question: "Die Plattform hat sie nach fünf Versuchen aufgegeben.",
+      options: [],
+      recommendation: null,
+      consequence: "Was GitHub damit gemeldet hat, fehlt hier. „pnpm ugur trace status“ zeigt den Fehler, „trace retry“ verarbeitet sie erneut, „trace dismiss“ gibt sie auf.",
+      since: Number(row.oldest),
+      deadline: null,
+      href: `/?${projectQuery(row.project_id)}`.replace(/&$/, ""),
+    })),
   ];
   return cards.sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || a.since - b.since);
 }

@@ -1,7 +1,7 @@
 /** What waits on Ugur, as the API builds it (apps/api/src/notify/inbox.ts). */
 export interface InboxCard {
   id: string;
-  kind: "question" | "approval" | "acceptance" | "waiting";
+  kind: "question" | "approval" | "acceptance" | "waiting" | "stuck";
   projectId: string | null;
   projectName: string | null;
   subject: string;

@@ -1,4 +1,4 @@
-import { APPROVAL_TTL_SECONDS, describeApproval } from "../approvals.ts";
+import { APPROVAL_TTL_SECONDS, approvalHash, describeApproval } from "../approvals.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { liveViewers } from "../live/presence.ts";
@@ -503,12 +503,12 @@ async function underPolicy<T>(env: Env, ctx: ToolContext, follow: FollowUp, tool
   if (!approvalId) throw new Error(decision.reason);
   const card = describeApproval(tool, args, { writeMode, defaultBranch: project.default_branch ?? undefined });
   await env.DB.prepare(
-    `INSERT INTO approvals (id, tenant_id, agent_id, thread_id, task_id, action, details, summary, risk, warnings, expires_at)
-     VALUES (?, ?, 'developer', ?, ?, ?, ?, ?, ?, ?, unixepoch() + ?)`,
+    `INSERT INTO approvals (id, tenant_id, agent_id, thread_id, task_id, action, details, summary, risk, warnings, expires_at, args_hash)
+     VALUES (?, ?, 'developer', ?, ?, ?, ?, ?, ?, ?, unixepoch() + ?, ?)`,
   ).bind(
     approvalId, tenantId, threadId, taskId, tool,
     JSON.stringify({ args, projectId, repo, policy: { class: decision.class, level: decision.level, version: decision.policyVersion }, follow }),
-    card.summary, card.risk, JSON.stringify([...card.warnings, `Regel: ${decision.reason}`]), APPROVAL_TTL_SECONDS,
+    card.summary, card.risk, JSON.stringify([...card.warnings, `Regel: ${decision.reason}`]), APPROVAL_TTL_SECONDS, await approvalHash(tool, { args, projectId, repo }),
   ).run();
   await emit(env, { tenantId, agentId: workerOf(pending), threadId, taskId, projectId, type: "approval_requested", data: { approvalId, tool, summary: card.summary, risk: card.risk, source: "node" } });
   return null;

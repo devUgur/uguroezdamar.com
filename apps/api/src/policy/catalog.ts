@@ -212,7 +212,8 @@ export function classify(tool: string, args: Record<string, unknown>, writeMode:
     case "team_settings":
       // Reading them changes nothing.
       if (args.action !== "set") return { class: "read", detail: tool };
-      return { class: "rules", detail: `Mitarbeiter einstellen: ${String(args.agent ?? "?")} (${["model", "effort", "maxSteps", "dailyBudgetUsd"].filter((key) => args[key] !== undefined).join(", ")})` };
+      // With the values: the card and the log say what changes, not only which field.
+      return { class: "rules", detail: `Mitarbeiter einstellen: ${String(args.agent ?? "?")} (${args.default === true ? "alles auf Vorgabe" : ["model", "effort", "maxSteps", "dailyBudgetUsd"].filter((key) => args[key] !== undefined).map((key) => `${key}=${String(args[key]).slice(0, 80)}`).join(", ")})` };
     default:
       return { class: "read", detail: tool };
   }

@@ -1,3 +1,4 @@
+import { approvalHash } from "./approvals.ts";
 import type { Caller } from "./auth.ts";
 import type { Env } from "./env.ts";
 import { emit } from "./events.ts";
@@ -24,6 +25,8 @@ interface ApprovalRow {
   status: string;
   expires_at: number | null;
   created_at: number;
+  /** The fingerprint of what the card showed (approvals.ts, approvalHash); null on approvals from before it. */
+  args_hash?: string | null;
 }
 
 export type ApprovalOutcome =
@@ -50,6 +53,23 @@ export async function decideApproval(env: Env, caller: Caller, id: string, appro
   // the pull request would only end in GitHub's "head invalid".
   if (approve && row.action === "repo_open_pull_request" && (await commitWaitingForPull(env, caller.tenantId, row))) {
     return { status: 409, error: "Zu diesem Branch wartet noch ein Commit auf deine Freigabe. Gib zuerst den Commit frei, dann den Pull Request." };
+  }
+
+  // The yes holds for exactly what the card showed (hardening plan, H3): details that no longer give the fingerprint
+  // taken with the card were changed since, and nothing runs.
+  if (approve && row.args_hash) {
+    let now: string | null = null;
+    try {
+      now = await approvalHash(row.action, JSON.parse(row.details) as { args?: unknown; projectId?: unknown; repo?: unknown });
+    } catch {
+      now = null;
+    }
+    if (now !== row.args_hash) {
+      await env.DB.prepare("/* tenant:parent */ UPDATE approvals SET status = 'failed', decided_at = unixepoch() WHERE id = ? AND status = 'pending'").bind(id).run();
+      await emit(env, { tenantId: caller.tenantId, agentId: row.agent_id, threadId: row.thread_id ?? undefined, taskId: row.task_id ?? undefined, type: "approval_decided", data: { approvalId: id, tool: row.action, approved: false, ok: false, by: caller.actor, outcome: "Angaben nach dem Anlegen verändert; nichts ausgeführt." } });
+      if (row.thread_id) await approvalSettled(env, caller.tenantId, row.thread_id);
+      return { status: 409, error: "Die Angaben dieser Freigabe stimmen nicht mehr mit dem überein, was die Karte gezeigt hat. Nichts wurde ausgeführt; der Agent muss neu vorschlagen." };
+    }
   }
 
   // Claim it first so a double click cannot run the action twice.
@@ -85,7 +105,7 @@ export async function decideApproval(env: Env, caller: Caller, id: string, appro
     taskId: row.task_id ?? undefined,
     projectId: details.projectId,
     type: "approval_decided",
-    data: { approvalId: id, tool: row.action, approved: approve, ok, by: caller.actor, outcome: outcome.slice(0, 600) },
+    data: { approvalId: id, tool: row.action, approved: approve, ok, by: caller.actor, outcome: outcome.slice(0, 600), ...(row.args_hash ? { fingerprint: row.args_hash.slice(0, 12) } : {}) },
   });
 
   // Decided: the step no longer waits for Ugur, whoever goes on with it now (the agent below, or the silence limit).

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ownerInbox } from "../apps/api/src/notify/inbox.ts";
+import { ownerInbox, STUCK_AFTER_SECONDS } from "../apps/api/src/notify/inbox.ts";
 import { cardMessage, dailyReport, localClock, notifyOwner } from "../apps/api/src/notify/push.ts";
 import { allowedEndpoint, base64url, encryptPayload, generateVapidKeys, unbase64url, vapidToken } from "../apps/api/src/notify/web-push.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
@@ -93,6 +93,24 @@ describe("the decision inbox (PL6)", () => {
     expect(cardMessage(cards[0]!)).toMatchObject({ title: "Frage · Shop: Bezahlung", answer: { cardId: `q:${QUESTION}`, value: "Stripe" } });
     expect(cardMessage(cards[1]!).answer).toBeUndefined();
     expect((await h.request("/api/inbox")).body).toHaveLength(2);
+  });
+
+  it("makes a card of what should have gone on by itself: a closing that waits on CI for hours, a delivery given up on", async () => {
+    const h = await setup();
+    const insert = (id: string, age: number) => h.db.prepare("INSERT INTO trace_rules (tenant_id, task_id, project_id, rule, ref, ci_sha, state, actor, created_at) VALUES ('owner', 't2', 'shop', 'R4', ?, ?, 'pending', 'devUgur', unixepoch() - ?)").bind(id, id.padEnd(40, "0"), age).run();
+    // Half an hour is CI at work.
+    await insert("11", 1800);
+    expect((await ownerInbox(h.env, "owner")).map((card) => card.kind)).toEqual(["question", "waiting"]);
+    await insert("12", STUCK_AFTER_SECONDS + 3 * 86_400);
+    await h.db.prepare("INSERT INTO github_inbox (delivery_id, event, repo, state, payload, received_at) VALUES ('d1', 'check_suite', 'devugur/shop', 'dead', '{}', unixepoch() - 60)").run();
+    const stuck = (await ownerInbox(h.env, "owner")).filter((card) => card.kind === "stuck");
+    expect(stuck).toHaveLength(2);
+    expect(stuck[0]).toMatchObject({ id: expect.stringMatching(/^s:ci:shop:\d+$/), projectName: "Shop", subject: "Warenkorb", question: "Der Abschluss wartet seit 3 Tagen auf die CI des gemergten Commits.", href: "/?project=shop" });
+    expect(stuck[1]).toMatchObject({ subject: "Zustellung von GitHub (check_suite)", projectName: "Shop" });
+    expect(cardMessage(stuck[0]!).title).toBe("Hängt · Shop: Warenkorb");
+    // Settled: the card is gone.
+    await h.db.exec("UPDATE trace_rules SET state = 'applied'; UPDATE github_inbox SET state = 'processed'");
+    expect((await ownerInbox(h.env, "owner")).filter((card) => card.kind === "stuck")).toEqual([]);
   });
 
   it("pushes each new card once to every browser, and one tap answers the question with the recommendation", async () => {

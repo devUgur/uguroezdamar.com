@@ -89,7 +89,7 @@ export interface PushMessage {
 
 export function cardMessage(card: InboxCard): PushMessage {
   const where = card.projectName ? `${card.projectName}: ` : "";
-  const lead = { question: "Frage", approval: "Freigabe", acceptance: "Abnahme", waiting: "Wartet auf dich" }[card.kind];
+  const lead = { question: "Frage", approval: "Freigabe", acceptance: "Abnahme", waiting: "Wartet auf dich", stuck: "Hängt" }[card.kind];
   const recommended = card.kind === "question" && card.recommendation && card.options.includes(card.recommendation) ? card.recommendation : null;
   const body = [card.question, card.recommendation ? `Empfehlung: ${card.recommendation}` : null, card.consequence].filter(Boolean).join("\n");
   return {

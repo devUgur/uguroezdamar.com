@@ -3,7 +3,7 @@ import { Block, listBox, Nothing, Notice, Page, textLink } from "@/src/ui/parts"
 import type { InboxCard, NotificationsData, PushReceiver } from "../types";
 import { PushToggle } from "./PushToggle";
 
-const KIND: Record<InboxCard["kind"], string> = { question: "Frage", approval: "Freigabe", acceptance: "Abnahme", waiting: "Wartet" };
+const KIND: Record<InboxCard["kind"], string> = { question: "Frage", approval: "Freigabe", acceptance: "Abnahme", waiting: "Wartet", stuck: "Hängt" };
 
 const time = (seconds: number) => new Intl.DateTimeFormat("de-DE", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin" }).format(new Date(seconds * 1000));
 

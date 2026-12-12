@@ -19,10 +19,10 @@ Dazu kam ein echter Fehler im laufenden Betrieb (Abschnitt 2).
 | --- | --- | --- | --- |
 | L1 | **Drei Abschlüsse von video-studio warteten vier Tage auf CI.** GitHub lehnt die Abfrage der Rulesets für ein privates Repository ohne Pro-Plan mit 403 ab. Der Code nahm das als „unbekannt“ und fragte endlos weiter. | `trace status`: VS-11, VS-26, VS-31 „pending vor 4 Tagen“; `GET /repos/…/rules/branches/main` → 403 „Upgrade to GitHub Pro“ | **behoben** (`trace/github.ts`, `trace/ci.ts`): ein endgültiges 403 heißt „keine Rulesets“ |
 | L2 | **Ein abgebrochener CI-Lauf machte einen grünen Commit rot.** Der Workflow von video-studio bricht ältere Läufe ab (`cancel-in-progress`); ein Commit trägt dann einen grünen und mehrere abgebrochene Läufe. | Check-Suites der drei Merge-Commits: `success` neben `cancelled` | **behoben** (`ciStateOf`): Abgebrochenes neben anderen Läufen zählt nicht; allein bleibt es rot |
-| L3 | **Lange Wartende meldet nur die CLI.** Dass ein Abschluss tagelang wartet, stand als Warnung in `trace status`, nicht im Posteingang. | `trace/health.ts`, `LONG_WAIT_SECONDS` | offen → H6 |
+| L3 | **Lange Wartende meldete nur die CLI.** Dass ein Abschluss tagelang wartet, stand als Warnung in `trace status`, nicht im Posteingang. | `trace/health.ts`, `LONG_WAIT_SECONDS` | **behoben** (G5) |
 | L4 | Auslieferung und Nachverfolgung sind sonst gesund: alle vier Pipelines grün, Spiegel auf dem Kopf von `dev`, keine tote Zustellung, sechs Projekte gesund. | `gh run list`, `smoke --api`, `trace status` | – |
 
-Nach dem nächsten Deployment schließt der Cron die drei wartenden Tickets von selbst; das ist nach dem Push zu prüfen.
+Geprüft nach dem Deployment: Der Cron hat die drei wartenden Abschlüsse im nächsten Lauf geschlossen (`trace status`: 0 warten auf CI).
 
 ## 3. Was andere machen
 
@@ -63,6 +63,8 @@ Risikostufen für automatisches Mergen sind verbreitete Praxis, aber ohne maßge
 | G2 | **Ein Auftrag deckt höchstens 12 Handlungen.** Mehr auf einen Satz ist nicht, was der Satz verlangt; ab da kommen Karten. | `MANDATE_ACTS_PER_RUN` | ebenda |
 | G3 | **Ein ruhender Lauf kennzeichnet kein Ticket** als Auftrag des Owners. | `ToolContext.ownerOrder` | ebenda |
 | G4 | L1 und L2 aus Abschnitt 2. | `trace/github.ts`, `trace/ci.ts` | `tests/git-ci.test.ts` |
+| G5 | **H6: Was hängt, kommt in den Posteingang.** Abschlüsse, die länger als sechs Stunden auf CI warten (eine Karte je Projekt), und Zustellungen von GitHub, die aufgegeben wurden, sind Karten der Art „Hängt“ und gehen wie jede neue Karte als Push hinaus. | `notify/inbox.ts` (`STUCK_AFTER_SECONDS`) | `tests/notify-push.test.ts` |
+| G6 | **H3: Eine Freigabe gilt für genau diese Angaben.** Jede Freigabe trägt den Fingerabdruck aus Aktion, Argumenten, Projekt und Repository (`approvals.args_hash`, Migration 0088). Vor dem Ausführen wird er geprüft; stimmen die Angaben nicht mehr, läuft nichts und die Freigabe gilt als gescheitert. Karten für Werkzeuge ohne eigene Formulierung zeigen die Worte des Katalogs („Projekt umbenennen oder beschreiben: …“) statt roher Argumente; die Karte für einen Commit nennt Dateien und Zeilen. | `approvals.ts` (`approvalHash`), `approval-decision.ts`, `runtime/thread-runtime.ts` | `tests/owner-mandate-run.test.ts` |
 
 Bewusste Grenze von G1: Pull Requests und Dateien der eigenen Projekte gelten nicht als fremd. Sonst ruhte die Vollmacht bei fast jedem Auftrag („schau, was offen ist, und nimm es ab“). Text, den ein Dritter in ein eigenes Repository bringt (ein Pull Request von außen, eine Abhängigkeit), bleibt damit Restrisiko; H2 und H4 schließen es.
 
@@ -74,17 +76,19 @@ Reihenfolge nach Nutzen je Aufwand. Jede Zeile ist einzeln lieferbar.
 | --- | --- | --- | --- |
 | H1 | **Echter Durchlauf vom Handy.** Ein kleiner Auftrag an den Assistenten in einem Projekt in „Begleitet“, bis zum Merge. | Ein Ticket mit Kennzeichen ist ohne Klick gemergt; was hakte, steht als Befund hier | klein, braucht Ugur |
 | H2 | **Abgleich mit dem Auftrag.** Vor einer Handlung der Klassen Merge, Release, Projekt, Regeln prüft ein zweiter, billiger Modellaufruf: nur Ugurs wörtliche Nachricht und der Aufruf, keine Begründung, keine Werkzeugausgaben. „Nicht verlangt“ macht aus der Handlung eine Karte. | Test mit untergeschobenem Text in einem eigenen Pull Request: Die Handlung wird zur Karte; ein normaler Auftrag läuft durch; Kosten je Prüfung im Verlauf | mittel |
-| H3 | **Freigabe gilt für genau diese Angaben.** Die Karte zeigt eine feste Zusammenfassung aus den Argumenten (Repository, Branch, Commit, Größe der Änderung), nicht den Text des Agenten; die Freigabe trägt den Hash der Argumente und gilt nur dafür. | Geänderte Argumente nach der Freigabe führen zu einer neuen Karte | klein bis mittel |
+| H3 ✓ | **Freigabe gilt für genau diese Angaben.** Die Karte zeigt eine feste Zusammenfassung aus den Argumenten (Repository, Branch, Commit, Größe der Änderung), nicht den Text des Agenten; die Freigabe trägt den Hash der Argumente und gilt nur dafür. | Geänderte Argumente nach der Freigabe führen zu einer neuen Karte | klein bis mittel |
 | H4 | **Fremder Text wird gekennzeichnet und entschärft.** Titel und Texte von Pull Requests und Issues, die nicht von Ugur oder der Plattform stammen, kommen ohne versteckte Teile (HTML-Kommentare) und als fremd markiert an; ein solcher Lauf ruht wie in G1. | Test: Pull Request von außen mit verstecktem Auftrag | mittel |
 | H5 | **Prüfvertrag je Ticket.** Der Planer schreibt je Ticket drei bis sieben Aussagen mit Kennung („WENN …, DANN …“) und dem verlangten Beleg (Test, Befehl, Antwort). QA beantwortet jede einzeln mit Beleg; eine offene Aussage ist ein Befund, kein Urteil. | Neue Tickets tragen Aussagen; das QA-Ergebnis nennt je Aussage bestanden oder nicht, mit Beleg; Nacharbeit je Ticket ist messbar | groß |
-| H6 | **Was hängt, kommt in den Posteingang.** Ein Abschluss, der länger als sechs Stunden auf CI wartet, eine Zustellung, die tot ist, und ein Lauf ohne Lebenszeichen werden zu einer Karte mit dem nächsten Schritt. | Der Fall L1 wäre nach sechs Stunden auf dem Handy gewesen | klein |
+| H6 ✓ | **Was hängt, kommt in den Posteingang.** Ein Abschluss, der länger als sechs Stunden auf CI wartet, eine Zustellung, die tot ist, und ein Lauf ohne Lebenszeichen werden zu einer Karte mit dem nächsten Schritt. | Der Fall L1 wäre nach sechs Stunden auf dem Handy gewesen | klein |
 | H7 | **Festgefahrene Läufe erkennen.** Vier gleiche Aufrufe mit gleichem Ergebnis, drei gleiche Fehler in Folge oder Pendeln: Der Lauf hält an, das Ticket eskaliert das Modell oder fragt Ugur. | Test mit Skript-Modell, das sich wiederholt; Zähler in der Qualitätsansicht | mittel |
 | H8 | **Belege aus der laufenden App.** QA öffnet die Vorschau des Tickets und hängt je Aussage ein Bildschirmfoto an. | Ein UI-Ticket trägt Bilder je Aussage | groß, braucht Vorschau je Ticket (E5 bis E8) |
 | H9 | **Zwei Phasen auf dem Rechner.** Einrichten mit Netz und Variablen, Arbeiten ohne Secrets und mit Liste erlaubter Adressen. | Ein Lauf kann eine nicht erlaubte Adresse nicht erreichen | groß |
 | H10 | **Anzeige je Projekt.** Durchlaufzeit, Anteil zurückgenommener Merges, QA-Runden und Eingriffe von Ugur je Ticket, Kosten je gemergtem Ticket. | Eine Ansicht im Office, gespeist aus vorhandenen Tabellen | mittel |
 | H11 | **Risikostufe entscheidet über den Merge von selbst.** Kleine Änderung, keine geschützten Pfade (Auth, Migrationen, CI, Deployment, Abhängigkeiten), alle Aussagen belegt: Merge. Sonst Ugur, auch in „Selbstständig“. | Ein Ticket, das eine Migration anfasst, wartet auf Ugur und sagt warum | mittel, nach H5 |
 
-Empfohlene Reihenfolge: H1, H6, H3, H2, H4, H7, H5, H10, H11, dann H8 und H9.
+H3 und H6 sind gebaut (G5, G6). Von H6 offen: ein Lauf ohne Lebenszeichen bekommt keine eigene Karte, weil die Wartung solche Schritte schon beendet (`reapStaleSteps`) und der Ablauf dann als „wartet auf dich“ erscheint.
+
+Empfohlene Reihenfolge für den Rest: H1, H2, H4, H7, H5, H10, H11, dann H8 und H9.
 
 ## 6. Was bewusst nicht passiert
 

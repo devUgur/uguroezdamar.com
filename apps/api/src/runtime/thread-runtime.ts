@@ -5,7 +5,8 @@ import { finishRun, recordModelCall, recordToolCall, setRunSeat, startRun } from
 import { budgetState } from "../work/limits.ts";
 import { anyStrict, effectivePolicy } from "../projects/policy.ts";
 import { AGENTS } from "../agents/registry.ts";
-import { APPROVAL_TTL_SECONDS, describeApproval } from "../approvals.ts";
+import { APPROVAL_TTL_SECONDS, approvalHash, type ApprovalRisk, describeApproval } from "../approvals.ts";
+import { CLASSES } from "../policy/catalog.ts";
 import type { Env } from "../env.ts";
 import type { ThreadHost, ThreadStorePort, SchedulerPort } from "./thread-store.ts";
 import { agentLevel, decide, loadProjectPolicy, recordDecision } from "../policy/engine.ts";
@@ -964,14 +965,19 @@ export class ThreadRuntime implements AgentRuntimePort {
       requestApproval: async (tool, args, decision) => {
         const described = describeApproval(tool, args, { writeMode, defaultBranch: project?.default_branch ?? undefined });
         // The card names the rule that asked: Ugur sees why this needs him and what a higher level would change.
-        const description = { ...described, warnings: [...described.warnings, `Regel: ${decision.reason}`] };
+        // A tool without a wording of its own gets the catalog's: what is done to what, in the owner's words, never the
+        // agent's (hardening plan, H3).
+        const worded = described.generic && decision.detail && decision.detail !== tool
+          ? { summary: decision.detail, risk: (decision.class === "release" ? "release" : CLASSES[decision.class]?.hard ? "security" : null) as ApprovalRisk, warnings: [`Klasse: ${CLASSES[decision.class]?.label ?? decision.class}`] }
+          : described;
+        const description = { ...worded, warnings: [...worded.warnings, `Regel: ${decision.reason}`] };
         // A later run of the conversation that asks the same again gets the open card, not a second one for Ugur.
         const open = await openApprovalFor(this.env, tenantId, threadId, tool, args);
         if (open) return { approvalId: open, description };
         const approvalId = crypto.randomUUID();
         await this.env.DB.prepare(
-          `INSERT INTO approvals (id, tenant_id, agent_id, thread_id, task_id, action, details, summary, risk, warnings, expires_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch() + ?)`,
+          `INSERT INTO approvals (id, tenant_id, agent_id, thread_id, task_id, action, details, summary, risk, warnings, expires_at, args_hash)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch() + ?, ?)`,
         )
           .bind(
             approvalId,
@@ -985,6 +991,7 @@ export class ThreadRuntime implements AgentRuntimePort {
             description.risk,
             JSON.stringify(description.warnings),
             APPROVAL_TTL_SECONDS,
+            await approvalHash(tool, { args, projectId, repo }),
           )
           .run();
         return { approvalId, description };

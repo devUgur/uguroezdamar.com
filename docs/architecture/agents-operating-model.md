@@ -67,6 +67,7 @@ Die Betriebsart sagt, was das Team von sich aus tut. Die **Vollmacht** ([ADR 007
 - **Geht mit dem Ticket:** Ein Ticket, das er auf dein Wort startet oder an Entwickler und DevOps gibt, läuft selbstständig bis zum Merge, auch in einem Projekt in „Begleitet“. Eine Planung erbt das nicht. Der Schalter „Aufträge laufen bis zum Merge“ steht bei der Vollmacht.
 - **Ruht bei Fremdem:** Liest er in einem Lauf ein fremdes Repository oder nutzt einen angebundenen Server, kommen Merge, Release, Projekt und Regeln wieder als Karte, bis du das nächste Mal schreibst. Ein Auftrag deckt höchstens zwölf Handlungen.
 - **Nachvollziehbar:** Unter Berechtigungen steht, was er zuletzt in deinem Auftrag getan hat.
+- **Freigabe gilt für das Gezeigte:** Jede Karte trägt den Fingerabdruck ihrer Angaben; ändern sie sich danach, läuft nichts.
 - **Vom Handy:** Eine Freigabe lässt sich auch in der Push-Benachrichtigung erteilen oder ablehnen.
 - **Entfernen heißt archivieren:** Das Repository bei GitHub und der Verlauf bleiben; nichts wird gelöscht.
 

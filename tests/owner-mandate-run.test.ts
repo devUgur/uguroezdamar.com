@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ThreadRuntime } from "../apps/api/src/runtime/thread-runtime.ts";
+import { approvalHash } from "../apps/api/src/approvals.ts";
 import { MANDATE_ACTS_PER_RUN } from "../apps/api/src/policy/mandate.ts";
 import { actorThread } from "../apps/api/src/runtime/thread-store.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
@@ -157,5 +158,41 @@ describe("the mandate in a real conversation (ADR 0073)", () => {
     await h.runtime(threadId).alarm();
     expect(await h.summary()).not.toBe("Mit Karte");
     expect(await h.db.prepare("SELECT action, status FROM approvals").first()).toEqual({ action: "project_manage", status: "pending" });
+  });
+
+  it("makes a card in the platform's words, and a yes holds only for what the card showed (H3)", async () => {
+    const h = setup();
+    await h.request("/api/mandate", { method: "PUT", headers: OWNER, body: { enabled: true, classes: ["rules"], version: 0 } });
+    const ask = async (text: string) => {
+      const threadId = await h.open();
+      model.script.push(rename(text), { content: "Wartet auf deine Freigabe." });
+      await h.request(`/api/threads/${threadId}/chat`, { method: "POST", body: { text: "Setz die Beschreibung." } });
+      await h.runtime(threadId).alarm();
+      return (await h.db.prepare("SELECT id, summary, risk, warnings, args_hash, details FROM approvals WHERE thread_id = ?").bind(threadId).first<{ id: string; summary: string; risk: string | null; warnings: string; args_hash: string; details: string }>())!;
+    };
+
+    const card = await ask("Wie gezeigt");
+    // What is done to what, from the catalog, not the raw arguments and not the agent's text.
+    expect(card.summary).toBe("Projekt umbenennen oder beschreiben: uguroezdamar");
+    expect(card.risk).toBe("security");
+    expect(card.warnings).toContain("Klasse: Projekte und Repositories anlegen, verbinden oder entfernen");
+    expect(card.args_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(card.args_hash).toBe(await approvalHash("project_manage", JSON.parse(card.details) as { args: unknown }));
+
+    // Changed after the card was made: nothing runs.
+    const changed = JSON.parse(card.details) as { args: { summary: string } };
+    changed.args.summary = "Untergeschoben";
+    await h.db.prepare("UPDATE approvals SET details = ? WHERE id = ?").bind(JSON.stringify(changed), card.id).run();
+    const refused = await h.request(`/api/approvals/${card.id}`, { method: "POST", body: { decision: "approve" } });
+    expect(refused.status).toBe(409);
+    expect((refused.body as { error: string }).error).toContain("stimmen nicht mehr");
+    expect(await h.summary()).not.toBe("Untergeschoben");
+    expect((await h.db.prepare("SELECT status FROM approvals WHERE id = ?").bind(card.id).first<{ status: string }>())?.status).toBe("failed");
+
+    // Untouched: the yes runs exactly what was shown.
+    const second = await ask("Unverändert");
+    model.script.push({ content: "Erledigt." });
+    expect((await h.request(`/api/approvals/${second.id}`, { method: "POST", body: { decision: "approve" } })).status).toBe(200);
+    expect(await h.summary()).toBe("Unverändert");
   });
 });
