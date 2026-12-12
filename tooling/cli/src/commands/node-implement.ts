@@ -186,10 +186,49 @@ export function nodeUser(): string {
   return platform() === "win32" || typeof process.getuid !== "function" ? "1000:1000" : `${process.getuid()}:${process.getgid?.() ?? process.getuid()}`;
 }
 
+/**
+ * A CLI that writes nothing for this long is not working: every model turn and every tool call is a line of its
+ * transcript (12.12.2026: two runs of 25 minutes without one model call). Longer than any check or install it runs.
+ */
+export const SILENCE_SECONDS = 10 * 60;
+
+/**
+ * Calls `onSilent` once when `touch` was not called for `seconds`. `stop` ends the watch. A plain timer that is pushed
+ * back on every sign of life, on its own so it can be tested without a container.
+ */
+export function silenceWatch(seconds: number, onSilent: () => void): { touch: () => void; stop: () => void } {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let done = false;
+  const arm = () => {
+    if (done) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => { done = true; onSilent(); }, seconds * 1000);
+  };
+  arm();
+  return { touch: arm, stop: () => { done = true; clearTimeout(timer); } };
+}
+
+/** Why a run was ended from outside, in the words the platform and the next round read. */
+export function cutOffReason(label: string, cut: "time" | "silence", maxSeconds: number): string {
+  return cut === "silence"
+    ? `${label} hat ${Math.round(SILENCE_SECONDS / 60)} Minuten nichts ausgegeben und wurde beendet.`
+    : `${label} hat die Zeitgrenze von ${Math.round(maxSeconds / 60)} Minuten erreicht.`;
+}
+
+/**
+ * The summary of a run that was cut off but had changed files: the work is handed over instead of thrown away, and
+ * says so first, so the check, QA and the next round know it is unfinished (efficiency plan E6b).
+ */
+export function cutOffSummary(reason: string, files: number, said: string): string {
+  return `${reason} Der Stand bis dahin ist übergeben (${files} Datei${files === 1 ? "" : "en"}), er ist nicht fertig: Die nächste Runde setzt darauf auf.\n${said}`.trim();
+}
+
 interface CoderRun {
   code: number;
   output: string;
   timedOut: boolean;
+  /** Ended because the CLI wrote nothing for SILENCE_SECONDS. */
+  silent?: boolean;
   result: { text: string; ok: boolean } | null;
   /** The reader ended the run: the sign-in was refused and the CLI would only have retried. */
   failure?: CoderFailure;
@@ -276,17 +315,20 @@ async function runCoderIn(egress: Egress, input: CoderInput): Promise<CoderRun> 
     // stdout is the transcript; only stderr (and a non-JSON stdout) is kept as raw output for a failure message.
     let output = "";
     let timedOut = false;
+    let silent = false;
+    const silence = silenceWatch(SILENCE_SECONDS, () => { silent = true; child.kill(); void exec("docker", ["kill", input.container], { timeoutMs: 30_000 }); });
     child.stdout.on("data", (chunk: Buffer) => {
+      silence.touch();
       const text = chunk.toString("utf8");
       input.onRaw?.(text);
       forward(reader.push(text));
       if (!text.trimStart().startsWith("{")) output = (output + text).slice(-20_000);
     });
-    child.stderr.on("data", (chunk: Buffer) => { output = (output + chunk.toString("utf8")).slice(-20_000); });
+    child.stderr.on("data", (chunk: Buffer) => { silence.touch(); output = (output + chunk.toString("utf8")).slice(-20_000); });
     child.stdin.on("error", () => undefined);
     const timer = setTimeout(() => { timedOut = true; child.kill(); }, input.maxSeconds * 1000);
     child.on("error", (error) => { output = (output + error.message).slice(-20_000); });
-    child.on("close", (code) => { clearTimeout(timer); forward(reader.end()); resolve({ code: code ?? 1, output, timedOut }); });
+    child.on("close", (code) => { clearTimeout(timer); silence.stop(); forward(reader.end()); resolve({ code: code ?? 1, output, timedOut, ...(silent ? { silent } : {}) }); });
     child.stdin.end(input.prompt);
   });
   // The client may end before its container: what the sign-in's folder holds is read only once nothing writes it.
@@ -543,14 +585,21 @@ export async function runImplement(origin: string, job: ImplementJob, open: Open
         if (line.delta) transcript?.delta(line.delta);
       },
     }).finally(() => session.close());
-    log(`  ${adapter.label}: ${coding.timedOut ? "Zeit abgelaufen" : `Exit ${coding.code}`}`);
+    const cut = coding.silent ? "silence" : coding.timedOut ? "time" : null;
+    log(`  ${adapter.label}: ${cut === "silence" ? "keine Ausgabe mehr" : cut ? "Zeit abgelaufen" : `Exit ${coding.code}`}`);
     const said = coding.result?.text || coding.output;
-    const summary = redactOutput(said).slice(-12_000);
-    if (coding.timedOut) return fail(`${adapter.label} hat die Zeitgrenze von ${Math.round(job.maxSeconds / 60)} Minuten erreicht.\n${summary}`);
-    if (coding.code !== 0 || coding.result?.ok === false) return fail(`${adapter.label} endete mit Exit ${coding.code}.\n${summary}`, coding.failure ?? adapter.failure(`${coding.output}\n${said}`));
+    let summary = redactOutput(said).slice(-12_000);
+    if (!cut && (coding.code !== 0 || coding.result?.ok === false)) return fail(`${adapter.label} endete mit Exit ${coding.code}.\n${summary}`, coding.failure ?? adapter.failure(`${coding.output}\n${said}`));
 
     // Collected before the check, so its artifacts (node_modules, a generated lockfile) never reach the commit.
     const files = await changedFiles(work, git, session.secrets);
+    if (cut) {
+      // Cut off from outside: what the CLI changed until then is work, not waste (12.12.2026: 46 steps and 3.4 million
+      // tokens thrown away at the time limit). It goes on like any result; the check says what it is worth.
+      const reason = cutOffReason(adapter.label, cut, job.maxSeconds);
+      if (typeof files === "string" || !files.length) return fail(`${reason}\n${summary}`);
+      summary = cutOffSummary(reason, files.length, summary);
+    }
     if (typeof files === "string") return fail(files);
     phase("verify");
     const verify = await verifyTree(work, folder, job.id, user, log);
@@ -610,7 +659,7 @@ export async function runAsk(origin: string, job: AskJob, open: OpenSession, log
     log(`  ${adapter.label}: ${coding.timedOut ? "Zeit abgelaufen" : `Exit ${coding.code}`}`);
     const said = coding.result?.text || coding.output;
     const text = redactOutput(said).slice(-24_000);
-    if (coding.timedOut) return fail(`${adapter.label} hat die Zeitgrenze von ${Math.round(job.maxSeconds / 60)} Minuten erreicht.`);
+    if (coding.silent || coding.timedOut) return fail(cutOffReason(adapter.label, coding.silent ? "silence" : "time", job.maxSeconds));
     if (coding.code !== 0 || coding.result?.ok === false) return fail(text.slice(-2_000), coding.failure ?? adapter.failure(`${coding.output}\n${said}`));
     // The sign-in never leaves this machine, not even quoted in an answer.
     if (session.secrets.some((secret) => said.includes(secret))) return fail("Die Anmeldung der CLI steht in der Antwort. Nichts übernommen.");

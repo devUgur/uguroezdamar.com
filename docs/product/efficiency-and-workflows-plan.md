@@ -86,10 +86,12 @@ Quellen sind die jeweils verlinkten Seiten, gelesen am 12.12.2026.
 | E6 | Eine Anfrage, die einem Modell zu groß ist (413, Tokens je Minute), gilt als „passt nicht“ statt als „abgelehnt“: das genannte Limit wird gelernt, das Modell bei größeren Aufträgen übersprungen. Zwei Ablehnungen beenden einen Schritt nur noch, wenn die Modelle schon einmal geantwortet haben. Ein Modell, das nie geantwortet und zweimal abgelehnt hat, wartet sechs Stunden. Extraktoren, Code-Vervollständiger und Kalibriermodelle stehen nicht mehr in der Liste | `models/health.ts`, `models/router.ts`, `models/discover.ts` |
 | E7 | Was OpenRouter in der Antwort als Kosten nennt (`usage.cost`), wird gebucht, nicht der Listen- oder Schätzpreis; Preisquelle „vom Anbieter berechnet“ | `models/openai-compatible.ts`, `models/pricing.ts` (`billedCost`), `models/router.ts` |
 | E8 | Wer ein Ticket von Hand an QA gibt (Ugur im Office, der Assistent per `delegate`), bekommt den Grund statt eines Laufs, wenn Abnahmekriterien und Prüfaussagen fehlen oder es keinen Pull Request gibt | `work/tasks.ts` (`reviewGap`) |
+| E6b | Ein Lauf auf einem Rechner, den die Zeitgrenze beendet, übergibt, was er bis dahin geändert hat: Commit auf dem Ticket-Branch, Prüfung, Pull Request. Vorher wurde alles verworfen, ohne nachzusehen. Der Ablauf schickt so einen Stand zurück an die Umsetzung, auch bei grüner Prüfung; die nächste Runde setzt darauf auf. Ein CLI, das zehn Minuten nichts ausgibt, wird beendet statt bis zur Zeitgrenze zu laufen | `tooling/cli/src/commands/node-implement.ts` (`silenceWatch`, `cutOffSummary`), `nodes/executor.ts` (`CUT_OFF`), `workflow/engine.ts` |
+| E8b | Ein Ticket ohne Abnahmekriterien und ohne Prüfaussagen bekommt beim Start der Lieferung den Auftrag selbst als Kriterien, gekennzeichnet als „aus dem Auftrag übernommen“. QA prüft dann gegen den Auftrag, statt „keine Kriterien“ zu melden | `workflow/engine.ts` (`criteriaFromOrder`) |
 
-Tests: `tests/audit-efficiency.test.ts`, `tests/efficiency-e6-e8.test.ts`, `tests/api-model-routing.test.ts`.
+Tests: `tests/audit-efficiency.test.ts`, `tests/efficiency-e6-e8.test.ts`, `tests/api-model-routing.test.ts`, `tests/node-implement.test.ts`, `tests/delivery-workflow.test.ts`.
 
-**Was E6 bis E8 nicht abdecken.** Die Untersuchung für E6 hat gezeigt, dass das Warten auf einen freien Rechner und auf ausgelastete Modelle schon gebaut war; die Ausfälle vom 07. und 08.12. kamen aus der automatischen Auswahl (Modelle, die keine Chat-Modelle sind; ein Minutenlimit kleiner als der Auftrag; zwei solche Ablehnungen beendeten den Schritt). Das ist behoben. Offen bleibt: Läufe, die die Zeitgrenze von 25 Minuten ohne Commit erreichen, und Schritte, die 40 Minuten schweigen. E7 gilt für OpenRouter; ein unbekanntes Modell eines anderen bezahlten Anbieters zählt weiter mit dem Schätzpreis. E8 gilt für den Start von Hand; in der Lieferung prüft der Ablauf schon den Pull Request, ein Ticket ohne Kriterien läuft dort aber weiter bis zur QA (kommt mit E8b).
+**Was E6 bis E8b nicht abdecken.** Die Untersuchung für E6 hat gezeigt, dass das Warten auf einen freien Rechner und auf ausgelastete Modelle schon gebaut war; die Ausfälle vom 07. und 08.12. kamen aus der automatischen Auswahl (Modelle, die keine Chat-Modelle sind; ein Minutenlimit kleiner als der Auftrag; zwei solche Ablehnungen beendeten den Schritt). Das ist behoben. E7 gilt für OpenRouter; ein unbekanntes Modell eines anderen bezahlten Anbieters zählt weiter mit dem Schätzpreis. E8 gilt für den Start von Hand. E8b war als Sperre geplant und ist anders gebaut: Ohne Kriterien sind genau die Tickets, die Ugur von Hand schreibt oder der Assistent aus seinen Worten macht, und eine Sperre hätte seine eigenen Aufträge angehalten. E6b wirkt erst, wenn die Rechner die neue CLI geladen haben; Schritte in der Cloud, die 40 Minuten schweigen, sind davon nicht berührt.
 
 ## 6. Plan
 
@@ -97,8 +99,6 @@ Reihenfolge nach Wirkung auf „das Team schließt allein ab“. Jeder Schritt i
 
 | Nr. | Schritt | Behebt | Größe |
 | --- | --- | --- | --- |
-| **E6b** | **Lange Läufe ohne Ergebnis:** Ein Lauf auf einem Rechner meldet nach der Hälfte der Zeit seinen Stand; ohne Änderung an Dateien endet er früh mit dem Grund, statt 25 Minuten Tokens zu verbrauchen | 12 Läufe an der Zeitgrenze, 17 Schritte ohne Meldung | mittel |
-| **E8b** | **Kriterien vor der Lieferung:** Ein Ticket ohne Abnahmekriterien und ohne Prüfaussagen startet keine Lieferung; die Planung ergänzt sie zuerst | QA-Urteile „keine Kriterien“ | klein |
 | **E9** | **Werkzeugfehler, die sich selbst erklären:** Fehlt ein Argument, nennt die Antwort das erwartete Schema mit einem Beispiel; beim zweiten gleichen Fehler wechselt der Lauf auf das stärkere Modell. `ask_owner` für Entwickler und DevOps, `sandbox_run` einer Rolle geben oder streichen | 71 Fehlaufrufe bei Commits, 29 bei Fragen | klein |
 | **E10** | **Projektlandkarte im Auftrag:** Welche Leitdateien ein Repository hat (und welche nicht), steht einmal im Projektprofil und im Auftrag | über 100 vergebliche Lesezugriffe | klein |
 | **E11** | **Kontext räumen und Grenze je Lauf:** Werkzeugergebnisse älter als einige Schritte schrumpfen im laufenden Lauf auf eine Zeile; Kosten- und Tokengrenze je Lauf, geprüft je Schritt. Eskalation nach Nacharbeit auch in der Cloud | Läufe mit über 1 Mio. Tokens | mittel |
@@ -112,7 +112,7 @@ Reihenfolge nach Wirkung auf „das Team schließt allein ab“. Jeder Schritt i
 | **E19** | **Aufbewahrung und Filter:** Altersgrenzen je Protokolltabelle im Wartungslauf; der Geheimnis-Filter der Rechner auch für Cloud-Werkzeuge | Protokolle | klein |
 | **E20** | **Spuren nach OpenTelemetry-Namen**, zuerst nur als Abbildung der eigenen Tabellen; Export erst, wenn ein Ziel gewählt ist | Protokolle | klein, später |
 
-H1 (echter Lauf vom Handy) bleibt der Maßstab: E6b bis E10 entscheiden, ob er gelingt. H10 (Zahlen je Projekt) und H11 (Risikostufe) laufen unverändert weiter; E13 und H10 teilen sich die Ansicht.
+H1 (echter Lauf vom Handy) bleibt der Maßstab: E9 und E10 entscheiden mit, ob er gelingt. H10 (Zahlen je Projekt) und H11 (Risikostufe) laufen unverändert weiter; E13 und H10 teilen sich die Ansicht.
 
 ## 7. Eigene Skills
 

@@ -304,3 +304,44 @@ describe("reading the Claude token from a copied text", () => {
     expect(extractClaudeToken("kein Token hier")).toBeNull();
   });
 });
+
+describe("a run that is cut off (efficiency plan E6b)", () => {
+  it("ends once after the silence, and every sign of life pushes that back", async () => {
+    const { silenceWatch } = await import("../tooling/cli/src/commands/node-implement.ts");
+    vi.useFakeTimers();
+    try {
+      let silent = 0;
+      const watch = silenceWatch(600, () => { silent += 1; });
+      vi.advanceTimersByTime(599_000);
+      watch.touch();
+      vi.advanceTimersByTime(599_000);
+      expect(silent).toBe(0);
+      vi.advanceTimersByTime(1_000);
+      expect(silent).toBe(1);
+      // Once is enough: the run is being killed.
+      watch.touch();
+      vi.advanceTimersByTime(700_000);
+      expect(silent).toBe(1);
+
+      let stopped = 0;
+      const ended = silenceWatch(600, () => { stopped += 1; });
+      ended.stop();
+      vi.advanceTimersByTime(700_000);
+      expect(stopped).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says why it ended and hands its changes over under the mark the platform reads", async () => {
+    const { cutOffReason, cutOffSummary, SILENCE_SECONDS } = await import("../tooling/cli/src/commands/node-implement.ts");
+    const { CUT_OFF } = await import("../apps/api/src/nodes/executor.ts");
+    expect(cutOffReason("Claude Code", "time", 1_500)).toBe("Claude Code hat die Zeitgrenze von 25 Minuten erreicht.");
+    expect(cutOffReason("Claude Code", "silence", 1_500)).toBe(`Claude Code hat ${SILENCE_SECONDS / 60} Minuten nichts ausgegeben und wurde beendet.`);
+    const summary = cutOffSummary(cutOffReason("Claude Code", "time", 1_500), 1, "Schema angelegt.");
+    expect(summary).toContain(CUT_OFF);
+    expect(summary).toContain("(1 Datei)");
+    expect(summary.endsWith("Schema angelegt.")).toBe(true);
+    expect(cutOffSummary("x.", 3, "")).toContain("(3 Dateien)");
+  });
+});

@@ -19,6 +19,12 @@ const MAX_JOB_SECONDS = 540;
 /** How a node answers a job while it runs another one; older nodes say it as a failed "source" step. */
 export const BUSY = "bearbeitet schon einen Auftrag";
 
+/**
+ * How a node marks the summary of a run it cut off (time limit, silence) whose changes it still handed over
+ * (tooling/cli, cutOffSummary; efficiency plan E6b). The work is on the branch and it is not finished.
+ */
+export const CUT_OFF = "Der Stand bis dahin ist übergeben";
+
 /** Where a run stopped because of the machine, not the code: no source (or a busy node), or no time left. */
 export function environmentFailure(failedAt: string | null): boolean {
   return failedAt === "source" || failedAt === "timeout" || failedAt === "busy";

@@ -5,6 +5,7 @@ import { syncTaskIssue } from "../github/issues.ts";
 import { threadObjectName } from "../tenancy.ts";
 import { areaConflict, budgetBlock, capacityBlock, parseAreas, stops } from "../work/limits.ts";
 import { claimsOf, reworkOrder } from "../work/claims.ts";
+import { CUT_OFF } from "../nodes/executor.ts";
 import { writeSprintReport } from "../work/capacity.ts";
 import { CHANGE_REQUEST } from "../work/plan.ts";
 import { loadTask } from "../work/tasks.ts";
@@ -179,6 +180,7 @@ export async function startDelivery(env: Env, caller: Caller, taskId: string, ki
   if (!task) throw new WorkflowError("Aufgabe nicht gefunden.", 404);
   if (task.status !== "ready") throw new WorkflowError("Nur Aufgaben auf „Ready“ kann das Team übernehmen.");
   if (await openRun(env, caller.tenantId, taskId)) throw new WorkflowError("Für diese Aufgabe läuft schon ein Ablauf.");
+
   // The owner's limits (work/limits.ts): a full team or a used-up budget starts nothing new; the ticket stays ready.
   const areas = parseAreas((await env.DB.prepare("SELECT areas FROM tasks WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, taskId).first<{ areas: string | null }>())?.areas);
   const full = (await capacityBlock(env, caller.tenantId, task.project_id, areas)) ?? stops(await budgetBlock(env, caller.tenantId, task.project_id, taskId))?.message;
@@ -188,7 +190,24 @@ export async function startDelivery(env: Env, caller: Caller, taskId: string, ki
   if (overlap) throw new WorkflowError(overlap, 409);
   const claim = await transitionTask(env, { tenantId: caller.tenantId, taskId, from: ["ready"], to: "in_progress", source: "workflow", actor: caller.actor, reason: `${kind} gestartet` });
   if (!claim) throw new WorkflowError("Aufgabe wurde gerade geändert. Bitte neu laden.");
+  // A flow that ends in a verdict needs something to judge against (efficiency plan E8b). A ticket Ugur wrote by hand or
+  // the Assistent made from his words has neither criteria nor claims: QA could then only say "a person must look",
+  // after the whole implementation was paid for. The order itself is what he wants done, so it becomes the criteria,
+  // and says where it came from. Refusing instead would stop exactly the tickets he orders himself.
+  if (verdictStep(kind) && !task.acceptance_criteria?.trim() && !(await claimsOf(env.DB, caller.tenantId, taskId)).length) {
+    task.acceptance_criteria = criteriaFromOrder(task);
+    await env.DB.prepare("UPDATE tasks SET acceptance_criteria = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(task.acceptance_criteria, caller.tenantId, taskId).run();
+  }
   return begin(env, caller, kind, task);
+}
+
+/** How criteria begin that the platform took from the order because the ticket had none (E8b). */
+export const FROM_ORDER = "Aus dem Auftrag übernommen (das Ticket hatte keine eigenen Kriterien):";
+
+/** The order of a ticket as its acceptance criteria: what it asks for is done, and nothing else is changed. */
+export function criteriaFromOrder(task: { title: string; description: string | null }): string {
+  const order = [task.title.trim(), task.description?.trim()].filter(Boolean).join(": ").replace(/\s+/g, " ").slice(0, 800);
+  return `${FROM_ORDER}\n- Umgesetzt ist, was der Auftrag verlangt: ${order}\n- Außerhalb des Auftrags ist nichts geändert.`;
 }
 
 /** How a quick job that grew too big waits for Ugur; the office offers to hand it to the team. */
@@ -505,6 +524,8 @@ async function advance(env: Env, run: WorkflowRunRow, finished: string, output: 
     let gap = opened ? verificationGap(verification) : "Es gibt noch keinen Pull Request. Öffne ihn mit repo_open_pull_request.";
     // No check script: the platform writes it from a template instead of the model (PL3; loaded here, it uses tools).
     if (gap && verification?.state === "no_check") gap = (await (await import("./verify-bootstrap.ts")).setUpCheck(env, run)) ?? gap;
+    // A run the machine cut off handed over what it had (E6b): green or not, QA would judge half a ticket.
+    if (!gap && output.includes(CUT_OFF)) gap = "Der letzte Lauf wurde vor dem Ende beendet, sein Stand liegt auf dem Branch. Setze darauf auf und bringe das Ticket zu Ende.";
     if (gap) {
       const attempts = await roundsSinceQa(env, run);
       if (attempts >= MAX_IMPLEMENT_ATTEMPTS) {

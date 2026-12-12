@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Env } from "../apps/api/src/env.ts";
 import { busyMessage, NO_CAPABLE_MODEL } from "../apps/api/src/models/port.ts";
-import { resumeWaitingSteps, stepFinished } from "../apps/api/src/workflow/engine.ts";
+import { criteriaFromOrder, FROM_ORDER, resumeWaitingSteps, stepFinished } from "../apps/api/src/workflow/engine.ts";
+import { cutOffReason, cutOffSummary } from "../tooling/cli/src/commands/node-implement.ts";
 import { MAX_BUSY_WAITS } from "../apps/api/src/workflow/recovery.ts";
 import { ROUNDS_SPENT } from "../apps/api/src/workflow/delivery.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
@@ -165,6 +166,36 @@ describe("delivery workflow", () => {
     expect(await openStep(db)).toMatchObject({ step: "implement", attempt: 4 });
     // The new round learns why the run waited.
     expect(chats.at(-1)?.text).toContain("Grund, warum der Ablauf wartete");
+  });
+
+  it("takes the order as the criteria of a ticket that has none, and keeps the ones it has (efficiency plan E8b)", async () => {
+    const { request, db } = setup();
+    const bare = await readyTask(request);
+    expect((await request(`/api/tasks/${bare}/delivery`, { method: "POST" })).status).toBe(202);
+    const taken = (await db.prepare("SELECT acceptance_criteria FROM tasks WHERE id = ?").bind(bare).first<{ acceptance_criteria: string }>())!.acceptance_criteria;
+    expect(taken.startsWith(FROM_ORDER)).toBe(true);
+    expect(taken).toContain("Footer verlinken: Impressum fehlt");
+    expect(criteriaFromOrder({ title: " Titel ", description: null })).toBe(`${FROM_ORDER}\n- Umgesetzt ist, was der Auftrag verlangt: Titel\n- Außerhalb des Auftrags ist nichts geändert.`);
+
+    const other = setup();
+    const own = (await other.request("/api/tasks", { method: "POST", body: { title: "Kopfzeile", acceptanceCriteria: "Logo links", projectId: "uguroezdamar" } })).body as { id: string };
+    await other.request(`/api/tasks/${own.id}`, { method: "PATCH", body: { status: "ready" } });
+    expect((await other.request(`/api/tasks/${own.id}/delivery`, { method: "POST" })).status).toBe(202);
+    expect((await other.db.prepare("SELECT acceptance_criteria FROM tasks WHERE id = ?").bind(own.id).first<{ acceptance_criteria: string }>())!.acceptance_criteria).toBe("Logo links");
+  });
+
+  it("sends a run the machine cut off back to the developer although its check is green (efficiency plan E6b)", async () => {
+    const { request, env, db, chats } = setup();
+    const taskId = await readyTask(request);
+    await request(`/api/tasks/${taskId}/delivery`, { method: "POST" });
+    const first = await openStep(db);
+    await db.prepare("INSERT INTO approvals (id, tenant_id, agent_id, thread_id, action, details, status) VALUES ('ap-cut', 'owner', 'developer', ?, 'repo_open_pull_request', ?, 'approved')")
+      .bind(first!.thread_id, JSON.stringify({ args: { branch: "agent/x" } })).run();
+    await verified(db, first!.thread_id, "passed");
+    await stepFinished(env, { tenantId: "owner", threadId: first!.thread_id, outcome: "done", output: cutOffSummary(cutOffReason("Claude Code", "time", 1_500), 3, "Schema angelegt, Routen fehlen noch.") });
+    expect(await openStep(db)).toMatchObject({ step: "implement", attempt: 2 });
+    expect(chats.at(-1)?.text).toContain("vor dem Ende beendet");
+    expect((await db.prepare("SELECT COUNT(*) AS n FROM workflow_steps WHERE step = 'qa'").first<{ n: number }>())?.n).toBe(0);
   });
 
   it("repeats a failed step by itself twice, then hands it to Ugur, lets him retry it, and can be cancelled", async () => {
