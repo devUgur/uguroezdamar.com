@@ -3,7 +3,8 @@ import { AgentsApiError, agentsApi } from "@/src/adapters/agents-api";
 import { getCurrentSession } from "@/src/adapters/session";
 
 /**
- * The notification's button (PL6): the service worker answers an open question with the recommendation. Same origin
+ * The notification's buttons (PL6, ADR 0073): the service worker answers an open question with the recommendation or
+ * decides an approval. Same origin
  * only, with the office session; the API checks that the question is open and the answer one of its options.
  */
 export async function POST(request: Request) {

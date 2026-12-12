@@ -4,7 +4,7 @@ import { emit } from "../events.ts";
 import { AGENTS } from "../agents/registry.ts";
 import { AUTOMATIONS, AUTONOMY_LEVELS, CLASSES, classesOf, DEFAULT_AUTONOMY } from "./catalog.ts";
 import { modeOf, ownerMerges } from "./mode.ts";
-import { ASSISTANT, DEFAULT_MANDATE, isMandateClass, loadMandate, MANDATE_CLASSES, saveMandate } from "./mandate.ts";
+import { ASSISTANT, ASSISTANT_TOOLS, DEFAULT_MANDATE, isMandateClass, loadMandate, MANDATE_CLASSES, saveMandate } from "./mandate.ts";
 import { isAutonomyLevel, listAgentLimits, listProjectPolicies, POLICY_VERSION, saveAgentLimit, saveProjectPolicy } from "./engine.ts";
 
 function json(data: unknown, status = 200): Response {
@@ -40,13 +40,13 @@ export async function handlePolicies(request: Request, env: Env, caller: Caller,
       projects: policies.map((policy) => ({ ...policy, mode: modeOf(on.has(policy.projectId), policy.level), ownerMerges: ownerMerges(repoOf.get(policy.projectId), env.DEFAULT_REPO) })),
       // What each agent can do at all follows from its tools; the classes it never reaches are not its business.
       // The Assistent carries project_manage only in conversations under the mandate (ADR 0073); it is still what he can do.
-      agents: Object.values(AGENTS).map((agent) => ({ id: agent.id, classes: classesOf(agent.id === ASSISTANT ? [...agent.tools, "project_manage"] : agent.tools) })),
+      agents: Object.values(AGENTS).map((agent) => ({ id: agent.id, classes: classesOf(agent.id === ASSISTANT ? [...agent.tools, ...ASSISTANT_TOOLS] : agent.tools) })),
       limits: await listAgentLimits(env.DB, caller.tenantId),
     });
   }
 
   if (path === "/api/mandate" && request.method === "GET") {
-    return json({ ...(await loadMandate(env.DB, caller.tenantId)), agent: ASSISTANT, defaults: DEFAULT_MANDATE, available: MANDATE_CLASSES.map((id) => ({ id, label: CLASSES[id].label, hard: Boolean(CLASSES[id].hard), hasTool: classesOf([...AGENTS[ASSISTANT]!.tools, "project_manage"]).includes(id) })) });
+    return json({ ...(await loadMandate(env.DB, caller.tenantId)), agent: ASSISTANT, defaults: DEFAULT_MANDATE, available: MANDATE_CLASSES.map((id) => ({ id, label: CLASSES[id].label, hard: Boolean(CLASSES[id].hard), hasTool: classesOf([...AGENTS[ASSISTANT]!.tools, ...ASSISTANT_TOOLS]).includes(id) })) });
   }
   if (path === "/api/mandate" && request.method === "PUT") {
     if (!caller.scopes.includes("organization:write")) return json({ error: "Nur der Owner erteilt oder ändert die Vollmacht." }, 403);

@@ -34,7 +34,7 @@ function office() {
     AGENTS: { get: () => ({ chat: async () => ({ accepted: true }), stop: async () => undefined, notice: async () => undefined, resume: async (input: { approvalId: string; approved: boolean }) => void resumed.push(input) }) },
   });
   const context = (extra: Partial<ToolContext> = {}): ToolContext => ({ env: h.env, tenantId: "owner", agentId: "chef", threadId: "talk", projectId: "", repo: "", budget: new SubrequestBudget(), ...extra });
-  return { ...h, resumed, context, manage: toolByName("project_manage")!, approvals: toolByName("approvals_decide")! };
+  return { ...h, resumed, context, manage: toolByName("project_manage")!, ticket: toolByName("ticket_control")!, approvals: toolByName("approvals_decide")! };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -48,6 +48,17 @@ describe("the mandate in the policy engine", () => {
     const mode = { ...base, tool: "project_manage", args: { action: "mode", project: "albion", mode: "autonomous" } };
     expect(decide({ ...mode, mandate: ["project"] })).toMatchObject({ decision: "approve", class: "rules" });
     expect(decide({ ...mode, mandate: ["project", "rules"] })).toMatchObject({ decision: "allow", class: "rules" });
+  });
+
+  it("treats accepting a ticket as its merge and a release as a release; starting a ticket is plain work", () => {
+    const accept = { ...base, tool: "ticket_control", args: { action: "accept", ticket: "UGR-4" } };
+    expect(decide(accept)).toMatchObject({ decision: "approve", class: "merge" });
+    expect(decide({ ...accept, level: "max" })).toMatchObject({ decision: "allow", class: "merge" });
+    expect(decide({ ...accept, mandate: ["merge"] })).toMatchObject({ decision: "allow", reason: expect.stringContaining("Vollmacht") });
+    expect(decide({ ...base, tool: "ticket_control", args: { action: "start", ticket: "UGR-4" } })).toMatchObject({ decision: "allow", class: "work" });
+    const release = { ...base, tool: "project_manage", args: { action: "release", project: "shop" } };
+    expect(decide({ ...release, mandate: ["project", "rules"] })).toMatchObject({ decision: "approve", class: "release" });
+    expect(decide({ ...release, mandate: DEFAULT_MANDATE })).toMatchObject({ decision: "allow", class: "release" });
   });
 
   it("never covers a writing tool without an entry in the catalog", () => {
@@ -119,6 +130,51 @@ describe("project_manage", () => {
 
     expect(await h.manage.run({ action: "mode", project: "uguroezdamar", mode: "guided" }, h.context())).toMatchObject({ ok: true, mode: "guided", autonomy: "high" });
     expect(await h.db.prepare("SELECT enabled FROM project_autopilot WHERE project_id = 'uguroezdamar'").first()).toEqual({ enabled: 1 });
+  });
+});
+
+describe("ticket_control and the release", () => {
+  it("starts a ready ticket by its key and cancels its run, and says what cannot be done", async () => {
+    const h = office();
+    await h.db.prepare("UPDATE projects SET key = 'UGR' WHERE id = 'uguroezdamar'").run();
+    const created = (await h.request("/api/tasks", { method: "POST", body: { title: "Knopf bauen", description: "Ziel: ein Knopf.", projectId: "uguroezdamar" } })).body as { id: string };
+    const number = (await h.db.prepare("SELECT number FROM tasks WHERE id = ?").bind(created.id).first<{ number: number }>())!.number;
+    // Not ready yet: the workflow's own words come back, not an exception.
+    expect(await h.ticket.run({ action: "start", ticket: `UGR-${number}` }, h.context())).toMatchObject({ error: expect.stringContaining("Ready") });
+    await h.request(`/api/tasks/${created.id}`, { method: "PATCH", body: { status: "ready" } });
+    expect(await h.ticket.run({ action: "start", ticket: `ugr-${number}` }, h.context())).toMatchObject({ ok: true, action: "start" });
+    expect(await h.db.prepare("SELECT COUNT(*) AS n FROM workflow_runs WHERE task_id = ?").bind(created.id).first()).toEqual({ n: 1 });
+    expect(await h.ticket.run({ action: "accept", ticket: created.id }, h.context())).toMatchObject({ error: expect.stringContaining("Abnahme") });
+    expect(await h.ticket.run({ action: "cancel", ticket: created.id }, h.context())).toMatchObject({ ok: true, action: "cancel" });
+    await expect(h.ticket.run({ action: "start", ticket: "UGR-9999" }, h.context())).rejects.toThrow(/Kein Ticket/);
+  });
+
+  it("opens no release where the project has no dev branch", async () => {
+    const h = office();
+    await h.db.prepare("UPDATE projects SET write_mode = 'pr-only' WHERE id = 'uguroezdamar'").run();
+    expect(await h.manage.run({ action: "release", project: "uguroezdamar" }, h.context())).toMatchObject({ error: expect.stringContaining("ohne dev-Zweig") });
+  });
+});
+
+describe("an approval decided from the notification", () => {
+  it("grants or refuses with one tap, and takes nothing else for an answer", async () => {
+    const h = office();
+    const insert = (id: string) =>
+      h.db.prepare("INSERT INTO approvals (id, tenant_id, agent_id, thread_id, action, details, summary, status) VALUES (?, 'owner', 'devops', 'other', 'project_manage', ?, 'Projekt umbenennen', 'pending')")
+        .bind(id, JSON.stringify({ args: { action: "rename", project: "uguroezdamar", summary: "Per Push" }, projectId: "uguroezdamar", repo: "devUgur/uguroezdamar.com" }))
+        .run();
+    await insert("p-1");
+    await insert("p-2");
+    const cards = (await h.request("/api/inbox")).body as { id: string; kind: string; options: string[] }[];
+    expect(cards.filter((card) => card.kind === "approval").map((card) => [card.id, card.options])).toEqual([["a:p-1", ["Erteilen", "Ablehnen"]], ["a:p-2", ["Erteilen", "Ablehnen"]]]);
+
+    expect((await h.request("/api/inbox/answer", { method: "POST", body: { cardId: "a:p-1", answer: "Vielleicht" } })).status).toBe(400);
+    const refused = await h.request("/api/inbox/answer", { method: "POST", body: { cardId: "a:p-1", answer: "Ablehnen" } });
+    expect(refused.body).toMatchObject({ open: 1, ok: true });
+    const granted = await h.request("/api/inbox/answer", { method: "POST", body: { cardId: "a:p-2", answer: "Erteilen" } });
+    expect(granted.body).toMatchObject({ open: 0, ok: true });
+    expect(await h.db.prepare("SELECT summary FROM projects WHERE id = 'uguroezdamar'").first()).toEqual({ summary: "Per Push" });
+    expect((await h.request("/api/inbox/answer", { method: "POST", body: { cardId: "a:p-2", answer: "Erteilen" } })).status).toBe(409);
   });
 });
 

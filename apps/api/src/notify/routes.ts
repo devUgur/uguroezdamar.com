@@ -6,7 +6,7 @@ import { answerCard, listSubscriptions, PushError, subscribe, testPush, unsubscr
 /**
  * The decision inbox and its push channel over HTTP (PL6):
  * - GET    /api/inbox                 every card that waits on Ugur
- * - POST   /api/inbox/answer          { cardId, answer }: answer an open question (the notification's button)
+ * - POST   /api/inbox/answer          { cardId, answer }: answer an open question or decide an approval (the notification's buttons)
  * - GET    /api/push                  { publicKey, subscriptions }: the VAPID key for the browser and who gets pushes
  * - POST   /api/push/subscriptions    a browser's PushSubscription as JSON
  * - DELETE /api/push/subscriptions    { endpoint }

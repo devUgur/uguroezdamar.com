@@ -13,7 +13,9 @@ import type { Tool, ToolContext } from "./port.ts";
 export const PROJECT_MANAGE = "project_manage";
 export const APPROVALS_DECIDE = "approvals_decide";
 
-const ACTIONS = ["register", "create", "archive", "rename", "attach", "detach", "mode"] as const;
+const ACTIONS = ["register", "create", "archive", "rename", "attach", "detach", "mode", "release"] as const;
+const TICKET_ACTIONS = ["start", "quick", "retry", "cancel", "team", "accept"] as const;
+export const TICKET_CONTROL = "ticket_control";
 
 /** A project by id or name, as the owner says it ("Albion Online"); only active ones. */
 async function findProject(context: ToolContext, said: string | undefined): Promise<{ id: string; name: string }> {
@@ -33,7 +35,7 @@ const actor = (context: ToolContext) => `agent:${context.agentId}`;
 const manageProject = defineTool({
   name: PROJECT_MANAGE,
   description:
-    "Verwaltet Projekte in Ugurs Auftrag: register (repo wird Projekt, auch wieder aufnehmen), create (neues Repository name), archive (Projekt aus der Liste, GitHub bleibt), rename (name, summary), attach/detach (weiteres repo, role), mode (off, guided, autonomous).",
+    "Verwaltet Projekte in Ugurs Auftrag: register (repo wird Projekt, auch wieder aufnehmen), create (neues Repository name), archive (Projekt aus der Liste, GitHub bleibt), rename (name, summary), attach/detach (weiteres repo, role), mode (off, guided, autonomous), release (Pull Request dev → main; name = Titel, summary = Text).",
   input: z.object({
     action: z.enum(ACTIONS),
     project: z.string().max(100).optional().describe("ID oder Name; leer = Projekt des Gesprächs"),
@@ -105,6 +107,58 @@ const manageProject = defineTool({
         if (!done) return { error: "Die Autonomie wurde gerade anders geändert. Versuch es noch einmal." };
         return { ok: true, projectId: project.id, mode: done.mode, autonomy: done.autonomy, merged: done.merged, waiting: done.waiting };
       }
+      case "release": {
+        const project = await findProject(context, args.project);
+        const row = await env.DB.prepare("SELECT repo, write_mode FROM projects WHERE tenant_id = ? AND id = ?").bind(tenantId, project.id).first<{ repo: string | null; write_mode: string | null }>();
+        if (!row?.repo) return { error: `${project.id} hat kein Repository.` };
+        if (row.write_mode !== "dev-first") return { error: `${project.id} arbeitet ohne dev-Zweig: Jeder Merge geht dort direkt auf den Standardbranch, einen Release-Pull-Request gibt es nicht.` };
+        // The same tool the team uses, in the project that was named: one way to open a pull request (tools/github.ts).
+        const { toolByName } = await import("./registry.ts");
+        const day = new Date().toLocaleDateString("de-DE", { timeZone: "Europe/Berlin" });
+        const pull = await toolByName("repo_open_pull_request")!.run(
+          { branch: "dev", title: args.name?.trim() || `Release ${day}`, body: args.summary?.trim() || "Release dev → main, von Ugur im Gespräch beauftragt." },
+          { ...context, projectId: project.id, repo: row.repo, taskId: undefined },
+        );
+        return { ok: true, projectId: project.id, pullRequest: pull, note: "Geöffnet, nicht gemergt: Den Merge nach main und damit die Auslieferung macht Ugur." };
+      }
+    }
+  },
+});
+
+/** A ticket by its key (UGR-42) or id. */
+async function findTicket(context: ToolContext, said: string): Promise<string> {
+  const wanted = said.trim();
+  const { findTaskIdByKey } = await import("../trace/keys.ts");
+  const id = /^[0-9a-f-]{36}$/.test(wanted) ? wanted : await findTaskIdByKey(context.env, context.tenantId, wanted);
+  const row = id ? await context.env.DB.prepare("SELECT id FROM tasks WHERE tenant_id = ? AND id = ?").bind(context.tenantId, id).first<{ id: string }>() : null;
+  if (!row) throw new Error(`Kein Ticket „${wanted}“. Nenne den Schlüssel (UGR-42) aus situation oder team_status.`);
+  return row.id;
+}
+
+const controlTicket = defineTool({
+  name: TICKET_CONTROL,
+  description:
+    "Steuert ein Ticket in Ugurs Auftrag: start (Team übernimmt), quick (Schnellauftrag), retry (gescheiterten Ablauf wiederholen), cancel (Ablauf abbrechen), team (Schnellauftrag ans Team), accept (abnehmen: mergt den Pull Request).",
+  input: z.object({ action: z.enum(TICKET_ACTIONS), ticket: z.string().min(2).max(64).describe("UGR-42 oder ID") }),
+  requiresApproval: true,
+  async run(args, context) {
+    const taskId = await findTicket(context, args.ticket);
+    // Loaded here: the workflow engine imports the tool registry.
+    const flow = await import("../workflow/engine.ts");
+    const caller = { actor: actor(context), tenantId: context.tenantId, scopes: ["organization:write", "github:write"], name: "Assistent" };
+    try {
+      if (args.action === "accept") {
+        const done = await flow.completeDelivery(context.env, { ...caller, actor: `${caller.actor} im Auftrag des Owners` }, taskId);
+        return done.merged ? { ok: true, merged: true } : { ok: false, merged: false, problem: done.note ?? "Nicht gemergt." };
+      }
+      if (args.action === "retry") await flow.retryDelivery(context.env, caller, taskId);
+      else if (args.action === "cancel") await flow.cancelDelivery(context.env, caller, taskId);
+      else if (args.action === "team") await flow.escalateToTeam(context.env, caller, taskId);
+      else await flow.startDelivery(context.env, caller, taskId, args.action === "quick" ? "quick" : "delivery");
+      return { ok: true, ticket: args.ticket, action: args.action };
+    } catch (error) {
+      if (error instanceof flow.WorkflowError) return { error: error.message };
+      throw error;
     }
   },
 });
@@ -142,4 +196,4 @@ const decideApprovals = defineTool({
   },
 });
 
-export const authorityTools: Tool[] = [manageProject, decideApprovals];
+export const authorityTools: Tool[] = [manageProject, controlTicket, decideApprovals];

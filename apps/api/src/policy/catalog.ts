@@ -22,6 +22,7 @@ export type ActionClass =
   | "deps"
   | "pipeline"
   | "release"
+  | "merge"
   | "project"
   | "rules"
   | "publish"
@@ -52,6 +53,9 @@ export const CLASSES: Record<ActionClass, ClassRule> = {
   deps: { label: "Abhängigkeiten ändern", levels: { manual: "approve", balanced: "approve", high: "approve", max: "allow" } },
   pipeline: { label: "CI/CD, Deploy-Konfiguration, Anmeldung, Freigaberegeln", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
   release: { label: "Release-PR nach main", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
+  // ADR 0073: accepting a ticket is its merge. The platform does it by itself from "max" on (AUTOMATIONS.merge,
+  // workflow/complete.ts, with all of its checks); the Assistent does it on the owner's word (ticket_control).
+  merge: { label: "Ticket abnehmen: Pull Request mergen", levels: { manual: "approve", balanced: "approve", high: "approve", max: "allow" } },
   project: { label: "Projekte und Repositories anlegen, verbinden oder entfernen", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
   // ADR 0073: the rules themselves. Only the Assistent has a tool for it, and it runs only on the owner's word.
   rules: { label: "Betriebsart und Autonomie eines Projekts ändern", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
@@ -113,7 +117,8 @@ const TOOL_CLASSES: Record<string, ActionClass[]> = {
   preview_deploy: ["preview"],
   project_register: ["project"],
   repo_create: ["project"],
-  project_manage: ["project", "rules"],
+  project_manage: ["release", "project", "rules"],
+  ticket_control: ["work", "merge"],
 };
 
 /** What an agent with these tools can do at all, in the order of the catalog. Everybody reads. */
@@ -184,8 +189,14 @@ export function classify(tool: string, args: Record<string, unknown>, writeMode:
     case "project_manage": {
       const action = String(args.action ?? "?");
       const subject = [args.project, args.repo, args.name].filter((part) => typeof part === "string" && part).join(", ");
+      if (action === "release") return { class: "release", detail: `Pull Request dev → main: ${subject}` };
       if (action === "mode") return { class: "rules", detail: `Betriebsart „${String(args.mode ?? "?")}“: ${subject}` };
       return { class: "project", detail: `Projekt ${action}: ${subject}` };
+    }
+    case "ticket_control": {
+      const action = String(args.action ?? "?");
+      if (action === "accept") return { class: "merge", detail: `Ticket abnehmen: ${String(args.ticket ?? "?")}` };
+      return { class: "work", detail: `Ticket ${action}: ${String(args.ticket ?? "?")}` };
     }
     default:
       return { class: "read", detail: tool };

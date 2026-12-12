@@ -3,7 +3,7 @@ import type { Env } from "../env.ts";
 import { decryptSecret, encryptSecret, keyStoreConfigured } from "../models/credentials.ts";
 import { answerOwnerQuestions } from "../work/initiatives.ts";
 import { goalProgress } from "../projects/progress.ts";
-import { type InboxCard, ownerInbox } from "./inbox.ts";
+import { APPROVAL_ANSWERS, type InboxCard, ownerInbox } from "./inbox.ts";
 import { allowedEndpoint, generateVapidKeys, type PushTarget, sendPush, type VapidKeys } from "./web-push.ts";
 
 /**
@@ -83,6 +83,8 @@ export interface PushMessage {
   url: string;
   tag: string;
   answer?: { cardId: string; label: string; value: string };
+  /** The buttons of an approval: each answers the card with its value (at most two fit a notification). */
+  choices?: { cardId: string; label: string; value: string }[];
 }
 
 export function cardMessage(card: InboxCard): PushMessage {
@@ -96,6 +98,7 @@ export function cardMessage(card: InboxCard): PushMessage {
     url: card.href,
     tag: card.id,
     ...(recommended ? { answer: { cardId: card.id, label: recommended, value: recommended } } : {}),
+    ...(card.kind === "approval" ? { choices: card.options.slice(0, 2).map((option) => ({ cardId: card.id, label: option, value: option })) } : {}),
   };
 }
 
@@ -224,8 +227,19 @@ export async function testPush(env: Env, tenantId: string, fetcher?: typeof fetc
   return deliver(env, tenantId, [{ title: "Benachrichtigungen sind an", body: "So erreicht dich das Office, wenn etwas auf dich wartet.", url: "/settings/notifications", tag: "test" }], fetcher);
 }
 
-/** One tap on a notification: the recommended answer to an open question. Only questions; approvals need the office. */
-export async function answerCard(env: Env, caller: Caller, cardId: unknown, answer: unknown): Promise<{ open: number }> {
+/** One tap on a notification: the recommended answer to an open question, or the yes or no to an approval. */
+export async function answerCard(env: Env, caller: Caller, cardId: unknown, answer: unknown): Promise<{ open: number; ok?: boolean; outcome?: string }> {
+  const approval = typeof cardId === "string" ? cardId.match(/^a:([\w-]{1,64})$/) : null;
+  if (approval) {
+    const said = typeof answer === "string" ? answer.trim() : "";
+    if (!(APPROVAL_ANSWERS as readonly string[]).includes(said)) throw new PushError("Eine Freigabe wird erteilt oder abgelehnt.");
+    // Loaded here: the decision reaches the tool registry and the workflow engine.
+    const { decideApproval } = await import("../approval-decision.ts");
+    const decided = await decideApproval(env, caller, approval[1] ?? "", said === APPROVAL_ANSWERS[0]);
+    if (decided.status !== 200) throw new PushError(decided.error, decided.status);
+    const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM approvals WHERE tenant_id = ? AND status = 'pending' AND (expires_at IS NULL OR expires_at > unixepoch())").bind(caller.tenantId).first<{ n: number }>();
+    return { open: left?.n ?? 0, ok: decided.approved ? decided.ok : true, outcome: decided.outcome.slice(0, 300) };
+  }
   const match = typeof cardId === "string" ? cardId.match(/^q:([0-9a-f-]{36})$/) : null;
   if (!match || typeof answer !== "string" || !answer.trim()) throw new PushError("Nur eine offene Frage lässt sich so beantworten.");
   const question = await env.DB.prepare("SELECT initiative_id, kind, options, answer FROM owner_questions WHERE tenant_id = ? AND id = ?")

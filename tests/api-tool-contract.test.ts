@@ -22,8 +22,8 @@ import { ToolInputError, type ToolContext } from "../apps/api/src/tools/port.ts"
 // +serves and enabler on each ticket of plan_submit (Planungs-Pipeline PL4, 08.12.2026): 15,971.
 // +project_manage and approvals_decide (ADR 0073, 12.12.2026), only in the Assistent's conversations and only while the
 // owner's mandate is on: he manages projects and decides the team's approvals on Ugur's word, one tool with an action
-// instead of seven: 17,315.
-const SPEC_BUDGET_CHARS = 17_400;
+// instead of seven: 17,315. +ticket_control and the release action, under the same conditions: 17,910.
+const SPEC_BUDGET_CHARS = 18_000;
 
 describe("tool contract", () => {
   it("every registered tool is defined with a schema and a unique name", () => {

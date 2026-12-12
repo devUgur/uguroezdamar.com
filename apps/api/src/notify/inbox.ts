@@ -30,6 +30,9 @@ export interface InboxCard {
   href: string;
 }
 
+/** The two answers to an approval card, in the words of its buttons. */
+export const APPROVAL_ANSWERS = ["Erteilen", "Ablehnen"] as const;
+
 const clip = (text: string | null | undefined, max: number): string | null => {
   const value = (text ?? "").replace(/\s+/g, " ").trim();
   if (!value) return null;
@@ -90,8 +93,9 @@ export async function ownerInbox(env: Env, tenantId: string): Promise<InboxCard[
       projectName: row.project_name,
       subject: row.title ?? row.action,
       question: clip(row.summary, 400) ?? `Freigabe für ${row.action}`,
-      // An approval is decided in the office, where its preview and warnings are; one tap from a lock screen is too little.
-      options: [],
+      // Decided with one tap (owner, 12.12.2026, ADR 0073): the card names the action and its risk; the preview and
+      // the warnings stay one tap away in the office.
+      options: [...APPROVAL_ANSWERS],
       recommendation: null,
       consequence: clip(row.risk ? `Risiko: ${row.risk}. Ohne Entscheidung verfällt die Anfrage.` : "Ohne Entscheidung verfällt die Anfrage.", 300),
       since: row.created_at,

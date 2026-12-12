@@ -1,6 +1,7 @@
 /*
  * The office's service worker (PL6): shows the inbox's pushes and opens the card that was tapped. A question with a
- * recommendation gets a button that answers it right away, through the office's own route (the session cookie).
+ * recommendation gets a button that answers it right away, an approval two (grant, refuse), through the office's own
+ * route (the session cookie).
  */
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
@@ -12,13 +13,18 @@ self.addEventListener("push", (event) => {
   } catch {
     // An unreadable message still says that something waits.
   }
-  const actions = message.answer ? [{ action: "answer", title: `Empfehlung: ${message.answer.label}` }] : [];
+  const choices = Array.isArray(message.choices) ? message.choices.slice(0, 2) : [];
+  const actions = choices.length
+    ? choices.map((choice, index) => ({ action: `choice:${index}`, title: choice.label }))
+    : message.answer
+      ? [{ action: "answer", title: `Empfehlung: ${message.answer.label}` }]
+      : [];
   event.waitUntil(
     self.registration.showNotification(message.title, {
       body: message.body,
       tag: message.tag,
       renotify: false,
-      data: { url: message.url, answer: message.answer ?? null },
+      data: { url: message.url, answer: message.answer ?? null, choices },
       actions,
     }),
   );
@@ -38,9 +44,11 @@ async function openOffice(url) {
 }
 
 self.addEventListener("notificationclick", (event) => {
-  const { url, answer } = event.notification.data ?? {};
+  const { url, answer: recommended, choices } = event.notification.data ?? {};
   event.notification.close();
-  if (event.action === "answer" && answer) {
+  const picked = event.action.startsWith("choice:") ? (choices ?? [])[Number(event.action.slice(7))] : null;
+  const answer = picked ?? (event.action === "answer" ? recommended : null);
+  if (answer) {
     event.waitUntil(
       fetch("/inbox/answer", {
         method: "POST",
@@ -50,7 +58,7 @@ self.addEventListener("notificationclick", (event) => {
       })
         .then((response) =>
           response.ok
-            ? self.registration.showNotification("Beantwortet", { body: answer.value, tag: answer.cardId })
+            ? self.registration.showNotification(picked ? "Entschieden" : "Beantwortet", { body: answer.value, tag: answer.cardId })
             : openOffice(url),
         )
         .catch(() => openOffice(url)),
