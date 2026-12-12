@@ -20,7 +20,8 @@ import { ModelRouter, type FailedAttempt, type PinnedModel, type RoutedResult } 
 import { TALK_ALIAS } from "../models/config.ts";
 import { OWNER_TENANT } from "../tenancy.ts";
 import { BudgetExhausted, SubrequestBudget } from "./budget.ts";
-import { HEARTBEAT_MS, HISTORY_LIMIT, MAX_RESUMES, STALE_RUN_MS, STALL_MS } from "./limits.ts";
+import { HEARTBEAT_MS, HISTORY_LIMIT, MAX_RESUMES, runLimitReason, STALE_RUN_MS, STALL_MS } from "./limits.ts";
+import { tierAbove } from "../intelligence/task-intelligence.ts";
 import { DeltaBuffer } from "./delta-buffer.ts";
 import { finishTaskRun } from "./task-outcome.ts";
 import { SUMMARY, ThreadMemory } from "./thread-memory.ts";
@@ -180,6 +181,8 @@ const ASKED = "asked";
 const FOREIGN = "foreign";
 /** The owner's own last messages, verbatim: what an action under the mandate is checked against (policy/intent.ts). */
 const ORDERS = "orders";
+/** The event id of the owner's last message in this conversation: the order its runs follow from (work/order.ts, E12). */
+const ORDER_ID = "orderId";
 /** Notes of the platform that came while a run was going (orchestration plan O2); they follow its answer. */
 const NOTICES = "notices";
 /** Private repositories whose content entered this thread (legacy: true); see ToolContext.markPrivate. */
@@ -211,7 +214,7 @@ export class ThreadRuntime implements AgentRuntimePort {
   }
 
   async chat(input: ChatInput): Promise<Accepted> {
-    await emit(this.env, {
+    const said = await emit(this.env, {
       tenantId: input.tenantId,
       threadId: input.threadId,
       agentId: input.agentId,
@@ -230,6 +233,7 @@ export class ThreadRuntime implements AgentRuntimePort {
     }
     // His own words begin or join the run: from here on it acts on his order. Anything else that begins a run takes it away.
     if (input.owner) {
+      if (!input.taskId && said.id) await this.state.put(ORDER_ID, said.id);
       await this.state.put(ASKED, true);
       await this.state.delete(FOREIGN);
       // Kept apart from the history: there the platform's notes are "user" messages too, here are only his words.
@@ -653,7 +657,8 @@ export class ThreadRuntime implements AgentRuntimePort {
         await this.scheduler.wakeAt(Date.now() + 200);
         return;
       }
-      if (run.runId) await finishRun(this.env, run.tenantId, run.runId, outcome.kind === "done" ? "done" : "failed", { steps: run.steps, stages: run.stages + 1, outcome: outcome.reply });
+      // A run that used up its steps is no failure of a model or a tool: the ledger says so (E12).
+      if (run.runId) await finishRun(this.env, run.tenantId, run.runId, outcome.kind === "done" ? "done" : outcome.stepLimit ? "step_limit" : "failed", { steps: run.steps, stages: run.stages + 1, outcome: outcome.reply });
       const hasQueuedMessage = ((await this.state.get<string[]>(INBOX)) ?? []).length > 0;
       if (run.taskId && !hasQueuedMessage) await finishTaskRun(this.env, run, outcome.kind === "done" ? "done" : "failed", outcome.reply);
       await this.state.delete(RUN);
@@ -671,7 +676,7 @@ export class ThreadRuntime implements AgentRuntimePort {
   }
 
   /** One stage of the loop; updates run.steps in place. */
-  private async stage(run: RunState): Promise<{ kind: "paused" } | { kind: "done" | "failed"; reply: string }> {
+  private async stage(run: RunState): Promise<{ kind: "paused" } | { kind: "done" | "failed"; reply: string; stepLimit?: boolean }> {
     const { tenantId, threadId, agentId, projectId } = run;
     const base = { tenantId, threadId, agentId, projectId, taskId: run.taskId };
     const definition = AGENTS[agentId];
@@ -738,9 +743,11 @@ export class ThreadRuntime implements AgentRuntimePort {
     const router = await ModelRouter.load(this.env, tenantId);
     const taskIntelligence = run.taskId
       ? await this.env.DB.prepare(
-          "SELECT effective_alias, model_tier, reasoning, execution_mode, review_level, escalated FROM tasks WHERE tenant_id = ? AND id = ?",
-        ).bind(tenantId, run.taskId).first<{ effective_alias: string; model_tier: string; reasoning: string; execution_mode: string; review_level: string; escalated: number }>()
+          "SELECT effective_alias, model_tier, reasoning, execution_mode, review_level, escalated, order_id FROM tasks WHERE tenant_id = ? AND id = ?",
+        ).bind(tenantId, run.taskId).first<{ effective_alias: string; model_tier: string; reasoning: string; execution_mode: string; review_level: string; escalated: number; order_id: number | null }>()
       : null;
+    // The order this run follows from: its ticket's, or the owner's last message in this conversation (E12).
+    const orderId = run.taskId ? (taskIntelligence?.order_id ?? null) : ((await this.state.get<number>(ORDER_ID)) ?? null);
     // The planner keeps its own model (ADR 0058, B3): the initiative's classification is about the wish, not the plan.
     const effectiveAlias = definition.modelAlias === "planner-strong" ? definition.modelAlias : taskIntelligence?.effective_alias || definition.modelAlias;
     const effectiveEffort = settings.effort
@@ -778,6 +785,7 @@ export class ThreadRuntime implements AgentRuntimePort {
         return Boolean(held() && ownerMandate.inherit && orderCovered) || undefined;
       },
       taskId: run.taskId,
+      orderId,
       threadId,
       projectId,
       repo,
@@ -857,7 +865,8 @@ export class ThreadRuntime implements AgentRuntimePort {
             privateContent: strict,
             // The ticket's class steers how much quality the automatic modes ask for (ADR 0066).
             // A model that twice could not form a call leaves the rest of the run to the best class (E9).
-            tier: own ? (raisedTier ?? taskIntelligence?.model_tier ?? null) : null,
+            // A ticket that needed rework runs a class higher in the cloud too, as on a machine (nodes/port.ts, E11).
+            tier: own ? (raisedTier ?? (taskIntelligence?.escalated === 1 ? tierAbove(taskIntelligence.model_tier) : taskIntelligence?.model_tier) ?? null) : null,
             // Work on a task (a workflow step, a ticket) needs a model that can work with tools; a weak one loops.
             floor: own && Boolean(run.taskId),
             freeOnly: Boolean(freeOnly),
@@ -1073,7 +1082,8 @@ export class ThreadRuntime implements AgentRuntimePort {
         const next = event.type === "message" && conversation ? (offered.length ? offered : optionsFromSituation(situationSteps)) : [];
         await emit(this.env, {
           ...base,
-          ...(event.type === "message" && typeof data.text === "string" ? { ...event, data: { ...data, text: noticed(data.text), ...(next.length ? { next, ...(offered.length && question ? { nextQuestion: question } : {}) } : {}) }, runId: run.runId } : event),
+          ...(event.type === "message" && typeof data.text === "string" ? { ...event, data: { ...data, text: noticed(data.text), ...(next.length ? { next, ...(offered.length && question ? { nextQuestion: question } : {}) } : {}) } } : event),
+          runId: run.runId,
         });
         if (event.type === "tool_call") {
           toolArgs.set(String(data.tool), typeof data.args === "string" ? data.args : JSON.stringify(data.args ?? ""));
@@ -1096,6 +1106,12 @@ export class ThreadRuntime implements AgentRuntimePort {
       delta: (step, text) => deltas.push(step, text),
       interjection: run.taskId ? undefined : () => this.interjection(),
       struggling: () => { raisedTier = "T4"; },
+      overLimit: async () => {
+        if (!run.runId) return null;
+        const spent = await this.env.DB.prepare("SELECT tokens_in, cost_usd FROM runs WHERE tenant_id = ? AND id = ?").bind(tenantId, run.runId).first<{ tokens_in: number; cost_usd: number }>();
+        // No budget event: the office shows that as a failed run, and this one still delivers its last round.
+        return spent ? runLimitReason({ tokensIn: spent.tokens_in, costUsd: spent.cost_usd }) : null;
+      },
       stepsDone: run.steps,
       maxSteps: stepsOf(settings),
       finalTools: conversation ? [CHOICES_TOOL] : [],
@@ -1103,7 +1119,7 @@ export class ThreadRuntime implements AgentRuntimePort {
     await deltas.flush();
     run.steps = outcome.steps;
     if (outcome.kind === "paused") return { kind: "paused" };
-    return outcome.kind === "done" ? { kind: "done", reply: outcome.reply } : { kind: "failed", reply: outcome.reply };
+    return outcome.kind === "done" ? { kind: "done", reply: outcome.reply } : { kind: "failed", reply: outcome.reply, ...(outcome.kind === "step_limit" ? { stepLimit: true } : {}) };
   }
 
   /** The machine whose developer this conversation is with; null for the cloud. */
@@ -1117,7 +1133,13 @@ export class ThreadRuntime implements AgentRuntimePort {
   private async openRun(run: RunState): Promise<RunState> {
     const runId = run.runId ?? crypto.randomUUID();
     const kind = !run.taskId ? "chat" : run.agentId === "reviewer" ? "review" : "task";
-    await startRun(this.env, { id: runId, tenantId: run.tenantId ?? OWNER_TENANT, agentId: run.agentId, projectId: run.projectId, threadId: run.threadId, taskId: run.taskId, kind, startedAt: run.startedAt });
+    const tenantId = run.tenantId ?? OWNER_TENANT;
+    const orderId = run.runId
+      ? null
+      : run.taskId
+        ? ((await this.env.DB.prepare("SELECT order_id FROM tasks WHERE tenant_id = ? AND id = ?").bind(tenantId, run.taskId).first<{ order_id: number | null }>().catch(() => null))?.order_id ?? null)
+        : ((await this.state.get<number>(ORDER_ID)) ?? null);
+    await startRun(this.env, { id: runId, tenantId, agentId: run.agentId, projectId: run.projectId, threadId: run.threadId, taskId: run.taskId, kind, startedAt: run.startedAt, orderId });
     return { ...run, runId };
   }
 
@@ -1128,7 +1150,7 @@ export class ThreadRuntime implements AgentRuntimePort {
 }
 
 /** The keyed values a thread keeps besides its messages; moved along when a thread changes host (R6a). */
-export const THREAD_VALUES = [RUN, INBOX, SUMMARY, PRIVATE_THREAD, NOTICES, VOICE, ASKED, FOREIGN, ORDERS] as const;
+export const THREAD_VALUES = [RUN, INBOX, SUMMARY, PRIVATE_THREAD, NOTICES, VOICE, ASKED, FOREIGN, ORDERS, ORDER_ID] as const;
 
 /** The window the portal shows: the last messages, never opening with tool results whose call fell outside it. */
 function visibleWindow(messages: ChatMessage[]): ChatMessage[] {

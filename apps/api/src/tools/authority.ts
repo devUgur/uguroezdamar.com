@@ -1,3 +1,4 @@
+import { linkOrder } from "../work/order.ts";
 import { AGENTS } from "../agents/registry.ts";
 import { EFFORTS, loadAgentSettings, saveAgentSettings } from "../agents/settings.ts";
 import { defineTool, z } from "../core/tool.ts";
@@ -164,6 +165,7 @@ const controlTicket = defineTool({
       else {
         // Marked before it starts, so the first step is already placed and decided at the ticket's level.
         if (context.ownerOrder) await markOrdered(context.env.DB, context.tenantId, taskId);
+        await linkOrder(context.env.DB, context.tenantId, taskId, context.orderId);
         await flow.startDelivery(context.env, caller, taskId, args.action === "quick" ? "quick" : "delivery");
       }
       return { ok: true, ticket: args.ticket, action: args.action };

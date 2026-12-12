@@ -23,6 +23,8 @@ export interface RunStart {
   /** A coding CLI on a machine did the run: which one, and behind which account (ADR 0057). */
   coder?: string;
   account?: { label: string; mode: string };
+  /** The owner's order this run follows from: the event of his message (work/order.ts, E12). */
+  orderId?: number | null;
 }
 
 export interface ModelCallRecord {
@@ -81,8 +83,8 @@ async function safely(what: string, work: () => Promise<unknown>): Promise<void>
 
 export function startRun(env: Env, run: RunStart): Promise<void> {
   return safely("start run", () =>
-    env.DB.prepare("INSERT OR IGNORE INTO runs (id, tenant_id, agent_id, project_id, thread_id, task_id, kind, started_at, seat_id, coder, account, account_mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(run.id, run.tenantId, run.agentId, run.projectId || null, run.threadId ?? null, run.taskId ?? null, run.kind, run.startedAt, run.seatId ?? null, run.coder ?? null, run.account?.label ?? null, run.account?.mode ?? null)
+    env.DB.prepare("INSERT OR IGNORE INTO runs (id, tenant_id, agent_id, project_id, thread_id, task_id, kind, started_at, seat_id, coder, account, account_mode, order_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(run.id, run.tenantId, run.agentId, run.projectId || null, run.threadId ?? null, run.taskId ?? null, run.kind, run.startedAt, run.seatId ?? null, run.coder ?? null, run.account?.label ?? null, run.account?.mode ?? null, run.orderId ?? null)
       .run(),
   );
 }

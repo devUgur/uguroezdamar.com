@@ -35,6 +35,8 @@ export interface ToolContext {
    * creates or starts is marked (policy/mandate.ts, markOrdered). Only the Assistent's conversation ever sets it.
    */
   ownerOrder?: boolean;
+  /** The order this run follows from (work/order.ts, E12): a ticket it creates or starts is tied to it. */
+  orderId?: number | null;
   /** The choice that goes under this run's answer (flow-plan.md, K4); only conversations take one. */
   offerChoices?: (options: NextOption[], question?: string) => void;
   /** The situation's next steps, read in this run: the choice when the agent offers none. */

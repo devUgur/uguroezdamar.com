@@ -71,6 +71,11 @@ export interface LoopDeps {
    * may give the rest of the run to a stronger model. Called once per run.
    */
   struggling?: () => void;
+  /**
+   * Asked before every step: why the run has to end now (its token or cost limit, E11), or null. With a reason the
+   * step is the last one: no tools, the model delivers what it has and says what is open.
+   */
+  overLimit?: () => Promise<string | null>;
   /** Steps already taken in earlier stages of this run. */
   stepsDone: number;
   /**
@@ -167,13 +172,16 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
     if (deps.budget.remaining < STEP_RESERVE) return { kind: "paused", steps: step };
     step += 1;
     await deps.emit({ type: "thinking", data: { step } });
+    const over = wrapUp ? null : ((await deps.overLimit?.().catch(() => null)) ?? null);
+    if (over) wrapUp = true;
     const last = specs.length > 0 && (wrapUp || step === deps.maxSteps);
+    const finalRound: ChatMessage = over ? { role: "user", content: `${over} ${FINAL.content}` } : FINAL;
 
     let turn: ModelTurn;
     try {
       const cutIn = (await deps.interjection?.()) ?? null;
       // The owner spoke into the run: his words count, not the reminder to do what was announced before them.
-      const reminder = [...(last ? [FINAL] : nudgeNext && !cutIn ? [NUDGE] : []), ...(answered && !cutIn ? [OFFER_AGAIN] : []), ...(cutIn ? [cutIn] : [])];
+      const reminder = [...(last ? [finalRound] : nudgeNext && !cutIn ? [NUDGE] : []), ...(answered && !cutIn ? [OFFER_AGAIN] : []), ...(cutIn ? [cutIn] : [])];
       nudgeNext = false;
       turn = await deps.model(
         { messages: [deps.system, ...(await deps.history.recent()), ...reminder], tools: specs, ...(last ? { toolChoice: "none" as const } : {}) },

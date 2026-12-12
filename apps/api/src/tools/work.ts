@@ -1,3 +1,4 @@
+import { linkOrder } from "../work/order.ts";
 import { createTask, TASK_STATUSES } from "../work/tasks.ts";
 import { createInitiative } from "../work/initiatives.ts";
 import { duplicateNote } from "../work/similar.ts";
@@ -83,6 +84,7 @@ const taskCreate = defineTool({
       { ...args, projectId: context.projectId, parentId, seatId: seat?.seat_id ?? undefined },
     );
     if ("error" in created) throw new ToolInputError(created.error);
+    await linkOrder(context.env.DB, context.tenantId, created.task.id, context.orderId);
     return { id: created.task.id, kind: created.task.kind, parentId: created.task.parentId, status: created.task.status, title: created.task.title, projectId: created.task.projectId, ...(created.task.seatId ? { seatId: created.task.seatId } : {}) };
   },
 });
@@ -240,6 +242,7 @@ const initiativeStart = defineTool({
       brief: args.brief,
     });
     if ("error" in result) throw new ToolInputError(result.error);
+    await linkOrder(context.env.DB, context.tenantId, result.initiativeId, context.orderId);
     return { initiativeId: result.initiativeId, note: "Das Team plant jetzt; Ugur sieht den Stand im Office unter Vorhaben." };
   },
 });

@@ -5,6 +5,7 @@ import { emit } from "./events.ts";
 import { serverToolByName } from "./mcp/servers.ts";
 import { continueAfterApproval, followUpIn } from "./nodes/implement.ts";
 import { SubrequestBudget } from "./runtime/budget.ts";
+import { recordToolCall } from "./usage/ledger.ts";
 import { threadObjectName } from "./tenancy.ts";
 import { commitWaitingFor } from "./tools/github.ts";
 import { toolByName } from "./tools/registry.ts";
@@ -83,6 +84,7 @@ export async function decideApproval(env: Env, caller: Caller, id: string, appro
   let ok = false;
   let carried: unknown = null;
   if (approve) {
+    const began = Date.now();
     // A built-in tool, or one of a server the owner connected (mcp/servers.ts).
     const tool = toolByName(row.action) ?? (await serverToolByName(env, caller.tenantId, row.action).catch(() => undefined));
     try {
@@ -96,6 +98,9 @@ export async function decideApproval(env: Env, caller: Caller, id: string, appro
       outcome = `Fehler: ${error instanceof Error ? error.message : String(error)}`;
       await env.DB.prepare("/* tenant:parent */ UPDATE approvals SET status = 'failed' WHERE id = ?").bind(id).run();
     }
+    // The action ran now, not when it was asked for: the ledger had only the request (efficiency plan E12). The
+    // approval's id ties both lines together.
+    await recordToolCall(env, { tenantId: caller.tenantId, agentId: row.agent_id, projectId: details.projectId, tool: row.action, argsPreview: JSON.stringify(details.args ?? {}).slice(0, 600), ok, approvalId: id, durationMs: Date.now() - began, resultPreview: outcome.slice(0, 600) });
   }
 
   await emit(env, {

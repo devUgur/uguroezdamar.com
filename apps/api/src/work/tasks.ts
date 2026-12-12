@@ -45,6 +45,7 @@ type Priority = (typeof PRIORITIES)[number];
 export interface TaskRow {
   id: string;
   owner_order?: number | null;
+  order_id?: number | null;
   kind?: string;
   role?: string | null;
   project_id: string | null;
@@ -170,6 +171,8 @@ function asTask(row: TaskRow) {
     updatedAt: row.updated_at,
     // When the owner ordered it through the Assistent (ADR 0073); such a ticket works at the level "max".
     ownerOrder: row.owner_order ?? null,
+    // The event of the owner's message this ticket follows from (work/order.ts, E12).
+    orderId: row.order_id ?? null,
     completionNote: row.completion_note,
     completedBy: row.completed_by,
     completedAt: row.completed_at,
@@ -308,6 +311,8 @@ export async function createTask(env: Env, caller: Caller, input: Record<string,
       caller.tenantId, projectId,
     ),
     ...(seatId ? [env.DB.prepare("UPDATE tasks SET seat_id = ? WHERE tenant_id = ? AND id = ?").bind(seatId, caller.tenantId, id)] : []),
+    // The order a ticket came from travels down the plan: epics and tickets take their parent's (work/order.ts, E12).
+    ...(parentId ? [env.DB.prepare("UPDATE tasks SET order_id = (SELECT p.order_id FROM tasks p WHERE p.tenant_id = ? AND p.id = ?) WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, parentId, caller.tenantId, id)] : []),
     ...dependsOn.map((dependency) => env.DB.prepare("INSERT OR IGNORE INTO task_dependencies (tenant_id, task_id, depends_on) VALUES (?, ?, ?)").bind(caller.tenantId, id, dependency)),
   ]);
   const task = await loadTask(env, caller.tenantId, id);

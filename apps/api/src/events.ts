@@ -149,8 +149,8 @@ export async function emit(env: Env, given: AgentEvent): Promise<StoredEvent> {
     if (by) event.data = { ...(event.data as Record<string, unknown>), by };
   }
   const row = await env.DB.prepare(
-    `INSERT INTO events (tenant_id, agent_id, thread_id, task_id, project_id, type, data, tokens_in, tokens_out, cost_usd)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO events (tenant_id, agent_id, thread_id, task_id, project_id, type, data, tokens_in, tokens_out, cost_usd, run_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      RETURNING id, ts, (SELECT sockets FROM live_presence WHERE hub = ?) AS listeners, (SELECT office FROM live_presence WHERE hub = ?) AS watchers,
        (SELECT seat_id FROM threads WHERE tenant_id = ? AND id = ?) AS seat`,
   )
@@ -165,6 +165,8 @@ export async function emit(env: Env, given: AgentEvent): Promise<StoredEvent> {
       event.tokensIn ?? 0,
       event.tokensOut ?? 0,
       event.costUsd ?? 0,
+      // The run that wrote the event (efficiency plan E12): a step's events are found without guessing by time.
+      runId ?? null,
       hubObjectName(event.tenantId),
       hubObjectName(event.tenantId),
       event.tenantId,
