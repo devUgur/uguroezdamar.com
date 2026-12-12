@@ -83,8 +83,21 @@ Der Assistent liest Repositories und Webinhalte. Text darin kann versuchen, ihm 
 - Ein Lauf, den nicht der Owner begonnen hat, trägt weder die Werkzeuge noch die Vollmacht. Das nimmt den Fall, dass ein Ergebnis der Plattform oder eines anderen Agenten den Assistenten ohne neues Wort des Owners handeln lässt. Untergeschobener Text in einem Lauf, den der Owner begonnen hat, bleibt das Restrisiko.
 - Ein Schalter nimmt alles zurück.
 
+### 8. Ein Auftrag geht mit dem Ticket
+
+Bis hierher galt das Wort des Owners nur für das, was der Assistent selbst tut. Gab er Arbeit weiter, galt für die Rolle die Betriebsart des Projekts: In „Begleitet“ wartete das Ticket auf Karten und auf den Merge, obwohl der Owner es gerade bestellt hatte.
+
+- **Kennzeichen:** `tasks.owner_order` (Migration 0087) trägt, wann der Owner das Ticket bestellt hat. Gesetzt wird es an genau zwei Stellen, und nur in einem Lauf, der die Vollmacht trägt (`ToolContext.ownerOrder`): wenn der Assistent mit `delegate` ein Ticket an Entwickler oder DevOps gibt (`work/delegation.ts`) und wenn er eines mit `ticket_control` startet (`start`, `quick`). Kein anderes Werkzeug, keine Route und kein anderer Agent setzt es.
+- **Wirkung:** `ticketLevel` (`policy/mandate.ts`) gibt für ein solches Ticket die Stufe „max“ zurück, solange Vollmacht und Vererbung an sind; sonst die Stufe des Projekts. Die Stufe gilt an allen Stellen, die für ein Ticket entscheiden: Werkzeuge im Lauf (`thread-runtime.ts`), Umsetzung auf einem Rechner und deren Pull Request (`nodes/implement.ts`), Prüfskript nachrüsten (`verify-bootstrap.ts`) und der Merge nach bestandener QA (`workflow/complete.ts`).
+- **Was bleibt:** Die Betriebsart des Projekts ändert sich nicht; jedes andere Ticket folgt ihr weiter. Harte Klassen fragen weiter. Eine Grenze, die der Owner einem Mitarbeiter gesetzt hat, engt weiter ein (`agentLevel`). Alle Prüfungen vor dem Merge gelten (grüner Lauf, QA, Stand von `dev`), und das Repository der Plattform mergt nur der Owner.
+- **Nicht vererbt:** Eine Planung (`delegate` an den Product Owner) wird nicht gekennzeichnet. Aus einem Satz würden sonst viele Tickets mit Vollmacht; jedes Ticket eines Plans startet der Assistent einzeln, oder der Owner stellt das Projekt auf „Selbstständig“. Gespräche mit anderen Rollen und Reviews tragen sie ebenfalls nicht.
+- **Schalter:** `owner_mandates.inherit`, im Office unter der Vollmacht („Aufträge laufen bis zum Merge“), für den Owner standardmäßig an. Aus, oder Vollmacht aus, und jedes gekennzeichnete Ticket folgt sofort wieder seinem Projekt; das Kennzeichen bleibt als Nachweis stehen.
+- **Sichtbar:** Das Ticket zeigt im Office, dass es ein Auftrag an den Assistenten ist.
+
+Risiko: Die Freigabe wandert zu Läufen anderer Agenten, die der Owner nicht mehr einzeln sieht. Dagegen stehen die enge Stelle, an der das Kennzeichen entsteht (nur nach einer eigenen Nachricht des Owners), die unveränderten Prüfungen vor dem Merge und der Schalter.
+
 ## Offen
 
-- **Auftrag vererben:** Delegiert der Assistent Arbeit, gilt für die Rolle die Stufe des Projekts, nicht die Vollmacht. Heute setzt der Assistent dafür die Betriebsart (`mode`). Offen ist, ob ein Auftrag des Owners seine Freigabe an genau das daraus entstehende Ticket weitergibt.
+- **Auftrag an eine Planung:** Ein Plan aus einem Auftrag erbt nichts (Abschnitt 8). Offen ist, ob der Owner einen ganzen Plan in einem Satz bestellen kann, ohne das Projekt umzustellen.
 - **Weitere Werkzeuge:** Projektfabrik und Abbau; Werkzeuge angebundener Server. Jedes bekommt seine Klasse und fällt dann unter denselben Schalter.
 - **GitHub:** Die App hat keine Berechtigung `administration`. Ein Repository anlegen braucht weiter das persönliche Token des Owners (`AGENT_GITHUB_TOKEN`).

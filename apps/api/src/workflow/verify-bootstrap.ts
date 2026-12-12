@@ -1,6 +1,7 @@
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { loadProjectPolicy } from "../policy/engine.ts";
+import { ticketLevel } from "../policy/mandate.ts";
 import { SubrequestBudget } from "../runtime/budget.ts";
 import type { ToolContext } from "../tools/port.ts";
 import { toolByName } from "../tools/registry.ts";
@@ -93,7 +94,7 @@ export async function setUpCheck(env: Env, run: WorkflowRunRow): Promise<string 
     env.DB.prepare("SELECT repo FROM projects WHERE tenant_id = ? AND id = ?").bind(run.tenant_id, run.project_id).first<{ repo: string | null }>(),
     loadProjectPolicy(env.DB, run.tenant_id, run.project_id),
   ]);
-  if (!branch || !project?.repo || policy.level === "manual") return null;
+  if (!branch || !project?.repo || (await ticketLevel(env.DB, run.tenant_id, run.task_id, policy.level)) === "manual") return null;
   const context: ToolContext = {
     env, tenantId: run.tenant_id, agentId: "developer", threadId: run.task_id, projectId: run.project_id, taskId: run.task_id, repo: project.repo, budget: new SubrequestBudget(),
   };

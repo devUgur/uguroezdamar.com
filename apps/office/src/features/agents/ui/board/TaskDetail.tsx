@@ -144,6 +144,7 @@ export function TaskDetail({ task, agents, delivery, onChanged }: TaskDetailProp
           Gespräch zur Aufgabe öffnen
         </ThreadLink>
       ) : null}
+      {task.ownerOrder ? <p className="text-xs text-muted-foreground">Dein Auftrag an den Assistenten: läuft selbstständig bis zum Merge, solange die Vollmacht das erlaubt.</p> : null}
       {task.completionNote ? <p className="text-xs text-muted-foreground">Abnahme: {task.completionNote}</p> : null}
     </>
   );

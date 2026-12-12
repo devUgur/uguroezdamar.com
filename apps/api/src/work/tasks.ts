@@ -42,6 +42,7 @@ type Priority = (typeof PRIORITIES)[number];
 
 export interface TaskRow {
   id: string;
+  owner_order?: number | null;
   kind?: string;
   role?: string | null;
   project_id: string | null;
@@ -163,6 +164,8 @@ function asTask(row: TaskRow) {
     createdBy: row.created_by,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    // When the owner ordered it through the Assistent (ADR 0073); such a ticket works at the level "max".
+    ownerOrder: row.owner_order ?? null,
     completionNote: row.completion_note,
     completedBy: row.completed_by,
     completedAt: row.completed_at,

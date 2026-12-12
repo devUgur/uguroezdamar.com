@@ -8,6 +8,8 @@ export { LEVEL, type Level, type Policies } from "@/src/lib/permissions";
 export interface Mandate {
   enabled: boolean;
   classes: string[];
+  /** A ticket the Assistent starts on the owner's word runs by itself up to its merge; missing from an API before it. */
+  inherit?: boolean;
   version: number;
   /** What it can cover, in the order of the catalog. */
   available: { id: string; label: string; hard: boolean; hasTool: boolean }[];

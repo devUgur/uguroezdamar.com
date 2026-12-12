@@ -198,7 +198,7 @@ const delegateTool = defineTool({
     separate: z.boolean().optional(),
   }),
   async run(args, context) {
-    const done = await delegate(context.env, { tenantId: context.tenantId, agentId: context.agentId, threadId: context.threadId, projectId: context.projectId, taskId: context.taskId }, args);
+    const done = await delegate(context.env, { tenantId: context.tenantId, agentId: context.agentId, threadId: context.threadId, projectId: context.projectId, taskId: context.taskId, ownerOrder: context.ownerOrder }, args);
     if ("error" in done) return { error: done.error };
     return { ok: true, to: done.to, kind: done.kind, note: "Läuft. Sag Ugur kurz, wer es macht; biete nicht an, dasselbe noch einmal zu starten." };
   },

@@ -27,10 +27,12 @@ export async function setMandate(_: ActionState | null, form: FormData): Promise
     const toggle = field(form, "toggle");
     const classes = new Set(field(form, "classes").split(",").filter(Boolean));
     let enabled = field(form, "enabled") === "true";
+    let inherit = field(form, "inherit") === "true";
     if (toggle === "enabled") enabled = !enabled;
+    else if (toggle === "inherit") inherit = !inherit;
     else if (!/^[a-z]{2,20}$/.test(toggle)) throw new Error("Ungültige Angabe.");
     else if (!classes.delete(toggle)) classes.add(toggle);
-    await agentsApi("/api/mandate", actor, { method: "PUT", body: { enabled, classes: [...classes], version: Number(field(form, "version")) }, scopes });
+    await agentsApi("/api/mandate", actor, { method: "PUT", body: { enabled, classes: [...classes], inherit, version: Number(field(form, "version")) }, scopes });
     revalidatePath("/settings/autonomy");
     return toggle === "enabled" ? (enabled ? "Vollmacht erteilt." : "Vollmacht entzogen.") : "Vollmacht gespeichert.";
   });

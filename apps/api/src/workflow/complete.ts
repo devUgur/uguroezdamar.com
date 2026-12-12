@@ -5,6 +5,7 @@ import { mergeHold } from "../environments/incidents.ts";
 import { githubToken } from "../github/credentials.ts";
 import { AUTOMATIONS, reaches } from "../policy/catalog.ts";
 import { loadProjectPolicy } from "../policy/engine.ts";
+import { ticketLevel } from "../policy/mandate.ts";
 import { transitionTask } from "../work/transition.ts";
 import { onTicket } from "./flows.ts";
 import type { WorkflowRunRow } from "./steps.ts";
@@ -49,8 +50,9 @@ export async function completeWithoutOwner(env: Env, run: WorkflowRunRow, branch
   if (!onTicket(run.kind) || !run.project_id) return { merged: false, reason: "kein Ticket eines Projekts" };
   // Ugur's own acceptance needs no autonomy: he decides himself. Every other check below holds for him too.
   if (!acceptedBy) {
-    const policy = await loadProjectPolicy(env.DB, run.tenant_id, run.project_id);
-    if (!reaches(policy.level, AUTOMATIONS.merge.from)) return { merged: false, reason: `QA bestanden. Ein Klick auf „Passt – mergen und weiter“ merged den Pull Request; von selbst mergt das Team in der Betriebsart „Selbstständig“ (Stufe „max“, jetzt „${policy.level}“).` };
+    // A ticket the owner ordered through the Assistent is merged like one of a project at "max" (ADR 0073).
+    const level = await ticketLevel(env.DB, run.tenant_id, run.task_id, (await loadProjectPolicy(env.DB, run.tenant_id, run.project_id)).level);
+    if (!reaches(level, AUTOMATIONS.merge.from)) return { merged: false, reason: `QA bestanden. Ein Klick auf „Passt – mergen und weiter“ merged den Pull Request; von selbst mergt das Team in der Betriebsart „Selbstständig“ (Stufe „max“, jetzt „${level}“).` };
   }
   const project = await env.DB.prepare("SELECT id, repo, default_branch, write_mode FROM projects WHERE tenant_id = ? AND id = ? AND status = 'active'")
     .bind(run.tenant_id, run.project_id).first<ProjectRow>();

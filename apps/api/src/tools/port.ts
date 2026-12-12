@@ -25,6 +25,11 @@ export interface ToolContext {
    * evaluate requests answer (ADR 0033). Repositories whose project the owner set to "open" do not restrict it.
    */
   markPrivate?: (repos: string[]) => Promise<void>;
+  /**
+   * The run acts on the owner's own order, and his mandate lets a ticket inherit it (ADR 0073): a ticket this run
+   * creates or starts is marked (policy/mandate.ts, markOrdered). Only the Assistent's conversation ever sets it.
+   */
+  ownerOrder?: boolean;
   /** The choice that goes under this run's answer (flow-plan.md, K4); only conversations take one. */
   offerChoices?: (options: NextOption[], question?: string) => void;
   /** The situation's next steps, read in this run: the choice when the agent offers none. */

@@ -27,7 +27,7 @@ export function MandateBlock({ mandate, canManage }: MandateBlockProps) {
       hint="Was du dem Assistenten im Gespräch aufträgst, führt er sofort aus: Dein Wort ist die Freigabe. Das gilt nur für ihn und nur im Gespräch mit dir, nicht für das Team, nicht für Tickets und nicht für den Autopiloten. Jede Handlung steht im Verlauf."
     >
       {mandate ? (
-        <ActionForm action={setMandate} values={{ version: mandate.version, enabled: String(mandate.enabled), classes: mandate.classes.join(",") }} aria-label="Vollmacht einstellen" className="flex flex-col gap-3">
+        <ActionForm action={setMandate} values={{ version: mandate.version, enabled: String(mandate.enabled), inherit: String(mandate.inherit ?? false), classes: mandate.classes.join(",") }} aria-label="Vollmacht einstellen" className="flex flex-col gap-3">
           <InstantChoice name="toggle" value="enabled" chosen={mandate.enabled} disabled={!canManage} className={cn(choice, mandate.enabled ? "border-ring bg-card" : "border-border/60 bg-card/60 hover:border-border")}>
             <span className="flex min-w-0 flex-col gap-1">
               <span className="flex items-center gap-2 text-sm font-semibold">
@@ -65,6 +65,20 @@ export function MandateBlock({ mandate, canManage }: MandateBlockProps) {
               );
             })}
           </div>
+
+          {mandate.inherit === undefined ? null : (
+            <InstantChoice name="toggle" value="inherit" chosen={mandate.inherit} disabled={!canManage || !mandate.enabled} className={cn(choice, mandate.inherit && mandate.enabled ? "border-ring bg-card" : "border-border/60 bg-card/60 hover:border-border")}>
+              <span className="flex min-w-0 flex-col gap-1">
+                <span className="text-sm font-medium">Aufträge laufen bis zum Merge</span>
+                <span className="text-xs text-muted-foreground">
+                  {mandate.inherit
+                    ? "Ein Ticket, das der Assistent auf dein Wort startet oder an Entwickler und DevOps gibt, arbeitet selbstständig: ohne Freigabekarten, und nach bestandener Prüfung wird gemergt. Die Betriebsart des Projekts bleibt, wie sie ist."
+                    : "Ein Ticket aus deinem Auftrag folgt der Betriebsart seines Projekts."}
+                </span>
+              </span>
+              {mandate.inherit ? <CheckIcon aria-hidden className="size-4 shrink-0" /> : null}
+            </InstantChoice>
+          )}
 
           {mandate.recent?.length ? (
             <div className="flex flex-col gap-2">

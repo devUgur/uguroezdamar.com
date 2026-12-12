@@ -342,6 +342,8 @@ export interface OfficeTask {
   description: string | null;
   acceptanceCriteria: string | null;
   completionNote: string | null;
+  /** When Ugur ordered it through the Assistent (ADR 0073): it then runs by itself up to its merge. Missing in old answers. */
+  ownerOrder?: number | null;
   /** initiative → epic → story/task (ADR 0041). */
   kind: "initiative" | "epic" | "story" | "task";
   parentId: string | null;

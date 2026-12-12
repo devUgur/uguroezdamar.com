@@ -103,7 +103,7 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
   if (agent && !agent.active) throw new Error(`${AGENTS[agentId]?.name ?? agentId} ist pausiert.`);
   // Where the implementation runs is decided before anything is recorded: a step that has to wait for a machine is not
   // started at all (SeatWait; the engine parks it and starts it again when a machine is free).
-  const place = definition.produces === "code" && task.project_id ? await placeImplementation(env, caller.tenantId, task.project_id, task.seat_id ?? null, agentId) : null;
+  const place = definition.produces === "code" && task.project_id ? await placeImplementation(env, caller.tenantId, task.project_id, task.seat_id ?? null, agentId, task.id) : null;
   if (place?.where === "wait") throw new SeatWait(place.reason, place.cause);
   const threadId = crypto.randomUUID();
   // The conversation of the step before: whoever reads it learns where the work goes on (a step is its own thread).

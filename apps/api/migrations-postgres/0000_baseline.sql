@@ -113,7 +113,7 @@ CREATE TABLE tasks (
   status TEXT NOT NULL DEFAULT 'open',
   created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
   updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
-, description TEXT, acceptance_criteria TEXT, priority TEXT NOT NULL DEFAULT 'normal', story_points DOUBLE PRECISION, created_by TEXT, completion_note TEXT, completed_by TEXT, completed_at BIGINT, tenant_id TEXT NOT NULL DEFAULT 'owner', sprint_id TEXT REFERENCES sprints(id), github_issue_number BIGINT, github_issue_url TEXT, github_issue_state TEXT, github_issue_updated_at BIGINT, kind TEXT NOT NULL DEFAULT 'task' CHECK (kind IN ('initiative', 'epic', 'story', 'task')), role TEXT, task_type TEXT NOT NULL DEFAULT 'implementation', complexity TEXT NOT NULL DEFAULT 'standard', risk TEXT NOT NULL DEFAULT 'low', uncertainty TEXT NOT NULL DEFAULT 'low', required_skills TEXT NOT NULL DEFAULT '[]', capabilities TEXT NOT NULL DEFAULT '[]', context_scope TEXT NOT NULL DEFAULT '[]', model_tier TEXT NOT NULL DEFAULT 'T2', reasoning TEXT NOT NULL DEFAULT 'medium', execution_mode TEXT NOT NULL DEFAULT 'cloud', review_level TEXT NOT NULL DEFAULT 'standard', max_input_tokens BIGINT, max_output_tokens BIGINT, max_cost_usd DOUBLE PRECISION, planned_confidence DOUBLE PRECISION NOT NULL DEFAULT 0.5, classification_version BIGINT NOT NULL DEFAULT 1, manual_override BIGINT NOT NULL DEFAULT 0, effective_alias TEXT NOT NULL DEFAULT 'coder', escalated BIGINT NOT NULL DEFAULT 0, escalated_at BIGINT, seat_id TEXT, areas TEXT, base_sha TEXT, eval_round_id TEXT, number BIGINT, design BIGINT, design_pr TEXT, serves TEXT, milestone BIGINT, criterion TEXT,
+, description TEXT, acceptance_criteria TEXT, priority TEXT NOT NULL DEFAULT 'normal', story_points DOUBLE PRECISION, created_by TEXT, completion_note TEXT, completed_by TEXT, completed_at BIGINT, tenant_id TEXT NOT NULL DEFAULT 'owner', sprint_id TEXT REFERENCES sprints(id), github_issue_number BIGINT, github_issue_url TEXT, github_issue_state TEXT, github_issue_updated_at BIGINT, kind TEXT NOT NULL DEFAULT 'task' CHECK (kind IN ('initiative', 'epic', 'story', 'task')), role TEXT, task_type TEXT NOT NULL DEFAULT 'implementation', complexity TEXT NOT NULL DEFAULT 'standard', risk TEXT NOT NULL DEFAULT 'low', uncertainty TEXT NOT NULL DEFAULT 'low', required_skills TEXT NOT NULL DEFAULT '[]', capabilities TEXT NOT NULL DEFAULT '[]', context_scope TEXT NOT NULL DEFAULT '[]', model_tier TEXT NOT NULL DEFAULT 'T2', reasoning TEXT NOT NULL DEFAULT 'medium', execution_mode TEXT NOT NULL DEFAULT 'cloud', review_level TEXT NOT NULL DEFAULT 'standard', max_input_tokens BIGINT, max_output_tokens BIGINT, max_cost_usd DOUBLE PRECISION, planned_confidence DOUBLE PRECISION NOT NULL DEFAULT 0.5, classification_version BIGINT NOT NULL DEFAULT 1, manual_override BIGINT NOT NULL DEFAULT 0, effective_alias TEXT NOT NULL DEFAULT 'coder', escalated BIGINT NOT NULL DEFAULT 0, escalated_at BIGINT, seat_id TEXT, areas TEXT, base_sha TEXT, eval_round_id TEXT, number BIGINT, design BIGINT, design_pr TEXT, serves TEXT, milestone BIGINT, criterion TEXT, owner_order BIGINT,
   rowid BIGINT GENERATED ALWAYS AS IDENTITY
 );
 
@@ -617,7 +617,7 @@ CREATE TABLE owner_mandates (
   version BIGINT NOT NULL DEFAULT 1,
   updated_by TEXT,
   updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
-);
+, inherit BIGINT NOT NULL DEFAULT 1);
 
 CREATE TABLE owner_questions (
   id TEXT PRIMARY KEY,

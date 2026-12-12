@@ -8,7 +8,8 @@ import { anyStrict, effectivePolicy } from "../projects/policy.ts";
 import { ModelRouter } from "../models/router.ts";
 import { AGENTS } from "../agents/registry.ts";
 import { AUTOMATIONS, type AutonomyLevel, reaches } from "../policy/catalog.ts";
-import { agentLevel, decide, recordDecision } from "../policy/engine.ts";
+import { agentLevel, decide, loadProjectPolicy, recordDecision } from "../policy/engine.ts";
+import { ticketLevel } from "../policy/mandate.ts";
 import { SubrequestBudget } from "../runtime/budget.ts";
 import { gh } from "../tools/github.ts";
 import type { ToolContext } from "../tools/port.ts";
@@ -147,6 +148,8 @@ interface SeatQuery {
   klass?: QuotaClass;
   /** Whose autonomy decides whether a ticket may run on a machine (O3); by default the developer's. */
   agentId?: string;
+  /** The ticket, when there is one: one the owner ordered works at "max" (policy/mandate.ts, ticketLevel). */
+  taskId?: string | null;
 }
 
 /** The plan accounts' gates for one class, read once per search; a CLI on an API key is never held back by them. */
@@ -206,7 +209,7 @@ export async function findLocalSeat(env: Env, tenantId: string, projectId: strin
   }
 
   if (kind === "implement") {
-    const { level } = await agentLevel(env.DB, tenantId, projectId, query.agentId ?? "developer");
+    const { level } = await agentLevel(env.DB, tenantId, projectId, query.agentId ?? "developer", await ticketLevel(env.DB, tenantId, query.taskId, (await loadProjectPolicy(env.DB, tenantId, projectId)).level));
     if (!reaches(level, AUTOMATIONS.local.from)) return { reason: `Die Umsetzung auf Rechnern beginnt ab Autonomie „${LEVEL_WORDS[AUTOMATIONS.local.from]}“; ${query.agentId === "devops" ? "DevOps" : "der Entwickler"} steht in diesem Projekt darunter.` };
   }
 
@@ -489,7 +492,7 @@ async function underPolicy<T>(env: Env, ctx: ToolContext, follow: FollowUp, tool
     .bind(tenantId, projectId).first<{ default_branch: string | null; write_mode: string | null }>();
   if (!project) throw new Error("Projekt nicht aktiv.");
   const writeMode = project.write_mode === "dev-first" ? "dev-first" as const : "pr-only" as const;
-  const { level, projectLevel } = await agentLevel(env.DB, tenantId, projectId, workerOf(pending));
+  const { level, projectLevel } = await agentLevel(env.DB, tenantId, projectId, workerOf(pending), await ticketLevel(env.DB, tenantId, taskId, (await loadProjectPolicy(env.DB, tenantId, projectId)).level));
   const decision = decide({ tool, args, writes: true, needsProject: true, repo, level, projectLevel, writeMode });
   if (decision.decision === "allow") {
     await recordDecision(env.DB, { tenantId, runId, threadId, agentId: workerOf(pending), projectId, tool, decision });

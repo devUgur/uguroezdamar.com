@@ -9,7 +9,7 @@ import { APPROVAL_TTL_SECONDS, describeApproval } from "../approvals.ts";
 import type { Env } from "../env.ts";
 import type { ThreadHost, ThreadStorePort, SchedulerPort } from "./thread-store.ts";
 import { agentLevel, decide, loadProjectPolicy, recordDecision } from "../policy/engine.ts";
-import { ASSISTANT_TOOLS, loadMandate, mandateFor, mandateRule } from "../policy/mandate.ts";
+import { ASSISTANT_TOOLS, loadMandate, mandateFor, mandateRule, ticketLevel } from "../policy/mandate.ts";
 import { batchedLive, type LiveBatch } from "./live-batch.ts";
 import { loadGithubApp } from "../github/app-store.ts";
 import { emit } from "../events.ts";
@@ -691,10 +691,12 @@ export class ThreadRuntime implements AgentRuntimePort {
     // The project's autonomy level, read once per stage: a change by Ugur applies from the next stage on.
     const projectPolicy = await loadProjectPolicy(this.env.DB, tenantId, projectId);
     // The owner may have limited this agent below the level of the project (ADR 0054).
-    const autonomy = await agentLevel(this.env.DB, tenantId, projectId, agentId, projectPolicy.level);
+    // A ticket the owner ordered through the Assistent works at "max" (ADR 0073); a limit of this agent still narrows it.
+    const autonomy = await agentLevel(this.env.DB, tenantId, projectId, agentId, await ticketLevel(this.env.DB, tenantId, run.taskId, projectPolicy.level));
     const writeMode = project?.write_mode === "dev-first" ? "dev-first" : "pr-only";
     // The owner's mandate (ADR 0073): in a conversation with the Assistent his order is the approval.
-    const mandate = mandateFor(await loadMandate(this.env.DB, tenantId), { agentId, conversation: !run.taskId && (await this.state.get<boolean>(ASKED)) === true });
+    const ownerMandate = await loadMandate(this.env.DB, tenantId);
+    const mandate = mandateFor(ownerMandate, { agentId, conversation: !run.taskId && (await this.state.get<boolean>(ASKED)) === true });
     const budget = new SubrequestBudget();
     const router = await ModelRouter.load(this.env, tenantId);
     const taskIntelligence = run.taskId
@@ -734,6 +736,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       env: this.env,
       tenantId,
       agentId,
+      ...(mandate && ownerMandate.inherit ? { ownerOrder: true } : {}),
       taskId: run.taskId,
       threadId,
       projectId,
@@ -863,7 +866,7 @@ export class ThreadRuntime implements AgentRuntimePort {
           repo,
           projectName: project?.name ?? projectId,
           memories: definition.useProjectMemory === false ? [] : await projectMemories(this.env.DB, tenantId, projectId),
-        }) + (run.taskId ? (planTalk ?? "") : conversationRule(seat ? { ...seat, cloudReason: run.cloudReason } : null) + (mandate ? mandateRule() : "") + (spoken ? voiceRule() : "")),
+        }) + (run.taskId ? (planTalk ?? "") : conversationRule(seat ? { ...seat, cloudReason: run.cloudReason } : null) + (mandate ? mandateRule(ownerMandate.inherit) : "") + (spoken ? voiceRule() : "")),
       },
       history: {
         recent: () => this.memory.context(run.historyFrom),

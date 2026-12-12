@@ -2,6 +2,7 @@ import { AGENTS } from "../agents/registry.ts";
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
+import { markOrdered } from "../policy/mandate.ts";
 import { threadObjectName } from "../tenancy.ts";
 import { startDelivery, WorkflowError } from "../workflow/engine.ts";
 import { type DelegationRow, reportTaken, roleName } from "./delegation-report.ts";
@@ -41,6 +42,8 @@ export interface DelegateFrom {
   projectId: string;
   /** Set in a step of a flow: there is no delegating there. */
   taskId?: string;
+  /** The handover carries the owner's order (ToolContext.ownerOrder): the ticket it builds is marked. */
+  ownerOrder?: boolean;
 }
 
 export type Delegated = { id: string; to: string; kind: DelegationRow["kind"]; threadId: string | null; taskId: string | null };
@@ -102,6 +105,10 @@ async function startFlow(env: Env, caller: Caller, from: DelegateFrom, input: De
     await transitionTask(env, { tenantId: from.tenantId, taskId, from: ["backlog"], to: "ready", source: "workflow", actor: caller.actor, reason: "Weitergabe" });
   }
   const kind = input.quick ? "quick" : "delivery";
+  // A ticket that is built on the owner's word works at "max" (ADR 0073), marked before it starts so that its first
+  // step is already placed and decided at that level. Planning and reviews are not marked: a plan makes many tickets,
+  // and each of those is started on its own.
+  if (from.ownerOrder) await markOrdered(env.DB, from.tenantId, taskId);
   try {
     const started = await startDelivery(env, caller, taskId, kind);
     return { kind, taskId, threadId: started.threadId, runId: started.workflowRunId };

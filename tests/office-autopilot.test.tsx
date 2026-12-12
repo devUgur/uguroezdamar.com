@@ -59,6 +59,16 @@ describe("the mandate of the Assistent (ADR 0073)", () => {
     expect(html).toMatch(/aria-pressed="false"[^>]*value="release"|value="release"[^>]*aria-pressed="false"/);
     expect(html).toContain("Dein Wort genügt");
     expect(html).toContain("noch kein Werkzeug");
+    // An API before the inheritance: no switch for it.
+    expect(html).not.toContain("Aufträge laufen bis zum Merge");
+  });
+
+  it("shows whether an order runs up to its merge", () => {
+    const on = renderToStaticMarkup(<MandateBlock mandate={{ enabled: true, classes: ["project"], inherit: true, version: 1, available }} canManage />);
+    expect(on).toMatch(/aria-pressed="true"[^>]*value="inherit"|value="inherit"[^>]*aria-pressed="true"/);
+    expect(on).toContain("arbeitet selbstständig");
+    const off = renderToStaticMarkup(<MandateBlock mandate={{ enabled: true, classes: ["project"], inherit: false, version: 1, available }} canManage />);
+    expect(off).toContain("folgt der Betriebsart seines Projekts");
   });
 
   it("locks the classes while it is off, and says when the API does not know it", () => {

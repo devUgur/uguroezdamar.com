@@ -2,7 +2,7 @@ import { AGENTS } from "../agents/registry.ts";
 import { EFFORTS, loadAgentSettings, saveAgentSettings } from "../agents/settings.ts";
 import { defineTool, z } from "../core/tool.ts";
 import { emit } from "../events.ts";
-import { loadMandate } from "../policy/mandate.ts";
+import { loadMandate, markOrdered } from "../policy/mandate.ts";
 import { isMode, MODES } from "../policy/mode.ts";
 import { attachRepository, createRepository, detachRepository, isRepositoryRole, projectRepositories, registerProject, REPOSITORY_ROLES, unregisterProject } from "../projects/repositories.ts";
 import type { Tool, ToolContext } from "./port.ts";
@@ -157,7 +157,11 @@ const controlTicket = defineTool({
       if (args.action === "retry") await flow.retryDelivery(context.env, caller, taskId);
       else if (args.action === "cancel") await flow.cancelDelivery(context.env, caller, taskId);
       else if (args.action === "team") await flow.escalateToTeam(context.env, caller, taskId);
-      else await flow.startDelivery(context.env, caller, taskId, args.action === "quick" ? "quick" : "delivery");
+      else {
+        // Marked before it starts, so the first step is already placed and decided at the ticket's level.
+        if (context.ownerOrder) await markOrdered(context.env.DB, context.tenantId, taskId);
+        await flow.startDelivery(context.env, caller, taskId, args.action === "quick" ? "quick" : "delivery");
+      }
       return { ok: true, ticket: args.ticket, action: args.action };
     } catch (error) {
       if (error instanceof flow.WorkflowError) return { error: error.message };
