@@ -66,6 +66,11 @@ export interface LoopDeps {
    * history by then; the message returned only steers this one call and is not stored.
    */
   interjection?: () => Promise<ChatMessage | null>;
+  /**
+   * The model sent the same incomplete call twice although the error named the form (efficiency plan E9): the host
+   * may give the rest of the run to a stronger model. Called once per run.
+   */
+  struggling?: () => void;
   /** Steps already taken in earlier stages of this run. */
   stepsDone: number;
   /**
@@ -113,6 +118,9 @@ export const REPEAT_STOP = 5;
  * The same error from different calls is the same dead end (hardening plan H7, after the stuck detector of OpenHands):
  * from the third time in a row the model is told so with the result, from the fifth the run goes to its last round.
  */
+/** The same incomplete call this often: the model does not get the form, a stronger one takes over (E9). */
+export const SAME_ERROR_RAISE = 2;
+const INCOMPLETE = "Rufe das Werkzeug mit vollständigen Argumenten erneut auf.";
 export const SAME_ERROR_HINT = 3;
 export const SAME_ERROR_STOP = 5;
 const SAME_ERROR = "Derselbe Fehler zum wiederholten Mal: Dieser Weg führt nicht weiter. Nimm einen anderen oder liefere dein Ergebnis und nenne das Hindernis.";
@@ -153,6 +161,7 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
   // The error the last calls ended on, and how many in a row.
   let lastError = "";
   let sameErrors = 0;
+  let raised = false;
 
   while (step < deps.maxSteps) {
     if (deps.budget.remaining < STEP_RESERVE) return { kind: "paused", steps: step };
@@ -271,6 +280,10 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
       const failure = errorOf(output);
       sameErrors = failure && failure === lastError ? sameErrors + 1 : failure ? 1 : 0;
       lastError = failure;
+      if (sameErrors === SAME_ERROR_RAISE && output.includes(INCOMPLETE) && !raised) {
+        raised = true;
+        deps.struggling?.();
+      }
       if (sameErrors >= SAME_ERROR_HINT) {
         if (sameErrors >= SAME_ERROR_STOP) wrapUp = true;
         output = JSON.stringify({ error: failure, stuck: SAME_ERROR, sameError: sameErrors });
@@ -311,7 +324,7 @@ async function runTool(call: ToolCall, deps: LoopDeps, step: number): Promise<st
   const problem = tool.check?.(args);
   if (problem) {
     await deps.emit({ type: "tool_result", data: { tool: call.name, callId: call.id, ok: false, preview: problem, step } });
-    return JSON.stringify({ error: problem, hint: "Rufe das Werkzeug mit vollständigen Argumenten erneut auf." });
+    return JSON.stringify({ error: problem, hint: INCOMPLETE });
   }
   // Nothing to do, nothing to approve. A failing look only means the ordinary way is taken.
   const done = tool.already ? await tool.already(args, deps.context).catch(() => null) : null;

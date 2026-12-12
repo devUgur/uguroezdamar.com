@@ -819,6 +819,7 @@ export class ThreadRuntime implements AgentRuntimePort {
 
     // One routed model call with its line in the usage ledger. The role's alias may use the thread's pinned model and
     // the employee's own; the talk model (K2) uses neither, it only answers while nobody chose a model.
+    let raisedTier: string | null = null;
     const callModel = async (alias: string, request: Parameters<ModelRouter["chat"]>[1], onDelta: (text: string) => void) => {
       const own = alias === effectiveAlias;
       const started = Date.now();
@@ -855,7 +856,8 @@ export class ThreadRuntime implements AgentRuntimePort {
             pinned: own && pinned && router.offers(pinned) ? pinned : undefined,
             privateContent: strict,
             // The ticket's class steers how much quality the automatic modes ask for (ADR 0066).
-            tier: own ? (taskIntelligence?.model_tier ?? null) : null,
+            // A model that twice could not form a call leaves the rest of the run to the best class (E9).
+            tier: own ? (raisedTier ?? taskIntelligence?.model_tier ?? null) : null,
             // Work on a task (a workflow step, a ticket) needs a model that can work with tools; a weak one loops.
             floor: own && Boolean(run.taskId),
             freeOnly: Boolean(freeOnly),
@@ -1093,6 +1095,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       },
       delta: (step, text) => deltas.push(step, text),
       interjection: run.taskId ? undefined : () => this.interjection(),
+      struggling: () => { raisedTier = "T4"; },
       stepsDone: run.steps,
       maxSteps: stepsOf(settings),
       finalTools: conversation ? [CHOICES_TOOL] : [],

@@ -144,5 +144,5 @@ H5c ist gebaut (G12). Die Runden je Ticket zählte die Ablauf-Engine schon (`wor
 
 - [ADR 0073: Vollmacht des Assistenten](../architecture/decisions/0073-owner-mandate-for-the-assistant.md)
 - [So arbeiten die Agenten](../architecture/agents-operating-model.md)
-- [Effizienz, Protokolle, Skills und Workflows](efficiency-and-workflows-plan.md): Audit vom 12.12.2026, gebaut E1 bis E8b, Plan E9 bis E20
+- [Effizienz, Protokolle, Skills und Workflows](efficiency-and-workflows-plan.md): Audit vom 12.12.2026, gebaut E1 bis E10, Plan E11 bis E20
 - [Planungs-Pipeline](planning-pipeline-plan.md), [Dauerbetrieb](dauerbetrieb-plan.md), [Nachverfolgbarkeit](traceability-plan.md)

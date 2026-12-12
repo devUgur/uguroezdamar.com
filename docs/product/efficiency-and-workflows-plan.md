@@ -88,10 +88,14 @@ Quellen sind die jeweils verlinkten Seiten, gelesen am 12.12.2026.
 | E8 | Wer ein Ticket von Hand an QA gibt (Ugur im Office, der Assistent per `delegate`), bekommt den Grund statt eines Laufs, wenn Abnahmekriterien und Prüfaussagen fehlen oder es keinen Pull Request gibt | `work/tasks.ts` (`reviewGap`) |
 | E6b | Ein Lauf auf einem Rechner, den die Zeitgrenze beendet, übergibt, was er bis dahin geändert hat: Commit auf dem Ticket-Branch, Prüfung, Pull Request. Vorher wurde alles verworfen, ohne nachzusehen. Der Ablauf schickt so einen Stand zurück an die Umsetzung, auch bei grüner Prüfung; die nächste Runde setzt darauf auf. Ein CLI, das zehn Minuten nichts ausgibt, wird beendet statt bis zur Zeitgrenze zu laufen | `tooling/cli/src/commands/node-implement.ts` (`silenceWatch`, `cutOffSummary`), `nodes/executor.ts` (`CUT_OFF`), `workflow/engine.ts` |
 | E8b | Ein Ticket ohne Abnahmekriterien und ohne Prüfaussagen bekommt beim Start der Lieferung den Auftrag selbst als Kriterien, gekennzeichnet als „aus dem Auftrag übernommen“. QA prüft dann gegen den Auftrag, statt „keine Kriterien“ zu melden | `workflow/engine.ts` (`criteriaFromOrder`) |
+| E9 | Werkzeugfehler erklären sich selbst. Ursache der meisten Fehlaufrufe: Modelle schicken eine Liste als JSON-Text (`"files": "[…]"`), und die Antwort lautete fälschlich „fehlt“. Jetzt gilt solcher Text als die Liste, die gemeint war; ein falscher Typ heißt „erwartet array, bekommen Text“; jede Meldung zeigt die Form des Arguments als kleines Beispiel. Kommt derselbe unvollständige Aufruf zweimal, übernimmt für den Rest des Laufs die höchste Modellklasse | `core/tool.ts` (`unstringed`, `formOf`, `describeIssue`), `runtime/loop.ts` (`struggling`), `runtime/thread-runtime.ts` |
+| E10 | Der Auftrag jedes Schritts nennt die Leitdateien des Repositories aus dem Wissensindex (AGENTS.md, README.md, Dokumente unter docs/, ADRs) und sagt, welche der üblichen Dateien es nicht gibt | `projects/map.ts`, `workflow/steps.ts` |
 
-Tests: `tests/audit-efficiency.test.ts`, `tests/efficiency-e6-e8.test.ts`, `tests/api-model-routing.test.ts`, `tests/node-implement.test.ts`, `tests/delivery-workflow.test.ts`.
+Tests: `tests/audit-efficiency.test.ts`, `tests/efficiency-e6-e8.test.ts`, `tests/api-model-routing.test.ts`, `tests/node-implement.test.ts`, `tests/delivery-workflow.test.ts`, `tests/efficiency-e9-e10.test.ts`, `tests/api-tool-contract.test.ts`.
 
 **Was E6 bis E8b nicht abdecken.** Die Untersuchung für E6 hat gezeigt, dass das Warten auf einen freien Rechner und auf ausgelastete Modelle schon gebaut war; die Ausfälle vom 07. und 08.12. kamen aus der automatischen Auswahl (Modelle, die keine Chat-Modelle sind; ein Minutenlimit kleiner als der Auftrag; zwei solche Ablehnungen beendeten den Schritt). Das ist behoben. E7 gilt für OpenRouter; ein unbekanntes Modell eines anderen bezahlten Anbieters zählt weiter mit dem Schätzpreis. E8 gilt für den Start von Hand. E8b war als Sperre geplant und ist anders gebaut: Ohne Kriterien sind genau die Tickets, die Ugur von Hand schreibt oder der Assistent aus seinen Worten macht, und eine Sperre hätte seine eigenen Aufträge angehalten. E6b wirkt erst, wenn die Rechner die neue CLI geladen haben; Schritte in der Cloud, die 40 Minuten schweigen, sind davon nicht berührt.
+
+**Was E9 und E10 nicht abdecken.** Aus E9 offen: `ask_owner` für Entwickler und DevOps und der Verbleib von `sandbox_run`. Der Wechsel auf die höchste Klasse hebt nur die Qualitätsschwelle der Auswahl; steht kein stärkeres Modell bereit oder ist ein Modell fest gewählt, ändert er nichts. E10 steht im Auftrag, nicht im Projektprofil, und kennt nur, was der Wissensindex erfasst (Markdown im Wurzelverzeichnis und unter docs/); bei leerem Index sagt er nichts. Läufe auf einem Rechner bekommen denselben Auftrag.
 
 ## 6. Plan
 
@@ -99,8 +103,6 @@ Reihenfolge nach Wirkung auf „das Team schließt allein ab“. Jeder Schritt i
 
 | Nr. | Schritt | Behebt | Größe |
 | --- | --- | --- | --- |
-| **E9** | **Werkzeugfehler, die sich selbst erklären:** Fehlt ein Argument, nennt die Antwort das erwartete Schema mit einem Beispiel; beim zweiten gleichen Fehler wechselt der Lauf auf das stärkere Modell. `ask_owner` für Entwickler und DevOps, `sandbox_run` einer Rolle geben oder streichen | 71 Fehlaufrufe bei Commits, 29 bei Fragen | klein |
-| **E10** | **Projektlandkarte im Auftrag:** Welche Leitdateien ein Repository hat (und welche nicht), steht einmal im Projektprofil und im Auftrag | über 100 vergebliche Lesezugriffe | klein |
 | **E11** | **Kontext räumen und Grenze je Lauf:** Werkzeugergebnisse älter als einige Schritte schrumpfen im laufenden Lauf auf eine Zeile; Kosten- und Tokengrenze je Lauf, geprüft je Schritt. Eskalation nach Nacharbeit auch in der Cloud | Läufe mit über 1 Mio. Tokens | mittel |
 | **E12** | **Eine Kennung vom Auftrag bis zum Merge:** `order_id` (das Ereignis der Owner-Nachricht) und `run_id` an Ereignissen, Übergaben, Tickets, Abläufen und Pull Requests; freigegebene Aktionen und Rechner-Werkzeuge ins Protokoll; `step_limit` als eigener Status | Nachverfolgung | mittel |
 | **E13** | **Ticket-Zeitleiste im Office:** Statuswechsel, Schritte, Läufe mit Kosten, Urteile, Regelentscheidungen, Commits und Merge an einer Stelle; vom Lauf zurück zum Ticket | Aufgezeichnetes ohne Ansicht | mittel |
@@ -112,7 +114,7 @@ Reihenfolge nach Wirkung auf „das Team schließt allein ab“. Jeder Schritt i
 | **E19** | **Aufbewahrung und Filter:** Altersgrenzen je Protokolltabelle im Wartungslauf; der Geheimnis-Filter der Rechner auch für Cloud-Werkzeuge | Protokolle | klein |
 | **E20** | **Spuren nach OpenTelemetry-Namen**, zuerst nur als Abbildung der eigenen Tabellen; Export erst, wenn ein Ziel gewählt ist | Protokolle | klein, später |
 
-H1 (echter Lauf vom Handy) bleibt der Maßstab: E9 und E10 entscheiden mit, ob er gelingt. H10 (Zahlen je Projekt) und H11 (Risikostufe) laufen unverändert weiter; E13 und H10 teilen sich die Ansicht.
+H1 (echter Lauf vom Handy) bleibt der Maßstab: E9 und E10 sind dafür gebaut. H10 (Zahlen je Projekt) und H11 (Risikostufe) laufen unverändert weiter; E13 und H10 teilen sich die Ansicht.
 
 ## 7. Eigene Skills
 

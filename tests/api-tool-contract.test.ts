@@ -58,7 +58,8 @@ describe("tool contract", () => {
     expect(toolByName("repo_read_file")!.check?.({})).toBe('Argument "path" fehlt.');
     expect(toolByName("repo_read_file")!.check?.({ path: "  " })).toBe('Argument "path" fehlt oder ist leer.');
     expect(toolByName("repo_list_pull_requests")!.check?.({ state: "merged" })).toBe('Argument "state": erlaubt ist open, closed, all.');
-    expect(toolByName("ask_owner")!.check?.({ questions: [{ why: "x" }] })).toBe('Argument "questions[0].question" fehlt.');
+    // The problem comes with the form of the argument it is in (efficiency plan E9).
+    expect(toolByName("ask_owner")!.check?.({ questions: [{ why: "x" }] })).toBe('Argument "questions[0].question" fehlt. Form von "questions": [{"question":"…","why":"…"}]');
   });
 
   it("treats null as left out and coerces numbers the model sends as text", async () => {
