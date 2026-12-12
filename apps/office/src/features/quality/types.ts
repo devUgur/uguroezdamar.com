@@ -139,8 +139,19 @@ export interface Retrieval {
   topK: number;
 }
 
+/** Rework per ticket (apps/api/src/evaluation/rework.ts, hardening plan H5c). */
+export interface Rework {
+  tickets: number;
+  reworked: number;
+  rounds: number;
+  meanRounds: number | null;
+  list: { taskId: string; title: string; projectId: string | null; status: string; rounds: number; claims: { key: string; failures: number; state: string }[]; at: number }[];
+}
+
 export interface Quality {
   days: number;
+  /** Missing from an API before H5c. */
+  rework?: Rework;
   implementations: ScoreGroup[];
   reviews: { model: string; steps: number; pass: number; changes: number; human: number; none: number }[];
   misses: Miss[];

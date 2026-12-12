@@ -1,3 +1,4 @@
+import { loadRework } from "../evaluation/rework.ts";
 import { loadScorecard } from "../evaluation/scorecard.ts";
 import { scoreSummary } from "../workflow/scorers.ts";
 import { BUILDERS } from "../workflow/flows.ts";
@@ -369,7 +370,7 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
   // What became of the work (evaluation/scorecard.ts): implementations by role, model and place, the QA's decisions, and what did not pass.
   if (path === "/api/quality" && request.method === "GET") {
     const days = Number(new URL(request.url).searchParams.get("days") ?? 30);
-    return json({ ...(await loadScorecard(env, caller.tenantId, days)), scores: await scoreSummary(env.DB, caller.tenantId, Math.min(Math.max(Math.round(days) || 30, 1), 365)) });
+    return json({ ...(await loadScorecard(env, caller.tenantId, days)), rework: await loadRework(env, caller.tenantId, days), scores: await scoreSummary(env.DB, caller.tenantId, Math.min(Math.max(Math.round(days) || 30, 1), 365)) });
   }
   // `quick` starts the small job of the developer alone, `team` hands one that grew too big to the team (O2).
   const delivery = path.match(/^\/api\/tasks\/([0-9a-f-]{36})\/delivery(?:\/(retry|cancel|complete|quick|team))?$/);

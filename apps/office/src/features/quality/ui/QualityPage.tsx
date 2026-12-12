@@ -7,6 +7,7 @@ import { adoptCase } from "../actions";
 import type { Quality, Regression, Retrieval } from "../types";
 import { RegressionBlock } from "./RegressionBlock";
 import { RetrievalBlock } from "./RetrievalBlock";
+import { ReworkBlock } from "./ReworkBlock";
 
 interface QualityPageProps {
   quality: Quality | null;
@@ -91,6 +92,8 @@ export function QualityPage({ quality, regression, retrieval, canManage, days, n
               <Nothing>Noch keine Prüfung in diesem Zeitraum.</Nothing>
             )}
           </Block>
+
+          {quality.rework ? <ReworkBlock rework={quality.rework} days={days} projects={projects} /> : null}
 
           <Block title="Regeln je Schritt" hint="Vier feste Prüfer bewerten jeden beendeten Schritt von 0 bis 1; hier der Mittelwert.">
             {quality.scores.length ? (

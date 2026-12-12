@@ -45,6 +45,8 @@ export interface Claim {
   /** What QA found; null while the claim is open. */
   proof: string | null;
   checkedAt: number | null;
+  /** How often QA found it not met (H5c); it stays when a later round shows the claim. */
+  failures: number;
 }
 
 interface ClaimRow {
@@ -57,9 +59,10 @@ interface ClaimRow {
   state: string;
   proof: string | null;
   checked_at: number | null;
+  failures: number | null;
 }
 
-const COLUMNS = "task_id, key, given, expect, evidence, evidence_with, state, proof, checked_at";
+const COLUMNS = "task_id, key, given, expect, evidence, evidence_with, state, proof, checked_at, failures";
 
 function asClaim(row: ClaimRow): Claim {
   return {
@@ -71,6 +74,7 @@ function asClaim(row: ClaimRow): Claim {
     state: (CLAIM_STATES as readonly string[]).includes(row.state) ? (row.state as ClaimState) : "open",
     proof: row.proof,
     checkedAt: row.checked_at,
+    failures: Number(row.failures ?? 0),
   };
 }
 
@@ -101,7 +105,7 @@ export async function claimsOf(db: SqlPort, tenantId: string, taskId: string): P
 /** The claims of every ticket of a project (or of the tenant), by ticket: one query for a whole board. */
 export async function claimsByTask(db: SqlPort, tenantId: string, projectId?: string | null): Promise<Map<string, Claim[]>> {
   const { results } = projectId
-    ? await db.prepare(`SELECT c.task_id, c.key, c.given, c.expect, c.evidence, c.evidence_with, c.state, c.proof, c.checked_at FROM task_claims c JOIN tasks t ON t.tenant_id = c.tenant_id AND t.id = c.task_id WHERE c.tenant_id = ? AND t.project_id = ? ORDER BY c.task_id, c.position`).bind(tenantId, projectId).all<ClaimRow>()
+    ? await db.prepare(`SELECT c.task_id, c.key, c.given, c.expect, c.evidence, c.evidence_with, c.state, c.proof, c.checked_at, c.failures FROM task_claims c JOIN tasks t ON t.tenant_id = c.tenant_id AND t.id = c.task_id WHERE c.tenant_id = ? AND t.project_id = ? ORDER BY c.task_id, c.position`).bind(tenantId, projectId).all<ClaimRow>()
     : await db.prepare(`SELECT ${COLUMNS} FROM task_claims WHERE tenant_id = ? ORDER BY task_id, position`).bind(tenantId).all<ClaimRow>();
   const byTask = new Map<string, Claim[]>();
   for (const row of results) byTask.set(row.task_id, [...(byTask.get(row.task_id) ?? []), asClaim(row)]);
@@ -178,10 +182,11 @@ export function claimNames(claims: readonly Pick<JudgedClaim, "key" | "state">[]
 export function judgementStatements(db: SqlPort, tenantId: string, taskId: string, reviewId: string, judged: readonly JudgedClaim[]) {
   return judged.map((claim) =>
     db.prepare(
-      `UPDATE task_claims SET state = ?, proof = ?, checked_at = CASE WHEN ? = 'open' THEN NULL ELSE unixepoch() END
+      `UPDATE task_claims SET state = ?, proof = ?, checked_at = CASE WHEN ? = 'open' THEN NULL ELSE unixepoch() END,
+              failures = failures + CASE WHEN ? = 'failed' THEN 1 ELSE 0 END
         WHERE tenant_id = ? AND task_id = ? AND key = ?
           AND EXISTS (SELECT 1 FROM task_reviews WHERE tenant_id = ? AND id = ? AND status = 'running')`,
-    ).bind(claim.state, claim.proof, claim.state, tenantId, taskId, claim.key, tenantId, reviewId),
+    ).bind(claim.state, claim.proof, claim.state, claim.state, tenantId, taskId, claim.key, tenantId, reviewId),
   );
 }
 
@@ -202,6 +207,35 @@ export function claimsReviewRule(claims: readonly Claim[]): string {
     "- unverifiable: Mit deinen Werkzeugen lässt sich der Beleg nicht erbringen. proof sagt, warum.",
     "verdict 'pass' nur, wenn jede Aussage passed ist. Eine Aussage failed heißt 'changes_requested'; eine unverifiable heißt 'needs_human'.",
   ].join("\n");
+}
+
+/**
+ * The order of a rework round (H5c): the claims QA found not met, each by its key with what QA found, then what has to
+ * stay shown and what QA said beside the contract. Without a failed claim it is QA's findings as they are.
+ */
+export function reworkOrder(claims: readonly Claim[], review: { summary: string | null; findings: string | null }): string {
+  let findings: string[] = [];
+  try {
+    const parsed: unknown = JSON.parse(review.findings ?? "[]");
+    if (Array.isArray(parsed)) findings = parsed.filter((entry): entry is string => typeof entry === "string");
+  } catch {
+    findings = review.findings ? [review.findings] : [];
+  }
+  const failed = claims.filter((claim) => claim.state === "failed");
+  if (!failed.length) return `QA hat Nacharbeit verlangt. Befund: ${review.summary ?? ""}\n${findings.map((entry) => `- ${entry}`).join("\n")}`.trim();
+  const keys = new Set(failed.map((claim) => claim.key));
+  // What the platform wrote into the findings for a failed claim stands above with the claim itself.
+  const beside = findings.filter((entry) => !keys.has(entry.split(" ")[0] ?? ""));
+  const shown = claims.filter((claim) => claim.state === "passed").map((claim) => claim.key);
+  const open = claims.filter((claim) => claim.state === "open" || claim.state === "unverifiable").map((claim) => claim.key);
+  return [
+    `QA hat Nacharbeit verlangt. Dein Auftrag dieser Runde: ${failed.length === 1 ? "die nicht erfüllte Prüfaussage" : "die nicht erfüllten Prüfaussagen"}.`,
+    ...failed.map((claim) => `- ${claimLine(claim)}\n  Befund der QA: ${claim.proof ?? "ohne Befund"}${claim.failures > 1 ? ` (zum ${claim.failures}. Mal)` : ""}`),
+    shown.length ? `Schon belegt, das muss so bleiben: ${shown.join(", ")}.` : "",
+    open.length ? `Noch nicht geprüft: ${open.join(", ")}.` : "",
+    "Nenne in der Übergabe je Aussage, womit sie jetzt zu zeigen ist.",
+    review.summary || beside.length ? `Weitere Befunde der QA: ${review.summary ?? ""}\n${beside.map((entry) => `- ${entry}`).join("\n")}`.trim() : "",
+  ].filter(Boolean).join("\n");
 }
 
 /** One claim as a line: "A1 WENN …, DANN … (Beleg: Test – …)". */

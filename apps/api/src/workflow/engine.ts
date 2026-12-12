@@ -4,6 +4,7 @@ import { emit } from "../events.ts";
 import { syncTaskIssue } from "../github/issues.ts";
 import { threadObjectName } from "../tenancy.ts";
 import { areaConflict, budgetBlock, capacityBlock, parseAreas, stops } from "../work/limits.ts";
+import { claimsOf, reworkOrder } from "../work/claims.ts";
 import { writeSprintReport } from "../work/capacity.ts";
 import { CHANGE_REQUEST } from "../work/plan.ts";
 import { loadTask } from "../work/tasks.ts";
@@ -538,7 +539,8 @@ async function advance(env: Env, run: WorkflowRunRow, finished: string, output: 
       }
       await workflowRuns(env.DB).addRework(run);
       next = code;
-      note = `QA hat Nacharbeit verlangt. Befund: ${review.summary ?? ""}\n${review.findings ?? ""}`.slice(0, 4_000);
+      // The failed claims of the ticket's contract are the order of the round, by key (hardening plan H5c).
+      note = reworkOrder(await claimsOf(env.DB, run.tenant_id, run.task_id), review).slice(0, 4_000);
     } else if (review?.verdict !== "pass") {
       await waitForOwner(env, run, `QA braucht deine Einschätzung: ${review?.summary ?? "kein Ergebnis"}`);
       return;

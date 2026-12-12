@@ -1072,7 +1072,7 @@ CREATE TABLE task_claims (
   proof TEXT,
   checked_at BIGINT,
   position BIGINT NOT NULL,
-  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)), failures BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (tenant_id, task_id, key)
 );
 

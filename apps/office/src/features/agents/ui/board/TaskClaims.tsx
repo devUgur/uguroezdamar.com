@@ -29,6 +29,7 @@ export function TaskClaims({ claims }: TaskClaimsProps) {
             <span className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-xs text-muted-foreground">{claim.key}</span>
               <Badge variant={claim.state === "failed" ? "destructive" : claim.state === "passed" ? "secondary" : "outline"}>{STATE[claim.state]}</Badge>
+              {claim.failures ? <span className="text-xs text-muted-foreground">{claim.failures}× zurückgegeben</span> : null}
             </span>
             <span className="break-words">
               Wenn {claim.when}, dann {claim.then}.

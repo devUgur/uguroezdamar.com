@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TaskClaims } from "../apps/office/src/features/agents/ui/board/TaskClaims";
 import type { Env } from "../apps/api/src/env.ts";
 import { finishTaskRun, parseReviewResult, verdictWithClaims } from "../apps/api/src/runtime/task-outcome.ts";
-import { claimsGap, claimsOf, claimsReviewRule, judgeClaims, readAnswers, saveClaims, type ClaimInput } from "../apps/api/src/work/claims.ts";
+import { ReworkBlock } from "../apps/office/src/features/quality/ui/ReworkBlock";
+import { rework, type Rework } from "../apps/api/src/evaluation/rework.ts";
+import { type Claim, claimsGap, claimsOf, claimsReviewRule, judgeClaims, readAnswers, reworkOrder, saveClaims, type ClaimInput } from "../apps/api/src/work/claims.ts";
 import { stepFinished } from "../apps/api/src/workflow/engine.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
@@ -63,7 +65,19 @@ async function inQa(h: ReturnType<typeof setup>, claims: ClaimInput[] = CLAIMS) 
   const review = () => h.db.prepare("SELECT verdict, summary, findings FROM task_reviews WHERE task_id = ? ORDER BY created_at DESC, id DESC").bind(created.id).first<{ verdict: string; summary: string; findings: string }>();
   const run = () => h.db.prepare("SELECT status, note FROM workflow_runs WHERE task_id = ?").bind(created.id).first<{ status: string; note: string | null }>();
   const merged = () => h.calls.some((call) => call.url.endsWith("/pulls/7/merge"));
-  return { taskId: created.id, answer, review, run, merged, qaPrompt: h.chats.at(-1) ?? "" };
+  /** The developer's next round is done and QA runs again; answers that review. */
+  const nextRound = async (result: Record<string, unknown>) => {
+    const implement = (await step())!;
+    expect(implement.step).toBe("implement");
+    await h.db.prepare("INSERT INTO events (tenant_id, thread_id, type, data) VALUES ('owner', ?, 'code_verified', ?)").bind(implement.thread_id, JSON.stringify({ way: "node", state: "passed", ref: BRANCH, commit: HEAD })).run();
+    await stepFinished(h.env as Env, { tenantId: "owner", threadId: implement.thread_id, outcome: "done", output: "PR #7\nÜbergabe:\n- PR #7" });
+    const again = (await step())!;
+    expect(again.step).toBe("qa");
+    await h.db.prepare("INSERT INTO events (tenant_id, thread_id, type, data) VALUES ('owner', ?, 'tool_result', ?)").bind(again.thread_id, JSON.stringify({ tool: "repo_read_pull_request", ok: true, preview: JSON.stringify({ truncated: false, head: { sha: HEAD }, files: [{ patch: "+x", patchTruncated: false }] }) })).run();
+    await h.db.prepare("INSERT INTO events (tenant_id, thread_id, type, data) VALUES ('owner', ?, 'code_verified', ?)").bind(again.thread_id, JSON.stringify({ way: "node", state: "passed", commit: HEAD })).run();
+    await finishTaskRun(h.env as Env, { tenantId: "owner", threadId: again.thread_id, agentId: "reviewer", projectId: "mnp", taskId: created.id }, "done", JSON.stringify({ summary: "geprüft", findings: [], evidence: ["code_verify: passed"], ...result }));
+  };
+  return { taskId: created.id, answer, review, run, merged, nextRound, qaPrompt: h.chats.at(-1) ?? "" };
 }
 
 const shown = (key: string, proof = "tests/login.test.ts grün im Lauf auf 5885f99") => ({ key, state: "passed", proof });
@@ -150,8 +164,30 @@ describe("a review of a ticket with a contract", () => {
     expect(t.merged()).toBe(false);
     // The developer's next round reads the claim by its key.
     expect(h.chats.length).toBe(before + 1);
-    expect(h.chats.at(-1)).toContain("A2 nicht erfüllt");
-    expect((await claimsOf(h.db, "owner", t.taskId)).map((claim) => claim.state)).toEqual(["passed", "failed"]);
+    const order = h.chats.at(-1) ?? "";
+    expect(order).toContain("Dein Auftrag dieser Runde: die nicht erfüllte Prüfaussage.");
+    expect(order).toContain("- A2 WENN das Passwort falsch ist, DANN antwortet /api/login mit 401 (Beleg: Antwort – POST /api/login)\n  Befund der QA: /api/login antwortet mit 200");
+    expect(order).toContain("Schon belegt, das muss so bleiben: A1.");
+    // The finding the platform wrote for the claim is not told twice.
+    expect(order).not.toContain("A2 nicht erfüllt");
+    expect((await claimsOf(h.db, "owner", t.taskId)).map((claim) => [claim.state, claim.failures])).toEqual([["passed", 0], ["failed", 1]]);
+  });
+
+  it("counts the rounds a claim cost, and shows them in the quality view after it passed (H5c)", async () => {
+    const h = setup();
+    const t = await inQa(h);
+    await t.answer({ verdict: "changes_requested", summary: "401 fehlt", claims: [shown("A1"), { key: "A2", state: "failed", proof: "antwortet mit 200" }] });
+    await t.nextRound({ verdict: "changes_requested", summary: "immer noch", claims: [shown("A1"), { key: "A2", state: "failed", proof: "antwortet mit 500" }] });
+    expect(h.chats.at(-1)).toContain("Befund der QA: antwortet mit 500 (zum 2. Mal)");
+    await t.nextRound({ verdict: "pass", claims: [shown("A1"), shown("A2", "401 in tests/api.test.ts")] });
+    expect(t.merged()).toBe(true);
+    expect((await claimsOf(h.db, "owner", t.taskId)).map((claim) => [claim.key, claim.state, claim.failures])).toEqual([["A1", "passed", 0], ["A2", "passed", 2]]);
+
+    const quality = (await h.request("/api/quality?days=7")).body as { rework: Rework };
+    expect(quality.rework).toMatchObject({ tickets: 1, reworked: 1, rounds: 2, meanRounds: 2 });
+    expect(quality.rework.list).toMatchObject([{ taskId: t.taskId, title: "Login", rounds: 2, claims: [{ key: "A2", failures: 2, state: "passed" }] }]);
+    const listed = (await h.request(`/api/tasks?project=mnp`)).body as { id: string; claims: { failures: number }[] }[];
+    expect(listed.find((task) => task.id === t.taskId)?.claims.map((claim) => claim.failures)).toEqual([0, 2]);
   });
 
   it("judges a ticket without a contract as before", async () => {
@@ -177,14 +213,57 @@ describe("a review of a ticket with a contract", () => {
   });
 });
 
+describe("the order of a rework round", () => {
+  const claim = (key: string, state: Claim["state"], proof: string | null = null, failures = 0): Claim => ({ key, when: "x", then: "y", evidence: "test", with: "t.test.ts", state, proof, checkedAt: null, failures });
+
+  it("is QA's findings as they are for a ticket without a failed claim", () => {
+    expect(reworkOrder([], { summary: "Tippfehler", findings: '["README Zeile 3"]' })).toBe("QA hat Nacharbeit verlangt. Befund: Tippfehler\n- README Zeile 3");
+    expect(reworkOrder([claim("A1", "passed", "ok")], { summary: "Stil", findings: null })).toBe("QA hat Nacharbeit verlangt. Befund: Stil");
+  });
+
+  it("names every failed claim with its finding, what stays shown and what is still open", () => {
+    const order = reworkOrder(
+      [claim("A1", "passed", "ok"), claim("A2", "failed", "liefert 200", 1), claim("A3", "open"), claim("A4", "failed", null, 3)],
+      { summary: "Zwei Aussagen fehlen", findings: '["A2 nicht erfüllt: liefert 200","Nebenbefund im README"]' },
+    );
+    expect(order.split("\n")).toEqual([
+      "QA hat Nacharbeit verlangt. Dein Auftrag dieser Runde: die nicht erfüllten Prüfaussagen.",
+      "- A2 WENN x, DANN y (Beleg: Test – t.test.ts)",
+      "  Befund der QA: liefert 200",
+      "- A4 WENN x, DANN y (Beleg: Test – t.test.ts)",
+      "  Befund der QA: ohne Befund (zum 3. Mal)",
+      "Schon belegt, das muss so bleiben: A1.",
+      "Noch nicht geprüft: A3.",
+      "Nenne in der Übergabe je Aussage, womit sie jetzt zu zeigen ist.",
+      "Weitere Befunde der QA: Zwei Aussagen fehlen",
+      "- Nebenbefund im README",
+    ]);
+  });
+});
+
+describe("rework per ticket", () => {
+  it("counts tickets, rounds and the claims that came back, most rework first", () => {
+    const row = (taskId: string, rounds: number, at: number) => ({ taskId, title: taskId, projectId: "p", status: "done", rounds, at });
+    const view = rework([row("a", 0, 3), row("b", 2, 2), row("c", 1, 1)], new Map([["b", [{ key: "A2", failures: 2, state: "passed" }]]]));
+    expect(view).toMatchObject({ tickets: 3, reworked: 2, rounds: 3, meanRounds: 1 });
+    expect(view.list.map((ticket) => ticket.taskId)).toEqual(["b", "c"]);
+    expect(rework([], new Map())).toMatchObject({ tickets: 0, meanRounds: null, list: [] });
+    const html = renderToStaticMarkup(<ReworkBlock rework={view} days={30} projects={{ p: "Projekt" }} />);
+    expect(html).toContain("A2 2× (jetzt belegt)");
+    expect(html).toContain("67 %");
+    expect(renderToStaticMarkup(<ReworkBlock rework={rework([], new Map())} days={7} projects={{}} />)).toContain("In den letzten 7 Tagen ging kein Ticket zurück.");
+  });
+});
+
 describe("the claims in the ticket", () => {
   it("show how many are shown and what QA found", () => {
     const html = renderToStaticMarkup(<TaskClaims claims={[
       { key: "A1", when: "x gilt", then: "y gilt", evidence: "test", with: "tests/a.test.ts", state: "passed", proof: "a.test.ts grün", checkedAt: 1 },
-      { key: "A2", when: "p gilt", then: "q gilt", evidence: "response", with: "GET /q", state: "failed", proof: "liefert 500", checkedAt: 1 },
+      { key: "A2", when: "p gilt", then: "q gilt", evidence: "response", with: "GET /q", state: "failed", proof: "liefert 500", checkedAt: 1, failures: 2 },
     ]} />);
     expect(html).toContain("1 von 2 belegt");
     expect(html).toContain("Befund: liefert 500");
     expect(html).toContain("nicht erfüllt");
+    expect(html).toContain("2× zurückgegeben");
   });
 });

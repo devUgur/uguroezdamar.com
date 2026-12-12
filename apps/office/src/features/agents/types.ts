@@ -598,4 +598,6 @@ export interface TaskClaim {
   state: "open" | "passed" | "failed" | "unverifiable";
   /** What QA found; null while it is open. */
   proof: string | null;
+  /** How often QA found it not met. Missing in old answers. */
+  failures?: number;
 }
