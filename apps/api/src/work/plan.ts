@@ -61,6 +61,7 @@ export async function discardDraft(env: Env, tenantId: string, initiativeId: str
     ...chunks(removed).flatMap((part) => [
       env.DB.prepare(`DELETE FROM task_dependencies WHERE tenant_id = ? AND task_id IN (${marks(part)})`).bind(tenantId, ...part),
       env.DB.prepare(`DELETE FROM task_dependencies WHERE tenant_id = ? AND depends_on IN (${marks(part)})`).bind(tenantId, ...part),
+      env.DB.prepare(`DELETE FROM task_claims WHERE tenant_id = ? AND task_id IN (${marks(part)})`).bind(tenantId, ...part),
     ]),
     ...chunks(tickets).map((part) => env.DB.prepare(`DELETE FROM tasks WHERE tenant_id = ? AND status = 'backlog' AND id IN (${marks(part)})`).bind(tenantId, ...part)),
     ...chunks(epics).map((part) => env.DB.prepare(`DELETE FROM tasks WHERE tenant_id = ? AND status = 'backlog' AND id IN (${marks(part)})`).bind(tenantId, ...part)),

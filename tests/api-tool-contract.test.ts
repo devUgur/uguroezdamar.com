@@ -24,7 +24,8 @@ import { ToolInputError, type ToolContext } from "../apps/api/src/tools/port.ts"
 // owner's mandate is on: he manages projects and decides the team's approvals on Ugur's word, one tool with an action
 // instead of seven: 17,315. +ticket_control and the release action, under the same conditions: 17,910.
 // +team_settings, likewise.
-const SPEC_BUDGET_CHARS = 18_600;
+// +claims on each ticket of plan_submit and of a patch (hardening plan H5a, 12.12.2026): 19,076.
+const SPEC_BUDGET_CHARS = 19_100;
 
 describe("tool contract", () => {
   it("every registered tool is defined with a schema and a unique name", () => {

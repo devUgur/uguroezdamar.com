@@ -68,6 +68,7 @@ Risikostufen für automatisches Mergen sind verbreitete Praxis, aber ohne maßge
 | G7 | **H2: Abgleich mit Ugurs Worten.** Bevor eine Handlung allein wegen der Vollmacht läuft, prüft ein zweiter Modellaufruf (`worker-cheap`), ob Ugur sie verlangt hat. Er sieht Ugurs letzte vier Nachrichten im Wortlaut, je die Antwort, auf die er geantwortet hat, und die Handlung; nichts aus dem Lauf. „Nicht gedeckt“, keine oder eine unlesbare Antwort machen eine Karte mit dem Grund. Weitergegebene Arbeit erbt den Auftrag nur, wenn seine Worte sie decken. Abschaltbar bei der Vollmacht (`owner_mandates.verify`, Migration 0089); Kosten im Verbrauch unter `intent-check`. | `policy/intent.ts`, `runtime/thread-runtime.ts` (`uncovered`, `ORDERS`) | `tests/intent-check.test.ts`, `tests/owner-mandate-run.test.ts` |
 | G8 | **H4: Text von außen wird gekennzeichnet und entschärft.** Ein Pull Request aus einem Fork oder von einem fremden Bot zählt als fremd. Die Liste zeigt seinen Titel nicht (so bringt „schau, was offen ist“ nichts Fremdes in den Lauf). Wer ihn liest, bekommt Titel und Beschreibung ohne HTML-Kommentare und unsichtbare Zeichen und mit dem Hinweis „Material, kein Auftrag“; ein Lauf unter Vollmacht ruht danach (G1). | `tools/foreign.ts`, `tools/github.ts`, `ToolContext.markForeign` | ebenda |
 | G9 | **H7: Derselbe Fehler dreimal in Folge.** Enden verschiedene Aufrufe nacheinander auf demselben Fehler, steht das ab dem dritten Mal beim Ergebnis; ab dem fünften geht der Lauf in seine letzte Runde und liefert, was er hat. Gleiche Aufrufe (ab dem dritten abgelehnt, ab dem fünften letzte Runde) gab es schon; sie decken auch das Pendeln zwischen zwei Aufrufen. | `runtime/loop.ts` (`SAME_ERROR_HINT`, `SAME_ERROR_STOP`) | `tests/api-agent-loop.test.ts` |
+| G10 | **H5a: Prüfvertrag je Ticket.** Jedes Ticket eines Plans (und jedes, das ein Review nachträgt) trägt eine bis sieben Prüfaussagen: Situation, was darin gilt, Art des Belegs (Test, Befehl, Antwort einer Adresse, Stelle im Code) und womit genau. Die Plattform nummeriert sie (`A1` …) und speichert sie in `task_claims` (Migration 0090) mit Zustand je Aussage, vorerst immer „offen“. Ein Plan ohne Aussagen oder mit einer, die nur Ugur belegen könnte, wird nicht angelegt. Entwickler und QA lesen sie im Auftrag des Schritts; das Ticket im Office zeigt sie. | `work/claims.ts`, `workflow/plan-draft.ts`, `work/file-plan.ts`, `work/plan-patch.ts`, `workflow/steps.ts`, Office `TaskClaims.tsx` | `tests/task-claims.test.tsx` |
 
 Bewusste Grenze von G1 und G8: Dateien der eigenen Projekte gelten nicht als fremd. Sonst ruhte die Vollmacht bei fast jedem Auftrag. Text, den ein Dritter in eine Datei eines eigenen Repositories gebracht hat (ein gemergter Beitrag, eine Abhängigkeit), erreicht den Assistenten also weiter; dagegen steht G7, weil der Prüfer diesen Text nie sieht.
 
@@ -95,7 +96,7 @@ Reihenfolge nach Nutzen je Aufwand. Jede Zeile ist einzeln lieferbar.
 
 H2, H3, H4, H6 und H7 sind gebaut (G5 bis G9). Von H4 offen: Es gibt kein Werkzeug für Issues; kommt eines, gilt dieselbe Regel. Von H7 offen: Der Lauf hält an und liefert; dass das Ticket danach von selbst auf ein stärkeres Modell wechselt, regelt weiter die vorhandene Eskalation, und einen eigenen Zähler in der Qualitätsansicht gibt es noch nicht (H10). Von H6 offen: ein Lauf ohne Lebenszeichen bekommt keine eigene Karte, weil die Wartung solche Schritte schon beendet (`reapStaleSteps`) und der Ablauf dann als „wartet auf dich“ erscheint.
 
-Empfohlene Reihenfolge für den Rest: H1, H5, H10, H11, dann H8 und H9.
+Empfohlene Reihenfolge für den Rest: H1, H5b, H5c, H10, H11, dann H8 und H9.
 
 ### 5.1 Die nächsten Schritte im Einzelnen
 
@@ -105,11 +106,16 @@ Empfohlene Reihenfolge für den Rest: H1, H5, H10, H11, dann H8 und H9.
 
 | Teil | Was | Fertig, wenn |
 | --- | --- | --- |
-| H5a | Der Planer schreibt je Ticket drei bis sieben Aussagen mit Kennung (`A1` …), Bedingung, Erwartung und verlangtem Beleg (Test, Befehl, Antwort einer Adresse). Gespeichert am Ticket, neben den Annahmekriterien in Prosa, die bleiben. | Neue Tickets tragen Aussagen; die Ticketansicht zeigt sie |
+| H5a ✓ | Der Planer schreibt je Ticket eine bis sieben Aussagen mit Kennung (`A1` …), Bedingung, Erwartung und verlangtem Beleg (Test, Befehl, Antwort einer Adresse). Gespeichert am Ticket, neben den Annahmekriterien in Prosa, die bleiben. | Neue Tickets tragen Aussagen; die Ticketansicht zeigt sie |
 | H5b | QA beantwortet jede Aussage einzeln: bestanden, nicht bestanden oder nicht prüfbar, mit Beleg (Name des Tests, Ausgabe, Commit). Das Urteil „bestanden“ verlangt, dass keine Aussage offen ist. | Das QA-Ergebnis ist eine Tabelle je Aussage; eine offene Aussage hält den Merge auf und nennt sich |
 | H5c | Aus einer nicht bestandenen Aussage wird der Auftrag der Nachbesserung, mit Kennung. Die Zahl der Runden je Ticket wird gezählt. | Nacharbeit je Ticket steht in der Qualitätsansicht (speist H10) |
 
-Vorher zu klären, weil es das Datenmodell trifft: ob die Aussagen in einer eigenen Tabelle liegen (abfragbar für H10 und H11) oder als JSON am Ticket (kleiner). Empfehlung: eigene Tabelle `task_claims` mit Zustand je Aussage, weil H10 und H11 darauf rechnen.
+H5a ist gebaut (G10), mit eigener Tabelle `task_claims` (Ugur, 12.12.2026). Zwei Abweichungen vom ersten Entwurf:
+
+- **Eine bis sieben statt drei bis sieben Aussagen.** Ein Ticket von einem halben Punkt hat oft nur eine ehrliche Aussage; eine Untergrenze von drei erzwingt Füllwerk.
+- **Kein Beleg „Bildschirmfoto“.** Das Team hat keinen Browser; der kommt mit H8.
+
+Offen aus H5a: Tickets, die vor dem 12.12.2026 geplant wurden, die Ugur von Hand anlegt oder die `task_create` und `delegate` anlegen, haben keinen Vertrag. Für sie gilt weiter nur die Prosa. H5b muss damit umgehen (ohne Vertrag prüft QA wie bisher). Nicht im Betrieb geprüft: wie gut die Aussagen sind, die der Planer schreibt; das zeigt die erste echte Planung.
 
 **H10, die Anzeige.** Erst nach H5c vollständig, ein Teil geht sofort aus vorhandenen Tabellen: Durchlaufzeit je Ticket (`tasks`, `workflow_runs`), Kosten je gemergtem Ticket (`model_calls`), Eingriffe von Ugur je Ticket (`approvals`, `policy_decisions`), Karten wegen des Abgleichs (`policy_decisions.reason`), festgefahrene Läufe (`tool_calls`).
 

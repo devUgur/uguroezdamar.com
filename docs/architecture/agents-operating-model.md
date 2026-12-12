@@ -11,7 +11,7 @@ Definiert in `apps/api/src/agents/registry.ts` (Vertrag `core/agent.ts`, ADR 005
 | Rolle | Rollenprofil | Arbeitet in | Modell-Alias | Schreibt |
 | --- | --- | --- | --- | --- |
 | Assistent (id `chef`) | `chief` | Gespräch mit dem Owner; Planung, Schritt „Eingang“ | `chef-smart` | nichts im Repository; `initiative_start`, `delegate`; unter Vollmacht `project_manage`, `ticket_control`, `team_settings`, `approvals_decide` (ADR 0073) |
-| Product Owner (Planer) | `product-analyst` | Planung, Schritt „Planung“ | lokal Opus über das Abo, sonst `planner-strong` | den ganzen Plan mit `plan_submit` oder als Block vom Rechner |
+| Product Owner (Planer) | `product-analyst` | Planung, Schritt „Planung“ | lokal Opus über das Abo, sonst `planner-strong` | den ganzen Plan mit `plan_submit` oder als Block vom Rechner; je Ticket eine bis sieben Prüfaussagen mit verlangtem Beleg (`task_claims`, [Plan](../product/autonomy-hardening-plan.md) H5a) |
 | Entwickler | `coding-agent` | Ticket, Schritt „Umsetzung“ | `coder`, oder lokal das Coding-CLI des Abos | Branch `agent/…`, Commit, PR |
 | QA-Reviewer | `qa-reviewer` | Ticket, Schritt „QA“ | `chef-smart` | nichts, liest und prüft mit `code_verify` |
 | Designer | `designer` | Planung, Schritt „Entwurf“, wenn das Vorhaben einen will (O4) | `planner-strong` | nichts im Repository; der freigegebene Entwurf kommt von der Plattform als PR nach `docs/design/` |

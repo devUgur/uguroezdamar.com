@@ -23,6 +23,7 @@ import { reviewBrief } from "./review-brief.ts";
 import { goalLine, projectGoal, projectName } from "../projects/goal-state.ts";
 import { criteriaForPlanning, goalProgress } from "../projects/progress.ts";
 import { PLANNING_RULE } from "./planning.ts";
+import { claimsBrief, claimsOf } from "../work/claims.ts";
 import { workflowRuns } from "./run-store.ts";
 
 /** A workflow run as the engine reads it from SQL. */
@@ -194,6 +195,7 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
             `Ablauf „${flow.label}“, Schritt „${definition.label}“ für Aufgabe ${ticket ? `${ticket.key} (${task.id})` : task.id}: ${task.title}`,
             task.description ? `Beschreibung:\n${task.description}` : "",
             task.acceptance_criteria ? `Abnahmekriterien:\n${task.acceptance_criteria}` : "Abnahmekriterien: noch keine.",
+            claimsBrief(await claimsOf(env.DB, caller.tenantId, task.id)),
             design,
             profile,
             skills,

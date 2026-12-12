@@ -1056,6 +1056,26 @@ CREATE TABLE step_scores (
   PRIMARY KEY (tenant_id, step_id, scorer)
 );
 
+CREATE TABLE task_claims (
+  tenant_id TEXT NOT NULL,
+  task_id TEXT NOT NULL REFERENCES tasks(id),
+  
+  key TEXT NOT NULL,
+  
+  given TEXT NOT NULL,
+  expect TEXT NOT NULL,
+  
+  evidence TEXT NOT NULL CHECK (evidence IN ('test', 'command', 'response', 'code')),
+  evidence_with TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'passed', 'failed', 'unverifiable')),
+  
+  proof TEXT,
+  checked_at BIGINT,
+  position BIGINT NOT NULL,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  PRIMARY KEY (tenant_id, task_id, key)
+);
+
 CREATE TABLE task_dependencies (
   tenant_id TEXT NOT NULL,
   task_id TEXT NOT NULL REFERENCES tasks(id),

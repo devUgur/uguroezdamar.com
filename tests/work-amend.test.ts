@@ -92,7 +92,7 @@ describe("work only Ugur can do", () => {
   it("stops a plan with such a criterion and says where it belongs", () => {
     const plan: PlanDraft = {
       epics: [{ key: "e", title: "Schublade", goal: "Der Hänger ist belegt und behoben.", tickets: [
-        { key: "messen", title: "Untersuchen", kind: "task", description: "Ursache des Hängers belegen.", acceptanceCriteria: ["Ugur misst am iPhone und trägt den längsten Block in ms ein."], serves: "Meilenstein 1: Anmeldung klappt", points: 2, areas: ["apps/office"] },
+        { key: "messen", title: "Untersuchen", kind: "task", description: "Ursache des Hängers belegen.", acceptanceCriteria: ["Ugur misst am iPhone und trägt den längsten Block in ms ein."], claims: [{ when: "die Tests laufen", then: "sind sie grün", evidence: "test", with: "pnpm test" }], serves: "Meilenstein 1: Anmeldung klappt", points: 2, areas: ["apps/office"] },
       ] }],
       sprints: [{ name: "S1", goal: "Ursache belegt und benannt.", tickets: ["messen"] }],
     };

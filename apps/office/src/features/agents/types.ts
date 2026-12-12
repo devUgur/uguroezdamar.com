@@ -341,6 +341,8 @@ export interface OfficeTask {
   role?: string | null;
   description: string | null;
   acceptanceCriteria: string | null;
+  /** The validation contract the planner wrote (hardening plan H5a). Missing in old answers and for tickets without one. */
+  claims?: TaskClaim[];
   completionNote: string | null;
   /** When Ugur ordered it through the Assistent (ADR 0073): it then runs by itself up to its merge. Missing in old answers. */
   ownerOrder?: number | null;
@@ -582,4 +584,18 @@ export interface UnreadAnswer {
   brief: string;
   projectId: string | null;
   at: number;
+}
+
+/** One statement of a ticket's validation contract: in which situation what holds, and which proof shows it. */
+export interface TaskClaim {
+  /** A1, A2, …: how the team names it. */
+  key: string;
+  when: string;
+  then: string;
+  evidence: "test" | "command" | "response" | "code";
+  /** Which test, command, address or file. */
+  with: string;
+  state: "open" | "passed" | "failed" | "unverifiable";
+  /** What QA found; null while it is open. */
+  proof: string | null;
 }

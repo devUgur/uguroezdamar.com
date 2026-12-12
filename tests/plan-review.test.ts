@@ -28,7 +28,7 @@ const PLAN: PlanView = {
 };
 const r = (n: number) => refOf(id(n));
 const add = (key: string, sprint: string, dependsOn: string[] = []) => ({
-  op: "add" as const, key, epic: r(90), sprint, title: `Neu ${key}`, kind: "story" as const, description: "Was fehlt, mit Tests.", acceptanceCriteria: ["klappt"], points: 2, dependsOn, areas: ["src/"],
+  op: "add" as const, key, epic: r(90), sprint, title: `Neu ${key}`, kind: "story" as const, description: "Was fehlt, mit Tests.", acceptanceCriteria: ["klappt"], claims: [{ when: "die Tests laufen", then: "sind sie grün", evidence: "test", with: "pnpm test" }], points: 2, dependsOn, areas: ["src/"],
 });
 const check = (ops: PlanPatch["ops"]) => patchProblems({ ops }, PLAN);
 
@@ -81,8 +81,8 @@ const PLANNED = {
   epics: [{
     key: "auth", title: "Anmeldung", goal: "Kunden können sich anmelden.",
     tickets: [
-      { key: "login", title: "Login", kind: "story", description: "Anmeldung per E-Mail, mit Tests.", acceptanceCriteria: ["Login klappt"], serves: "Meilenstein 1: Anmeldung klappt", points: 3, areas: ["src/auth"] },
-      { key: "reset", title: "Passwort zurücksetzen", kind: "story", description: "Link per E-Mail, mit Tests.", acceptanceCriteria: ["Reset klappt"], serves: "Meilenstein 1: Anmeldung klappt", points: 2, dependsOn: ["login"], areas: ["src/auth/reset"] },
+      { key: "login", title: "Login", kind: "story", description: "Anmeldung per E-Mail, mit Tests.", acceptanceCriteria: ["Login klappt"], claims: [{ when: "die Tests laufen", then: "sind sie grün", evidence: "test", with: "pnpm test" }], serves: "Meilenstein 1: Anmeldung klappt", points: 3, areas: ["src/auth"] },
+      { key: "reset", title: "Passwort zurücksetzen", kind: "story", description: "Link per E-Mail, mit Tests.", acceptanceCriteria: ["Reset klappt"], claims: [{ when: "die Tests laufen", then: "sind sie grün", evidence: "test", with: "pnpm test" }], serves: "Meilenstein 1: Anmeldung klappt", points: 2, dependsOn: ["login"], areas: ["src/auth/reset"] },
     ],
   }],
   sprints: [
@@ -138,9 +138,9 @@ describe("the review after a sprint", () => {
     const sprint2 = refOf(plan.sprints[1]!.id);
     const epic = refOf(plan.epics[0]!.id);
     await finish(answer({ ops: [
-      { op: "add", key: "mail", epic, sprint: sprint2, title: "Mailversand einrichten", kind: "task", description: "SMTP für den Reset-Link, mit Test.", acceptanceCriteria: ["Mail kommt an"], points: 2, areas: ["src/mail"] },
+      { op: "add", key: "mail", epic, sprint: sprint2, title: "Mailversand einrichten", kind: "task", description: "SMTP für den Reset-Link, mit Test.", acceptanceCriteria: ["Mail kommt an"], claims: [{ when: "die Tests laufen", then: "sind sie grün", evidence: "test", with: "pnpm test" }], points: 2, areas: ["src/mail"] },
       { op: "sprint", key: "s3", name: "Sprint 3", goal: "Kunden ändern ihr Profil." },
-      { op: "add", key: "profil", epic, sprint: "s3", title: "Profil bearbeiten", kind: "story", description: "Name und E-Mail ändern, mit Tests.", acceptanceCriteria: ["Profil speichert"], points: 3, areas: ["src/profile"] },
+      { op: "add", key: "profil", epic, sprint: "s3", title: "Profil bearbeiten", kind: "story", description: "Name und E-Mail ändern, mit Tests.", acceptanceCriteria: ["Profil speichert"], claims: [{ when: "die Tests laufen", then: "sind sie grün", evidence: "test", with: "pnpm test" }], points: 3, areas: ["src/profile"] },
     ] }));
     const waiting = await initiative();
     expect(waiting.review?.status).toBe("awaiting_acceptance");

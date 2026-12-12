@@ -13,7 +13,7 @@ const ticket = (key: string, extra: Partial<PlanDraft["epics"][number]["tickets"
   title: `Ticket ${key}`,
   kind: "story" as const,
   description: `Ziel von ${key}, mit Umfang und Testanforderung.`,
-  acceptanceCriteria: [`${key} ist erfüllt`],
+  acceptanceCriteria: [`${key} ist erfüllt`], claims: [{ when: "die Tests laufen", then: "sind sie grün", evidence: "test", with: "pnpm test" }],
   serves: `Meilenstein 1: ${key}`,
   points: 3,
   areas: [`src/${key}`],

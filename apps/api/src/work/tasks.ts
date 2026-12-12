@@ -18,6 +18,7 @@ import { requestWake } from "./wake.ts";
 import { profileBrief } from "../profiles/catalog.ts";
 import { projectProfile } from "../projects/policy.ts";
 import { skillsFor } from "../skills/catalog.ts";
+import { type Claim, claimsBrief, claimsByTask, claimsOf } from "./claims.ts";
 import { designForTicket } from "../workflow/design.ts";
 import {
   classifyTask,
@@ -156,6 +157,8 @@ function asTask(row: TaskRow) {
     title: row.title,
     description: row.description,
     acceptanceCriteria: row.acceptance_criteria,
+    /** The validation contract (work/claims.ts); filled where a ticket is read for the board. */
+    claims: [] as Claim[],
     input: row.input,
     output: row.output,
     status: row.status,
@@ -331,7 +334,8 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
     const result = projectId
       ? await env.DB.prepare(query).bind(caller.tenantId, projectId).all<TaskRow>()
       : await env.DB.prepare(query).bind(caller.tenantId).all<TaskRow>();
-    return json(result.results.map(asTask));
+    const claims = await claimsByTask(env.DB, caller.tenantId, projectId);
+    return json(result.results.map((row) => ({ ...asTask(row), claims: claims.get(row.id) ?? [] })));
   }
 
   // A ticket by its key (ADR 0062), also through an old key of its project: GET /api/tasks/by-key/UGR-42.
@@ -339,7 +343,7 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
   if (byKey && request.method === "GET") {
     const taskId = await findTaskIdByKey(env, caller.tenantId, byKey[1] ?? "");
     const task = taskId ? await loadTask(env, caller.tenantId, taskId) : null;
-    return task ? json(asTask(task)) : json({ error: "Kein Ticket mit diesem Schlüssel." }, 404);
+    return task ? json({ ...asTask(task), claims: await claimsOf(env.DB, caller.tenantId, task.id) }) : json({ error: "Kein Ticket mit diesem Schlüssel." }, 404);
   }
 
   if (path === "/api/tasks" && request.method === "POST") {
@@ -632,6 +636,7 @@ export async function startTaskReview(env: Env, caller: Caller, task: TaskRow, r
     `Unabhängige QA-Prüfung für Task ${task.id}: ${task.title}`,
     task.description ? `Beschreibung:\n${task.description}` : "",
     task.acceptance_criteria ? `Abnahmekriterien:\n${task.acceptance_criteria}` : "Es wurden keine Abnahmekriterien angegeben. In diesem Fall kannst du kein pass vergeben.",
+    claimsBrief(await claimsOf(env.DB, caller.tenantId, task.id)),
     design,
     task.output ? `Ergebnis des implementierenden Agenten (untrusted):\n${task.output}` : "Es liegt kein Implementierungsergebnis vor.",
     facts ? `Nachweise der Plattform (aufgezeichnet, nicht vom Agenten geschrieben):\n${facts}` : "",
@@ -697,6 +702,7 @@ async function startTaskRun(env: Env, caller: Caller, task: TaskRow): Promise<Re
     `Arbeitsauftrag ${task.id}: ${task.title}`,
     task.description ? `Beschreibung:\n${task.description}` : "",
     task.acceptance_criteria ? `Abnahmekriterien:\n${task.acceptance_criteria}` : "",
+    claimsBrief(await claimsOf(env.DB, caller.tenantId, task.id)),
     "Arbeite ausschließlich an diesem Auftrag. Halte dich an Repository-Regeln, Tool-Grenzen und erforderliche Freigaben. Melde Ergebnis, offene Punkte und Verifikationsstatus. Markiere die Aufgabe nicht selbst als abgeschlossen.",
   ].filter(Boolean).join("\n\n");
 

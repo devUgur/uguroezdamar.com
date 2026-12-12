@@ -2,6 +2,7 @@ import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import type { PlanDraft } from "../workflow/plan-draft.ts";
 import { discardDraft } from "./plan.ts";
+import { saveClaims } from "./claims.ts";
 import { createTask } from "./tasks.ts";
 import { servesRef } from "../projects/progress.ts";
 
@@ -47,6 +48,7 @@ export async function filePlan(env: Env, caller: Caller, input: { projectId: str
       });
       if ("error" in created) throw new Error(`Ticket „${ticket.title}“: ${created.error}`);
       ids.set(ticket.key, created.task.id);
+      await saveClaims(env.DB, caller.tenantId, created.task.id, ticket.claims);
       // Milestone and criterion order the sprint and count towards the goal (PL7).
       const ref = servesRef(ticket.serves);
       await env.DB.prepare("UPDATE tasks SET areas = ?, serves = ?, milestone = ?, criterion = ? WHERE tenant_id = ? AND id = ?")

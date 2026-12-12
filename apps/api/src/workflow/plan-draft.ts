@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CLAIM_INPUT, CLAIMS_MAX } from "../work/claims.ts";
 
 /**
  * The whole plan of an initiative as one structured answer (ADR 0058, B3). The planner sends it once with plan_submit
@@ -13,6 +14,8 @@ export const PLAN_TICKET = z.object({
   kind: z.enum(["story", "task"]),
   description: z.string().trim().min(10),
   acceptanceCriteria: z.array(z.string().trim().min(3)).min(1),
+  /** The validation contract (hardening plan H5a): what can be proven when the ticket is done, and with which proof. */
+  claims: z.array(CLAIM_INPUT).min(1).max(CLAIMS_MAX),
   role: z.enum(["developer", "devops"]).optional(),
   points: z.number().min(0.5).max(5),
   priority: z.enum(["low", "normal", "high", "urgent"]).optional(),
@@ -80,6 +83,9 @@ export function planProblems(plan: PlanDraft): string[] {
     }),
   );
   if (owners.length) problems.push(`${owners.slice(0, 4).join(" ")} ${OWNER_ONLY_HELP}`);
+  // A claim only Ugur could prove is no contract the team can meet.
+  const unprovable = tickets.flatMap((ticket) => ticket.claims.flatMap((claim, index) => (ownerOnly(`${claim.when} ${claim.then} ${claim.with}`) ? [`${ticket.key} A${index + 1}`] : [])));
+  if (unprovable.length) problems.push(`Prüfaussagen, die nur Ugur belegen könnte: ${unprovable.slice(0, 6).join(", ")}. Jede Aussage belegt das Team selbst: mit einem Test, der Ausgabe eines Befehls, der Antwort einer Adresse oder einer Stelle im Code.`);
   problems.push(...goalProblems(plan));
   return problems;
 }
