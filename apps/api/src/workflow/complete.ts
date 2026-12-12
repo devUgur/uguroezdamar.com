@@ -6,6 +6,7 @@ import { githubToken } from "../github/credentials.ts";
 import { AUTOMATIONS, reaches } from "../policy/catalog.ts";
 import { loadProjectPolicy } from "../policy/engine.ts";
 import { ticketLevel } from "../policy/mandate.ts";
+import { claimsGap, claimsOf } from "../work/claims.ts";
 import { transitionTask } from "../work/transition.ts";
 import { onTicket } from "./flows.ts";
 import type { WorkflowRunRow } from "./steps.ts";
@@ -53,6 +54,9 @@ export async function completeWithoutOwner(env: Env, run: WorkflowRunRow, branch
     // A ticket the owner ordered through the Assistent is merged like one of a project at "max" (ADR 0073).
     const level = await ticketLevel(env.DB, run.tenant_id, run.task_id, (await loadProjectPolicy(env.DB, run.tenant_id, run.project_id)).level);
     if (!reaches(level, AUTOMATIONS.merge.from)) return { merged: false, reason: `QA bestanden. Ein Klick auf „Passt – mergen und weiter“ merged den Pull Request; von selbst mergt das Team in der Betriebsart „Selbstständig“ (Stufe „max“, jetzt „${level}“).` };
+    // The contract (H5b): the platform merges only what is shown, claim by claim. Ugur's own click stays his decision.
+    const gap = claimsGap(await claimsOf(env.DB, run.tenant_id, run.task_id));
+    if (gap) return { merged: false, reason: gap };
   }
   const project = await env.DB.prepare("SELECT id, repo, default_branch, write_mode FROM projects WHERE tenant_id = ? AND id = ? AND status = 'active'")
     .bind(run.tenant_id, run.project_id).first<ProjectRow>();

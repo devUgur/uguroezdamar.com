@@ -1,6 +1,7 @@
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { OWNER_TENANT } from "../tenancy.ts";
+import { type ClaimAnswer, type ClaimsJudgement, claimNames, claimsOf, judgeClaims, judgementStatements, readAnswers } from "../work/claims.ts";
 import { transitionStatements, transitionTask } from "../work/transition.ts";
 import { stepFinished } from "../workflow/engine.ts";
 
@@ -25,6 +26,28 @@ interface ReviewResult {
   summary: string;
   findings: string[];
   evidence: string[];
+  /** The answers to the ticket's claims (H5b); empty for a ticket without a contract. */
+  claims: ClaimAnswer[];
+}
+
+/**
+ * A pass is only a pass when every claim of the ticket's contract is shown (hardening plan H5b). A claim QA itself
+ * calls failed sends the work back, whatever the verdict says; one that is open or not provable goes to Ugur, by name.
+ */
+export function verdictWithClaims(result: ReviewResult, judged: ClaimsJudgement): ReviewResult {
+  if (result.verdict !== "pass") return result;
+  if (judged.failed.length) {
+    return {
+      ...result,
+      verdict: "changes_requested",
+      summary: `QA meldet „bestanden“, nennt aber ${judged.failed.length === 1 ? "eine Prüfaussage" : `${judged.failed.length} Prüfaussagen`} als nicht erfüllt: ${judged.failed.map((claim) => claim.key).join(", ")}.`,
+      findings: [...judged.failed.map((claim) => `${claim.key} nicht erfüllt: ${claim.proof ?? "ohne Befund"}`.slice(0, 1_000)), ...result.findings].slice(0, 20),
+    };
+  }
+  if (judged.unproven.length) {
+    return { ...result, verdict: "needs_human", summary: `Nicht jede Prüfaussage ist belegt: ${claimNames(judged.unproven)}. ${result.summary}`.slice(0, 2_000) };
+  }
+  return result;
 }
 
 export function parseReviewResult(output: string): ReviewResult {
@@ -33,6 +56,7 @@ export function parseReviewResult(output: string): ReviewResult {
     summary: "Strukturiertes Prüfergebnis fehlt oder ist ungültig; menschliche Prüfung erforderlich.",
     findings: [],
     evidence: [],
+    claims: [],
   };
   const candidate = output.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1] ?? output.slice(output.indexOf("{"), output.lastIndexOf("}") + 1);
   if (!candidate) return fallback;
@@ -50,6 +74,7 @@ export function parseReviewResult(output: string): ReviewResult {
       summary: typeof record.summary === "string" ? record.summary.slice(0, 2_000) : fallback.summary,
       findings: list(record.findings),
       evidence: list(record.evidence),
+      claims: readAnswers(record.claims),
     };
   } catch {
     return fallback;
@@ -140,6 +165,10 @@ export async function finishTaskRun(env: Env, run: TaskRun, outcome: "done" | "f
 
 async function finishTaskReview(env: Env, run: TaskRun, reviewId: string, outcome: "done" | "failed" | "cancelled", output: string): Promise<void> {
   let result = outcome === "done" ? parseReviewResult(output) : null;
+  // The contract of the ticket and what this review says to each claim; a ticket without one is judged as before.
+  const contract = result && run.taskId ? await claimsOf(env.DB, run.tenantId, run.taskId) : [];
+  const judged = result && contract.length ? judgeClaims(contract, result.claims) : null;
+  if (result && judged?.failed.length) result = verdictWithClaims(result, judged);
   if (result?.verdict === "pass") {
     const [review, events] = await Promise.all([
       env.DB.prepare("/* tenant:parent */ SELECT t.acceptance_criteria FROM task_reviews r JOIN tasks t ON t.id = r.task_id WHERE r.id = ? AND r.thread_id = ?")
@@ -155,6 +184,7 @@ async function finishTaskReview(env: Env, run: TaskRun, reviewId: string, outcom
       };
     }
   }
+  if (result && judged) result = verdictWithClaims(result, judged);
   const status = outcome === "done" ? "completed" : outcome;
   const verdict = result?.verdict ?? null;
   const nextTaskStatus = outcome !== "done" ? "blocked" : verdict === "changes_requested" ? "in_progress" : "qa";
@@ -167,6 +197,7 @@ async function finishTaskReview(env: Env, run: TaskRun, reviewId: string, outcom
   });
   const statements = await env.DB.batch([
     ...taskMove,
+    ...(judged && run.taskId ? judgementStatements(env.DB, run.tenantId, run.taskId, reviewId, judged.claims) : []),
     env.DB.prepare(
       `/* tenant:parent */ UPDATE task_reviews SET status = ?, verdict = ?, summary = ?, findings = ?, evidence = ?, raw_output = ?, error = ?, completed_at = unixepoch()
         WHERE id = ? AND status = 'running'`,
@@ -189,7 +220,7 @@ async function finishTaskReview(env: Env, run: TaskRun, reviewId: string, outcom
     taskId: run.taskId,
     projectId: run.projectId,
     type: "task_review_completed",
-    data: { reviewId, status, verdict, findings: result?.findings ?? [] },
+    data: { reviewId, status, verdict, findings: result?.findings ?? [], ...(judged ? { claims: judged.claims.map(({ key, state }) => ({ key, state })) } : {}) },
   });
   await emit(env, {
     tenantId: run.tenantId,

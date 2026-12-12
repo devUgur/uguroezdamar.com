@@ -151,6 +151,10 @@ const controlTicket = defineTool({
     const caller = { actor: actor(context), tenantId: context.tenantId, scopes: ["organization:write", "github:write"], name: "Assistent" };
     try {
       if (args.action === "accept") {
+        // The contract holds for the Assistent as for the platform (H5b): only Ugur's own click accepts what is not shown.
+        const { claimsGap, claimsOf } = await import("../work/claims.ts");
+        const gap = claimsGap(await claimsOf(context.env.DB, context.tenantId, taskId));
+        if (gap) return { ok: false, merged: false, problem: `${gap} Sag Ugur, welche das sind: Er nimmt das Ticket im Office selbst ab, oder es geht mit retry zurück an das Team.` };
         const done = await flow.completeDelivery(context.env, { ...caller, actor: `${caller.actor} im Auftrag des Owners` }, taskId);
         return done.merged ? { ok: true, merged: true } : { ok: false, merged: false, problem: done.note ?? "Nicht gemergt." };
       }

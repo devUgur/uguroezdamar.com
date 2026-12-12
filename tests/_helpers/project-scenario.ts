@@ -89,6 +89,8 @@ export async function projectScenario() {
     await finish(taskId, `PR #${PULLS[branch]!.number}\nÜbergabe:\n- PR #${PULLS[branch]!.number}`);
     const qa = (await stepOf(taskId))!;
     await h.db.prepare("UPDATE task_reviews SET status = 'completed', verdict = 'pass', summary = 'ok' WHERE thread_id = ?").bind(qa.thread_id).run();
+    // QA showed every claim of the ticket's contract (H5b); without that the platform does not merge.
+    await h.db.prepare("UPDATE task_claims SET state = 'passed', proof = 'Lauf grün' WHERE task_id = ?").bind(taskId).run();
     await stepFinished(env, { tenantId: "owner", threadId: qa.thread_id, outcome: "done", output: "{\"verdict\":\"pass\"}" });
   }
 

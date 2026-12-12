@@ -23,6 +23,7 @@ describe("prompt budget", () => {
     // +the verification rule for every role (local-developer-plan.md, 30.11.2026): about 270 characters; measured 5,302.
     // +what QA does not send back (MNP-12 three times, 03.12.2026): the design in the order, no CI, another ticket's pull
     // request, what only a person can check; measured 5,930.
+    // +the claims field of the result (hardening plan H5b, 12.12.2026): one sentence, the form stands in the order.
     expect(fixedPart("reviewer").size).toBeLessThan(6_050);
   });
 

@@ -108,6 +108,102 @@ export async function claimsByTask(db: SqlPort, tenantId: string, projectId?: st
   return byTask;
 }
 
+/** What QA says about one claim (H5b). */
+export interface ClaimAnswer {
+  key: string;
+  state: Exclude<ClaimState, "open">;
+  proof: string;
+}
+
+const PROOF_MAX = 600;
+
+/** Reads the `claims` field of a QA result. Anything that is not a clear answer is dropped, so its claim stays open. */
+export function readAnswers(value: unknown): ClaimAnswer[] {
+  if (!Array.isArray(value)) return [];
+  const answers: ClaimAnswer[] = [];
+  for (const entry of value.slice(0, 20)) {
+    if (!entry || typeof entry !== "object") continue;
+    const record = entry as Record<string, unknown>;
+    const key = typeof record.key === "string" ? record.key.trim().toUpperCase() : "";
+    const state = record.state;
+    if (!/^A\d{1,2}$/.test(key) || (state !== "passed" && state !== "failed" && state !== "unverifiable")) continue;
+    answers.push({ key, state, proof: typeof record.proof === "string" ? record.proof.trim().slice(0, PROOF_MAX) : "" });
+  }
+  return answers;
+}
+
+export interface JudgedClaim {
+  key: string;
+  state: ClaimState;
+  proof: string | null;
+}
+
+export interface ClaimsJudgement {
+  /** Every claim of the contract with its state after this review. */
+  claims: JudgedClaim[];
+  failed: JudgedClaim[];
+  /** Open or not provable: neither shown nor refuted. */
+  unproven: JudgedClaim[];
+}
+
+/**
+ * Holds QA's answers against the contract. A claim QA did not answer is open again, also when an earlier review had
+ * passed it: that proof was of another commit. "passed" without a proof is no answer.
+ */
+export function judgeClaims(contract: readonly Pick<Claim, "key">[], answers: readonly ClaimAnswer[]): ClaimsJudgement {
+  const byKey = new Map(answers.map((answer) => [answer.key, answer]));
+  const claims = contract.map(({ key }): JudgedClaim => {
+    const answer = byKey.get(key);
+    if (!answer || (answer.state === "passed" && !answer.proof)) return { key, state: "open", proof: null };
+    return { key, state: answer.state, proof: answer.proof || null };
+  });
+  return {
+    claims,
+    failed: claims.filter((claim) => claim.state === "failed"),
+    unproven: claims.filter((claim) => claim.state === "open" || claim.state === "unverifiable"),
+  };
+}
+
+const STATE_LABEL: Record<ClaimState, string> = { open: "offen", passed: "belegt", failed: "nicht erfüllt", unverifiable: "nicht prüfbar" };
+
+/** "A2 (offen), A3 (nicht prüfbar)": the claims by key with their state. */
+export function claimNames(claims: readonly Pick<JudgedClaim, "key" | "state">[]): string {
+  return claims.map((claim) => `${claim.key} (${STATE_LABEL[claim.state]})`).join(", ");
+}
+
+/**
+ * Writes a review's judgement to the claims. Only while that review is still running, so a result that arrives twice
+ * changes nothing; the caller puts these before the statement that completes the review.
+ */
+export function judgementStatements(db: SqlPort, tenantId: string, taskId: string, reviewId: string, judged: readonly JudgedClaim[]) {
+  return judged.map((claim) =>
+    db.prepare(
+      `UPDATE task_claims SET state = ?, proof = ?, checked_at = CASE WHEN ? = 'open' THEN NULL ELSE unixepoch() END
+        WHERE tenant_id = ? AND task_id = ? AND key = ?
+          AND EXISTS (SELECT 1 FROM task_reviews WHERE tenant_id = ? AND id = ? AND status = 'running')`,
+    ).bind(claim.state, claim.proof, claim.state, tenantId, taskId, claim.key, tenantId, reviewId),
+  );
+}
+
+/** Why a ticket with a contract is not merged by the platform: the claims that are not shown, by name. Null when all are. */
+export function claimsGap(claims: readonly Pick<Claim, "key" | "state">[]): string | null {
+  const missing = claims.filter((claim) => claim.state !== "passed");
+  if (!missing.length) return null;
+  return `${missing.length === 1 ? "Eine Prüfaussage ist" : `${missing.length} Prüfaussagen sind`} nicht belegt: ${claimNames(missing)}.`;
+}
+
+/** What QA is told about a contract: answer each claim, and what each answer needs. "" without a contract. */
+export function claimsReviewRule(claims: readonly Claim[]): string {
+  if (!claims.length) return "";
+  return [
+    `Beantworte jede Prüfaussage (${claims.map((claim) => claim.key).join(", ")}) einzeln im Feld "claims" deines JSON: {"key":"A1","state":"passed|failed|unverifiable","proof":"…"}.`,
+    "- passed: Du hast den verlangten Beleg selbst gesehen. proof nennt ihn nachprüfbar: Name des Tests und der Lauf (code_verify oder CI auf dem Head-Commit), die Ausgabe, oder Datei und Zeile im Diff. Ohne proof zählt die Aussage als offen.",
+    "- failed: Der Beleg zeigt das Gegenteil oder fehlt im Diff, obwohl der Entwickler ihn liefern kann. proof sagt, was fehlt.",
+    "- unverifiable: Mit deinen Werkzeugen lässt sich der Beleg nicht erbringen. proof sagt, warum.",
+    "verdict 'pass' nur, wenn jede Aussage passed ist. Eine Aussage failed heißt 'changes_requested'; eine unverifiable heißt 'needs_human'.",
+  ].join("\n");
+}
+
 /** One claim as a line: "A1 WENN …, DANN … (Beleg: Test – …)". */
 export function claimLine(claim: Pick<Claim, "key" | "when" | "then" | "evidence" | "with">): string {
   return `${claim.key} WENN ${claim.when}, DANN ${claim.then} (Beleg: ${EVIDENCE_LABEL[claim.evidence]} – ${claim.with})`;

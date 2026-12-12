@@ -13,7 +13,7 @@ Definiert in `apps/api/src/agents/registry.ts` (Vertrag `core/agent.ts`, ADR 005
 | Assistent (id `chef`) | `chief` | Gespräch mit dem Owner; Planung, Schritt „Eingang“ | `chef-smart` | nichts im Repository; `initiative_start`, `delegate`; unter Vollmacht `project_manage`, `ticket_control`, `team_settings`, `approvals_decide` (ADR 0073) |
 | Product Owner (Planer) | `product-analyst` | Planung, Schritt „Planung“ | lokal Opus über das Abo, sonst `planner-strong` | den ganzen Plan mit `plan_submit` oder als Block vom Rechner; je Ticket eine bis sieben Prüfaussagen mit verlangtem Beleg (`task_claims`, [Plan](../product/autonomy-hardening-plan.md) H5a) |
 | Entwickler | `coding-agent` | Ticket, Schritt „Umsetzung“ | `coder`, oder lokal das Coding-CLI des Abos | Branch `agent/…`, Commit, PR |
-| QA-Reviewer | `qa-reviewer` | Ticket, Schritt „QA“ | `chef-smart` | nichts, liest und prüft mit `code_verify` |
+| QA-Reviewer | `qa-reviewer` | Ticket, Schritt „QA“ | `chef-smart` | nichts, liest und prüft mit `code_verify`; beantwortet jede Prüfaussage des Tickets mit Befund, eine nicht belegte hält den Merge ([Plan](../product/autonomy-hardening-plan.md) H5b) |
 | Designer | `designer` | Planung, Schritt „Entwurf“, wenn das Vorhaben einen will (O4) | `planner-strong` | nichts im Repository; der freigegebene Entwurf kommt von der Plattform als PR nach `docs/design/` |
 | DevOps | `devops-release` | Ticket, Schritt „Umsetzung“ bei DevOps-Tickets (O3); sonst Gespräch über `delegate` | `coder` | Branch `agent/…`, Commit, PR; `project_register`, `repo_create` |
 | Tech Lead, Scrum Master | eigene | in keinem Ablauf (seit 29.11.2026); Arbeit kommt als Gespräch über `delegate` | | |

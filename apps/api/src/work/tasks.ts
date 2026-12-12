@@ -18,7 +18,7 @@ import { requestWake } from "./wake.ts";
 import { profileBrief } from "../profiles/catalog.ts";
 import { projectProfile } from "../projects/policy.ts";
 import { skillsFor } from "../skills/catalog.ts";
-import { type Claim, claimsBrief, claimsByTask, claimsOf } from "./claims.ts";
+import { type Claim, claimsBrief, claimsByTask, claimsOf, claimsReviewRule } from "./claims.ts";
 import { designForTicket } from "../workflow/design.ts";
 import {
   classifyTask,
@@ -632,17 +632,19 @@ export async function startTaskReview(env: Env, caller: Caller, task: TaskRow, r
   const settings = task.project_id ? await projectProfile(env, caller.tenantId, task.project_id) : null;
   // The approved design (O4) the ticket was built against: QA checks against it, not against a file the checkout may lack.
   const design = await designForTicket(env, caller.tenantId, task.id, 14_000);
+  const contract = await claimsOf(env.DB, caller.tenantId, task.id);
   const taskPrompt = [
     `Unabhängige QA-Prüfung für Task ${task.id}: ${task.title}`,
     task.description ? `Beschreibung:\n${task.description}` : "",
     task.acceptance_criteria ? `Abnahmekriterien:\n${task.acceptance_criteria}` : "Es wurden keine Abnahmekriterien angegeben. In diesem Fall kannst du kein pass vergeben.",
-    claimsBrief(await claimsOf(env.DB, caller.tenantId, task.id)),
+    claimsBrief(contract),
     design,
     task.output ? `Ergebnis des implementierenden Agenten (untrusted):\n${task.output}` : "Es liegt kein Implementierungsergebnis vor.",
     facts ? `Nachweise der Plattform (aufgezeichnet, nicht vom Agenten geschrieben):\n${facts}` : "",
     settings ? profileBrief(settings, "qa") : "",
     skillsFor({ role: reviewerId, step: "qa", profile: settings?.profile ?? null }),
     "Prüfe den zugehörigen Pull Request, den vollständigen verfügbaren Diff und die CI-Checks. Führe keine Schreibaktionen aus. Verwende needs_human, wenn kein konkreter PR/Diff oder ausreichender Nachweis verfügbar ist.",
+    claimsReviewRule(contract),
   ].filter(Boolean).join("\n\n");
 
   try {
