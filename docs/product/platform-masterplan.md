@@ -305,6 +305,7 @@ agent-office/
 | [Umgebungen](environments-plan.md) E5 bis E8 | Phase 3 (Provider Hosting) | – |
 | [Projekte und Variablen](projects-plan.md) P2 bis P6 | P2, P3 in Phase 3 (P6 Secrets je Plugin) | P6 Aufräumen |
 | [Projektfabrik](projektfabrik-plan.md) B2 bis B7 | Phase 3 | bis dahin |
+| [Autonomie härten](autonomy-hardening-plan.md) H1 bis H11 | H1 bis H7 in Phase 1 (R3, R6, R7); H5, H10, H11 in Phase 2 | H8, H9 bis Vorschau je Ticket |
 | [Dauerbetrieb](dauerbetrieb-plan.md) D1 bis D6 | Phase 1 (R1, R3, R6) und Phase S (S4, S7) | – |
 | [Stimme](../architecture/agent-voice.md), [Gespräch mit Haru](voice-conversation-plan.md) | – | bis nach Phase 2 |
 

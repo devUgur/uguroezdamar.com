@@ -9,7 +9,7 @@ import { APPROVAL_TTL_SECONDS, describeApproval } from "../approvals.ts";
 import type { Env } from "../env.ts";
 import type { ThreadHost, ThreadStorePort, SchedulerPort } from "./thread-store.ts";
 import { agentLevel, decide, loadProjectPolicy, recordDecision } from "../policy/engine.ts";
-import { ASSISTANT_TOOLS, loadMandate, mandateFor, mandateRule, ticketLevel } from "../policy/mandate.ts";
+import { ASSISTANT_TOOLS, loadMandate, MANDATE_ACTS_PER_RUN, MANDATE_RESTS, mandateFor, mandateRule, readsForeign, ticketLevel } from "../policy/mandate.ts";
 import { batchedLive, type LiveBatch } from "./live-batch.ts";
 import { loadGithubApp } from "../github/app-store.ts";
 import { emit } from "../events.ts";
@@ -32,6 +32,7 @@ import { goalIn } from "../workflow/onboarding.ts";
 import { patchIn } from "../workflow/review.ts";
 import { PLANNER } from "../workflow/planning.ts";
 import { nodeSeat } from "../work/seats.ts";
+import { TOOL_NAMES } from "../tools/names.ts";
 import { projectMemories } from "../tools/workspace.ts";
 import type { ToolContext } from "../tools/port.ts";
 import { toolsByName } from "../tools/registry.ts";
@@ -169,7 +170,10 @@ interface VoiceState {
  * the platform began, with the outcome of an approval or the message of another agent, does not: it works without the
  * owner's mandate (ADR 0073).
  */
+const OWN_TOOLS: ReadonlySet<string> = new Set(TOOL_NAMES);
 const ASKED = "asked";
+/** The run read foreign content: the owner's mandate rests until he writes again (policy/mandate.ts, readsForeign). */
+const FOREIGN = "foreign";
 /** Notes of the platform that came while a run was going (orchestration plan O2); they follow its answer. */
 const NOTICES = "notices";
 /** Private repositories whose content entered this thread (legacy: true); see ToolContext.markPrivate. */
@@ -219,7 +223,10 @@ export class ThreadRuntime implements AgentRuntimePort {
       await this.state.put<VoiceState>(VOICE, { spoken: false });
     }
     // His own words begin or join the run: from here on it acts on his order. Anything else that begins a run takes it away.
-    if (input.owner) await this.state.put(ASKED, true);
+    if (input.owner) {
+      await this.state.put(ASKED, true);
+      await this.state.delete(FOREIGN);
+    }
     else if (!(await this.activeRun())) await this.state.delete(ASKED);
     return this.enqueue(input.tenantId, input.threadId, input.agentId, input.projectId, input.text, input.taskId);
   }
@@ -696,7 +703,22 @@ export class ThreadRuntime implements AgentRuntimePort {
     const writeMode = project?.write_mode === "dev-first" ? "dev-first" : "pr-only";
     // The owner's mandate (ADR 0073): in a conversation with the Assistent his order is the approval.
     const ownerMandate = await loadMandate(this.env.DB, tenantId);
-    const mandate = mandateFor(ownerMandate, { agentId, conversation: !run.taskId && (await this.state.get<boolean>(ASKED)) === true });
+    const granted = mandateFor(ownerMandate, { agentId, conversation: !run.taskId && (await this.state.get<boolean>(ASKED)) === true });
+    // Two things end it within a run (ADR 0073, section 9): foreign content, and more actions than one message asks for.
+    let rests: keyof typeof MANDATE_RESTS | null = granted && (await this.state.get<boolean>(FOREIGN)) === true ? "foreign" : null;
+    let acted = 0;
+    let ownRepos: Set<string> | null = null;
+    if (granted) {
+      const [done, projects] = await Promise.all([
+        this.env.DB.prepare("SELECT COUNT(*) AS n FROM policy_decisions WHERE tenant_id = ? AND run_id = ? AND decision = 'allow' AND reason LIKE '%Vollmacht%'").bind(tenantId, run.runId).first<{ n: number }>(),
+        this.env.DB.prepare("SELECT repo FROM projects WHERE tenant_id = ? AND status = 'active'").bind(tenantId).all<{ repo: string | null }>(),
+      ]);
+      acted = Number(done?.n ?? 0);
+      ownRepos = new Set(projects.results.map((row) => (row.repo ?? "").toLowerCase()).filter(Boolean));
+      if (!rests && acted >= MANDATE_ACTS_PER_RUN) rests = "many";
+    }
+    const mandate = granted;
+    const held = () => (rests ? undefined : granted);
     const budget = new SubrequestBudget();
     const router = await ModelRouter.load(this.env, tenantId);
     const taskIntelligence = run.taskId
@@ -736,7 +758,10 @@ export class ThreadRuntime implements AgentRuntimePort {
       env: this.env,
       tenantId,
       agentId,
-      ...(mandate && ownerMandate.inherit ? { ownerOrder: true } : {}),
+      // Read at each call: a mandate that rests marks no ticket.
+      get ownerOrder() {
+        return Boolean(held() && ownerMandate.inherit) || undefined;
+      },
       taskId: run.taskId,
       threadId,
       projectId,
@@ -922,8 +947,17 @@ export class ThreadRuntime implements AgentRuntimePort {
           level: autonomy.level,
           projectLevel: autonomy.projectLevel,
           writeMode,
-          mandate,
+          mandate: held(),
         });
+        if (granted) {
+          // What the mandate would have covered says why it asks now.
+          if (rests && verdict.decision === "approve" && granted.includes(verdict.class)) verdict.reason = `${verdict.reason} ${MANDATE_RESTS[rests]}`;
+          if (!rests && verdict.decision === "allow" && verdict.reason.includes("Vollmacht") && (acted += 1) >= MANDATE_ACTS_PER_RUN) rests = "many";
+          if (!rests && verdict.decision !== "deny" && readsForeign(tool.spec.name, args, { tools: OWN_TOOLS, repos: ownRepos ?? new Set() })) {
+            rests = "foreign";
+            await this.state.put(FOREIGN, true);
+          }
+        }
         await recordDecision(this.env.DB, { tenantId, runId: run.runId, threadId, agentId, projectId, tool: tool.spec.name, decision: verdict });
         return verdict;
       },
@@ -1020,7 +1054,7 @@ export class ThreadRuntime implements AgentRuntimePort {
 }
 
 /** The keyed values a thread keeps besides its messages; moved along when a thread changes host (R6a). */
-export const THREAD_VALUES = [RUN, INBOX, SUMMARY, PRIVATE_THREAD, NOTICES, VOICE, ASKED] as const;
+export const THREAD_VALUES = [RUN, INBOX, SUMMARY, PRIVATE_THREAD, NOTICES, VOICE, ASKED, FOREIGN] as const;
 
 /** The window the portal shows: the last messages, never opening with tool results whose call fell outside it. */
 function visibleWindow(messages: ChatMessage[]): ChatMessage[] {

@@ -1,0 +1,100 @@
+# Autonomie härten: Vergleich mit anderen Systemen und Plan
+
+- **Stand:** 12.12.2026, gegen den Code auf `dev` und den Live-Zustand von `api-dev` (`pnpm ugur smoke --api`, `pnpm ugur trace status`)
+- **Zweck:** Was vergleichbare Systeme und veröffentlichte Ansätze besser machen als diese Plattform, was davon gebaut ist und was in welcher Reihenfolge folgt
+- **Einordnung:** Ergänzt [ADR 0073](../architecture/decisions/0073-owner-mandate-for-the-assistant.md) (Vollmacht) und Phase 1 des [Masterplans](platform-masterplan.md) (R3, R6, R7). Kein neuer Baustein, keine neue Schicht, keine neue Bibliothek
+
+## 1. Kurzurteil
+
+Die Plattform hat die Teile, die vergleichbare Systeme auch haben: Regelwerk je Aktionsklasse, Freigaben, getrennte Rollen, QA-Tor, „die CI entscheidet“, Autopilot. Zwei Dinge fehlen ihr gegenüber dem Stand der Technik:
+
+1. **Schutz gegen untergeschobenen Text, sobald jemand Vollmacht hat.** Seit ADR 0073 handelt der Assistent auf Ugurs Wort. Andere Systeme koppeln solche Rechte an die Herkunft der Inhalte im Lauf. Der erste Schritt dazu ist heute gebaut (Abschnitt 4).
+2. **Beweise statt Behauptungen.** Die besten Systeme prüfen ein Ticket gegen vorher festgelegte, belegbare Aussagen und mit einem unabhängigen Prüfer. Hier prüft QA gegen Annahmekriterien in Prosa.
+
+Dazu kam ein echter Fehler im laufenden Betrieb (Abschnitt 2).
+
+## 2. Befunde aus dem laufenden Betrieb
+
+| # | Befund | Beleg | Stand |
+| --- | --- | --- | --- |
+| L1 | **Drei Abschlüsse von video-studio warteten vier Tage auf CI.** GitHub lehnt die Abfrage der Rulesets für ein privates Repository ohne Pro-Plan mit 403 ab. Der Code nahm das als „unbekannt“ und fragte endlos weiter. | `trace status`: VS-11, VS-26, VS-31 „pending vor 4 Tagen“; `GET /repos/…/rules/branches/main` → 403 „Upgrade to GitHub Pro“ | **behoben** (`trace/github.ts`, `trace/ci.ts`): ein endgültiges 403 heißt „keine Rulesets“ |
+| L2 | **Ein abgebrochener CI-Lauf machte einen grünen Commit rot.** Der Workflow von video-studio bricht ältere Läufe ab (`cancel-in-progress`); ein Commit trägt dann einen grünen und mehrere abgebrochene Läufe. | Check-Suites der drei Merge-Commits: `success` neben `cancelled` | **behoben** (`ciStateOf`): Abgebrochenes neben anderen Läufen zählt nicht; allein bleibt es rot |
+| L3 | **Lange Wartende meldet nur die CLI.** Dass ein Abschluss tagelang wartet, stand als Warnung in `trace status`, nicht im Posteingang. | `trace/health.ts`, `LONG_WAIT_SECONDS` | offen → H6 |
+| L4 | Auslieferung und Nachverfolgung sind sonst gesund: alle vier Pipelines grün, Spiegel auf dem Kopf von `dev`, keine tote Zustellung, sechs Projekte gesund. | `gh run list`, `smoke --api`, `trace status` | – |
+
+Nach dem nächsten Deployment schließt der Cron die drei wartenden Tickets von selbst; das ist nach dem Push zu prüfen.
+
+## 3. Was andere machen
+
+Recherche vom 12.12.2026. **[P]** = auf der Originalseite gelesen, **[S]** = nur aus der Zusammenfassung der verlinkten Seite. Nichts davon ist hier nachgemessen.
+
+### 3.1 Rechte und Freigaben
+
+| Quelle | Mechanismus | Hier |
+| --- | --- | --- |
+| Meta, „Agents Rule of Two“ [P] ([Beitrag](https://ai.meta.com/blog/practical-ai-agent-security/)) | Ein Lauf hält höchstens zwei von drei: fremde Eingaben, sensible Rechte, Zustand ändern. Mit allen dreien läuft er nicht selbstständig. | **gebaut**, grob (Abschnitt 4) |
+| Claude Code, Auto-Modus [P] ([Anthropic](https://anthropic.com/engineering/claude-code-auto-mode)) | Ein Prüfer sieht nur die Nachrichten des Nutzers und den Werkzeugaufruf, nicht die Begründung des Agenten und nicht die Werkzeugausgaben. Was der Nutzer nicht verlangt hat, gilt als nicht erlaubt. 3 Ablehnungen in Folge oder 20 insgesamt gehen an den Menschen. | H2; Grenze je Lauf **gebaut** |
+| Auth0, asynchrone Autorisierung [S] ([Doku](https://auth0.com/ai/docs/intro/asynchronous-authorization)) | Freigabe auf einem zweiten Gerät, gebunden an die genauen Angaben der Handlung. | H3 |
+| OpenAI Agents SDK [S] ([Leitfaden](https://developers.openai.com/api/docs/guides/agents/guardrails-approvals)), LangGraph [S] ([Doku](https://docs.langchain.com/oss/python/langgraph/human-in-the-loop)) | Freigabe als Prädikat über die Argumente; Ablehnen mit Rückmeldung an das Modell. | Klassen aus Argumenten gibt es (`classify`); Ablehnen mit Grund gibt es |
+| AWS AgentCore Policy mit Cedar [S] ([Doku](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/policy.html)) | Jeder Werkzeugaufruf geht durch ein Tor, Vorgabe ist „verboten“. | Tor gibt es (`decide`); unbekannte schreibende Werkzeuge fragen immer |
+| CaMeL, DeepMind [S] ([arXiv](https://arxiv.org/abs/2503.18813)); FIDES, Microsoft [S] ([arXiv](https://arxiv.org/pdf/2505.23643)) | Fremder Text erreicht das Modell mit Rechten nie roh; Herkunft wandert mit jedem Wert. | H4 als kleine Form; die volle Form ist zu teuer |
+| GitHub Agentic Workflows [S] ([Beitrag](https://github.blog/security/vulnerability-research/under-the-hood-security-architecture-of-github-agentic-workflows/)) | Der Agent schreibt nichts selbst; Schreibvorgänge werden gesammelt und von einem zweiten Schritt nach einer Prüfung ausgeführt. | Merge und Release laufen schon über die Plattform, nicht über das Modell |
+
+### 3.2 Lieferung
+
+| Quelle | Mechanismus | Hier |
+| --- | --- | --- |
+| Factory, Missions [P] ([Beitrag](https://factory.com/news/missions-architecture)) | Vor der Planung entsteht ein Prüfvertrag: endliche Liste belegbarer Aussagen mit Kennung und verlangtem Beleg. Prüfer mit frischem Kontext berichten nur; aus Befunden werden Nachbesserungs-Tickets. In einem Lauf waren 37 % der Zeit Prüfung. | H5 |
+| GitHub Copilot Coding Agent [P] ([Doku](https://docs.github.com/en/copilot/concepts/agents/cloud-agent/risks-and-mitigations)) | Der Agent kann seinen Pull Request weder freigeben noch mergen; wer ihn beauftragt hat, darf ihn nicht freigeben; versteckter Text (HTML-Kommentare) wird aus Eingaben entfernt. | Rollen sind getrennt; versteckten Text entfernen → H4 |
+| Devin [P] ([Beitrag](https://cognition.com/blog/testing-development)), Cursor [S] ([Beitrag](https://cursor.com/blog/agent-computer-use)) | Der Prüfer bedient die laufende App und hängt Bildschirmfotos je Aussage an. | H8, erst mit Vorschau je Ticket |
+| OpenHands [S] ([Doku](https://docs.openhands.dev/sdk/guides/agent-stuck-detector)) | Festgefahren heißt: 4 gleiche Aktion-Ergebnis-Paare, 3 gleiche Fehler in Folge, Pendeln über 6 Schritte. | H7 |
+| OpenAI Codex Cloud [S] ([Doku](https://developers.openai.com/codex/cloud/agent-internet)) | Zwei Phasen: Einrichten mit Netz und Secrets, Arbeiten ohne beides. | H9 |
+| GitHub Merge Queue [S] ([Doku](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)) | Geprüft wird das zusammengeführte Ergebnis, nicht der einzelne Branch. | Abhängigkeiten ordnen Tickets; echte Queue erst bei vielen parallelen Tickets |
+| DORA [P] ([Leitfaden](https://dora.dev/guides/dora-metrics/)) | Fünf Kennzahlen, darunter Fehlerquote und Nacharbeit je Auslieferung. | H10; `evaluation/scorecard.ts` hat einen Teil |
+| OpenTelemetry GenAI [P] ([Spezifikation](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-agent-spans.md)) | Einheitliche Spans für Agentenläufe; noch im Status „Development“. | zurückgestellt, bis die Spezifikation stabil ist |
+
+Risikostufen für automatisches Mergen sind verbreitete Praxis, aber ohne maßgebliche Quelle. Für Fristen zum Zurücknehmen fand sich keine tragfähige offene Umsetzung.
+
+## 4. Heute gebaut
+
+| # | Was | Wo | Test |
+| --- | --- | --- | --- |
+| G1 | **Die Vollmacht ruht, sobald der Lauf Fremdes gelesen hat.** Fremd ist ein Werkzeug eines angebundenen Servers und das Lesen eines Repositories, das kein eigenes Projekt ist. Danach fragen Merge, Release, Projekt und Regeln wieder, und die Karte sagt, warum. Mit Ugurs nächster Nachricht gilt sie wieder. | `policy/mandate.ts` (`readsForeign`), `runtime/thread-runtime.ts` | `tests/owner-mandate-run.test.ts` |
+| G2 | **Ein Auftrag deckt höchstens 12 Handlungen.** Mehr auf einen Satz ist nicht, was der Satz verlangt; ab da kommen Karten. | `MANDATE_ACTS_PER_RUN` | ebenda |
+| G3 | **Ein ruhender Lauf kennzeichnet kein Ticket** als Auftrag des Owners. | `ToolContext.ownerOrder` | ebenda |
+| G4 | L1 und L2 aus Abschnitt 2. | `trace/github.ts`, `trace/ci.ts` | `tests/git-ci.test.ts` |
+
+Bewusste Grenze von G1: Pull Requests und Dateien der eigenen Projekte gelten nicht als fremd. Sonst ruhte die Vollmacht bei fast jedem Auftrag („schau, was offen ist, und nimm es ab“). Text, den ein Dritter in ein eigenes Repository bringt (ein Pull Request von außen, eine Abhängigkeit), bleibt damit Restrisiko; H2 und H4 schließen es.
+
+## 5. Plan
+
+Reihenfolge nach Nutzen je Aufwand. Jede Zeile ist einzeln lieferbar.
+
+| # | Schritt | Fertig, wenn | Aufwand |
+| --- | --- | --- | --- |
+| H1 | **Echter Durchlauf vom Handy.** Ein kleiner Auftrag an den Assistenten in einem Projekt in „Begleitet“, bis zum Merge. | Ein Ticket mit Kennzeichen ist ohne Klick gemergt; was hakte, steht als Befund hier | klein, braucht Ugur |
+| H2 | **Abgleich mit dem Auftrag.** Vor einer Handlung der Klassen Merge, Release, Projekt, Regeln prüft ein zweiter, billiger Modellaufruf: nur Ugurs wörtliche Nachricht und der Aufruf, keine Begründung, keine Werkzeugausgaben. „Nicht verlangt“ macht aus der Handlung eine Karte. | Test mit untergeschobenem Text in einem eigenen Pull Request: Die Handlung wird zur Karte; ein normaler Auftrag läuft durch; Kosten je Prüfung im Verlauf | mittel |
+| H3 | **Freigabe gilt für genau diese Angaben.** Die Karte zeigt eine feste Zusammenfassung aus den Argumenten (Repository, Branch, Commit, Größe der Änderung), nicht den Text des Agenten; die Freigabe trägt den Hash der Argumente und gilt nur dafür. | Geänderte Argumente nach der Freigabe führen zu einer neuen Karte | klein bis mittel |
+| H4 | **Fremder Text wird gekennzeichnet und entschärft.** Titel und Texte von Pull Requests und Issues, die nicht von Ugur oder der Plattform stammen, kommen ohne versteckte Teile (HTML-Kommentare) und als fremd markiert an; ein solcher Lauf ruht wie in G1. | Test: Pull Request von außen mit verstecktem Auftrag | mittel |
+| H5 | **Prüfvertrag je Ticket.** Der Planer schreibt je Ticket drei bis sieben Aussagen mit Kennung („WENN …, DANN …“) und dem verlangten Beleg (Test, Befehl, Antwort). QA beantwortet jede einzeln mit Beleg; eine offene Aussage ist ein Befund, kein Urteil. | Neue Tickets tragen Aussagen; das QA-Ergebnis nennt je Aussage bestanden oder nicht, mit Beleg; Nacharbeit je Ticket ist messbar | groß |
+| H6 | **Was hängt, kommt in den Posteingang.** Ein Abschluss, der länger als sechs Stunden auf CI wartet, eine Zustellung, die tot ist, und ein Lauf ohne Lebenszeichen werden zu einer Karte mit dem nächsten Schritt. | Der Fall L1 wäre nach sechs Stunden auf dem Handy gewesen | klein |
+| H7 | **Festgefahrene Läufe erkennen.** Vier gleiche Aufrufe mit gleichem Ergebnis, drei gleiche Fehler in Folge oder Pendeln: Der Lauf hält an, das Ticket eskaliert das Modell oder fragt Ugur. | Test mit Skript-Modell, das sich wiederholt; Zähler in der Qualitätsansicht | mittel |
+| H8 | **Belege aus der laufenden App.** QA öffnet die Vorschau des Tickets und hängt je Aussage ein Bildschirmfoto an. | Ein UI-Ticket trägt Bilder je Aussage | groß, braucht Vorschau je Ticket (E5 bis E8) |
+| H9 | **Zwei Phasen auf dem Rechner.** Einrichten mit Netz und Variablen, Arbeiten ohne Secrets und mit Liste erlaubter Adressen. | Ein Lauf kann eine nicht erlaubte Adresse nicht erreichen | groß |
+| H10 | **Anzeige je Projekt.** Durchlaufzeit, Anteil zurückgenommener Merges, QA-Runden und Eingriffe von Ugur je Ticket, Kosten je gemergtem Ticket. | Eine Ansicht im Office, gespeist aus vorhandenen Tabellen | mittel |
+| H11 | **Risikostufe entscheidet über den Merge von selbst.** Kleine Änderung, keine geschützten Pfade (Auth, Migrationen, CI, Deployment, Abhängigkeiten), alle Aussagen belegt: Merge. Sonst Ugur, auch in „Selbstständig“. | Ein Ticket, das eine Migration anfasst, wartet auf Ugur und sagt warum | mittel, nach H5 |
+
+Empfohlene Reihenfolge: H1, H6, H3, H2, H4, H7, H5, H10, H11, dann H8 und H9.
+
+## 6. Was bewusst nicht passiert
+
+- **Kein fremdes Framework** (LangGraph, Temporal, Inngest, Cedar): Die Mechanismen sind klein genug, um sie im vorhandenen Regelwerk und der vorhandenen Ablauf-Engine zu bauen.
+- **Keine volle Herkunftsverfolgung je Wert** (CaMeL, FIDES): zu teuer für den Nutzen; die grobe Form je Lauf reicht für einen Owner.
+- **Kein Merge nach Produktion ohne Ugur**, auch nicht mit Vollmacht.
+- **Keine Spans nach OpenTelemetry**, solange die Spezifikation für Agenten nicht stabil ist.
+
+## 7. Verwandte Dokumente
+
+- [ADR 0073: Vollmacht des Assistenten](../architecture/decisions/0073-owner-mandate-for-the-assistant.md)
+- [So arbeiten die Agenten](../architecture/agents-operating-model.md)
+- [Planungs-Pipeline](planning-pipeline-plan.md), [Dauerbetrieb](dauerbetrieb-plan.md), [Nachverfolgbarkeit](traceability-plan.md)

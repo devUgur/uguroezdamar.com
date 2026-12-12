@@ -96,6 +96,15 @@ Bis hierher galt das Wort des Owners nur für das, was der Assistent selbst tut.
 
 Risiko: Die Freigabe wandert zu Läufen anderer Agenten, die der Owner nicht mehr einzeln sieht. Dagegen stehen die enge Stelle, an der das Kennzeichen entsteht (nur nach einer eigenen Nachricht des Owners), die unveränderten Prüfungen vor dem Merge und der Schalter.
 
+### 9. Die Vollmacht ruht innerhalb eines Laufs
+
+Das Restrisiko bis hierher war untergeschobener Text in einem Lauf, den der Owner selbst begonnen hat. Zwei Regeln nehmen den größten Teil davon ([Plan](../../product/autonomy-hardening-plan.md), nach Metas „Rule of Two“ und den Grenzen des Auto-Modus von Claude Code):
+
+- **Fremde Inhalte:** Ruft der Lauf ein Werkzeug eines angebundenen Servers auf oder liest er ein Repository, das kein eigenes Projekt ist (`readsForeign`), ruht die Vollmacht für den Rest des Laufs. Was sie gedeckt hätte, kommt als Karte, und die Karte nennt den Grund.
+- **Menge:** Ein Auftrag deckt höchstens zwölf Handlungen (`MANDATE_ACTS_PER_RUN`); danach kommen Karten.
+- **Folgen:** Ein ruhender Lauf kennzeichnet kein Ticket als Auftrag (Abschnitt 8). Mit der nächsten Nachricht des Owners gilt die Vollmacht wieder.
+- **Grenze:** Inhalte der eigenen Projekte gelten nicht als fremd, auch wenn ein Dritter sie dorthin gebracht hat (Pull Request von außen, Abhängigkeit). Das bleibt Restrisiko; der Plan nennt die nächsten Schritte (H2, H4).
+
 ## Offen
 
 - **Auftrag an eine Planung:** Ein Plan aus einem Auftrag erbt nichts (Abschnitt 8). Offen ist, ob der Owner einen ganzen Plan in einem Satz bestellen kann, ohne das Projekt umzustellen.

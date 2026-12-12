@@ -40,8 +40,12 @@ const PASSING = new Set(["success", "neutral", "skipped"]);
 export function ciStateOf(suites: CheckSuite[]): CiState | null {
   const counted = suites.filter((suite) => suite.latest_check_runs_count !== 0);
   if (!counted.length) return null;
-  if (counted.some((suite) => suite.status === "completed" && suite.conclusion && !PASSING.has(suite.conclusion))) return "failure";
-  if (counted.some((suite) => suite.status !== "completed")) return "pending";
+  // A cancelled suite beside others was superseded (a workflow that cancels its older runs, a rerun): the others decide.
+  // Alone it is red, as nothing says the commit is good.
+  const cancelled = (suite: CheckSuite) => suite.status === "completed" && suite.conclusion === "cancelled";
+  const deciding = counted.some((suite) => !cancelled(suite)) ? counted.filter((suite) => !cancelled(suite)) : counted;
+  if (deciding.some((suite) => suite.status === "completed" && suite.conclusion && !PASSING.has(suite.conclusion))) return "failure";
+  if (deciding.some((suite) => suite.status !== "completed")) return "pending";
   return "success";
 }
 
@@ -120,7 +124,12 @@ export function ciJudge(env: Env, project: RuleProject, budget = 7): CiJudge {
   // preview would mark the closing failed although the required checks are green.
   const requiredChecks = () => (required ??= Promise.all([
     get<BranchProtection>(`${base}/branches/${encodePath(project.integration)}`),
-    get<BranchRule[]>(`${base}/rules/branches/${encodePath(project.integration)}`),
+    // GitHub refuses rulesets on a private repository of a free plan (403, final): there are none then. A closing
+    // that took this for "unknown" waited forever (video-studio, 08.12.2026).
+    get<BranchRule[]>(`${base}/rules/branches/${encodePath(project.integration)}`).catch((error: unknown) => {
+      if (error instanceof TraceGithubError && error.status === 403) return null;
+      throw error;
+    }),
   ]).then(([branch, rules]) => requiredChecksOf(branch, rules)));
 
   async function judge(sha: string, known?: CheckSuite[]): Promise<CiVerdict> {

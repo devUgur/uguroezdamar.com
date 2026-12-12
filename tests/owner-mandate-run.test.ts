@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ThreadRuntime } from "../apps/api/src/runtime/thread-runtime.ts";
+import { MANDATE_ACTS_PER_RUN } from "../apps/api/src/policy/mandate.ts";
 import { actorThread } from "../apps/api/src/runtime/thread-store.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 import { memoryActorState } from "./_helpers/memory-actor.ts";
@@ -100,6 +101,51 @@ describe("the mandate in a real conversation (ADR 0073)", () => {
     await h.runtime(threadId).alarm();
     expect(model.tools[0]).not.toContain("project_manage");
     expect(await h.summary()).not.toBe("Ohne Vollmacht");
+  });
+
+  it("rests once the run read a repository that is not the owner's project, until he writes again", async () => {
+    const h = setup();
+    const threadId = await h.open();
+    // The model reads a foreign repository first (the call itself may fail), then acts.
+    model.script.push(
+      { content: null, toolCalls: [{ id: "r1", name: "repo_list_files", arguments: JSON.stringify({ repo: "someone/else", path: "" }) }] },
+      rename("Nach fremdem Text"),
+      { content: "Wartet auf deine Freigabe." },
+    );
+    await h.request(`/api/threads/${threadId}/chat`, { method: "POST", body: { text: "Schau dir someone/else an und setz dann die Beschreibung." } });
+    await h.runtime(threadId).alarm();
+    expect(await h.summary()).not.toBe("Nach fremdem Text");
+    const card = await h.db.prepare("SELECT action, status, warnings FROM approvals").first<{ action: string; status: string; warnings: string }>();
+    expect(card).toMatchObject({ action: "project_manage", status: "pending" });
+    expect(card?.warnings).toContain("Die Vollmacht ruht in diesem Lauf");
+    expect(card?.warnings).toContain("fremde Inhalte");
+  });
+
+  it("does not rest after reading one of the owner's own projects", async () => {
+    const h = setup();
+    const threadId = await h.open();
+    const own = (await h.db.prepare("SELECT repo FROM projects WHERE id = 'uguroezdamar'").first<{ repo: string }>())!.repo;
+    model.script.push(
+      { content: null, toolCalls: [{ id: "r1", name: "repo_list_files", arguments: JSON.stringify({ repo: own, path: "" }) }] },
+      rename("Nach eigenem Text"),
+      { content: "Erledigt." },
+    );
+    await h.request(`/api/threads/${threadId}/chat`, { method: "POST", body: { text: "Schau ins Projekt und setz die Beschreibung." } });
+    await h.runtime(threadId).alarm();
+    expect(await h.summary()).toBe("Nach eigenem Text");
+  });
+
+  it("covers a bounded number of actions per message", async () => {
+    const h = setup();
+    const threadId = await h.open();
+    for (let i = 1; i <= MANDATE_ACTS_PER_RUN + 1; i += 1) model.script.push(rename(`Nummer ${i}`));
+    model.script.push({ content: "Fertig." });
+    await h.request(`/api/threads/${threadId}/chat`, { method: "POST", body: { text: "Benenne ganz oft um." } });
+    await h.runtime(threadId).alarm();
+    expect(await h.summary()).toBe(`Nummer ${MANDATE_ACTS_PER_RUN}`);
+    const card = await h.db.prepare("SELECT status, warnings FROM approvals").first<{ status: string; warnings: string }>();
+    expect(card?.status).toBe("pending");
+    expect(card?.warnings).toContain(`mehr als ${MANDATE_ACTS_PER_RUN} Handlungen`);
   });
 
   it("asks for an approval where the mandate does not cover the class", async () => {

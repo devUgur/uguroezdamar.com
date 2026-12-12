@@ -92,7 +92,12 @@ export async function repoReader(env: Env, tenantId: string, repo: string, budge
         throw unreachable(error, path);
       }
       if (response.status === 404) return null;
-      if (!response.ok) throw new TraceGithubError(`GitHub antwortet ${response.status} auf ${path.split("?")[0]}.`, response.status === 403 || response.status === 429 ? 429 : 502);
+      if (!response.ok) {
+        // A 403 is a limit when GitHub says so (no requests left, or a wait); otherwise the answer is final: the token
+        // may not read this, or the plan of the repository's owner lacks the feature.
+        const limited = response.status === 429 || (response.status === 403 && (response.headers.get("x-ratelimit-remaining") === "0" || response.headers.has("retry-after")));
+        throw new TraceGithubError(`GitHub antwortet ${response.status} auf ${path.split("?")[0]}.`, limited ? 429 : response.status === 403 ? 403 : 502);
+      }
       try {
         return (await response.json()) as T;
       } catch (error) {
