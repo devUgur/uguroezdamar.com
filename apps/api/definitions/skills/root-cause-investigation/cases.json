@@ -1,0 +1,44 @@
+[
+  {
+    "situation": "Ticket: „Nach dem Login landet man manchmal wieder auf der Anmeldeseite“",
+    "role": "developer",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Ticket: „Warum ist die Projektliste auf dev leer?“",
+    "role": "developer",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Wunsch: „Der Export funktioniert nicht mehr, bitte beheben“, Ursache unbekannt",
+    "role": "product-owner",
+    "step": "intake",
+    "read": true
+  },
+  {
+    "situation": "Ein Test schlägt nur in der CI fehl, lokal nicht",
+    "role": "developer",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Planung eines Vorhabens, dessen Anlass ein unverstandener Fehler ist",
+    "role": "product-owner",
+    "step": "plan",
+    "read": true
+  },
+  {
+    "situation": "Ticket: „Link zum Impressum in den Footer“",
+    "role": "developer",
+    "step": "implement",
+    "read": false
+  },
+  {
+    "situation": "Planung einer neuen Seite ohne bestehenden Fehler",
+    "role": "product-owner",
+    "step": "plan",
+    "read": false
+  }
+]

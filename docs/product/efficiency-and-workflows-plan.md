@@ -109,7 +109,7 @@ Reihenfolge nach Wirkung auf „das Team schließt allein ab“. Jeder Schritt i
 | --- | --- | --- | --- |
 | ~~E13~~ | Gebaut am 13.12.2026: `GET /api/tasks/<id>/timeline` (`work/timeline.ts`) und „Verlauf des Tickets“ in der Ticket-Ansicht (`ui/board/TaskTimeline.tsx`). Offen daraus: der Weg vom Lauf zurück zum Ticket in der Lauf-Ansicht, und Regelentscheidungen stehen nur für Läufe mit Ticket darin. Ursprünglich: **Ticket-Zeitleiste im Office:** Statuswechsel, Schritte, Läufe mit Kosten, Urteile, Regelentscheidungen, Commits und Merge an einer Stelle; vom Lauf zurück zum Ticket | Aufgezeichnetes ohne Ansicht | mittel |
 | ~~E14~~ | Gebaut am 13.12.2026 (ADR 0068, Abschnitt „Laufzeit in Stufen“): installierte Skills als Zeile im Auftrag und im Gespräch, Werkzeug `skill_read` für Text und Beilagen bei jeder Rolle. Abweichung: Eingebaute Skills eines Schritts bleiben ganz im Auftrag, bis E16 misst, ob Zeilen reichen. Offen: Rechner und MCP (O7d). Ursprünglich: **Skills in Stufen (O7c):** je Skill eine Zeile im Prompt, Werkzeug `skill_read` für den Text, auch im Gespräch des Assistenten; installierte Skills erreichen damit zum ersten Mal einen Lauf | Skills | mittel |
-| **E15** | **Eigene Skills aus den Befunden** (Abschnitt 7), jeder mit Prüffällen | Skills | mittel |
+| ~~E15~~ | Gebaut am 13.12.2026: die neun Skills aus Abschnitt 7 als Dateien, sieben davon nur auf Abruf (`load: demand`), je Skill `cases.json` mit sieben bis acht Fällen. Die Fälle sind von Hand geschrieben, nicht aus echten Läufen; ob ein Modell den Skill darin liest und besser arbeitet, misst erst E16. Ursprünglich: **Eigene Skills aus den Befunden** (Abschnitt 7), jeder mit Prüffällen | Skills | mittel |
 | **E16** | **Skill-Prüfung in der CI:** Formatprüfung, je Skill Fälle mit und ohne Skill aus der Regressionssammlung, Differenz in Bestehensquote und Tokens; Pflicht vor Änderung eines Skills und nach Modellwechsel | Skills | mittel |
 | **E17** | **Werkzeuge für die Lücken** (Abschnitt 8) | Werkzeuge | je klein |
 | **E18** | **Abläufe aus Ereignissen und nach Uhr** (Abschnitt 9): Start eines Ablaufs als Angabe in `FLOW.md` (`on: check_failed`, `on: schedule`), nicht mehr im Code | Workflows | groß |
@@ -121,6 +121,13 @@ H1 (echter Lauf vom Handy) bleibt der Maßstab: E9 und E10 sind dafür gebaut. H
 ## 7. Eigene Skills
 
 Jeder Skill nennt Rolle und Schritt, hat eine Beschreibung als Auslöser und mindestens fünf Prüffälle aus echten Läufen.
+
+**Stand 13.12.2026 (E15):** Alle neun liegen unter `apps/api/definitions/skills/<name>/` als `SKILL.md` mit `cases.json`.
+
+- **Ganz im Auftrag** stehen `claim-verification` (QA, nur bei Tickets mit Prüfaussagen) und `ci-and-preview` (DevOps): Sie gelten für jede Arbeit ihres Schritts.
+- **Nur als Zeile** (`load: demand` im Kopf, Text über `skill_read`) stehen `rework-from-findings`, `root-cause-investigation`, `security-review`, `schema-migration`, `dependency-change` und `ui-implementation`: Sie gelten nur für einen Teil der Tickets. Die fünf des Entwicklers kosten seinen Auftrag zusammen unter 1.500 Zeichen statt rund 5.000.
+- **`order-triage`** steht im Gespräch des Assistenten als Zeile, wie jeder Skill im Gespräch, und ist ebenfalls `load: demand`.
+- **Prüffälle:** je Fall eine Lage, Rolle, Schritt und ob der Skill dann gelesen werden soll. Sie sind von Hand geschrieben. Fälle aus echten Läufen und die Messung mit und ohne Skill kommen mit E16; bis dahin ist die Wirkung keines Skills belegt.
 
 | Skill | Rolle, Schritt | Anlass |
 | --- | --- | --- |

@@ -181,9 +181,10 @@ export function buildDefinitions(): string {
     const file = `skills/${id}/SKILL.md`;
     const { fields, metadata, body } = parseDefinition(readFileSync(join(ROOT, "skills", id, "SKILL.md"), "utf8"), file);
     allowed(fields, ["name", "description"], file);
-    allowed(metadata, ["roles", "steps", "profiles"], file);
+    allowed(metadata, ["roles", "steps", "profiles", "load"], file);
+    if (metadata.load !== undefined && metadata.load !== "demand") throw new Error(`${file}: load kennt nur „demand“.`);
     if (need(fields, "name", file) !== id) throw new Error(`${file}: name muss der Ordner sein (${id}).`);
-    return { id, description: need(fields, "description", file), roles: list(metadata.roles), steps: list(metadata.steps), profiles: list(metadata.profiles), rules: bullets(body, file) };
+    return { id, description: need(fields, "description", file), roles: list(metadata.roles), steps: list(metadata.steps), profiles: list(metadata.profiles), ...(metadata.load ? { load: "demand" as const } : {}), rules: bullets(body, file) };
   });
   const flowFiles = readFlows(roles.map((role) => role.id));
   return [
@@ -237,6 +238,8 @@ export function buildDefinitions(): string {
     "  roles: string[];",
     "  steps: string[];",
     "  profiles: string[];",
+    "  /** Only its line stands in a step's prompt; the rules come with skill_read. */",
+    '  load?: "demand";',
     "  rules: string[];",
     "}",
     "",

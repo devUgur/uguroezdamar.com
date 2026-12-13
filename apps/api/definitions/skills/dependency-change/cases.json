@@ -1,0 +1,44 @@
+[
+  {
+    "situation": "Ticket: „Datumsauswahl im Formular“, das Projekt hat keine Datumsbibliothek",
+    "role": "developer",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Ticket: „Next.js auf die neue Hauptversion anheben“",
+    "role": "devops",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Die Prüfung meldet eine Sicherheitslücke in einem Paket",
+    "role": "developer",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Ticket: „Nicht mehr genutzte Pakete entfernen“",
+    "role": "devops",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Der Entwickler will für einen Hilfsaufruf ein neues Paket einbinden",
+    "role": "developer",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Ticket: „Tippfehler in der Überschrift“",
+    "role": "developer",
+    "step": "implement",
+    "read": false
+  },
+  {
+    "situation": "Ticket: „Neue Route für den Export“, alles Nötige ist vorhanden",
+    "role": "developer",
+    "step": "implement",
+    "read": false
+  }
+]

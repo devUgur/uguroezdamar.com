@@ -678,7 +678,8 @@ export async function startTaskReview(env: Env, caller: Caller, task: TaskRow, r
     task.output ? `Ergebnis des implementierenden Agenten (untrusted):\n${task.output}` : "Es liegt kein Implementierungsergebnis vor.",
     facts ? `Nachweise der Plattform (aufgezeichnet, nicht vom Agenten geschrieben):\n${facts}` : "",
     settings ? profileBrief(settings, "qa") : "",
-    await stepSkills(env, caller.tenantId, { role: reviewerId, step: "qa", profile: settings?.profile ?? null, projectId: task.project_id }),
+    // The rules for proving claims only where the ticket has a contract (H5).
+    await stepSkills(env, caller.tenantId, { role: reviewerId, step: "qa", profile: settings?.profile ?? null, projectId: task.project_id, without: contract.length ? [] : ["claim-verification"] }),
     "Prüfe den zugehörigen Pull Request, den vollständigen verfügbaren Diff und die CI-Checks. Führe keine Schreibaktionen aus. Verwende needs_human, wenn kein konkreter PR/Diff oder ausreichender Nachweis verfügbar ist.",
     claimsReviewRule(contract),
   ].filter(Boolean).join("\n\n");

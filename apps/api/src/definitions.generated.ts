@@ -48,6 +48,8 @@ export interface SkillFile {
   roles: string[];
   steps: string[];
   profiles: string[];
+  /** Only its line stands in a step's prompt; the rules come with skill_read. */
+  load?: "demand";
   rules: string[];
 }
 
@@ -304,6 +306,68 @@ export const SKILL_FILES: SkillFile[] = [
     ]
   },
   {
+    "id": "ci-and-preview",
+    "description": "CI, Vorschau und Auslieferung in der Hand von DevOps. Für DevOps in der Umsetzung.",
+    "roles": [
+      "devops"
+    ],
+    "steps": [
+      "implement"
+    ],
+    "profiles": [],
+    "rules": [
+      "Lies zuerst, was es gibt: Workflows, Prüfskript, AGENTS.md. Nichts doppelt anlegen.",
+      "Die CI ruft dasselbe Prüfskript auf wie code_verify; ein zweiter Weg zur Prüfung ist ein Fehler.",
+      "Eine rote CI wird gelesen: repo_check_status nennt den Job. Behebe die erste Fehlermeldung; schalte keinen Job ab und überspringe keinen.",
+      "Workflows bekommen die kleinsten Rechte. Secrets stehen nur mit Namen im Repository, nie mit Wert, und gehen nicht an Pull Requests aus Forks.",
+      "Vorschau: preview_deploy für den Branch des Tickets; die Adresse steht im Pull Request. Scheitert sie, steht dort die Ausgabe. Beispiel: „Vorschau gescheitert: `wrangler deploy` meldet fehlende Bindung DB.“",
+      "Nichts an Produktion ohne Ugurs Freigabe (ask_owner): kein Deploy, kein Merge nach main, keine Änderung an Domains oder Konten.",
+      "Wer Pipeline oder Auslieferung ändert, zieht die Doku des Projekts im selben Pull Request nach."
+    ]
+  },
+  {
+    "id": "claim-verification",
+    "description": "Wie die QA jede Prüfaussage eines Tickets einzeln belegt. Für den Reviewer in der QA.",
+    "roles": [
+      "reviewer"
+    ],
+    "steps": [
+      "qa"
+    ],
+    "profiles": [],
+    "rules": [
+      "Prüfe jede Prüfaussage einzeln, in der Reihenfolge des Auftrags; keine wird aus einer anderen gefolgert.",
+      "Beleg ist nur, was du in diesem Lauf selbst gesehen hast: code_verify oder die CI auf dem Head-Commit des Pull Requests, die Ausgabe eines Tests, Datei und Zeile im Diff. Der Bericht des Entwicklers ist kein Beleg.",
+      "Stelle zuerst den Head-Commit fest (repo_read_pull_request): Ein grüner Lauf auf einem älteren Commit belegt nichts.",
+      "Verlangt eine Aussage einen Test, lies den Test: Er prüft das Verhalten der Aussage und wäre ohne die Änderung rot. Beispiel: „A2: Upload über 10 MB wird abgelehnt“ → Test `upload.test.ts › rejects files over 10 MB`, grün im Lauf auf abc1234.",
+      "Fehlt der Beleg, obwohl der Entwickler ihn liefern kann: failed, mit dem, was fehlt. Lässt er sich mit deinen Werkzeugen nicht erbringen (Browser, echtes Gerät, fremdes Konto): unverifiable, mit dem Grund.",
+      "proof ist ein Satz, den Ugur nachprüfen kann: Name, Ort, Commit. „Sieht gut aus“ ist kein Beleg."
+    ]
+  },
+  {
+    "id": "dependency-change",
+    "description": "Pakete hinzufügen, anheben oder entfernen. Lesen, bevor package.json, ein Lockfile oder eine andere Abhängigkeitsdatei geändert wird.",
+    "roles": [
+      "developer",
+      "devops"
+    ],
+    "steps": [
+      "implement"
+    ],
+    "profiles": [],
+    "load": "demand",
+    "rules": [
+      "Ein neues Paket nur, wenn das Ticket es braucht und das Projekt es nicht schon kann: Suche zuerst, was vorhanden ist (repo_search_code, package.json).",
+      "Schreibe die Version fest, wie das Projekt es tut; das Lockfile gehört in denselben Commit.",
+      "Kannst du das Lockfile in deinem Lauf nicht erzeugen, ändere es nicht von Hand: Sag im Ergebnis, dass ein Rechner es erzeugen muss, oder frage mit ask_owner.",
+      "Eine Abhängigkeit je Commit. Bei einer neuen Hauptversion suchst du jeden Aufruf des Pakets im Code und prüfst ihn.",
+      "Nach der Änderung läuft code_verify über alles; ein roter Lauf wird behoben, nicht mit einer älteren Version versteckt, ohne es zu sagen.",
+      "Vor dem Entfernen zeigt eine Suche, dass nichts das Paket mehr nutzt.",
+      "Was du nicht prüfen kannst (Lizenz, Pflege, Skripte bei der Installation), steht als offene Frage im Pull Request. Nichts behaupten.",
+      "Im Pull Request steht, wozu das Paket dient und was es ersetzt. Beispiel: „zod 4 statt eigener Prüfung in `validate.ts`; 14 Aufrufe umgestellt.“"
+    ]
+  },
+  {
     "id": "game-planning",
     "description": "Spiele planen: Kernschleife zuerst, Inhalte zuletzt. Für den Planer, wenn das Projekt ein Spiel ist.",
     "roles": [
@@ -374,6 +438,26 @@ export const SKILL_FILES: SkillFile[] = [
       "Geplant wird nur der nächste offene Meilenstein im Detail; spätere bleiben Überschriften, bis der vorige erreicht ist.",
       "Ein Sprint liefert mindestens ein Abnahmekriterium vollständig; das Sprintziel nennt es. Beispiel: „Sprint 1: M1.1 – Upload bis 500 MB mit Fortschrittsanzeige“.",
       "Was die Kapazität der letzten Sprints übersteigt, fällt in den nächsten Sprint; nie mehr Punkte als die zuletzt gelieferten plus ein Viertel."
+    ]
+  },
+  {
+    "id": "order-triage",
+    "description": "Einen Wunsch von Ugur einordnen und weitergeben: Antwort, Ergänzung, einzelne Änderung oder Vorhaben. Lesen, wenn nicht sofort klar ist, wohin ein Auftrag gehört, oder eine Nachricht mehrere Wünsche enthält.",
+    "roles": [
+      "chef"
+    ],
+    "steps": [],
+    "profiles": [],
+    "load": "demand",
+    "rules": [
+      "Lies erst die Lage (situation), dann ordne ein: Frage, Ergänzung zu laufender Arbeit, eine einzelne Änderung, oder mehr als ein Ticket.",
+      "Eine Frage beantwortest du selbst aus Lage, Wissen und Code, mit Quelle. Daraus entsteht keine Arbeit.",
+      "Gehört es zu einem laufenden Ticket oder Vorhaben, trägst du es dort ein (work_amend). Kein zweites Ticket für dieselbe Arbeit.",
+      "Eine einzelne, klare Änderung geht an die passende Rolle (delegate): bauen der Entwickler, prüfen der Reviewer, Repository und Vorschau DevOps. Größeres plant das Team (initiative_start), mit Ugurs Worten, unverändert.",
+      "Der Auftrag an eine Rolle nennt Ziel, Ort und woran man sieht, dass es fertig ist. Beispiel: „Impressum im Footer verlinken, apps/site; fertig, wenn der Link auf jeder Seite steht.“",
+      "Fehlt etwas, das nur Ugur weiß, stellst du eine Frage mit Empfehlung (ask_owner oder offer_choices). Alles andere liest du nach.",
+      "Mehrere Wünsche in einer Nachricht werden einzeln eingeordnet und einzeln gemeldet.",
+      "Am Ende steht je Auftrag ein Satz: was daraus wurde und wo es steht (Ticket-Schlüssel, Vorhaben)."
     ]
   },
   {
@@ -527,6 +611,97 @@ export const SKILL_FILES: SkillFile[] = [
     ]
   },
   {
+    "id": "rework-from-findings",
+    "description": "Nachbesserung nach der QA: nur die offenen Prüfaussagen beheben, das Belegte grün halten. Lesen, wenn der Auftrag Befunde der QA oder nicht erfüllte Prüfaussagen nennt.",
+    "roles": [
+      "developer"
+    ],
+    "steps": [
+      "implement"
+    ],
+    "profiles": [],
+    "load": "demand",
+    "rules": [
+      "Lies zuerst, was die QA gefunden hat, und die genannte Stelle (Datei, Zeile, Test), bevor du etwas änderst.",
+      "Arbeite die nicht erfüllten Aussagen in der Reihenfolge des Auftrags ab; jede bekommt ihre Änderung und ihren Beleg.",
+      "Arbeite auf dem Branch des Pull Requests weiter; kein neuer Branch, kein neuer Pull Request.",
+      "Was die QA als belegt nennt, bleibt unverändert und grün: Nach deiner Änderung läuft code_verify über alles, nicht nur über den neuen Test.",
+      "Ändere nichts außerhalb der Befunde: kein Umbau, keine Formatierung nebenbei. Was dir sonst auffällt, steht als Hinweis im Pull Request.",
+      "Hältst du einen Befund für falsch, umgehe ihn nicht: Schreibe in den Pull Request, warum, mit Beleg. Beispiel: „A3 verlangt 404; die Route liefert 404 (Test `routes.test.ts › unknown id`), die QA prüfte den Commit davor.“",
+      "Nenne im Ergebnis je Aussage, was geändert wurde und welcher Beleg es zeigt."
+    ]
+  },
+  {
+    "id": "root-cause-investigation",
+    "description": "Einen Fehler oder eine offene Frage untersuchen, bevor geändert oder geplant wird: Ursache mit Pfad, Zeile, Test oder Log belegen. Lesen bei Bugs, „funktioniert nicht“, „warum“ und unklarer Ursache.",
+    "roles": [
+      "developer",
+      "product-owner"
+    ],
+    "steps": [
+      "implement",
+      "intake",
+      "plan"
+    ],
+    "profiles": [],
+    "load": "demand",
+    "rules": [
+      "Erst nachstellen oder nachlesen, dann ändern: was genau passiert, wo, und seit wann (letzte Commits und Pull Requests an der Stelle).",
+      "Jede Aussage über die Ursache hat einen Beleg: Pfad und Zeile, Name eines Tests, eine Zeile aus Log oder CI. Ohne Beleg heißt sie Vermutung und steht so im Ergebnis.",
+      "Folge dem falschen Wert bis dorthin, wo er entsteht, nicht nur bis dorthin, wo er auffällt. Beispiel: leere Liste im Board → `queries.ts:48` filtert nach `project_id`, die Route übergibt `null`.",
+      "Gefunden ist die Ursache, wenn sie das Symptom ganz erklärt und ein Test sie zeigt: rot vor der Änderung, grün danach.",
+      "Behebe die Ursache, nicht das Symptom: kein Abfangen des Fehlers, kein Sonderfall an der Ausgabe.",
+      "In der Planung wird aus der Untersuchung ein Ticket mit der belegten Ursache; ist sie offen, ist das erste Ticket die Untersuchung.",
+      "Findest du die Ursache nicht, steht im Ergebnis, was ausgeschlossen ist und was als Nächstes zu prüfen wäre. Nichts erfinden."
+    ]
+  },
+  {
+    "id": "schema-migration",
+    "description": "Änderungen am Datenbankschema: Migration schreiben und auf leerer und bestehender Datenbank prüfen. Lesen, wenn ein Ticket Tabellen, Spalten, Indizes oder gespeicherte Daten ändert.",
+    "roles": [
+      "developer",
+      "product-owner"
+    ],
+    "steps": [
+      "implement",
+      "plan"
+    ],
+    "profiles": [],
+    "load": "demand",
+    "rules": [
+      "Jede Schemaänderung ist eine neue Migration; eine angewendete Migration wird nie geändert.",
+      "Lies zuerst, wie das Projekt migriert (Ordner, Nummerierung, Befehl in package.json oder AGENTS.md), und folge genau diesem Weg.",
+      "Die Migration läuft auf einer Datenbank mit Daten: eine neue Spalte hat einen Standardwert oder erlaubt NULL; NOT NULL erst nach dem Auffüllen.",
+      "Zerstörendes in Schritten: erst hinzufügen und umstellen, in einem späteren Ticket entfernen. Beispiel: `email` → `contact_email`: Spalte anlegen, Werte kopieren, Code umstellen; `email` bleibt bis zum Folgeticket.",
+      "Der alte Code läuft mit dem neuen Schema: Migration und Code dürfen in beiden Reihenfolgen ausgerollt werden.",
+      "Ein Test zeigt die Änderung auf leerer Datenbank (alle Migrationen von null) und, wo Daten umziehen, mit einer Zeile im alten Zustand.",
+      "In der Planung ist eine Schemaänderung ein eigenes Ticket vor dem, das sie nutzt, mit der Prüfaussage „läuft auf leerer und bestehender Datenbank“.",
+      "Im Pull Request steht, was sich ändert, ob es rückgängig zu machen ist und was vor dem Ausliefern zu sichern wäre."
+    ]
+  },
+  {
+    "id": "security-review",
+    "description": "Sicherheitsprüfung eines Diffs. Lesen, wenn der Pull Request Anmeldung, Berechtigungen, Migrationen, CI-Workflows, Abhängigkeiten, Secrets oder Eingaben von außen berührt.",
+    "roles": [
+      "reviewer"
+    ],
+    "steps": [
+      "qa"
+    ],
+    "profiles": [],
+    "load": "demand",
+    "rules": [
+      "Lies den ganzen Diff der riskanten Dateien, nicht nur die Zusammenfassung; folge jedem geänderten Aufruf bis zu der Stelle, die prüft, wer fragt.",
+      "Berechtigung: Jede neue oder geänderte Route prüft auf dem Server, wer fragt und ob ihm die Daten gehören (Mandant, Projekt). Eine Prüfung nur in der Oberfläche ist ein Befund.",
+      "Eingaben: Was von außen kommt (Body, URL, Header, Webhook), wird geprüft, bevor es in SQL, Shell, Dateipfad oder HTML landet. SQL nur mit gebundenen Werten.",
+      "Secrets: keine Werte im Diff, in Logs, Fehlermeldungen oder Tests; eine neue Variable ist deklariert, nicht eingetragen.",
+      "Migrationen: nichts Zerstörendes ohne Weg zurück (DROP, Umbenennen, NOT NULL ohne Standardwert); bestehende Zeilen bleiben gültig.",
+      "CI und Abhängigkeiten: Workflows bekommen keine weiteren Rechte und keine Secrets für Pull Requests aus Forks; ein neues Paket ist nötig und im Lockfile festgeschrieben.",
+      "Fiel etwas weg, das schützte (Prüfung, Test, Grenze)? Das ist ein Befund, bis der Diff zeigt, wodurch es ersetzt ist.",
+      "Jeder Befund nennt Datei, Zeile und was ein Angreifer damit tun kann. Beispiel: „`routes/files.ts:31`: `path` aus der URL geht ungeprüft in `readFile`; mit `../` ist jede Datei lesbar.“ Ein Risiko, das du nicht ausschließen kannst, heißt needs_human."
+    ]
+  },
+  {
     "id": "ticket-writing",
     "description": "Tickets so schreiben, dass ein Entwickler ohne Rückfrage beginnt und eine Maschine die Abnahme prüft. Für den Planer im Schritt plan.",
     "roles": [
@@ -543,6 +718,28 @@ export const SKILL_FILES: SkillFile[] = [
       "Höchstens 5 Story Points; was größer ist, wird an einer Nutzergrenze geteilt, nicht an einer Schichtgrenze.",
       "areas so eng wie möglich (Ordner oder Datei), damit zwei Tickets nebeneinander laufen; dependsOn nur, wo ein Ticket das Ergebnis eines anderen liest.",
       "serves nennt Meilenstein und Kriterium (z. B. „M1.2 Schnitt per Zeitleiste“); ohne Ziel des Projekts den Satz aus Ugurs Wunsch, den das Ticket erfüllt."
+    ]
+  },
+  {
+    "id": "ui-implementation",
+    "description": "Oberfläche bauen oder ändern: Tokens, Zustände, Zugänglichkeit, kleine Bildschirme. Lesen, wenn ein Ticket Komponenten, Seiten, Styles oder Texte der Oberfläche ändert.",
+    "roles": [
+      "developer"
+    ],
+    "steps": [
+      "implement"
+    ],
+    "profiles": [],
+    "load": "demand",
+    "rules": [
+      "Lies zuerst, womit das Projekt gestaltet: Tokens, vorhandene Komponenten, Regeln in AGENTS.md oder der Design-Doku. Verwende Vorhandenes; baue nichts Zweites daneben.",
+      "Liegt ein freigegebener Entwurf im Auftrag, wird genau er gebaut; Abweichungen stehen mit Grund im Pull Request.",
+      "Nur die Tokens des Projekts: keine Einzelwerte für Farbe, Abstand oder Schrift, keine Inline-Styles.",
+      "Jede Ansicht hat ihre Zustände: lädt, leer, Fehler, viel Inhalt, langer Text. Ein Fehler sagt, was passiert ist und was man tun kann.",
+      "Bedienbar mit Tastatur und Screenreader: echte Buttons und Links, eine Beschriftung für jedes Feld und jedes Symbol, sichtbarer Fokus.",
+      "Der kleine Bildschirm zuerst: nichts läuft über, Tippflächen sind mindestens 44 px groß.",
+      "Komponenten haben eine Aufgabe und ausdrückliche Props; Daten laden und Logik stehen nicht in der Darstellung.",
+      "Was du nicht gesehen hast, behauptest du nicht. Im Pull Request steht, was nur ein Blick in den Browser zeigt. Beispiel: „Umbruch der Kartenzeile bei 375 px nicht gesehen.“"
     ]
   },
   {

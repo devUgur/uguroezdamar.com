@@ -1,0 +1,44 @@
+[
+  {
+    "situation": "QA eines Tickets mit drei Prüfaussagen A1 bis A3, Pull Request liegt vor",
+    "role": "reviewer",
+    "step": "qa",
+    "read": true
+  },
+  {
+    "situation": "QA nach einer Nachbesserung: A2 war offen, der Entwickler meldet sie als behoben",
+    "role": "reviewer",
+    "step": "qa",
+    "read": true
+  },
+  {
+    "situation": "Aussage verlangt einen Test, im Diff steht nur geänderter Code",
+    "role": "reviewer",
+    "step": "qa",
+    "read": true
+  },
+  {
+    "situation": "Aussage „auf dem Handy bedienbar“, die QA hat keinen Browser",
+    "role": "reviewer",
+    "step": "qa",
+    "read": true
+  },
+  {
+    "situation": "CI ist grün, aber auf einem Commit vor dem letzten Push",
+    "role": "reviewer",
+    "step": "qa",
+    "read": true
+  },
+  {
+    "situation": "Der Entwickler setzt ein Ticket mit Prüfaussagen um",
+    "role": "developer",
+    "step": "implement",
+    "read": false
+  },
+  {
+    "situation": "Der Planer schreibt Prüfaussagen für neue Tickets",
+    "role": "product-owner",
+    "step": "plan",
+    "read": false
+  }
+]

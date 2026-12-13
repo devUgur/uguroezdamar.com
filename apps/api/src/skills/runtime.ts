@@ -1,8 +1,8 @@
-import { applies, type SkillScope } from "../core/skill.ts";
+import { applies, demandSkills, type SkillScope, skillSection } from "../core/skill.ts";
 import type { Env } from "../env.ts";
 import { projectProfile } from "../projects/policy.ts";
 import { readBundle } from "./bundle.ts";
-import { SKILLS, skillsFor } from "./catalog.ts";
+import { SKILLS } from "./catalog.ts";
 import { type InstalledSkill, listInstalls } from "./installs.ts";
 
 /**
@@ -12,6 +12,7 @@ import { type InstalledSkill, listInstalls } from "./installs.ts";
  *
  * - Built-in skills of a workflow step stay whole in the step's prompt: the platform chose them by role, step and
  *   profile, so "when" is already decided, and a model that skips a tool call still works to the rules.
+ * - A built-in skill marked `load: demand` fits only some of a step's work (a migration, a new package): it is a line.
  * - Installed skills reach a run only as lines; their text is never in a prompt nobody asked for.
  * - In a conversation there is no step: every skill of the role is a line, built-in and installed alike.
  */
@@ -64,13 +65,16 @@ function lines(entries: { name: string; description: string }[]): string {
 }
 
 /** The skills section of a workflow step's prompt: its built-in skills whole, the installed ones as lines. */
-export async function stepSkills(env: Env, tenantId: string, scope: SkillScope & { projectId: string | null }): Promise<string> {
+export async function stepSkills(env: Env, tenantId: string, scope: SkillScope & { projectId: string | null; without?: readonly string[] }): Promise<string> {
   const installed = await reaching(env, tenantId, { agentId: scope.role, projectId: scope.projectId ?? "", step: scope.step }).catch((error: unknown) => {
     // A step must not fail because the installs could not be read: it then works with the built-in skills alone.
     console.error(`skills: Installationen für ${scope.role} nicht lesbar`, error);
     return [];
   });
-  return [skillsFor(scope), lines(installed.filter((install) => onFor(install, scope.step)).map((install) => ({ name: nameOf(install), description: install.description })))].filter(Boolean).join("\n\n");
+  // What the platform knows not to fit this run (a ticket without claims needs no rules about claims) is left out.
+  const fits = SKILLS.filter((skill) => !scope.without?.includes(skill.id));
+  const onDemand = demandSkills(fits, scope).map((skill) => ({ name: skill.id, description: skill.description }));
+  return [skillSection(fits, scope), lines([...onDemand, ...installed.filter((install) => onFor(install, scope.step)).map((install) => ({ name: nameOf(install), description: install.description }))])].filter(Boolean).join("\n\n");
 }
 
 /** The skills of a conversation as lines (ADR 0068, E4): the role's built-in skills of every step, and the installs. */

@@ -14,6 +14,7 @@ export const SKILLS: readonly SkillDefinition[] = SKILL_FILES.map((file) =>
     ...(file.roles.length ? { roles: file.roles } : {}),
     ...(file.steps.length ? { steps: file.steps } : {}),
     ...(file.profiles.length ? { profiles: file.profiles } : {}),
+    ...(file.load ? { load: file.load } : {}),
     rules: file.rules,
   }),
 );

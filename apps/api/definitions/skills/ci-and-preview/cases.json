@@ -1,0 +1,44 @@
+[
+  {
+    "situation": "Ticket: „CI für das neue Repository einrichten“",
+    "role": "devops",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Ticket: „Die CI ist rot, der Build-Job scheitert“",
+    "role": "devops",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Ticket: „Vorschau je Pull Request“",
+    "role": "devops",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Ticket: „Deploy-Workflow für die API ergänzen“",
+    "role": "devops",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Ticket: „Secrets der Pipeline aufräumen“",
+    "role": "devops",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Der Entwickler setzt eine Funktion um",
+    "role": "developer",
+    "step": "implement",
+    "read": false
+  },
+  {
+    "situation": "Die QA prüft einen Pull Request, der einen Workflow ändert",
+    "role": "reviewer",
+    "step": "qa",
+    "read": false
+  }
+]

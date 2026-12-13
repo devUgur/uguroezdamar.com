@@ -1,0 +1,50 @@
+[
+  {
+    "situation": "Ticket: „Neue Seite Einstellungen mit Formular“",
+    "role": "developer",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Ticket: „Tabelle der Läufe auf dem Handy lesbar machen“",
+    "role": "developer",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Ticket: „Leerer Zustand für die Projektliste“",
+    "role": "developer",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Ticket mit freigegebenem Entwurf des Designers",
+    "role": "developer",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Ticket: „Knopf zum Löschen mit Rückfrage“",
+    "role": "developer",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Ticket: „Webhook von GitHub erneut verarbeiten“",
+    "role": "developer",
+    "step": "implement",
+    "read": false
+  },
+  {
+    "situation": "Ticket: „Index auf die Tabelle tasks“",
+    "role": "developer",
+    "step": "implement",
+    "read": false
+  },
+  {
+    "situation": "Der Designer entwirft eine Ansicht",
+    "role": "designer",
+    "step": "design",
+    "read": false
+  }
+]

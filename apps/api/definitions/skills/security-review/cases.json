@@ -1,0 +1,50 @@
+[
+  {
+    "situation": "Der Pull Request ändert die Anmeldung und das Sitzungs-Cookie",
+    "role": "reviewer",
+    "step": "qa",
+    "read": true
+  },
+  {
+    "situation": "Der Diff enthält eine neue Migration mit DROP COLUMN",
+    "role": "reviewer",
+    "step": "qa",
+    "read": true
+  },
+  {
+    "situation": "Der Pull Request fügt eine neue API-Route hinzu, die eine ID aus der URL liest",
+    "role": "reviewer",
+    "step": "qa",
+    "read": true
+  },
+  {
+    "situation": "Der Diff ändert .github/workflows/ci.yml",
+    "role": "reviewer",
+    "step": "qa",
+    "read": true
+  },
+  {
+    "situation": "package.json bekommt ein neues Paket",
+    "role": "reviewer",
+    "step": "qa",
+    "read": true
+  },
+  {
+    "situation": "Der Pull Request ändert nur Texte einer Seite",
+    "role": "reviewer",
+    "step": "qa",
+    "read": false
+  },
+  {
+    "situation": "Der Diff benennt eine Hilfsfunktion um, ohne Verhalten zu ändern",
+    "role": "reviewer",
+    "step": "qa",
+    "read": false
+  },
+  {
+    "situation": "Der Entwickler baut eine neue Route",
+    "role": "developer",
+    "step": "implement",
+    "read": false
+  }
+]

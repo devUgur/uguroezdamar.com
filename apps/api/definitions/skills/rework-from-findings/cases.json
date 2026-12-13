@@ -1,0 +1,44 @@
+[
+  {
+    "situation": "Auftrag: „Nachbesserung: A2 nicht erfüllt, der Test für leere Eingabe fehlt“",
+    "role": "developer",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Die QA hat changes_requested vergeben, zwei Befunde ohne Prüfaussagen",
+    "role": "developer",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Dritte Runde: A1 und A3 belegt, A2 weiter offen",
+    "role": "developer",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Der Entwickler hält den Befund der QA für falsch",
+    "role": "developer",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Neues Ticket, erste Umsetzung, noch kein Pull Request",
+    "role": "developer",
+    "step": "implement",
+    "read": false
+  },
+  {
+    "situation": "Die Prüfung ist rot, bevor die QA das Ticket gesehen hat",
+    "role": "developer",
+    "step": "implement",
+    "read": false
+  },
+  {
+    "situation": "Die QA prüft die Nachbesserung",
+    "role": "reviewer",
+    "step": "qa",
+    "read": false
+  }
+]

@@ -49,12 +49,11 @@ describe("skills in stages", () => {
     const scope = { role: "developer", step: "implement", profile: null, projectId: "uguroezdamar" };
     const before = await stepSkills(h.env, "owner", scope);
     expect(before).toContain("### git-workflow");
-    expect(before).not.toContain("skill_read");
+    expect(before).not.toContain("web-design");
 
     await install("web-design", { agentId: "developer", projectId: null });
     const after = await stepSkills(h.env, "owner", scope);
     expect(after.startsWith(before)).toBe(true);
-    expect(after).toContain("skill_read");
     expect(after).toContain("- web-design: Review UI code against web interface guidelines.");
     // Its text is in no prompt.
     expect(after).not.toContain("Check focus states");
