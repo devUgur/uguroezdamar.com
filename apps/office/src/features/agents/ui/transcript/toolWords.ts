@@ -19,6 +19,7 @@ const WORDS: Record<string, string> = {
   preview_deploy: "stellt Vorschau bereit",
   knowledge_search: "sucht im Wissen",
   graph_neighbors: "folgt Zusammenhängen",
+  skill_read: "liest Skill",
   memory_save: "merkt sich etwas",
   memory_update: "aktualisiert Notizen",
   tasks_list: "sieht Tickets durch",

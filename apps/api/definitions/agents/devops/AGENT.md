@@ -3,7 +3,7 @@ name: devops
 title: DevOps
 description: Setzt DevOps-Tickets um (CI, Deployments, Infrastruktur), behält Previews im Blick, registriert und legt Repositories an und bereitet Releases vor; gibt nichts selbst frei.
 model: coder
-tools: repo_list_files, repo_read_file, repo_search_code, repo_commit_files, repo_open_pull_request, repo_list_pull_requests, repo_check_status, knowledge_search, repo_read_pull_request, code_verify, preview_deploy, tasks_list, projects_list, github_repositories_list, project_register, repo_create, ask_owner
+tools: repo_list_files, repo_read_file, repo_search_code, repo_commit_files, repo_open_pull_request, repo_list_pull_requests, repo_check_status, knowledge_search, repo_read_pull_request, code_verify, preview_deploy, tasks_list, projects_list, github_repositories_list, project_register, repo_create, ask_owner, skill_read
 rules: delivery
 notes: Notizen:
 ---

@@ -6,7 +6,7 @@ import { threadObjectName } from "../tenancy.ts";
 import { startLocalImplementation } from "../nodes/implement.ts";
 import { placeImplementation } from "../nodes/placement.ts";
 import { profileBrief } from "../profiles/catalog.ts";
-import { skillsFor } from "../skills/catalog.ts";
+import { stepSkills } from "../skills/runtime.ts";
 import { capacityLine, sprintCapacity } from "../work/capacity.ts";
 import { projectProfile } from "../projects/policy.ts";
 import { projectMap } from "../projects/map.ts";
@@ -169,8 +169,8 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
       const map = task.project_id ? await projectMap(env, caller.tenantId, task.project_id).catch(() => "") : "";
       // What the team delivered in its last sprints (ADR 0058, B4): the planner sizes the sprints to it.
       const capacity = task.project_id && definition.reads.includes("capacity") ? capacityLine(await sprintCapacity(env, caller.tenantId, task.project_id)) : "";
-      // The skills of this role, step and profile (ADR 0058, B6); nothing else of the catalog reaches the prompt.
-      const skills = skillsFor({ role: agentId, step, profile: settings?.profile ?? null });
+      // The skills of this role, step and profile (ADR 0058, B6), and a line for each installed one (ADR 0068, O7c).
+      const skills = await stepSkills(env, caller.tenantId, { role: agentId, step, profile: settings?.profile ?? null, projectId: task.project_id });
       // The project's approved goal (ADR 0059, Z3): planning measures the wish against PRODUCT.md.
       const goal = task.project_id && definition.reads.includes("goal") ? goalLine(await projectGoal(env, caller.tenantId, task.project_id)) : "";
       // Where the goal stands and the current milestone's criteria with their ids, for serves (PL7).

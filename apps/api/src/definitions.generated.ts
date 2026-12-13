@@ -77,7 +77,8 @@ export const ROLE_FILES: RoleFile[] = [
       "knowledge_search",
       "memory_update",
       "initiative_start",
-      "ask_owner"
+      "ask_owner",
+      "skill_read"
     ],
     "rules": null,
     "notes": "Notizen zu diesem Projekt:",
@@ -99,7 +100,8 @@ export const ROLE_FILES: RoleFile[] = [
       "tasks_list",
       "ask_owner",
       "memory_update",
-      "memory_save"
+      "memory_save",
+      "skill_read"
     ],
     "rules": "delivery",
     "notes": "Notizen:",
@@ -125,7 +127,8 @@ export const ROLE_FILES: RoleFile[] = [
       "tasks_list",
       "memory_update",
       "code_verify",
-      "ask_owner"
+      "ask_owner",
+      "skill_read"
     ],
     "rules": "delivery",
     "notes": "Notizen:",
@@ -154,7 +157,8 @@ export const ROLE_FILES: RoleFile[] = [
       "github_repositories_list",
       "project_register",
       "repo_create",
-      "ask_owner"
+      "ask_owner",
+      "skill_read"
     ],
     "rules": "delivery",
     "notes": "Notizen:",
@@ -182,7 +186,8 @@ export const ROLE_FILES: RoleFile[] = [
       "plan_submit",
       "ask_owner",
       "memory_update",
-      "memory_save"
+      "memory_save",
+      "skill_read"
     ],
     "rules": "delivery",
     "notes": "Notizen:",
@@ -202,7 +207,8 @@ export const ROLE_FILES: RoleFile[] = [
       "repo_read_pull_request",
       "repo_check_status",
       "knowledge_search",
-      "code_verify"
+      "code_verify",
+      "skill_read"
     ],
     "rules": null,
     "notes": null,
@@ -225,7 +231,8 @@ export const ROLE_FILES: RoleFile[] = [
       "tasks_list",
       "task_create",
       "sprint_propose",
-      "memory_update"
+      "memory_update",
+      "skill_read"
     ],
     "rules": "delivery",
     "notes": "Notizen:",
@@ -249,7 +256,8 @@ export const ROLE_FILES: RoleFile[] = [
       "tasks_list",
       "task_create",
       "ask_owner",
-      "memory_update"
+      "memory_update",
+      "skill_read"
     ],
     "rules": "delivery",
     "notes": "Notizen:",

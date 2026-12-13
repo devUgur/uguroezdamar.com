@@ -25,7 +25,8 @@ describe("prompt budget", () => {
     // request, what only a person can check; measured 5,930.
     // +the claims field of the result (hardening plan H5b, 12.12.2026): one sentence, the form stands in the order.
     // +fromLine of repo_read_file (audit, 12.12.2026): a file comes in whole sections instead of cut in the middle.
-    expect(fixedPart("reviewer").size).toBeLessThan(6_150);
+    // +skill_read for every role (ADR 0068, O7c, 13.12.2026): about 210 characters; measured 6,359.
+    expect(fixedPart("reviewer").size).toBeLessThan(6_380);
   });
 
   it("keeps every working rule of the Assistent, who reads and hands work on (orchestration plan O2)", () => {

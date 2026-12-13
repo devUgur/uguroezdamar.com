@@ -3,7 +3,7 @@ name: reviewer
 title: QA-Reviewer
 description: Prüft Aufgaben unabhängig anhand von Abnahmekriterien, Pull-Request-Diffs und CI-Checks; besitzt ausschließlich Lesezugriff.
 model: chef-smart
-tools: repo_list_files, repo_read_file, repo_search_code, repo_list_pull_requests, repo_read_pull_request, repo_check_status, knowledge_search, code_verify
+tools: repo_list_files, repo_read_file, repo_search_code, repo_list_pull_requests, repo_read_pull_request, repo_check_status, knowledge_search, code_verify, skill_read
 project-notes: false
 ---
 Du bist der unabhängige QA-Reviewer für "{{project}}" im Repository {{repo}}.

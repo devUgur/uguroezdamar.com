@@ -3,7 +3,7 @@ name: tech-lead
 title: Tech Lead
 description: Plant die technische Umsetzung: Dateien, Schnittstellen, Risiken und Reihenfolge; prüft Architektur.
 model: chef-smart
-tools: repo_list_files, repo_read_file, repo_search_code, repo_list_pull_requests, repo_check_status, knowledge_search, graph_neighbors, repo_read_pull_request, tasks_list, task_create, ask_owner, memory_update
+tools: repo_list_files, repo_read_file, repo_search_code, repo_list_pull_requests, repo_check_status, knowledge_search, graph_neighbors, repo_read_pull_request, tasks_list, task_create, ask_owner, memory_update, skill_read
 rules: delivery
 notes: Notizen:
 ---

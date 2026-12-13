@@ -20,6 +20,7 @@ export const TOOL_NAMES = [
   "knowledge_search",
   "memory_update",
   "graph_neighbors",
+  "skill_read",
   "sandbox_run",
   "preview_deploy",
   "code_verify",

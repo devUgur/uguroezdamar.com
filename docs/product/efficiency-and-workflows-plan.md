@@ -108,7 +108,7 @@ Reihenfolge nach Wirkung auf „das Team schließt allein ab“. Jeder Schritt i
 | Nr. | Schritt | Behebt | Größe |
 | --- | --- | --- | --- |
 | ~~E13~~ | Gebaut am 13.12.2026: `GET /api/tasks/<id>/timeline` (`work/timeline.ts`) und „Verlauf des Tickets“ in der Ticket-Ansicht (`ui/board/TaskTimeline.tsx`). Offen daraus: der Weg vom Lauf zurück zum Ticket in der Lauf-Ansicht, und Regelentscheidungen stehen nur für Läufe mit Ticket darin. Ursprünglich: **Ticket-Zeitleiste im Office:** Statuswechsel, Schritte, Läufe mit Kosten, Urteile, Regelentscheidungen, Commits und Merge an einer Stelle; vom Lauf zurück zum Ticket | Aufgezeichnetes ohne Ansicht | mittel |
-| **E14** | **Skills in Stufen (O7c):** je Skill eine Zeile im Prompt, Werkzeug `skill_read` für den Text, auch im Gespräch des Assistenten; installierte Skills erreichen damit zum ersten Mal einen Lauf | Skills | mittel |
+| ~~E14~~ | Gebaut am 13.12.2026 (ADR 0068, Abschnitt „Laufzeit in Stufen“): installierte Skills als Zeile im Auftrag und im Gespräch, Werkzeug `skill_read` für Text und Beilagen bei jeder Rolle. Abweichung: Eingebaute Skills eines Schritts bleiben ganz im Auftrag, bis E16 misst, ob Zeilen reichen. Offen: Rechner und MCP (O7d). Ursprünglich: **Skills in Stufen (O7c):** je Skill eine Zeile im Prompt, Werkzeug `skill_read` für den Text, auch im Gespräch des Assistenten; installierte Skills erreichen damit zum ersten Mal einen Lauf | Skills | mittel |
 | **E15** | **Eigene Skills aus den Befunden** (Abschnitt 7), jeder mit Prüffällen | Skills | mittel |
 | **E16** | **Skill-Prüfung in der CI:** Formatprüfung, je Skill Fälle mit und ohne Skill aus der Regressionssammlung, Differenz in Bestehensquote und Tokens; Pflicht vor Änderung eines Skills und nach Modellwechsel | Skills | mittel |
 | **E17** | **Werkzeuge für die Lücken** (Abschnitt 8) | Werkzeuge | je klein |
@@ -142,7 +142,7 @@ Jeder Skill nennt Rolle und Schritt, hat eine Beschreibung als Auslöser und min
 | `repo_edit` (Teiländerung) | Entwickler, DevOps | Ein Commit verlangt ganze Dateien; das kostet Tokens und überschreibt versehentlich |
 | Suche und Diff auf einem Branch | Entwickler, QA | `repo_search_code` kennt nur den Standard-Branch |
 | `pr_comment` | QA | Das Urteil bleibt in der Plattform; am Pull Request steht nichts |
-| `skill_read` | alle | Voraussetzung für E14 |
+| ~~`skill_read`~~ | alle | gebaut mit E14 |
 | `web_fetch`, `docs_search` | Planung, Entwickler | Kein Blick nach außen; mit G1 gilt: Wer Fremdtext liest, verliert im Lauf die Vollmacht |
 | Befehle über `pnpm` hinaus | Entwickler, QA | Sechs feste Befehle; kein einzelner Test, kein Audit, keine Migration auf leerer Datenbank |
 | Browser mit Bildschirmfoto | QA | H8; braucht die Vorschau je Ticket |

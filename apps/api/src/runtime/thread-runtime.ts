@@ -1,6 +1,7 @@
 import { loadAgentSettings, stepsOf } from "../agents/settings.ts";
 import type { ThreadSummary } from "./context.ts";
 import { serverToolsFor } from "../mcp/servers.ts";
+import { conversationSkills } from "../skills/runtime.ts";
 import { finishRun, recordModelCall, recordToolCall, setRunSeat, startRun } from "../usage/ledger.ts";
 import { budgetState } from "../work/limits.ts";
 import { anyStrict, effectivePolicy } from "../projects/policy.ts";
@@ -947,6 +948,15 @@ export class ThreadRuntime implements AgentRuntimePort {
     const talkFirst = !run.taskId && !planTalk && run.steps === 0 && !(pinned && router.offers(pinned)) && router.chain(TALK_ALIAS).some((target) => target.available);
     let talked = false;
 
+    // A conversation knows the skills of its role by one line each (ADR 0068, E4); skill_read brings the text. A step
+    // of a flow carries its skills in its own prompt (workflow/steps.ts).
+    const skillLines = run.taskId
+      ? ""
+      : await conversationSkills(this.env, tenantId, { agentId, projectId }).catch((error: unknown) => {
+          console.error(`skills: Zeilen für ${agentId} nicht lesbar`, error);
+          return "";
+        });
+
     const outcome = await runAgentLoop({
       system: {
         role: "system",
@@ -954,7 +964,7 @@ export class ThreadRuntime implements AgentRuntimePort {
           repo,
           projectName: project?.name ?? projectId,
           memories: definition.useProjectMemory === false ? [] : await projectMemories(this.env.DB, tenantId, projectId),
-        }) + (run.taskId ? (planTalk ?? "") : conversationRule(seat ? { ...seat, cloudReason: run.cloudReason } : null) + (mandate ? mandateRule(ownerMandate.inherit) : "") + (spoken ? voiceRule() : "")),
+        }) + (skillLines ? `\n\n${skillLines}` : "") + (run.taskId ? (planTalk ?? "") : conversationRule(seat ? { ...seat, cloudReason: run.cloudReason } : null) + (mandate ? mandateRule(ownerMandate.inherit) : "") + (spoken ? voiceRule() : "")),
       },
       history: {
         recent: () => this.memory.context(run.historyFrom),
