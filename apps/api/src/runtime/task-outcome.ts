@@ -3,6 +3,7 @@ import { emit } from "../events.ts";
 import { OWNER_TENANT } from "../tenancy.ts";
 import { type ClaimAnswer, type ClaimsJudgement, claimNames, claimsOf, judgeClaims, judgementStatements, readAnswers } from "../work/claims.ts";
 import { commentReview } from "../work/review-comment.ts";
+import { type PlatformEvidence, platformEvidence } from "../work/review-evidence.ts";
 import { transitionStatements, transitionTask } from "../work/transition.ts";
 import { stepFinished } from "../workflow/engine.ts";
 
@@ -82,13 +83,23 @@ export function parseReviewResult(output: string): ReviewResult {
   }
 }
 
+/** The tools a reviewer reads a ticket's changes with. */
+const DIFF_TOOLS = new Set(["repo_read_pull_request", "repo_diff"]);
+
+/**
+ * `platform` is what the platform read from GitHub itself (work/review-evidence.ts). With it, head, completeness of
+ * the diff and the checks of the head are GitHub's facts, and the reviewer only has to have read the diff; without it
+ * (no pull request tied to the ticket, GitHub did not answer) all of it is read from the reviewer's tool results.
+ */
 export function reviewHasPassingEvidence(
   criteria: string | null,
   events: { type: string; data: string | null }[],
   evidence: string[],
+  platform: PlatformEvidence | null = null,
 ): boolean {
   if (!criteria?.trim() || !evidence.length) return false;
   const results = new Map<string, unknown | null>();
+  let readDiff = false;
   // Real runs of code_verify in this review (node, workstation or CI): commit and state.
   const runs: { state?: string; commit?: string | null }[] = [];
   for (const event of events) {
@@ -105,6 +116,7 @@ export function reviewHasPassingEvidence(
     try {
       const data = JSON.parse(event.data) as Record<string, unknown>;
       tool = typeof data.tool === "string" ? data.tool : null;
+      if (tool && DIFF_TOOLS.has(tool) && data.ok === true) readDiff = true;
       if (tool === "repo_read_pull_request" || tool === "repo_check_status") {
         results.set(tool, data.ok === true && typeof data.preview === "string" ? JSON.parse(data.preview) : null);
       }
@@ -115,14 +127,17 @@ export function reviewHasPassingEvidence(
   }
   const pull = results.get("repo_read_pull_request") as { truncated?: boolean; head?: { sha?: string }; files?: { patch?: string; patchTruncated?: boolean; generated?: boolean }[] } | null | undefined;
   const checkResult = results.get("repo_check_status") as { ref?: string; commit?: string | null; checks?: unknown[] } | null | undefined;
-  const checks = checkResult?.checks;
-  const head = pull?.head?.sha;
+  const checks = platform ? platform.checks : checkResult?.checks;
+  const head = platform ? platform.head : pull?.head?.sha;
   // The commit the checks ran on: the tool names it in full, also when it was asked with a branch or a short SHA.
-  const checked = checkResult?.commit ?? checkResult?.ref;
-  const diffComplete = Boolean(
-    pull && pull.truncated === false && Array.isArray(pull.files) && pull.files.length > 0 &&
-    pull.files.every((file) => typeof file.patch === "string" && !file.patchTruncated),
-  );
+  // The platform asks the checks of the head itself.
+  const checked = platform ? platform.head : checkResult?.commit ?? checkResult?.ref;
+  const diffComplete = platform
+    ? readDiff && platform.diffFits
+    : Boolean(
+        pull && pull.truncated === false && Array.isArray(pull.files) && pull.files.length > 0 &&
+        pull.files.every((file) => typeof file.patch === "string" && !file.patchTruncated),
+      );
   // Skipped and neutral checks are not red (the same rule as code_verify, tools/verify.ts ciState).
   const green = (list: unknown[]) => list.every((check) => check && typeof check === "object" &&
     (check as Record<string, unknown>).status === "completed" &&
@@ -177,7 +192,9 @@ async function finishTaskReview(env: Env, run: TaskRun, reviewId: string, outcom
       env.DB.prepare("SELECT type, data FROM events WHERE tenant_id = ? AND thread_id = ? AND type IN ('tool_result', 'code_verified') ORDER BY id")
         .bind(run.tenantId, run.threadId).all<{ type: string; data: string | null }>(),
     ]);
-    if (!reviewHasPassingEvidence(review?.acceptance_criteria ?? null, events.results, result.evidence)) {
+    // Head, diff and checks from GitHub itself, so that a pass does not hang on which tools the reviewer called.
+    const platform = run.taskId ? await platformEvidence(env, run.tenantId, run.taskId) : null;
+    if (!reviewHasPassingEvidence(review?.acceptance_criteria ?? null, events.results, result.evidence, platform)) {
       result = {
         ...result,
         verdict: "needs_human",

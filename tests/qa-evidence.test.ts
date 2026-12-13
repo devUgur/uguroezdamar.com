@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { reviewHasPassingEvidence } from "../apps/api/src/runtime/thread-runtime.ts";
 import { SubrequestBudget } from "../apps/api/src/runtime/budget.ts";
 import { isLockFile } from "../apps/api/src/tools/github.ts";
+import { diffFits, type PlatformEvidence } from "../apps/api/src/work/review-evidence.ts";
 import type { ToolContext } from "../apps/api/src/tools/port.ts";
 import { toolByName } from "../apps/api/src/tools/registry.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
@@ -20,6 +21,52 @@ function result(tool: string, preview: unknown) {
 const pull = result("repo_read_pull_request", { truncated: false, head: { sha: HEAD }, files: [{ patch: "+{}", patchTruncated: false }] });
 const verified = (state: string, commit = HEAD) => ({ type: "code_verified", data: JSON.stringify({ way: "node", state, commit }) });
 const checks = (list: unknown[], ref = HEAD) => result("repo_check_status", { ref, checks: list });
+
+describe("evidence the platform reads itself", () => {
+  const success = { name: "check", status: "completed", conclusion: "success" };
+  const github = (over: Partial<PlatformEvidence> = {}): PlatformEvidence => ({ head: HEAD, diffFits: true, checks: [success], ...over });
+  // What the store keeps of a long diff: cut in the middle, no JSON any more.
+  const cutPreview = { type: "tool_result", data: JSON.stringify({ tool: "repo_read_pull_request", ok: true, preview: '{"number":22,"files":[{"patch":"+a…' }) };
+  const readBranch = { type: "tool_result", data: JSON.stringify({ tool: "repo_diff", ok: true, preview: "{…" }) };
+
+  it("passes RC-15: green checks on the head, though the stored diff was cut and the checks were never asked", () => {
+    expect(reviewHasPassingEvidence(criteria, [cutPreview], ["ci: success"])).toBe(false);
+    expect(reviewHasPassingEvidence(criteria, [cutPreview], ["ci: success"], github())).toBe(true);
+    expect(reviewHasPassingEvidence(criteria, [readBranch], ["ci: success"], github())).toBe(true);
+    // The reviewer asked the checks of an older commit: GitHub's answer for the head counts.
+    expect(reviewHasPassingEvidence(criteria, [cutPreview, checks([{ status: "completed", conclusion: "failure" }], "f".repeat(40))], ["x"], github())).toBe(true);
+  });
+
+  it("still asks the reviewer to have read the diff, criteria and its own evidence", () => {
+    expect(reviewHasPassingEvidence(criteria, [], ["x"], github())).toBe(false);
+    const refused = { type: "tool_result", data: JSON.stringify({ tool: "repo_read_pull_request", ok: false, preview: "404" }) };
+    expect(reviewHasPassingEvidence(criteria, [refused], ["x"], github())).toBe(false);
+    expect(reviewHasPassingEvidence(null, [cutPreview], ["x"], github())).toBe(false);
+    expect(reviewHasPassingEvidence(criteria, [cutPreview], [], github())).toBe(false);
+  });
+
+  it("holds a diff too long to be read whole, and red, running or missing checks", () => {
+    expect(reviewHasPassingEvidence(criteria, [cutPreview], ["x"], github({ diffFits: false }))).toBe(false);
+    expect(reviewHasPassingEvidence(criteria, [cutPreview], ["x"], github({ checks: [{ ...success, conclusion: "failure" }] }))).toBe(false);
+    expect(reviewHasPassingEvidence(criteria, [cutPreview], ["x"], github({ checks: [{ ...success, status: "in_progress", conclusion: null }] }))).toBe(false);
+    expect(reviewHasPassingEvidence(criteria, [cutPreview], ["x"], github({ checks: [] }))).toBe(false);
+  });
+
+  it("takes a green run of exactly the head where the repository has no checks, and none of another commit", () => {
+    expect(reviewHasPassingEvidence(criteria, [cutPreview, verified("passed")], ["code_verify"], github({ checks: [] }))).toBe(true);
+    expect(reviewHasPassingEvidence(criteria, [cutPreview, verified("passed", "f".repeat(40))], ["code_verify"], github({ checks: [] }))).toBe(false);
+    // A red CI on the head blocks, whatever ran on the machine.
+    expect(reviewHasPassingEvidence(criteria, [cutPreview, verified("passed")], ["x"], github({ checks: [{ ...success, conclusion: "failure" }] }))).toBe(false);
+  });
+
+  it("knows which diff a reviewer can read whole", () => {
+    expect(diffFits([{ filename: "a.ts", patch: "+x" }, { filename: "package-lock.json" }])).toBe(true);
+    expect(diffFits([])).toBe(false);
+    expect(diffFits([{ filename: "logo.png" }])).toBe(false);
+    expect(diffFits([{ filename: "a.ts", patch: "+".repeat(30_001) }])).toBe(false);
+    expect(diffFits(Array.from({ length: 21 }, (_, index) => ({ filename: `f${index}.ts`, patch: "+x" })))).toBe(false);
+  });
+});
 
 describe("evidence for a passing review", () => {
   it("accepts a green node run of the head commit when the repository has no CI", () => {
