@@ -20,6 +20,7 @@ import { setup } from "./commands/setup.ts";
 import { githubAutolinks, hooks, ticket } from "./commands/trace.ts";
 import { traceDelivery, traceStatus, traceSync } from "./commands/trace-status.ts";
 import { autopilot } from "./commands/autopilot.ts";
+import { report } from "./commands/report.ts";
 import { vars } from "./commands/vars.ts";
 import { smoke } from "./commands/smoke.ts";
 import { run } from "./lib/exec.ts";
@@ -94,6 +95,8 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
   autopilot on|off <p|all>   Short for mode: "on" is begleitet (selbststaendig stays so), "off" is aus. The platform
                              then takes the next step itself (goal, plan, review, sprints); release and CI stay yours
   autopilot run [<project>]  One tick now instead of waiting for the 5-minute clock
+  report <project> [--days 7] Throughput per day on --stage: tickets finished and laid back, runs, cost, QA verdicts,
+                             and the most frequent reasons why work did not go on. Reads only
   vars ls|set|rm|diff <p>    Variables of a project in the vault of the agent API (ADR 0065), per stage: all,
                              development, preview, production. Values come from a hidden prompt or stdin
   vars run <p> <stufe> -- <cmd>  Run a command with the stage's variables, for that process only
@@ -168,6 +171,7 @@ async function main(): Promise<number> {
   if (command === "ticket") return ticket(sub, stage);
   if (command === "hooks") return hooks(sub, values.replace);
   if (command === "autopilot") return autopilot(stage, sub, positionals[2], positionals[3]);
+  if (command === "report") return report(stage, sub, values.days);
   if (command === "vars") return vars(stage, positionals.slice(1), passthrough, { plain: values.plain, test: values.test, apply: values.apply, days: values.days, repo: values.repo });
   switch (`${command} ${sub ?? ""}`.trim()) {
     case "setup":
