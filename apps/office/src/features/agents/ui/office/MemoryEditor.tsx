@@ -62,7 +62,7 @@ export function MemoryEditor({ agentId, projectId, content, version }: MemoryEdi
   if (!editing) {
     return (
       <div className="flex flex-col items-start gap-1.5">
-        <pre className="max-h-48 w-full overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted p-3 font-mono text-[11px] leading-5">{shown.content}</pre>
+        <pre className="max-h-48 w-full overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted p-3 font-mono text-xs leading-5">{shown.content}</pre>
         <Button type="button" variant="outline" size="sm" onClick={open}>
           Ansehen und korrigieren
         </Button>
@@ -97,7 +97,7 @@ export function MemoryEditor({ agentId, projectId, content, version }: MemoryEdi
                     In das Feld laden
                   </Button>
                 </span>
-                <p className="line-clamp-3 whitespace-pre-wrap break-words font-mono text-[11px] text-muted-foreground">{entry.content}</p>
+                <p className="line-clamp-3 whitespace-pre-wrap break-words font-mono text-xs text-muted-foreground">{entry.content}</p>
               </li>
             ))}
           </ul>

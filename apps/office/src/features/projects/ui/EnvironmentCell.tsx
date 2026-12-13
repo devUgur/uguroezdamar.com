@@ -41,11 +41,11 @@ function Tickets({ tickets }: { tickets: EnvironmentSlot["tickets"] }) {
   return (
     <span className="flex flex-wrap gap-1">
       {tickets.slice(0, MAX_TICKETS).map((ticket) => (
-        <span key={ticket.id} title={ticket.title} className="rounded-sm border border-border/60 px-1 font-mono text-[11px] leading-4 text-muted-foreground">
+        <span key={ticket.id} title={ticket.title} className="rounded-sm border border-border/60 px-1 font-mono text-xs leading-4 text-muted-foreground">
           {ticket.key ?? ticket.title.slice(0, 20)}
         </span>
       ))}
-      {rest > 0 ? <span className="font-mono text-[11px] leading-4 text-muted-foreground">+{rest}</span> : null}
+      {rest > 0 ? <span className="font-mono text-xs leading-4 text-muted-foreground">+{rest}</span> : null}
     </span>
   );
 }

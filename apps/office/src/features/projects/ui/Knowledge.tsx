@@ -4,6 +4,7 @@ import { ActionForm, Submit } from "@/src/ui/ActionForm";
 import { Box, Nothing } from "@/src/ui/parts";
 import { addProjectNote, reindexKnowledge, removeProjectNote } from "../actions";
 import type { ProjectDetail } from "../queries";
+import { roleName } from "@/src/lib/words";
 
 const JOB = { queued: "wartet", running: "läuft", done: "fertig", failed: "fehlgeschlagen" } as const;
 const date = (seconds: number | null) => (seconds ? new Date(seconds * 1000).toLocaleString("de-DE", { timeZone: "Europe/Berlin", dateStyle: "short", timeStyle: "short" }) : "noch nie");
@@ -56,7 +57,7 @@ export function Knowledge({ projectId, data }: { projectId: string; data: Pick<P
                 <span className="min-w-0 flex-1">
                   <span className="whitespace-pre-wrap break-words">{note.content}</span>
                   <span className="block text-xs text-muted-foreground">
-                    {note.agentId ? `von ${note.agentId}` : "von dir"} · {date(note.createdAt)}
+                    {note.agentId ? `von ${roleName(note.agentId)}` : "von dir"} · {date(note.createdAt)}
                   </span>
                 </span>
                 {canManage ? (

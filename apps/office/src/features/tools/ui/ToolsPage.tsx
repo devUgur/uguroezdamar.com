@@ -73,7 +73,7 @@ function ServerCard({ server, team, canManage }: { server: ToolServer; team: Too
             <li key={tool.name} className="flex flex-col">
               <span className="flex flex-wrap items-center gap-2 font-mono text-xs">
                 mcp_{server.name}_{tool.name}
-                {tool.readOnly ? <span className="rounded bg-muted px-1.5 py-0.5 font-sans text-[11px]">liest laut Server nur</span> : null}
+                {tool.readOnly ? <span className="rounded bg-muted px-1.5 py-0.5 font-sans text-xs">liest laut Server nur</span> : null}
               </span>
               <span className="text-muted-foreground">{tool.description}</span>
             </li>

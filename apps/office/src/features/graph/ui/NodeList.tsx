@@ -3,6 +3,7 @@ import { cn } from "@ugur/core";
 import { listBox, Nothing } from "@/src/ui/parts";
 import { graphHref, NODE_LABEL, NODE_TONE } from "../labels";
 import type { GraphView } from "../types";
+import { stateWord } from "@/src/lib/words";
 
 /** The nodes of the current filter; one click puts a node into the inspector. */
 export function NodeList({ view }: { view: GraphView }) {
@@ -27,7 +28,7 @@ export function NodeList({ view }: { view: GraphView }) {
                 >
                   <span aria-hidden className={cn("size-2 shrink-0 translate-y-[-1px] rounded-full bg-current", NODE_TONE[node.type].text)} />
                   <span className="min-w-0 flex-1 break-words">{node.label}</span>
-                  {node.status ? <span className="shrink-0 font-mono text-xs text-muted-foreground">{node.status}</span> : null}
+                  {node.status ? <span className="shrink-0 text-xs text-muted-foreground">{stateWord(node.status)}</span> : null}
                 </Link>
               </li>
             );

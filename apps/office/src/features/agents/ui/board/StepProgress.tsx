@@ -30,11 +30,11 @@ export function StepProgress({ step }: { step: DeliveryStep }) {
           {MACHINE_PHASES.map((entry, index) => (
             <li key={entry.phase} aria-current={index === reached ? "step" : undefined} className={cn("flex min-w-0 flex-col gap-1", index > reached && "text-muted-foreground")}>
               <span aria-hidden className={cn("h-1 rounded-full bg-border", index < reached && "bg-foreground", index === reached && "bg-foreground motion-safe:animate-pulse")} />
-              <span className={cn("truncate text-[11px]", index === reached && "font-medium")} title={entry.label}>
+              <span className={cn("truncate text-xs", index === reached && "font-medium")} title={entry.label}>
                 {entry.label}
                 {index < reached ? <span className="sr-only"> (fertig)</span> : null}
               </span>
-              {index === reached && now !== null ? <span className="text-[11px] text-muted-foreground">{duration(now - progress.since)}</span> : null}
+              {index === reached && now !== null ? <span className="text-xs text-muted-foreground">{duration(now - progress.since)}</span> : null}
             </li>
           ))}
         </ol>

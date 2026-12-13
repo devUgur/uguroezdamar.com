@@ -4,6 +4,7 @@ import { Box, listBox, Nothing } from "@/src/ui/parts";
 import { EDGE_LABEL, graphHref, NODE_NAME, NODE_TONE } from "../labels";
 import type { GraphView, Neighbor } from "../types";
 import { GraphMap } from "./GraphMap";
+import { stateWord } from "@/src/lib/words";
 
 /** Neighbours grouped by what connects them, in the order they come. */
 function groups(neighbors: Neighbor[]): [string, Neighbor[]][] {
@@ -29,9 +30,9 @@ export function Inspector({ view }: { view: GraphView }) {
       <Box className="flex flex-col gap-1">
         <span className={cn("text-xs font-medium", NODE_TONE[node.type].text)}>{NODE_NAME[node.type]}</span>
         <h2 className="font-serif text-lg break-words">{node.label}</h2>
-        <p className="font-mono text-xs break-all text-muted-foreground">
+        {node.status ? <p className="text-xs text-muted-foreground">{stateWord(node.status)}</p> : null}
+        <p className="font-mono text-xs break-all text-muted-foreground" title="Kennung im Wissensgraphen">
           {node.id}
-          {node.status ? ` · ${node.status}` : ""}
         </p>
         <p className="flex gap-3 pt-1 text-xs">
           {([1, 2] as const).map((depth) => (
