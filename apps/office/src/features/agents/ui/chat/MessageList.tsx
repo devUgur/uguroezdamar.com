@@ -4,6 +4,7 @@ import type { TranscriptEntry } from "../transcript/transcript";
 import { toolWords } from "../transcript/toolWords";
 import { WorkSteps } from "../transcript/WorkSteps";
 import { AnswerOrigin } from "./AnswerOrigin";
+import { OrderTrail } from "./OrderTrail";
 import { TypedText } from "./TypedText";
 
 interface MessageListProps {
@@ -36,10 +37,11 @@ export function MessageList({ messages, work, compact = false }: MessageListProp
         }
         if (message.role === "user") {
           return (
-            <li key={index} className="flex justify-end">
+            <li key={index} className="flex flex-col items-end gap-1">
               <div className="max-w-[min(42rem,85%)] rounded-2xl rounded-br-sm bg-accent px-3.5 py-2 text-sm text-accent-foreground">
                 <p className="whitespace-pre-wrap break-words">{content}</p>
               </div>
+              {message.order ? <OrderTrail order={message.order} /> : null}
             </li>
           );
         }

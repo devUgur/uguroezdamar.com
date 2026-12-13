@@ -9,7 +9,7 @@ import { RUN_COST_USD, RUN_INPUT_TOKENS, runLimitReason } from "../apps/api/src/
 import { type ModelTurn, runAgentLoop } from "../apps/api/src/runtime/loop.ts";
 import type { ToolContext } from "../apps/api/src/tools/port.ts";
 import { startRun } from "../apps/api/src/usage/ledger.ts";
-import { linkOrder, orderTrail } from "../apps/api/src/work/order.ts";
+import { linkOrder, ordersOfThread, orderTrail, withOrders } from "../apps/api/src/work/order.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
 /**
@@ -138,5 +138,14 @@ describe("one id from the order to the merge (E12)", () => {
     expect(read.status).toBe(200);
     expect((read.body as { totals: { runs: number } }).totals.runs).toBe(2);
     expect((await request("/api/usage/orders/999999")).status).toBe(404);
+
+    // The conversation marks the message that became work, with its numbers; a plain question stays without a line.
+    const asked = await emit(env, { tenantId: "owner", agentId: "chef", threadId: "t-1", type: "user_message", data: { text: "Wie spät ist es?" } });
+    await startRun(env, { id: "run-ask", tenantId: "owner", agentId: "chef", threadId: "t-1", kind: "chat", startedAt: 4, orderId: asked.id });
+    const briefs = await ordersOfThread(env, "owner", "t-1");
+    expect(briefs.map((brief) => [brief.text, brief.runs, brief.tasks, brief.pullRequests, brief.costUsd])).toEqual([["Bau das Impressum in den Footer", 2, 2, 1, 0.5], ["Wie spät ist es?", 1, 0, 0, 0]]);
+    expect(await ordersOfThread(env, "fremd", "t-1")).toEqual([]);
+    const marked = withOrders([{ role: "user", content: "Bau das Impressum in den Footer " }, { role: "assistant", content: "Läuft." }, { role: "user", content: "Wie spät ist es?" }], briefs);
+    expect(marked.map((message) => message.order ?? null)).toEqual([{ id: said.id, runs: 2, tasks: 2, pullRequests: 1, costUsd: 0.5 }, null, null]);
   });
 });

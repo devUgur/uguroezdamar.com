@@ -47,6 +47,24 @@ export interface ChatMessage {
   next?: NextOption[];
   /** The agent's heading for that choice. */
   nextQuestion?: string;
+  /** On a message of the owner that became work: the order's id and what followed, in numbers (apps/api/src/work/order.ts). */
+  order?: OrderMark;
+}
+
+export interface OrderMark {
+  id: number;
+  runs: number;
+  tasks: number;
+  pullRequests: number;
+  costUsd: number;
+}
+
+/** Everything that followed from one order, as GET /api/usage/orders/:id returns it. */
+export interface OrderTrail {
+  runs: { id: string; agentId: string; status: string; taskId: string | null; costUsd: number }[];
+  tasks: { id: string; key: string | null; kind: string; title: string; status: string; parentId: string | null }[];
+  pullRequests: { taskId: string; projectId: string; number: number; state: string | null; title: string | null; url: string | null }[];
+  totals: { runs: number; tokensIn: number; tokensOut: number; costUsd: number };
 }
 
 /** What a next step does (apps/api/src/work/situation.ts). */

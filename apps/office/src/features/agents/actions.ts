@@ -6,7 +6,7 @@ import { getCurrentSession } from "@/src/adapters/session";
 import { isMode, type Mode } from "@/src/lib/mode";
 import { fetchOfficeBoard } from "./queries";
 import { addressOf } from "./person";
-import type { AgentConfig, AgentEvent, AgentMemory, AgentSettings, AgentSettingsForm, AgentSummary, ChatView, EnvironmentOverview, ModelCatalog, AutonomyLevel, ModelChoice, NewTask, OfficeBoard, OfficePlan, OfficeSnapshot, SentTo, TaskEnvironments, TaskPatch, Thread, ThreadDetail } from "./types";
+import type { AgentConfig, AgentEvent, AgentMemory, AgentSettings, AgentSettingsForm, AgentSummary, ChatView, EnvironmentOverview, ModelCatalog, AutonomyLevel, ModelChoice, NewTask, OfficeBoard, OfficePlan, OfficeSnapshot, OrderTrail, SentTo, TaskEnvironments, TaskPatch, Thread, ThreadDetail } from "./types";
 
 export interface ActionResult {
   ok: boolean;
@@ -267,6 +267,16 @@ export async function openVoice(to: string, language: string, lane: "chat" | "ag
 export async function liveTicket(): Promise<string> {
   const { ticket } = await agentsApi<{ ticket: string }>("/api/live-ticket", await actor(), { method: "POST" });
   return ticket;
+}
+
+/** What became of one message of the owner: its tickets, pull requests and runs. */
+export async function loadOrderTrail(orderId: number): Promise<{ ok: true; trail: OrderTrail } | { ok: false; error: string }> {
+  try {
+    if (!Number.isSafeInteger(orderId) || orderId < 1) throw new Error("Ungültiger Auftrag.");
+    return { ok: true, trail: await agentsApi<OrderTrail>(`/api/usage/orders/${orderId}`, await actor()) };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "Die Spur ließ sich nicht laden." };
+  }
 }
 
 /** Current shared figure positions; the caller's 3D camera never leaves this browser. */

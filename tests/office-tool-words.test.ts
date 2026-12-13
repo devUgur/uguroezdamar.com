@@ -15,6 +15,6 @@ describe("tool calls in the owner's words", () => {
   it("shows arguments that were cut off as they are, and keeps an unknown tool by its name", () => {
     expect(toolWords("repo_search_code", '{"query":"runAgentLo').detail).toBe('{"query":"runAgentLo');
     expect(toolWords("neues_werkzeug", '{"a":1}')).toEqual({ label: "neues_werkzeug", detail: '{"a":1}' });
-    expect(toolWords("situation")).toEqual({ label: "verschafft sich Überblick", detail: "" });
+    expect(toolWords("situation")).toEqual({ label: "verschafft sich Ãœberblick", detail: "" });
   });
 });

@@ -69,3 +69,71 @@ export async function orderTrail(env: Env, tenantId: string, orderId: number): P
     totals: { runs: ran.length, tokensIn: ran.reduce((sum, run) => sum + run.tokens_in, 0), tokensOut: ran.reduce((sum, run) => sum + run.tokens_out, 0), costUsd: ran.reduce((sum, run) => sum + run.cost_usd, 0) },
   };
 }
+
+/** What followed from one order, in numbers: enough for one line under the owner's message. */
+export interface OrderBrief {
+  id: number;
+  ts: number;
+  text: string;
+  runs: number;
+  tasks: number;
+  pullRequests: number;
+  costUsd: number;
+}
+
+/**
+ * The orders of a conversation, oldest first, each with how much followed from it. Three grouped queries over the
+ * conversation, not one per order: a chat with a hundred messages opens as fast as one with three.
+ */
+export async function ordersOfThread(env: Env, tenantId: string, threadId: string, limit = 300): Promise<OrderBrief[]> {
+  const { results: orders } = await env.DB.prepare("SELECT id, ts, data FROM events WHERE tenant_id = ? AND thread_id = ? AND type = 'user_message' ORDER BY id DESC LIMIT ?")
+    .bind(tenantId, threadId, limit).all<{ id: number; ts: number; data: string | null }>();
+  if (!orders.length) return [];
+  const [runs, tasks, pulls] = await Promise.all([
+    env.DB.prepare(`SELECT x.order_id AS id, COUNT(*) AS n, SUM(x.cost_usd) AS usd FROM runs x JOIN events e ON e.id = x.order_id AND e.tenant_id = x.tenant_id WHERE x.tenant_id = ? AND e.thread_id = ? AND e.type = 'user_message' GROUP BY x.order_id`).bind(tenantId, threadId).all<{ id: number; n: number; usd: number | null }>(),
+    env.DB.prepare(`SELECT x.order_id AS id, COUNT(*) AS n FROM tasks x JOIN events e ON e.id = x.order_id AND e.tenant_id = x.tenant_id WHERE x.tenant_id = ? AND e.thread_id = ? AND e.type = 'user_message' GROUP BY x.order_id`).bind(tenantId, threadId).all<{ id: number; n: number }>(),
+    env.DB.prepare(
+      `SELECT x.order_id AS id, COUNT(DISTINCT l.project_id || '#' || l.ref) AS n FROM tasks x
+         JOIN work_links l ON l.tenant_id = x.tenant_id AND l.task_id = x.id AND l.kind = 'pull_request'
+         JOIN events e ON e.id = x.order_id AND e.tenant_id = x.tenant_id WHERE x.tenant_id = ? AND e.thread_id = ? AND e.type = 'user_message' GROUP BY x.order_id`,
+    ).bind(tenantId, threadId).all<{ id: number; n: number }>(),
+  ]);
+  const by = <R extends { id: number }>(rows: R[]) => new Map(rows.map((row) => [Number(row.id), row]));
+  const [ran, made, opened] = [by(runs.results ?? []), by(tasks.results ?? []), by(pulls.results ?? [])];
+  return orders.reverse().map((order) => {
+    let text = "";
+    try {
+      text = String((JSON.parse(order.data ?? "{}") as { text?: unknown }).text ?? "");
+    } catch {
+      text = "";
+    }
+    const id = Number(order.id);
+    return { id, ts: Number(order.ts), text, runs: Number(ran.get(id)?.n ?? 0), tasks: Number(made.get(id)?.n ?? 0), pullRequests: Number(opened.get(id)?.n ?? 0), costUsd: Number(ran.get(id)?.usd ?? 0) };
+  });
+}
+
+/** What the conversation shows of an order: its id for the trail, and the numbers. */
+export type OrderMark = Omit<OrderBrief, "ts" | "text">;
+
+/**
+ * The stored conversation with each of the owner's messages tied to its order. Matched by text, newest first, each
+ * order once (as origin.ts does for answers). Only an order that became work is marked: a ticket, or more runs than
+ * the one that answered. A plain question and its answer stay without a line.
+ */
+export function withOrders<M extends { role: string; content: string | null }>(messages: readonly M[], orders: readonly OrderBrief[]): (M & { order?: OrderMark })[] {
+  const open = [...orders];
+  const out: (M & { order?: OrderMark })[] = [...messages];
+  for (let index = out.length - 1; index >= 0; index -= 1) {
+    const message = out[index]!;
+    const text = message.role === "user" ? message.content?.trim() : "";
+    if (!text) continue;
+    for (let at = open.length - 1; at >= 0; at -= 1) {
+      const order = open[at]!;
+      if (order.text.trim() !== text) continue;
+      open.splice(at, 1);
+      if (order.tasks > 0 || order.runs > 1) out[index] = { ...message, order: { id: order.id, runs: order.runs, tasks: order.tasks, pullRequests: order.pullRequests, costUsd: order.costUsd } };
+      break;
+    }
+  }
+  return out;
+}

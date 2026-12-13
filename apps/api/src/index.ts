@@ -11,6 +11,7 @@ import { handleModels, PROVIDERS_WRITE } from "./models/routes.ts";
 import { continueAfterApproval, followUpIn } from "./nodes/implement.ts";
 import { isNodeCoder, NODE_CODERS } from "./nodes/port.ts";
 import { answersOf, withOrigins } from "./origin.ts";
+import { ordersOfThread, withOrders } from "./work/order.ts";
 import { effectivePlacement, effectivePolicy, MODEL_POLICIES, PLACEMENTS, setProjectCoder, setProjectPlacement, setProjectPolicy, setProjectProfile, type ModelPolicy, type Placement } from "./projects/policy.ts";
 import { checkProfileChange } from "./profiles/change.ts";
 import { approvalSettled, resumeWaitingSteps } from "./workflow/engine.ts";
@@ -246,6 +247,11 @@ async function handleThreads(request: Request, env: Env, caller: Caller, path: s
     const events = await recentEvents(env, { tenantId: caller.tenantId, threadId, limit: 200 });
     // The conversation is what the model reads; when and by whom each answer was written is in the event log (origin.ts).
     const answers = await answersOf(env, caller.tenantId, threadId);
+    // What became of each of the owner's messages (work/order.ts); a failure costs the line, not the conversation.
+    const orders = await ordersOfThread(env, caller.tenantId, threadId).catch((error: unknown) => {
+      console.error("orders of thread failed", error instanceof Error ? error.message : error);
+      return [];
+    });
     // Opening the conversation reads the answers of the work it handed on (orchestration plan O2): off the bell.
     await answersSeen(env, caller.tenantId, threadId).catch((error: unknown) => console.error("answers seen failed", error instanceof Error ? error.message : error));
     const { results: projects } = await env.DB.prepare("SELECT id, name, repo, visibility, model_policy FROM projects WHERE tenant_id = ? AND status = 'active' ORDER BY name")
@@ -253,7 +259,7 @@ async function handleThreads(request: Request, env: Env, caller: Caller, path: s
       .all();
     return json({
       thread: toThread(thread),
-      messages: withOrigins(messages, answers),
+      messages: withOrders(withOrigins(messages, answers), orders),
       status,
       approvals,
       events,

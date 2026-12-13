@@ -11,14 +11,14 @@ export default function OfficeError({ error, reset }: { error: Error & { digest?
   return (
     <Empty className="min-h-dvh">
       <EmptyHeader>
-        <EmptyTitle>Diese Seite lieﬂ sich nicht laden</EmptyTitle>
-        <EmptyDescription>Meist war die Agenten-API kurz nicht erreichbar. Deine Gespr‰che und Tickets sind davon nicht ber¸hrt.</EmptyDescription>
+        <EmptyTitle>Diese Seite lie√ü sich nicht laden</EmptyTitle>
+        <EmptyDescription>Meist war die Agenten-API kurz nicht erreichbar. Deine Gespr√§che und Tickets sind davon nicht ber√ºhrt.</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
         <Button type="button" onClick={reset}>
           Erneut laden
         </Button>
-        {error.digest ? <p className="text-xs text-muted-foreground">Kennung f¸r das Protokoll: {error.digest}</p> : null}
+        {error.digest ? <p className="text-xs text-muted-foreground">Kennung f√ºr das Protokoll: {error.digest}</p> : null}
       </EmptyContent>
     </Empty>
   );
