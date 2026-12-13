@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { ThemeProvider, Toaster } from "@ugur/ui";
+import { ThemeProvider } from "@ugur/ui";
+import { AppToaster } from "@/src/ui/AppToaster";
 
 import "./globals.css";
 
@@ -18,7 +19,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body className="min-h-dvh antialiased">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           {children}
-          <Toaster position="bottom-right" richColors closeButton />
+          <AppToaster />
         </ThemeProvider>
       </body>
     </html>

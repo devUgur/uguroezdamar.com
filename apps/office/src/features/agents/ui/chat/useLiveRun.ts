@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from "react";
 import { eventsSince } from "../../actions";
 import type { AgentEvent, Approval } from "../../types";
 import { useLiveSocket } from "../live/useLiveSocket";
+import { toolWords } from "../transcript/toolWords";
 
 export interface ActivityLine {
   key: string;
@@ -141,7 +142,7 @@ export function useLiveRun(options: Options) {
   // every reconnect.
   const catchUp = useCallback(async () => (await eventsSince(threadId, lastId.current)).forEach(apply), [threadId, apply]);
 
-  const { connected } = useLiveSocket(origin, {
+  const { connected, polling } = useLiveSocket(origin, {
     onEvent: apply,
     onDelta: (delta) => {
       if (delta.threadId !== threadId) return;
@@ -178,7 +179,7 @@ export function useLiveRun(options: Options) {
     [],
   );
 
-  return { run, events, connected, markRunning, sync, prependEvents, dropApproval };
+  return { run, events, connected, polling, markRunning, sync, prependEvents, dropApproval };
 }
 
 /** `event` in its place by id: one that arrives late goes before the newer ones it was overtaken by. */
@@ -263,7 +264,7 @@ export function reduceRun(current: LiveRun, event: Pick<AgentEvent, "id" | "type
       // Text streamed before a tool call is the agent thinking aloud; it stays as its words.
       const before = said(current, current.streaming, at);
       const callId = data.callId ? text(data.callId) : undefined;
-      return { ...current, streaming: "", status: `nutzt ${text(data.tool)}`, ...add(before, { label: text(data.tool), detail: text(data.args), state: "running", callId, at }) };
+      return { ...current, streaming: "", status: toolWords(text(data.tool)).label, ...add(before, { label: text(data.tool), detail: text(data.args), state: "running", callId, at }) };
     }
     case "tool_result": {
       // Paired by the call's id: two calls of the same tool in one step each get their own result.

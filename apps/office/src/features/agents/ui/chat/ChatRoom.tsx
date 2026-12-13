@@ -67,7 +67,7 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
     initialEvents: events,
     onSettled: onRefresh,
   });
-  const { run, connected, markRunning, sync, prependEvents, dropApproval } = live;
+  const { run, connected, polling, markRunning, sync, prependEvents, dropApproval } = live;
   const transcript = useMemo(() => buildTranscript(live.events), [live.events]);
   const work = useMemo(() => workOfAnswers(transcript.entries), [transcript.entries]);
   // On a ticket the open steps already show the run; only the text being written comes live beside them.
@@ -117,7 +117,7 @@ export function ChatRoom({ detail, catalog, liveOrigin, onRefresh, headerActions
   // One thin row: the connection only when it is not there (the office bar says "live" already), what it used, and the menu.
   const controls = (
     <div className="flex shrink-0 items-center gap-0.5">
-      {liveOrigin && connected ? null : <span className="px-1.5 text-xs text-muted-foreground">{liveOrigin ? "verbindet …" : "API nicht konfiguriert"}</span>}
+      {liveOrigin && connected ? null : <span className="px-1.5 text-xs text-muted-foreground">{!liveOrigin ? "API nicht konfiguriert" : polling ? "ohne Live-Verbindung, Stand alle 5 s" : "verbindet …"}</span>}
       <ChatUsage totals={transcript.totals} short />
       <ThreadMenu threadId={thread.id} projectId={thread.projectId} projects={scopeLocked ? [] : (projects ?? [])} busy={run.running} onChanged={onRefresh} onArchive={onArchive} archiving={archiving} />
     </div>
