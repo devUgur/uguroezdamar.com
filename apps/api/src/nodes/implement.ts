@@ -751,9 +751,50 @@ export async function localImplementationTranscript(env: Env, tenantId: string, 
       ...(item.kind === "usage" ? { tokensIn: item.tokensIn, tokensOut: item.tokensOut } : {}),
     });
     if (item.kind === "usage") await recordCoderUsage(env, pending, worker, item);
+    if (item.kind === "tool_call") cliCalls.set(`${open.id}:${item.callId}`, { tool: item.tool, args: item.args, at: Date.now() });
+    if (item.kind === "tool_result") {
+      const call = await cliCallOf(env, tenantId, pending.threadId, open.id, item.callId);
+      await recordToolCall(env, {
+        tenantId, runId: pending.runId, agentId: workerOf(pending), projectId: pending.projectId, step: item.step,
+        tool: `${CLI_TOOL}${call?.tool ?? "unbekannt"}`, argsPreview: call?.args, ok: item.ok, resultPreview: item.preview,
+        durationMs: call?.at ? Date.now() - call.at : null,
+      });
+    }
   }
+  if (cliCalls.size > 2_000) cliCalls.clear();
   await live.flush();
   return true;
+}
+
+/**
+ * The tools a CLI used on a machine stand in the tool log like the platform's own (efficiency plan E9), marked by
+ * this prefix: "cli:Read", "cli:Bash". Until now they were only lines of the transcript, and a run on a machine
+ * looked in the numbers as if it had used no tool at all.
+ */
+export const CLI_TOOL = "cli:";
+/** A call waits here for its result; they can arrive in different messages. */
+const cliCalls = new Map<string, { tool: string; args: string; at?: number }>();
+
+/** The call a result belongs to: from memory, or, when another instance took the call, from the transcript. */
+async function cliCallOf(env: Env, tenantId: string, threadId: string, jobId: string, callId: string): Promise<{ tool: string; args: string; at?: number } | null> {
+  const key = `${jobId}:${callId}`;
+  const known = cliCalls.get(key);
+  if (known) {
+    cliCalls.delete(key);
+    return known;
+  }
+  if (!callId) return null;
+  const { results } = await env.DB.prepare("SELECT data FROM events WHERE tenant_id = ? AND thread_id = ? AND type = 'coder_step' ORDER BY id DESC LIMIT 200")
+    .bind(tenantId, threadId).all<{ data: string | null }>();
+  for (const row of results) {
+    try {
+      const data = JSON.parse(row.data ?? "{}") as { kind?: string; callId?: string; jobId?: string; tool?: string; args?: string };
+      if (data.kind === "tool_call" && data.callId === callId && data.jobId === jobId) return { tool: String(data.tool ?? ""), args: String(data.args ?? "") };
+    } catch {
+      // A line that is no JSON is no call.
+    }
+  }
+  return null;
 }
 
 /** Text the coder is writing right now: only live, never stored, and only when someone watches. */

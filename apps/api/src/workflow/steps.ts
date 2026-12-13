@@ -56,6 +56,13 @@ async function handoffs(env: Env, tenantId: string, run: WorkflowRunRow): Promis
  * in the plan, not just the handoffs. A review reads only what belongs to it: its own earlier pass and the change
  * requests since it began, not the planning that came before (`since`, `only`).
  */
+/** What Ugur answered to the questions asked on this ticket (ask_owner in the code step); empty when nothing was asked. */
+async function ownerAnswers(env: Env, tenantId: string, taskId: string): Promise<string> {
+  const { results } = await env.DB.prepare("SELECT question, answer FROM owner_questions WHERE tenant_id = ? AND initiative_id = ? AND answer IS NOT NULL ORDER BY created_at LIMIT 20")
+    .bind(tenantId, taskId).all<{ question: string; answer: string }>();
+  return results.length ? `Ugurs Antworten auf Rückfragen zu diesem Ticket (sie gelten, frage dasselbe nicht erneut):\n${results.map((row) => `- ${row.question}\n  → ${row.answer}`).join("\n")}` : "";
+}
+
 async function planningContext(env: Env, tenantId: string, initiativeId: string, kind: string, scope: { since?: number; only?: string; self?: string } = {}): Promise<string> {
   const since = scope.since ?? 0;
   const only = scope.only ?? null;
@@ -200,6 +207,7 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
             task.description ? `Beschreibung:\n${task.description}` : "",
             task.acceptance_criteria ? `Abnahmekriterien:\n${task.acceptance_criteria}` : "Abnahmekriterien: noch keine.",
             claimsBrief(await claimsOf(env.DB, caller.tenantId, task.id)),
+            await ownerAnswers(env, caller.tenantId, task.id),
             design,
             profile,
             map,

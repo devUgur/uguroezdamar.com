@@ -198,6 +198,27 @@ describe("delivery workflow", () => {
     expect((await db.prepare("SELECT COUNT(*) AS n FROM workflow_steps WHERE step = 'qa'").first<{ n: number }>())?.n).toBe(0);
   });
 
+  it("waits for Ugur when the developer asks, and runs the step again with his answer (efficiency plan E9)", async () => {
+    const { request, env, db, chats, owner } = setup();
+    const taskId = await readyTask(request);
+    await request(`/api/tasks/${taskId}/delivery`, { method: "POST" });
+    const first = await openStep(db);
+    await db.prepare("INSERT INTO owner_questions (id, tenant_id, initiative_id, question, kind, asked_by) VALUES ('q-1', 'owner', ?, ?, 'yes_no', 'developer')").bind(taskId, "Soll das Impressum auch in die App?").run();
+    await stepFinished(env, { tenantId: "owner", threadId: first!.thread_id, outcome: "done", output: "Eine Frage ist offen.\nÜbergabe:\n- wartet" });
+
+    // No second try, no QA: the ticket is Ugur's until he answers.
+    expect(await openStep(db)).toBeNull();
+    expect(await db.prepare("SELECT status, note FROM workflow_runs WHERE task_id = ?").bind(taskId).first()).toMatchObject({ status: "waiting_owner", note: expect.stringContaining("1 Rückfrage(n) an dich") });
+    expect((await db.prepare("SELECT status FROM tasks WHERE id = ?").bind(taskId).first<{ status: string }>())?.status).toBe("blocked");
+
+    const answered = await request(`/api/initiatives/${taskId}/answers`, { method: "POST", headers: owner, body: { answers: [{ id: "q-1", answer: "Nein, nur die Website." }] } });
+    expect(answered.status).toBeLessThan(300);
+    expect(await openStep(db)).toMatchObject({ step: "implement", attempt: 2 });
+    expect(chats.at(-1)?.text).toContain("Soll das Impressum auch in die App?");
+    expect(chats.at(-1)?.text).toContain("→ Nein, nur die Website.");
+    expect((await db.prepare("SELECT status FROM tasks WHERE id = ?").bind(taskId).first<{ status: string }>())?.status).toBe("in_progress");
+  });
+
   it("repeats a failed step by itself twice, then hands it to Ugur, lets him retry it, and can be cancelled", async () => {
     const { request, env, db, chats } = setup();
     const taskId = await readyTask(request);

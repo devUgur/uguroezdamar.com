@@ -124,7 +124,8 @@ export const ROLE_FILES: RoleFile[] = [
       "graph_neighbors",
       "tasks_list",
       "memory_update",
-      "code_verify"
+      "code_verify",
+      "ask_owner"
     ],
     "rules": "delivery",
     "notes": "Notizen:",
@@ -152,7 +153,8 @@ export const ROLE_FILES: RoleFile[] = [
       "projects_list",
       "github_repositories_list",
       "project_register",
-      "repo_create"
+      "repo_create",
+      "ask_owner"
     ],
     "rules": "delivery",
     "notes": "Notizen:",

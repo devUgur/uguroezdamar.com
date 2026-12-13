@@ -327,10 +327,12 @@ async function finishStep(env: Env, input: { tenantId: string; threadId: string;
   const produced = producedBy(run.kind, step.step);
   const artifacts = writesArtifacts(run.kind);
   // Questions to Ugur come first: with his answers the step runs again anyway.
-  const asks = input.outcome === "done" && artifacts ? await openQuestions(env, run) : 0;
+  // On a ticket only the code may ask (efficiency plan E9): the developer needs a decision the ticket does not give.
+  const asks = input.outcome === "done" && (artifacts || produced === "code") ? await openQuestions(env, run) : 0;
+  const asking = asks > 0 && !artifacts;
   // A step is done only when it delivered what it produces (recovery.ts); a gap is a failed pass, not a result.
   const gap = input.outcome === "done" && !asks ? await resultGap(env, run, produced, input.output) : null;
-  const delivered = input.outcome === "done" && !gap;
+  const delivered = input.outcome === "done" && !gap && !asking;
   // Read once: the handoff names them and the scorers rate them.
   const facts = delivered && produced === "code" && run.project_id
     ? await deliveryFacts(env.DB, run.tenant_id, run.project_id, run.task_id).catch(() => null)
@@ -344,7 +346,9 @@ async function finishStep(env: Env, input: { tenantId: string; threadId: string;
   if (!closed.meta.changes) return true;
 
   if (!delivered) {
-    if (input.outcome === "cancelled") await waitForOwner(env, run, `${stepLabel(run.kind, step.step)} wurde abgebrochen: ${input.output.slice(0, 500)}`, true);
+    // The ticket waits for Ugur, not for another try: with his answers the step runs again (answerOwnerQuestions).
+    if (asking) await waitForOwner(env, run, `${asks} Rückfrage(n) an dich. Mit deinen Antworten läuft „${stepLabel(run.kind, step.step)}“ erneut.`, true);
+    else if (input.outcome === "cancelled") await waitForOwner(env, run, `${stepLabel(run.kind, step.step)} wurde abgebrochen: ${input.output.slice(0, 500)}`, true);
     else await recover(env, run, { id: step.id, step: step.step }, input.output, gap);
     return true;
   }

@@ -94,7 +94,7 @@ describe("policy over the API", () => {
     const classes = (id: string) => before.agents.find((agent) => agent.id === id)?.classes;
     expect(classes("reviewer")).toEqual(["read"]);
     expect(classes("product-owner")).toEqual(["read", "work"]);
-    expect(classes("developer")).toEqual(["read", "branch", "pr", "deps", "pipeline", "release"]);
+    expect(classes("developer")).toEqual(["read", "work", "branch", "pr", "deps", "pipeline", "release"]); // "work" since E9: the developer may ask Ugur (ask_owner).
     // The Assistent manages projects and the mode on the owner's word (ADR 0073, project_manage under the mandate).
     expect(classes("chef")).toEqual(["read", "work", "release", "merge", "project", "rules"]);
     expect(classes("devops")).toContain("project");
