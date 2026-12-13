@@ -62,6 +62,15 @@ export function summarizeAttempts(attempts: readonly string[]): string {
 /** How long an automatic attempt waits for the provider to start answering before the next model gets the step. */
 const AUTO_TIMEOUT_MS = 60_000;
 const FREE_TIMEOUT_MS = 45_000;
+/**
+ * Simple steps ask free models first, whatever the tenant's mode (freeFirst). After this many free models failed in
+ * one step a paid one answers, so a bad hour of the free tiers costs seconds and not the step.
+ */
+const FREE_FIRST_TRIES = 3;
+/** The classes whose steps a free model can carry: lookups, summaries, small edits (ADR 0043). */
+const FREE_FIRST_TIERS = new Set(["T0", "T1"]);
+/** The role of the side calls without a ticket: reading the intent, summarising a thread. */
+const FREE_FIRST_ALIAS = "worker-cheap";
 
 export interface RouteOptions {
   /** Each external attempt takes one subrequest; without a budget nothing is counted. */
@@ -292,7 +301,7 @@ export class ModelRouter {
 
   /** The order an alias would try, with the state of each provider, for the configuration view and the talk model. */
   chain(alias: string): { provider: string; providerLabel: string; model: string; available: boolean }[] {
-    const targets = this.policy.mode === "manual" ? this.ordered(alias) : this.plan(alias, { messages: [] }, {}, false).targets;
+    const targets = this.modeFor(alias, {}) === "manual" ? this.ordered(alias) : this.plan(alias, { messages: [] }, {}, false).targets;
     return targets.map((target) => ({
       provider: target.provider,
       providerLabel: this.config.providers[target.provider]?.label ?? target.provider,
@@ -358,8 +367,10 @@ export class ModelRouter {
    * to the back; the automatic modes rank every usable model and stop after the policy's number of attempts.
    */
   async chat(alias: string, request: Omit<ChatRequest, "model">, options: RouteOptions = {}): Promise<RoutedResult> {
-    const mode = this.modeFor(options);
+    const mode = this.modeFor(alias, options);
     const auto = mode !== "manual";
+    const freeFirst = this.freeFirst(alias, options);
+    let freeTried = 0;
     const plan = this.plan(alias, request, options, this.policy.explore);
     const attempts: string[] = plan.skipped.map((entry) => `${entry.provider}/${entry.model}: ${entry.reason}`);
     // Spent budget and no free model that may take the step: it waits for the longest pause, by then a free quota may be
@@ -405,6 +416,10 @@ export class ModelRouter {
         attempts.push(`${queue.length + secondRound.length + 1} weitere nicht versucht (höchstens ${this.policy.maxAttempts} Versuche je Schritt)`);
         break;
       }
+      if (freeFirst && target.free && freeTried >= FREE_FIRST_TRIES && [...queue, ...secondRound].some((other) => !other.free)) {
+        attempts.push(`${target.provider}/${target.model}: nicht versucht (${FREE_FIRST_TRIES} freie Modelle fielen aus, ein bezahltes antwortet)`);
+        continue;
+      }
       if (blocked.has(target.provider)) {
         attempts.push(`${target.provider}/${target.model}: übersprungen (Anbieter fiel in diesem Schritt aus)`);
         continue;
@@ -428,6 +443,7 @@ export class ModelRouter {
         continue;
       }
       tried += 1;
+      if (target.free) freeTried += 1;
       if (port.external) options.budget?.take();
       const provider = this.config.providers[target.provider];
       const timeoutMs = provider?.autoRoute === false ? undefined : mode === "free" ? FREE_TIMEOUT_MS : AUTO_TIMEOUT_MS;
@@ -524,21 +540,35 @@ export class ModelRouter {
     throw new ModelError(`All models for "${alias}" failed. ${summarizeAttempts(attempts)}`, "router", lastError instanceof ModelError ? lastError.status : undefined);
   }
 
-  /** The tenant's mode, or the free mode when only free models may answer (RouteOptions.freeOnly). */
-  private modeFor(options: RouteOptions): RoutingMode {
-    return options.freeOnly ? "free" : this.policy.mode;
+  /**
+   * The tenant's mode, or the free mode when only free models may answer (RouteOptions.freeOnly) or the step is simple
+   * enough to ask them first (freeFirst).
+   */
+  private modeFor(alias: string, options: RouteOptions): RoutingMode {
+    return options.freeOnly || this.freeFirst(alias, options) ? "free" : this.policy.mode;
+  }
+
+  /**
+   * A simple step asks the free models first and a paid one only after they failed: a ticket of class T0 or T1, or a
+   * side call of the cheap role. The owner's own choices stand: a model picked for the thread, the employee or the
+   * role is asked as chosen, and a tenant in free mode keeps its own setting for the paid last resort.
+   */
+  private freeFirst(alias: string, options: RouteOptions): boolean {
+    if (options.freeOnly || this.policy.mode === "free" || options.pinned || options.preferred) return false;
+    if (this.defaults.some((entry) => entry.alias === alias)) return false;
+    return options.tier ? FREE_FIRST_TIERS.has(options.tier) : alias === FREE_FIRST_ALIAS;
   }
 
   /** The order of this step. */
   private plan(alias: string, request: Pick<ChatRequest, "messages" | "tools">, options: RouteOptions, explore: boolean) {
     const candidates = this.candidates(alias, options);
     return planRoute({
-      mode: this.modeFor(options),
+      mode: this.modeFor(alias, options),
       // A paid model chosen for the thread is exempt from the free mode; with a spent budget it is not.
       candidates: options.freeOnly ? candidates.filter((candidate) => candidate.free || candidate.source !== "pinned") : candidates,
       stats: this.stats,
       need: this.need(alias, request, options),
-      paidFallback: options.freeOnly ? false : this.policy.paidFallback,
+      paidFallback: options.freeOnly ? false : this.freeFirst(alias, options) || this.policy.paidFallback,
       explore,
       now: Date.now(),
       random: this.random,
@@ -564,7 +594,7 @@ export class ModelRouter {
   private candidates(alias: string, options: RouteOptions): Candidate[] {
     const explicit: [PinnedModel | undefined, CandidateSource][] = [[options.pinned, "pinned"], [options.preferred, "preferred"]];
     const list = explicit.filter(([choice]) => choice && this.offers(choice)).map(([choice, source]) => this.candidate(choice!, source));
-    if (this.modeFor(options) === "manual") {
+    if (this.modeFor(alias, options) === "manual") {
       const chosen = this.defaults.find((entry) => entry.alias === alias);
       const chain = this.ordered(alias).map((target) => this.candidate(target, chosen && sameTarget(target, chosen) ? "default" : "chain"));
       return [...list, ...chain, ...(options.floor ? this.rescue(alias, options, chain) : [])];

@@ -322,6 +322,47 @@ describe("router for a step of work", () => {
   });
 });
 
+describe("simple steps ask free models first", () => {
+  const PAID = { provider: "openrouter", model: "anthropic/claude-sonnet-5-5" };
+  const step = { messages: [{ role: "user" as const, content: "Fasse das zusammen" }] };
+  async function routerWith(overrides: Partial<Env> = {}) {
+    const { call, env } = setup(overrides);
+    for (const [id, apiKey] of [["nvidia", NVIDIA_KEY], ["openrouter", OPENROUTER_KEY]] as const) await call(`/api/providers/${id}/key`, { method: "PUT", body: { apiKey }, scopes: "providers:write" });
+    return ModelRouter.load(env, "owner", { random: () => 0.5 });
+  }
+
+  it("answers a T1 ticket and a side call of the cheap role at 0 $, in manual mode and without a setting", async () => {
+    const calls = stubProviders((model) => answer(`von ${model}`));
+    const router = await routerWith();
+    for (const options of [{ tier: "T1" }, {}]) {
+      const result = await router.chat("worker-cheap", step, options);
+      expect(result.costUsd).toBe(0);
+      expect(result.priceSource).toBe("free");
+    }
+    expect(calls.some((entry) => entry.model === PAID.model)).toBe(false);
+  });
+
+  it("hands the step to a paid model after three free ones failed, instead of trying every free model", async () => {
+    let workersAi = 0;
+    const calls = stubProviders((model) => (model === PAID.model ? answer("bezahlt") : new Response('{"error":"rate"}', { status: 429 })));
+    const router = await routerWith({ AI: { run: async () => { workersAi += 1; throw new ModelError("überlastet", "workers-ai", 503); } } } as Partial<Env>);
+    const result = await router.chat("worker-cheap", step, { tier: "T0" });
+    expect(result.target).toMatchObject(PAID);
+    expect(calls.filter((entry) => entry.model !== PAID.model).length + workersAi).toBe(3);
+  });
+
+  it("leaves the owner's choice and the demanding classes as they were", async () => {
+    const calls = stubProviders((model) => answer(`von ${model}`));
+    const router = await routerWith({ AI: { run: async () => { throw new ModelError("überlastet", "workers-ai", 503); } } } as Partial<Env>);
+    const chosen = await router.chat("worker-cheap", step, { tier: "T1", preferred: PAID });
+    expect(chosen.target).toMatchObject(PAID);
+    // A T3 step in manual mode keeps to the role's own chain: no model of the catalog stands in, free or paid.
+    calls.length = 0;
+    await expect(router.chat("worker-cheap", step, { tier: "T3" })).rejects.toBeInstanceOf(ModelError);
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe("router with a spent budget (freeOnly)", () => {
   it("answers only on free models, even in manual mode and against a paid model chosen for the thread", async () => {
     const calls = stubProviders((model) => answer(`von ${model}`));

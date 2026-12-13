@@ -128,6 +128,14 @@ Zuverlässigkeit (*p*) sagt, ob ein Modell brauchbar antwortet; ob seine Arbeit 
 
 Die Klasse des Tickets verschiebt die Grenze wie bisher: Ein T0-Ticket darf ein kleines Modell nehmen, ein T4-Ticket nicht.
 
+### 12. Nachtrag (13.12.2026): Einfache Schritte fragen zuerst kostenlose Modelle
+
+Unabhängig vom eingestellten Modus läuft ein einfacher Schritt wie in Auto-Free mit letzter Rettung: ein Ticket der Klasse T0 oder T1 und ein Nebenaufruf der Rolle `worker-cheap` ohne Ticket (Absicht lesen, Verlauf zusammenfassen). Der Router ordnet dafür erst die kostenlosen, dann die bezahlten Modelle (`freeFirst` in `apps/api/src/models/router.ts`).
+
+- **Höchstens drei kostenlose Versuche je Schritt.** Danach antwortet ein bezahltes Modell, sofern eines da ist. Eine schlechte Stunde der kostenlosen Kontingente kostet so Sekunden und nicht den Schritt.
+- **Die Wahl des Owners gilt.** Ein für das Gespräch, den Mitarbeiter oder die Rolle gewähltes Modell wird gefragt wie gewählt. Steht das Konto ohnehin auf Auto-Free, gilt dessen eigene Einstellung zur letzten Rettung.
+- **Nicht erfasst:** Gesprächsantworten (`talk`) und die Klassen ab T2. Dort entscheidet weiter der eingestellte Modus; im Modus Automatisch zählt der Preis bereits in der Rechnung mit.
+
 ## Abgrenzung
 
 - **Gemessen wird die Umsetzung, nicht jede Antwort.** Gesprächsantworten, Pläne und Prüfungen der QA selbst bekommen kein Urteil; ihre Modelle lernen nur Zuverlässigkeit und Tempo.
@@ -137,7 +145,7 @@ Die Klasse des Tickets verschiebt die Grenze wie bisher: Ein T0-Ticket darf ein 
 
 ## Belege
 
-`tests/api-model-routing.test.ts` (SQLite und Postgres): NVIDIA nur mit Schlüssel, Modellliste ohne Wächter und Einbettungen; `:free` kostet 0 $, Modal ist nie kostenlos; Schätzung aus dem Namen; Schutzschalter mit Verdopplung und `Retry-After`; Halbwertszeit; Kontextfenster und Werkzeuge aus Ablehnungen; Beta-Ziehung; Auto-Free ohne bezahlte Modelle und mit letzter Rettung; Auto ordnet nach Qualität und schiebt wartende ans Ende; Verteilung über Anbieter; der Router geht nach einem Limit weiter und beginnt den nächsten Schritt beim Anbieter, der antwortete; ein Anbieter ohne Werkzeuge beendet die Kette nicht; „kostenlose Stufe“ beim Schlüssel; die Wartungsrunde lädt veraltete Modelllisten neu. `tests/api-model-feedback.test.ts` (SQLite und Postgres): Rechnung und Zerfall der Urteile, Anteile nach Tokens, ein angenommenes Modell steht vor einem zurückgegebenen; die Wartungsrunde schreibt jeden entschiedenen Schritt einmal gut, lässt offene warten, markiert Schritte ohne Cloud-Aufruf; ein neuer Schlüssel behält die Urteile.
+`tests/api-model-routing.test.ts` (SQLite und Postgres): NVIDIA nur mit Schlüssel, Modellliste ohne Wächter und Einbettungen; `:free` kostet 0 $, Modal ist nie kostenlos; Schätzung aus dem Namen; Schutzschalter mit Verdopplung und `Retry-After`; Halbwertszeit; Kontextfenster und Werkzeuge aus Ablehnungen; Beta-Ziehung; Auto-Free ohne bezahlte Modelle und mit letzter Rettung; Auto ordnet nach Qualität und schiebt wartende ans Ende; Verteilung über Anbieter; der Router geht nach einem Limit weiter und beginnt den nächsten Schritt beim Anbieter, der antwortete; ein Anbieter ohne Werkzeuge beendet die Kette nicht; „kostenlose Stufe“ beim Schlüssel; die Wartungsrunde lädt veraltete Modelllisten neu; ein T1-Ticket und ein Nebenaufruf kosten im manuellen Modus 0 $, nach drei ausgefallenen kostenlosen Modellen antwortet ein bezahltes, die Wahl des Owners und T3 bleiben unberührt. `tests/api-model-feedback.test.ts` (SQLite und Postgres): Rechnung und Zerfall der Urteile, Anteile nach Tokens, ein angenommenes Modell steht vor einem zurückgegebenen; die Wartungsrunde schreibt jeden entschiedenen Schritt einmal gut, lässt offene warten, markiert Schritte ohne Cloud-Aufruf; ein neuer Schlüssel behält die Urteile.
 
 ## Offen
 
