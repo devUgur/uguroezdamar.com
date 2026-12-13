@@ -10,14 +10,12 @@ import { DRAWER_MS } from "@/src/ui/menuFrame";
 import { useStage } from "@/src/ui/stage";
 import { equipmentOf, type OfficeOutside } from "../../links";
 import type { AgentEvent, OfficeBoard, OfficeRoom } from "../../types";
-import { BoardDialog } from "../board/BoardDialog";
 import { bubblesByPerson, goalOf, withAsks, type ShownBubble } from "../bubbles/bubbles";
 import { useDoing } from "../bubbles/useDoing";
 import { NowList, type NowTarget } from "../hud/NowList";
 import { bubbleFilterOf } from "../bubbles/filter";
 import { useSettle } from "../bubbles/useSettle";
 import { useSpeechBubbles } from "../bubbles/useSpeechBubbles";
-import { ChatsDialog } from "../chat/ChatsDialog";
 import { openThread } from "../chat/ThreadLink";
 import { Portraits } from "../hud/AgentAvatar";
 import { NO_FILTER } from "../board/filter";
@@ -43,7 +41,6 @@ import { setView, useInspector } from "../inspector/useInspector";
 import { useProjectTones } from "../projects/marks";
 import { setProjectMode } from "../../actions";
 import type { ProjectAction } from "../projects/ProjectCard";
-import { ProjectsDialog } from "../projects/ProjectsDialog";
 import { ScopeSwitch } from "../projects/ScopeSwitch";
 import { projectStates } from "../projects/summary";
 import type { CameraApi } from "../world/CameraRig";
@@ -53,6 +50,8 @@ import { LiveFeedProvider } from "../stream/feed";
 import { ApprovalStrip } from "../stream/ApprovalStrip";
 import { LivePanel } from "../stream/LivePanel";
 import { seatOf } from "./seats";
+import { OfficeDialogs } from "./OfficeDialogs";
+import { StageBottomRow } from "./StageBottomRow";
 import { useEvent } from "./useEvent";
 import { useCompanion } from "./useCompanion";
 import { useDesk } from "./useDesk";
@@ -78,17 +77,6 @@ interface AgentOfficeProps {
 
 /** The bar with its distance to the edge: the camera keeps this strip free. */
 const BAR = 56;
-/**
- * How a part of the bottom row comes and goes: in with a long, soft glide from its own edge, out quickly towards it.
- * Only opacity and translate change, which the browser moves without the main thread. Reduced motion only fades.
- */
-function glide(away: boolean, from: "right" | "below", delay: "delay-0" | "delay-75"): string {
-  const off = from === "right" ? "translate-x-[calc(100%+var(--stage-edge))]" : "translate-y-[calc(100%+var(--stage-edge))]";
-  return cn(
-    "transition-[opacity,translate] motion-reduce:translate-none motion-reduce:transition-opacity",
-    away ? cn(off, "opacity-0 duration-200 ease-in") : cn("duration-500 ease-glide", delay),
-  );
-}
 /** As long as a drawer from below takes to slide away, and the moment after it in which its content goes. */
 const DRAWER_GONE_MS = DRAWER_MS + 60;
 
@@ -364,69 +352,37 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
               </div>
             )}
           </div>
-          {/* A menu takes the place of this row for as long as it is open. Bottom: places and camera upright on the right
-              edge, the central input below them across the bottom; where the stage is wide, both share one row. With the
-              inspector open beside the world its conversation is the input; as a drawer from below it covers this row,
-              which then steps aside. */}
-          <div
-            inert={docked}
-            className={cn(
-              "absolute inset-x-(--stage-edge) bottom-(--stage-edge) grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-2 @5xl/stage:grid-cols-[1fr_minmax(0,42rem)_1fr]",
-              docked && "pointer-events-none",
-            )}
-          >
-            {/* Each part comes from its own edge: places and camera from the right, the input from below, a moment later. */}
-            <div className={cn("pointer-events-auto col-start-3 row-start-1 flex flex-col items-end gap-2 justify-self-end", glide(docked, "right", "delay-0"))}>
-              <PlacesMenu simulation={simulation} agents={people} camera={camera} onSelect={pick} onAction={act} />
-              {prefs?.mode === "2d" || canDraw === false ? null : <CameraDock camera={camera} />}
-            </div>
-            {/* Beside the world the inspector's conversation is the input. As a drawer from below it only covers this row,
-                which stays: closing it brings the row back as it was, without building it anew while the drawer moves. */}
-            {(open && desktop !== false) || !agents.length ? null : (
-              <div className={cn("col-span-3 row-start-2 flex w-full min-w-0 flex-col gap-2 justify-self-center @5xl/stage:col-span-1 @5xl/stage:col-start-2 @5xl/stage:row-start-1", glide(docked, "below", "delay-75"))}>
-                <ApprovalStrip asks={asks} people={people} selectedId={selectedId} onOpen={openApprovals} />
-                {selected && prefs?.stream ? <LivePanel key={selected.id} person={selected} seat={seatOf(board.seats, selected.id)} state={states[selected.id]} tasks={board.tasks} onOpen={openLog} onHide={hideStream} /> : null}
-                <CommandDock agents={people} absent={absent} states={states} scope={scope} scopeSwitch={chip} selectedAgent={selectedId} onSent={reload} initiatives={board.initiatives} onInitiative={openInitiative} />
-              </div>
-            )}
-          </div>
+          <StageBottomRow
+            docked={docked}
+            side={
+              <>
+                <PlacesMenu simulation={simulation} agents={people} camera={camera} onSelect={pick} onAction={act} />
+                {prefs?.mode === "2d" || canDraw === false ? null : <CameraDock camera={camera} />}
+              </>
+            }
+            input={
+              (open && desktop !== false) || !agents.length ? null : (
+                <>
+                  <ApprovalStrip asks={asks} people={people} selectedId={selectedId} onOpen={openApprovals} />
+                  {selected && prefs?.stream ? <LivePanel key={selected.id} person={selected} seat={seatOf(board.seats, selected.id)} state={states[selected.id]} tasks={board.tasks} onOpen={openLog} onHide={hideStream} /> : null}
+                  <CommandDock agents={people} absent={absent} states={states} scope={scope} scopeSwitch={chip} selectedAgent={selectedId} onSent={reload} initiatives={board.initiatives} onInitiative={openInitiative} />
+                </>
+              )
+            }
+          />
           {/* Only the phone's drawer darkens the world; windows lie on it as on a desktop. */}
           <StageBackdrop open={phone && view !== "world"} onClose={() => setView("world")} />
         </div>
         <FigureMenu click={click} facts={crew.find(({ person }) => person.id === click?.id) ?? null} onAction={actOnFigure} onClose={closeFigure} />
         <LinkMenu {...linkMenu} />
-        <BoardDialog
-          control={desk.controls.board}
-          container={stage}
-          title={title}
-          tasks={tasks}
-          projects={projects}
-          agents={agents}
-          company={scope === null}
-          deliveries={board.deliveries}
-          selectedId={selection?.kind === "task" ? selection.id : null}
-          filter={filter}
-          onFilter={setFilter}
-          onSelect={show}
-        />
-        <ChatsDialog
-          control={desk.controls.chats}
+        <OfficeDialogs
+          controls={desk.controls}
           container={stage}
           title={title}
           scope={scope}
-          threadId={threadId}
-          onThread={setThread}
-        />
-        <ProjectsDialog
-          control={desk.controls.projects}
-          container={stage}
-          states={projectList}
-          scope={scope}
-          people={people}
-          connect={connect}
-          onScope={enter}
-          onAction={actIn}
-          onMode={setMode}
+          board={{ tasks, projects, agents, company: scope === null, deliveries: board.deliveries, selectedId: selection?.kind === "task" ? selection.id : null, filter, onFilter: setFilter, onSelect: show }}
+          chats={{ threadId, onThread: setThread }}
+          projects={{ states: projectList, people, connect, onScope: enter, onAction: actIn, onMode: setMode }}
         />
       </StageLayout>
       </LiveFeedProvider>
