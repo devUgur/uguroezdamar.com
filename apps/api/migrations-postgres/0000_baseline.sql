@@ -865,7 +865,7 @@ CREATE TABLE provider_credentials (
   last_error TEXT,
   created_by TEXT,
   created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
-  updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)), free_tier BIGINT,
+  updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)), free_tier BIGINT, model_facts TEXT,
   PRIMARY KEY (tenant_id, provider_id)
 );
 

@@ -136,6 +136,14 @@ Unabhängig vom eingestellten Modus läuft ein einfacher Schritt wie in Auto-Fre
 - **Die Wahl des Owners gilt.** Ein für das Gespräch, den Mitarbeiter oder die Rolle gewähltes Modell wird gefragt wie gewählt. Steht das Konto ohnehin auf Auto-Free, gilt dessen eigene Einstellung zur letzten Rettung.
 - **Nicht erfasst:** Gesprächsantworten (`talk`) und die Klassen ab T2. Dort entscheidet weiter der eingestellte Modus; im Modus Automatisch zählt der Preis bereits in der Rechnung mit.
 
+### 13. Nachtrag (13.12.2026): Die Modellliste bringt Fenster, Werkzeuge und Preis mit
+
+Beim Laden der Modellliste eines Schlüssels (`models/discover.ts`, `discoverCatalog`) liest die Plattform mit, was der Anbieter je Modell angibt: Kontextfenster, ob das Modell Werkzeuge aufruft, und den Preis je Million Tokens. Heute liefert das OpenRouter; andere Anbieter lassen die Felder weg, dort bleibt es bei der Schätzung aus dem Namen. Gespeichert wird es am Schlüssel (`provider_credentials.model_facts`, Migration `0093`), der Router übernimmt es für entdeckte Modelle in den Katalog.
+
+- **Werkzeuge:** Ein Modell ohne Werkzeuge steht in einem Schritt mit Werkzeugen von Anfang an hinten, statt erst nach einer Ablehnung.
+- **Preis:** Ein entdecktes bezahltes Modell wird mit seinem Listenpreis gerechnet und gebucht, nicht mit der Sicherheitsschätzung von 5 $ und 25 $ je Million.
+- **Kuratierte Einträge** in `models/config.ts` gehen vor; die Liste des Anbieters überschreibt sie nicht.
+
 ## Abgrenzung
 
 - **Gemessen wird die Umsetzung, nicht jede Antwort.** Gesprächsantworten, Pläne und Prüfungen der QA selbst bekommen kein Urteil; ihre Modelle lernen nur Zuverlässigkeit und Tempo.

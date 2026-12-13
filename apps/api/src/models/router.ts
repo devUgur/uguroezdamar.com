@@ -815,7 +815,9 @@ export function mergeConfig(override: Partial<ModelConfig> | null, keys: Map<str
         : undefined);
     if (!base) continue;
     const known = new Set(base.models.map((model) => model.id));
-    const discovered = (key.models ?? []).filter((id) => !known.has(id)).map((id) => ({ id, label: id }));
+    // A model the provider's list described brings its window, its tools and its price along (discover.ts); one it
+    // only named is estimated from its name, as before.
+    const discovered = (key.models ?? []).filter((id) => !known.has(id)).map((id) => ({ id, label: id, ...key.modelFacts?.[id] }));
     // The owner said this key is on a free tier (or that it is not): that decides price and the free mode for this tenant.
     const tier: Partial<ProviderConfig> = key.freeTier === true ? { free: "all", paid: false } : key.freeTier === false ? { free: undefined, paid: true } : {};
     providers[key.providerId] = { ...base, ...tier, models: [...base.models, ...discovered] };

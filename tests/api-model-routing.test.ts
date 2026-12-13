@@ -4,6 +4,7 @@ import api from "../apps/api/src/index.ts";
 import type { Env } from "../apps/api/src/env.ts";
 import { isFreeModel, parameterCount, profileOf, qualityOf } from "../apps/api/src/models/capabilities.ts";
 import { DEFAULT_MODEL_CONFIG } from "../apps/api/src/models/config.ts";
+import { factsOf } from "../apps/api/src/models/discover.ts";
 import { classifyError, emptyStats, learnedQuality, observe, reliability, sampleBeta, type ModelStats } from "../apps/api/src/models/health.ts";
 import { profileFor } from "../apps/api/src/models/policy.ts";
 import { busyMessage, busyWaitMs, ModelError, MODELS_BUSY, NO_CAPABLE_MODEL } from "../apps/api/src/models/port.ts";
@@ -613,6 +614,44 @@ describe("router in free mode", () => {
     expect((await call("/api/providers/groq/free-tier", { method: "PUT", body: { freeTier: false }, scopes: "providers:write" })).status).toBe(200);
     const after = (await call("/api/models")).body as { providers: { id: string; free: string }[] };
     expect(after.providers.find((provider) => provider.id === "groq")?.free).toBe("none");
+  });
+});
+
+describe("what a provider's list says about its models", () => {
+  it("reads window, tools and price where the list states them, and nothing where it does not", () => {
+    expect(factsOf({ id: "a", context_length: 131072, supported_parameters: ["temperature", "tools"], pricing: { prompt: "0.0000003", completion: "0.0000012" } })).toEqual({ context: 131072, tools: true, inputUsdPerM: 0.3, outputUsdPerM: 1.2 });
+    expect(factsOf({ id: "b", supported_parameters: ["temperature"] })).toEqual({ tools: false });
+    expect(factsOf({ id: "c", pricing: { prompt: "-1", completion: "0.1" } })).toBeNull();
+    expect(factsOf({ id: "d" })).toBeNull();
+  });
+
+  it("keeps a free model without tools out of a step with tools from the start, and books a listed price", async () => {
+    const listed = [
+      { id: "qwen/qwen3-235b-a22b:free", context_length: 8000, supported_parameters: ["temperature"], pricing: { prompt: "0", completion: "0" } },
+      { id: "meta/llama-3.3-70b-instruct:free", context_length: 200000, supported_parameters: ["tools"], pricing: { prompt: "0", completion: "0" } },
+      { id: "paid/coder", context_length: 200000, supported_parameters: ["tools"], pricing: { prompt: "0.000001", completion: "0.000004" } },
+    ];
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      if (new URL(String(input instanceof Request ? input.url : input)).pathname.endsWith("/models")) return new Response(JSON.stringify({ data: listed }), { status: 200, headers: { "content-type": "application/json" } });
+      const model = String((JSON.parse(String(init?.body ?? "{}")) as { model?: string }).model);
+      asked.push(model);
+      return model === "meta/llama-3.3-70b-instruct:free" ? new Response('{"error":"rate"}', { status: 429 }) : answer("ok");
+    }));
+    const { call, env } = setup({ AI: { run: async () => { throw new ModelError("überlastet", "workers-ai", 503); } } } as Partial<Env>);
+    await call("/api/providers/openrouter/key", { method: "PUT", body: { apiKey: OPENROUTER_KEY }, scopes: "providers:write" });
+    await call("/api/models/routing", { method: "PUT", body: { mode: "free", paidFallback: true }, scopes: "providers:write" });
+    const router = await ModelRouter.load(env, "owner", { random: () => 0.5 });
+
+    const tools = [{ name: "probe", description: "", parameters: {} }];
+    await router.chat("worker-cheap", { messages: [{ role: "user", content: "x" }], tools });
+    // The free model with tools is busy: the paid one answers, and the stronger free model without tools is never asked.
+    expect(asked).toEqual(["meta/llama-3.3-70b-instruct:free", "paid/coder"]);
+
+    const paid = await router.chat("worker-cheap", { messages: [{ role: "user", content: "x" }] }, { pinned: { provider: "openrouter", model: "paid/coder" } });
+    expect(paid.target.model).toBe("paid/coder");
+    // 10 tokens in and 3 out at 1 $ and 4 $ per million, not the safety estimate for an unlisted model.
+    expect(paid.costUsd).toBeCloseTo((10 * 1 + 3 * 4) / 1_000_000, 9);
   });
 });
 

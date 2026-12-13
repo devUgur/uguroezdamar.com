@@ -1,5 +1,6 @@
 import type { Env } from "../env.ts";
 import { DEFAULT_MODEL_CONFIG } from "./config.ts";
+import type { ModelFacts } from "./discover.ts";
 
 /**
  * Model provider keys per tenant (ADR 0033). A key is written once and never read back by the portal: D1 holds
@@ -29,6 +30,7 @@ export interface StoredCredential {
   /** The owner says the key is on the provider's free tier; null: as the provider is configured. */
   freeTier: boolean | null;
   models: string[] | null;
+  modelFacts: Record<string, ModelFacts> | null;
   verifiedAt: number | null;
   lastError: string | null;
   createdBy: string | null;
@@ -42,6 +44,8 @@ export interface TenantKey {
   baseUrl: string | null;
   trainsOnData: boolean | null;
   models: string[] | null;
+  /** What the provider's list said about each model, by id (discover.ts). */
+  modelFacts: Record<string, ModelFacts> | null;
   freeTier: boolean | null;
 }
 
@@ -64,6 +68,7 @@ interface CredentialRow {
   key_hint: string;
   free_tier: number | null;
   models: string | null;
+  model_facts?: string | null;
   verified_at: number | null;
   last_error: string | null;
   created_by: string | null;
@@ -119,6 +124,7 @@ function toStored(row: CredentialRow): StoredCredential {
     keyHint: row.key_hint,
     freeTier: row.free_tier === null || row.free_tier === undefined ? null : Number(row.free_tier) === 1,
     models: row.models ? (JSON.parse(row.models) as string[]) : null,
+    modelFacts: row.model_facts ? (JSON.parse(row.model_facts) as Record<string, ModelFacts>) : null,
     verifiedAt: row.verified_at,
     lastError: row.last_error,
     createdBy: row.created_by,
@@ -141,7 +147,7 @@ export async function loadTenantKeys(env: Env, tenantId: string): Promise<Map<st
     try {
       const apiKey = await decryptSecret(env, tenantId, row.provider_id, row);
       const stored = toStored(row);
-      keys.set(row.provider_id, { providerId: row.provider_id, apiKey, label: stored.label, baseUrl: stored.baseUrl, trainsOnData: stored.trainsOnData, models: stored.models, freeTier: stored.freeTier });
+      keys.set(row.provider_id, { providerId: row.provider_id, apiKey, label: stored.label, baseUrl: stored.baseUrl, trainsOnData: stored.trainsOnData, models: stored.models, modelFacts: stored.modelFacts, freeTier: stored.freeTier });
     } catch (error) {
       console.error(`provider key ${row.provider_id} could not be decrypted`, error instanceof Error ? error.name : "error");
     }
@@ -182,7 +188,7 @@ export async function saveCredential(env: Env, tenantId: string, actor: string, 
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (tenant_id, provider_id) DO UPDATE SET label = excluded.label, base_url = excluded.base_url,
        trains_on_data = excluded.trains_on_data, ciphertext = excluded.ciphertext, iv = excluded.iv, key_hint = excluded.key_hint,
-       models = NULL, verified_at = NULL, last_error = NULL, created_by = excluded.created_by, updated_at = unixepoch(),
+       models = NULL, model_facts = NULL, verified_at = NULL, last_error = NULL, created_by = excluded.created_by, updated_at = unixepoch(),
        free_tier = COALESCE(excluded.free_tier, provider_credentials.free_tier)`,
   )
     .bind(tenantId, providerId, fields.label, fields.baseUrl, fields.trainsOnData === null ? null : fields.trainsOnData ? 1 : 0, sealed.ciphertext, sealed.iv, apiKey.slice(-4), actor, input.freeTier === undefined ? null : input.freeTier ? 1 : 0)
@@ -206,10 +212,10 @@ export async function deleteCredential(env: Env, tenantId: string, providerId: s
   return (result.meta.changes ?? 0) > 0;
 }
 
-export async function recordVerification(env: Env, tenantId: string, providerId: string, outcome: { models: string[] } | { error: string }): Promise<void> {
+export async function recordVerification(env: Env, tenantId: string, providerId: string, outcome: { models: string[]; facts?: Record<string, ModelFacts> } | { error: string }): Promise<void> {
   if ("models" in outcome) {
-    await env.DB.prepare("UPDATE provider_credentials SET models = ?, verified_at = unixepoch(), last_error = NULL WHERE tenant_id = ? AND provider_id = ?")
-      .bind(JSON.stringify(outcome.models), tenantId, providerId)
+    await env.DB.prepare("UPDATE provider_credentials SET models = ?, model_facts = ?, verified_at = unixepoch(), last_error = NULL WHERE tenant_id = ? AND provider_id = ?")
+      .bind(JSON.stringify(outcome.models), outcome.facts && Object.keys(outcome.facts).length ? JSON.stringify(outcome.facts) : null, tenantId, providerId)
       .run();
   } else {
     await env.DB.prepare("UPDATE provider_credentials SET last_error = ? WHERE tenant_id = ? AND provider_id = ?").bind(outcome.error.slice(0, 500), tenantId, providerId).run();
