@@ -130,6 +130,8 @@ export const ROLE_FILES: RoleFile[] = [
       "memory_update",
       "code_verify",
       "ask_owner",
+      "repo_diff",
+      "ci_logs",
       "skill_read"
     ],
     "rules": "delivery",
@@ -160,6 +162,7 @@ export const ROLE_FILES: RoleFile[] = [
       "project_register",
       "repo_create",
       "ask_owner",
+      "ci_logs",
       "skill_read"
     ],
     "rules": "delivery",
@@ -210,6 +213,8 @@ export const ROLE_FILES: RoleFile[] = [
       "repo_check_status",
       "knowledge_search",
       "code_verify",
+      "repo_diff",
+      "ci_logs",
       "skill_read"
     ],
     "rules": null,

@@ -27,7 +27,9 @@ import { ToolInputError, type ToolContext } from "../apps/api/src/tools/port.ts"
 // +claims on each ticket of plan_submit and of a patch (hardening plan H5a, 12.12.2026): 19,076.
 // +fromLine of repo_read_file (audit, 12.12.2026): reading in sections, so a result is never cut in the middle.
 // +skill_read (ADR 0068, O7c, 13.12.2026), every role: a skill's text comes on demand instead of standing in a prompt.
-const SPEC_BUDGET_CHARS = 19_420;
+// +ci_logs, repo_diff, ref of repo_search_code and edits of repo_commit_files (efficiency plan E17, 14.12.2026): why the
+// CI is red, a diff before there is a pull request, and a change without resending the whole file; measured 20,323.
+const SPEC_BUDGET_CHARS = 20_340;
 
 describe("tool contract", () => {
   it("every registered tool is defined with a schema and a unique name", () => {

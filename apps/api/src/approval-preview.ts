@@ -27,8 +27,10 @@ export function approvalPreview(action: string, details: string | null): { proje
   const repo = text(parsed.repo);
   if (action === "repo_commit_files") {
     const files = (Array.isArray(args.files) ? args.files : []).slice(0, 20).map((entry) => {
-      const file = (entry ?? {}) as { path?: unknown; content?: unknown; delete?: unknown };
-      const content = typeof file.content === "string" ? file.content : "";
+      const file = (entry ?? {}) as { path?: unknown; content?: unknown; delete?: unknown; edits?: unknown };
+      // A partial change (E17) shows what goes and what comes, one pair per change.
+      const edits = typeof file.content !== "string" && Array.isArray(file.edits) ? (file.edits as { old?: unknown; new?: unknown }[]) : [];
+      const content = typeof file.content === "string" ? file.content : edits.map((edit) => `− ${typeof edit?.old === "string" ? edit.old : ""}\n+ ${typeof edit?.new === "string" ? edit.new : ""}`).join("\n");
       return {
         path: text(file.path) ?? "(ohne Pfad)",
         delete: file.delete === true,

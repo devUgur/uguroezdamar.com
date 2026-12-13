@@ -12,6 +12,8 @@ export const TOOL_NAMES = [
   "repo_list_pull_requests",
   "repo_read_pull_request",
   "repo_check_status",
+  "repo_diff",
+  "ci_logs",
   "projects_list",
   "github_repositories_list",
   "project_register",

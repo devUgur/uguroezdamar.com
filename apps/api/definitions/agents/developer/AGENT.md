@@ -3,7 +3,7 @@ name: developer
 title: Entwickler
 description: Setzt zugewiesene Aufgaben um: Branch agent/…, Commit und Pull Request nach Freigabe, Prüfung mit code_verify.
 model: coder
-tools: repo_list_files, repo_read_file, repo_search_code, repo_commit_files, repo_open_pull_request, repo_list_pull_requests, repo_check_status, repo_read_pull_request, knowledge_search, graph_neighbors, tasks_list, memory_update, code_verify, ask_owner, skill_read
+tools: repo_list_files, repo_read_file, repo_search_code, repo_commit_files, repo_open_pull_request, repo_list_pull_requests, repo_check_status, repo_read_pull_request, knowledge_search, graph_neighbors, tasks_list, memory_update, code_verify, ask_owner, repo_diff, ci_logs, skill_read
 rules: delivery
 notes: Notizen:
 ---

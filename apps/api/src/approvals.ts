@@ -45,7 +45,13 @@ export const PROTECTED_PATHS: { pattern: RegExp; label: string; reason: string }
 interface FileArg {
   path?: unknown;
   delete?: unknown;
+  content?: unknown;
+  edits?: unknown;
 }
+
+/** The new text of a file's change: its whole content, or what its partial changes put in. */
+const newText = (file: FileArg): string | null =>
+  typeof file.content === "string" ? file.content : Array.isArray(file.edits) ? (file.edits as { new?: unknown }[]).map((edit) => (typeof edit?.new === "string" ? edit.new : "")).join("\n") : null;
 
 export function protectedReasons(paths: string[]): string[] {
   const reasons: string[] = [];
@@ -68,10 +74,10 @@ export function describeApproval(tool: string, args: Record<string, unknown>, ta
     const paths = files.map((file) => (typeof file.path === "string" ? file.path : "?"));
     const branch = typeof args.branch === "string" && args.branch ? args.branch : "?";
     // How much it is, counted by the platform: a card for two lines reads differently from one for two thousand.
-    const lines = files.reduce((sum, file) => sum + (typeof (file as { content?: unknown }).content === "string" ? ((file as { content: string }).content.match(/\n/g)?.length ?? 0) + 1 : 0), 0);
+    const lines = files.reduce((sum, file) => sum + (newText(file) === null ? 0 : (newText(file)!.match(/\n/g)?.length ?? 0) + 1), 0);
     const size = `${files.length} ${files.length === 1 ? "Datei" : "Dateien"}${lines ? `, ${lines} ${lines === 1 ? "Zeile" : "Zeilen"}` : ""}`;
     const list = files
-      .map((file, index) => `${file.delete === true ? "löschen" : "schreiben"} ${paths[index]}`)
+      .map((file, index) => `${file.delete === true ? "löschen" : typeof file.content !== "string" && Array.isArray(file.edits) ? "ändern" : "schreiben"} ${paths[index]}`)
       .join(", ");
     const warnings = protectedReasons(paths).map((reason) => `Sicherheitsrelevant – ${reason}`);
     if (!branch.startsWith("agent/")) warnings.push(`Agenten committen nur auf agent/…; ein Commit auf ${branch} wird abgelehnt.`);

@@ -2,6 +2,7 @@ import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { OWNER_TENANT } from "../tenancy.ts";
 import { type ClaimAnswer, type ClaimsJudgement, claimNames, claimsOf, judgeClaims, judgementStatements, readAnswers } from "../work/claims.ts";
+import { commentReview } from "../work/review-comment.ts";
 import { transitionStatements, transitionTask } from "../work/transition.ts";
 import { stepFinished } from "../workflow/engine.ts";
 
@@ -213,6 +214,8 @@ async function finishTaskReview(env: Env, run: TaskRun, reviewId: string, outcom
     ),
   ]);
   if (!statements.at(-1)?.meta.changes) return;
+  // The verdict also stands at the pull request (E17).
+  const commented = result && run.taskId ? await commentReview(env, { tenantId: run.tenantId, taskId: run.taskId, reviewId, verdict, summary: result.summary, findings: result.findings, claims: judged?.claims.map(({ key, state }) => ({ key, state })) }) : null;
   await emit(env, {
     tenantId: run.tenantId,
     agentId: run.agentId,
@@ -220,7 +223,7 @@ async function finishTaskReview(env: Env, run: TaskRun, reviewId: string, outcom
     taskId: run.taskId,
     projectId: run.projectId,
     type: "task_review_completed",
-    data: { reviewId, status, verdict, findings: result?.findings ?? [], ...(judged ? { claims: judged.claims.map(({ key, state }) => ({ key, state })) } : {}) },
+    data: { reviewId, status, verdict, findings: result?.findings ?? [], ...(judged ? { claims: judged.claims.map(({ key, state }) => ({ key, state })) } : {}), ...(commented ? { commentedPullRequest: commented.number } : {}) },
   });
   await emit(env, {
     tenantId: run.tenantId,

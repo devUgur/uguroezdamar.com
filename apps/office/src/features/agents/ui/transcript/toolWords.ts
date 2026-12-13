@@ -8,6 +8,8 @@ const WORDS: Record<string, string> = {
   repo_list_files: "sieht Ordner durch",
   repo_search_code: "sucht im Code",
   repo_check_status: "prüft die Checks",
+  repo_diff: "liest den Diff",
+  ci_logs: "liest die CI-Logs",
   repo_commit_files: "schreibt Commit",
   repo_open_pull_request: "öffnet Pull Request",
   repo_read_pull_request: "liest Pull Request",
