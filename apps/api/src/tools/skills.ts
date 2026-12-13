@@ -14,7 +14,7 @@ const skillRead = defineTool({
   input: z.object({ name: text(), file: z.string().optional() }),
   previewChars: 400,
   async run(args, context) {
-    return readSkill(context.env, context.tenantId, { agentId: context.agentId, projectId: context.projectId }, args.name, args.file);
+    return readSkill(context.env, context.tenantId, { agentId: context.agentId, projectId: context.projectId, taskId: context.taskId }, args.name, args.file);
   },
 });
 

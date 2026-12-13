@@ -58,6 +58,9 @@ export interface CaseResult {
   /** Tool calls and files read over all runs of the ticket; null on a machine. Missing from an older API. */
   toolCalls?: number | null;
   filesRead?: number | null;
+  /** Missing from an API before E16. */
+  tokens?: number;
+  skillReads?: string[];
 }
 
 export interface Round {
@@ -73,12 +76,34 @@ export interface Round {
   costUsd: number;
   meanToolCalls?: number | null;
   meanFilesRead?: number | null;
+  /** The skill check (E16); missing from an API before it. */
+  withoutSkills?: string[];
+  changedSkills?: string[];
+  meanTokens?: number | null;
+}
+
+/** What a skill is worth: the same cases in a round with it and in one without it (apps/api/src/evaluation/regression.ts, E16). */
+export interface SkillCheck {
+  skill: string;
+  projectId: string;
+  withRound: { id: string; label: string };
+  withoutRound: { id: string; label: string };
+  cases: number;
+  firstPass: { with: number; without: number };
+  finalPass: { with: number; without: number };
+  meanTokens: { with: number; without: number };
+  reads: number;
+  stale: boolean;
+  sameModels: boolean;
 }
 
 export interface Regression {
   cases: EvalCase[];
   rounds: Round[];
   limit: number;
+  /** Missing from an API before E16. */
+  skills?: { id: string; onDemand: boolean }[];
+  skillChecks?: SkillCheck[];
 }
 
 /** The retrieval collection (apps/api/src/evaluation/retrieval.ts, knowledge plan W1). */

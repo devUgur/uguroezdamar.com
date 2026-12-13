@@ -57,6 +57,14 @@ export function demandSkills(skills: readonly SkillDefinition[], scope: SkillSco
   return skills.filter((skill) => applies(skill, scope) && skill.load === "demand");
 }
 
+/** A short stamp of everything a skill says and where it applies: it changes when the skill does (skill check, E16). */
+export function skillStamp(skill: SkillDefinition): string {
+  let hash = 5381;
+  const text = JSON.stringify([skill.description, skill.roles ?? [], skill.steps ?? [], skill.profiles ?? [], skill.load ?? "", skill.rules]);
+  for (let index = 0; index < text.length; index += 1) hash = ((hash * 33) ^ text.charCodeAt(index)) >>> 0;
+  return hash.toString(36);
+}
+
 /** A skill as a SKILL.md file, for Claude Code on the owner's machines (export, ADR 0058, B6). */
 export function skillMarkdown(skill: SkillDefinition): string {
   return `---\nname: ${skill.id}\ndescription: ${skill.description.replace(/\n/g, " ")}\n---\n\n${skill.rules.map((rule) => `- ${rule}`).join("\n")}\n`;

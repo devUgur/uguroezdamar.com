@@ -4,6 +4,7 @@ import { projectProfile } from "../projects/policy.ts";
 import { readBundle } from "./bundle.ts";
 import { SKILLS } from "./catalog.ts";
 import { type InstalledSkill, listInstalls } from "./installs.ts";
+import { withheldSkills } from "./withheld.ts";
 
 /**
  * Skills at run time, in stages (ADR 0068, O7c; efficiency plan E14). Stage one is a line per skill in the prompt:
@@ -15,6 +16,8 @@ import { type InstalledSkill, listInstalls } from "./installs.ts";
  * - A built-in skill marked `load: demand` fits only some of a step's work (a migration, a new package): it is a line.
  * - Installed skills reach a run only as lines; their text is never in a prompt nobody asked for.
  * - In a conversation there is no step: every skill of the role is a line, built-in and installed alike.
+ * - A ticket of a regression round may work without some built-in skills (skills/withheld.ts, E16): they are neither
+ *   in its prompt nor readable.
  */
 
 export interface SkillReach {
@@ -22,6 +25,8 @@ export interface SkillReach {
   /** Empty on the company level: only installs for every project reach it. */
   projectId: string;
   step?: string | null;
+  /** The ticket of the run, where there is one: a regression round may withhold skills from it. */
+  taskId?: string | null;
 }
 
 const LINE_CHARS = 240;
@@ -65,14 +70,15 @@ function lines(entries: { name: string; description: string }[]): string {
 }
 
 /** The skills section of a workflow step's prompt: its built-in skills whole, the installed ones as lines. */
-export async function stepSkills(env: Env, tenantId: string, scope: SkillScope & { projectId: string | null; without?: readonly string[] }): Promise<string> {
+export async function stepSkills(env: Env, tenantId: string, scope: SkillScope & { projectId: string | null; without?: readonly string[]; taskId?: string | null }): Promise<string> {
   const installed = await reaching(env, tenantId, { agentId: scope.role, projectId: scope.projectId ?? "", step: scope.step }).catch((error: unknown) => {
     // A step must not fail because the installs could not be read: it then works with the built-in skills alone.
     console.error(`skills: Installationen für ${scope.role} nicht lesbar`, error);
     return [];
   });
   // What the platform knows not to fit this run (a ticket without claims needs no rules about claims) is left out.
-  const fits = SKILLS.filter((skill) => !scope.without?.includes(skill.id));
+  const withheld = await withheldSkills(env, tenantId, scope.taskId);
+  const fits = SKILLS.filter((skill) => !scope.without?.includes(skill.id) && !withheld.includes(skill.id));
   const onDemand = demandSkills(fits, scope).map((skill) => ({ name: skill.id, description: skill.description }));
   return [skillSection(fits, scope), lines([...onDemand, ...installed.filter((install) => onFor(install, scope.step)).map((install) => ({ name: nameOf(install), description: install.description }))])].filter(Boolean).join("\n\n");
 }
@@ -95,6 +101,7 @@ export async function readSkill(env: Env, tenantId: string, reach: SkillReach, n
   const builtIn = SKILLS.find((skill) => skill.id === wanted);
   if (builtIn) {
     if (builtIn.roles?.length && !builtIn.roles.includes(reach.agentId)) return { error: `Der Skill „${wanted}“ gehört nicht zu deiner Rolle.` };
+    if ((await withheldSkills(env, tenantId, reach.taskId)).includes(wanted)) return { error: `Der Skill „${wanted}“ ist für dieses Ticket abgeschaltet. Arbeite ohne ihn.` };
     return { name: builtIn.id, text: builtIn.rules.map((rule) => `- ${rule}`).join("\n") };
   }
   const install = (await reaching(env, tenantId, reach)).find((entry) => nameOf(entry) === wanted && readable(entry));
