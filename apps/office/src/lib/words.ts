@@ -47,6 +47,10 @@ const STATES: Record<string, string> = {
   cancelled: "abgebrochen",
   archived: "archiviert",
   ok: "in Ordnung",
+  open: "offen",
+  merged: "gemergt",
+  success: "Checks grün",
+  failure: "Checks rot",
 };
 
 export function stateWord(status: string): string {

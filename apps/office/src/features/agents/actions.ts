@@ -6,7 +6,7 @@ import { getCurrentSession } from "@/src/adapters/session";
 import { isMode, type Mode } from "@/src/lib/mode";
 import { fetchOfficeBoard } from "./queries";
 import { addressOf } from "./person";
-import type { AgentConfig, AgentEvent, AgentMemory, AgentSettings, AgentSettingsForm, AgentSummary, ChatView, EnvironmentOverview, ModelCatalog, AutonomyLevel, ModelChoice, NewTask, OfficeBoard, OfficePlan, OfficeSnapshot, OrderTrail, SentTo, TaskEnvironments, TaskPatch, Thread, ThreadDetail } from "./types";
+import type { AgentConfig, AgentEvent, AgentMemory, AgentSettings, AgentSettingsForm, AgentSummary, ChatView, EnvironmentOverview, ModelCatalog, AutonomyLevel, ModelChoice, NewTask, OfficeBoard, OfficePlan, OfficeSnapshot, OrderTrail, SentTo, TaskEnvironments, TaskPatch, Thread, ThreadDetail, TimelineEntry } from "./types";
 
 export interface ActionResult {
   ok: boolean;
@@ -365,6 +365,16 @@ export async function refreshOfficeBoard(): Promise<OfficeBoard> {
 }
 
 const TASK_ID = /^[0-9a-f-]{36}$/i;
+
+/** Everything recorded about one ticket, oldest first. */
+export async function loadTaskTimeline(taskId: string): Promise<{ ok: true; entries: TimelineEntry[] } | { ok: false; error: string }> {
+  try {
+    if (!TASK_ID.test(taskId)) throw new Error("Ungültige Aufgabe.");
+    return { ok: true, entries: await agentsApi<TimelineEntry[]>(`/api/tasks/${taskId}/timeline`, await actor()) };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "Der Verlauf ließ sich nicht laden." };
+  }
+}
 
 /** Board: status, assignee, priority or the owner's acceptance. The API enforces the allowed transitions. */
 export async function updateTask(taskId: string, patch: TaskPatch): Promise<ActionResult> {

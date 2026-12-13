@@ -19,6 +19,7 @@ import { requestWake } from "./wake.ts";
 import { profileBrief } from "../profiles/catalog.ts";
 import { projectProfile } from "../projects/policy.ts";
 import { skillsFor } from "../skills/catalog.ts";
+import { taskTimeline } from "./timeline.ts";
 import { type Claim, claimsBrief, claimsByTask, claimsOf, claimsReviewRule } from "./claims.ts";
 import { designForTicket } from "../workflow/design.ts";
 import {
@@ -357,6 +358,13 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
     if (!input) return json({ error: "Ungültiger JSON-Body." }, 400);
     const created = await createTask(env, caller, input);
     return "error" in created ? json({ error: created.error }, 400) : json(created.task, 201);
+  }
+
+  // Everything recorded about one ticket, oldest first (efficiency plan E13).
+  const timeline = path.match(/^\/api\/tasks\/([0-9a-f-]{36})\/timeline$/);
+  if (timeline && request.method === "GET") {
+    const task = await loadTask(env, caller.tenantId, timeline[1] ?? "");
+    return task ? json(await taskTimeline(env, caller.tenantId, task.id)) : json({ error: "Aufgabe nicht gefunden." }, 404);
   }
 
   const githubMatch = path.match(/^\/api\/tasks\/([0-9a-f-]{36})\/github$/);

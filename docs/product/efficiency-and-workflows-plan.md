@@ -107,7 +107,7 @@ Reihenfolge nach Wirkung auf „das Team schließt allein ab“. Jeder Schritt i
 
 | Nr. | Schritt | Behebt | Größe |
 | --- | --- | --- | --- |
-| **E13** | **Ticket-Zeitleiste im Office:** Statuswechsel, Schritte, Läufe mit Kosten, Urteile, Regelentscheidungen, Commits und Merge an einer Stelle; vom Lauf zurück zum Ticket | Aufgezeichnetes ohne Ansicht | mittel |
+| ~~E13~~ | Gebaut am 13.12.2026: `GET /api/tasks/<id>/timeline` (`work/timeline.ts`) und „Verlauf des Tickets“ in der Ticket-Ansicht (`ui/board/TaskTimeline.tsx`). Offen daraus: der Weg vom Lauf zurück zum Ticket in der Lauf-Ansicht, und Regelentscheidungen stehen nur für Läufe mit Ticket darin. Ursprünglich: **Ticket-Zeitleiste im Office:** Statuswechsel, Schritte, Läufe mit Kosten, Urteile, Regelentscheidungen, Commits und Merge an einer Stelle; vom Lauf zurück zum Ticket | Aufgezeichnetes ohne Ansicht | mittel |
 | **E14** | **Skills in Stufen (O7c):** je Skill eine Zeile im Prompt, Werkzeug `skill_read` für den Text, auch im Gespräch des Assistenten; installierte Skills erreichen damit zum ersten Mal einen Lauf | Skills | mittel |
 | **E15** | **Eigene Skills aus den Befunden** (Abschnitt 7), jeder mit Prüffällen | Skills | mittel |
 | **E16** | **Skill-Prüfung in der CI:** Formatprüfung, je Skill Fälle mit und ohne Skill aus der Regressionssammlung, Differenz in Bestehensquote und Tokens; Pflicht vor Änderung eines Skills und nach Modellwechsel | Skills | mittel |

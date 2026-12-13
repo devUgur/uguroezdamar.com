@@ -59,6 +59,16 @@ export interface OrderMark {
   costUsd: number;
 }
 
+/** One line of a ticket's timeline, as GET /api/tasks/:id/timeline returns it (apps/api/src/work/timeline.ts). Times in ms. */
+export type TimelineEntry = { at: number } & (
+  | { kind: "status"; from: string; to: string; source: string; actor: string | null; reason: string | null }
+  | { kind: "step"; step: string; agentId: string; status: string; attempt: number; summary: string | null; threadId: string; endedAt: number | null }
+  | { kind: "run"; runId: string; agentId: string; status: string; steps: number; costUsd: number; endedAt: number | null }
+  | { kind: "verdict"; verdict: string | null; status: string; summary: string | null; agentId: string }
+  | { kind: "rule"; decision: string; tool: string; reason: string; agentId: string | null }
+  | { kind: "link"; link: string; ref: string; title: string | null; state: string | null; url: string | null }
+);
+
 /** Everything that followed from one order, as GET /api/usage/orders/:id returns it. */
 export interface OrderTrail {
   runs: { id: string; agentId: string; status: string; taskId: string | null; costUsd: number }[];
