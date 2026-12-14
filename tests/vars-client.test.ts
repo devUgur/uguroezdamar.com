@@ -6,13 +6,15 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CLIENT_PATH, copyState, installClient, targetFolder } from "../tooling/cli/src/commands/vars-client.ts";
-import { apiOf, projectOf, readNames, readVariables, stageOf, storeToken, tokenFor, VarsError } from "../tooling/vars-client/ugur-vars.mjs";
+import { apiOf, daysLeft, projectOf, readNames, readVariables, stageOf, storeToken, tokenFor, VarsError } from "../tooling/vars-client/ugur-vars.mjs";
 
 /** ADR 0078: one file that reads a stage's variables with a read token and starts a command with them. */
 
 const CLIENT = resolve("tooling/vars-client/ugur-vars.mjs");
 const DEV = `ugvar_${"a".repeat(64)}`;
 const PROD = `ugvar_${"b".repeat(64)}`;
+/** A development token three days before it runs out. */
+const SOON = `ugvar_${"d".repeat(64)}`;
 const MARKER = "wert-nur-im-kindprozess-41c7";
 
 let server: Server;
@@ -26,14 +28,15 @@ beforeAll(async () => {
     const url = new URL(request.url ?? "/", "http://localhost");
     seen.push(`${request.method} ${url.pathname}${url.search}`);
     const token = request.headers.authorization?.replace("Bearer ", "");
-    const stage = token === DEV ? "development" : token === PROD ? "production" : null;
+    const stage = token === DEV || token === SOON ? "development" : token === PROD ? "production" : null;
     response.setHeader("content-type", "application/json");
-    if (url.pathname !== "/api/variables/export" || !stage) {
+    if (!url.pathname.endsWith("/api/variables/export") || !stage) {
       response.statusCode = 401;
       return response.end(JSON.stringify({ error: "Token ungültig, widerrufen oder abgelaufen." }));
     }
     const variables = { DATABASE_URL: MARKER, SITE_URL: "https://example.test", "not a name": "x" };
-    response.end(JSON.stringify(url.searchParams.get("names") === "1" ? { project: "demo", stage, names: Object.keys(variables).sort() } : { project: "demo", stage, variables }));
+    const expiresAt = token === SOON ? Math.floor(Date.now() / 1000) + 3 * 86_400 + 600 : undefined;
+    response.end(JSON.stringify(url.searchParams.get("names") === "1" ? { project: "demo", stage, expiresAt, names: Object.keys(variables).sort() } : { project: "demo", stage, expiresAt, variables }));
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   api = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -115,6 +118,16 @@ describe("the vault's client for other repositories (ADR 0078)", () => {
     expect([stageOf("dev"), stageOf("prod"), stageOf("preview"), stageOf("all"), stageOf(undefined)]).toEqual(["development", "production", "preview", null, null]);
     expect(apiOf("https://api.example.test/x")).toBe("https://api.example.test");
     expect(() => apiOf("ftp://x")).toThrow(VarsError);
+  });
+
+  it("says in time that the token runs out, beside the command's own output", async () => {
+    expect(daysLeft(Math.floor(Date.now() / 1000) + 3 * 86_400 + 600)).toBe(3);
+    expect(daysLeft(1)).toBe(0);
+    expect(daysLeft(undefined)).toBeNull();
+    const calm = await client(["names", "dev"], { UGUR_VARS_TOKEN: DEV });
+    expect(calm.err).toBe("");
+    const soon = await client(["run", "dev", "--", process.execPath, "-e", "process.stdout.write('ok')"], { UGUR_VARS_TOKEN: SOON });
+    expect(soon).toMatchObject({ code: 0, out: "ok", err: "Hinweis: Das Lese-Token für demo (development) läuft in 3 Tagen ab. Erneuern: pnpm ugur vars token renew.\n" });
   });
 
   it("finds the project in the repository's manifest", () => {

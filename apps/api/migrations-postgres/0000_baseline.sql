@@ -1322,7 +1322,7 @@ CREATE TABLE variable_tokens (
   revoked_at BIGINT,
   created_by TEXT,
   created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
-);
+, purpose TEXT NOT NULL DEFAULT 'ci', names TEXT, replaces TEXT);
 
 CREATE TABLE variable_versions (
   id TEXT PRIMARY KEY,

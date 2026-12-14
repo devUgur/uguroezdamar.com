@@ -454,8 +454,10 @@ export async function markersOf(env: Env, tenantId: string, projectId: string, t
  * it and how many names, never per value. A value that does not decrypt fails the whole delivery: a build with a
  * silently missing variable is worse than one that stops.
  */
-export async function deliver(env: Env, tenantId: string, projectId: string, target: Target, actor: string): Promise<Delivered[]> {
+export async function deliver(env: Env, tenantId: string, projectId: string, target: Target, actor: string, only?: (name: string) => boolean): Promise<Delivered[]> {
   const winners = effective(await layersOf(env, tenantId, projectId), projectId, target);
+  // An access limited to some names never has the others opened (ADR 0080).
+  if (only) for (const name of [...winners.keys()]) if (!only(name)) winners.delete(name);
   const key = winners.size ? await vaultKey(env, tenantId) : null;
   const delivered: Delivered[] = [];
   for (const [name, { row, origin }] of [...winners].sort(([a], [b]) => a.localeCompare(b))) {

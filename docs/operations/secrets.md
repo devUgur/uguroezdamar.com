@@ -162,6 +162,19 @@ Ein Projekt außerhalb dieses Repositories liest seine Variablen mit einer Datei
 
 In CI kommt das Token aus `UGUR_VARS_TOKEN_<STUFE>`. Die Werte gibt es nur im gestarteten Prozess; eine `.env` entsteht nicht.
 
+### Zugänge für Maschinen
+
+Ein Skript, ein Agent oder eine Auslieferung von Hand liest mit einem Lese-Token, das seinen Zweck nennt und auf Wunsch nur einzelne Namen sieht ([ADR 0080](../architecture/decisions/0080-machine-access-to-the-vault.md)).
+
+| Befehl | Wirkung |
+| --- | --- |
+| `pnpm ugur vars token create <projekt> production "Auslieferung" --local --purpose deploy --only "CLOUDFLARE_*" --days 30 --apply` | Zugang nur für die Hoster-Zugänge der Produktion, auf diesem Rechner |
+| `pnpm ugur vars token ls <projekt>` | alle Zugänge mit Zweck, Umfang und Warnung vor Ablauf |
+| `pnpm ugur vars token renew <projekt> <id> --local --apply` | Nachfolger ausstellen und ablegen; der alte gilt noch 24 Stunden (`--grace 0`: endet sofort) |
+| `pnpm ugur vars token revoke <projekt> <id> --apply` | sofort beenden |
+
+Besteht der Verdacht, dass ein Token gesehen wurde: `renew … --grace 0`.
+
 ### Eigene Namen für GitHub-Umgebungen
 
 Ein Lauf in GitHub Actions liest den Tresor mit GitHubs Signatur. Heißen die Umgebungen eines Projekts nicht `<app>-dev` und `<app>-production`, oder liefert es mit einer eigenen Workflow-Datei aus, erklärt es das im Block `environment.github` von `.github/platform.json` ([ADR 0079](../architecture/decisions/0079-vault-stage-from-environment-profile.md)). Produktion liest immer nur der Standard-Branch. `pnpm ugur env check` zeigt die Zuordnung.

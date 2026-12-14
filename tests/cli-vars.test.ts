@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { originLabel, parseAssignments, syncLines, vaultStage } from "../tooling/cli/src/commands/vars.ts";
+import { originLabel, parseAssignments, syncLines, tokenLine, vaultStage } from "../tooling/cli/src/commands/vars.ts";
 
 /** `pnpm ugur vars` (ADR 0065): what the CLI reads from stdin and how it names stages and origins. */
 describe("pnpm ugur vars", () => {
@@ -28,5 +28,14 @@ describe("pnpm ugur vars", () => {
     const plan = { app: "site", vercelProject: "my-site", stage: "production", set: ["A", "B"], remove: ["OLD"], unchanged: ["C"], foreign: ["HAND"] };
     expect(syncLines(plan, false)).toEqual(["site → Vercel my-site (production)", "  würde setzen: A, B", "  würde entfernen: OLD", "  unverändert: 1", "  – nicht von der Plattform gesetzt, bleibt: HAND"]);
     expect(syncLines({ ...plan, set: [], remove: [], foreign: [] }, true)).toEqual(["site → Vercel my-site (production)", "  ✓ gleich, nichts zu tun"]);
+  });
+
+  it("lists a machine access with its purpose, its scope and a warning before it runs out (ADR 0080)", () => {
+    const now = Date.UTC(2026, 11, 15, 12);
+    const at = (days: number) => Math.floor(now / 1000) + days * 86_400;
+    const token = { id: "t1", name: "Auslieferung", stage: "production", expiresAt: at(5), lastUsedAt: null, purpose: "deploy", names: ["CLOUDFLARE_*"], replaces: "t0" };
+    expect(tokenLine(token, now)).toBe("t1  production   deploy  Auslieferung  (läuft in 5 Tagen ab, nie benutzt, nur CLOUDFLARE_*, Nachfolger)");
+    expect(tokenLine({ ...token, expiresAt: at(-1), names: null, replaces: null }, now)).toContain("(abgelaufen, nie benutzt)");
+    expect(tokenLine({ id: "t2", name: "CI", stage: "development", expiresAt: at(80), lastUsedAt: null }, now)).toMatch(/^t2 {2}development {2}ci {6}CI {2}\(gültig bis \d/);
   });
 });

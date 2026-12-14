@@ -11,7 +11,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const CLIENT_VERSION = 1;
+export const CLIENT_VERSION = 2;
 export const DEFAULT_API = "https://api.uguroezdamar.com";
 export const STAGES = ["development", "preview", "production"];
 const ALIASES = { dev: "development", prod: "production" };
@@ -119,7 +119,16 @@ const basename = () => (process.argv[1] ? process.argv[1].split(/[\\/]/).pop() :
 // A token is for one stage. One that answers for another stage would start a dev command with production values.
 function sameStage(body, stage) {
   if (body.stage !== stage) throw new VarsError(`Das Token gilt für ${body.stage}, verlangt ist ${stage}.`);
+  const left = daysLeft(body.expiresAt);
+  // Said on the error stream, so a command's own output stays what it is.
+  if (left !== null && left <= WARN_DAYS) console.error(`Hinweis: Das Lese-Token für ${body.project} (${stage}) läuft in ${left} ${left === 1 ? "Tag" : "Tagen"} ab. Erneuern: pnpm ugur vars token renew.`);
   return body;
+}
+
+const WARN_DAYS = 14;
+/** Whole days until a token runs out; null where the API does not say. */
+export function daysLeft(expiresAt, now = Date.now()) {
+  return typeof expiresAt === "number" ? Math.max(0, Math.floor((expiresAt * 1000 - now) / 86_400_000)) : null;
 }
 
 /** The variables of a stage, by name. For use from a project's own tooling; nothing is printed or written. */

@@ -156,6 +156,9 @@ const { values, positionals } = parseArgs({
     days: { type: "string" },
     repo: { type: "string" },
     local: { type: "boolean", default: false },
+    purpose: { type: "string" },
+    only: { type: "string" },
+    grace: { type: "string" },
     key: { type: "string" },
     file: { type: "string" },
     out: { type: "string" },
@@ -183,7 +186,7 @@ async function main(): Promise<number> {
   if (command === "hooks") return hooks(sub, values.replace);
   if (command === "autopilot") return autopilot(stage, sub, positionals[2], positionals[3]);
   if (command === "report") return report(stage, sub, values.days);
-  if (command === "vars") return vars(stage, positionals.slice(1), passthrough, { plain: values.plain, test: values.test, apply: values.apply, days: values.days, repo: values.repo, key: values.key, file: values.file, out: values.out, local: values.local });
+  if (command === "vars") return vars(stage, positionals.slice(1), passthrough, { plain: values.plain, test: values.test, apply: values.apply, days: values.days, repo: values.repo, key: values.key, file: values.file, out: values.out, local: values.local, purpose: values.purpose, only: values.only, grace: values.grace });
   switch (`${command} ${sub ?? ""}`.trim()) {
     case "setup":
       return setup({ relink: values.relink, check: values.check, skipNode: values["skip-node"], stage });

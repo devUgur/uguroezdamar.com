@@ -1,4 +1,4 @@
-import { storeToken } from "../../../vars-client/ugur-vars.mjs";
+import { daysLeft, storeToken } from "../../../vars-client/ugur-vars.mjs";
 import { agentApi, agentApiTarget } from "../lib/agent-api.ts";
 import { run } from "../lib/exec.ts";
 import { askHidden } from "../lib/prompt.ts";
@@ -30,6 +30,11 @@ const USAGE = `Usage: pnpm ugur vars <command> [--stage dev|prod]
                                         for the client in another repository on this machine (ADR 0078)
   client install|check <ordner>         The client for repositories outside this one (pnpm ugur vars client)
                                         of that repository; it is never shown here (the Office shows one once)
+  token renew <projekt> <id> --repo <owner>/<repo> | --local [--days 90] [--grace 24] --apply
+                                        A successor with the same stage, purpose and scope, put where the old one was;
+                                        the old one keeps working for --grace hours (0: ends now) (ADR 0080)
+  token … [--purpose ci|deploy|agent|local] [--only "CLOUDFLARE_*,SITE_URL"]
+                                        On create: what the access is for, and the names it may read (default: all)
   token revoke <projekt> <id> --apply
   sync <projekt> [<stufe>] [--apply]    Pass the variables on to the Vercel project of each app (ADR 0077); without
                                         --apply it lists what it would set and remove. Needs VERCEL_TOKEN in the vault
@@ -117,6 +122,9 @@ interface Options {
   file?: string;
   out?: string;
   local?: boolean;
+  purpose?: string;
+  only?: string;
+  grace?: string;
 }
 
 export async function vars(stage: Stage, words: string[], passthrough: string[], options: Options): Promise<number> {
@@ -258,13 +266,24 @@ interface TokenEntry {
   stage: string;
   expiresAt: number;
   lastUsedAt: number | null;
+  purpose?: string;
+  names?: string[] | null;
+  replaces?: string | null;
+}
+
+/** One line of `vars token ls`: what the access is for, what it reads, and whether it runs out soon. */
+export function tokenLine(token: TokenEntry, now = Date.now()): string {
+  const left = daysLeft(token.expiresAt, now) ?? 0;
+  const state = token.expiresAt * 1000 < now ? "abgelaufen" : left <= 14 ? `läuft in ${left} ${left === 1 ? "Tag" : "Tagen"} ab` : `gültig bis ${day(token.expiresAt)}`;
+  const used = token.lastUsedAt ? `zuletzt ${day(token.lastUsedAt)}` : "nie benutzt";
+  return `${token.id}  ${token.stage.padEnd(12)} ${(token.purpose ?? "ci").padEnd(7)} ${token.name}  (${state}, ${used}${token.names ? `, nur ${token.names.join(", ")}` : ""}${token.replaces ? ", Nachfolger" : ""})`;
 }
 
 const day = (at: number) => new Date(at * 1000).toLocaleDateString("de-DE", { timeZone: "Europe/Berlin" });
 
 async function tokens(stage: Stage, words: string[], options: Options): Promise<number> {
   const [action, wanted, ...rest] = words;
-  if (!action || !["ls", "create", "revoke"].includes(action)) {
+  if (!action || !["ls", "create", "renew", "revoke"].includes(action)) {
     console.error(USAGE);
     return 1;
   }
@@ -276,10 +295,7 @@ async function tokens(stage: Stage, words: string[], options: Options): Promise<
     const result = await agentApi<{ tokens: TokenEntry[]; error?: string }>(stage, base, { scopes: OWNER });
     if (!result || result.status !== 200) return fail(result);
     if (!result.body.tokens.length) console.log(`${id}: kein Lese-Token.`);
-    for (const token of result.body.tokens) {
-      const state = token.expiresAt * 1000 < Date.now() ? "abgelaufen" : `gültig bis ${day(token.expiresAt)}`;
-      console.log(`${token.id}  ${token.stage.padEnd(12)} ${token.name}  (${state}, ${token.lastUsedAt ? `zuletzt ${day(token.lastUsedAt)}` : "nie benutzt"})`);
-    }
+    for (const token of result.body.tokens) console.log(tokenLine(token));
     return 0;
   }
   if (action === "create") {
@@ -298,7 +314,7 @@ async function tokens(stage: Stage, words: string[], options: Options): Promise<
       console.log(`Würde ein Lese-Token „${name}“ für ${id}, ${target} auf ${stage} anlegen und als Secret ${secret} in ${repo} ablegen. Mit --apply ausführen.`);
       return 0;
     }
-    const result = await agentApi<{ token?: string; entry?: TokenEntry; error?: string }>(stage, base, { method: "POST", scopes: OWNER, body: { name, stage: target, ...(options.days ? { days: Number(options.days) } : {}) } });
+    const result = await agentApi<{ token?: string; entry?: TokenEntry; error?: string }>(stage, base, { method: "POST", scopes: OWNER, body: { name, stage: target, ...created(options, "ci") } });
     if (!result || result.status !== 201 || !result.body.token || !result.body.entry) return fail(result);
     // The token goes from the API to GitHub through stdin: no argument, no output, no file.
     const stored = run("gh", ["secret", "set", secret, "--repo", repo], { capture: true, input: result.body.token });
@@ -310,6 +326,7 @@ async function tokens(stage: Stage, words: string[], options: Options): Promise<
     console.log(`Lese-Token „${name}“ für ${id}, ${target}: als ${secret} in ${repo} abgelegt, gültig bis ${day(result.body.entry.expiresAt)}.`);
     return 0;
   }
+  if (action === "renew") return renew(stage, id, wanted ?? id, rest[0] ?? "", options);
   const tokenId = rest[0] ?? "";
   if (!/^[0-9a-f-]{36}$/.test(tokenId)) {
     console.error("Usage: pnpm ugur vars token revoke <projekt> <id> --apply   (ids in vars token ls)");
@@ -384,7 +401,7 @@ async function localToken(stage: Stage, id: string, project: string, target: str
     return 0;
   }
   const base = `/api/projects/${id}/variable-tokens`;
-  const result = await agentApi<{ token?: string; entry?: TokenEntry; error?: string }>(stage, base, { method: "POST", scopes: OWNER, body: { name, stage: target, ...(options.days ? { days: Number(options.days) } : {}) } });
+  const result = await agentApi<{ token?: string; entry?: TokenEntry; error?: string }>(stage, base, { method: "POST", scopes: OWNER, body: { name, stage: target, ...created(options, "local") } });
   if (!result || result.status !== 201 || !result.body.token || !result.body.entry) return fail(result);
   try {
     // Kept under the word the repository's manifest uses for the project and under its id: the client looks up either.
@@ -397,4 +414,53 @@ async function localToken(stage: Stage, id: string, project: string, target: str
     console.error("Die Token-Datei ließ sich nicht schreiben. Das Token ist widerrufen.");
     return 1;
   }
+}
+
+/** What `token create` sends beyond name and stage. */
+function created(options: Options, purpose: string): Record<string, unknown> {
+  return { ...(options.days ? { days: Number(options.days) } : {}), purpose: options.purpose ?? purpose, ...(options.only ? { names: options.only } : {}) };
+}
+
+/** Puts a token where its holder reads it: an Actions secret, or the user's token file. False when that failed. */
+function place(api: string, project: string, id: string, entry: TokenEntry, token: string, options: Options): string | null {
+  if (options.local) {
+    try {
+      let path = "";
+      for (const key of new Set([project, id])) path = storeToken({ api, project: key, stage: entry.stage, token, expiresAt: entry.expiresAt });
+      return path;
+    } catch {
+      return null;
+    }
+  }
+  const secret = `UGUR_VARS_TOKEN_${entry.stage.toUpperCase()}`;
+  // The token goes to GitHub through stdin: no argument, no output, no file.
+  return run("gh", ["secret", "set", secret, "--repo", options.repo ?? ""], { capture: true, input: token }).code === 0 ? `${secret} in ${options.repo}` : null;
+}
+
+async function renew(stage: Stage, id: string, project: string, tokenId: string, options: Options): Promise<number> {
+  const repo = /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/.test(options.repo ?? "");
+  if (!/^[0-9a-f-]{36}$/.test(tokenId) || repo === Boolean(options.local)) {
+    console.error("Usage: pnpm ugur vars token renew <projekt> <id> --repo <owner>/<repo> | --local [--days 90] [--grace 24] --apply   (ids in vars token ls)");
+    return 1;
+  }
+  const api = agentApiTarget(stage);
+  if (!api) return 1;
+  const where = options.local ? "deiner Token-Datei" : `${options.repo} als Actions-Secret`;
+  if (!options.apply) {
+    console.log(`Würde für das Lese-Token ${tokenId} von ${id} auf ${stage} einen Nachfolger ausstellen und in ${where} ablegen; das alte gilt noch ${options.grace ?? "24"} Stunden. Mit --apply ausführen.`);
+    return 0;
+  }
+  const base = `/api/projects/${id}/variable-tokens`;
+  const body = { ...(options.days ? { days: Number(options.days) } : {}), ...(options.grace ? { graceHours: Number(options.grace) } : {}) };
+  const result = await agentApi<{ token?: string; entry?: TokenEntry; previousUntil?: number; error?: string }>(stage, `${base}/${tokenId}/renew`, { method: "POST", scopes: OWNER, body });
+  if (!result || result.status !== 201 || !result.body.token || !result.body.entry) return fail(result);
+  const placed = place(new URL(api.url).origin, project, id, result.body.entry, result.body.token, options);
+  if (!placed) {
+    // The successor reached nobody; it is taken back. The earlier token keeps the time the renewal left it.
+    await agentApi(stage, `${base}/${result.body.entry.id}`, { method: "DELETE", scopes: OWNER });
+    console.error(`Der Nachfolger ließ sich nicht ablegen und ist widerrufen. Das alte Token gilt noch bis ${day(result.body.previousUntil ?? 0)}; erneut versuchen.`);
+    return 1;
+  }
+  console.log(`Nachfolger für „${result.body.entry.name}“ (${id}, ${result.body.entry.stage}): abgelegt in ${placed}, gültig bis ${day(result.body.entry.expiresAt)}. Das alte gilt noch bis ${new Date((result.body.previousUntil ?? 0) * 1000).toLocaleString("de-DE", { timeZone: "Europe/Berlin" })}.`);
+  return 0;
 }

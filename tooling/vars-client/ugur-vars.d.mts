@@ -20,3 +20,4 @@ export function readVariables(options: ReadOptions): Promise<{ project: string; 
 export function readNames(options: ReadOptions): Promise<{ project: string; stage: string; names: string[] }>;
 export function runWith(options: ReadOptions, command: string, args: string[]): Promise<number>;
 export function main(argv: string[]): Promise<number>;
+export function daysLeft(expiresAt: unknown, now?: number): number | null;

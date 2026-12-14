@@ -189,7 +189,7 @@ describe("read tokens for CI", () => {
     const { token } = (await create(h, { name: "lokal", stage: "development" })).body as { token: string };
     const before = (await h.db.rows("SELECT id FROM variable_audit")).length;
     const answer = await h.request("/api/variables/export?names=1", { auth: false, headers: { authorization: `Bearer ${token}` } });
-    expect(answer.body).toEqual({ project: "uguroezdamar", stage: "development", names: ["A_KEY", "B_KEY"] });
+    expect(answer.body).toEqual({ project: "uguroezdamar", stage: "development", expiresAt: expect.any(Number), names: ["A_KEY", "B_KEY"] });
     expect(JSON.stringify(answer.body)).not.toContain("geheim");
     // Nothing was delivered, so the log has no delivery.
     expect((await h.db.rows("SELECT id FROM variable_audit")).length).toBe(before);
@@ -211,7 +211,7 @@ describe("read tokens for CI", () => {
     const listed = await h.request(`${base}/variable-tokens`, { headers: OWNER });
     expect(JSON.stringify(listed.body)).not.toContain(created.token);
 
-    expect((await read(h, created.token)).body).toEqual({ project: "uguroezdamar", stage: "development", variables: { API_KEY: "dev-wert" } });
+    expect((await read(h, created.token)).body).toEqual({ project: "uguroezdamar", stage: "development", expiresAt: expect.any(Number), variables: { API_KEY: "dev-wert" } });
     // It opens nothing else of the API.
     expect((await h.request(`${base}/variables`, { auth: false, headers: { authorization: `Bearer ${created.token}`, ...OWNER } })).status).toBe(401);
     const used = (await h.request(`${base}/variable-tokens`, { headers: OWNER })).body as { tokens: { lastUsedAt: number | null }[] };
@@ -270,5 +270,90 @@ describe("no value outside the vault", () => {
     const log = (await h.request(`${base}/variables/audit`, { headers: OWNER })).body as { entries: { action: string; name: string | null; actor: string; detail: string | null }[] };
     expect(log.entries.map((entry) => entry.action)).toEqual(["delete", "deliver", "token_created", "deliver", "restore", "reveal", "group_attached", "set", "set", "set"]);
     expect(log.entries.find((entry) => entry.action === "deliver" && entry.actor === "token:CI")?.detail).toBe("3 Variablen");
+  });
+});
+
+describe("machine access (ADR 0080)", () => {
+  const create = (h: Harness, body: Record<string, unknown>) => h.request(`${base}/variable-tokens`, { method: "POST", headers: OWNER, body });
+  const read = (h: Harness, token: string, query = "") => h.request(`/api/variables/export${query}`, { auth: false, headers: { authorization: `Bearer ${token}` } });
+  const fill = async (h: Harness) => {
+    await put(h, "CLOUDFLARE_API_TOKEN", { stage: "production", value: "cf-geheim" });
+    await put(h, "CLOUDFLARE_ACCOUNT_ID", { stage: "production", value: "cf-konto", kind: "plain" });
+    await put(h, "DATABASE_URL", { stage: "production", value: "db-geheim" });
+    await put(h, "SITE_URL", { stage: "all", value: "https://example.test", kind: "plain" });
+  };
+
+  it("says what it is for and reads only the names it was given", async () => {
+    const h = harness();
+    await fill(h);
+    const made = (await create(h, { name: "Auslieferung", stage: "production", purpose: "deploy", names: ["CLOUDFLARE_*", "SITE_URL"] })).body as { token: string; entry: Record<string, unknown> };
+    expect(made.entry).toMatchObject({ purpose: "deploy", names: ["CLOUDFLARE_*", "SITE_URL"], replaces: null });
+    const answer = await read(h, made.token);
+    expect((answer.body as { variables: Record<string, string> }).variables).toEqual({ CLOUDFLARE_ACCOUNT_ID: "cf-konto", CLOUDFLARE_API_TOKEN: "cf-geheim", SITE_URL: "https://example.test" });
+    expect(JSON.stringify(answer.body)).not.toContain("db-geheim");
+    expect((await read(h, made.token, "?names=1")).body).toMatchObject({ names: ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "SITE_URL"] });
+    // The log counts what was delivered, not what the stage holds.
+    const audit = await h.db.rows<{ detail: string }>("SELECT detail FROM variable_audit WHERE action = 'deliver' AND actor = 'token:Auslieferung'");
+    expect(audit).toEqual([{ detail: "3 Variablen" }]);
+    const listed = ((await h.request(`${base}/variable-tokens`, { headers: OWNER })).body as { tokens: Record<string, unknown>[] }).tokens;
+    expect(listed).toMatchObject([{ name: "Auslieferung", purpose: "deploy", names: ["CLOUDFLARE_*", "SITE_URL"] }]);
+    // Without a purpose or a scope it is what a read token always was.
+    expect(((await create(h, { name: "CI", stage: "production" })).body as { entry: Record<string, unknown> }).entry).toMatchObject({ purpose: "ci", names: null });
+  });
+
+  it("refuses a purpose or a scope it does not know", async () => {
+    const h = harness();
+    for (const body of [{ purpose: "admin" }, { names: [] }, { names: ["*"] }, { names: ["A-B"] }, { names: ["A*B"] }, { names: "A, b c" }, { names: 7 }]) {
+      expect((await create(h, { name: "x", stage: "production", ...body })).status, JSON.stringify(body)).toBe(400);
+    }
+    expect(((await create(h, { name: "x", stage: "production", names: "B_KEY, A_*" })).body as { entry: { names: string[] } }).entry.names).toEqual(["A_*", "B_KEY"]);
+  });
+
+  it("reads nothing where the stored scope cannot be read", async () => {
+    const h = harness();
+    await fill(h);
+    const made = (await create(h, { name: "kaputt", stage: "production", names: ["SITE_URL"] })).body as { token: string; entry: { id: string } };
+    await h.db.exec(`UPDATE variable_tokens SET names = 'kein json' WHERE id = '${made.entry.id}'`);
+    expect((await read(h, made.token)).body).toMatchObject({ variables: {} });
+  });
+
+  it("is renewed with an overlap: the successor works at once, the earlier one for a while", async () => {
+    const h = harness();
+    await fill(h);
+    const first = (await create(h, { name: "Agent", stage: "production", purpose: "agent", names: ["SITE_URL"], days: 30 })).body as { token: string; entry: { id: string; expiresAt: number } };
+    const renewed = await h.request(`${base}/variable-tokens/${first.entry.id}/renew`, { method: "POST", headers: OWNER, body: { days: 60, graceHours: 2 } });
+    expect(renewed.status).toBe(201);
+    const next = renewed.body as { token: string; entry: Record<string, unknown> & { id: string; expiresAt: number }; previousUntil: number };
+    expect(next.token).not.toBe(first.token);
+    expect(next.entry).toMatchObject({ name: "Agent", stage: "production", purpose: "agent", names: ["SITE_URL"], replaces: first.entry.id });
+    const now = Math.floor(Date.now() / 1000);
+    expect(next.entry.expiresAt).toBeGreaterThan(now + 59 * 86_400);
+    expect(Math.abs(next.previousUntil - (now + 7_200))).toBeLessThan(5);
+    // Both work during the overlap, with the same scope.
+    expect((await read(h, first.token)).body).toMatchObject({ variables: { SITE_URL: "https://example.test" } });
+    expect((await read(h, next.token)).body).toMatchObject({ variables: { SITE_URL: "https://example.test" } });
+    // After the overlap the earlier one is over.
+    await h.db.exec(`UPDATE variable_tokens SET expires_at = ${now - 1} WHERE id = '${first.entry.id}'`);
+    expect((await read(h, first.token)).status).toBe(401);
+    expect((await read(h, next.token)).status).toBe(200);
+    const audit = await h.db.rows<{ detail: string }>("SELECT detail FROM variable_audit WHERE action = 'token_renewed'");
+    expect(audit).toEqual([{ detail: "Agent, 60 Tage, Vorgänger noch 2 Stunden" }]);
+  });
+
+  it("ends the earlier one at once with no overlap, never lengthens it, and allows one successor", async () => {
+    const h = harness();
+    await fill(h);
+    const first = (await create(h, { name: "Laptop", stage: "production", purpose: "local", days: 1 })).body as { token: string; entry: { id: string; expiresAt: number } };
+    const kept = (await h.request(`${base}/variable-tokens/${first.entry.id}/renew`, { method: "POST", headers: OWNER, body: { graceHours: 168 } })).body as { previousUntil: number; entry: { id: string } };
+    // A week of overlap never gives the earlier token more time than it had.
+    expect(kept.previousUntil).toBe(first.entry.expiresAt);
+    expect((await h.request(`${base}/variable-tokens/${first.entry.id}/renew`, { method: "POST", headers: OWNER, body: {} })).status).toBe(409);
+    const ended = await h.request(`${base}/variable-tokens/${kept.entry.id}/renew`, { method: "POST", headers: OWNER, body: { graceHours: 0 } });
+    expect(ended.status).toBe(201);
+    const successor = ended.body as { token: string };
+    expect((await read(h, successor.token)).status).toBe(200);
+    for (const body of [{ graceHours: 169 }, { graceHours: -1 }, { days: 0 }]) expect((await h.request(`${base}/variable-tokens/${kept.entry.id}/renew`, { method: "POST", headers: OWNER, body })).status).toBe(400);
+    expect((await h.request(`${base}/variable-tokens/00000000-0000-0000-0000-000000000000/renew`, { method: "POST", headers: OWNER, body: {} })).status).toBe(404);
+    expect((await h.request(`${base}/variable-tokens/${first.entry.id}/renew`, { method: "POST", headers: { "x-portal-scopes": "github:write" }, body: {} })).status).toBe(403);
   });
 });

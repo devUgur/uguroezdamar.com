@@ -6,7 +6,7 @@ import { VaultError } from "./crypto.ts";
 import { createGroup, deleteGroup, listGroups, setProjectGroups, updateGroup } from "./groups.ts";
 import { deleteVariable, deliver, diffStages, listAudit, markersOf, listOwn, listVersions, ownerName, projectVariables, restoreVersion, revealVariable, setVariable, stageOf, STAGES, targetOf, TARGETS, type Kind, type Owner, type Stage, type Target } from "./store.ts";
 import { setSyncSettings, syncProject, syncSettings } from "./sync.ts";
-import { createToken, grantOf, listTokens, revokeToken } from "./tokens.ts";
+import { allows, createToken, grantOf, listTokens, renewToken, revokeToken } from "./tokens.ts";
 
 /**
  * The vault over HTTP (ADR 0065). Everything here is the owner's (`variables:write`), names included; the one
@@ -42,10 +42,13 @@ export async function handleVariablesExport(request: Request, env: Env): Promise
   const grant = await grantOf(env, request);
   if (!grant) return json({ error: "Token ungültig, widerrufen oder abgelaufen." }, 401);
   try {
+    const only = grant.names ? (name: string) => allows(grant.names, name) : undefined;
+    // `expiresAt` lets the client say in time that the access runs out (ADR 0080).
+    const head = { project: grant.projectId, stage: grant.stage, expiresAt: grant.expiresAt };
     // ?names=1: which names the stage delivers, for a check from another repository. No value is opened (ADR 0078).
-    if (new URL(request.url).searchParams.get("names") === "1") return json({ project: grant.projectId, stage: grant.stage, names: [...(await markersOf(env, grant.tenantId, grant.projectId, grant.stage)).keys()].sort() });
-    const delivered = await deliver(env, grant.tenantId, grant.projectId, grant.stage, grant.actor);
-    return json({ project: grant.projectId, stage: grant.stage, variables: Object.fromEntries(delivered.map((entry) => [entry.name, entry.value])) });
+    if (new URL(request.url).searchParams.get("names") === "1") return json({ ...head, names: [...(await markersOf(env, grant.tenantId, grant.projectId, grant.stage)).keys()].filter((name) => !only || only(name)).sort() });
+    const delivered = await deliver(env, grant.tenantId, grant.projectId, grant.stage, grant.actor, only);
+    return json({ ...head, variables: Object.fromEntries(delivered.map((entry) => [entry.name, entry.value])) });
   } catch (error) {
     return failure(error);
   }
@@ -150,7 +153,13 @@ async function projectRoutes(request: Request, env: Env, caller: Caller, project
       const input = await bodyOf(request);
       const stage = targetOf(input.stage);
       if (!stage) return json({ error: TARGET_HINT }, 400);
-      return json(await createToken(env, tenantId, caller.actor, projectId, { name: input.name, stage, days: input.days }), 201);
+      return json(await createToken(env, tenantId, caller.actor, projectId, { name: input.name, stage, days: input.days, purpose: input.purpose, names: input.names }), 201);
+    }
+    const renewal = rest.match(/^\/([0-9a-f-]{36})\/renew$/);
+    if (renewal && method === "POST") {
+      const input = await bodyOf(request);
+      const renewed = await renewToken(env, tenantId, caller.actor, projectId, renewal[1] ?? "", { days: input.days, graceHours: input.graceHours });
+      return renewed ? json(renewed, 201) : json({ error: "Token nicht gefunden." }, 404);
     }
     const token = rest.match(/^\/([0-9a-f-]{36})$/);
     if (token && method === "DELETE") return (await revokeToken(env, tenantId, caller.actor, projectId, token[1] ?? "")) ? json({ ok: true }) : json({ error: "Token nicht gefunden." }, 404);
