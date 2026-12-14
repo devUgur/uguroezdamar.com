@@ -46,8 +46,13 @@ export const ProjectFrontmatterSchema = z
         frame: z.enum(["browser", "mobile", "none"]),
       })
       .optional(),
-    /** A running deployment shown live in the cover; only the owner's own hosts, see `preview.ts`. */
-    preview: z.strictObject({ url: z.url().refine(isPreviewUrl, "only an https address on one of the owner's hosts may be embedded") }).optional(),
+    /**
+     * The live preview in the cover. Left out, the live link is shown when it is on one of the owner's hosts;
+     * `url` names another deployment, `false` keeps the cover image. See `preview.ts`.
+     */
+    preview: z
+      .union([z.literal(false), z.strictObject({ url: z.url().refine(isPreviewUrl, "only an https address on one of the owner's hosts may be embedded") })])
+      .optional(),
     repositoryVisibility: z.enum(["public", "private", "none"]),
     /** Import provenance for a GitHub-generated draft; not rendered by the site. */
     source: z

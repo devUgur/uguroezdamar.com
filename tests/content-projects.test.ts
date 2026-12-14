@@ -26,9 +26,11 @@ describe("project content", () => {
   }, 120_000);
 
   it("accepts a live preview only on the owner's hosts", () => {
-    const preview = (url: string) => content.ProjectFrontmatterSchema.safeParse({ ...valid, preview: { url } }).success;
-    expect(preview("https://spotlees-demo-dev.uguroezdamar.workers.dev")).toBe(true);
-    expect(preview("https://example.com")).toBe(false);
+    const preview = (value: unknown) => content.ProjectFrontmatterSchema.safeParse({ ...valid, preview: value }).success;
+    expect(preview({ url: "https://spotlees-demo-dev.uguroezdamar.workers.dev" })).toBe(true);
+    expect(preview(false)).toBe(true);
+    expect(preview({ url: "https://example.com" })).toBe(false);
+    expect(preview(true)).toBe(false);
   });
 
   it("parses every file in content/projects", async () => {

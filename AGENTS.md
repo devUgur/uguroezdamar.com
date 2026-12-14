@@ -98,7 +98,7 @@ Details: [`docs/operations/secrets.md`](docs/operations/secrets.md).
 - Projekte liegen als MDX in `apps/site/content/projects/`, Profil und Werdegang in `apps/site/content/profile.ts`; Blogartikel sind ebenfalls MDX. Git ist die einzige Quelle (ADR 0019); geparst wird nur im Server-Layer über `apps/site/src/content/`.
 - Ein Projekt mit `draft: true` erscheint nur lokal. Private Repositories werden nie verlinkt, und Texte dazu gehen erst nach Freigabe des Owners auf `draft: false`.
 - Keine erfundenen Projekte, Kunden, Abschlüsse, Kennzahlen oder Screenshots. Fehlen Inhalte, wird die Sektion klein gehalten oder ausgeblendet.
-- Ein Projekt mit laufender Auslieferung zeigt sie live: `preview.url` im Frontmatter, nur auf eigenen Hosts (`apps/site/src/content/preview.ts`). Antwortet die Auslieferung nicht, erscheint das Cover-Bild. Die eingebettete Seite muss das Portfolio in `frame-ancestors` erlauben.
+- Ein Projekt mit Live-Link auf einem eigenen Host zeigt seine Auslieferung automatisch live im Cover; die Hosts stehen nur in `apps/site/src/content/preview.ts`. `preview.url` nennt eine andere Adresse, `preview: false` behält das Cover-Bild. Antwortet die Auslieferung nicht oder verbietet sie das Einbetten, erscheint das Cover-Bild. Die eingebettete Seite muss das Portfolio in `frame-ancestors` erlauben.
 - Metadata-API, `next/image`, selbst gehostete Fonts, Sitemap.
 
 **Arbeitsweise**

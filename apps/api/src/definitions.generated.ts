@@ -842,7 +842,8 @@ export const SKILL_FILES: SkillFile[] = [
       "Lokale Suche: Titel und Beschreibung je Seite, LocalBusiness als JSON-LD aus der Datenquelle, Sitemap und robots.txt. Keine Bewertungssterne in strukturierten Daten ohne nachweisbare Quelle; eine Demo steht auf noindex.",
       "Formulare: sichtbare Beschriftung je Feld, Fehler am Feld, Erfolg als Text auf der Seite statt alert, Schutz über Honeypot und Rate-Limit statt Captcha.",
       "Kein Tracking ohne Einwilligung; Karten, Videos und andere fremde Einbettungen laden erst nach einem Klick.",
-      "Abnahme: Lighthouse mobil mindestens 95 für Performance, Accessibility und SEO, CLS 0, alles per Tastatur bedienbar, nichts läuft bei 360 px über."
+      "Abnahme: Lighthouse mobil mindestens 95 für Performance, Accessibility und SEO, CLS 0, alles per Tastatur bedienbar, nichts läuft bei 360 px über.",
+      "Einbetten: Die Seite sendet `Content-Security-Policy: frame-ancestors 'self' https://uguroezdamar.com https://*.uguroezdamar.com https://*.vercel.app`, damit das Portfolio sie als Live-Vorschau zeigen kann und sonst niemand; kein `X-Frame-Options`."
     ]
   },
   {

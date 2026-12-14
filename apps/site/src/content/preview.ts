@@ -3,16 +3,41 @@ import "server-only";
 /**
  * A live preview embeds a running deployment in the project's cover. Only hosts the owner runs may be embedded:
  * a content file, which an agent may have drafted, must never be able to frame an arbitrary site into the portfolio.
+ * This list is the one place that decides it. A host on it still has to allow the portfolio in its own
+ * `frame-ancestors`; until it does, `previewReachable` answers no and the cover image stays.
  */
-const PREVIEW_HOST_SUFFIXES = [".uguroezdamar.workers.dev", ".uguroezdamar.com"] as const;
+export const PREVIEW_HOSTS = {
+  /** The host itself. */
+  exact: ["viralsync.io"],
+  /** Every host below it: the platform's dev and production Workers, and the owner's subdomains. */
+  below: ["uguroezdamar.workers.dev", "uguroezdamar.com", "viralsync.io"],
+} as const;
 
 export function isPreviewUrl(value: string): boolean {
   try {
     const url = new URL(value);
-    return url.protocol === "https:" && !url.username && !url.port && PREVIEW_HOST_SUFFIXES.some((suffix) => url.hostname.endsWith(suffix));
+    if (url.protocol !== "https:" || url.username || url.port) return false;
+    return PREVIEW_HOSTS.exact.some((host) => url.hostname === host) || PREVIEW_HOSTS.below.some((host) => url.hostname.endsWith(`.${host}`));
   } catch {
     return false;
   }
+}
+
+/** What a project says about itself, as far as the preview needs it. */
+export interface PreviewSource {
+  preview?: false | { url: string };
+  links: { live?: string };
+}
+
+/**
+ * The address a project's preview loads, or null. Nothing has to be configured: a project whose live link is on one
+ * of the owner's hosts is shown live. `preview.url` names another address (a demo beside a production site),
+ * `preview: false` keeps the cover image.
+ */
+export function previewUrl(project: PreviewSource): string | null {
+  if (project.preview === false) return null;
+  if (project.preview) return project.preview.url;
+  return project.links.live && isPreviewUrl(project.links.live) ? project.links.live : null;
 }
 
 /** How long one answer about a deployment stands before the page asks again. */

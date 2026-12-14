@@ -1,5 +1,5 @@
 import type { Project } from "@/src/content/projects";
-import { previewReachable } from "@/src/content/preview";
+import { previewReachable, previewUrl } from "@/src/content/preview";
 import { ProjectCover } from "@/src/components/public/ProjectCover";
 import { ProjectPreview } from "@/src/components/public/ProjectPreview";
 import type { Locale } from "@/src/features/navigation/copy";
@@ -14,7 +14,8 @@ const text = {
  * otherwise nothing. `card` is the still picture in a list, `detail` the frame a reader can scroll.
  */
 export async function ProjectVisual({ project, variant, sizes, preload = false, locale = "en" }: { project: Project; variant: "card" | "detail"; sizes: string; preload?: boolean; locale?: Locale }) {
-  const live = project.preview && (await previewReachable(project.preview.url)) ? project.preview : null;
+  const address = previewUrl(project);
+  const live = address && (await previewReachable(address)) ? { url: address } : null;
   if (!live && !project.cover) return null;
 
   const image = project.cover ? <ProjectCover cover={project.cover} preload={preload} sizes={sizes} /> : null;
