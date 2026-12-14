@@ -44,18 +44,42 @@ export function previewUrl(project: PreviewSource): string | null {
 const RECHECK_SECONDS = 3600;
 const TIMEOUT_MS = 4000;
 
-/** `frame-ancestors` with only 'none' or 'self' refuses every other site. */
-function refusesFraming(headers: Headers): boolean {
-  if (headers.has("x-frame-options")) return true;
-  const ancestors = headers.get("content-security-policy")?.match(/frame-ancestors([^;]*)/i)?.[1]?.trim().split(/\s+/);
-  return ancestors ? ancestors.every((source) => source === "'none'" || source === "'self'") : false;
+/** The origin this build is served at: the deployment on a Vercel preview, the public address in production. */
+export function portfolioOrigin(env: NodeJS.ProcessEnv = process.env): string {
+  if (env.VERCEL_ENV === "preview" && env.VERCEL_URL) return `https://${env.VERCEL_URL}`;
+  if (env.NODE_ENV !== "production") return "http://localhost:3100";
+  return env.NEXT_PUBLIC_SITE_URL ?? "https://uguroezdamar.com";
+}
+
+/** One `frame-ancestors` source against an origin: `https:`, `https://host`, `https://*.host`, `host:port`. */
+function sourceMatches(source: string, origin: URL): boolean {
+  if (source === "*") return true;
+  if (/^[a-z][a-z0-9+.-]*:$/i.test(source)) return source.toLowerCase() === origin.protocol;
+  const parts = source.match(/^(?:([a-z][a-z0-9+.-]*):\/\/)?(\*\.)?([a-z0-9.-]+)(?::(\d+|\*))?(?:\/.*)?$/i);
+  if (!parts) return false;
+  const [, scheme, wildcard, host = "", port] = parts;
+  if (scheme && `${scheme.toLowerCase()}:` !== origin.protocol) return false;
+  if (port !== "*" && (port ?? "") !== origin.port) return false;
+  return wildcard ? origin.hostname.endsWith(`.${host.toLowerCase()}`) : origin.hostname === host.toLowerCase();
 }
 
 /**
- * Whether the deployment answers and lets itself be framed. A frame cannot report a failed load to its page, so the
+ * Whether these response headers let `origin` frame the page. `X-Frame-Options` cannot name another origin, so its
+ * presence refuses; `'self'` and `'none'` never mean the portfolio.
+ */
+export function framingAllowed(headers: Headers, origin: string): boolean {
+  if (headers.has("x-frame-options")) return false;
+  const ancestors = headers.get("content-security-policy")?.match(/(?:^|;)\s*frame-ancestors([^;]*)/i)?.[1]?.trim();
+  if (ancestors === undefined) return true;
+  const target = new URL(origin);
+  return ancestors.split(/\s+/).some((source) => sourceMatches(source, target));
+}
+
+/**
+ * Whether the deployment answers and lets this portfolio frame it. A frame cannot report a failed load to its page, so the
  * server asks first; when the deployment is gone, slow or refuses, the page shows the cover image instead.
  */
-export async function previewReachable(url: string, request: typeof fetch = fetch): Promise<boolean> {
+export async function previewReachable(url: string, request: typeof fetch = fetch, origin: string = portfolioOrigin()): Promise<boolean> {
   if (!isPreviewUrl(url)) return false;
   try {
     const response = await request(url, {
@@ -64,7 +88,7 @@ export async function previewReachable(url: string, request: typeof fetch = fetc
       signal: AbortSignal.timeout(TIMEOUT_MS),
       next: { revalidate: RECHECK_SECONDS },
     } as RequestInit);
-    return response.status === 200 && !refusesFraming(response.headers);
+    return response.status === 200 && framingAllowed(response.headers, origin);
   } catch {
     return false;
   }

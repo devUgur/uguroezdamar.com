@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { isPreviewUrl, previewReachable, previewUrl } from "../apps/site/src/content/preview";
+import { framingAllowed, isPreviewUrl, portfolioOrigin, previewReachable, previewUrl } from "../apps/site/src/content/preview";
 
 const demo = "https://spotlees-demo-dev.uguroezdamar.workers.dev";
+const site = "https://uguroezdamar.com";
 const answer = (status: number, headers: Record<string, string> = {}) => (async () => new Response(null, { status, headers })) as unknown as typeof fetch;
 
 describe("live project preview", () => {
@@ -40,8 +41,8 @@ describe("live project preview", () => {
   });
 
   it("shows the frame when the deployment answers and may be framed", async () => {
-    expect(await previewReachable(demo, answer(200))).toBe(true);
-    expect(await previewReachable(demo, answer(200, { "content-security-policy": "frame-ancestors 'self' https://uguroezdamar.com" }))).toBe(true);
+    expect(await previewReachable(demo, answer(200), site)).toBe(true);
+    expect(await previewReachable(demo, answer(200, { "content-security-policy": "frame-ancestors 'self' https://uguroezdamar.com" }), site)).toBe(true);
   });
 
   it("falls back when the deployment is gone, redirects, refuses framing or does not answer", async () => {
@@ -59,5 +60,29 @@ describe("live project preview", () => {
     const spy = (async () => { asked = true; return new Response(null, { status: 200 }); }) as unknown as typeof fetch;
     expect(await previewReachable("https://example.com", spy)).toBe(false);
     expect(asked).toBe(false);
+  });
+
+  it("reads frame-ancestors for the origin the portfolio is served at", () => {
+    const allowed = (policy: string, origin: string) => framingAllowed(new Headers({ "content-security-policy": policy }), origin);
+    const policy = "default-src 'self'; frame-ancestors 'self' https://uguroezdamar.com https://*.uguroezdamar.com https://*.vercel.app http://localhost:3100; base-uri 'self'";
+    expect(allowed(policy, site)).toBe(true);
+    expect(allowed(policy, "https://www.uguroezdamar.com")).toBe(true);
+    expect(allowed(policy, "https://uguroezdamar-abc-team.vercel.app")).toBe(true);
+    expect(allowed(policy, "http://localhost:3100")).toBe(true);
+    expect(allowed(policy, "http://localhost:3000")).toBe(false);
+    expect(allowed(policy, "http://uguroezdamar.com")).toBe(false);
+    expect(allowed(policy, "https://uguroezdamar.com.example.com")).toBe(false);
+    // A production site that names only the public address: a preview deployment keeps the cover image.
+    expect(allowed("frame-ancestors 'self' https://uguroezdamar.com", "https://uguroezdamar-abc-team.vercel.app")).toBe(false);
+    expect(allowed("frame-ancestors *", site)).toBe(true);
+    expect(allowed("frame-ancestors https:", site)).toBe(true);
+    expect(allowed("default-src 'self'", site)).toBe(true);
+    expect(framingAllowed(new Headers({ "x-frame-options": "SAMEORIGIN" }), site)).toBe(false);
+  });
+
+  it("knows its own origin on a preview, in production and locally", () => {
+    expect(portfolioOrigin({ NODE_ENV: "production", VERCEL_ENV: "preview", VERCEL_URL: "x-team.vercel.app" })).toBe("https://x-team.vercel.app");
+    expect(portfolioOrigin({ NODE_ENV: "production", VERCEL_ENV: "production", VERCEL_URL: "x-team.vercel.app" })).toBe(site);
+    expect(portfolioOrigin({ NODE_ENV: "development" })).toBe("http://localhost:3100");
   });
 });
