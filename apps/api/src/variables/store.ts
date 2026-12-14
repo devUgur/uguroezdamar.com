@@ -1,6 +1,6 @@
 import type { Env } from "../env.ts";
 import type { SqlStatement } from "../platform/ports.ts";
-import { KEY_VERSION, open, seal, vaultKey, VaultError, type Binding } from "./crypto.ts";
+import { KEY_VERSION, open, seal, vaultKey, VaultError, type Binding, type VaultKey } from "./crypto.ts";
 
 /**
  * The vault's rows (ADR 0065): variables of a project or of a shared group, per stage, with their last versions and a
@@ -112,7 +112,7 @@ async function rowOf(env: Env, tenantId: string, owner: Owner, name: string, sta
     .first<Row>();
 }
 
-async function toEntry(row: Row, read: { key: CryptoKey; tenantId: string } | null): Promise<Entry> {
+async function toEntry(row: Row, read: { key: VaultKey; tenantId: string } | null): Promise<Entry> {
   const entry: Entry = { name: row.name, stage: row.stage, kind: row.kind, test: Boolean(row.is_test), version: Number(row.version), note: row.note, updatedBy: row.updated_by, updatedAt: Number(row.updated_at) };
   // A plain value that no longer decrypts is shown without its value; the reveal says why.
   if (read && row.kind === "plain") entry.value = await open(read.key, bindingOf(read.tenantId, row), row).catch(() => undefined);

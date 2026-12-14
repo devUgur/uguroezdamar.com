@@ -25,6 +25,8 @@ import { handlePlugins } from "./plugins/routes.ts";
 import { handleFactory } from "./factory/routes.ts";
 import { handleVariables, handleVariablesExport } from "./variables/routes.ts";
 import { handleVariablesWorkflow } from "./variables/workflow.ts";
+import { resealVault } from "./variables/rotate.ts";
+import { handleKeyStore } from "./keystore/routes.ts";
 import { wakeAutopilot } from "./work/wake.ts";
 import { listRepositories, ProjectError, registerProject, unregisterProject } from "./projects/repositories.ts";
 import { handleProjects } from "./projects/routes.ts";
@@ -422,6 +424,9 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   }
   const variables = await handleVariables(request, env, caller, path, url);
   if (variables) return variables;
+  // Rotation of the key store's secret (ADR 0076): the vault walks its own tables, everything else is walked here.
+  const keyStore = await handleKeyStore(request, env, caller, path, resealVault);
+  if (keyStore) return keyStore;
   const plugins = await handlePlugins(request, env, caller, path);
   if (plugins) return plugins;
   const factory = await handleFactory(request, env, caller, path, url);

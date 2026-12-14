@@ -148,6 +148,22 @@ Die Antwort ist `{ project, stage, variables: { NAME: wert } }`. Die zweite Zeil
 
 **Der Schlüssel.** Der Tresor leitet seinen Schlüssel je Mandant aus `PROVIDER_KEYS_SECRET` ab, demselben Worker-Secret wie die Schlüssel der Modellanbieter. `pnpm ugur api secrets --apply` erzeugt es einmal, legt es in Infisical (`prod`) und als GitHub-Actions-Secret ab und erneuert es nie, auch nicht mit `--rotate`. Fehlt es im Worker, antwortet der Tresor mit 503 und legt nichts ab; dann kopiert derselbe Befehl den Wert aus Infisical zurück nach GitHub, und der nächste Deploy setzt ihn. **Geht der Wert auch in Infisical verloren oder wird er ersetzt, ist kein Wert im Tresor mehr lesbar:** Namen, Stufen und Protokoll bleiben, jede Variable muss neu gesetzt werden (`vars set` oder `vars import`), und die alten Fassungen lassen sich nicht mehr aufdecken. Einen Befehl, der beim Wechsel des Schlüssels alle Werte neu verschlüsselt, gibt es noch nicht (`key_version` ist dafür an jeder Zeile vorbereitet).
 
+### Den Schlüssel der Plattform wechseln
+
+`PROVIDER_KEYS_SECRET` versiegelt die Schlüssel der Modellanbieter, die GitHub App, die GitHub-Anmeldung, die Tokens der Werkzeug-Server, den Schlüssel der Benachrichtigungen und den Tresor. Er wird nie von Hand ersetzt: Ein neuer Wert allein macht alles unlesbar. Der Wechsel läuft über vier Schritte ([ADR 0076](../architecture/decisions/0076-key-store-rotation.md)), Dev und Produktion zusammen, weil beide denselben Wert tragen.
+
+| Schritt | Befehl | Wirkung |
+| --- | --- | --- |
+| 0 | `pnpm ugur vars backup now --apply` (je Stufe) | vorher eine Sicherung des Tresors |
+| 1 | `pnpm ugur api keys begin --apply` | sichert den gültigen Schlüssel als `PROVIDER_KEYS_SECRET_PREVIOUS`, erzeugt einen neuen (Infisical prod und GitHub Actions) |
+| 2 | API auf Dev und Produktion ausliefern | beide lesen mit beiden Schlüsseln und schreiben mit dem neuen |
+| 3 | `pnpm ugur api keys rotate --stage dev --apply`, dann `--stage prod --apply` | versiegelt alles neu, was noch unter dem alten liegt; nennt nur Anzahlen |
+| 4 | `pnpm ugur api keys finish --apply` | entfernt den vorherigen Schlüssel; lehnt ab, solange eine Stufe noch etwas unter ihm hält |
+
+`pnpm ugur api keys status` zeigt jederzeit je Teil, wie viele Werte unter dem gültigen Schlüssel liegen, wie viele unter dem vorherigen und wie viele keiner öffnet. **Unlesbare Werte** heißen: Sie wurden unter einem Schlüssel versiegelt, den die API nicht mehr kennt. Den vorherigen Schlüssel dann nicht entfernen, bevor das geklärt ist.
+
+Zwischen Schritt 1 und 4 ist nichts in Gefahr: Beide Schlüssel öffnen alles. Scheitert Schritt 1 mittendrin, gilt überall weiter der alte Schlüssel.
+
 ### Sicherungen des Tresors
 
 Einmal am Tag schreibt die API je Mandant eine Sicherung aller Variablen in den Blob-Speicher (R2), versiegelt für den Schlüssel des Owners ([ADR 0075](../architecture/decisions/0075-vault-backups.md)). Die API kann sie nicht öffnen; das kann nur, wer Schlüsseldatei und Kennwort hat.

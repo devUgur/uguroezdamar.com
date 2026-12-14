@@ -78,6 +78,12 @@ const REPO_SECRETS: RepoSecret[] = [
     purpose: "Verschlüsselt die im Portal hinterlegten Modellschlüssel (wird von diesem Befehl erzeugt, ADR 0033)",
   },
   {
+    name: "PROVIDER_KEYS_SECRET_PREVIOUS",
+    required: false,
+    fromInfisical: true,
+    purpose: "Nur während eines Schlüsselwechsels: der Schlüssel davor, zum Lesen (pnpm ugur api keys, ADR 0076)",
+  },
+  {
     name: "VOICE_TICKET_SECRET",
     required: false,
     fromInfisical: true,
@@ -288,7 +294,7 @@ export async function apiSecrets(apply: boolean, rotate: boolean): Promise<numbe
   }
 
   // The key that encrypts model keys entered in the portal (ADR 0033): made once, kept in Infisical (prod), copied to
-  // GitHub. Like the webhook secret it is never regenerated: a new value would make every stored key unreadable.
+  // GitHub. Like the webhook secret it is never regenerated here: a new value alone would make every stored key unreadable. `pnpm ugur api keys` replaces it (ADR 0076).
   const keysSecret = "PROVIDER_KEYS_SECRET";
   const storedKeysSecret = secretValues("prod", [keysSecret]);
   if (!storedKeysSecret) {

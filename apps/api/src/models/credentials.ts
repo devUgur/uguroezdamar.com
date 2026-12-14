@@ -79,11 +79,20 @@ export function keyStoreConfigured(env: Env): boolean {
   return Boolean(env.PROVIDER_KEYS_SECRET && env.PROVIDER_KEYS_SECRET.length >= 32);
 }
 
+/** A rotation is under way (ADR 0076): the secret before it is still set, for reading what was sealed under it. */
+export function previousKeyConfigured(env: Env): boolean {
+  return Boolean(env.PROVIDER_KEYS_SECRET_PREVIOUS && env.PROVIDER_KEYS_SECRET_PREVIOUS.length >= 32 && env.PROVIDER_KEYS_SECRET_PREVIOUS !== env.PROVIDER_KEYS_SECRET);
+}
+
+/** Which secret a key is derived from: the one everything is written with, or the one before a rotation. */
+export type KeyGeneration = "current" | "previous";
+
 const encoder = new TextEncoder();
 
-async function tenantKey(env: Env, tenantId: string): Promise<CryptoKey> {
+async function tenantKey(env: Env, tenantId: string, generation: KeyGeneration = "current"): Promise<CryptoKey> {
   if (!keyStoreConfigured(env)) throw new CredentialError("Die Schlüsselablage ist nicht eingerichtet (PROVIDER_KEYS_SECRET fehlt).", 503);
-  const base = await crypto.subtle.importKey("raw", encoder.encode(env.PROVIDER_KEYS_SECRET), "HKDF", false, ["deriveKey"]);
+  const secret = generation === "current" ? env.PROVIDER_KEYS_SECRET : env.PROVIDER_KEYS_SECRET_PREVIOUS;
+  const base = await crypto.subtle.importKey("raw", encoder.encode(secret), "HKDF", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
     { name: "HKDF", hash: "SHA-256", salt: encoder.encode("uguroezdamar/provider-keys/v1"), info: encoder.encode(`tenant:${tenantId}`) },
     base,
@@ -96,6 +105,7 @@ async function tenantKey(env: Env, tenantId: string): Promise<CryptoKey> {
 const base64 = (bytes: Uint8Array): string => btoa(String.fromCharCode(...bytes));
 const unbase64 = (text: string): Uint8Array => Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
 
+/** Always under the current secret: nothing new is ever sealed with the one before a rotation. */
 export async function encryptSecret(env: Env, tenantId: string, providerId: string, plaintext: string): Promise<{ ciphertext: string; iv: string }> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const sealed = await crypto.subtle.encrypt(
@@ -106,13 +116,48 @@ export async function encryptSecret(env: Env, tenantId: string, providerId: stri
   return { ciphertext: base64(new Uint8Array(sealed)), iv: base64(iv) };
 }
 
-export async function decryptSecret(env: Env, tenantId: string, providerId: string, sealed: { ciphertext: string; iv: string }): Promise<string> {
+async function decryptWith(env: Env, generation: KeyGeneration, tenantId: string, providerId: string, sealed: { ciphertext: string; iv: string }): Promise<string> {
   const plain = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: unbase64(sealed.iv), additionalData: encoder.encode(`${tenantId}:${providerId}`) },
-    await tenantKey(env, tenantId),
+    await tenantKey(env, tenantId, generation),
     unbase64(sealed.ciphertext),
   );
   return new TextDecoder().decode(plain);
+}
+
+/**
+ * Under the current secret, and during a rotation under the one before it: AES-GCM tells a wrong key apart from a
+ * right one, so trying the second is safe. Throws when neither opens the value.
+ */
+export async function decryptSecret(env: Env, tenantId: string, providerId: string, sealed: { ciphertext: string; iv: string }): Promise<string> {
+  try {
+    return await decryptWith(env, "current", tenantId, providerId, sealed);
+  } catch (error) {
+    if (!previousKeyConfigured(env)) throw error;
+    return decryptWith(env, "previous", tenantId, providerId, sealed);
+  }
+}
+
+/** What a rotation finds in one sealed value. `sealed` only for one under the previous secret: the same value, re-sealed. */
+export interface Resealed {
+  state: KeyGeneration | "unreadable";
+  sealed?: { ciphertext: string; iv: string };
+}
+
+/** Says which secret a value is sealed under and, for the previous one, seals it again under the current. */
+export async function resealSecret(env: Env, tenantId: string, providerId: string, sealed: { ciphertext: string; iv: string }): Promise<Resealed> {
+  try {
+    await decryptWith(env, "current", tenantId, providerId, sealed);
+    return { state: "current" };
+  } catch {
+    if (!previousKeyConfigured(env)) return { state: "unreadable" };
+  }
+  try {
+    const plain = await decryptWith(env, "previous", tenantId, providerId, sealed);
+    return { state: "previous", sealed: await encryptSecret(env, tenantId, providerId, plain) };
+  } catch {
+    return { state: "unreadable" };
+  }
 }
 
 function toStored(row: CredentialRow): StoredCredential {

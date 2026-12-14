@@ -134,6 +134,7 @@ Jeder Push auf `dev`, der `apps/api/**` ändert, deployt nach Dev; der Merge `de
 | `VOICE_TICKET_SECRET` | Repository, erzeugt von `pnpm ugur api secrets --apply`, Quelle in Infisical (prod), gleicher Wert im Modal-Secret `uguroezdamar-voice` | nein | signiert die Tickets für Gespräche mit menschlicher Stimme; ohne ihn bleiben beide Spuren aus, ohne `VOICE_URL` das Plaudern, ohne `VOICE_SPEECH_URL` die Stimme des Agenten selbst |
 | `AGENT_CF_PREVIEW_TOKEN` | Repository, Sicherung in Infisical (prod) | nein | Preview-Uploads der Workstations (Workers Scripts: Edit); bleibt im Worker ([ADR 0036](../../docs/architecture/decisions/0036-isolated-workstations-and-previews.md)) |
 | `PROVIDER_KEYS_SECRET` | Repository, erzeugt von `pnpm ugur api secrets --apply`, Sicherung in Infisical (prod) | für `/models` | verschlüsselt die im Portal hinterlegten Modellschlüssel; nie rotieren |
+| `PROVIDER_KEYS_SECRET_PREVIOUS` | Repository und Infisical (prod), nur während eines Wechsels (`pnpm ugur api keys`, ADR 0076) | nein | der Schlüssel davor: Mit ihm wird nur gelesen, bis alles neu versiegelt ist |
 
 `pnpm ugur api secrets` zeigt, was gesetzt ist (nur Namen). Mit `--apply` erzeugt der Befehl je Stage ein Service-Token und setzt es in GitHub und Infisical, setzt `API_URL` in Infisical, fragt die optionalen Schlüssel verdeckt ab und startet den Dev-Deploy. Danach übernimmt `pnpm ugur hosting env --stage dev --apply` die Portal-Werte in Vercel (Preview).
 

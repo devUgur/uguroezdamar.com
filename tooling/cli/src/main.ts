@@ -23,6 +23,7 @@ import { traceDelivery, traceStatus, traceSync } from "./commands/trace-status.t
 import { autopilot } from "./commands/autopilot.ts";
 import { report } from "./commands/report.ts";
 import { vars } from "./commands/vars.ts";
+import { apiKeys } from "./commands/api-keys.ts";
 import { smoke } from "./commands/smoke.ts";
 import { run } from "./lib/exec.ts";
 import { accessHint, withSecrets } from "./lib/infisical.ts";
@@ -107,6 +108,7 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
   vars backup init|ls|now|pull|verify|restore  Backups of the vault, sealed to the owner's key file (ADR 0075)
   api secrets [--apply]      Secrets of the agent API (names only); --apply creates one service token per
       [--rotate]             stage in GitHub and Infisical, sets API_URL, asks for optional keys, deploys dev
+  api keys status|begin|rotate|finish  Replace PROVIDER_KEYS_SECRET without losing a stored value (ADR 0076)
   db provision [--apply]     Neon project, a branch per stage, connection strings → Infisical
   db generate | check        Create a migration / verify none is missing (offline)
   db migrate | studio        Apply migrations / open Drizzle Studio on --stage
@@ -243,6 +245,8 @@ async function main(): Promise<number> {
       return githubAutolinks(stage, values.apply);
     case "api secrets":
       return apiSecrets(values.apply, values.rotate);
+    case "api keys":
+      return apiKeys(positionals[2], values.stage ? [stage] : (Object.keys(STAGES) as Stage[]), values.apply);
     case "secrets audit":
       return secretsAudit(stage);
     case "secrets prune":
