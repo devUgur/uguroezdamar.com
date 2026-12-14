@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
  * no agent runtime and no MCP server imports it.
  */
 const apiSource = resolve(import.meta.dirname, "../apps/api/src");
-const VAULT_TABLES = ["variables", "variable_versions", "variable_groups", "project_variable_groups", "variable_audit", "variable_tokens"];
+const VAULT_TABLES = ["variables", "variable_versions", "variable_groups", "project_variable_groups", "variable_audit", "variable_tokens", "vault_backup_recipients", "vault_backups"];
 const TABLE_REFERENCE = new RegExp(`\\b(?:FROM|JOIN|UPDATE|INTO)\\s+(?:${VAULT_TABLES.join("|")})\\b`);
 
 function files(dir: string): string[] {
@@ -29,7 +29,20 @@ describe("the vault's boundary", () => {
 
   it("is imported by the HTTP entry and the factory's one door, and by nothing an agent runs", () => {
     const importers = sources.filter(({ path, text }) => !path.startsWith("variables/") && /from\s+"[^"]*\/variables\/[^"]+"/.test(text)).map(({ path }) => path);
-    expect(importers).toEqual(["factory/vault.ts", "index.ts"]);
+    expect(importers).toEqual(["factory/vault.ts", "index.ts", "maintenance.ts"]);
+    // The clock reaches the vault for one thing: the daily backup, which leaves the API sealed (ADR 0075).
+    const clock = sources.find((source) => source.path === "maintenance.ts")?.text ?? "";
+    expect([...clock.matchAll(/import \{([^}]*)\} from "\.\/variables\/[^"]+"/g)].map((match) => (match[1] ?? "").trim())).toEqual(["backupDaily"]);
+  });
+
+  it("opens values for a backup in one place, and hands them to the sealing alone", () => {
+    const backup = sources.find((source) => source.path === "variables/backup.ts")?.text ?? "";
+    // Readable values exist inside payloadOf; what leaves createBackup is the sealed envelope.
+    expect(backup.match(/\bpayloadOf\(/g)).toHaveLength(2);
+    expect(backup).toMatch(/await sealBackup\(recipient, meta, payload\)/);
+    expect(backup).not.toMatch(/FILES\.put\([^)]*payload/);
+    const routes = sources.find((source) => source.path === "variables/routes.ts")?.text ?? "";
+    expect(routes).not.toMatch(/openBackup|payloadOf/);
   });
 
   it("lets the factory read a value in its teardown alone, and no agent reach the factory", () => {

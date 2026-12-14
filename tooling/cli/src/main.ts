@@ -104,6 +104,7 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
   vars run <p> <stufe> -- <cmd>  Run a command with the stage's variables, for that process only
   vars import <p> <stufe>    NAME=value lines from stdin (--apply)
   vars token ls|create|revoke <p>  Read tokens for CI: one project, one stage (pnpm ugur vars for details)
+  vars backup init|ls|now|pull|verify|restore  Backups of the vault, sealed to the owner's key file (ADR 0075)
   api secrets [--apply]      Secrets of the agent API (names only); --apply creates one service token per
       [--rotate]             stage in GitHub and Infisical, sets API_URL, asks for optional keys, deploys dev
   db provision [--apply]     Neon project, a branch per stage, connection strings → Infisical
@@ -150,6 +151,9 @@ const { values, positionals } = parseArgs({
     test: { type: "boolean", default: false },
     days: { type: "string" },
     repo: { type: "string" },
+    key: { type: "string" },
+    file: { type: "string" },
+    out: { type: "string" },
     help: { type: "boolean", short: "h", default: false },
   },
 });
@@ -174,7 +178,7 @@ async function main(): Promise<number> {
   if (command === "hooks") return hooks(sub, values.replace);
   if (command === "autopilot") return autopilot(stage, sub, positionals[2], positionals[3]);
   if (command === "report") return report(stage, sub, values.days);
-  if (command === "vars") return vars(stage, positionals.slice(1), passthrough, { plain: values.plain, test: values.test, apply: values.apply, days: values.days, repo: values.repo });
+  if (command === "vars") return vars(stage, positionals.slice(1), passthrough, { plain: values.plain, test: values.test, apply: values.apply, days: values.days, repo: values.repo, key: values.key, file: values.file, out: values.out });
   switch (`${command} ${sub ?? ""}`.trim()) {
     case "setup":
       return setup({ relink: values.relink, check: values.check, skipNode: values["skip-node"], stage });

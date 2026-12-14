@@ -1336,6 +1336,32 @@ CREATE TABLE variables (
   updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
 );
 
+CREATE TABLE vault_backup_recipients (
+  tenant_id TEXT PRIMARY KEY REFERENCES tenants(id),
+  
+  public_key TEXT NOT NULL,
+  
+  fingerprint TEXT NOT NULL,
+  set_by TEXT,
+  set_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
+);
+
+CREATE TABLE vault_backups (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL REFERENCES tenants(id),
+  blob_key TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  origin TEXT NOT NULL CHECK (origin IN ('schedule', 'owner')),
+  variable_count BIGINT NOT NULL DEFAULT 0,
+  version_count BIGINT NOT NULL DEFAULT 0,
+  group_count BIGINT NOT NULL DEFAULT 0,
+  bytes BIGINT NOT NULL DEFAULT 0,
+  
+  digest TEXT NOT NULL,
+  created_by TEXT,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
+);
+
 CREATE TABLE work_limits (
   tenant_id TEXT NOT NULL REFERENCES tenants(id),
   scope TEXT NOT NULL CHECK (scope IN ('tenant', 'project')),
@@ -1519,6 +1545,7 @@ CREATE UNIQUE INDEX idx_variable_tokens_hash ON variable_tokens(token_hash);
 CREATE INDEX idx_variable_tokens_project ON variable_tokens(tenant_id, project_id, revoked_at);
 CREATE UNIQUE INDEX idx_variable_versions_variable ON variable_versions(tenant_id, variable_id, version);
 CREATE UNIQUE INDEX idx_variables_owner ON variables(tenant_id, owner_kind, owner_id, name, stage);
+CREATE INDEX idx_vault_backups_tenant ON vault_backups(tenant_id, created_at);
 CREATE UNIQUE INDEX idx_workflow_runs_open_task ON workflow_runs(tenant_id, task_id) WHERE status IN ('running', 'waiting_owner', 'awaiting_acceptance');
 CREATE INDEX idx_workflow_runs_tenant_updated ON workflow_runs(tenant_id, updated_at DESC);
 CREATE INDEX idx_workflow_steps_run ON workflow_steps(tenant_id, run_id, started_at);

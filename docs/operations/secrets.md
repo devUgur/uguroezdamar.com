@@ -148,6 +148,25 @@ Die Antwort ist `{ project, stage, variables: { NAME: wert } }`. Die zweite Zeil
 
 **Der Schlüssel.** Der Tresor leitet seinen Schlüssel je Mandant aus `PROVIDER_KEYS_SECRET` ab, demselben Worker-Secret wie die Schlüssel der Modellanbieter. `pnpm ugur api secrets --apply` erzeugt es einmal, legt es in Infisical (`prod`) und als GitHub-Actions-Secret ab und erneuert es nie, auch nicht mit `--rotate`. Fehlt es im Worker, antwortet der Tresor mit 503 und legt nichts ab; dann kopiert derselbe Befehl den Wert aus Infisical zurück nach GitHub, und der nächste Deploy setzt ihn. **Geht der Wert auch in Infisical verloren oder wird er ersetzt, ist kein Wert im Tresor mehr lesbar:** Namen, Stufen und Protokoll bleiben, jede Variable muss neu gesetzt werden (`vars set` oder `vars import`), und die alten Fassungen lassen sich nicht mehr aufdecken. Einen Befehl, der beim Wechsel des Schlüssels alle Werte neu verschlüsselt, gibt es noch nicht (`key_version` ist dafür an jeder Zeile vorbereitet).
 
+### Sicherungen des Tresors
+
+Einmal am Tag schreibt die API je Mandant eine Sicherung aller Variablen in den Blob-Speicher (R2), versiegelt für den Schlüssel des Owners ([ADR 0075](../architecture/decisions/0075-vault-backups.md)). Die API kann sie nicht öffnen; das kann nur, wer Schlüsseldatei und Kennwort hat.
+
+| Befehl | Wirkung |
+| --- | --- |
+| `pnpm ugur vars backup init --key <datei> --apply` | legt die Schlüsseldatei an, falls sie fehlt (fragt das Kennwort verdeckt ab), und hinterlegt ihren öffentlichen Schlüssel bei der API von `--stage`. Dieselbe Datei gilt für Dev und Produktion: einmal je Stufe ausführen |
+| `pnpm ugur vars backup ls` | Sicherungen der Stufe und der Schlüssel, für den sie versiegelt sind |
+| `pnpm ugur vars backup now --apply` | jetzt eine Sicherung schreiben |
+| `pnpm ugur vars backup pull [<id>] --out <datei>` | versiegelte Kopie auf die Platte, für einen zweiten Ort außerhalb von Cloudflare |
+| `pnpm ugur vars backup verify [<id>] --key <datei> [--file <sicherung>]` | öffnet eine Sicherung und vergleicht sie mit dem Tresor nach Name, Stufe und Fassung; zeigt nie einen Wert |
+| `pnpm ugur vars backup restore [<id>] --key <datei> [--file <sicherung>] [--apply]` | setzt jeden Wert der Sicherung neu; ohne `--apply` nur die Liste der Schritte. Löscht nichts |
+
+**Die Schlüsseldatei** liegt außerhalb jedes Repositories (die CLI lehnt einen Pfad im Repository ab), mit einer Kopie an einem zweiten sicheren Ort, das Kennwort im Passwortmanager. Ohne beides öffnet niemand eine Sicherung, auch die Plattform nicht.
+
+**Nach einem Verlust** (Datenbank weg oder `PROVIDER_KEYS_SECRET` verloren): API mit neuem Secret und leerem Tresor ausliefern, Projekte anlegen, dann `pnpm ugur vars backup restore --key <datei> --apply`. Ist auch das Verzeichnis der Sicherungen weg, die Datei aus R2 holen (`pnpm exec wrangler r2 object get uguroezdamar/vault-backups/<stufe>/<mandant>/<name>.json --file <ziel> --remote`, im Dashboard unter R2 nach dem Präfix `vault-backups/` suchen) und mit `--file` zurückspielen. Lese-Tokens werden danach neu ausgestellt.
+
+**Aufbewahrt** werden die neuesten 30 Sicherungen und die erste jedes der letzten 12 Monate.
+
 ## Rotation und Vorfälle
 
 - Eigene Zufallswerte (`ADMIN_API_KEY`, `CONTACT_RATE_LIMIT_SECRET`, `CRON_SECRET`): `pnpm ugur secrets generate --rotate --apply`, je Stage, soweit dort deklariert. `CRON_SECRET` gilt nur für `prod`; nach einer Rotation muss `pnpm ugur hosting env --stage prod --apply` vor dem nächsten Cron-Aufruf ausgeführt werden.

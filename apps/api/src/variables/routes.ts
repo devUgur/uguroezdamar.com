@@ -1,6 +1,7 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
+import { createBackup, listBackups, readBackup, recipientOf, setRecipient } from "./backup.ts";
 import { VaultError } from "./crypto.ts";
 import { createGroup, deleteGroup, listGroups, setProjectGroups, updateGroup } from "./groups.ts";
 import { deleteVariable, deliver, diffStages, listAudit, listOwn, listVersions, ownerName, projectVariables, restoreVersion, revealVariable, setVariable, stageOf, STAGES, targetOf, TARGETS, type Kind, type Owner, type Stage } from "./store.ts";
@@ -155,14 +156,39 @@ async function projectRoutes(request: Request, env: Env, caller: Caller, project
   return ownerRoutes(request, env, caller, owner, rest, url);
 }
 
+const BACKUP_PATH = /^\/api\/variables\/backups(?:\/(recipient|[0-9a-f-]{36}))?$/;
+
+/**
+ * Backups (ADR 0075). No answer here holds a readable value: a backup leaves the API sealed to a key whose private
+ * half the API never had.
+ */
+async function backupRoutes(request: Request, env: Env, caller: Caller, part: string): Promise<Response | null> {
+  const method = request.method;
+  const tenantId = caller.tenantId;
+  if (!part) {
+    if (method === "GET") return json({ recipient: await recipientOf(env, tenantId), backups: await listBackups(env, tenantId) });
+    if (method === "POST") return json(await createBackup(env, tenantId, caller.actor, "owner"), 201);
+    return null;
+  }
+  if (part === "recipient") {
+    if (method !== "PUT") return null;
+    return json(await setRecipient(env, tenantId, caller.actor, (await bodyOf(request)).publicKey));
+  }
+  if (method !== "GET") return null;
+  const file = await readBackup(env, tenantId, part);
+  return file === null ? json({ error: "Sicherung nicht gefunden." }, 404) : new Response(file, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+}
+
 export async function handleVariables(request: Request, env: Env, caller: Caller, path: string, url: URL): Promise<Response | null> {
   const project = path.match(PROJECT_PATH);
   const group = project ? null : path.match(GROUP_PATH);
-  if (!project && !group) return null;
+  const backup = project || group ? null : path.match(BACKUP_PATH);
+  if (!project && !group && !backup) return null;
   if (!caller.scopes.includes(VARIABLES_WRITE)) return json({ error: "Variablen sieht und ändert nur der Owner." }, 403);
   const method = request.method;
   const tenantId = caller.tenantId;
   try {
+    if (backup) return await backupRoutes(request, env, caller, backup[1] ?? "");
     if (project) return await projectRoutes(request, env, caller, project[1] ?? "", project[2] ?? "", project[3] ?? "", url);
 
     const [, groupId, variables, rest = ""] = group ?? [];

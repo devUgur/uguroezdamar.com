@@ -1,6 +1,6 @@
 # ViralSync in den Tresor der Plattform
 
-- **Stand:** Entwurf vom 14.12.2026, am selben Tag vom Owner entschieden (Abschnitt 8): ViralSync bleibt vorerst in Infisical. Gebaut wird zuerst, was die Plattform unabhängig macht (Abschnitt 9). Nichts davon ist bisher gebaut.
+- **Stand:** Entwurf vom 14.12.2026, am selben Tag vom Owner entschieden (Abschnitt 8): ViralSync bleibt vorerst in Infisical. Gebaut wird zuerst, was die Plattform unabhängig macht (Abschnitt 9). Gebaut ist davon B1, noch nicht ausgeliefert.
 - **Bezug:** [ADR 0065](../architecture/decisions/0065-project-variables-vault.md) (Tresor), [ADR 0074](../architecture/decisions/0074-environment-profile-per-project.md) (Umgebungsprofil), [ADR 0023](../architecture/decisions/0023-cloudflare-dns-and-account-boundaries.md) (Kontogrenzen), [ADR 0072](../architecture/decisions/0072-project-factory-and-state-after-deployment.md) (Variablen per OIDC)
 - **Ziel:** Eine Schicht für Variablen und Zugänge aller Projekte. ViralSync wechselt von `mode: own` mit eigenem Infisical-Projekt zu Variablen im Tresor der Plattform. Infisical bleibt nur für die Startgeheimnisse der Plattform selbst.
 
@@ -116,7 +116,7 @@ Jeder Baustein nützt allen Projekten der Plattform, nicht nur ViralSync. Reihen
 
 | Nr. | Baustein | Was er löst | Braucht vom Owner |
 | --- | --- | --- | --- |
-| B1 | **Sicherung des Tresors:** verschlüsselter Export aller Variablen eines Mandanten und Wiederherstellung daraus, mit Probe | Heute gibt es keine Sicherung. Geht `PROVIDER_KEYS_SECRET` oder die Datenbank verloren, sind alle Werte weg (L7). | einen Ort für die Sicherung und ein Kennwort dafür |
+| B1 | **Sicherung des Tresors** (gebaut am 14.12.2026, [ADR 0075](../architecture/decisions/0075-vault-backups.md); Ausliefern, Einrichten und Probe offen): verschlüsselter Export aller Variablen eines Mandanten und Wiederherstellung daraus, mit Probe | Heute gibt es keine Sicherung. Geht `PROVIDER_KEYS_SECRET` oder die Datenbank verloren, sind alle Werte weg (L7). | Ort entschieden: R2. Einmal `pnpm ugur vars backup init` mit einem Kennwort |
 | B2 | **Schlüsselwechsel:** ein zweiter Schlüssel neben dem alten, Neuverschlüsseln aller Zeilen, dann der alte weg | `PROVIDER_KEYS_SECRET` schützt nicht nur den Tresor, sondern auch die Schlüssel der Modellanbieter, die GitHub App, Werkzeug-Server, Push und Rechner-Zugänge. Er lässt sich heute nicht wechseln, ohne alles unlesbar zu machen (L2). | einmal einen neuen Schlüssel setzen |
 | B3 | **Abgleich zu Hostern:** Variablen einer Stufe aus dem Tresor in ein Vercel-Projekt schreiben, mit Trockenlauf und Protokoll | Projekte auf Vercel pflegen ihre Variablen sonst von Hand an zwei Orten (L1). | ein Vercel-Token je Team, im Tresor abgelegt |
 | B4 | **Lese-Zugang für andere Repositories:** kleines Modul, das mit einem Lese-Token die Variablen einer Stufe holt und einen Befehl damit startet | Projekte außerhalb dieses Repositories können den Tresor heute nur über GitHub Actions nutzen (L5). | nichts |

@@ -10,6 +10,7 @@ import { releaseOrphanTickets } from "./workflow/orphans.ts";
 import { wakeQuietRuns } from "./runtime/quiet-runs.ts";
 import { pushTick } from "./notify/push.ts";
 import { closeAbandonedRuns } from "./usage/ledger.ts";
+import { backupDaily } from "./variables/backup.ts";
 
 /**
  * What the host's clock does regularly: a cron trigger on Cloudflare, the sweep on a Node host. Kept small on purpose,
@@ -65,6 +66,8 @@ export async function runMaintenance(env: Env): Promise<{ expiredApprovals: numb
   });
   // Once a day: searches after which an agent still read files become questions for the retrieval collection (W1).
   const retrievalProposals = await guarded("retrieval proposals", () => proposeDaily(env));
+  // Once a day: the vault of every tenant that set a recipient goes into the blob store, sealed (ADR 0075).
+  await guarded("vault backup", () => backupDaily(env));
   // Tickets left in QA by a flow that ended: they looked busy and held back every next step of their project.
   const orphansReleased = await releaseOrphanTickets(env).catch((error: unknown) => {
     console.error("[workflow] orphan tickets not released", error instanceof Error ? error.message : error);

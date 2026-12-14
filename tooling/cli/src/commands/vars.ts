@@ -2,6 +2,7 @@ import { agentApi } from "../lib/agent-api.ts";
 import { run } from "../lib/exec.ts";
 import { askHidden } from "../lib/prompt.ts";
 import type { Stage } from "../lib/stages.ts";
+import { varsBackup } from "./vars-backup.ts";
 
 /**
  * `pnpm ugur vars …` (ADR 0065): the variables of the projects the agents work on, kept in the vault of the agent API.
@@ -24,6 +25,7 @@ const USAGE = `Usage: pnpm ugur vars <command> [--stage dev|prod]
                                         Creates a token and stores it as the Actions secret UGUR_VARS_TOKEN_<STUFE>
                                         of that repository; it is never shown here (the Office shows one once)
   token revoke <projekt> <id> --apply
+  backup init|ls|now|pull|verify|restore  Backups of the whole vault, sealed (pnpm ugur vars backup for details)
 
   <stufe>: all | development | preview | production (dev and prod are understood)`;
 
@@ -102,11 +104,15 @@ interface Options {
   apply: boolean;
   days?: string;
   repo?: string;
+  key?: string;
+  file?: string;
+  out?: string;
 }
 
 export async function vars(stage: Stage, words: string[], passthrough: string[], options: Options): Promise<number> {
   const [action, ...rest] = words;
   if (action === "token") return tokens(stage, rest, options);
+  if (action === "backup") return varsBackup(stage, rest, options);
   if (!action || !["ls", "set", "rm", "diff", "run", "import"].includes(action)) {
     console.error(USAGE);
     return 1;
