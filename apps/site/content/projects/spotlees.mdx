@@ -1,0 +1,78 @@
+---
+# Draft, not approved by the owner yet. Freelance work from 2024, rebuilt as a demo in 2026.
+# The live link is added once the dev Worker exists. No contact data of the business, no original photos.
+title: Spotlees Facility Management
+summary: A website for a building-cleaning company in Dortmund, built with Nuxt in 2024 and rebuilt in 2026 as a static Next.js demo with a clear concept, design tokens and a guided quote request.
+category: Business website
+status: active
+role: Freelance web developer
+contributions:
+  - Built the original 2024 site alone, with Nuxt 3, TypeScript, Tailwind CSS and an Express mail server for the contact form.
+  - Rebuilt it in 2026 around a written concept, with services grouped by kind of object, one content source and a quote request reachable from every page.
+  - Replaced three animation libraries with one reveal component that respects reduced motion, and removed tracking, unlicensed images and a committed mailbox password.
+featured: false
+displayOrder: 40
+draft: true
+technologies:
+  - TypeScript
+  - Next.js
+  - React
+  - Tailwind CSS
+  - Cloudflare Workers
+  - Nuxt 3 (2024)
+  - Express (2024)
+period:
+  from: 2024
+  to: 2026
+links:
+  github: https://github.com/devUgur/spotlees.de
+repositoryVisibility: public
+updatedAt: 2026-12-14
+---
+
+## Challenge
+
+A cleaning company is chosen on trust, and its customers come with a concrete object in mind: an
+office, a practice, a stairwell. The 2024 site listed eight services as equal cards in a grey
+look and sent visitors to a separate contact page. It worked, but it did not lead anyone to the
+one thing the business needs: a request for a quote.
+
+## The 2024 site
+
+I built the first version in a few days as a freelance project:
+
+- **Front end:** Nuxt 3 with TypeScript, Pinia and Tailwind CSS, prerendered home page, a detail page per service generated from one JSON file.
+- **Contact:** a validated form posting to an Express server that rendered a Handlebars template and sent mail over SMTP, with a rate limit per IP address and restricted CORS.
+- **Delivery:** Jenkins pipeline and PM2 on a server.
+
+It was the first of my client sites that was complete end to end, legal pages included.
+
+## The 2026 rebuild
+
+The rebuild keeps the content and starts from a written concept: who is looking, with which
+concern, and what should happen within ten seconds.
+
+- **Structure:** services are grouped by kind of object (interiors, facade and outdoor areas, around the building), each with its own page for scope and typical rhythm.
+- **Main action:** a quote request with a few fields (kind of object, approximate area, rhythm, place), reachable from every page and preselected on each service page.
+- **Design tokens:** petrol as a calm brand colour, lemon for the main action only, a serif for headlines and a clear sans for text, all defined once with their reasoning.
+- **Motion:** one reveal component for the whole site, using only transform and opacity, switched off for reduced motion.
+- **Content as data:** pages, footer and structured data read the same content files; tests check slugs, completeness and groups.
+
+## What changed, layer by layer
+
+| Layer | 2024 | 2026 |
+| --- | --- | --- |
+| Framework | Nuxt 3, Vue, Pinia | Next.js App Router, React, static export |
+| Form | No labels, result through an alert | Label per field, errors at the field, result as text, honeypot |
+| Animation | Three libraries, logic per component | One component, reduced motion respected |
+| Images | Unlicensed and AI images up to 2.8 MB | No photos, one illustration in HTML and CSS |
+| Accessibility | No alt texts, language not set | Language set, skip link, visible focus, 44 px targets |
+| Privacy | Analytics without consent | No tracking, no third-party services |
+| Delivery | Jenkins and PM2 on a server | Static files on Cloudflare Workers |
+
+## Status
+
+The rebuild is a portfolio demo and not the company's official site: it is excluded from search
+engines, sends nothing and shows no contact data of the business. The service texts on scope and
+rhythm were written for the demo and are not confirmed by the company. The 2024 code stays in
+the repository under `legacy/` for comparison.
