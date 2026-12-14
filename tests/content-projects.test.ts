@@ -31,6 +31,9 @@ describe("project content", () => {
     expect(preview(false)).toBe(true);
     expect(preview({ url: "https://example.com" })).toBe(false);
     expect(preview(true)).toBe(false);
+    expect(preview({ devUrl: "https://dev.viralsync-marketing.pages.dev" })).toBe(true);
+    expect(preview({ devUrl: "https://example.com" })).toBe(false);
+    expect(preview({})).toBe(false);
   });
 
   it("parses every file in content/projects", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { framingAllowed, isPreviewUrl, portfolioOrigin, previewReachable, previewUrl } from "../apps/site/src/content/preview";
+import { framingAllowed, isPreviewUrl, portfolioOrigin, portfolioStage, previewReachable, previewUrl } from "../apps/site/src/content/preview";
 
 const demo = "https://spotlees-demo-dev.uguroezdamar.workers.dev";
 const site = "https://uguroezdamar.com";
@@ -30,14 +30,30 @@ describe("live project preview", () => {
   });
 
   it("takes the preview from the live link without configuration", () => {
-    expect(previewUrl({ links: { live: demo } })).toBe(demo);
-    expect(previewUrl({ links: {} })).toBeNull();
-    expect(previewUrl({ links: { live: "https://example.com" } })).toBeNull();
+    expect(previewUrl({ links: { live: demo } }, "production")).toBe(demo);
+    expect(previewUrl({ links: { live: demo } }, "development")).toBe(demo);
+    expect(previewUrl({ links: {} }, "production")).toBeNull();
+    expect(previewUrl({ links: { live: "https://example.com" } }, "production")).toBeNull();
   });
 
   it("lets a project name another deployment or keep its cover image", () => {
-    expect(previewUrl({ preview: { url: demo }, links: { live: "https://example.com" } })).toBe(demo);
-    expect(previewUrl({ preview: false, links: { live: demo } })).toBeNull();
+    expect(previewUrl({ preview: { url: demo }, links: { live: "https://example.com" } }, "production")).toBe(demo);
+    expect(previewUrl({ preview: false, links: { live: demo } }, "development")).toBeNull();
+  });
+
+  it("shows a project's dev deployment while the portfolio runs in development", () => {
+    const viralsync = { preview: { devUrl: "https://dev.viralsync-marketing.pages.dev" }, links: { live: "https://viralsync.io" } };
+    expect(previewUrl(viralsync, "development")).toBe("https://dev.viralsync-marketing.pages.dev");
+    expect(previewUrl(viralsync, "production")).toBe("https://viralsync.io");
+    expect(isPreviewUrl("https://dev.viralsync-marketing.pages.dev")).toBe(true);
+    expect(isPreviewUrl("https://other.pages.dev")).toBe(false);
+  });
+
+  it("counts a Vercel preview and a local server as development", () => {
+    expect(portfolioStage({ NODE_ENV: "production", VERCEL_ENV: "production" })).toBe("production");
+    expect(portfolioStage({ NODE_ENV: "production" })).toBe("production");
+    expect(portfolioStage({ NODE_ENV: "production", VERCEL_ENV: "preview" })).toBe("development");
+    expect(portfolioStage({ NODE_ENV: "development" })).toBe("development");
   });
 
   it("shows the frame when the deployment answers and may be framed", async () => {

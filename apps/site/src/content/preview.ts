@@ -8,7 +8,7 @@ import "server-only";
  */
 export const PREVIEW_HOSTS = {
   /** The host itself. */
-  exact: ["viralsync.io"],
+  exact: ["viralsync.io", "dev.viralsync-marketing.pages.dev"],
   /** Every host below it: the platform's dev and production Workers, and the owner's subdomains. */
   below: ["uguroezdamar.workers.dev", "uguroezdamar.com", "viralsync.io"],
 } as const;
@@ -25,19 +25,29 @@ export function isPreviewUrl(value: string): boolean {
 
 /** What a project says about itself, as far as the preview needs it. */
 export interface PreviewSource {
-  preview?: false | { url: string };
+  preview?: false | { url?: string; devUrl?: string };
   links: { live?: string };
+}
+
+/** Production is the public site; a Vercel preview and a local server are development. */
+export type PortfolioStage = "production" | "development";
+
+export function portfolioStage(env: NodeJS.ProcessEnv = process.env): PortfolioStage {
+  if (env.NODE_ENV !== "production") return "development";
+  return env.VERCEL_ENV && env.VERCEL_ENV !== "production" ? "development" : "production";
 }
 
 /**
  * The address a project's preview loads, or null. Nothing has to be configured: a project whose live link is on one
- * of the owner's hosts is shown live. `preview.url` names another address (a demo beside a production site),
- * `preview: false` keeps the cover image.
+ * of the owner's hosts is shown live. `preview.url` names another address, `preview.devUrl` the project's own dev
+ * deployment, which the portfolio shows while it runs in development itself, and `preview: false` keeps the cover
+ * image.
  */
-export function previewUrl(project: PreviewSource): string | null {
+export function previewUrl(project: PreviewSource, stage: PortfolioStage = portfolioStage()): string | null {
   if (project.preview === false) return null;
-  if (project.preview) return project.preview.url;
-  return project.links.live && isPreviewUrl(project.links.live) ? project.links.live : null;
+  const live = project.links.live && isPreviewUrl(project.links.live) ? project.links.live : null;
+  const production = project.preview?.url ?? live;
+  return stage === "development" ? (project.preview?.devUrl ?? production) : production;
 }
 
 /** How long one answer about a deployment stands before the page asks again. */

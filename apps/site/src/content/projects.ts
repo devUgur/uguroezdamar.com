@@ -6,6 +6,7 @@ import { z } from "zod";
 import { contentDir, readContentFiles } from "./mdx";
 import { isPreviewUrl } from "./preview";
 
+const previewAddress = z.url().refine(isPreviewUrl, "only an https address on one of the owner's hosts may be embedded");
 const year = z.number().int().min(1990).max(2100);
 
 /**
@@ -47,11 +48,17 @@ export const ProjectFrontmatterSchema = z
       })
       .optional(),
     /**
-     * The live preview in the cover. Left out, the live link is shown when it is on one of the owner's hosts;
-     * `url` names another deployment, `false` keeps the cover image. See `preview.ts`.
+     * The live preview in the cover. Left out, the live link is shown when it is on one of the owner's hosts.
+     * `url` names another deployment, `devUrl` the project's dev deployment (shown while the portfolio itself runs
+     * locally or as a preview), `false` keeps the cover image. See `preview.ts`.
      */
     preview: z
-      .union([z.literal(false), z.strictObject({ url: z.url().refine(isPreviewUrl, "only an https address on one of the owner's hosts may be embedded") })])
+      .union([
+        z.literal(false),
+        z
+          .strictObject({ url: previewAddress.optional(), devUrl: previewAddress.optional() })
+          .refine((preview) => preview.url || preview.devUrl, "name `url`, `devUrl` or both"),
+      ])
       .optional(),
     repositoryVisibility: z.enum(["public", "private", "none"]),
     /** Import provenance for a GitHub-generated draft; not rendered by the site. */
