@@ -1,3 +1,4 @@
+import { githubLine } from "../tooling/cli/src/lib/environment-check.ts";
 import { describe, expect, it } from "vitest";
 
 import { parseManifest } from "../apps/api/src/environments/manifest.ts";
@@ -84,5 +85,12 @@ describe("pnpm ugur env check (ADR 0074)", () => {
     const secret = "cf-token-value-123";
     const lines = texts([repo("viralsync.io", product)], probe({ store: () => ({ keys: ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"], cloudflareAccountIs: (id) => id === PRODUCT && secret.length > 0 }) }));
     expect(lines.join("\n")).not.toContain(secret);
+  });
+
+  it("says which GitHub environment reads which stage (ADR 0079)", () => {
+    expect(githubLine({ workflow: ".github/workflows/deploy.yml", development: { environment: "dev", branch: "dev" }, production: { environment: "prod" } })).toBe(
+      "Tresor über GitHub: Umgebung dev auf Branch dev liest development; Umgebung prod auf dem Standard-Branch liest production; lesen darf .github/workflows/deploy.yml",
+    );
+    expect(githubLine({ production: { environment: "live" } })).toBe("Tresor über GitHub: Umgebung live auf dem Standard-Branch liest production; lesen darf der Workflow der Plattform");
   });
 });

@@ -115,6 +115,7 @@ export function checkProjects(repos: RepoFacts[], probe: Probe, stage: CheckStag
     const owner = declaring[0];
     const profile = (owner && isManifest(owner.manifest) && owner.manifest.environment) || PLATFORM_PROFILE;
     lines.push({ ok: null, text: owner ? `Umgebungsprofil aus ${label(owner)}: ${profile.mode}, Auslieferung durch ${profile.deploy === "workflow" ? "den Workflow der Plattform" : "das Projekt selbst"}` : "Kein Umgebungsprofil: läuft nach Art der Plattform (Tresor, Workflow, Dev-Konto der Plattform)" });
+    if (profile.github) lines.push({ ok: null, text: githubLine(profile.github) });
     const dir = (owner ?? members[0])?.dir ?? ".";
     const store = storeLines(profile, stage, dir, named ? project : null, probe);
     lines.push(...store.lines, ...accountLines(profile, dir, store.answer, probe));
@@ -124,3 +125,12 @@ export function checkProjects(repos: RepoFacts[], probe: Probe, stage: CheckStag
 }
 
 export const reportFailed = (reports: ProjectReport[]): boolean => reports.some((report) => report.lines.some((line) => line.ok === false));
+
+/** Which GitHub environment reads which stage of the vault, as the profile declares it (ADR 0079). */
+export function githubLine(github: NonNullable<EnvironmentProfile["github"]>): string {
+  const parts = [
+    github.development ? `Umgebung ${github.development.environment} auf Branch ${github.development.branch} liest development` : null,
+    github.production ? `Umgebung ${github.production.environment} auf dem Standard-Branch liest production` : null,
+  ].filter(Boolean);
+  return `Tresor über GitHub: ${parts.join("; ")}${github.workflow ? `; lesen darf ${github.workflow}` : "; lesen darf der Workflow der Plattform"}`;
+}

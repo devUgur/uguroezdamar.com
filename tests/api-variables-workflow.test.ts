@@ -164,4 +164,74 @@ describe("the vault for the deploy workflow (OIDC)", () => {
     await h.db.exec("UPDATE project_repositories SET status = 'archived' WHERE id = 'r-laden'");
     expect((await read(devRun())).status).toBe(403);
   });
+
+  describe("with the project's own names (ADR 0079)", () => {
+    const OWN = "devUgur/laden/.github/workflows/deploy.yml";
+    const profile = (github: Record<string, unknown>, deploy = "project") => JSON.stringify({ mode: "own", secrets: { store: "vault" }, deploy, github });
+    async function declared(github: Record<string, unknown>, deploy?: string) {
+      const made = await harness();
+      await made.h.db.exec(`INSERT INTO project_manifests (tenant_id, project_id, state, ref, environment) VALUES ('owner', 'laden', 'present', 'main', '${profile(github, deploy)}')`);
+      return made;
+    }
+    const names = { development: { environment: "dev" }, production: { environment: "prod" } };
+    /** A push to dev in the project's own workflow, as GitHub signs it. */
+    const ownRun = (): Record<string, unknown> => ({ ...devRun(), environment: "dev", job_workflow_ref: `${OWN}@refs/heads/dev` });
+
+    it("lets the workflow the profile names read, by the profile's environment names", async () => {
+      const { h, read } = await declared({ workflow: ".github/workflows/deploy.yml", ...names });
+      expect((await read(ownRun())).body).toMatchObject({ project: "laden", stage: "development", variables: { CLOUDFLARE_API_TOKEN: "dev-zugang" } });
+      const production = await read({ ...ownRun(), ref: "refs/heads/main", environment: "Prod", job_workflow_ref: `${OWN}@refs/heads/main` });
+      expect(production.body).toMatchObject({ stage: "production", variables: { CLOUDFLARE_API_TOKEN: "prod-zugang" } });
+      const audit = await h.db.rows<{ actor: string }>("SELECT actor FROM variable_audit WHERE action = 'deliver' AND owner_id = 'laden'");
+      expect(audit.map((row) => row.actor)).toEqual(["workflow:devugur/laden#4711", "workflow:devugur/laden#4711"]);
+    });
+
+    it("gives nothing to another branch, another file, another repository's file, or a pull request", async () => {
+      const { read } = await declared({ workflow: ".github/workflows/deploy.yml", ...names });
+      for (const claims of [
+        // Production's name from the dev branch, and dev's name from the default branch.
+        { environment: "prod" },
+        { ref: "refs/heads/main", job_workflow_ref: `${OWN}@refs/heads/main` },
+        { ref: "refs/heads/agent/ugr-1", environment: "prod", job_workflow_ref: `${OWN}@refs/heads/agent/ugr-1` },
+        // The file taken from another ref than the run's, another file, a file elsewhere.
+        { ref: "refs/heads/main", environment: "prod", job_workflow_ref: `${OWN}@refs/heads/dev` },
+        { job_workflow_ref: "devUgur/laden/.github/workflows/other.yml@refs/heads/dev" },
+        { job_workflow_ref: "someone/else/.github/workflows/deploy.yml@refs/heads/dev" },
+        { ref: "refs/tags/v1", environment: "prod", job_workflow_ref: `${OWN}@refs/tags/v1` },
+        // The platform's endings no longer count once the profile names its own.
+        { environment: "web-dev" },
+        { environment: undefined },
+        // A pull request can change the project's own file: no preview through it.
+        { event_name: "pull_request", ref: "refs/pull/7/merge", job_workflow_ref: `${OWN}@refs/pull/7/merge` },
+      ]) {
+        const refused = await read({ ...ownRun(), ...claims });
+        expect(refused.status, JSON.stringify(claims)).toBe(403);
+        expect(JSON.stringify(refused.body)).not.toContain("zugang");
+      }
+    });
+
+    it("keeps the platform's workflow as the only reader where the profile names no file", async () => {
+      const { read } = await declared({ development: { environment: "staging", branch: "develop" }, production: { environment: "live" } }, "workflow");
+      expect((await read(ownRun())).status).toBe(403);
+      // The platform's workflow reads by the declared names and the declared branch.
+      expect((await read({ ...devRun(), ref: "refs/heads/develop", environment: "staging" })).body).toMatchObject({ stage: "development" });
+      expect((await read({ ...devRun(), ref: "refs/heads/main", environment: "live" })).body).toMatchObject({ stage: "production" });
+      expect((await read({ ...devRun(), environment: "staging" })).status).toBe(403);
+      expect((await read({ ...devRun(), environment: "web-dev" })).status).toBe(403);
+      // A pull request through the platform's workflow still gets the preview.
+      expect((await read({ ...devRun(), event_name: "pull_request", ref: "refs/pull/7/merge", environment: undefined })).body).toMatchObject({ stage: "preview" });
+    });
+
+    it("never lets a dev branch that is the default branch read development", async () => {
+      const { read } = await declared({ workflow: ".github/workflows/deploy.yml", development: { environment: "dev", branch: "main" }, production: { environment: "prod" } });
+      expect((await read({ ...ownRun(), ref: "refs/heads/main", job_workflow_ref: `${OWN}@refs/heads/main` })).status).toBe(403);
+    });
+
+    it("falls back to the platform's rule where the stored profile is broken", async () => {
+      const { h, read } = await harness();
+      await h.db.exec("INSERT INTO project_manifests (tenant_id, project_id, state, ref, environment) VALUES ('owner', 'laden', 'present', 'main', '{\"mode\":\"own\",\"github\":{\"workflow\":\"x\"}}')");
+      expect((await read(ownRun())).status).toBe(403);
+      expect((await read(devRun())).body).toMatchObject({ stage: "development" });
+    });
+  });
 });

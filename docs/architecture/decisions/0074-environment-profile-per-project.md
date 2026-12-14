@@ -104,3 +104,7 @@ Apps auf Cloudflare Pages (bei ViralSync die Marketing- und die Doku-Seite) beko
 - Maschinenidentitäten je Projekt für Agenten und lokale Auslieferung, damit nichts an einer persönlichen Anmeldung hängt. Der Owner legt sie im Tresor des Produkts an; das Profil bekommt dafür bei Bedarf ein Feld.
 - Vercel-Konten werden genannt, aber nicht geprüft.
 - Der Tresor der Plattform wird im Prüfbefehl genannt, aber nicht abgefragt; das leistet `pnpm ugur vars`.
+
+## Nachtrag vom 15.12.2026
+
+Das Profil kennt zusätzlich den Block `github`: welche GitHub-Umgebung zu welcher Stufe des Tresors gehört und welche eigene Workflow-Datei ihn lesen darf ([ADR 0079](0079-vault-stage-from-environment-profile.md)).

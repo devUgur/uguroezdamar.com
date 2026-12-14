@@ -51,6 +51,8 @@ Dass der Tresor die Variablen einer Stufe an das Vercel-Projekt einer App weiter
 
 Dass ein Repository außerhalb der Plattform seine Variablen mit einer kopierten Datei ohne Abhängigkeiten und einem Lese-Token liest, die Werte nur im gestarteten Prozess existieren und das Token aus der Umgebung oder der eigenen Token-Datei des Benutzers kommt, legt [ADR 0078](decisions/0078-vault-client-for-other-repositories.md) fest (gebaut am 14.12.2026, noch nicht ausgeliefert und noch in keinem anderen Repository im Einsatz).
 
+Dass ein Projekt im Umgebungsprofil erklärt, welche seiner GitHub-Umgebungen zu welcher Stufe des Tresors gehört und welche eigene Workflow-Datei lesen darf, während Produktion immer nur der Standard-Branch liest, legt [ADR 0079](decisions/0079-vault-stage-from-environment-profile.md) fest (gebaut am 15.12.2026, noch nicht ausgeliefert und noch von keinem echten Lauf benutzt).
+
 Wie die Wissenssuche gemessen und auf Stufe 3 gebracht wird (Abrufsammlung mit Recall@8 und MRR ohne Modell, dann Reranker, Kontext je Abschnitt, Code-Graph; kein Vertex, keine Graphdatenbank), legt [ADR 0069](decisions/0069-knowledge-system-stage-3.md) fest (angenommen 04.12.2026; W1 gebaut), nach dem Plan [Wissenssystem](../product/knowledge-plan.md).
 
 Ein Projekt besitzt mehrere Repositories ([ADR 0064](decisions/0064-a-project-owns-repositories.md), ersetzt ADR 0034); seine Umgebungsvariablen liegen verschlüsselt im Tresor der Agenten-API ([ADR 0065](decisions/0065-project-variables-vault.md)). Umgesetzt nach dem Plan [Projekte, Repositories und Variablen](../product/projects-plan.md).

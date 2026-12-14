@@ -35,11 +35,29 @@ export interface EnvironmentAccount {
   credentials: CredentialSource;
 }
 
+/**
+ * How the project's runs on GitHub map to the vault's stages (ADR 0079), where the names differ from the platform's
+ * `<app>-dev` and `<app>-production`. Names of GitHub environments are compared without case.
+ */
+export interface GithubStages {
+  /**
+   * The project's own workflow file that may read the vault, for a project that delivers itself. Without it only the
+   * platform's deploy workflow reads.
+   */
+  workflow?: string;
+  /** The GitHub environment of dev runs and the branch they come from (default: dev). */
+  development?: { environment: string; branch: string };
+  /** The GitHub environment of production runs. They come from the repository's default branch, always. */
+  production?: { environment: string };
+}
+
 export interface EnvironmentProfile {
   mode: EnvironmentMode;
   secrets: SecretStore;
   accounts: Record<string, EnvironmentAccount>;
   deploy: (typeof DEPLOYERS)[number];
+  /** Present only where the project declares it. */
+  github?: GithubStages;
 }
 
 /** What a project without an `environment` block runs as. */
@@ -123,6 +141,51 @@ function checkAccounts(raw: unknown, at: string, errors: string[]): Record<strin
   return accounts;
 }
 
+const GITHUB_ENVIRONMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+const GITHUB_BRANCH = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/;
+const GITHUB_WORKFLOW = /^\.github\/workflows\/[A-Za-z0-9._-]{1,80}\.ya?ml$/;
+/** The branch dev runs come from unless the profile names another; the same as `WORK_BRANCH` of the agents. */
+export const DEFAULT_DEV_BRANCH = "dev";
+
+function checkGithub(raw: unknown, at: string, errors: string[]): GithubStages | null {
+  if (!isObject(raw)) {
+    errors.push(`${at}: ein Objekt mit development und production erwartet`);
+    return null;
+  }
+  const before = errors.length;
+  unknownKeys(raw, ["workflow", "development", "production"], at, errors);
+  const stages: GithubStages = {};
+  if (raw.workflow !== undefined) {
+    if (typeof raw.workflow === "string" && GITHUB_WORKFLOW.test(raw.workflow)) stages.workflow = raw.workflow;
+    else errors.push(`${at}.workflow: der Pfad der Workflow-Datei, z. B. .github/workflows/deploy.yml`);
+  }
+  for (const stage of ["development", "production"] as const) {
+    const entry = raw[stage];
+    if (entry === undefined) continue;
+    const here = `${at}.${stage}`;
+    if (!isObject(entry)) {
+      errors.push(`${here}: ein Objekt mit environment erwartet`);
+      continue;
+    }
+    unknownKeys(entry, stage === "development" ? ["environment", "branch"] : ["environment"], here, errors);
+    const environment = typeof entry.environment === "string" && GITHUB_ENVIRONMENT.test(entry.environment) ? entry.environment : null;
+    if (!environment) errors.push(`${here}.environment: der Name der GitHub-Umgebung`);
+    if (stage === "production") {
+      if (environment) stages.production = { environment };
+      continue;
+    }
+    const branch = entry.branch === undefined ? DEFAULT_DEV_BRANCH : typeof entry.branch === "string" && GITHUB_BRANCH.test(entry.branch) ? entry.branch : null;
+    if (!branch) errors.push(`${here}.branch: der Name des Branches, z. B. dev`);
+    if (environment && branch) stages.development = { environment, branch };
+  }
+  if (!stages.development && !stages.production && errors.length === before) errors.push(`${at}: development oder production erwartet`);
+  // One environment for two stages would let the branch alone decide; the names keep them apart.
+  if (stages.development && stages.production && stages.development.environment.toLowerCase() === stages.production.environment.toLowerCase()) {
+    errors.push(`${at}: development und production brauchen verschiedene GitHub-Umgebungen`);
+  }
+  return errors.length === before ? stages : null;
+}
+
 /** The `environment` block, or null with every reason in `errors`. */
 export function checkEnvironment(raw: unknown, at: string, errors: string[]): EnvironmentProfile | null {
   if (!isObject(raw)) {
@@ -130,7 +193,7 @@ export function checkEnvironment(raw: unknown, at: string, errors: string[]): En
     return null;
   }
   const before = errors.length;
-  unknownKeys(raw, ["mode", "secrets", "accounts", "deploy"], at, errors);
+  unknownKeys(raw, ["mode", "secrets", "accounts", "deploy", "github"], at, errors);
   const mode = ENVIRONMENT_MODES.find((value) => value === raw.mode);
   if (!mode) errors.push(`${at}.mode: ${oneOf(ENVIRONMENT_MODES)}`);
   const secrets = raw.secrets === undefined ? PLATFORM_PROFILE.secrets : checkSecrets(raw.secrets, `${at}.secrets`, errors);
@@ -143,7 +206,11 @@ export function checkEnvironment(raw: unknown, at: string, errors: string[]): En
   if (Object.values(accounts).some((account) => account.credentials === "secrets") && secrets?.store === "vault" && mode === "own") {
     errors.push(`${at}.accounts: credentials secrets verlangt einen eigenen Tresor in secrets`);
   }
-  return errors.length === before && mode && secrets && deploy ? { mode, secrets, accounts, deploy } : null;
+  const github = raw.github === undefined ? null : checkGithub(raw.github, `${at}.github`, errors);
+  // The mapping says who reads the platform's vault; a project with its own store has nothing here to read.
+  if (github && secrets && secrets.store !== "vault") errors.push(`${at}.github: nur mit secrets.store vault; ein eigener Tresor regelt seinen Zugang selbst`);
+  if (github?.workflow && deploy === "workflow") errors.push(`${at}.github.workflow: nur mit deploy project; sonst liest der Workflow der Plattform`);
+  return errors.length === before && mode && secrets && deploy ? { mode, secrets, accounts, deploy, ...(github ? { github } : {}) } : null;
 }
 
 /** A stored profile read back through the same check; the platform's way where there is none or it no longer holds. */
@@ -200,5 +267,20 @@ export const ENVIRONMENT_SCHEMA = {
       },
     },
     deploy: { enum: [...DEPLOYERS] },
+    github: {
+      type: "object",
+      additionalProperties: false,
+      description: "Welche GitHub-Umgebung zu welcher Stufe des Tresors gehört (ADR 0079); nur mit secrets.store vault",
+      properties: {
+        workflow: { type: "string", pattern: GITHUB_WORKFLOW.source, description: "Eigene Workflow-Datei, die den Tresor lesen darf; nur mit deploy project" },
+        development: {
+          type: "object",
+          additionalProperties: false,
+          required: ["environment"],
+          properties: { environment: { type: "string", pattern: GITHUB_ENVIRONMENT.source }, branch: { type: "string", pattern: GITHUB_BRANCH.source, default: DEFAULT_DEV_BRANCH } },
+        },
+        production: { type: "object", additionalProperties: false, required: ["environment"], properties: { environment: { type: "string", pattern: GITHUB_ENVIRONMENT.source } } },
+      },
+    },
   },
 } as const;

@@ -43,6 +43,26 @@ describe("environment profile in .github/platform.json (ADR 0074)", () => {
     });
   });
 
+  it("reads which GitHub environment belongs to which stage of the vault (ADR 0079)", () => {
+    const own = { mode: "own", secrets: { store: "vault" } };
+    expect(parse({ environment: { ...own, github: { workflow: ".github/workflows/deploy.yml", development: { environment: "dev" }, production: { environment: "prod" } } } })).toMatchObject({
+      environment: { deploy: "project", github: { workflow: ".github/workflows/deploy.yml", development: { environment: "dev", branch: "dev" }, production: { environment: "prod" } } },
+    });
+    expect(parse({ environment: { mode: "platform", github: { development: { environment: "staging", branch: "develop" } } } })).toMatchObject({ environment: { github: { development: { environment: "staging", branch: "develop" } } } });
+    // A profile without it carries no such key.
+    expect(parse({ environment: { mode: "platform" } })?.environment).not.toHaveProperty("github");
+
+    expect(errorOf({ environment: { ...own, github: {} } })).toContain("environment.github: development oder production erwartet");
+    expect(errorOf({ environment: { ...own, github: { development: { environment: "x" }, production: { environment: "X" } } } })).toContain("verschiedene GitHub-Umgebungen");
+    expect(errorOf({ environment: { ...own, github: { production: { environment: "prod", branch: "release" } } } })).toContain("environment.github.production.branch: unbekanntes Feld");
+    expect(errorOf({ environment: { ...own, github: { development: { environment: "a b" } } } })).toContain("environment.github.development.environment");
+    expect(errorOf({ environment: { ...own, github: { workflow: "deploy.yml", production: { environment: "prod" } } } })).toContain("environment.github.workflow: der Pfad");
+    expect(errorOf({ environment: { ...own, github: { workflow: "../.github/workflows/x.yml", production: { environment: "prod" } } } })).toContain("environment.github.workflow");
+    expect(errorOf({ environment: { mode: "platform", github: { workflow: ".github/workflows/deploy.yml", production: { environment: "prod" } } } })).toContain("nur mit deploy project");
+    expect(errorOf({ environment: { mode: "own", secrets: store, github: { production: { environment: "prod" } } } })).toContain("environment.github: nur mit secrets.store vault");
+    expect(errorOf({ environment: { ...own, github: { preview: { environment: "pr" } } } })).toContain("environment.github.preview: unbekanntes Feld");
+  });
+
   it("names every reason a profile is not valid", () => {
     expect(errorOf({ environment: { mode: "shared" } })).toContain("environment.mode: platform | own");
     expect(errorOf({ environment: { mode: "platform", secrets: store } })).toContain("mit mode platform nur vault");

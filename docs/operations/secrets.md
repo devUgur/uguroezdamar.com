@@ -162,6 +162,10 @@ Ein Projekt außerhalb dieses Repositories liest seine Variablen mit einer Datei
 
 In CI kommt das Token aus `UGUR_VARS_TOKEN_<STUFE>`. Die Werte gibt es nur im gestarteten Prozess; eine `.env` entsteht nicht.
 
+### Eigene Namen für GitHub-Umgebungen
+
+Ein Lauf in GitHub Actions liest den Tresor mit GitHubs Signatur. Heißen die Umgebungen eines Projekts nicht `<app>-dev` und `<app>-production`, oder liefert es mit einer eigenen Workflow-Datei aus, erklärt es das im Block `environment.github` von `.github/platform.json` ([ADR 0079](../architecture/decisions/0079-vault-stage-from-environment-profile.md)). Produktion liest immer nur der Standard-Branch. `pnpm ugur env check` zeigt die Zuordnung.
+
 ### Variablen an Vercel weitergeben
 
 Für Apps auf Vercel schreibt die Plattform die Variablen des Tresors in das Vercel-Projekt der App ([ADR 0077](../architecture/decisions/0077-variables-to-hosters.md)). Voraussetzung: Das Manifest nennt die App mit `target: vercel` und dem Vercel-Projekt, und im Tresor des Projekts (oder einer eingebundenen Gruppe) liegt `VERCEL_TOKEN`, für ein Team dazu `VERCEL_TEAM_ID`.
