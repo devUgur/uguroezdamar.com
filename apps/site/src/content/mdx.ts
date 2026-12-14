@@ -6,11 +6,15 @@ import path from "node:path";
 import { compileMDX } from "next-mdx-remote/rsc";
 import remarkGfm from "remark-gfm";
 import { parse } from "yaml";
+import { PlacementPlatformArchitecture } from "@/src/components/public/PlacementPlatformArchitecture";
+import { PlacementPlatformScreens } from "@/src/components/public/PlacementPlatformScreens";
 import { ViralSyncArchitecture } from "@/src/components/public/ViralSyncArchitecture";
 
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 const MDX_COMPONENTS = {
+  PlacementPlatformArchitecture,
+  PlacementPlatformScreens,
   ViralSyncArchitecture,
 };
 
