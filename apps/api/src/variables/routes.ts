@@ -4,7 +4,7 @@ import { emit } from "../events.ts";
 import { createBackup, listBackups, readBackup, recipientOf, setRecipient } from "./backup.ts";
 import { VaultError } from "./crypto.ts";
 import { createGroup, deleteGroup, listGroups, setProjectGroups, updateGroup } from "./groups.ts";
-import { deleteVariable, deliver, diffStages, listAudit, listOwn, listVersions, ownerName, projectVariables, restoreVersion, revealVariable, setVariable, stageOf, STAGES, targetOf, TARGETS, type Kind, type Owner, type Stage, type Target } from "./store.ts";
+import { deleteVariable, deliver, diffStages, listAudit, markersOf, listOwn, listVersions, ownerName, projectVariables, restoreVersion, revealVariable, setVariable, stageOf, STAGES, targetOf, TARGETS, type Kind, type Owner, type Stage, type Target } from "./store.ts";
 import { setSyncSettings, syncProject, syncSettings } from "./sync.ts";
 import { createToken, grantOf, listTokens, revokeToken } from "./tokens.ts";
 
@@ -42,6 +42,8 @@ export async function handleVariablesExport(request: Request, env: Env): Promise
   const grant = await grantOf(env, request);
   if (!grant) return json({ error: "Token ungültig, widerrufen oder abgelaufen." }, 401);
   try {
+    // ?names=1: which names the stage delivers, for a check from another repository. No value is opened (ADR 0078).
+    if (new URL(request.url).searchParams.get("names") === "1") return json({ project: grant.projectId, stage: grant.stage, names: [...(await markersOf(env, grant.tenantId, grant.projectId, grant.stage)).keys()].sort() });
     const delivered = await deliver(env, grant.tenantId, grant.projectId, grant.stage, grant.actor);
     return json({ project: grant.projectId, stage: grant.stage, variables: Object.fromEntries(delivered.map((entry) => [entry.name, entry.value])) });
   } catch (error) {

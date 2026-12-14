@@ -1,8 +1,10 @@
-import { agentApi } from "../lib/agent-api.ts";
+import { storeToken } from "../../../vars-client/ugur-vars.mjs";
+import { agentApi, agentApiTarget } from "../lib/agent-api.ts";
 import { run } from "../lib/exec.ts";
 import { askHidden } from "../lib/prompt.ts";
 import type { Stage } from "../lib/stages.ts";
 import { varsBackup } from "./vars-backup.ts";
+import { varsClient } from "./vars-client.ts";
 
 /**
  * `pnpm ugur vars …` (ADR 0065): the variables of the projects the agents work on, kept in the vault of the agent API.
@@ -23,6 +25,10 @@ const USAGE = `Usage: pnpm ugur vars <command> [--stage dev|prod]
   token ls <projekt>                    Read tokens for CI
   token create <projekt> <stufe> <name> --repo <owner>/<repo> [--days 90] --apply
                                         Creates a token and stores it as the Actions secret UGUR_VARS_TOKEN_<STUFE>
+  token create <projekt> <stufe> <name> --local [--days 90] --apply
+                                        Creates a token and keeps it in your own token file (~/.ugur/vars-tokens.json),
+                                        for the client in another repository on this machine (ADR 0078)
+  client install|check <ordner>         The client for repositories outside this one (pnpm ugur vars client)
                                         of that repository; it is never shown here (the Office shows one once)
   token revoke <projekt> <id> --apply
   sync <projekt> [<stufe>] [--apply]    Pass the variables on to the Vercel project of each app (ADR 0077); without
@@ -110,12 +116,14 @@ interface Options {
   key?: string;
   file?: string;
   out?: string;
+  local?: boolean;
 }
 
 export async function vars(stage: Stage, words: string[], passthrough: string[], options: Options): Promise<number> {
   const [action, ...rest] = words;
   if (action === "token") return tokens(stage, rest, options);
   if (action === "backup") return varsBackup(stage, rest, options);
+  if (action === "client") return varsClient(rest, options.apply);
   if (!action || !["ls", "set", "rm", "diff", "run", "import", "sync"].includes(action)) {
     console.error(USAGE);
     return 1;
@@ -279,8 +287,9 @@ async function tokens(stage: Stage, words: string[], options: Options): Promise<
     const target = vaultStage(stageWord);
     const name = nameWords.join(" ").trim();
     const repo = options.repo ?? "";
+    if (options.local && target && target !== "all" && name && !repo) return localToken(stage, id, wanted ?? id, target, name, options);
     if (!target || target === "all" || !name || !/^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/.test(repo)) {
-      console.error("Usage: pnpm ugur vars token create <projekt> development|preview|production <name> --repo <owner>/<repo> [--days 90] --apply");
+      console.error("Usage: pnpm ugur vars token create <projekt> development|preview|production <name> --repo <owner>/<repo> | --local [--days 90] --apply");
       console.error("Ohne Repository: im Office anlegen (Projektakte, Variablen, Lese-Tokens); dort wird es einmal gezeigt.");
       return 1;
     }
@@ -364,4 +373,28 @@ async function sync(stage: Stage, id: string, words: string[], apply: boolean): 
   if (!apply && result.body.plans.some((plan) => plan.set.length || plan.remove.length)) console.log("\nTrockenlauf. Mit --apply schreiben; ein laufendes Deployment behält seine alten Werte bis zum nächsten.");
   else if (apply) console.log("\nEin laufendes Deployment behält seine alten Werte; das nächste nimmt die neuen.");
   return 0;
+}
+
+/** A read token for this machine: from the API straight into the user's token file, never shown. */
+async function localToken(stage: Stage, id: string, project: string, target: string, name: string, options: Options): Promise<number> {
+  const api = agentApiTarget(stage);
+  if (!api) return 1;
+  if (!options.apply) {
+    console.log(`Würde ein Lese-Token „${name}“ für ${id}, ${target} auf ${stage} anlegen und in deiner Token-Datei ablegen. Mit --apply ausführen.`);
+    return 0;
+  }
+  const base = `/api/projects/${id}/variable-tokens`;
+  const result = await agentApi<{ token?: string; entry?: TokenEntry; error?: string }>(stage, base, { method: "POST", scopes: OWNER, body: { name, stage: target, ...(options.days ? { days: Number(options.days) } : {}) } });
+  if (!result || result.status !== 201 || !result.body.token || !result.body.entry) return fail(result);
+  try {
+    // Kept under the word the repository's manifest uses for the project and under its id: the client looks up either.
+    let path = "";
+    for (const key of new Set([project, id])) path = storeToken({ api: new URL(api.url).origin, project: key, stage: target, token: result.body.token, expiresAt: result.body.entry.expiresAt });
+    console.log(`Lese-Token „${name}“ für ${id}, ${target}: abgelegt in ${path}, gültig bis ${day(result.body.entry.expiresAt)}.`);
+    return 0;
+  } catch {
+    await agentApi(stage, `${base}/${result.body.entry.id}`, { method: "DELETE", scopes: OWNER });
+    console.error("Die Token-Datei ließ sich nicht schreiben. Das Token ist widerrufen.");
+    return 1;
+  }
 }

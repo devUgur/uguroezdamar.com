@@ -181,6 +181,21 @@ describe("read tokens for CI", () => {
   const create = (h: Harness, body: Record<string, unknown>, at = base) => h.request(`${at}/variable-tokens`, { method: "POST", headers: OWNER, body });
   const read = (h: Harness, token: string) => h.request("/api/variables/export", { auth: false, headers: { authorization: `Bearer ${token}` } });
 
+  it("names what a stage delivers without opening a value (ADR 0078)", async () => {
+    const h = harness();
+    await put(h, "B_KEY", { stage: "development", value: "geheim-b" });
+    await put(h, "A_KEY", { stage: "all", value: "geheim-a" });
+    await put(h, "P_KEY", { stage: "production", value: "geheim-p" });
+    const { token } = (await create(h, { name: "lokal", stage: "development" })).body as { token: string };
+    const before = (await h.db.rows("SELECT id FROM variable_audit")).length;
+    const answer = await h.request("/api/variables/export?names=1", { auth: false, headers: { authorization: `Bearer ${token}` } });
+    expect(answer.body).toEqual({ project: "uguroezdamar", stage: "development", names: ["A_KEY", "B_KEY"] });
+    expect(JSON.stringify(answer.body)).not.toContain("geheim");
+    // Nothing was delivered, so the log has no delivery.
+    expect((await h.db.rows("SELECT id FROM variable_audit")).length).toBe(before);
+    expect((await h.request("/api/variables/export?names=1", { auth: false })).status).toBe(401);
+  });
+
   it("delivers exactly one project and one stage, and is shown once", async () => {
     const h = harness();
     await h.db.exec("INSERT INTO projects (id, tenant_id, name, status) VALUES ('rc', 'owner', 'Repoan', 'active')");

@@ -107,6 +107,7 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
   vars token ls|create|revoke <p>  Read tokens for CI: one project, one stage (pnpm ugur vars for details)
   vars backup init|ls|now|pull|verify|restore  Backups of the vault, sealed to the owner's key file (ADR 0075)
   vars sync <p> [<stufe>]    Pass the vault's variables on to the Vercel project of each app (--apply; ADR 0077)
+  vars client install|check <ordner>  The vault's client for a repository outside this one (ADR 0078)
   api secrets [--apply]      Secrets of the agent API (names only); --apply creates one service token per
       [--rotate]             stage in GitHub and Infisical, sets API_URL, asks for optional keys, deploys dev
   api keys status|begin|rotate|finish  Replace PROVIDER_KEYS_SECRET without losing a stored value (ADR 0076)
@@ -154,6 +155,7 @@ const { values, positionals } = parseArgs({
     test: { type: "boolean", default: false },
     days: { type: "string" },
     repo: { type: "string" },
+    local: { type: "boolean", default: false },
     key: { type: "string" },
     file: { type: "string" },
     out: { type: "string" },
@@ -181,7 +183,7 @@ async function main(): Promise<number> {
   if (command === "hooks") return hooks(sub, values.replace);
   if (command === "autopilot") return autopilot(stage, sub, positionals[2], positionals[3]);
   if (command === "report") return report(stage, sub, values.days);
-  if (command === "vars") return vars(stage, positionals.slice(1), passthrough, { plain: values.plain, test: values.test, apply: values.apply, days: values.days, repo: values.repo, key: values.key, file: values.file, out: values.out });
+  if (command === "vars") return vars(stage, positionals.slice(1), passthrough, { plain: values.plain, test: values.test, apply: values.apply, days: values.days, repo: values.repo, key: values.key, file: values.file, out: values.out, local: values.local });
   switch (`${command} ${sub ?? ""}`.trim()) {
     case "setup":
       return setup({ relink: values.relink, check: values.check, skipNode: values["skip-node"], stage });

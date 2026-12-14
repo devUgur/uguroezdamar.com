@@ -148,6 +148,20 @@ Die Antwort ist `{ project, stage, variables: { NAME: wert } }`. Die zweite Zeil
 
 **Der Schlüssel.** Der Tresor leitet seinen Schlüssel je Mandant aus `PROVIDER_KEYS_SECRET` ab, demselben Worker-Secret wie die Schlüssel der Modellanbieter. `pnpm ugur api secrets --apply` erzeugt es einmal, legt es in Infisical (`prod`) und als GitHub-Actions-Secret ab und erneuert es nie, auch nicht mit `--rotate`. Fehlt es im Worker, antwortet der Tresor mit 503 und legt nichts ab; dann kopiert derselbe Befehl den Wert aus Infisical zurück nach GitHub, und der nächste Deploy setzt ihn. **Geht der Wert auch in Infisical verloren oder wird er ersetzt, ist kein Wert im Tresor mehr lesbar:** Namen, Stufen und Protokoll bleiben, jede Variable muss neu gesetzt werden (`vars set` oder `vars import`), und die alten Fassungen lassen sich nicht mehr aufdecken. Einen Befehl, der beim Wechsel des Schlüssels alle Werte neu verschlüsselt, gibt es noch nicht (`key_version` ist dafür an jeder Zeile vorbereitet).
 
+### Variablen in einem anderen Repository benutzen
+
+Ein Projekt außerhalb dieses Repositories liest seine Variablen mit einer Datei ohne Abhängigkeiten ([ADR 0078](../architecture/decisions/0078-vault-client-for-other-repositories.md)).
+
+| Befehl | Wo | Wirkung |
+| --- | --- | --- |
+| `pnpm ugur vars client install <ordner> --apply` | hier | legt `tooling/ugur-vars.mjs` im anderen Checkout an oder ersetzt es |
+| `pnpm ugur vars client check <ordner>` | hier | ob die Kopie dort aktuell ist |
+| `pnpm ugur vars token create <projekt> <stufe> <name> --local --apply` | hier | Lese-Token für diesen Rechner, direkt in `~/.ugur/vars-tokens.json` |
+| `node tooling/ugur-vars.mjs run development -- <befehl>` | dort | startet den Befehl mit den Variablen der Stufe |
+| `node tooling/ugur-vars.mjs names development` | dort | welche Namen die Stufe liefert, ohne Werte |
+
+In CI kommt das Token aus `UGUR_VARS_TOKEN_<STUFE>`. Die Werte gibt es nur im gestarteten Prozess; eine `.env` entsteht nicht.
+
 ### Variablen an Vercel weitergeben
 
 Für Apps auf Vercel schreibt die Plattform die Variablen des Tresors in das Vercel-Projekt der App ([ADR 0077](../architecture/decisions/0077-variables-to-hosters.md)). Voraussetzung: Das Manifest nennt die App mit `target: vercel` und dem Vercel-Projekt, und im Tresor des Projekts (oder einer eingebundenen Gruppe) liegt `VERCEL_TOKEN`, für ein Team dazu `VERCEL_TEAM_ID`.
