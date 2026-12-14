@@ -434,6 +434,19 @@ export interface Delivered {
   test: boolean;
   /** Configuration, not a secret: a log may show it. */
   plain: boolean;
+  /** Which row and version the value is: changes exactly when the value, its kind or its source changes. Not a value. */
+  marker: string;
+}
+
+const markerOf = (row: Row): string => `${row.id}:${row.version}:${row.kind}`;
+
+/**
+ * What a stage of a project resolves to, by name, without opening a value: enough to tell whether something changed
+ * since it was last passed on (variables/sync.ts).
+ */
+export async function markersOf(env: Env, tenantId: string, projectId: string, target: Target): Promise<Map<string, string>> {
+  const winners = effective(await layersOf(env, tenantId, projectId), projectId, target);
+  return new Map([...winners].map(([name, { row }]) => [name, markerOf(row)]));
 }
 
 /**
@@ -446,7 +459,7 @@ export async function deliver(env: Env, tenantId: string, projectId: string, tar
   const key = winners.size ? await vaultKey(env, tenantId) : null;
   const delivered: Delivered[] = [];
   for (const [name, { row, origin }] of [...winners].sort(([a], [b]) => a.localeCompare(b))) {
-    delivered.push({ name, value: key ? await open(key, bindingOf(tenantId, row), row) : "", origin, test: Boolean(row.is_test), plain: row.kind === "plain" });
+    delivered.push({ name, value: key ? await open(key, bindingOf(tenantId, row), row) : "", origin, test: Boolean(row.is_test), plain: row.kind === "plain", marker: markerOf(row) });
   }
   await audit(env, tenantId, { kind: "project", id: projectId }, { action: "deliver", stage: target, actor, detail: `${delivered.length} ${delivered.length === 1 ? "Variable" : "Variablen"}` }).run();
   return delivered;

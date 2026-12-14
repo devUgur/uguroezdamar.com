@@ -1287,6 +1287,29 @@ CREATE TABLE variable_audit (
   created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
 );
 
+CREATE TABLE variable_sync_settings (
+  tenant_id TEXT NOT NULL REFERENCES tenants(id),
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  
+  auto BIGINT NOT NULL DEFAULT 0,
+  
+  stages TEXT NOT NULL DEFAULT '["development","preview","production"]',
+  updated_by TEXT,
+  updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  PRIMARY KEY (tenant_id, project_id)
+);
+
+CREATE TABLE variable_sync_state (
+  tenant_id TEXT NOT NULL REFERENCES tenants(id),
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  app TEXT NOT NULL,
+  stage TEXT NOT NULL CHECK (stage IN ('development', 'preview', 'production')),
+  name TEXT NOT NULL,
+  marker TEXT NOT NULL,
+  synced_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  PRIMARY KEY (tenant_id, project_id, app, stage, name)
+);
+
 CREATE TABLE variable_tokens (
   id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL REFERENCES tenants(id),

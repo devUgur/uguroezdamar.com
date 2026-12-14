@@ -56,7 +56,7 @@ Heute:
 
 ## Rückprüfung
 
-Neu entscheiden, wenn Werte an Hoster weitergegeben werden sollen (Vercel, Cloudflare), wenn Projekte anderer Mandanten Variablen teilen oder wenn ein Prüfer eine Hardware-gestützte Schlüsselverwaltung verlangt.
+Neu entscheiden, wenn Werte an Hoster weitergegeben werden sollen (Vercel, Cloudflare; für Vercel entschieden am 14.12.2026 in [ADR 0077](0077-variables-to-hosters.md)), wenn Projekte anderer Mandanten Variablen teilen oder wenn ein Prüfer eine Hardware-gestützte Schlüsselverwaltung verlangt.
 
 ## Nachtrag vom 06.12.2026: gebaut (Strukturplan S5)
 

@@ -118,6 +118,8 @@ export const DATA_TABLES: readonly DataTable[] = [
   table("Zugänge", "variable_tokens", "Tresor: Lese-Tokens", "created_at"),
   table("Zugänge", "vault_backup_recipients", "Tresor: Schlüssel der Sicherung", "set_at"),
   table("Zugänge", "vault_backups", "Tresor: Sicherungen", "created_at"),
+  table("Zugänge", "variable_sync_settings", "Tresor: Abgleich je Projekt", "updated_at"),
+  table("Zugänge", "variable_sync_state", "Tresor: an Hoster übertragen", "synced_at"),
   table("Zugänge", "tenant_model_defaults", "Standardmodelle", "updated_at"),
   table("Zugänge", "tenant_routing", "Modellauswahl", "updated_at"),
   table("Zugänge", "github_app", "GitHub App", "created_at", false),

@@ -106,6 +106,7 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
   vars import <p> <stufe>    NAME=value lines from stdin (--apply)
   vars token ls|create|revoke <p>  Read tokens for CI: one project, one stage (pnpm ugur vars for details)
   vars backup init|ls|now|pull|verify|restore  Backups of the vault, sealed to the owner's key file (ADR 0075)
+  vars sync <p> [<stufe>]    Pass the vault's variables on to the Vercel project of each app (--apply; ADR 0077)
   api secrets [--apply]      Secrets of the agent API (names only); --apply creates one service token per
       [--rotate]             stage in GitHub and Infisical, sets API_URL, asks for optional keys, deploys dev
   api keys status|begin|rotate|finish  Replace PROVIDER_KEYS_SECRET without losing a stored value (ADR 0076)

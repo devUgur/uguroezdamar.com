@@ -148,6 +148,18 @@ Die Antwort ist `{ project, stage, variables: { NAME: wert } }`. Die zweite Zeil
 
 **Der Schlüssel.** Der Tresor leitet seinen Schlüssel je Mandant aus `PROVIDER_KEYS_SECRET` ab, demselben Worker-Secret wie die Schlüssel der Modellanbieter. `pnpm ugur api secrets --apply` erzeugt es einmal, legt es in Infisical (`prod`) und als GitHub-Actions-Secret ab und erneuert es nie, auch nicht mit `--rotate`. Fehlt es im Worker, antwortet der Tresor mit 503 und legt nichts ab; dann kopiert derselbe Befehl den Wert aus Infisical zurück nach GitHub, und der nächste Deploy setzt ihn. **Geht der Wert auch in Infisical verloren oder wird er ersetzt, ist kein Wert im Tresor mehr lesbar:** Namen, Stufen und Protokoll bleiben, jede Variable muss neu gesetzt werden (`vars set` oder `vars import`), und die alten Fassungen lassen sich nicht mehr aufdecken. Einen Befehl, der beim Wechsel des Schlüssels alle Werte neu verschlüsselt, gibt es noch nicht (`key_version` ist dafür an jeder Zeile vorbereitet).
 
+### Variablen an Vercel weitergeben
+
+Für Apps auf Vercel schreibt die Plattform die Variablen des Tresors in das Vercel-Projekt der App ([ADR 0077](../architecture/decisions/0077-variables-to-hosters.md)). Voraussetzung: Das Manifest nennt die App mit `target: vercel` und dem Vercel-Projekt, und im Tresor des Projekts (oder einer eingebundenen Gruppe) liegt `VERCEL_TOKEN`, für ein Team dazu `VERCEL_TEAM_ID`.
+
+| Befehl | Wirkung |
+| --- | --- |
+| `pnpm ugur vars sync <projekt> [<stufe>]` | Trockenlauf: was je App gesetzt und entfernt würde, nur Namen |
+| `pnpm ugur vars sync <projekt> [<stufe>] --apply` | schreibt es; entfernt bei Vercel nur, was die Plattform selbst gesetzt hat |
+| `pnpm ugur vars sync <projekt> auto on [<stufe> …]` | die Plattform gibt Änderungen von selbst weiter (`auto off` schaltet es ab) |
+
+`production` geht an Vercels Produktion, `development` an die Vorschau des Branches `dev`, `preview` an alle Vorschauen. Ein laufendes Deployment behält seine Werte bis zum nächsten.
+
 ### Den Schlüssel der Plattform wechseln
 
 `PROVIDER_KEYS_SECRET` versiegelt die Schlüssel der Modellanbieter, die GitHub App, die GitHub-Anmeldung, die Tokens der Werkzeug-Server, den Schlüssel der Benachrichtigungen und den Tresor. Er wird nie von Hand ersetzt: Ein neuer Wert allein macht alles unlesbar. Der Wechsel läuft über vier Schritte ([ADR 0076](../architecture/decisions/0076-key-store-rotation.md)), Dev und Produktion zusammen, weil beide denselben Wert tragen.

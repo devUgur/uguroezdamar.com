@@ -4,7 +4,8 @@ import { emit } from "../events.ts";
 import { createBackup, listBackups, readBackup, recipientOf, setRecipient } from "./backup.ts";
 import { VaultError } from "./crypto.ts";
 import { createGroup, deleteGroup, listGroups, setProjectGroups, updateGroup } from "./groups.ts";
-import { deleteVariable, deliver, diffStages, listAudit, listOwn, listVersions, ownerName, projectVariables, restoreVersion, revealVariable, setVariable, stageOf, STAGES, targetOf, TARGETS, type Kind, type Owner, type Stage } from "./store.ts";
+import { deleteVariable, deliver, diffStages, listAudit, listOwn, listVersions, ownerName, projectVariables, restoreVersion, revealVariable, setVariable, stageOf, STAGES, targetOf, TARGETS, type Kind, type Owner, type Stage, type Target } from "./store.ts";
+import { setSyncSettings, syncProject, syncSettings } from "./sync.ts";
 import { createToken, grantOf, listTokens, revokeToken } from "./tokens.ts";
 
 /**
@@ -114,7 +115,7 @@ async function ownerRoutes(request: Request, env: Env, caller: Caller, owner: Ow
   return null;
 }
 
-const PROJECT_PATH = /^\/api\/projects\/([a-z0-9-]{1,40})\/(variables|variable-groups|variable-tokens)(\/.*)?$/;
+const PROJECT_PATH = /^\/api\/projects\/([a-z0-9-]{1,40})\/(variables|variable-groups|variable-tokens|variable-sync)(\/.*)?$/;
 const GROUP_PATH = /^\/api\/variable-groups(?:\/([0-9a-f-]{36}))?(\/variables(\/.*)?)?$/;
 
 async function projectRoutes(request: Request, env: Env, caller: Caller, projectId: string, part: string, rest: string, url: URL): Promise<Response | null> {
@@ -127,6 +128,19 @@ async function projectRoutes(request: Request, env: Env, caller: Caller, project
     const result = await setProjectGroups(env, tenantId, caller.actor, projectId, (await bodyOf(request)).groupIds);
     if (result.attached.length || result.detached.length) await changed(env, caller, owner, { action: "groups", ...result });
     return json(result);
+  }
+  // Passing the variables on to the project's hoster (ADR 0077). The answers hold names and counts, never a value.
+  if (part === "variable-sync") {
+    if (rest !== "") return null;
+    if (method === "GET") return json({ settings: await syncSettings(env, tenantId, projectId) });
+    if (method === "PUT") return json({ settings: await setSyncSettings(env, tenantId, caller.actor, projectId, await bodyOf(request)) });
+    if (method !== "POST") return null;
+    const input = await bodyOf(request);
+    const stages = input.stage === undefined ? undefined : [targetOf(input.stage)];
+    if (stages && !stages[0]) return json({ error: TARGET_HINT }, 400);
+    const result = await syncProject(env, tenantId, projectId, caller.actor, { stages: stages as Target[] | undefined, apply: input.apply === true });
+    if (result.applied && result.plans.some((plan) => plan.set.length || plan.remove.length)) await changed(env, caller, owner, { action: "sync", set: result.plans.reduce((sum, plan) => sum + plan.set.length, 0), removed: result.plans.reduce((sum, plan) => sum + plan.remove.length, 0) });
+    return json(result, result.blocked ? 409 : 200);
   }
   if (part === "variable-tokens") {
     if (rest === "" && method === "GET") return json({ tokens: await listTokens(env, tenantId, projectId) });

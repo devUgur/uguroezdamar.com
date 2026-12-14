@@ -47,6 +47,8 @@ Dass der Tresor täglich in den Blob-Speicher gesichert wird, versiegelt für ei
 
 Dass sich der Schlüssel, mit dem die Plattform alle abgelegten Zugänge versiegelt, wechseln lässt (zwei Schlüssel während des Wechsels, neu versiegeln je Teil, vier Schritte), legt [ADR 0076](decisions/0076-key-store-rotation.md) fest (gebaut am 14.12.2026, noch nicht ausgeliefert; bedient wird es mit `pnpm ugur api keys`).
 
+Dass der Tresor die Variablen einer Stufe an das Vercel-Projekt einer App weitergibt, nur entfernt, was er selbst dort gesetzt hat, und das auf Wunsch von selbst tut, legt [ADR 0077](decisions/0077-variables-to-hosters.md) fest (gebaut am 14.12.2026, noch nicht ausgeliefert und noch nicht gegen das echte Vercel gelaufen; bedient wird es mit `pnpm ugur vars sync`).
+
 Wie die Wissenssuche gemessen und auf Stufe 3 gebracht wird (Abrufsammlung mit Recall@8 und MRR ohne Modell, dann Reranker, Kontext je Abschnitt, Code-Graph; kein Vertex, keine Graphdatenbank), legt [ADR 0069](decisions/0069-knowledge-system-stage-3.md) fest (angenommen 04.12.2026; W1 gebaut), nach dem Plan [Wissenssystem](../product/knowledge-plan.md).
 
 Ein Projekt besitzt mehrere Repositories ([ADR 0064](decisions/0064-a-project-owns-repositories.md), ersetzt ADR 0034); seine Umgebungsvariablen liegen verschlüsselt im Tresor der Agenten-API ([ADR 0065](decisions/0065-project-variables-vault.md)). Umgesetzt nach dem Plan [Projekte, Repositories und Variablen](../product/projects-plan.md).

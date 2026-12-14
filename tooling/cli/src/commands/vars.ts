@@ -25,6 +25,9 @@ const USAGE = `Usage: pnpm ugur vars <command> [--stage dev|prod]
                                         Creates a token and stores it as the Actions secret UGUR_VARS_TOKEN_<STUFE>
                                         of that repository; it is never shown here (the Office shows one once)
   token revoke <projekt> <id> --apply
+  sync <projekt> [<stufe>] [--apply]    Pass the variables on to the Vercel project of each app (ADR 0077); without
+                                        --apply it lists what it would set and remove. Needs VERCEL_TOKEN in the vault
+  sync <projekt> auto on|off [<stufe> …]  Let the platform pass changes on by itself (default: all three stages)
   backup init|ls|now|pull|verify|restore  Backups of the whole vault, sealed (pnpm ugur vars backup for details)
 
   <stufe>: all | development | preview | production (dev and prod are understood)`;
@@ -113,13 +116,15 @@ export async function vars(stage: Stage, words: string[], passthrough: string[],
   const [action, ...rest] = words;
   if (action === "token") return tokens(stage, rest, options);
   if (action === "backup") return varsBackup(stage, rest, options);
-  if (!action || !["ls", "set", "rm", "diff", "run", "import"].includes(action)) {
+  if (!action || !["ls", "set", "rm", "diff", "run", "import", "sync"].includes(action)) {
     console.error(USAGE);
     return 1;
   }
   const id = await projectId(stage, rest[0]);
   if (!id) return 1;
   const base = `/api/projects/${id}/variables`;
+
+  if (action === "sync") return sync(stage, id, rest.slice(1), options.apply);
 
   if (action === "ls") {
     const result = await agentApi<{ matrix: { name: string; stages: Record<string, { origin: Origin; kind: string; test: boolean } | null> }[]; groups: { name: string }[]; error?: string }>(stage, base, { scopes: OWNER });
@@ -308,5 +313,55 @@ async function tokens(stage: Stage, words: string[], options: Options): Promise<
   const result = await agentApi<{ error?: string }>(stage, `${base}/${tokenId}`, { method: "DELETE", scopes: OWNER });
   if (!result || result.status !== 200) return fail(result);
   console.log(`${id}: Token widerrufen`);
+  return 0;
+}
+
+export interface SyncPlan {
+  app: string;
+  vercelProject: string;
+  stage: string;
+  set: string[];
+  remove: string[];
+  unchanged: string[];
+  foreign: string[];
+}
+
+/** One plan as lines for the terminal: names and counts. */
+export function syncLines(plan: SyncPlan, applied: boolean): string[] {
+  const lines = [`${plan.app} → Vercel ${plan.vercelProject} (${plan.stage})`];
+  if (plan.set.length) lines.push(`  ${applied ? "gesetzt" : "würde setzen"}: ${plan.set.join(", ")}`);
+  if (plan.remove.length) lines.push(`  ${applied ? "entfernt" : "würde entfernen"}: ${plan.remove.join(", ")}`);
+  if (!plan.set.length && !plan.remove.length) lines.push("  ✓ gleich, nichts zu tun");
+  if (plan.unchanged.length && (plan.set.length || plan.remove.length)) lines.push(`  unverändert: ${plan.unchanged.length}`);
+  if (plan.foreign.length) lines.push(`  – nicht von der Plattform gesetzt, bleibt: ${plan.foreign.join(", ")}`);
+  return lines;
+}
+
+async function sync(stage: Stage, id: string, words: string[], apply: boolean): Promise<number> {
+  const path = `/api/projects/${id}/variable-sync`;
+  if (words[0] === "auto") {
+    const on = words[1] === "on" ? true : words[1] === "off" ? false : null;
+    const stages = words.slice(2).map(vaultStage);
+    if (on === null || stages.some((entry) => !entry || entry === "all")) {
+      console.error("Usage: pnpm ugur vars sync <projekt> auto on|off [development|preview|production …]");
+      return 1;
+    }
+    const result = await agentApi<{ settings?: { auto: boolean; stages: string[] }; error?: string }>(stage, path, { method: "PUT", scopes: OWNER, body: { auto: on, ...(stages.length ? { stages } : {}) } });
+    if (!result || result.status !== 200 || !result.body.settings) return fail(result);
+    console.log(`${id} auf ${stage}: Abgleich ${result.body.settings.auto ? "automatisch" : "nur auf Wunsch"}, Stufen: ${result.body.settings.stages.join(", ") || "keine"}`);
+    return 0;
+  }
+  const target = words[0] === undefined ? undefined : vaultStage(words[0]);
+  if (target === null || target === "all") {
+    console.error("Stufe: development | preview | production (ohne Angabe: die für das Projekt eingestellten)");
+    return 1;
+  }
+  const result = await agentApi<{ applied?: boolean; plans?: SyncPlan[]; blocked?: string; error?: string }>(stage, path, { method: "POST", scopes: OWNER, body: { ...(target ? { stage: target } : {}), apply } });
+  if (!result) return 1;
+  if (result.body.blocked) return console.error(`✗ ${result.body.blocked}`), 1;
+  if (result.status !== 200 || !result.body.plans) return fail(result);
+  for (const plan of result.body.plans) for (const line of syncLines(plan, Boolean(result.body.applied))) console.log(line);
+  if (!apply && result.body.plans.some((plan) => plan.set.length || plan.remove.length)) console.log("\nTrockenlauf. Mit --apply schreiben; ein laufendes Deployment behält seine alten Werte bis zum nächsten.");
+  else if (apply) console.log("\nEin laufendes Deployment behält seine alten Werte; das nächste nimmt die neuen.");
   return 0;
 }

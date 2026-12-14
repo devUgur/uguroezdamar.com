@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
  * no agent runtime and no MCP server imports it.
  */
 const apiSource = resolve(import.meta.dirname, "../apps/api/src");
-const VAULT_TABLES = ["variables", "variable_versions", "variable_groups", "project_variable_groups", "variable_audit", "variable_tokens", "vault_backup_recipients", "vault_backups"];
+const VAULT_TABLES = ["variables", "variable_versions", "variable_groups", "project_variable_groups", "variable_audit", "variable_tokens", "vault_backup_recipients", "vault_backups", "variable_sync_settings", "variable_sync_state"];
 const TABLE_REFERENCE = new RegExp(`\\b(?:FROM|JOIN|UPDATE|INTO)\\s+(?:${VAULT_TABLES.join("|")})\\b`);
 
 function files(dir: string): string[] {
@@ -30,9 +30,10 @@ describe("the vault's boundary", () => {
   it("is imported by the HTTP entry and the factory's one door, and by nothing an agent runs", () => {
     const importers = sources.filter(({ path, text }) => !path.startsWith("variables/") && /from\s+"[^"]*\/variables\/[^"]+"/.test(text)).map(({ path }) => path);
     expect(importers).toEqual(["factory/vault.ts", "index.ts", "maintenance.ts"]);
-    // The clock reaches the vault for one thing: the daily backup, which leaves the API sealed (ADR 0075).
+    // The clock reaches the vault for two things: the daily backup, which leaves the API sealed (ADR 0075), and
+    // passing changed variables on to a project's hoster (ADR 0077).
     const clock = sources.find((source) => source.path === "maintenance.ts")?.text ?? "";
-    expect([...clock.matchAll(/import \{([^}]*)\} from "\.\/variables\/[^"]+"/g)].map((match) => (match[1] ?? "").trim())).toEqual(["backupDaily"]);
+    expect([...clock.matchAll(/import \{([^}]*)\} from "\.\/variables\/[^"]+"/g)].map((match) => (match[1] ?? "").trim())).toEqual(["backupDaily", "syncChanged"]);
   });
 
   it("opens values for a backup in one place, and hands them to the sealing alone", () => {
@@ -58,6 +59,17 @@ describe("the vault's boundary", () => {
     expect(reach).toEqual(["index.ts", "work/dev-health.ts"]);
     const followers = sources.filter(({ path, text }) => path !== "work/dev-health.ts" && /from\s+"[^"]*\/dev-health\.ts"/.test(text)).map(({ path }) => path);
     expect(followers).toEqual(["github/events/deployment.ts", "trace/sync.ts"]);
+  });
+
+  it("passes values on to Vercel alone", () => {
+    // ADR 0077: the one place where values leave the API towards a hoster. Every request goes through one function,
+    // and that function knows one host.
+    const sync = sources.find((source) => source.path === "variables/sync.ts")?.text ?? "";
+    expect(sync.match(/\bfetch\(/g)).toHaveLength(1);
+    expect(sync).toMatch(/new URL\(`\$\{VERCEL_API\}\$\{path\}`\)/);
+    expect(sync).toMatch(/export const VERCEL_API = "https:\/\/api\.vercel\.com";/);
+    const others = sources.filter(({ path, text }) => path.startsWith("variables/") && !["variables/sync.ts", "variables/workflow.ts"].includes(path) && /\bfetch\(/.test(text)).map(({ path }) => path);
+    expect(others).toEqual([]);
   });
 
   it("writes no value into an event or a console line", () => {

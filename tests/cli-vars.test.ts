@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { originLabel, parseAssignments, vaultStage } from "../tooling/cli/src/commands/vars.ts";
+import { originLabel, parseAssignments, syncLines, vaultStage } from "../tooling/cli/src/commands/vars.ts";
 
 /** `pnpm ugur vars` (ADR 0065): what the CLI reads from stdin and how it names stages and origins. */
 describe("pnpm ugur vars", () => {
@@ -22,5 +22,11 @@ describe("pnpm ugur vars", () => {
     expect(originLabel({ from: "project", stage: "production" }, "production")).toBe("eigen");
     expect(originLabel({ from: "project", stage: "all" }, "production")).toBe("alle");
     expect(originLabel({ from: "group", stage: "all", groupName: "Sentry" }, "production")).toBe("Gruppe Sentry");
+  });
+
+  it("lists what a sync to Vercel does, by name", () => {
+    const plan = { app: "site", vercelProject: "my-site", stage: "production", set: ["A", "B"], remove: ["OLD"], unchanged: ["C"], foreign: ["HAND"] };
+    expect(syncLines(plan, false)).toEqual(["site → Vercel my-site (production)", "  würde setzen: A, B", "  würde entfernen: OLD", "  unverändert: 1", "  – nicht von der Plattform gesetzt, bleibt: HAND"]);
+    expect(syncLines({ ...plan, set: [], remove: [], foreign: [] }, true)).toEqual(["site → Vercel my-site (production)", "  ✓ gleich, nichts zu tun"]);
   });
 });

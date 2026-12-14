@@ -52,6 +52,7 @@ pnpm ugur trace retry | dismiss <zustellung>        # gescheiterte Zustellung vo
 pnpm ugur report <projekt> [--days 7]              # Durchsatz je Tag: erledigt, zurückgelegt, Läufe, Kosten, QA-Urteile und die häufigsten Gründe
 pnpm ugur vars ls | set | rm | diff | run | import | token   # Variablen der Projekte im Tresor der Agenten-API, je Stufe (ADR 0065)
 pnpm ugur vars backup init | ls | now | pull | verify | restore   # Sicherungen des Tresors, versiegelt für die Schlüsseldatei des Owners (ADR 0075)
+pnpm ugur vars sync <projekt> [stufe] [--apply]   # Variablen des Tresors an das Vercel-Projekt jeder App weitergeben (ADR 0077)
 pnpm ugur api keys status | begin | rotate | finish   # PROVIDER_KEYS_SECRET wechseln, ohne einen abgelegten Wert zu verlieren (ADR 0076)
 pnpm ugur --help    # Secrets, Datenbank, Admin-Konten
 ```
