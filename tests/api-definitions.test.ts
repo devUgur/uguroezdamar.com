@@ -54,7 +54,7 @@ describe("roles and skills as files", () => {
   });
 
   it("keep the skills bound to the roles, steps and profiles their files name", () => {
-    expect(SKILL_FILES.map((file) => file.id)).toEqual(["architecture-sketch", "backlog-slicing", "ci-and-preview", "claim-verification", "dependency-change", "game-planning", "git-workflow", "interface-states", "milestone-planning", "order-triage", "playbook-library", "playbook-service", "playbook-web-app", "playbook-website", "project-charter", "question-design", "release-tickets", "review-checklist", "rework-from-findings", "root-cause-investigation", "schema-migration", "security-review", "ticket-writing", "ui-implementation", "verification-bootstrap", "wireframes"]);
+    expect(SKILL_FILES.map((file) => file.id)).toEqual(["architecture-sketch", "backlog-slicing", "ci-and-preview", "claim-verification", "dependency-change", "game-planning", "git-workflow", "interface-states", "milestone-planning", "order-triage", "playbook-library", "playbook-service", "playbook-web-app", "playbook-website", "project-charter", "question-design", "release-tickets", "review-checklist", "rework-from-findings", "root-cause-investigation", "schema-migration", "security-review", "site-animal-welfare", "site-barbershop", "site-beauty-studio", "site-cleaning-service", "site-local-business", "site-vehicle-appraiser", "ticket-writing", "ui-implementation", "verification-bootstrap", "wireframes"]);
     expect(skillsFor({ role: "designer", step: "design" })).toContain("### wireframes");
     expect(skillsFor({ role: "developer", step: "implement" })).toContain("### git-workflow");
     expect(skillsFor({ role: "product-owner", step: "plan", profile: "game" })).toContain("### game-planning");

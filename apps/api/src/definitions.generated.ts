@@ -707,6 +707,173 @@ export const SKILL_FILES: SkillFile[] = [
     ]
   },
   {
+    "id": "site-animal-welfare",
+    "description": "Website für einen Tierschutzverein oder eine Hilfsinitiative: Zielgruppen, Spenden als Hauptaktion, Transparenz, Ton, Farb- und Schriftrichtung, Bilder, typische Fehler. Lesen, wenn die Website für Tierschutz, einen Verein oder ein Spendenprojekt ist.",
+    "roles": [
+      "designer",
+      "developer"
+    ],
+    "steps": [
+      "design",
+      "implement"
+    ],
+    "profiles": [
+      "website"
+    ],
+    "load": "demand",
+    "rules": [
+      "Drei Gruppen: Menschen, die spenden, die ein Tier aufnehmen oder die mithelfen wollen. Hauptaktion ist Spenden, die zweite „Tiere kennenlernen“; beide sind von jeder Seite aus erreichbar.",
+      "Pflicht: die Mission in zwei Sätzen, Tiere mit Geschichte und aktuellem Status, wofür Spenden verwendet werden, Wege zu helfen, wer hinter der Initiative steht, Impressum und Datenschutz.",
+      "Transparenz trägt die Seite: Rechtsform, Gemeinnützigkeit und Ansprechperson stehen sichtbar da. Zahlen (gerettet, kastriert, vermittelt) nur mit Stand und Quelle; sonst entfällt der Zähler.",
+      "Spenden laufen über den Anbieter oder die Bankverbindung der Initiative als Link. Keine selbst gebaute Zahlungsabwicklung, keine Zugangsdaten eines Zahldienstes im Code.",
+      "Ton: warm, ehrlich, per Du. Keine Schockbilder, kein Druck über Schuldgefühle; erzählen, was eine Spende bewirkt.",
+      "Gestaltung: warm und freundlich, eine kräftige Farbe nur für die Spenden-Aktion, eine ruhige zweite Farbe, gut lesbare Schrift. Die Fotos tragen die Seite, die Gestaltung tritt zurück.",
+      "Bilder: eigene, würdevolle Fotos der Tiere mit Namen. Keine Stock- oder Baukasten-Tiere als „unsere Tiere“, keine Platzhalter-Geschichten.",
+      "Animation freundlich und sparsam: Einblenden, ein Karussell der Tiere mit Pause und Tastaturbedienung.",
+      "Ein Verwaltungsbereich kommt erst, wenn jede Schnittstelle eine Anmeldung prüft; im ersten Wurf liegen die Tiere als Datendatei im Repository.",
+      "Typische Fehler: Lorem-Ipsum neben echten Texten, tote Menüpunkte, Spenden-Knopf ohne Funktion, Bilder mit mehreren Megabyte, mobile Navigation ohne Funktion."
+    ]
+  },
+  {
+    "id": "site-barbershop",
+    "description": "Website für einen Barbershop oder Herrenfriseur: was Besucher suchen, Pflichtabschnitte, Ton, Farb- und Schriftrichtung, Bilder, typische Fehler. Lesen, wenn die Website für einen Barbershop oder Friseur ist.",
+    "roles": [
+      "designer",
+      "developer"
+    ],
+    "steps": [
+      "design",
+      "implement"
+    ],
+    "profiles": [
+      "website"
+    ],
+    "load": "demand",
+    "rules": [
+      "Der Besucher ist meist am Handy und will drei Dinge: Preis, Öffnungszeiten, Termin. Hauptaktion ist Termin buchen oder anrufen; die Seite sagt klar, ob man auch ohne Termin kommen kann.",
+      "Pflicht: Preisliste mit Leistung und Dauer, Öffnungszeiten mit heutigem Status, Anfahrt, Galerie echter Schnitte und des Ladens. Das Team erscheint mit Vornamen und Foto nur mit Einwilligung.",
+      "Ton: knapp, selbstbewusst, per Du. Kein „Tradition trifft Moderne“; lieber, was der Laden kann und seit wann.",
+      "Gestaltung: dunkle, warme Grundfläche mit einem Metallakzent (Messing, Gold) oder helles Papierweiß mit Schwarz und einer Signalfarbe. Eine Überschriftenschrift mit Charakter (Serife oder schmale Grotesk), Handwerk statt Luxus-Kitsch.",
+      "Bilder: Stühle, Werkzeug, Hände bei der Arbeit, die Ladenfront. Gesichter von Kunden nur mit Einwilligung.",
+      "Animation zurückhaltend: Einblenden der Abschnitte, ein ruhiger Bildwechsel. Kein Ladebildschirm, kein Seitenmenü mit langer Choreografie vor dem Inhalt.",
+      "Buchung über den Anbieter, den der Laden nutzt, als Link oder Einbettung nach Klick; kein Popup-Fenster, keine selbst gebaute Terminlogik im ersten Wurf.",
+      "Typische Fehler: Preise fehlen, der Instagram-Feed ist die einzige Galerie (Zugangstoken im Code, Tracking), Kartenhinweis ausgeblendet, fremde Texte über den Inhaber."
+    ]
+  },
+  {
+    "id": "site-beauty-studio",
+    "description": "Website für ein Kosmetik- oder Laserstudio: was Besucher suchen, Pflichtabschnitte, rechtliche Vorsicht bei Wirkversprechen, Ton, Farb- und Schriftrichtung, Bilder, typische Fehler. Lesen, wenn die Website für Kosmetik, Haarentfernung oder ein Beauty-Studio ist.",
+    "roles": [
+      "designer",
+      "developer"
+    ],
+    "steps": [
+      "design",
+      "implement"
+    ],
+    "profiles": [
+      "website"
+    ],
+    "load": "demand",
+    "rules": [
+      "Die Besucherin vergleicht mehrere Studios und hat vier Fragen: Was kostet es, wie viele Sitzungen, tut es weh, wer behandelt mich. Hauptaktion ist der Beratungstermin.",
+      "Pflicht: Behandlungen mit Ablauf, Preise je Zone und Paket, FAQ, Qualifikation der Behandelnden, Gerät und Hygiene, Hinweis, wann eine Behandlung nicht geht.",
+      "Preise stehen in einer einzigen Datenquelle und sind ohne Klick sichtbar; es gibt nie zwei Preislisten.",
+      "Wirkversprechen vorsichtig: „dauerhafte Haarreduktion“ statt Garantie, keine Heilversprechen. Vorher-Nachher-Bilder und medizinisch klingende Aussagen gehen erst nach einer Frage an Ugur online (Heilmittelwerberecht).",
+      "Ton: ruhig, sachlich, warm; Anrede nach Wunsch des Studios. Erklären statt versprechen.",
+      "Gestaltung: helle, warme Neutraltöne, ein gedeckter Akzent (Bronze, Salbei, Rosé-Braun), viel Weißraum. Serife für Überschriften, ruhige Grotesk für Text; kein grelles Pink, keine Glitzer-Effekte.",
+      "Bilder: das echte Studio, Gerät, Hände, Details. Keine Stock-Models mit retuschierter Haut als Ergebnis des Studios.",
+      "Animation weich und langsam: Einblenden, sanfter Bildwechsel mit Pause-Knopf. Der Fokusrahmen bleibt sichtbar.",
+      "Terminbuchung über den Anbieter des Studios, eingebettet erst nach Klick, mit einer Bestätigungsseite.",
+      "Typische Fehler: Bewertungssterne ohne Quelle, erfundene Kundenzahlen oder Teammitglieder, widersprüchliche Öffnungszeiten, ein Kontaktformular, das nichts sendet."
+    ]
+  },
+  {
+    "id": "site-cleaning-service",
+    "description": "Website für Gebäudereinigung oder Facility-Management: Zielgruppen, Pflichtabschnitte, Angebotsanfrage, Ton, Farb- und Schriftrichtung, Bilder, typische Fehler. Lesen, wenn die Website für Reinigung, Hausmeisterdienst oder Facility-Management ist.",
+    "roles": [
+      "designer",
+      "developer"
+    ],
+    "steps": [
+      "design",
+      "implement"
+    ],
+    "profiles": [
+      "website"
+    ],
+    "load": "demand",
+    "rules": [
+      "Zwei Gruppen mit verschiedenen Fragen: Gewerbe (Hausverwaltung, Büro, Praxis) will Zuverlässigkeit und ein Angebot, Privat will einen Preisrahmen. Die Seite spricht zuerst die Gruppe an, von der der Betrieb lebt, und führt die andere über einen eigenen Einstieg.",
+      "Hauptaktion ist die Angebotsanfrage mit wenigen Feldern: Art des Objekts, ungefähre Fläche, Turnus, Ort, Kontakt. Telefon bleibt daneben sichtbar.",
+      "Pflicht: Leistungen nach Objektart statt als lange Liste, Ablauf von der Anfrage bis zur ersten Reinigung, Einsatzgebiet, feste Ansprechperson, Rechtsseiten.",
+      "Vertrauen nur mit Beleg: Versicherung, geschultes Personal, Referenzen und Reaktionszeiten stehen nur da, wenn der Betrieb sie zusagt.",
+      "Ton: verlässlich, konkret, per Sie. Zahlen und Zusagen statt „höchste Qualität“.",
+      "Gestaltung: hell und frisch, viel Weiß, eine klare Markenfarbe aus Blau, Türkis oder Grün, klare Grotesk. Sauberkeit zeigt sich in Ordnung und Weißraum, nicht in Glanz-Effekten; kein grauer Graustufen-Look.",
+      "Bilder: echte Einsätze und Flächen, gern vorher und nachher. Keine KI-Bilder von Menschen; Mitarbeitende nur mit Einwilligung.",
+      "Animation leicht: Einblenden, ein sanfter Übergang beim Öffnen einer Leistung. Kein automatisches Karussell in der ersten Bildschirmhöhe.",
+      "Typische Fehler: Passwort des Postfachs im Repository, Analyse-Skript ohne Einwilligung, Formular ohne Beschriftung, Rückmeldung per alert, defekte mailto-Links."
+    ]
+  },
+  {
+    "id": "site-local-business",
+    "description": "Website für einen lokalen Betrieb: Konzept, Aufbau, Texte, Gestaltung, lokale Suche, Bilder und Animation. Für Designer und Entwickler, wenn das Projekt eine Website ist; die Branche ergänzt ein eigener Skill (site-barbershop, site-beauty-studio, site-vehicle-appraiser, site-cleaning-service, site-animal-welfare).",
+    "roles": [
+      "designer",
+      "developer"
+    ],
+    "steps": [
+      "design",
+      "implement"
+    ],
+    "profiles": [
+      "website"
+    ],
+    "rules": [
+      "Vor dem ersten Entwurf steht das Konzept in fünf Sätzen: wer sucht, mit welchem Anliegen, was soll er in zehn Sekunden tun, was unterscheidet den Betrieb, in welchem Ton. Jede Entscheidung zu Farbe, Schrift, Bild und Text beruft sich darauf.",
+      "Die erste Bildschirmhöhe sagt, was der Betrieb macht, wo und für wen, und hat genau eine Hauptaktion (anrufen, Termin, Anfrage). Die Telefonnummer ist ein tel:-Link und auf dem Handy immer erreichbar.",
+      "Jede Seite hat: Leistungen, Belege für Vertrauen, Ablauf, Kontakt mit Adresse und Öffnungszeiten, Impressum und Datenschutz. Fehlt ein Inhalt, steht ein Platzhalter mit Vermerk und eine Frage an Ugur; Bewertungen, Kennzahlen und Teammitglieder werden nie erfunden.",
+      "Inhalte liegen in Datendateien (Leistungen, Preise, Öffnungszeiten, Kontakt). Seite, Fußzeile und strukturierte Daten lesen dieselbe Quelle, damit nichts auseinanderläuft.",
+      "Farben als Tokens: eine Markenfarbe, eine Akzentfarbe für Aktionen, eine neutrale Skala; hell und dunkel nur, wenn beides gepflegt wird. Die Wahl steht mit Grund aus Branche und Konzept im Entwurf, Text hat mindestens 4,5:1 Kontrast.",
+      "Höchstens zwei Schriftfamilien, selbst gehostet: eine für Überschriften mit Charakter, eine gut lesbare für Text. Fließtext mindestens 16 px, Zeilen höchstens 75 Zeichen.",
+      "Texte nennen Konkretes statt Adjektive: Leistung, Ort, Dauer, Preis oder Preisrahmen. Keine Floskel, die auf jeden Betrieb passt.",
+      "Bilder: eigene Fotos des Betriebs vor Stock und KI; nichts ohne geklärte Rechte, Menschen nur mit Einwilligung. Jedes Bild hat einen Alt-Text, feste Maße und höchstens 300 KB in AVIF oder WebP.",
+      "Animation zeigt Zusammenhang, sie schmückt nicht: ein zentrales Einblenden beim Scrollen, 200 bis 500 ms, nur transform und opacity. prefers-reduced-motion schaltet sie ab; nichts läuft von selbst länger als fünf Sekunden ohne Pause-Knopf.",
+      "Lokale Suche: Titel und Beschreibung je Seite, LocalBusiness als JSON-LD aus der Datenquelle, Sitemap und robots.txt. Keine Bewertungssterne in strukturierten Daten ohne nachweisbare Quelle; eine Demo steht auf noindex.",
+      "Formulare: sichtbare Beschriftung je Feld, Fehler am Feld, Erfolg als Text auf der Seite statt alert, Schutz über Honeypot und Rate-Limit statt Captcha.",
+      "Kein Tracking ohne Einwilligung; Karten, Videos und andere fremde Einbettungen laden erst nach einem Klick.",
+      "Abnahme: Lighthouse mobil mindestens 95 für Performance, Accessibility und SEO, CLS 0, alles per Tastatur bedienbar, nichts läuft bei 360 px über."
+    ]
+  },
+  {
+    "id": "site-vehicle-appraiser",
+    "description": "Website für einen Kfz-Gutachter oder ein Sachverständigenbüro: was Besucher nach einem Unfall brauchen, Pflichtabschnitte, Ton, Farb- und Schriftrichtung, Bilder, typische Fehler. Lesen, wenn die Website für Kfz-Gutachten, Unfallschäden oder Fahrzeugbewertung ist.",
+    "roles": [
+      "designer",
+      "developer"
+    ],
+    "steps": [
+      "design",
+      "implement"
+    ],
+    "profiles": [
+      "website"
+    ],
+    "load": "demand",
+    "rules": [
+      "Der Besucher hatte oft gerade einen Unfall, ist gestresst und am Handy. Er will wissen: Kommt jemand schnell, was muss ich tun, wer zahlt. Hauptaktion ist sofort anrufen oder WhatsApp, mit genannter Erreichbarkeit.",
+      "Die erste Bildschirmhöhe ist ruhig und fest: eine Aussage, Telefon, Einsatzgebiet. Kein Karussell, kein Video.",
+      "Pflicht: Leistungen (Schadengutachten, Wertgutachten, Kostenvoranschlag, Reparaturbestätigung) je mit eigenem Abschnitt, Ablauf in drei bis fünf Schritten, Einsatzgebiet, Qualifikation und Zertifikate, Unabhängigkeit von Versicherungen.",
+      "Aussagen zu Kosten und Kostenübernahme stehen nur so auf der Seite, wie der Betrieb sie freigibt; im Zweifel eine Frage an Ugur.",
+      "Ton: klar, ruhig, per Sie, kurze Sätze. Keine Angstmache, kein Juristendeutsch.",
+      "Gestaltung: sachlich, hoher Kontrast, viel Ordnung. Eine Signalfarbe nur für Aktionen, technische Grotesk, Zertifikate als sichtbare Belege.",
+      "Bilder: eigene Fotos der Begutachtung und des Büros. Keine Unfallbilder mit Kennzeichen oder Personen, keine Stockfotos als eigene Arbeit.",
+      "Bewertungen werden verlinkt oder mit Einwilligung zitiert, nie mit Klarnamen kopiert.",
+      "Animation fast keine: Einblenden der Abschnitte, mehr nicht. Geschwindigkeit ist hier die Gestaltung.",
+      "Typische Fehler: Kontaktformular als einziger Weg, Knöpfe ohne Funktion, fehlende Rechtsseiten, Bilder mit mehreren Megabyte."
+    ]
+  },
+  {
     "id": "ticket-writing",
     "description": "Tickets so schreiben, dass ein Entwickler ohne Rückfrage beginnt und eine Maschine die Abnahme prüft. Für den Planer im Schritt plan.",
     "roles": [
