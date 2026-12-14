@@ -1,6 +1,6 @@
 # ViralSync in den Tresor der Plattform
 
-- **Stand:** Entwurf vom 14.12.2026, wartet auf die Entscheidungen des Owners in Abschnitt 7. Nichts davon ist gebaut.
+- **Stand:** Entwurf vom 14.12.2026, am selben Tag vom Owner entschieden (Abschnitt 8): ViralSync bleibt vorerst in Infisical. Gebaut wird zuerst, was die Plattform unabhängig macht (Abschnitt 9). Nichts davon ist bisher gebaut.
 - **Bezug:** [ADR 0065](../architecture/decisions/0065-project-variables-vault.md) (Tresor), [ADR 0074](../architecture/decisions/0074-environment-profile-per-project.md) (Umgebungsprofil), [ADR 0023](../architecture/decisions/0023-cloudflare-dns-and-account-boundaries.md) (Kontogrenzen), [ADR 0072](../architecture/decisions/0072-project-factory-and-state-after-deployment.md) (Variablen per OIDC)
 - **Ziel:** Eine Schicht für Variablen und Zugänge aller Projekte. ViralSync wechselt von `mode: own` mit eigenem Infisical-Projekt zu Variablen im Tresor der Plattform. Infisical bleibt nur für die Startgeheimnisse der Plattform selbst.
 
@@ -100,3 +100,30 @@ Jeder Schritt ist für sich nützlich und einzeln rückholbar. Bis einschließli
 | E3 | Lokaler Zugang: Lese-Token im Schlüsselbund des Rechners, oder weiter die CLI der Plattform im Nachbar-Checkout? | Lese-Token im Schlüsselbund; so braucht ViralSync kein Checkout der Plattform. |
 | E4 | Ausfall der Agenten-API (L6): hinnehmen, oder eine zweite Lesequelle (verschlüsselter Export im Konto von ViralSync)? | Für Dev hinnehmen. Vor V7 einen verschlüsselten Export je Release ablegen, der ohne die API lesbar ist. |
 | E5 | Geteilte Anbieter-Zugänge (Stripe-Test, Sentry) als Gruppen im Tresor, damit andere Projekte sie mitnutzen? | Ja, aber erst nach V7; vorher eins zu eins übernehmen. |
+
+## 8. Entschieden am 14.12.2026
+
+Der Owner:
+- **ViralSync bleibt vorerst in Infisical.** Kein Wert wird bewegt; die Schritte V4 bis V8 ruhen. Das Umgebungsprofil von ViralSync bleibt `mode: own`.
+- **Die Plattform wird trotzdem so ausgebaut, dass sie unabhängig ist und mit mehr Projekten mitwächst.** Die Bausteine stehen in Abschnitt 9.
+- **E2:** Der Abgleich nach Vercel wird gebaut.
+- **E5:** Geteilte Gruppen ja, aber erst nach einem Umzug.
+- **E1, E3, E4** sind nicht entschieden und werden erst mit einem Umzug wieder gestellt.
+
+## 9. Bausteine für die Unabhängigkeit
+
+Jeder Baustein nützt allen Projekten der Plattform, nicht nur ViralSync. Reihenfolge nach Risiko, das er abbaut.
+
+| Nr. | Baustein | Was er löst | Braucht vom Owner |
+| --- | --- | --- | --- |
+| B1 | **Sicherung des Tresors:** verschlüsselter Export aller Variablen eines Mandanten und Wiederherstellung daraus, mit Probe | Heute gibt es keine Sicherung. Geht `PROVIDER_KEYS_SECRET` oder die Datenbank verloren, sind alle Werte weg (L7). | einen Ort für die Sicherung und ein Kennwort dafür |
+| B2 | **Schlüsselwechsel:** ein zweiter Schlüssel neben dem alten, Neuverschlüsseln aller Zeilen, dann der alte weg | `PROVIDER_KEYS_SECRET` schützt nicht nur den Tresor, sondern auch die Schlüssel der Modellanbieter, die GitHub App, Werkzeug-Server, Push und Rechner-Zugänge. Er lässt sich heute nicht wechseln, ohne alles unlesbar zu machen (L2). | einmal einen neuen Schlüssel setzen |
+| B3 | **Abgleich zu Hostern:** Variablen einer Stufe aus dem Tresor in ein Vercel-Projekt schreiben, mit Trockenlauf und Protokoll | Projekte auf Vercel pflegen ihre Variablen sonst von Hand an zwei Orten (L1). | ein Vercel-Token je Team, im Tresor abgelegt |
+| B4 | **Lese-Zugang für andere Repositories:** kleines Modul, das mit einem Lese-Token die Variablen einer Stufe holt und einen Befehl damit startet | Projekte außerhalb dieses Repositories können den Tresor heute nur über GitHub Actions nutzen (L5). | nichts |
+| B5 | **Stufe aus dem Umgebungsprofil:** Projekte, deren GitHub-Umgebungen anders heißen, erklären die Zuordnung im Profil | Der Tresor erkennt die Stufe nur an festen Namen (L3). | nichts |
+| B6 | **Maschinen-Zugänge:** je Projekt und Stufe ein Zugang für Agenten und lokale Auslieferung, mit Ablauf | Heute hängt jede Auslieferung von Hand an einer persönlichen Anmeldung, die abläuft. | Zugänge im jeweiligen Tresor anlegen |
+| B7 | **Server liest alle Repositories eines Projekts** (ADR 0074, U6) und das Office zeigt das Profil (U5) | Die Plattform kennt die Zuordnung, liest aber nur das primäre Repository. | nichts |
+
+Empfohlene Reihenfolge: B1, B2, B3, dann B4 bis B7. B1 und B2 zuerst, weil ohne sie jeder weitere Wert im Tresor ein Wert ohne Sicherung ist.
+
+Ein Umzug von ViralSync (Abschnitt 4) wird erst wieder Thema, wenn B1 bis B5 gebaut sind und der Owner es will.
