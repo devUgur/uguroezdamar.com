@@ -1,0 +1,86 @@
+---
+# Öffentliche Fallstudie, vom Owner am 14.12.2026 freigegeben. Arbeit als Angestellter der Cherry Communication GmbH.
+# Der Quellcode gehört dem Unternehmen: kein Repository-Link, keine Originalgrafiken, kein Produktname.
+# Fakten stammen aus den archivierten Repositories (Stand 14.12.2026); keine Zahlen oder Aussagen darüber hinaus ergänzen.
+title: Plattform für Produktplatzierung
+summary: Eine B2B2C-Plattform, die Produktproben von Marken in Ferienwohnungen bringt, als Fullstack-Entwickler bei der Cherry Communication GmbH bis zum MVP aufgebaut.
+category: B2B2C-Plattform
+status: archived
+role: Fullstack-Entwickler bei der Cherry Communication GmbH
+contributions:
+  - Aufbau der REST-API mit Node.js, Express, TypeScript und MongoDB, gegliedert in Routen, Middleware, Controller, Services und Modelle.
+  - Entwicklung der Vue-3-Webanwendung für Marken und Gastgeber, des Partner-Portals und der Admin-Konsole.
+  - Verbindung von elektronischer Unterschrift (DocuSign) und Buchhaltung (Lexoffice) zu einem Angebotsablauf mit Live-Statusmeldungen über Socket.IO.
+  - Einrichtung der Jenkins-Pipelines, der Auslieferung mit PM2 und Docker je Branch und des Mailservers für den automatischen E-Mail-Versand.
+featured: false
+displayOrder: 30
+draft: false
+technologies:
+  - TypeScript
+  - Node.js
+  - Express
+  - MongoDB
+  - Redis
+  - Socket.IO
+  - Vue 3
+  - Pinia
+  - Tailwind CSS
+  - Jenkins
+  - Docker
+period:
+  from: 2024
+  to: 2025
+repositoryVisibility: private
+updatedAt: 2026-12-14
+---
+
+## Herausforderung
+
+Marken möchten, dass echte Menschen ihre Produkte ausprobieren, und in Ferienwohnungen haben Gäste dafür Zeit. Damit das funktioniert, müssen drei Seiten zusammenkommen: eine Marke, die eine Kampagne bucht, ein Gastgeber, der der Platzierung in seiner Wohnung zustimmt, und ein Betreiber, der Angebote freigibt und die Ware bewegt. Jeder Schritt braucht einen Vertrag, nachvollziehbare Dokumente und einen klaren Status für alle Beteiligten.
+
+## Lösung
+
+Die Plattform verbindet Unternehmen untereinander und erreicht am Ende der Kette den Verbraucher:
+
+- **Marken** beschreiben Produkte, Kampagnenzeitraum und Zielregionen, erhalten ein Angebot und unterschreiben es online.
+- **Gastgeber** registrieren ihre Wohnungen mit Fotos und Raumangaben und unterschreiben ihre Einwilligung online.
+- **Betreiber** geben Angebote frei oder lehnen sie ab und verwalten Lager und Fulfillment.
+- **Gäste** waren als vierte Gruppe vorgesehen, mit einer mobilen App zur Bewertung der ausprobierten Produkte.
+
+Das Projekt wurde bis zum MVP entwickelt und vor der Veröffentlichung eingestellt.
+
+## Architektur & Systemdesign
+
+Das System besteht aus getrennten Anwendungen, die eine gemeinsame API nutzen:
+
+- **API-Server:** Node.js, Express und TypeScript auf MongoDB, mit über 100 Endpunkten für Anmeldung, Nutzer, Wohnungen, Angebote, Produkte, Lager und Fulfillment.
+- **Webanwendung:** Vue 3, Pinia und Tailwind CSS, mit eigenen Bereichen für Marken, Gastgeber und Betreiber.
+- **Partner-Portal:** Vue-3-Dashboard für Händler und Gastgeber mit Onboarding und Produktverwaltung.
+- **Admin-Konsole:** Vue-3-Anwendung für Angebotsprüfung, Nutzerverwaltung und Server-Monitoring (Auslastung, Logs, Datenbank).
+- **Gäste-App:** als mobile Anwendung geplant, nicht umgesetzt.
+
+<PlacementPlatformArchitecture locale="de" />
+
+Der Angebotsablauf verbindet die externen Dienste miteinander:
+
+1. Eine Marke reicht ein Angebot über ein validiertes, mehrteiliges Formular ein.
+2. Der Server legt daraus ein Angebot in der Buchhaltung an (Lexoffice).
+3. Die Marke unterschreibt das Dokument über eine eingebettete elektronische Unterschrift (DocuSign).
+4. Ein Webhook meldet die Unterschrift an den Server, der den neuen Status über Socket.IO an den Browser weitergibt.
+5. Ein Betreiber gibt das Angebot frei; daraus entstehen Kampagne und Rechnung.
+
+<PlacementPlatformScreens locale="de" />
+
+## Technik & Betrieb
+
+- **Anmeldung:** Registrierung mit E-Mail-Bestätigung, Passwort-Reset und Rollenvergabe auf Basis von JSON Web Tokens.
+- **E-Mail-Versand:** eigener Mailserver und Vorlagen für Registrierung, Bestätigung, Passwort-Reset und Angebotsentscheidungen.
+- **Auslieferung:** Jenkins-Pipelines installieren, bauen und liefern jedes Repository je nach Branch auf Entwicklungs-, Test- und Produktivumgebung aus, den Server mit PM2 und die Frontends mit Docker Compose.
+- **Unterstützende Dienste:** Rate-Limiting mit Redis, Redis-Adapter für Socket.IO und API-Dokumentation mit Swagger.
+- **Fachlogik:** Einheitenumrechnung sowie Berechnung von Paketvolumen und Lagerkapazität für die Fulfillment-Planung.
+
+## Stand & Rückblick
+
+Der Quellcode ist Eigentum der Cherry Communication GmbH und nicht öffentlich. Diese Seite beschreibt meine Arbeit an dem Projekt und zeigt weder Originalcode noch Originalgrafiken.
+
+Rückblickend würde ich vom ersten Tag an mit automatisierten Tests und einer zentralen Eingabevalidierung beginnen. Beides war als nächster Schritt geplant, als das Projekt endete, und beides gehört heute fest zu meiner Arbeitsweise.
