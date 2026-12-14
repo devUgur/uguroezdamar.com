@@ -162,6 +162,18 @@ Ein Projekt außerhalb dieses Repositories liest seine Variablen mit einer Datei
 
 In CI kommt das Token aus `UGUR_VARS_TOKEN_<STUFE>`. Die Werte gibt es nur im gestarteten Prozess; eine `.env` entsteht nicht.
 
+### Gleiche und abweichende Werte je Stufe
+
+Jede Variable hat einen Namen und gilt für eine Stufe: `all` (überall gleich) oder `development`, `preview`, `production`. Ein Wert auf einer einzelnen Stufe geht dem Wert auf `all` vor. Daraus ergeben sich die drei üblichen Fälle, immer unter demselben Namen:
+
+| Fall | So ablegen |
+| --- | --- |
+| Überall derselbe Wert | einmal auf `all` |
+| Überall gleich, nur Produktion anders | auf `all` und zusätzlich auf `production` |
+| Je Stufe ein eigener Wert | auf `development` und auf `production` (und `preview`, wenn Vorschauen ihn brauchen) |
+
+`pnpm ugur vars ls <projekt>` zeigt je Name, woher jede Stufe ihren Wert nimmt. `pnpm ugur vars check <projekt>` meldet, was vergessen wurde: ein Name, der auf Dev liegt und auf Produktion fehlt (oder umgekehrt), und ein Testwert auf Produktion. Der Befehl endet dann mit Fehler und eignet sich als Schritt vor einem Release.
+
 ### Zugänge für Maschinen
 
 Ein Skript, ein Agent oder eine Auslieferung von Hand liest mit einem Lese-Token, das seinen Zweck nennt und auf Wunsch nur einzelne Namen sieht ([ADR 0080](../architecture/decisions/0080-machine-access-to-the-vault.md)).

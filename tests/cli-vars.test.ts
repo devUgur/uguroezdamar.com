@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { originLabel, parseAssignments, syncLines, tokenLine, vaultStage } from "../tooling/cli/src/commands/vars.ts";
+import { originLabel, parseAssignments, stageGaps, syncLines, tokenLine, vaultStage } from "../tooling/cli/src/commands/vars.ts";
 
 /** `pnpm ugur vars` (ADR 0065): what the CLI reads from stdin and how it names stages and origins. */
 describe("pnpm ugur vars", () => {
@@ -37,5 +37,29 @@ describe("pnpm ugur vars", () => {
     expect(tokenLine(token, now)).toBe("t1  production   deploy  Auslieferung  (läuft in 5 Tagen ab, nie benutzt, nur CLOUDFLARE_*, Nachfolger)");
     expect(tokenLine({ ...token, expiresAt: at(-1), names: null, replaces: null }, now)).toContain("(abgelaufen, nie benutzt)");
     expect(tokenLine({ id: "t2", name: "CI", stage: "development", expiresAt: at(80), lastUsedAt: null }, now)).toMatch(/^t2 {2}development {2}ci {6}CI {2}\(gültig bis \d/);
+  });
+
+  it("finds names a stage lacks and test values on production", () => {
+    const on = { test: false };
+    const every = { development: on, preview: on, production: on };
+    expect(stageGaps([{ name: "A", stages: every }])).toEqual({ ok: true, lines: ["✓ development und production führen dieselben Namen, production ohne Testwert"] });
+    const found = stageGaps([
+      { name: "ONLY_DEV", stages: { development: on, preview: on, production: null } },
+      { name: "ONLY_PROD", stages: { development: null, preview: null, production: on } },
+      { name: "TEST", stages: { ...every, production: { test: true } } },
+      { name: "NO_PREVIEW", stages: { development: on, preview: null, production: on } },
+      { name: "JUST_PREVIEW", stages: { development: null, preview: on, production: null } },
+    ]);
+    expect(found.ok).toBe(false);
+    expect(found.lines).toEqual([
+      "– JUST_PREVIEW: nur auf preview",
+      "– NO_PREVIEW: fehlt auf preview (Vorschauen laufen ohne)",
+      "✗ ONLY_DEV: auf development, fehlt auf production",
+      "✗ ONLY_PROD: auf production, fehlt auf development",
+      "✗ TEST: production trägt einen Testwert",
+      "Beheben: pnpm ugur vars set <projekt> <NAME> <stufe>, oder für alle Stufen gleich: … <NAME> all",
+    ]);
+    // A gap on preview alone is a note, not a failure.
+    expect(stageGaps([{ name: "NO_PREVIEW", stages: { development: on, preview: null, production: on } }]).ok).toBe(true);
   });
 });

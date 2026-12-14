@@ -20,22 +20,23 @@ const USAGE = `Usage: pnpm ugur vars <command> [--stage dev|prod]
       [--plain] [--test]                --plain: configuration, readable in the Office; --test: a test value only
   rm <projekt> <NAME> <stufe> --apply   Remove a variable of the project with its versions
   diff <projekt> <stufe> <stufe>        Compare two stages by name and by value (no value is shown)
+  check <projekt>                       Names missing on a stage, and test values on production; exit 1 when it finds one
   run <projekt> <stufe> -- <befehl>     Run a command with the stage's variables, for that process only
   import <projekt> <stufe> --apply      NAME=value lines from stdin (e.g. infisical export | …)
   token ls <projekt>                    Read tokens for CI
   token create <projekt> <stufe> <name> --repo <owner>/<repo> [--days 90] --apply
                                         Creates a token and stores it as the Actions secret UGUR_VARS_TOKEN_<STUFE>
+                                        of that repository; it is never shown here (the Office shows one once)
   token create <projekt> <stufe> <name> --local [--days 90] --apply
                                         Creates a token and keeps it in your own token file (~/.ugur/vars-tokens.json),
                                         for the client in another repository on this machine (ADR 0078)
-  client install|check <ordner>         The client for repositories outside this one (pnpm ugur vars client)
-                                        of that repository; it is never shown here (the Office shows one once)
   token renew <projekt> <id> --repo <owner>/<repo> | --local [--days 90] [--grace 24] --apply
                                         A successor with the same stage, purpose and scope, put where the old one was;
                                         the old one keeps working for --grace hours (0: ends now) (ADR 0080)
   token … [--purpose ci|deploy|agent|local] [--only "CLOUDFLARE_*,SITE_URL"]
                                         On create: what the access is for, and the names it may read (default: all)
   token revoke <projekt> <id> --apply
+  client install|check <ordner>         The client for repositories outside this one (pnpm ugur vars client)
   sync <projekt> [<stufe>] [--apply]    Pass the variables on to the Vercel project of each app (ADR 0077); without
                                         --apply it lists what it would set and remove. Needs VERCEL_TOKEN in the vault
   sync <projekt> auto on|off [<stufe> …]  Let the platform pass changes on by itself (default: all three stages)
@@ -132,7 +133,7 @@ export async function vars(stage: Stage, words: string[], passthrough: string[],
   if (action === "token") return tokens(stage, rest, options);
   if (action === "backup") return varsBackup(stage, rest, options);
   if (action === "client") return varsClient(rest, options.apply);
-  if (!action || !["ls", "set", "rm", "diff", "run", "import", "sync"].includes(action)) {
+  if (!action || !["ls", "check", "set", "rm", "diff", "run", "import", "sync"].includes(action)) {
     console.error(USAGE);
     return 1;
   }
@@ -156,6 +157,15 @@ export async function vars(stage: Stage, words: string[], passthrough: string[],
       console.log(`${row.name.padEnd(width)}  ${targets.map((target) => originLabel(row.stages[target]?.origin ?? null, target).slice(0, 17).padEnd(18)).join("")}${marks}`.trimEnd());
     }
     return 0;
+  }
+
+  if (action === "check") {
+    const result = await agentApi<{ matrix: MatrixRow[]; error?: string }>(stage, base, { scopes: OWNER });
+    if (!result || result.status !== 200) return fail(result);
+    const { lines, ok } = stageGaps(result.body.matrix);
+    console.log(`${id} auf ${stage}: ${result.body.matrix.length} ${result.body.matrix.length === 1 ? "Variable" : "Variablen"}`);
+    for (const line of lines) console.log(line);
+    return ok ? 0 : 1;
   }
 
   if (action === "set") {
@@ -463,4 +473,32 @@ async function renew(stage: Stage, id: string, project: string, tokenId: string,
   }
   console.log(`Nachfolger für „${result.body.entry.name}“ (${id}, ${result.body.entry.stage}): abgelegt in ${placed}, gültig bis ${day(result.body.entry.expiresAt)}. Das alte gilt noch bis ${new Date((result.body.previousUntil ?? 0) * 1000).toLocaleString("de-DE", { timeZone: "Europe/Berlin" })}.`);
   return 0;
+}
+
+export interface MatrixRow {
+  name: string;
+  stages: Record<string, { test: boolean } | null>;
+}
+
+/**
+ * What is missing between the stages of a project. A name set for `all` is on every stage; one set per stage is
+ * only where it was set, and the one forgotten on production is found at the release. Names only.
+ */
+export function stageGaps(matrix: MatrixRow[]): { lines: string[]; ok: boolean } {
+  const lines: string[] = [];
+  const failures: string[] = [];
+  for (const row of [...matrix].sort((a, b) => a.name.localeCompare(b.name))) {
+    const [development, preview, production] = [row.stages.development, row.stages.preview, row.stages.production];
+    const before = failures.length;
+    if (development && !production) failures.push(`✗ ${row.name}: auf development, fehlt auf production`);
+    if (production && !development) failures.push(`✗ ${row.name}: auf production, fehlt auf development`);
+    if (production?.test) failures.push(`✗ ${row.name}: production trägt einen Testwert`);
+    lines.push(...failures.slice(before));
+    if (development && production && !preview) lines.push(`– ${row.name}: fehlt auf preview (Vorschauen laufen ohne)`);
+    if (!development && !production && preview) lines.push(`– ${row.name}: nur auf preview`);
+  }
+  const ok = failures.length === 0;
+  if (ok) lines.push("✓ development und production führen dieselben Namen, production ohne Testwert");
+  else lines.push("Beheben: pnpm ugur vars set <projekt> <NAME> <stufe>, oder für alle Stufen gleich: … <NAME> all");
+  return { lines, ok };
 }
