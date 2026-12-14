@@ -41,6 +41,8 @@ Wie ein neues Projekt aus dem Office entsteht und wieder verschwindet (Plan, ein
 
 Dass der Assistent im Gespräch mit dem Owner unter einer Vollmacht selbst handelt (der Auftrag ist die Freigabe; Projekte und Repositories verwalten, Betriebsart setzen, Freigaben des Teams entscheiden; nie für andere Rollen, Tickets oder den Autopiloten), legt [ADR 0073](decisions/0073-owner-mandate-for-the-assistant.md) fest (gebaut 12.12.2026).
 
+Dass ein Projekt die Einheit ist und seine Repositories es im Manifest nennen (`project`), und wie ein Projekt seine Betriebsart erklärt (Umgebungsprofil `environment`: Tresor, Konten, Auslieferung; `platform` oder `own`), legt [ADR 0074](decisions/0074-environment-profile-per-project.md) fest (gebaut bis U3 am 14.12.2026; geprüft wird mit `pnpm ugur env check`).
+
 Wie die Wissenssuche gemessen und auf Stufe 3 gebracht wird (Abrufsammlung mit Recall@8 und MRR ohne Modell, dann Reranker, Kontext je Abschnitt, Code-Graph; kein Vertex, keine Graphdatenbank), legt [ADR 0069](decisions/0069-knowledge-system-stage-3.md) fest (angenommen 04.12.2026; W1 gebaut), nach dem Plan [Wissenssystem](../product/knowledge-plan.md).
 
 Ein Projekt besitzt mehrere Repositories ([ADR 0064](decisions/0064-a-project-owns-repositories.md), ersetzt ADR 0034); seine Umgebungsvariablen liegen verschlüsselt im Tresor der Agenten-API ([ADR 0065](decisions/0065-project-variables-vault.md)). Umgesetzt nach dem Plan [Projekte, Repositories und Variablen](../product/projects-plan.md).

@@ -44,6 +44,7 @@ pnpm build          # Produktionsbuild beider Apps
 pnpm ugur smoke --site <url> --portal <url>   # Deployment über HTTP prüfen
 pnpm ugur hosting status                      # Vercel-Projekte gegen das Repository prüfen
 pnpm ugur cf login | whoami                   # Cloudflare: eigenes Wrangler-Profil für diesen Checkout, Konto wird geprüft
+pnpm ugur env check [verzeichnis …]           # Umgebungsprofil eines Projekts über seine Repositories prüfen (ADR 0074)
 pnpm ugur cf usage | sync                     # Cloudflare: Plan und Auslastung; Plan an die Agenten-API geben (ADR 0053)
 pnpm ugur ticket UGR-42                       # Ticket dieses Checkouts; mit dem Hook (pnpm ugur hooks on) bekommt jeder Commit "Refs: UGR-42"
 pnpm ugur trace status [projekt] | sync <projekt>   # Nachverfolgung je Projekt: Webhook, Kopf bei GitHub und im Spiegel, Eingang, wartende Abschlüsse

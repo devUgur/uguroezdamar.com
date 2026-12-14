@@ -4,6 +4,7 @@ import { PLUGIN_CONTRACT, type Connection, type Plugin, type ProjectFacts } from
 
 const TARGETS: Record<string, string> = {
   "cloudflare-workers": "Cloudflare Workers",
+  "cloudflare-pages": "Cloudflare Pages",
   vercel: "Vercel",
   expo: "Expo",
   "github-release": "GitHub Releases",

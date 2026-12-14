@@ -15,6 +15,7 @@ import {
 import { hostingEnv, hostingSetup, hostingStatus } from "./commands/hosting.ts";
 import { apiSecrets } from "./commands/api.ts";
 import { cloudflare } from "./commands/cloudflare.ts";
+import { environmentCheck } from "./commands/environment.ts";
 import { cloudflareSync, cloudflareUsageReport } from "./commands/cloudflare-usage.ts";
 import { setup } from "./commands/setup.ts";
 import { githubAutolinks, hooks, ticket } from "./commands/trace.ts";
@@ -44,6 +45,7 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
                              coding CLI in with your plan, stays connected until Ctrl+C. The same after a restart
   doctor                     Shows both: what developing needs and what the workplace lacks. Changes nothing
   cf login | whoami          Cloudflare: Wrangler profile bound to this checkout, checked against the account
+  env check [dir …]          Environment profile of a project across its repositories: manifest, secret store, accounts
                              in apps/api/wrangler.jsonc (the global Wrangler login stays untouched)
   cf usage                   Cloudflare: plan, limits, use of the billing period and the most expensive queries
   cf sync [--apply]          Hand the account's plan to the agent API, so the settings show its real limits
@@ -224,6 +226,8 @@ async function main(): Promise<number> {
       return nodeCoder(stage, "login", "claude", positionals[2]);
     case "node coder-test":
       return nodeCoder(stage, "test", "claude", positionals[2]);
+    case "env check":
+      return environmentCheck(stage, positionals.slice(2));
     case "cf login":
     case "cf whoami":
       return cloudflare(sub);

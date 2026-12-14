@@ -783,7 +783,7 @@ CREATE TABLE project_manifests (
   ref TEXT NOT NULL,
   head_sha TEXT,
   error TEXT,
-  read_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  read_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)), project_key TEXT, environment TEXT,
   PRIMARY KEY (tenant_id, project_id)
 );
 

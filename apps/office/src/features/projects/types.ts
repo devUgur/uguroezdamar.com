@@ -159,9 +159,19 @@ export interface ProjectApp {
   environments: EnvironmentSlot[];
 }
 
+/** Addresses only: a store's project id and an account id, never a credential. */
+export interface EnvironmentProfile {
+  mode: "platform" | "own";
+  secrets: { store: "vault" } | { store: "infisical"; project: string; domain: string; stages: { dev: string; production: string } };
+  accounts: Record<string, { provider: "cloudflare" | "vercel"; id: string; credentials: "profile" | "secrets" }>;
+  deploy: "workflow" | "project";
+}
+
 export interface ProjectEnvironments {
   repo: string | null;
-  manifest: { path: string; state: "present" | "absent" | "invalid" | "unread"; ref: string | null; error: string | null; readAt: number | null };
+  manifest: { path: string; state: "present" | "absent" | "invalid" | "unread"; ref: string | null; error: string | null; readAt: number | null; projectKey: string | null };
+  /** What the project runs as (ADR 0074); `declared` is false where it runs the platform's way by default. */
+  environment: { declared: boolean; profile: EnvironmentProfile };
   apps: ProjectApp[];
 }
 

@@ -2,7 +2,9 @@ import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { inChunks, placeholdersFor } from "../platform/limits.ts";
 import { taskKey } from "../trace/keys.ts";
+import { type EnvironmentProfile, PLATFORM_PROFILE } from "./profile.ts";
 import { MANIFEST_PATH, PLATFORM_SCHEMA } from "./manifest.ts";
+import { storedProfile } from "./profile.ts";
 import { previewsOfTask } from "./task-previews.ts";
 
 /**
@@ -89,8 +91,8 @@ async function projectEnvironments(env: Env, tenantId: string, projectId: string
   if (!project) return json({ error: "Projekt nicht gefunden" }, 404);
   const since = Math.floor(Date.now() / 1000) - PREVIEW_DAYS * 86_400;
   const [manifest, apps, environments] = await Promise.all([
-    env.DB.prepare("SELECT state, ref, error, read_at FROM project_manifests WHERE tenant_id = ? AND project_id = ?").bind(tenantId, projectId)
-      .first<{ state: string; ref: string; error: string | null; read_at: number }>(),
+    env.DB.prepare("SELECT state, ref, error, read_at, project_key, environment FROM project_manifests WHERE tenant_id = ? AND project_id = ?").bind(tenantId, projectId)
+      .first<{ state: string; ref: string; error: string | null; read_at: number; project_key: string | null; environment: string | null }>(),
     env.DB.prepare("SELECT app, path, kind, target, production_url, dev_url, preview, health, source FROM project_apps WHERE tenant_id = ? AND project_id = ? ORDER BY position, app")
       .bind(tenantId, projectId).all<AppRow>(),
     env.DB.prepare(
@@ -110,8 +112,10 @@ async function projectEnvironments(env: Env, tenantId: string, projectId: string
   return json({
     repo: project.repo,
     manifest: manifest
-      ? { path: MANIFEST_PATH, state: manifest.state, ref: manifest.ref, error: manifest.error, readAt: manifest.read_at }
-      : { path: MANIFEST_PATH, state: "unread", ref: null, error: null, readAt: null },
+      ? { path: MANIFEST_PATH, state: manifest.state, ref: manifest.ref, error: manifest.error, readAt: manifest.read_at, projectKey: manifest.project_key }
+      : { path: MANIFEST_PATH, state: "unread", ref: null, error: null, readAt: null, projectKey: null },
+    // What the project runs as (ADR 0074): its own declaration, or the platform's way where it declares none.
+    environment: { declared: Boolean(manifest?.environment), profile: storedProfile(manifest?.environment ?? null) },
     apps: apps.results.map((app) => ({
       id: app.app,
       kind: app.kind,
