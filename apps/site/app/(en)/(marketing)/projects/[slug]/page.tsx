@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 
 import { compileMdx } from "@/src/content/mdx";
 import { ArticleShell } from "@/src/components/public/ArticleShell";
-import { ProjectCover } from "@/src/components/public/ProjectCover";
+import { ProjectVisual } from "@/src/components/public/ProjectVisual";
 import { formatPeriod, getProjectBySlug, getProjects, projectLinks } from "@/src/content/projects";
 
 type Params = { params: Promise<{ slug: string }> };
@@ -65,12 +65,7 @@ export default async function ProjectDetailPage({ params }: Params) {
         </div>
       </header>
 
-      {project.cover ? (
-        <figure className="mt-10 md:mt-14">
-          <ProjectCover cover={project.cover} preload sizes="(max-width: 1280px) 100vw, 1200px" />
-          {project.cover.caption ? <figcaption className="mt-2 text-xs leading-5 text-muted-foreground">{project.cover.caption}</figcaption> : null}
-        </figure>
-      ) : null}
+      <ProjectVisual project={project} variant="detail" preload sizes="(max-width: 1280px) 100vw, 1200px" />
 
       <div className="mt-12 grid grid-cols-1 gap-12 md:mt-16 md:grid-cols-12 md:gap-8">
         <aside className="md:col-span-4" aria-label="Project facts">

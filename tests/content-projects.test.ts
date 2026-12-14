@@ -25,6 +25,12 @@ describe("project content", () => {
     // than the default hook limit and failed runs that had nothing to do with content.
   }, 120_000);
 
+  it("accepts a live preview only on the owner's hosts", () => {
+    const preview = (url: string) => content.ProjectFrontmatterSchema.safeParse({ ...valid, preview: { url } }).success;
+    expect(preview("https://spotlees-demo-dev.uguroezdamar.workers.dev")).toBe(true);
+    expect(preview("https://example.com")).toBe(false);
+  });
+
   it("parses every file in content/projects", async () => {
     const projects = await content.getProjects({ includeDrafts: true });
     expect(projects.length).toBeGreaterThan(0);

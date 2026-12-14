@@ -4,6 +4,7 @@ import { cache } from "react";
 import { z } from "zod";
 
 import { contentDir, readContentFiles } from "./mdx";
+import { isPreviewUrl } from "./preview";
 
 const year = z.number().int().min(1990).max(2100);
 
@@ -45,6 +46,8 @@ export const ProjectFrontmatterSchema = z
         frame: z.enum(["browser", "mobile", "none"]),
       })
       .optional(),
+    /** A running deployment shown live in the cover; only the owner's own hosts, see `preview.ts`. */
+    preview: z.strictObject({ url: z.url().refine(isPreviewUrl, "only an https address on one of the owner's hosts may be embedded") }).optional(),
     repositoryVisibility: z.enum(["public", "private", "none"]),
     /** Import provenance for a GitHub-generated draft; not rendered by the site. */
     source: z

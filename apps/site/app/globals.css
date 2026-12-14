@@ -300,6 +300,49 @@ html {
 	object-fit: contain;
 }
 
+/* Live preview: the deployment is laid out 1280px wide and scaled to the frame. atan2 of two lengths gives their
+   ratio as an angle, tan turns it back into a plain number: the only way to divide a length by a length in CSS today. */
+.project-preview__screen {
+	container-type: size;
+	overflow: hidden;
+}
+
+.project-preview__address {
+	overflow: hidden;
+	padding-inline: 0.5rem;
+	font-family: var(--font-mono, monospace);
+	font-size: 0.625rem;
+	line-height: 1rem;
+	text-align: center;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: hsl(var(--muted-foreground));
+}
+
+.project-preview__frame {
+	--preview-scale: tan(atan2(100cqw, 1280px));
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 1280px;
+	height: calc(100cqh / var(--preview-scale));
+	transform: scale(var(--preview-scale));
+	transform-origin: 0 0;
+	border: 0;
+	background: hsl(var(--background));
+}
+
+.project-preview__frame--still {
+	pointer-events: none;
+}
+
+/* A browser without this arithmetic keeps the cover image, or the bare frame, instead of a cropped corner. */
+@supports not (width: calc(1px * tan(atan2(1px, 1px)))) {
+	.project-preview__frame {
+		display: none;
+	}
+}
+
 .project-cover__mobile-stage {
 	display: grid;
 	width: 100%;

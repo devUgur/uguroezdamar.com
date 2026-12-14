@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 
 import { formatPeriod, projectLinks, type Project } from "@/src/content/projects";
-import { ProjectCover } from "@/src/components/public/ProjectCover";
+import { ProjectVisual } from "@/src/components/public/ProjectVisual";
 import { copy, type Locale } from "@/src/features/navigation/copy";
 
 export function ProjectCard({ project, index, headingLevel = "h2", preloadCover = false, locale = "en" }: { project: Project; index?: number; headingLevel?: "h2" | "h3"; preloadCover?: boolean; locale?: Locale }) {
@@ -13,14 +13,7 @@ export function ProjectCard({ project, index, headingLevel = "h2", preloadCover 
 
   return (
     <article className="project-card group">
-      {project.cover ? (
-        <figure className="project-card__cover">
-          <ProjectCover cover={project.cover} preload={preloadCover} sizes="(max-width: 767px) 100vw, (max-width: 1279px) 50vw, 44vw" />
-          <figcaption className="min-h-14 px-5 py-2 text-xs leading-5 text-muted-foreground md:px-8">
-            {project.cover.caption ?? <span aria-hidden="true">&nbsp;</span>}
-          </figcaption>
-        </figure>
-      ) : null}
+      <ProjectVisual project={project} variant="card" preload={preloadCover} locale={locale} sizes="(max-width: 767px) 100vw, (max-width: 1279px) 50vw, 44vw" />
 
       <div className="project-card__body">
         <p className="page-eyebrow mb-3">
