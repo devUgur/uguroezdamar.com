@@ -5,6 +5,7 @@ import { askHidden } from "../lib/prompt.ts";
 import type { Stage } from "../lib/stages.ts";
 import { varsBackup } from "./vars-backup.ts";
 import { varsClient } from "./vars-client.ts";
+import { varsGroup } from "./vars-group.ts";
 
 /**
  * `pnpm ugur vars …` (ADR 0065): the variables of the projects the agents work on, kept in the vault of the agent API.
@@ -36,6 +37,7 @@ const USAGE = `Usage: pnpm ugur vars <command> [--stage dev|prod]
   token … [--purpose ci|deploy|agent|local] [--only "CLOUDFLARE_*,SITE_URL"]
                                         On create: what the access is for, and the names it may read (default: all)
   token revoke <projekt> <id> --apply
+  group ls|create|set|rm|attach|detach  Shared groups: one value for several projects (pnpm ugur vars group)
   client install|check <ordner>         The client for repositories outside this one (pnpm ugur vars client)
   sync <projekt> [<stufe>] [--apply]    Pass the variables on to the Vercel project of each app (ADR 0077); without
                                         --apply it lists what it would set and remove. Needs VERCEL_TOKEN in the vault
@@ -95,13 +97,18 @@ async function readStdin(): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-function fail(result: { status: number; body: { error?: string } } | null): number {
+/** A value from a hidden prompt, or from stdin when it is piped in. */
+export async function readValue(question: string): Promise<string | null> {
+  return process.stdin.isTTY ? askHidden(question) : (await readStdin()).replace(/\r?\n$/, "");
+}
+
+export function fail(result: { status: number; body: { error?: string } } | null): number {
   if (result) console.error(result.body.error ?? `Die Agenten-API antwortet mit HTTP ${result.status}. Ist der Tresor schon ausgeliefert?`);
   return 1;
 }
 
 /** The project's id from its id or its key (RC, ugr); null with a message when the API knows neither. */
-async function projectId(stage: Stage, wanted: string | undefined): Promise<string | null> {
+export async function projectId(stage: Stage, wanted: string | undefined): Promise<string | null> {
   if (!wanted) {
     console.error(USAGE);
     return null;
@@ -132,6 +139,7 @@ export async function vars(stage: Stage, words: string[], passthrough: string[],
   const [action, ...rest] = words;
   if (action === "token") return tokens(stage, rest, options);
   if (action === "backup") return varsBackup(stage, rest, options);
+  if (action === "group") return varsGroup(stage, rest, options);
   if (action === "client") return varsClient(rest, options.apply);
   if (!action || !["ls", "check", "set", "rm", "diff", "run", "import", "sync"].includes(action)) {
     console.error(USAGE);
@@ -175,7 +183,7 @@ export async function vars(stage: Stage, words: string[], passthrough: string[],
       console.error("Usage: pnpm ugur vars set <projekt> <NAME> [all|development|preview|production] [--plain] [--test]");
       return 1;
     }
-    const typed = process.stdin.isTTY ? await askHidden(`${name} (${target}), Wert: `) : (await readStdin()).replace(/\r?\n$/, "");
+    const typed = await readValue(`${name} (${target}), Wert: `);
     if (!typed) {
       console.error("Kein Wert: nichts geändert.");
       return 1;

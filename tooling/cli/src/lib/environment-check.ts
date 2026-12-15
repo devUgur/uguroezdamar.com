@@ -51,7 +51,7 @@ const isManifest = (manifest: RepoFacts["manifest"]): manifest is Manifest => ma
 function storeLines(profile: EnvironmentProfile, stage: CheckStage, dir: string, key: string | null, probe: Probe): { lines: CheckLine[]; answer: StoreAnswer | null } {
   const secrets = profile.secrets;
   if (secrets.store === "vault") {
-    return { lines: [{ ok: null, text: "Variablen: Tresor der Plattform", hint: key ? `pnpm ugur vars list ${key}` : undefined }], answer: null };
+    return { lines: [{ ok: null, text: "Variablen: Tresor der Plattform", hint: key ? `pnpm ugur vars ls ${key}` : undefined }], answer: null };
   }
   const environment = secrets.stages[stage];
   const answer = probe.store(secrets, environment, dir);

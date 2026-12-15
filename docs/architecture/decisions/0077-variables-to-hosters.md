@@ -1,6 +1,6 @@
 # ADR 0077: Der Tresor gibt Variablen an Vercel weiter
 
-- **Status:** gebaut am 14.12.2026 (API, Zeitplan, CLI, Tests gegen ein nachgebautes Vercel); noch nicht ausgeliefert und noch nie gegen das echte Vercel gelaufen
+- **Status:** gebaut am 14.12.2026 (API, Zeitplan, CLI, Tests gegen ein nachgebautes Vercel); seit 14.12.2026 auf Dev ausgeliefert, Produktion folgt mit dem Release und noch nie gegen das echte Vercel gelaufen
 - **Datum:** 14.12.2026
 - **Beteiligte:** Projektverantwortlicher
 - **Entscheidet:** [ADR 0065](0065-project-variables-vault.md), Rückprüfung („wenn Werte an Hoster weitergegeben werden sollen“)
@@ -57,7 +57,7 @@ Eine App auf Vercel wird mit den Variablen gebaut und betrieben, die ihr Vercel-
 | H1 | Plan, Übertragung, Merken und Entfernen, Protokoll | gebaut |
 | H2 | Automatik durch die Uhr | gebaut |
 | H3 | CLI `pnpm ugur vars sync` | gebaut |
-| H4 | Ausliefern (Migration 0097) | offen, wartet auf die Pipeline |
+| H4 | Ausliefern (Migration 0097) | Dev: 14.12.2026; Produktion offen (Release) |
 | H5 | Erster echter Lauf als Trockenlauf gegen ein Vercel-Projekt des Owners; die Aufrufe an Vercel sind bisher nur nachgebaut geprüft | offen, braucht ein Vercel-Token |
 | H6 | Bedienung im Office | offen |
 

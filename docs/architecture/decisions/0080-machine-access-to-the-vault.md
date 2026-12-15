@@ -1,6 +1,6 @@
 # ADR 0080: Maschinen-Zugänge zum Tresor
 
-- **Status:** gebaut am 15.12.2026 (API, CLI, Client, Tests); noch nicht ausgeliefert, im Office noch ohne Bedienung für Zweck, Umfang und Erneuern
+- **Status:** gebaut am 15.12.2026 (API, CLI, Client, Tests); seit 14.12.2026 auf Dev ausgeliefert, Produktion folgt mit dem Release, im Office noch ohne Bedienung für Zweck, Umfang und Erneuern
 - **Datum:** 15.12.2026
 - **Beteiligte:** Projektverantwortlicher
 - **Ergänzt:** [ADR 0065](0065-project-variables-vault.md) (Lese-Tokens), [ADR 0078](0078-vault-client-for-other-repositories.md) (Client)
@@ -54,7 +54,7 @@ Der Deploy-Ablauf in GitHub Actions braucht keinen dieser Zugänge: Er liest mit
 | M1 | Zweck, Umfang, Erneuern in der API | gebaut |
 | M2 | CLI: `--purpose`, `--only`, `token renew`, Warnung in `token ls` | gebaut |
 | M3 | Client meldet den nahen Ablauf | gebaut |
-| M4 | Ausliefern (Migration 0098) | offen, wartet auf die Pipeline |
+| M4 | Ausliefern (Migration 0098) | Dev: 14.12.2026; Produktion offen (Release) |
 | M5 | Office: Zweck und Umfang beim Anlegen, Erneuern, Warnung | offen |
 | M6 | Erinnerung der Plattform vor Ablauf (Ereignis am Projekt) | offen |
 

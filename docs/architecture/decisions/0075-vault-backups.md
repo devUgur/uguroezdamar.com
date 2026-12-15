@@ -1,6 +1,6 @@
 # ADR 0075: Sicherungen des Tresors, versiegelt für den Owner
 
-- **Status:** gebaut am 14.12.2026 (API, Zeitplan, CLI, Tests); noch nicht ausgeliefert und noch nicht eingerichtet (Schritte unten)
+- **Status:** gebaut am 14.12.2026 (API, Zeitplan, CLI, Tests); seit 14.12.2026 auf Dev ausgeliefert, Produktion folgt mit dem Release und noch nicht eingerichtet (Schritte unten)
 - **Datum:** 14.12.2026
 - **Beteiligte:** Projektverantwortlicher
 - **Ergänzt:** [ADR 0065](0065-project-variables-vault.md) (Tresor; dort offen: Verlust von `PROVIDER_KEYS_SECRET` macht alle Werte unlesbar)
@@ -54,7 +54,7 @@ Der Owner hat am 14.12.2026 entschieden: Sicherung zuerst, abgelegt im eigenen C
 | S1 | Dateiformat, Versiegeln und Öffnen | gebaut |
 | S2 | API: Empfänger, Sicherung schreiben, Verzeichnis, Aufbewahrung, täglicher Lauf | gebaut |
 | S3 | CLI `pnpm ugur vars backup init, ls, now, pull, verify, restore` | gebaut |
-| S4 | Ausliefern (Migration 0096) auf Dev, dann Produktion | offen, wartet auf die Pipeline |
+| S4 | Ausliefern (Migration 0096) auf Dev, dann Produktion | Dev: 14.12.2026; Produktion offen (Release) |
 | S5 | Einrichten durch den Owner: Schlüsseldatei anlegen, auf Dev und Produktion hinterlegen | offen |
 | S6 | Probe: Sicherung von Dev öffnen, vergleichen, in einen leeren Stand zurückspielen | offen, nach S5 |
 | S7 | Anzeige im Office (letzte Sicherung, Warnung bei Ausfall) | offen |

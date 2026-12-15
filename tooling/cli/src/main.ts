@@ -104,6 +104,7 @@ const HELP = `uguroezdamar.com CLI — pnpm ugur <command>
                              development, preview, production. Values come from a hidden prompt or stdin
   vars run <p> <stufe> -- <cmd>  Run a command with the stage's variables, for that process only
   vars import <p> <stufe>    NAME=value lines from stdin (--apply)
+  vars group ls|create|set|attach <g>  Shared groups: one value, e.g. the hoster access, for several projects
   vars token ls|create|revoke <p>  Read tokens for CI: one project, one stage (pnpm ugur vars for details)
   vars backup init|ls|now|pull|verify|restore  Backups of the vault, sealed to the owner's key file (ADR 0075)
   vars sync <p> [<stufe>]    Pass the vault's variables on to the Vercel project of each app (--apply; ADR 0077)

@@ -54,6 +54,7 @@ pnpm ugur vars ls | set | rm | diff | run | import | token   # Variablen der Pro
 pnpm ugur vars backup init | ls | now | pull | verify | restore   # Sicherungen des Tresors, versiegelt für die Schlüsseldatei des Owners (ADR 0075)
 pnpm ugur vars sync <projekt> [stufe] [--apply]   # Variablen des Tresors an das Vercel-Projekt jeder App weitergeben (ADR 0077)
 pnpm ugur vars client install|check <ordner>      # Client des Tresors für ein anderes Repository (ADR 0078); Token: vars token create … --local
+pnpm ugur vars group ls|create|set|attach         # Gemeinsame Werte mehrerer Projekte, z. B. der Cloudflare-Zugang (secrets.md)
 pnpm ugur vars token create|ls|renew|revoke       # Lese-Tokens und Maschinen-Zugänge: --purpose, --only, --local | --repo (ADR 0080)
 pnpm ugur vars check <projekt>                    # Namen, die auf einer Stufe fehlen, und Testwerte auf Produktion (Exit 1)
 pnpm ugur api keys status | begin | rotate | finish   # PROVIDER_KEYS_SECRET wechseln, ohne einen abgelegten Wert zu verlieren (ADR 0076)

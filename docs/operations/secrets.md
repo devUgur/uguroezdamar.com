@@ -174,6 +174,19 @@ Jede Variable hat einen Namen und gilt für eine Stufe: `all` (überall gleich) 
 
 `pnpm ugur vars ls <projekt>` zeigt je Name, woher jede Stufe ihren Wert nimmt. `pnpm ugur vars check <projekt>` meldet, was vergessen wurde: ein Name, der auf Dev liegt und auf Produktion fehlt (oder umgekehrt), und ein Testwert auf Produktion. Der Befehl endet dann mit Fehler und eignet sich als Schritt vor einem Release.
 
+### Ein Wert für mehrere Projekte
+
+Was mehrere Projekte gleich brauchen, etwa der Zugang zum Hosting, liegt einmal in einer Gruppe. Jedes Projekt, das sie einbindet, bekommt den Wert; ein eigener Wert des Projekts geht vor.
+
+| Befehl | Wirkung |
+| --- | --- |
+| `pnpm ugur vars group ls [<gruppe>]` | Gruppen und ihre Projekte, oder die Namen in einer Gruppe |
+| `pnpm ugur vars group create <gruppe> --apply` | Gruppe anlegen |
+| `pnpm ugur vars group set <gruppe> <NAME> [<stufe>] [--plain]` | Wert per verdeckter Eingabe oder stdin |
+| `pnpm ugur vars group attach <gruppe> <projekt …> --apply` | Projekte binden die Gruppe ein (`detach` löst sie) |
+
+**Der Zugang zu Cloudflare** für alle Projekte im Plattformkonto liegt in der Gruppe `Cloudflare`: `CLOUDFLARE_ACCOUNT_ID` (plain) und `CLOUDFLARE_API_TOKEN`. Das Token bekommt nur *Account → Workers Scripts → Edit* für dieses Konto, damit ein Projekt nicht an Datenbanken oder DNS der Plattform kommt; es ist deshalb ein anderes als das Token, mit dem die Plattform sich selbst ausliefert. Die CLI probiert es bei Cloudflare aus, bevor sie es speichert. Ein neues Projekt braucht danach nur `attach` und `vault` in seiner `deploy.yml`.
+
 ### Zugänge für Maschinen
 
 Ein Skript, ein Agent oder eine Auslieferung von Hand liest mit einem Lese-Token, das seinen Zweck nennt und auf Wunsch nur einzelne Namen sieht ([ADR 0080](../architecture/decisions/0080-machine-access-to-the-vault.md)).

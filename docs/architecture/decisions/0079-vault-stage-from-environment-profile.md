@@ -1,6 +1,6 @@
 # ADR 0079: Die Stufe des Tresors aus dem Umgebungsprofil
 
-- **Status:** gebaut am 15.12.2026 (Profil, Stufen-Erkennung der API, Anzeige in `pnpm ugur env check`, Tests mit nachgebauter GitHub-Signatur); noch nicht ausgeliefert und noch von keinem echten Lauf benutzt
+- **Status:** gebaut am 15.12.2026 (Profil, Stufen-Erkennung der API, Anzeige in `pnpm ugur env check`, Tests mit nachgebauter GitHub-Signatur); seit 14.12.2026 auf Dev ausgeliefert, Produktion folgt mit dem Release und noch von keinem echten Lauf benutzt
 - **Datum:** 15.12.2026
 - **Beteiligte:** Projektverantwortlicher
 - **Ergänzt:** [ADR 0065](0065-project-variables-vault.md) und [ADR 0072](0072-project-factory-and-state-after-deployment.md) (der Workflow liest den Tresor mit GitHubs Signatur), [ADR 0074](0074-environment-profile-per-project.md) (Umgebungsprofil)
@@ -60,7 +60,7 @@ Wer auf einen Branch schreiben darf, konnte schon bisher den Code ändern, der m
 | P1 | Block `github` im Profil, mit Prüfung und Schema | gebaut |
 | P2 | Stufen-Erkennung und eigene Workflow-Datei in der API | gebaut |
 | P3 | Anzeige in `pnpm ugur env check` | gebaut |
-| P4 | Ausliefern | offen, wartet auf die Pipeline |
+| P4 | Ausliefern | Dev: 14.12.2026; Produktion offen (Release) |
 | P5 | Erster echter Lauf aus einem Repository mit eigenen Namen | offen; für ViralSync erst, wenn es in den Tresor umzieht |
 | P6 | Anzeige im Office | offen |
 

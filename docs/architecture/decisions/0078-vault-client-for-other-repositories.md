@@ -1,6 +1,6 @@
 # ADR 0078: Ein Client des Tresors für andere Repositories
 
-- **Status:** gebaut am 14.12.2026 (Client, Namen-Abfrage der API, CLI, Tests gegen eine nachgebaute API); noch nicht ausgeliefert und noch in keinem anderen Repository im Einsatz
+- **Status:** gebaut am 14.12.2026 (Client, Namen-Abfrage der API, CLI, Tests gegen eine nachgebaute API); seit 14.12.2026 auf Dev ausgeliefert, Produktion folgt mit dem Release und noch in keinem anderen Repository im Einsatz
 - **Datum:** 14.12.2026
 - **Beteiligte:** Projektverantwortlicher
 - **Ergänzt:** [ADR 0065](0065-project-variables-vault.md) (Lese-Tokens, Punkt 2), [ADR 0074](0074-environment-profile-per-project.md) (`project` im Manifest)
@@ -46,7 +46,7 @@ Der Tresor liefert die Variablen einer Stufe an ein Lese-Token (`GET /api/variab
 | C1 | Client: holen, Befehl starten, Token-Datei, Namen | gebaut |
 | C2 | `?names=1` an der API | gebaut |
 | C3 | CLI: `vars client install|check`, `vars token create --local` | gebaut |
-| C4 | Ausliefern | offen, wartet auf die Pipeline |
+| C4 | Ausliefern | Dev: 14.12.2026; Produktion offen (Release) |
 | C5 | Erster echter Lauf: Kopie in spotlees.de, ein Dev-Token, `names development` | offen, braucht die ausgelieferte API |
 | C6 | Prüfung der Kopie in `pnpm ugur env check` | offen |
 

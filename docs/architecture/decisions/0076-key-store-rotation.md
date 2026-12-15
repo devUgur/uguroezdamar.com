@@ -1,6 +1,6 @@
 # ADR 0076: Der Schlüssel der Plattform lässt sich wechseln
 
-- **Status:** gebaut am 14.12.2026 (API, CLI, Tests); noch nicht ausgeliefert, noch kein Wechsel durchgeführt
+- **Status:** gebaut am 14.12.2026 (API, CLI, Tests); seit 14.12.2026 auf Dev ausgeliefert, Produktion folgt mit dem Release, noch kein Wechsel durchgeführt
 - **Datum:** 14.12.2026
 - **Beteiligte:** Projektverantwortlicher
 - **Ergänzt:** [ADR 0033](0033-model-providers-and-tenant-keys.md) (verschlüsselte Schlüssel je Mandant), [ADR 0065](0065-project-variables-vault.md) (Tresor; dort offen: „der Befehl zum Neuverschlüsseln fehlt“), [ADR 0075](0075-vault-backups.md) (Sicherung)
@@ -63,7 +63,7 @@ Dev und Produktion teilen denselben Wert (ein Repository-Secret für beide Ausli
 | K1 | Lesen mit zwei Schlüsseln, Schreiben mit dem gültigen | gebaut |
 | K2 | Neu versiegeln aller sieben Teile, Route und Zählung | gebaut |
 | K3 | CLI `pnpm ugur api keys status, begin, rotate, finish` | gebaut |
-| K4 | Ausliefern auf Dev und Produktion | offen, wartet auf die Pipeline |
+| K4 | Ausliefern auf Dev und Produktion | Dev: 14.12.2026; Produktion offen (Release) |
 | K5 | Probe auf Dev: `status` muss alles unter dem gültigen Schlüssel zeigen | offen, nach K4 |
 | K6 | Erster echter Wechsel, vorher eine Sicherung des Tresors (ADR 0075) | offen, Entscheidung des Owners |
 

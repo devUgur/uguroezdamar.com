@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { originLabel, parseAssignments, stageGaps, syncLines, tokenLine, vaultStage } from "../tooling/cli/src/commands/vars.ts";
+import { cloudflareProblem, nextGroups } from "../tooling/cli/src/commands/vars-group.ts";
 
 /** `pnpm ugur vars` (ADR 0065): what the CLI reads from stdin and how it names stages and origins. */
 describe("pnpm ugur vars", () => {
@@ -37,6 +38,24 @@ describe("pnpm ugur vars", () => {
     expect(tokenLine(token, now)).toBe("t1  production   deploy  Auslieferung  (läuft in 5 Tagen ab, nie benutzt, nur CLOUDFLARE_*, Nachfolger)");
     expect(tokenLine({ ...token, expiresAt: at(-1), names: null, replaces: null }, now)).toContain("(abgelaufen, nie benutzt)");
     expect(tokenLine({ id: "t2", name: "CI", stage: "development", expiresAt: at(80), lastUsedAt: null }, now)).toMatch(/^t2 {2}development {2}ci {6}CI {2}\(gültig bis \d/);
+  });
+
+  it("attaches a shared group without touching the order of the others", () => {
+    expect(nextGroups(["sentry", "stripe"], "cloudflare", true)).toEqual(["sentry", "stripe", "cloudflare"]);
+    expect(nextGroups(["sentry", "cloudflare", "stripe"], "cloudflare", false)).toEqual(["sentry", "stripe"]);
+    expect(nextGroups(["cloudflare"], "cloudflare", true)).toBeNull();
+    expect(nextGroups([], "cloudflare", false)).toBeNull();
+  });
+
+  it("tries a Cloudflare token before it is stored, and names no part of it", async () => {
+    const asked: string[] = [];
+    const answer = (status: number) => (async (url: string) => (asked.push(url), new Response("{}", { status }))) as unknown as typeof fetch;
+    expect(await cloudflareProblem("geheim", "4a35dadb00", answer(200))).toBeNull();
+    expect(asked).toEqual(["https://api.cloudflare.com/client/v4/accounts/4a35dadb00/workers/scripts"]);
+    const refused = await cloudflareProblem("geheim", "4a35dadb00", answer(403));
+    expect(refused).toContain("HTTP 403");
+    expect(refused).not.toContain("geheim");
+    expect(await cloudflareProblem("geheim", "4a35dadb00", (async () => Promise.reject(new Error("offline"))) as unknown as typeof fetch)).toContain("nicht erreichbar");
   });
 
   it("finds names a stage lacks and test values on production", () => {
