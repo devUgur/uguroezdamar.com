@@ -1,0 +1,71 @@
+---
+# Entwurf, vom Owner noch nicht freigegeben. Freelance-Entwurf von 2023, 2026 als Demo neu aufgebaut.
+# Keine Kontaktdaten des Betriebs, keine Fotos, keine Bewertungen.
+title: CarXperts
+summary: Website für einen Kfz-Gutachter in Dortmund, 2023 mit Vue entworfen und 2026 als Next.js-Demo neu aufgebaut, in der Besucher den Schaden auf einer Autoskizze anzeichnen und damit eine Besichtigung anfragen.
+category: Unternehmenswebsite
+status: active
+role: Freiberuflicher Webentwickler
+contributions:
+  - Den Entwurf von 2023 in Eigenregie gestaltet und gebaut, mit Vue 3, Vuex und GSAP.
+  - Die Website 2026 um eine Autoskizze herum neu aufgebaut, mit fünfzehn Teilen, die sich per Finger, Maus oder Tastatur markieren lassen.
+  - Die Skizze als Daten modelliert, sodass Zeichnung, Zusammenfassung und Anfrage dieselbe Teileliste nutzen und Tests die Sätze absichern.
+featured: false
+displayOrder: 70
+draft: true
+technologies:
+  - TypeScript
+  - Next.js
+  - React
+  - Tailwind CSS
+  - SVG
+  - Cloudflare Workers
+  - Vue 3 (2023)
+  - GSAP (2023)
+period:
+  from: 2023
+  to: 2026
+links:
+  live: https://carxperts-demo-dev.uguroezdamar.workers.dev
+  github: https://github.com/devUgur/carxperts2
+repositoryVisibility: public
+updatedAt: 2026-12-15
+---
+
+## Herausforderung
+
+Einen Kfz-Gutachter sucht man, wenn gerade etwas mit dem Auto passiert ist, oft am Handy. Jemand soll sich den Schaden ansehen. Der Entwurf von 2023 begann mit einer Bilderfolge und sechs langen Leistungstexten, und seine Kontaktseite wurde nie fertig. Der kürzeste Weg zur Besichtigung fehlte.
+
+## Der Entwurf von 2023
+
+Den Entwurf habe ich allein gebaut, in kurzer Zeit im Sommer 2023:
+
+- **Frontend:** Vue 3 mit Vue CLI, Vuex und Vue Router, dazu GSAP für die Animationen.
+- **Inhalte:** Leistungen, Ablauf und Argumente als kleine Datendateien, dazu eine Karte und aus Google übernommene Bewertungen.
+- **Stand:** Startseite und Leistungsseiten waren gebaut, die Seiten Kontakt und Über uns blieben leer.
+
+## Der Neuaufbau von 2026
+
+Gutachter arbeiten mit einer Autoskizze, auf der sie den Schaden anzeichnen. Im Neuaufbau beginnt sie der Kunde.
+
+- **Autoskizze:** Der erste Bildschirm fragt, wo der Schaden ist. Das Auto ist aufgeklappt wie auf einem Formular, mit fünfzehn Teilen zum Antippen. Aus den Markierungen wird ein Satz wie „Schaden vorn und links“.
+- **Anfrage:** Die Skizze geht in die Anfrage ein, zusammen mit der Leistung, dem Standort und der Angabe, ob das Auto noch fährt. Für ein Wertgutachten oder einen Gebrauchtwagencheck ist keine Skizze nötig, und das Formular sagt das.
+- **Design-Tokens:** Rosa wie ein Durchschlag, Blau wie der Kugelschreiber, Rot nur für Schaden und Hauptaktion. Die Schrift Overpass ist den Buchstaben auf Verkehrsschildern nachgezeichnet.
+- **Barrierefreiheit:** Jedes Teil ist ein Kontrollkästchen mit Namen, per Tastatur bedienbar und für Vorleseprogramme benannt. Die Anfrage geht auch ohne Skizze.
+- **Teile als Daten:** Namen, Lage und Umrisse sind Daten; die rechte Seite des Autos ist die gespiegelte linke.
+
+## Was sich geändert hat, Schicht für Schicht
+
+| Schicht | 2023 | 2026 |
+| --- | --- | --- |
+| Framework | Vue 3, Vue CLI, Vuex | Next.js App Router, React, statischer Export |
+| Erster Bildschirm | Bilderfolge mit vier Folien | Autoskizze zum Anzeichnen |
+| Hauptaktion | Link auf eine leere Kontaktseite | Anfrage mit Skizze, Leistung und Standort |
+| Leistungen | Sechs Seiten mit langen Texten | Sechs Möglichkeiten mit je einem Satz |
+| Bilder | Fotos ohne Lizenznachweis, bis 7 MB | Keine Fotos, die Skizze ist SVG |
+| Dienste Dritter | Google Fonts, Karte | Keine |
+| Tests | Keine | Skizze, Sätze und Inhalte |
+
+## Stand
+
+Der Neuaufbau ist eine Portfolio-Demo und kein offizieller Auftritt des Betriebs: Er ist für Suchmaschinen gesperrt, versendet nichts und zeigt keine Kontaktdaten. Leistungen und Ablauf folgen dem Entwurf von 2023 und sind vom Betrieb nicht bestätigt. Der Entwurf von 2023 liegt im Repository unter `legacy/`, ohne Fotos und Bewertungen.

@@ -1,0 +1,70 @@
+---
+# Entwurf, vom Owner noch nicht freigegeben. 2023 begonnen, öffentliche Seite 2026 als Demo neu aufgebaut. Alle Tiere sind erfunden.
+title: Fluffy Strays
+summary: Website für Patenschaften mit Straßentieren, 2023 mit Vue und Express begonnen und 2026 als Next.js-Demo neu aufgebaut, in der sechs gezeichnete Streuner aufwachen, wenn sie zu dir passen.
+category: Community-Website
+status: active
+role: Freiberuflicher Webentwickler
+contributions:
+  - Version 0.1 im Jahr 2023 in Eigenregie gebaut, mit einem Frontend in Vue 3 und einem Backend mit Express und MongoDB für Konten und Tiere.
+  - Die öffentliche Seite 2026 um eine Frage herum neu aufgebaut, welches Tier zu dir passt, und die Anfrage für eine Patenschaft an die Antwort geknüpft.
+  - Fotos, Videos und Icons ungeklärter Herkunft durch einen SVG-Baustein ersetzt, der jedes Tier aus seinen Daten zeichnet.
+featured: false
+displayOrder: 80
+draft: true
+technologies:
+  - TypeScript
+  - Next.js
+  - React
+  - Tailwind CSS
+  - Cloudflare Workers
+  - Vue 3 (2023)
+  - Express (2023)
+  - MongoDB (2023)
+period:
+  from: 2023
+  to: 2026
+links:
+  live: https://fluffy-strays-demo-dev.uguroezdamar.workers.dev
+  github: https://github.com/devUgur/Fluffy-Strays
+repositoryVisibility: public
+updatedAt: 2026-12-15
+---
+
+## Herausforderung
+
+Kaum jemand übernimmt eine Patenschaft für „Straßentiere“. Man übernimmt sie für ein Tier, das man kennengelernt hat. Die Seite von 2023 begann mit wechselnden Hintergrundbildern und den Zielen des Projekts; die Tiere kamen weiter unten, jedes mit Name, Bild und Platzhaltertext.
+
+## Die Version von 2023
+
+Version 0.1 bestand aus einem eigenen Frontend und Backend:
+
+- **Frontend:** Vue 3 mit Vuex, Vue Router und GSAP, eine öffentliche Seite und ein Verwaltungsbereich mit geschützten Routen.
+- **Backend:** Express mit MongoDB und Mongoose: Registrierung und Anmeldung mit JWT, Profile und Tiere mit hochgeladenen Bildern, geprüft mit Joi.
+- **Unfertig:** die Zahlung über PayPal, der Blog und die Patenschaft selbst.
+
+## Der Neuaufbau von 2026
+
+Der Neuaufbau umfasst die öffentliche Seite und beginnt mit den Tieren.
+
+- **Die Mauer:** Sechs Streuner sitzen auf einer Mauer. Besucher wählen Tierart und Wesen, und die passenden Tiere wachen auf und sehen das gewählte an.
+- **Keine Sackgasse:** Hat kein Tier alle Eigenschaften, wachen die ähnlichsten auf, und die Seite sagt es. Ein Test geht jeden möglichen Wunsch durch.
+- **Eine Anfrage:** Das gewählte Tier erzählt seine Geschichte, und das Formular darunter gehört schon zu ihm, als Pate oder mit einer einzelnen Futterspende.
+- **Aus Daten gezeichnet:** Ein SVG-Baustein zeichnet jedes Tier aus Fell, Ohren und Zeichnung. Ein neues Tier ist ein Eintrag in der Inhaltsdatei.
+- **Bewegung:** Köpfe und Augen bewegen sich nur als Antwort auf eine Handlung, bei reduzierter Bewegung gar nicht.
+
+## Was sich geändert hat, Schicht für Schicht
+
+| Schicht | 2023 | 2026 |
+| --- | --- | --- |
+| Framework | Vue 3, Vue CLI, Vuex, GSAP | Next.js App Router, React, statischer Export |
+| Tiere | Name und Bild, Platzhaltertext | Wesen, Geschichte und Bedarf, als Beispiele gekennzeichnet |
+| Hauptaktion | Patenknopf ohne Funktion | Geprüfte Anfrage für das gewählte Tier |
+| Bilder | Fotos, Videos und Icons ungeklärter Herkunft | Ein SVG-Baustein |
+| Backend | Express und MongoDB | Nicht neu gebaut |
+| Barrierefreiheit | Kaum Alt-Texte, Sprache nicht gesetzt | Sprache gesetzt, Sprunglink, sichtbarer Fokus, Bedienung per Tastatur |
+| Tests | Keine | Auswahl und Inhalte |
+
+## Stand
+
+Der Neuaufbau ist eine Portfolio-Demo: Alle Tiere sind erfunden, er ist für Suchmaschinen gesperrt, versendet nichts und nimmt kein Geld an. Konten, Verwaltung und Zahlung gehören nicht dazu. Der Code von 2023 liegt im Repository unter `legacy/`, ohne hochgeladene Bilder und Medien.
