@@ -29,7 +29,9 @@ import { ToolInputError, type ToolContext } from "../apps/api/src/tools/port.ts"
 // +skill_read (ADR 0068, O7c, 13.12.2026), every role: a skill's text comes on demand instead of standing in a prompt.
 // +ci_logs, repo_diff, ref of repo_search_code and edits of repo_commit_files (efficiency plan E17, 14.12.2026): why the
 // CI is red, a diff before there is a pull request, and a change without resending the whole file; measured 20,323.
-const SPEC_BUDGET_CHARS = 20_340;
+// +report_submit and patch_submit (audit 16.12.2026, C1), each only in its own step: the result as checked arguments
+// instead of a JSON block in text; the patch's schema replaces the form the review's prompt spelled out: 23,822.
+const SPEC_BUDGET_CHARS = 23_840;
 
 describe("tool contract", () => {
   it("every registered tool is defined with a schema and a unique name", () => {

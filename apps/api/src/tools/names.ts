@@ -33,6 +33,8 @@ export const TOOL_NAMES = [
   "sprint_propose",
   "project_profile",
   "plan_submit",
+  "report_submit",
+  "patch_submit",
   "initiative_start",
   "plan_revise",
   "team_status",

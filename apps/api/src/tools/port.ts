@@ -37,6 +37,11 @@ export interface ToolContext {
   ownerOrder?: boolean;
   /** The order this run follows from (work/order.ts, E12): a ticket it creates or starts is tied to it. */
   orderId?: number | null;
+  /**
+   * A step that hands in its result with a tool (report_submit, patch_submit; tools/submit.ts) gives it here, in the
+   * form the step's text answer would have: it becomes the step's output instead of the run's last text.
+   */
+  submitResult?: (text: string) => Promise<void>;
   /** The choice that goes under this run's answer (flow-plan.md, K4); only conversations take one. */
   offerChoices?: (options: NextOption[], question?: string) => void;
   /** The situation's next steps, read in this run: the choice when the agent offers none. */

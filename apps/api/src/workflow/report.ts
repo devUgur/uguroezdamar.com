@@ -1,4 +1,3 @@
-import { z } from "zod";
 import type { Env } from "../env.ts";
 import { openWork, similarTo } from "../work/similar.ts";
 import { createTask } from "../work/tasks.ts";
@@ -6,63 +5,34 @@ import { transitionTask } from "../work/transition.ts";
 import { FLOW_DEFINITIONS, flowDefinition, flowOf, producedBy } from "./flows.ts";
 import type { WorkflowRunRow } from "./steps.ts";
 
-/**
- * A flow that ends with a report (efficiency plan E18, ADR 0081): a role reads and writes down what it found; it
- * changes nothing. What should be done stands at the end as a block of tickets, and the platform files them, so a
- * report needs no writing tool and its tickets pass the same checks as every other.
- */
-const TICKET = z.object({
-  title: z.string().trim().min(5).max(200),
-  description: z.string().trim().min(20).max(6_000),
-  acceptanceCriteria: z.array(z.string().trim().min(3).max(500)).min(1).max(7),
-  role: z.enum(["developer", "devops"]).optional(),
-});
-export type ReportTicket = z.output<typeof TICKET>;
+export { REPORT_SUBMIT, reportIn, reportRule, reportText, type ReportTicket } from "./report-form.ts";
+import { REPORT_SUBMIT, reportIn } from "./report-form.ts";
+import { PATCH_SUBMIT } from "./review.ts";
 
-const BLOCK = /```tickets[ \t]*\r?\n([\s\S]*?)```/;
 const REPORT_CHARS = 20_000;
 /** A ticket's note of completion holds 2,000 characters; the whole report is the ticket's output. */
 const NOTE_CHARS = 1_800;
 
-/** What every report step is told about the form of its answer. */
-export function reportRule(maxTickets: number): string {
-  return [
-    "Du hast in diesem Schritt nur lesende Werkzeuge. Antworte mit dem Bericht in Markdown (höchstens 4.000 Zeichen), das Ergebnis zuerst.",
-    `Am Ende steht genau ein Block \`\`\`tickets mit einer JSON-Liste (höchstens ${maxTickets}, sonst leer: []), danach nichts mehr. Form je Eintrag: {"title":"…","description":"Ziel, Beleg, Umfang","acceptanceCriteria":["prüfbar"],"role":"developer|devops"}. Die Plattform legt daraus die Tickets an.`,
-  ].join("\n");
-}
+/** The roles whose steps hand in a result with a tool: only their runs are asked which step they are. */
+const SUBMITTERS = new Set(
+  Object.keys(FLOW_DEFINITIONS).flatMap((kind) => flowOf(kind).filter((step) => step.produces === "report" || step.produces === "patch").map((step) => step.agentId)),
+);
 
-/** The report's text and its tickets, or what is wrong with them. */
-export function reportIn(output: string, maxTickets: number): { text: string; tickets: ReportTicket[]; problem: string | null } {
-  const block = output.match(BLOCK);
-  const text = output.replace(BLOCK, "").trim();
-  const bad = (problem: string) => ({ text, tickets: [], problem });
-  if (!text) return bad("Der Bericht ist leer.");
-  if (!block) return bad("Der Block ```tickets am Ende fehlt (ohne Arbeit: eine leere Liste []).");
-  let raw: unknown;
-  try {
-    raw = JSON.parse(block[1] ?? "");
-  } catch {
-    return bad("Der Block ```tickets ist kein gültiges JSON.");
-  }
-  const parsed = z.array(TICKET).safeParse(raw);
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    return bad(`Der Block \`\`\`tickets passt nicht zur Form: ${issue?.path.join(".") || "Liste"}: ${issue?.message ?? "ungültig"}.`);
-  }
-  if (parsed.data.length > maxTickets) return bad(`Höchstens ${maxTickets} Tickets, es sind ${parsed.data.length}.`);
-  return { text, tickets: parsed.data, problem: null };
+/**
+ * The tool this conversation hands its result in with, when it is the step of a flow that has one (audit 16.12.2026,
+ * C1): report_submit for a report, patch_submit for a review. Null for every other run.
+ */
+export async function submitToolOf(env: Env, tenantId: string, threadId: string, agentId: string): Promise<typeof REPORT_SUBMIT | typeof PATCH_SUBMIT | null> {
+  if (!SUBMITTERS.has(agentId)) return null;
+  const row = await env.DB.prepare("SELECT s.step, r.kind FROM workflow_steps s JOIN workflow_runs r ON r.id = s.run_id AND r.tenant_id = s.tenant_id WHERE s.tenant_id = ? AND s.thread_id = ?")
+    .bind(tenantId, threadId).first<{ step: string; kind: string }>();
+  const produced = row ? producedBy(row.kind, row.step) : null;
+  return produced === "report" ? REPORT_SUBMIT : produced === "patch" ? PATCH_SUBMIT : null;
 }
-
-/** The roles that write reports: only their runs are asked whether they are one. */
-const REPORTERS = new Set(Object.keys(FLOW_DEFINITIONS).flatMap((kind) => flowOf(kind).filter((step) => step.produces === "report").map((step) => step.agentId)));
 
 /** Whether this conversation is a report step: it then gets only tools that read (runtime/thread-runtime.ts). */
 export async function writesReport(env: Env, tenantId: string, threadId: string, agentId: string): Promise<boolean> {
-  if (!REPORTERS.has(agentId)) return false;
-  const row = await env.DB.prepare("SELECT s.step, r.kind FROM workflow_steps s JOIN workflow_runs r ON r.id = s.run_id AND r.tenant_id = s.tenant_id WHERE s.tenant_id = ? AND s.thread_id = ?")
-    .bind(tenantId, threadId).first<{ step: string; kind: string }>();
-  return row ? producedBy(row.kind, row.step) === "report" : false;
+  return (await submitToolOf(env, tenantId, threadId, agentId)) === REPORT_SUBMIT;
 }
 
 /**

@@ -33,7 +33,7 @@ import { DESIGNER } from "../workflow/design.ts";
 import { fileMachinePlan, planDraftEmpty } from "../nodes/plan.ts";
 import { producedBy } from "../workflow/flows.ts";
 import { goalIn } from "../workflow/onboarding.ts";
-import { writesReport } from "../workflow/report.ts";
+import { REPORT_SUBMIT, submitToolOf } from "../workflow/report.ts";
 import { patchIn } from "../workflow/review.ts";
 import { PLANNER } from "../workflow/planning.ts";
 import { nodeSeat } from "../work/seats.ts";
@@ -189,8 +189,14 @@ const ORDER_ID = "orderId";
 const NOTICES = "notices";
 /** Private repositories whose content entered this thread (legacy: true); see ToolContext.markPrivate. */
 type PrivateMark = boolean | string[];
+interface Submitted {
+  runId: string | null;
+  text: string;
+}
 /** Set once private repository content entered this thread; see ToolContext.markPrivate. */
 const PRIVATE_THREAD = "private";
+/** What a step handed in with report_submit or patch_submit (tools/submit.ts), with the run it belongs to. */
+const SUBMITTED = "submitted";
 /**
  * The runtime of one chat thread, implementing AgentRuntimePort. It only needs a ThreadHost (its store and its
  * scheduler, ADR 0045) and Env: a Durable Object hosts it on Cloudflare (cloudflare/agent-object.ts), shared SQL on the
@@ -959,7 +965,14 @@ export class ThreadRuntime implements AgentRuntimePort {
         });
 
     // A report step changes nothing (efficiency plan E18): not by its instruction, but because it has no tool for it.
-    const reading = run.taskId ? await writesReport(this.env, tenantId, threadId, agentId) : false;
+    // A report or a review hands its result in with a tool (audit 16.12.2026, C1); what it hands in is the step's output.
+    const submitTool = run.taskId ? await submitToolOf(this.env, tenantId, threadId, agentId) : null;
+    const reading = submitTool === REPORT_SUBMIT;
+    if (submitTool) {
+      context.submitResult = async (text) => {
+        await this.state.put<Submitted>(SUBMITTED, { runId: run.runId ?? null, text });
+      };
+    }
 
     const outcome = await runAgentLoop({
       system: {
@@ -1008,7 +1021,7 @@ export class ThreadRuntime implements AgentRuntimePort {
       // conversation about a plan the planner reads and sends the plan back; it does not write the draft itself. The
       // developer of a machine can also file what the owner wants built: the ticket then belongs to that machine (tools/work.ts).
       tools: [
-        ...toolsByName(planTalk ? planConversationTools(definition.tools) : run.taskId ? (reading ? definition.tools.filter(onlyReads) : definition.tools) : [...new Set([...definition.tools, TEAM_STATUS, SITUATION, ...(planTalk ? [] : [CHOICES_TOOL, DELEGATE, WORK_AMEND]), ...(seat ? ["task_create"] : []), ...(mandate && !planTalk ? ASSISTANT_TOOLS : [])])]),
+        ...toolsByName(planTalk ? planConversationTools(definition.tools) : run.taskId ? [...(reading ? definition.tools.filter(onlyReads) : definition.tools), ...(submitTool ? [submitTool] : [])] : [...new Set([...definition.tools, TEAM_STATUS, SITUATION, ...(planTalk ? [] : [CHOICES_TOOL, DELEGATE, WORK_AMEND]), ...(seat ? ["task_create"] : []), ...(mandate && !planTalk ? ASSISTANT_TOOLS : [])])]),
         // The conversation about a plan only reads and sends the plan back; it gets no tools from outside, as a report.
         ...(planTalk || reading ? [] : serverTools),
       ],
@@ -1133,7 +1146,18 @@ export class ThreadRuntime implements AgentRuntimePort {
     await deltas.flush();
     run.steps = outcome.steps;
     if (outcome.kind === "paused") return { kind: "paused" };
+    // What the step handed in is its result, also when the run ended after it (one sentence too many, the step limit).
+    const handed = submitTool ? await this.handedIn(run.runId) : null;
+    if (handed) return { kind: "done", reply: handed };
     return outcome.kind === "done" ? { kind: "done", reply: outcome.reply } : { kind: "failed", reply: outcome.reply, ...(outcome.kind === "step_limit" ? { stepLimit: true } : {}) };
+  }
+
+  /** The result this run handed in with a tool, once; an older run's is dropped. */
+  private async handedIn(runId: string | undefined): Promise<string | null> {
+    const stored = await this.state.get<Submitted>(SUBMITTED);
+    if (!stored) return null;
+    await this.state.delete(SUBMITTED);
+    return stored.runId === (runId ?? null) ? stored.text : null;
   }
 
   /** The machine whose developer this conversation is with; null for the cloud. */

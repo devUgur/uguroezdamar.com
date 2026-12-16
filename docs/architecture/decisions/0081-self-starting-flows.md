@@ -40,3 +40,4 @@ Für die Pflege sammelt die Plattform die Fakten vorher selbst: alte Branches, l
 - Migration `0099_flow_starts.sql`: `flow_switches` (Schalter je Projekt und Ablauf) und `flow_starts` (Starts mit Bericht und Tickets).
 - `GET /api/flow-starts`, `PUT /api/projects/:id/flow-starts/:flow`; im Office unter Einstellungen → Autonomie der Block „Abläufe, die von selbst starten“ mit Schalter und letztem Bericht.
 - Wo „CI rot“ der Betriebsart folgt, verbraucht eine rote CI Modellaufrufe, und der Autopilot setzt das Reparatur-Ticket um.
+- Nachtrag 16.12.2026 (Audit C1): Ein Bericht wird mit dem Werkzeug `report_submit` abgegeben, ein Rückblick (ADR 0059) mit `patch_submit`. Beide prüfen ihre Argumente mit dem Schema, und ein Fehler geht im selben Lauf an das Modell zurück. Der Block ```tickets bzw. ```patch am Ende der Antwort bleibt für eine Coding-CLI ohne Plattform-Werkzeuge.

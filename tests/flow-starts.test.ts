@@ -4,7 +4,9 @@ import { AGENTS } from "../apps/api/src/agents/registry.ts";
 import { startAllDueFlows, startDueFlows } from "../apps/api/src/work/flow-starts.ts";
 import { capacityBlock } from "../apps/api/src/work/limits.ts";
 import { stepFinished } from "../apps/api/src/workflow/engine.ts";
-import { reportIn, writesReport } from "../apps/api/src/workflow/report.ts";
+import { reportIn, submitToolOf, writesReport } from "../apps/api/src/workflow/report.ts";
+import { toolByName } from "../apps/api/src/tools/registry.ts";
+import { ToolInputError, type ToolContext } from "../apps/api/src/tools/port.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
 /**
@@ -180,6 +182,24 @@ describe("a report", () => {
     const left = AGENTS.devops!.tools.filter(onlyReads);
     expect(left).toContain("ci_logs");
     for (const tool of ["repo_commit_files", "repo_open_pull_request", "preview_deploy", "repo_create", "project_register", "ask_owner"]) expect(left).not.toContain(tool);
+  });
+
+  it("is handed in with a tool, checked against its schema, in the form the step reads (audit C1)", async () => {
+    const h = await setup();
+    await h.commit(HEAD, "failure");
+    await h.ci();
+    const { threadId } = h.chats[0]!;
+    expect(await submitToolOf(h.env, "owner", threadId, "devops")).toBe("report_submit");
+    const tool = toolByName("report_submit")!;
+    let handed: string | null = null;
+    const context = { env: h.env, tenantId: "owner", agentId: "devops", threadId, projectId: "shop", repo: "devUgur/shop", submitResult: async (text: string) => void (handed = text) } as unknown as ToolContext;
+    // A wrong shape goes back to the model with its reason, before anything runs.
+    expect(tool.check!({ report: "Bericht", tickets: [{ title: "x" }] })).toMatch(/title|description|acceptanceCriteria/);
+    // More tickets than the flow allows: refused with the limit, nothing handed in.
+    await expect(tool.run({ report: "Bericht", tickets: [repair[0], repair[0]] }, context)).rejects.toBeInstanceOf(ToolInputError);
+    expect(handed).toBeNull();
+    await tool.run({ report: "Die Prüfung schlägt fehl.", tickets: [repair[0]] }, context);
+    expect(reportIn(handed!, 1)).toMatchObject({ text: "Die Prüfung schlägt fehl.", tickets: [{ title: repair[0]!.title }], problem: null });
   });
 
   it("runs with the clock for every tenant without throwing", async () => {

@@ -6,6 +6,8 @@ import { fileMachinePlan } from "../apps/api/src/nodes/plan.ts";
 import { patchProblems, planText, refOf } from "../apps/api/src/work/plan-patch.ts";
 import type { PlanTicket, PlanView } from "../apps/api/src/work/plan.ts";
 import { machineReviewRules, type PlanPatch, patchIn } from "../apps/api/src/workflow/review.ts";
+import { toolByName } from "../apps/api/src/tools/registry.ts";
+import type { ToolContext } from "../apps/api/src/tools/port.ts";
 import { apiHarness, sign, WEBHOOK_SECRET } from "./_helpers/api-env.ts";
 
 /**
@@ -49,6 +51,17 @@ describe("a patch against a plan", () => {
     expect(check([add("a", r(82), ["b"]), add("b", r(82), ["a"])]).join()).toMatch(/im Kreis/);
     expect(check([{ op: "move", ticket: "nix", sprint: r(82) }]).join()).toMatch(/unbekanntes Ticket nix/);
     expect(check([add(r(2), r(82))]).join()).toMatch(/Schlüssel doppelt/);
+  });
+
+  it("is handed in with patch_submit in the form the engine reads, and a wrong shape goes back at once (audit C1)", async () => {
+    const tool = toolByName("patch_submit")!;
+    expect(tool.check!({ reasons: "Passt.", ops: [{ op: "drop" }] })).toMatch(/ticket|reason/);
+    let handed = "";
+    const context = { tenantId: "owner", agentId: "product-owner", projectId: "shop", repo: "devUgur/shop", submitResult: async (text: string) => void (handed = text) } as unknown as ToolContext;
+    await tool.run({ reasons: "Passt.\nÜbergabe:\n- nichts", ops: [{ op: "drop", ticket: r(3), reason: "x".repeat(340) }] }, context);
+    const found = patchIn(handed);
+    expect(found).toMatchObject({ text: "Passt.\nÜbergabe:\n- nichts", problems: [] });
+    expect(found.patch?.ops).toHaveLength(1);
   });
 
   it("is read from the end of the answer, and the plan is shown with the references a patch uses", () => {

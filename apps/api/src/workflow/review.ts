@@ -39,6 +39,14 @@ export function machineReviewRules(machine: string): string {
 
 const PATCH_BLOCK = /```patch\s*\n([\s\S]*?)```\s*$/;
 
+/** The tool a review hands its reasons and patch in with (tools/submit.ts); the block is for a CLI without it. */
+export const PATCH_SUBMIT = "patch_submit";
+
+/** The answer of a review in the form patchIn reads: reasons and handoff, then the patch as the closing block. */
+export function patchText(text: string, patch: PlanPatch): string {
+  return `${text.trim()}\n\n\`\`\`patch\n${JSON.stringify(patch)}\n\`\`\``;
+}
+
 export interface ReviewAnswer {
   /** The answer without the block: reasons and handoff. */
   text: string;
