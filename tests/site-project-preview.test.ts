@@ -99,6 +99,8 @@ describe("live project preview", () => {
 
   it("knows its own origin on a preview, in production and locally", () => {
     expect(portfolioOrigin({ NODE_ENV: "production", VERCEL_ENV: "preview", VERCEL_URL: "x-team.vercel.app" })).toBe("https://x-team.vercel.app");
+    expect(portfolioOrigin({ NODE_ENV: "production", VERCEL_ENV: "preview", VERCEL_URL: "x-abc-team.vercel.app", VERCEL_BRANCH_URL: "x-git-dev-team.vercel.app" }))
+      .toBe("https://x-git-dev-team.vercel.app");
     expect(portfolioOrigin({ NODE_ENV: "production", VERCEL_ENV: "production", VERCEL_URL: "x-team.vercel.app" })).toBe(site);
     expect(portfolioOrigin({ NODE_ENV: "development" })).toBe("http://localhost:3100");
   });

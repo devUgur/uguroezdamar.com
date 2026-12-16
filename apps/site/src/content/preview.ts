@@ -48,9 +48,14 @@ export function previewUrl(project: PreviewSource, stage: PortfolioStage = portf
 const RECHECK_SECONDS = 3600;
 const TIMEOUT_MS = 4000;
 
-/** The origin this build is served at: the deployment on a Vercel preview, the public address in production. */
+/**
+ * The origin this build is served at: the public address in production; on a Vercel preview the branch's stable
+ * address, which the demos name in their `frame-ancestors` (a CSP wildcard cannot narrow `*.vercel.app` to one team),
+ * and the deployment's own address only when there is no branch address.
+ */
 export function portfolioOrigin(env: NodeJS.ProcessEnv = process.env): string {
-  if (env.VERCEL_ENV === "preview" && env.VERCEL_URL) return `https://${env.VERCEL_URL}`;
+  const preview = env.VERCEL_BRANCH_URL ?? env.VERCEL_URL;
+  if (env.VERCEL_ENV === "preview" && preview) return `https://${preview}`;
   if (env.NODE_ENV !== "production") return "http://localhost:3100";
   return env.NEXT_PUBLIC_SITE_URL ?? "https://uguroezdamar.com";
 }
