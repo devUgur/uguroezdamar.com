@@ -3,6 +3,7 @@ import type { Env } from "../apps/api/src/env.ts";
 import { issueHandoff, redeemHandoff } from "../apps/api/src/handoff.ts";
 import { safeNext, SESSION_TTL_MS, signSession, verifySession } from "../apps/office/src/adapters/session-token.ts";
 import { isOfficeCallback, officeOrigin } from "../apps/portal/src/adapters/office.ts";
+import { safeNextPath } from "../packages/core/src/safe-next.ts";
 
 /** Sign-in portal → office (ADR 0039): one-time ticket at the API, then a signed session of the office's own. */
 afterEach(() => vi.unstubAllEnvs());
@@ -73,6 +74,14 @@ describe("office session", () => {
     expect(safeNext("//evil.example")).toBe("/");
     expect(safeNext("/\\evil.example")).toBe("/");
     expect(safeNext(null)).toBe("/");
+    // Browsers drop tabs and line breaks from a URL: "/\t/evil.example" is "//evil.example" (audit 16.12.2026).
+    expect(safeNext("/\t/evil.example")).toBe("/");
+    expect(safeNext("/\n/evil.example")).toBe("/");
+    expect(safeNext("/%2F%2Fevil.example")).toBe("/%2F%2Fevil.example");
+    // The portal's login uses the same check (packages/core); it used to let "//evil.example" through.
+    expect(safeNextPath("//evil.example")).toBe("/");
+    expect(safeNextPath("/projects?id=1#top")).toBe("/projects?id=1#top");
+    expect(safeNextPath("relative", "/start")).toBe("/start");
   });
 });
 

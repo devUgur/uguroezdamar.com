@@ -122,6 +122,8 @@ Geprüft per HTTP und im Browser: Site (Produktion), Portal, Office (Produktion 
 | ViralSync | `frame-ancestors 'none'`: Die Live-Vorschau im Portfolio kann nie laden, es bleibt beim Cover-Bild. Das ist gewollt, aber dann sollte die Fallstudie `preview: false` setzen, statt bei jedem Aufruf die Auslieferung zu fragen. | niedrig |
 | Site | HSTS, `nosniff`, `Referrer-Policy`, `X-Frame-Options`, Sitemap, `robots.txt`, Canonical und OG-Bild vorhanden. Keine Content-Security-Policy. | niedrig |
 
+**Behoben am 16.12.2026:** Die Weiterleitung nach dem Login prüft `safeNextPath` (`packages/core`) mit dem URL-Parser; das Office nutzt dieselbe Prüfung und ließ vorher `/<Tab>/fremde-seite.de` durch. Portal und Office senden `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `nosniff`, `Referrer-Policy`, `Permissions-Policy` und `X-Robots-Tag: noindex`; das Office dazu HSTS. Das Portal beantwortet `robots.txt` ohne Anmeldung mit `Disallow: /`.
+
 **Release-Abstand.** `dev` ist 144 Commits vor `main`, die letzte Auslieferung war am 06.12. Der Release-PR #71 ist seit dem 14.12. offen und lässt sich mergen. Das Portal in Produktion stammt laut Cache-Alter von Ende November. Je länger der Abstand, desto größer und schwerer prüfbar wird der nächste Release. Vorschlag: wöchentlich ausliefern, in kleineren Paketen.
 
 **Stand der übrigen Empfehlungen** (unverändert offen): B3 (CI ohne `concurrency`, läuft je Push doppelt), C1 (`report.ts`, `review.ts` lesen JSON per Regex aus Freitext), C3 (Modellnamen in `models/config.ts` und `nodes/port.ts`), D1 (Cloud-Rechner, E1), E2 (`PLAN.md` zuletzt am 06.12. geändert).

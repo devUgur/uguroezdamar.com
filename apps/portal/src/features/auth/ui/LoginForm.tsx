@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { safeNextPath } from "@ugur/core";
 import { Button } from "@ugur/ui";
 
 export function LoginForm() {
@@ -23,17 +24,8 @@ export function LoginForm() {
       if (!res.ok) {
         setError(json.error || "Login failed");
       } else {
-        try {
-          const params = new URL(window.location.href).searchParams;
-          const next = params.get("next");
-          if (next && typeof next === "string" && (next.startsWith("/") || next.startsWith("/admin"))) {
-            window.location.href = next;
-          } else {
-            window.location.href = "/";
-          }
-        } catch {
-          window.location.href = "/";
-        }
+        // Only a path of the portal itself: "//other.site" or "/\other.site" would lead off the site.
+        window.location.href = safeNextPath(new URL(window.location.href).searchParams.get("next"));
       }
     } catch (err) {
       console.error("Login error", err);

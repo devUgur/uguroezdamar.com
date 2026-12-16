@@ -1,3 +1,5 @@
+import { safeNextPath } from "@ugur/core";
+
 /**
  * The office session as a signed value (ADR 0039): `<payload>.<signature>`, both base64url. The key is derived
  * from the service token of the stage with HKDF, so the office needs no secret of its own and a rotated service
@@ -61,8 +63,7 @@ export async function verifySession(value: string | undefined, secret: string, n
   }
 }
 
-/** Only paths of this app: a `next` from a URL never leads to another site. */
+/** Only paths of this app: a `next` from a URL never leads to another site (packages/core, safe-next.ts). */
 export function safeNext(value: string | null | undefined): string {
-  if (!value || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) return "/";
-  return value.slice(0, 500);
+  return safeNextPath(value);
 }
