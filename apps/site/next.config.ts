@@ -1,5 +1,13 @@
-/** @type {import('next').NextConfig} */
-const nextConfig = {
+import type { NextConfig } from "next";
+import { contentSecurityPolicy } from "./src/security/csp";
+
+/** Only a production build sends the policy: the dev server evaluates code and opens a socket for hot reload. */
+const securityHeaders =
+	process.env.NODE_ENV === "production"
+		? [{ key: "Content-Security-Policy", value: contentSecurityPolicy({ preview: process.env.VERCEL_ENV === "preview" }) }]
+		: [];
+
+const nextConfig: NextConfig = {
 	reactStrictMode: true,
 	experimental: { globalNotFound: true },
 	// Workspace packages ship TypeScript source; the app compiles them (ADR 0017).
@@ -21,6 +29,7 @@ const nextConfig = {
 					{ key: "X-Content-Type-Options", value: "nosniff" },
 					{ key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
 					{ key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+					...securityHeaders,
 				],
 			},
 		];

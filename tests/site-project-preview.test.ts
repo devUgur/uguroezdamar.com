@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { framingAllowed, isPreviewUrl, portfolioOrigin, portfolioStage, previewReachable, previewUrl } from "../apps/site/src/content/preview";
+import { contentSecurityPolicy } from "../apps/site/src/security/csp";
 
 const demo = "https://spotlees-demo-dev.uguroezdamar.workers.dev";
 const site = "https://uguroezdamar.com";
@@ -100,5 +101,36 @@ describe("live project preview", () => {
     expect(portfolioOrigin({ NODE_ENV: "production", VERCEL_ENV: "preview", VERCEL_URL: "x-team.vercel.app" })).toBe("https://x-team.vercel.app");
     expect(portfolioOrigin({ NODE_ENV: "production", VERCEL_ENV: "production", VERCEL_URL: "x-team.vercel.app" })).toBe(site);
     expect(portfolioOrigin({ NODE_ENV: "development" })).toBe("http://localhost:3100");
+  });
+});
+
+describe("site content security policy", () => {
+  const directive = (policy: string, name: string) =>
+    policy.split("; ").find((part) => part.startsWith(`${name} `) || part === name)?.split(" ").slice(1) ?? null;
+
+  it("lets the frames load exactly the hosts a preview may embed", () => {
+    const frames = directive(contentSecurityPolicy(), "frame-src") ?? [];
+    const allowed = (url: string) => {
+      const origin = new URL(url);
+      return frames.some((source) => {
+        const [, wildcard, host] = source.match(/^https:\/\/(\*\.)?(.+)$/) ?? [];
+        return wildcard ? origin.hostname.endsWith(`.${host}`) : origin.hostname === host;
+      });
+    };
+    for (const url of [demo, "https://demo.uguroezdamar.com", "https://viralsync.io", "https://app.viralsync.io"]) {
+      expect(isPreviewUrl(url)).toBe(true);
+      expect(allowed(url)).toBe(true);
+    }
+    expect(allowed("https://evil.example")).toBe(false);
+  });
+
+  it("allows nothing foreign in production and Vercel's toolbar only on a preview", () => {
+    const production = contentSecurityPolicy();
+    expect(directive(production, "script-src")).toEqual(["'self'", "'unsafe-inline'"]);
+    expect(directive(production, "connect-src")).toEqual(["'self'"]);
+    expect(directive(production, "frame-ancestors")).toEqual(["'none'"]);
+    expect(directive(production, "object-src")).toEqual(["'none'"]);
+    expect(production).not.toContain("vercel.live");
+    expect(directive(contentSecurityPolicy({ preview: true }), "script-src")).toContain("https://vercel.live");
   });
 });
