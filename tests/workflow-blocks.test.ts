@@ -26,8 +26,8 @@ const step = (name: string, fields: string) => `---\nname: ${name}\nlabel: ${nam
 const ROLES = ["developer", "reviewer", "product-owner"];
 
 describe("flows as building blocks (orchestration plan O1)", () => {
-  it("reads the four flows from their files, with what each step produces", () => {
-    expect(Object.keys(FLOW_DEFINITIONS)).toEqual(["onboarding", "planning", "delivery", "review", "quick"]);
+  it("reads the flows from their files, with what each step produces", () => {
+    expect(Object.keys(FLOW_DEFINITIONS)).toEqual(["onboarding", "planning", "delivery", "review", "quick", "ci-failure", "upkeep"]);
     expect([codeStep("delivery"), verdictStep("delivery"), onTicket("delivery"), writesArtifacts("delivery")]).toEqual(["implement", "qa", true, false]);
     expect([codeStep("planning"), onTicket("planning"), writesArtifacts("planning")]).toEqual([null, false, true]);
     expect(FLOW_DEFINITIONS.planning!.steps.map((entry) => entry.produces)).toEqual(["notes", "design", "plan"]);
@@ -55,6 +55,17 @@ describe("flows as building blocks (orchestration plan O1)", () => {
     expect(() => readFlows(ROLES, flowDir({ "x/FLOW.md": base["x/FLOW.md"], "x/1-build.md": base["x/1-build.md"], "x/3-check.md": step("check", "role: reviewer\nproduces: verdict") }))).toThrow(/ohne Lücke/);
     expect(() => readFlows(ROLES, flowDir({ "x/FLOW.md": flow("on: initiative\nfinish: owner"), "x/1-plan.md": step("plan", "role: product-owner\nproduces: plan") }))).toThrow(/subject/);
     expect(() => readFlows(ROLES, flowDir({ ...base, "x/1-build.md": step("build", "role: developer\nproduces: code\nreads: wetter") }))).toThrow(/Eingang „wetter“/);
+  });
+
+  it("refuses a flow that starts by itself and does more than report (E18)", () => {
+    const head = "on: ticket\nstart: check_failed\nswitch: off\nmax-per-day: 2\nfinish: report\ntickets: 1\nticket-status: ready\nticket-priority: urgent";
+    const read = step("read", "role: developer\nproduces: report");
+    const build = { "x/1-build.md": step("build", "role: developer\nproduces: code") };
+    expect(readFlows(ROLES, flowDir({ "x/FLOW.md": flow(head), "x/1-read.md": read }))[0]).toMatchObject({ start: { event: "check_failed", switch: "off", everyDays: null, maxPerDay: 2 }, report: { maxTickets: 1, status: "ready", priority: "urgent" } });
+    expect(() => readFlows(ROLES, flowDir({ "x/FLOW.md": flow(head), ...build }))).toThrow(/gehören zusammen/);
+    expect(() => readFlows(ROLES, flowDir({ "x/FLOW.md": flow("on: ticket\nstart: check_failed\nswitch: off\nmax-per-day: 2\nfinish: owner"), ...build }))).toThrow(/endet mit einem Bericht/);
+    expect(() => readFlows(ROLES, flowDir({ "x/FLOW.md": flow(head.replace("check_failed", "schedule")), "x/1-read.md": read }))).toThrow(/every-days/);
+    expect(() => readFlows(ROLES, flowDir({ "x/FLOW.md": flow(head), "x/1-read.md": read, "x/2-build.md": build["x/1-build.md"] }))).toThrow(/genau einen Schritt/);
   });
 
   it("leaves step names out of the engine: it acts on what a step produces", () => {

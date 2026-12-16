@@ -19,6 +19,26 @@ export interface Mandate {
   recent?: { tool: string; class: string; detail: string; projectId: string | null; at: number }[];
 }
 
+/** A flow that starts by itself in one project (ADR 0081), as GET /api/flow-starts returns it. */
+export interface FlowStart {
+  flow: string;
+  label: string;
+  event: "check_failed" | "schedule";
+  everyDays: number | null;
+  maxPerDay: number;
+  /** Who decides while the owner chose nothing: the project's mode, or off. */
+  default: "autopilot" | "off";
+  choice: boolean | null;
+  enabled: boolean;
+  last: { at: number; taskId: string | null; title: string | null; status: string | null; report: string | null; tickets: number } | null;
+}
+
+export interface FlowStartProject {
+  projectId: string;
+  name: string;
+  flows: FlowStart[];
+}
+
 /** The autopilot of a project (ADR 0067), as GET /api/autopilot returns it. */
 export interface AutopilotProject {
   projectId: string;

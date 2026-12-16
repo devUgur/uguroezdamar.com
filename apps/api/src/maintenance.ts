@@ -17,7 +17,7 @@ import { syncChanged } from "./variables/sync.ts";
  * What the host's clock does regularly: a cron trigger on Cloudflare, the sweep on a Node host. Kept small on purpose,
  * every call costs a Worker request and a few database rows.
  */
-export async function runMaintenance(env: Env): Promise<{ expiredApprovals: number; staleSteps: number; startedTickets: number; resumedSteps: number; gitSynced: number; gitClosed: number; inboxRetried: number; modelListsRefreshed: number; modelVerdicts: number; retrievalProposals: number; orphansReleased: number; autopilotMoves: number; quietRunsWoken: number; abandonedRuns: number }> {
+export async function runMaintenance(env: Env): Promise<{ expiredApprovals: number; staleSteps: number; startedTickets: number; resumedSteps: number; gitSynced: number; gitClosed: number; inboxRetried: number; modelListsRefreshed: number; modelVerdicts: number; retrievalProposals: number; orphansReleased: number; flowsStarted: number; autopilotMoves: number; quietRunsWoken: number; abandonedRuns: number }> {
   // One step that throws must not cost the others their turn: it is logged and counts as nothing done.
   const guarded = async (what: string, work: () => Promise<number>): Promise<number> => work().catch((error: unknown) => {
     console.error(`[maintenance] ${what} failed`, error instanceof Error ? error.message : error);
@@ -71,6 +71,8 @@ export async function runMaintenance(env: Env): Promise<{ expiredApprovals: numb
   await guarded("vault backup", () => backupDaily(env));
   // Projects whose variables the platform keeps in step with Vercel: what changed in the vault is passed on (ADR 0077).
   await guarded("variable sync", () => syncChanged(env));
+  // Flows that start by themselves: what a lost event left out, and what is due by the clock (efficiency plan E18).
+  const flowsStarted = await guarded("flow starts", async () => (await import("./work/flow-starts.ts")).startAllDueFlows(env));
   // Tickets left in QA by a flow that ended: they looked busy and held back every next step of their project.
   const orphansReleased = await releaseOrphanTickets(env).catch((error: unknown) => {
     console.error("[workflow] orphan tickets not released", error instanceof Error ? error.message : error);
@@ -82,7 +84,7 @@ export async function runMaintenance(env: Env): Promise<{ expiredApprovals: numb
     console.error("[autopilot] tick failed", error instanceof Error ? error.message : error);
     return [];
   })).filter((result) => result.outcome === "done").length;
-  return { expiredApprovals, staleSteps, startedTickets, resumedSteps, gitSynced, gitClosed, inboxRetried: inbox.retried, modelListsRefreshed, modelVerdicts, retrievalProposals, orphansReleased, autopilotMoves, quietRunsWoken, abandonedRuns };
+  return { expiredApprovals, staleSteps, startedTickets, resumedSteps, gitSynced, gitClosed, inboxRetried: inbox.retried, modelListsRefreshed, modelVerdicts, retrievalProposals, orphansReleased, flowsStarted, autopilotMoves, quietRunsWoken, abandonedRuns };
 }
 
 /** Every how many minutes the full maintenance runs; the cron fires more often for the autopilot alone. */

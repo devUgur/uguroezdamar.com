@@ -62,11 +62,19 @@ const allowed = (fields: Record<string, string>, keys: readonly string[], file: 
   for (const key of Object.keys(fields)) if (!keys.includes(key)) throw new Error(`${file}: unbekanntes Feld „${key}“ (erlaubt: ${keys.join(", ")}).`);
 };
 /** What a step hands on; the engine acts on this, never on a step's name (orchestration plan O1). */
-export const PRODUCES = ["code", "verdict", "notes", "plan", "goal", "patch", "design"] as const;
+export const PRODUCES = ["code", "verdict", "notes", "plan", "goal", "patch", "design", "report"] as const;
 /** What a step reads besides the task: the project's goal, the team's capacity, the PRODUCT.md template, only its own round, the last sprint's report. */
 export const READS = ["goal", "capacity", "product-template", "own-round", "sprint-report"] as const;
 export const BRIEFS = ["intake", "plan", "implement"] as const;
-export const FINISHES = ["owner", "autonomy", "empty-patch"] as const;
+export const FINISHES = ["owner", "autonomy", "empty-patch", "report"] as const;
+/** What starts a flow by itself (efficiency plan E18): the CI of the integration branch is red, or the time has come. */
+export const STARTS = ["check_failed", "schedule"] as const;
+/** Who switched it on when nobody said anything for a project: the project's mode, or nobody. */
+export const SWITCHES = ["autopilot", "off"] as const;
+const TICKET_STATUSES = ["ready", "backlog"] as const;
+const TICKET_PRIORITIES = ["urgent", "high", "normal", "low"] as const;
+const START_FIELDS = ["switch", "every-days", "max-per-day"];
+const REPORT_FIELDS = ["tickets", "ticket-status", "ticket-priority"];
 const ARTIFACTS: readonly string[] = ["notes", "plan", "goal", "patch", "design"];
 /** A step after which the flow holds until Ugur approves its result (orchestration plan O4: the design). */
 export const GATES = ["owner"] as const;
@@ -78,6 +86,41 @@ function oneOf<T extends string>(value: string, options: readonly T[], what: str
   return value as T;
 }
 
+function whole(fields: Record<string, string>, key: string, min: number, max: number, file: string): number {
+  const value = Number(need(fields, key, file));
+  if (!Number.isInteger(value) || value < min || value > max) throw new Error(`${file}: ${key} ist eine ganze Zahl von ${min} bis ${max}.`);
+  return value;
+}
+
+/** How a flow starts by itself; null: only a person or the autopilot starts it. */
+function readStart(fields: Record<string, string>, file: string) {
+  if (fields.start === undefined) {
+    for (const key of START_FIELDS) if (fields[key] !== undefined) throw new Error(`${file}: „${key}“ braucht „start“.`);
+    return null;
+  }
+  const event = oneOf(fields.start, STARTS, "start", file);
+  if (event !== "schedule" && fields["every-days"] !== undefined) throw new Error(`${file}: every-days gibt es nur mit start: schedule.`);
+  return {
+    event,
+    switch: oneOf(need(fields, "switch", file), SWITCHES, "switch", file),
+    everyDays: event === "schedule" ? whole(fields, "every-days", 1, 90, file) : null,
+    maxPerDay: whole(fields, "max-per-day", 1, 10, file),
+  };
+}
+
+/** What becomes of a report's findings: at most this many tickets, where they lie and how urgent they are. */
+function readReport(fields: Record<string, string>, finish: string, file: string) {
+  if (finish !== "report") {
+    for (const key of REPORT_FIELDS) if (fields[key] !== undefined) throw new Error(`${file}: „${key}“ gibt es nur mit finish: report.`);
+    return null;
+  }
+  return {
+    maxTickets: whole(fields, "tickets", 0, 10, file),
+    status: oneOf(need(fields, "ticket-status", file), TICKET_STATUSES, "ticket-status", file),
+    priority: oneOf(need(fields, "ticket-priority", file), TICKET_PRIORITIES, "ticket-priority", file),
+  };
+}
+
 /** The flows below `root` (definitions/flows), checked against the roles there are; exported for its test. */
 export function readFlows(roleIds: readonly string[], root = join(ROOT, "flows")) {
   const ids = readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
@@ -85,7 +128,7 @@ export function readFlows(roleIds: readonly string[], root = join(ROOT, "flows")
     const dir = join(root, id);
     const file = `flows/${id}/FLOW.md`;
     const { fields, body } = parseDefinition(readFileSync(join(dir, "FLOW.md"), "utf8"), file);
-    allowed(fields, ["name", "order", "label", "on", "subject", "finish", "draft", "changes", "max-files"], file);
+    allowed(fields, ["name", "order", "label", "on", "subject", "finish", "draft", "changes", "max-files", "start", ...START_FIELDS, ...REPORT_FIELDS], file);
     const order = Number(need(fields, "order", file));
     if (!Number.isInteger(order) || order < 1) throw new Error(`${file}: order ist der Platz in der Kette, eine ganze Zahl ab 1.`);
     if (need(fields, "name", file) !== id) throw new Error(`${file}: name muss der Ordner sein (${id}).`);
@@ -121,6 +164,13 @@ export function readFlows(roleIds: readonly string[], root = join(ROOT, "flows")
     // Work sent back after a verdict goes to the step that wrote the code, so there is exactly one, before it.
     if (steps.filter((step) => step.produces === "code").length > 1) throw new Error(`flows/${id}: höchstens ein Schritt mit Ergebnis code.`);
     if (verdict >= 0 && !steps.slice(0, verdict).some((step) => step.produces === "code")) throw new Error(`flows/${id}: vor einem Urteil (verdict) steht ein Schritt mit Ergebnis code.`);
+    const finish = oneOf(need(fields, "finish", file), FINISHES, "finish", file);
+    const start = readStart(fields, file);
+    const reports = steps.filter((step) => step.produces === "report");
+    // A report changes nothing: its flow has no code, and a flow that starts by itself ends in one (plan, section 10).
+    if ((finish === "report") !== (reports.length > 0)) throw new Error(`${file}: finish: report und ein Schritt mit Ergebnis report gehören zusammen.`);
+    if (reports.length && (reports.length > 1 || steps.at(-1)?.produces !== "report" || steps.length > 1)) throw new Error(`flows/${id}: ein Ablauf mit Bericht hat genau einen Schritt.`);
+    if (start && finish !== "report") throw new Error(`${file}: Was von selbst startet, endet mit einem Bericht (finish: report).`);
     const subject = fields.subject ?? null;
     if (on === "initiative" && !subject) throw new Error(`${file}: „subject“ fehlt im Kopf.`);
     // A small job (orchestration plan O2): after a green run the platform counts the changed files of the pull request.
@@ -133,7 +183,9 @@ export function readFlows(roleIds: readonly string[], root = join(ROOT, "flows")
       label: need(fields, "label", file),
       on,
       subject,
-      finish: oneOf(need(fields, "finish", file), FINISHES, "finish", file),
+      finish,
+      start,
+      report: readReport(fields, finish, file),
       draft: fields.draft ?? null,
       changes: fields.changes ?? null,
       maxFiles,
@@ -222,6 +274,10 @@ export function buildDefinitions(): string {
     "  id: string;",
     "  label: string;",
     '  on: "ticket" | "initiative";',
+    "  /** How the flow starts by itself; null: a person or the autopilot starts it. */",
+    `  start: { event: ${STARTS.map((entry) => JSON.stringify(entry)).join(" | ")}; switch: ${SWITCHES.map((entry) => JSON.stringify(entry)).join(" | ")}; everyDays: number | null; maxPerDay: number } | null;`,
+    "  /** What becomes of the findings of a flow that ends with a report. */",
+    `  report: { maxTickets: number; status: ${TICKET_STATUSES.map((entry) => JSON.stringify(entry)).join(" | ")}; priority: ${TICKET_PRIORITIES.map((entry) => JSON.stringify(entry)).join(" | ")} } | null;`,
     "  subject: string | null;",
     `  finish: ${FINISHES.map((entry) => JSON.stringify(entry)).join(" | ")};`,
     "  draft: string | null;",

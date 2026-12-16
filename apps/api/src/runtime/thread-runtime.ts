@@ -7,7 +7,7 @@ import { budgetState } from "../work/limits.ts";
 import { anyStrict, effectivePolicy } from "../projects/policy.ts";
 import { AGENTS } from "../agents/registry.ts";
 import { APPROVAL_TTL_SECONDS, approvalHash, type ApprovalRisk, describeApproval } from "../approvals.ts";
-import { CLASSES } from "../policy/catalog.ts";
+import { CLASSES, onlyReads } from "../policy/catalog.ts";
 import type { Env } from "../env.ts";
 import type { ThreadHost, ThreadStorePort, SchedulerPort } from "./thread-store.ts";
 import { agentLevel, decide, loadProjectPolicy, recordDecision } from "../policy/engine.ts";
@@ -33,6 +33,7 @@ import { DESIGNER } from "../workflow/design.ts";
 import { fileMachinePlan, planDraftEmpty } from "../nodes/plan.ts";
 import { producedBy } from "../workflow/flows.ts";
 import { goalIn } from "../workflow/onboarding.ts";
+import { writesReport } from "../workflow/report.ts";
 import { patchIn } from "../workflow/review.ts";
 import { PLANNER } from "../workflow/planning.ts";
 import { nodeSeat } from "../work/seats.ts";
@@ -957,6 +958,9 @@ export class ThreadRuntime implements AgentRuntimePort {
           return "";
         });
 
+    // A report step changes nothing (efficiency plan E18): not by its instruction, but because it has no tool for it.
+    const reading = run.taskId ? await writesReport(this.env, tenantId, threadId, agentId) : false;
+
     const outcome = await runAgentLoop({
       system: {
         role: "system",
@@ -1004,9 +1008,9 @@ export class ThreadRuntime implements AgentRuntimePort {
       // conversation about a plan the planner reads and sends the plan back; it does not write the draft itself. The
       // developer of a machine can also file what the owner wants built: the ticket then belongs to that machine (tools/work.ts).
       tools: [
-        ...toolsByName(planTalk ? planConversationTools(definition.tools) : run.taskId ? definition.tools : [...new Set([...definition.tools, TEAM_STATUS, SITUATION, ...(planTalk ? [] : [CHOICES_TOOL, DELEGATE, WORK_AMEND]), ...(seat ? ["task_create"] : []), ...(mandate && !planTalk ? ASSISTANT_TOOLS : [])])]),
-        // The conversation about a plan only reads and sends the plan back; it gets no tools from outside.
-        ...(planTalk ? [] : serverTools),
+        ...toolsByName(planTalk ? planConversationTools(definition.tools) : run.taskId ? (reading ? definition.tools.filter(onlyReads) : definition.tools) : [...new Set([...definition.tools, TEAM_STATUS, SITUATION, ...(planTalk ? [] : [CHOICES_TOOL, DELEGATE, WORK_AMEND]), ...(seat ? ["task_create"] : []), ...(mandate && !planTalk ? ASSISTANT_TOOLS : [])])]),
+        // The conversation about a plan only reads and sends the plan back; it gets no tools from outside, as a report.
+        ...(planTalk || reading ? [] : serverTools),
       ],
       context,
       budget,

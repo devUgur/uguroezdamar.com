@@ -2,7 +2,8 @@ import type { Env } from "../env.ts";
 import { NO_CAPABLE_MODEL } from "../models/port.ts";
 import { planOf } from "../work/plan.ts";
 import { designIn } from "./design.ts";
-import type { StepDefinition } from "./flows.ts";
+import { FLOW_DEFINITIONS, type StepDefinition } from "./flows.ts";
+import { reportIn } from "./report.ts";
 
 /**
  * What the engine does on its own before a step waits for Ugur (05.12.2026, after the design step of UGR-11 stopped six
@@ -49,7 +50,8 @@ export function answerGap(produced: StepDefinition["produces"] | null, output: s
 }
 
 /** What the pass did not deliver, with a plan's backlog read from the database; null when it is complete. */
-export async function resultGap(env: Env, run: { tenant_id: string; task_id: string }, produced: StepDefinition["produces"] | null, output: string): Promise<string | null> {
+export async function resultGap(env: Env, run: { tenant_id: string; task_id: string; kind: string }, produced: StepDefinition["produces"] | null, output: string): Promise<string | null> {
+  if (produced === "report") return reportIn(output, FLOW_DEFINITIONS[run.kind]?.report?.maxTickets ?? 0).problem;
   const gap = answerGap(produced, output);
   if (gap || produced !== "plan") return gap;
   const plan = await planOf(env, run.tenant_id, run.task_id);

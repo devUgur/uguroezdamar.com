@@ -20,6 +20,7 @@ import { codeStep, FLOW_DEFINITIONS, flowDefinition, producedBy, stepAgent, step
 import { ticketBranch, ticketOf } from "../trace/convention.ts";
 import { designForTicket, designSummary } from "./design.ts";
 import { productTemplate } from "./onboarding.ts";
+import { reportRule } from "./report.ts";
 import { reviewBrief } from "./review-brief.ts";
 import { goalLine, projectGoal, projectName } from "../projects/goal-state.ts";
 import { criteriaForPlanning, goalProgress } from "../projects/progress.ts";
@@ -216,7 +217,7 @@ export async function startStep(env: Env, caller: Caller, run: WorkflowRunRow, s
             note ? `Hinweis für diesen Durchgang:\n${note}` : "",
             gitLine,
             `Deine Aufgabe in diesem Schritt: ${definition.instruction}`,
-            HANDOFF_RULE,
+            flow.report ? reportRule(flow.report.maxTickets) : HANDOFF_RULE,
           ].filter(Boolean).join("\n\n");
       // The developer on the owner's machine when the project allows it and one is free (ADR 0055); else the cloud developer.
       const local = place?.where === "local" && task.project_id

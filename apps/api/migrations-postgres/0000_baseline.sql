@@ -342,6 +342,30 @@ CREATE TABLE factory_runs (
   updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
 );
 
+CREATE TABLE flow_starts (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL REFERENCES tenants(id),
+  project_id TEXT NOT NULL,
+  flow TEXT NOT NULL,
+  cause TEXT NOT NULL,
+  
+  task_id TEXT,
+  
+  report TEXT,
+  tickets TEXT,
+  created_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT))
+);
+
+CREATE TABLE flow_switches (
+  tenant_id TEXT NOT NULL REFERENCES tenants(id),
+  project_id TEXT NOT NULL,
+  flow TEXT NOT NULL,
+  enabled BIGINT NOT NULL,
+  updated_by TEXT,
+  updated_at BIGINT NOT NULL DEFAULT (CAST(EXTRACT(EPOCH FROM now()) AS BIGINT)),
+  PRIMARY KEY (tenant_id, project_id, flow)
+);
+
 CREATE TABLE git_commits (
   tenant_id TEXT NOT NULL,
   project_id TEXT NOT NULL,
@@ -1502,6 +1526,9 @@ CREATE INDEX idx_events_tenant_thread ON events(tenant_id, thread_id, id);
 CREATE INDEX idx_events_tenant_thread_type ON events(tenant_id, thread_id, type, id);
 CREATE INDEX idx_execution_nodes_tenant ON execution_nodes(tenant_id, created_at DESC);
 CREATE INDEX idx_factory_runs_project ON factory_runs(tenant_id, project_id, created_at);
+CREATE UNIQUE INDEX idx_flow_starts_cause ON flow_starts(tenant_id, project_id, flow, cause);
+CREATE INDEX idx_flow_starts_recent ON flow_starts(tenant_id, project_id, flow, created_at);
+CREATE INDEX idx_flow_starts_task ON flow_starts(tenant_id, task_id);
 CREATE INDEX idx_graph_edges_origin ON graph_edges (tenant_id, project_id, origin);
 CREATE INDEX idx_graph_edges_to ON graph_edges (tenant_id, project_id, to_id);
 CREATE INDEX idx_knowledge_chunks_pending ON knowledge_chunks(tenant_id, project_id, embedded);

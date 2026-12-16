@@ -42,6 +42,19 @@ export async function setMandate(_: ActionState | null, form: FormData): Promise
   });
 }
 
+/** Whether a flow may start by itself in a project (ADR 0081); "default" leaves it to the project's mode. */
+export async function setFlowStart(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction("organization:write", async ({ actor, scopes }) => {
+    const projectId = field(form, "projectId");
+    const flow = field(form, "flow");
+    const choice = field(form, "choice");
+    if (!PROJECT_ID.test(projectId) || !/^[a-z-]{1,40}$/.test(flow) || !["default", "on", "off"].includes(choice)) throw new Error("Ungültige Angabe.");
+    await agentsApi(`/api/projects/${projectId}/flow-starts/${flow}`, actor, { method: "PUT", body: { enabled: choice === "default" ? null : choice === "on" }, scopes });
+    revalidatePath("/settings/autonomy");
+    return choice === "on" ? "Ablauf eingeschaltet." : choice === "off" ? "Ablauf ausgeschaltet." : "Es gilt die Voreinstellung.";
+  });
+}
+
 /** How long a question waits for the owner before the platform answers it with its proposal (ADR 0067). The mode itself is set on the project's page. */
 export async function setGrace(_: ActionState | null, form: FormData): Promise<ActionState> {
   return ownerAction("organization:write", async ({ actor, scopes }) => {

@@ -2,8 +2,8 @@
 name: root-cause-investigation
 description: Einen Fehler oder eine offene Frage untersuchen, bevor geändert oder geplant wird: Ursache mit Pfad, Zeile, Test oder Log belegen. Lesen bei Bugs, „funktioniert nicht“, „warum“ und unklarer Ursache.
 metadata:
-  roles: developer, product-owner
-  steps: implement, intake, plan
+  roles: developer, product-owner, devops
+  steps: implement, intake, plan, investigate
   load: demand
 ---
 - Erst nachstellen oder nachlesen, dann ändern: was genau passiert, wo, und seit wann (letzte Commits und Pull Requests an der Stelle).

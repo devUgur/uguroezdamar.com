@@ -1,6 +1,6 @@
 import type { Env } from "../env.ts";
 import { claimsByTask } from "../work/claims.ts";
-import { TICKET_FLOWS_SQL } from "../workflow/flows.ts";
+import { DELIVERY_FLOWS_SQL } from "../workflow/flows.ts";
 
 /**
  * Rework per ticket (hardening plan H5c): how many rounds a ticket went back to its developer, and which claims of
@@ -53,7 +53,7 @@ export async function loadRework(env: Env, tenantId: string, days = 30): Promise
     `SELECT t.id, t.title, t.project_id, t.status, COALESCE(SUM(r.rework), 0) AS rounds, MAX(r.updated_at) AS at
        FROM workflow_runs r
        JOIN tasks t ON t.tenant_id = r.tenant_id AND t.id = r.task_id
-      WHERE r.tenant_id = ? AND r.kind IN ${TICKET_FLOWS_SQL} AND t.eval_round_id IS NULL
+      WHERE r.tenant_id = ? AND r.kind IN ${DELIVERY_FLOWS_SQL} AND t.eval_round_id IS NULL
       GROUP BY t.id, t.title, t.project_id, t.status
      HAVING MAX(r.updated_at) > unixepoch() - ? * 86400
       ORDER BY MAX(r.updated_at) DESC LIMIT 2000`,

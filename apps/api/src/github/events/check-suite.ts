@@ -5,6 +5,7 @@ import { type CheckSuite, type CiState, ciStateOf } from "../../trace/ci.ts";
 import { setCiState } from "../../trace/mirror.ts";
 import { ruleProject } from "../../trace/policy.ts";
 import { settleCommit } from "../../trace/settle.ts";
+import { startDueFlows } from "../../work/flow-starts.ts";
 import { type EventResult, projectsForRepo } from "./projects.ts";
 
 export { ciStateOf };
@@ -48,6 +49,8 @@ export async function onCheckSuite(env: Env, payload: CheckSuitePayload, install
     // runs: with required checks, a running preview does not hold a closing back.
     const rules = await ruleProject(env, project.tenant_id, project.id);
     if (rules) await settleCommit(env, rules, sha, suites);
+    // A red integration branch starts its flow (efficiency plan E18); whether this commit is its head is asked there.
+    if (state === "failure") await startDueFlows(env, project.tenant_id, { projectId: project.id, event: "check_failed" });
   }
   return { status: 202, body: { ok: true, event: "check_suite", sha } };
 }

@@ -18,6 +18,7 @@ import { DesignRefused, designWanted, publishDesign } from "./design.ts";
 import { PROTECTED_PATHS } from "../approvals.ts";
 import { reportFlow } from "../work/delegation-report.ts";
 import { requestWake, wakeAutopilot } from "../work/wake.ts";
+import { finishReport } from "./report.ts";
 import { patchIn, REVIEW_STEP } from "./review.ts";
 import { type AppliedPatch, applyPatch, patchProblems } from "../work/plan-patch.ts";
 import { planOf } from "../work/plan.ts";
@@ -175,7 +176,7 @@ async function begin(env: Env, caller: Caller, kind: WorkflowKind, task: { id: s
  * `kind = "quick"` the developer alone does a small job, and Ugur accepts it (orchestration plan O2).
  */
 export async function startDelivery(env: Env, caller: Caller, taskId: string, kind: WorkflowKind = "delivery"): Promise<{ workflowRunId: string; threadId: string | null }> {
-  if (!onTicket(kind)) throw new WorkflowError(`„${kind}“ ist kein Ablauf für ein Ticket.`);
+  if (!onTicket(kind) || flowDefinition(kind).report) throw new WorkflowError(`„${kind}“ liefert kein Ticket.`);
   const task = await loadTask(env, caller.tenantId, taskId);
   if (!task) throw new WorkflowError("Aufgabe nicht gefunden.", 404);
   if (task.status !== "ready") throw new WorkflowError("Nur Aufgaben auf „Ready“ kann das Team übernehmen.");
@@ -198,6 +199,21 @@ export async function startDelivery(env: Env, caller: Caller, taskId: string, ki
     task.acceptance_criteria = criteriaFromOrder(task);
     await env.DB.prepare("UPDATE tasks SET acceptance_criteria = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(task.acceptance_criteria, caller.tenantId, taskId).run();
   }
+  return begin(env, caller, kind, task);
+}
+
+/**
+ * Starts a flow that ends with a report on a ticket from the backlog (efficiency plan E18). It reads only, so it takes
+ * no place of the team and shares no area with a running ticket; the money limits hold for each of its model calls.
+ */
+export async function startReport(env: Env, caller: Caller, taskId: string, kind: WorkflowKind): Promise<{ workflowRunId: string; threadId: string | null }> {
+  if (!flowDefinition(kind).report) throw new WorkflowError(`„${kind}“ endet nicht mit einem Bericht.`);
+  const task = await loadTask(env, caller.tenantId, taskId);
+  if (!task) throw new WorkflowError("Aufgabe nicht gefunden.", 404);
+  // Both moves in one batch: on "ready" alone the autopilot would take the ticket for one to deliver.
+  const move = { tenantId: caller.tenantId, taskId, source: "workflow", actor: caller.actor, reason: `${kind} gestartet` } as const;
+  const moved = await env.DB.batch([...transitionStatements(env, { ...move, from: ["backlog"], to: "ready" }), ...transitionStatements(env, { ...move, from: ["ready"], to: "in_progress" })]);
+  if (!moved[3]?.meta.changes) throw new WorkflowError("Aufgabe wurde gerade geändert. Bitte neu laden.");
   return begin(env, caller, kind, task);
 }
 
@@ -575,6 +591,12 @@ async function advance(env: Env, run: WorkflowRunRow, finished: string, output: 
   // "max" a passed QA with a green run of the head commit finishes the ticket without him (complete.ts).
   if (!next) {
     const flow = flowDefinition(run.kind);
+    if (flow.finish === "report") {
+      const note = await finishReport(env, run, output);
+      await workflowRuns(env.DB).setStatus(run, "done", note);
+      await changed(env, run, "done", finished, note);
+      return;
+    }
     if (flow.finish === "autonomy" && (await finishWithoutOwner(env, run)) !== "waiting") return;
     // A review with nothing to change lets the plan go on by itself (ADR 0059, Z4); any change waits for Ugur.
     if (flow.finish === "empty-patch" && (await settleEmptyReview(env, run))) return;

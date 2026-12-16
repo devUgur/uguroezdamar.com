@@ -19,7 +19,7 @@ export interface FlowStepFile {
   id: string;
   label: string;
   role: string;
-  produces: "code" | "verdict" | "notes" | "plan" | "goal" | "patch" | "design";
+  produces: "code" | "verdict" | "notes" | "plan" | "goal" | "patch" | "design" | "report";
   brief: "intake" | "plan" | "implement" | null;
   reads: ("goal" | "capacity" | "product-template" | "own-round" | "sprint-report")[];
   redrafts: boolean;
@@ -32,8 +32,12 @@ export interface FlowFile {
   id: string;
   label: string;
   on: "ticket" | "initiative";
+  /** How the flow starts by itself; null: a person or the autopilot starts it. */
+  start: { event: "check_failed" | "schedule"; switch: "autopilot" | "off"; everyDays: number | null; maxPerDay: number } | null;
+  /** What becomes of the findings of a flow that ends with a report. */
+  report: { maxTickets: number; status: "ready" | "backlog"; priority: "urgent" | "high" | "normal" | "low" } | null;
   subject: string | null;
-  finish: "owner" | "autonomy" | "empty-patch";
+  finish: "owner" | "autonomy" | "empty-patch" | "report";
   draft: string | null;
   changes: string | null;
   /** At most this many changed files and no protected ones; more waits for Ugur. */
@@ -641,12 +645,14 @@ export const SKILL_FILES: SkillFile[] = [
     "description": "Einen Fehler oder eine offene Frage untersuchen, bevor geändert oder geplant wird: Ursache mit Pfad, Zeile, Test oder Log belegen. Lesen bei Bugs, „funktioniert nicht“, „warum“ und unklarer Ursache.",
     "roles": [
       "developer",
-      "product-owner"
+      "product-owner",
+      "devops"
     ],
     "steps": [
       "implement",
       "intake",
-      "plan"
+      "plan",
+      "investigate"
     ],
     "profiles": [],
     "load": "demand",
@@ -961,6 +967,8 @@ export const FLOW_FILES: FlowFile[] = [
     "on": "initiative",
     "subject": "Ziel des Projekts, Vorhaben",
     "finish": "owner",
+    "start": null,
+    "report": null,
     "draft": "Entwurf",
     "changes": null,
     "maxFiles": null,
@@ -988,6 +996,8 @@ export const FLOW_FILES: FlowFile[] = [
     "on": "initiative",
     "subject": "Planung des Vorhabens",
     "finish": "owner",
+    "start": null,
+    "report": null,
     "draft": "Plan",
     "changes": "zum Plan",
     "maxFiles": null,
@@ -1044,6 +1054,8 @@ export const FLOW_FILES: FlowFile[] = [
     "on": "ticket",
     "subject": null,
     "finish": "autonomy",
+    "start": null,
+    "report": null,
     "draft": null,
     "changes": null,
     "maxFiles": null,
@@ -1081,6 +1093,8 @@ export const FLOW_FILES: FlowFile[] = [
     "on": "initiative",
     "subject": "Rückblick auf das Vorhaben",
     "finish": "empty-patch",
+    "start": null,
+    "report": null,
     "draft": "Plan",
     "changes": null,
     "maxFiles": null,
@@ -1111,6 +1125,8 @@ export const FLOW_FILES: FlowFile[] = [
     "on": "ticket",
     "subject": null,
     "finish": "owner",
+    "start": null,
+    "report": null,
     "draft": null,
     "changes": null,
     "maxFiles": 3,
@@ -1127,6 +1143,78 @@ export const FLOW_FILES: FlowFile[] = [
         "gate": null,
         "when": null,
         "instruction": "Setze diesen kleinen Auftrag direkt um, ohne Review: höchstens drei geänderte Dateien, keine Pipeline-, Deploy-, Anmelde- oder Abhängigkeitsdateien. Lies zuerst AGENTS.md und die betroffenen Stellen. Arbeite auf einem Branch agent/<kurzer-name>, committe die vollständigen Dateien, prüfe mit code_verify und behebe Fehler, bis die Prüfung grün ist. Öffne danach mit repo_open_pull_request einen Pull Request und nenne Branch, Commit und PR-Nummer. Gibt es für das Ticket schon einen PR, arbeite auf dessen Branch weiter. Merkst du, dass der Auftrag größer ist, sag es in deiner Übergabe, statt ihn klein zu reden: Ugur entscheidet dann, ob das Team mit Review übernimmt."
+      }
+    ]
+  },
+  {
+    "id": "ci-failure",
+    "label": "CI rot",
+    "on": "ticket",
+    "subject": null,
+    "finish": "report",
+    "start": {
+      "event": "check_failed",
+      "switch": "autopilot",
+      "everyDays": null,
+      "maxPerDay": 2
+    },
+    "report": {
+      "maxTickets": 1,
+      "status": "ready",
+      "priority": "urgent"
+    },
+    "draft": null,
+    "changes": null,
+    "maxFiles": null,
+    "revision": null,
+    "steps": [
+      {
+        "id": "investigate",
+        "label": "Untersuchung",
+        "role": "devops",
+        "produces": "report",
+        "brief": "implement",
+        "reads": [],
+        "redrafts": false,
+        "gate": null,
+        "when": null,
+        "instruction": "Die CI des Zielbranches ist rot. Finde die Ursache, ändere nichts. Lies mit ci_logs (ref = der Commit aus dem Ticket) die erste Fehlermeldung, dann mit repo_search_code und repo_read_file die Stelle, die sie auslöst. Der Bericht nennt: den gescheiterten Job, die Fehlermeldung im Wortlaut, die Ursache mit Datei und Zeile und was zu tun ist. Was du nicht belegen kannst, heißt Vermutung. Liegt die Ursache im Code, in einem Test oder in der Konfiguration des Repositorys, gib genau ein Ticket für die Reparatur aus. Liegt sie nicht dort (Konto gesperrt, Kontingent leer, Zugang fehlt, GitHub gestört), gib kein Ticket aus und schreib, was Ugur tun muss."
+      }
+    ]
+  },
+  {
+    "id": "upkeep",
+    "label": "Pflege",
+    "on": "ticket",
+    "subject": null,
+    "finish": "report",
+    "start": {
+      "event": "schedule",
+      "switch": "off",
+      "everyDays": 7,
+      "maxPerDay": 1
+    },
+    "report": {
+      "maxTickets": 5,
+      "status": "backlog",
+      "priority": "low"
+    },
+    "draft": null,
+    "changes": null,
+    "maxFiles": null,
+    "revision": null,
+    "steps": [
+      {
+        "id": "inspect",
+        "label": "Durchsicht",
+        "role": "devops",
+        "produces": "report",
+        "brief": "plan",
+        "reads": [],
+        "redrafts": false,
+        "gate": null,
+        "when": null,
+        "instruction": "Sieh das Projekt durch, ändere nichts. Der Auftrag nennt, was die Plattform schon weiß (alte Branches, liegende Pull Requests, Sicherheitsmeldungen); prüfe davon, was Arbeit macht. Lies dazu die Manifeste (package.json oder das Gegenstück) und README.md oder AGENTS.md und vergleiche sie mit dem Code: Befehle, die es nicht mehr gibt, Pfade, die nicht stimmen, Abhängigkeiten, die niemand einbindet. Nenne nur, was du nachgelesen hast, je mit Datei. Ob eine neuere Version eines Pakets erschienen ist, kannst du nicht nachsehen: behaupte es nicht. Ein Ticket lohnt sich nur, wenn jemand ohne es später länger braucht oder ein Fehler entsteht; Stil und Geschmack sind kein Grund. Ist nichts zu tun, schreib das in einem Satz und gib kein Ticket aus."
       }
     ]
   }

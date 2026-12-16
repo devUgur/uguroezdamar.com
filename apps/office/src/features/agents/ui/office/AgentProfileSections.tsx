@@ -5,7 +5,7 @@ import { mono, Section, usd } from "./ConfigParts";
 import { MemoryEditor } from "./MemoryEditor";
 import { roleName } from "@/src/lib/words";
 
-const FLOW: Record<string, string> = { planning: "Planung", onboarding: "Ziel", delivery: "Lieferung" };
+const FLOW: Record<string, string> = { planning: "Planung", onboarding: "Ziel", delivery: "Lieferung", "ci-failure": "CI rot", upkeep: "Pflege" };
 const KIND: Record<string, string> = { chat: "Gespräch", task: "Ticket", review: "Prüfung" };
 const STATUS: Record<string, string> = { done: "fertig", failed: "fehlgeschlagen", stopped: "gestoppt", running: "läuft", step_limit: "Schrittgrenze" };
 

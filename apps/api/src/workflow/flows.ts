@@ -17,6 +17,7 @@ export interface StepDefinition {
    * What the step hands on, and with it what happens after it:
    * - code: a pull request that must have a green run before the flow goes on; it runs on a machine when one is free;
    * - verdict: an independent review of that code, which can send the work back to the code step;
+   * - report: what was found on a ticket that changes nothing; the platform files its tickets (workflow/report.ts);
    * - notes, plan, goal, patch: an artifact Ugur reads; open questions to him hold the flow.
    */
   produces: FlowStepFile["produces"];
@@ -35,6 +36,10 @@ export interface FlowDefinition {
   label: string;
   /** A ticket goes through the team; an initiative is planned, its goal or its review written. */
   on: FlowFile["on"];
+  /** How the flow starts by itself (work/flow-starts.ts); null: a person or the autopilot starts it. */
+  start: FlowFile["start"];
+  /** What becomes of a report's findings; null for a flow without one. */
+  report: FlowFile["report"];
   /** The first line of an initiative step's prompt, before the initiative's id and title. */
   subject: string | null;
   /** After the last step: Ugur accepts, autonomy may merge first, or an empty patch lets the plan go on. */
@@ -66,7 +71,7 @@ const toStep = (step: FlowStepFile): StepDefinition => ({
 export const FLOW_DEFINITIONS: Readonly<Record<string, FlowDefinition>> = Object.fromEntries(
   FLOW_FILES.map((flow) => [
     flow.id,
-    { kind: flow.id, label: flow.label, on: flow.on, subject: flow.subject, finish: flow.finish, draft: flow.draft, changes: flow.changes, revision: flow.revision, maxFiles: flow.maxFiles, steps: flow.steps.map(toStep) },
+    { kind: flow.id, label: flow.label, on: flow.on, start: flow.start, report: flow.report, subject: flow.subject, finish: flow.finish, draft: flow.draft, changes: flow.changes, revision: flow.revision, maxFiles: flow.maxFiles, steps: flow.steps.map(toStep) },
   ]),
 );
 
@@ -90,14 +95,19 @@ export function onTicket(kind: string): boolean {
   return FLOW_DEFINITIONS[kind]?.on === "ticket";
 }
 
-/** The flows on a ticket (team delivery, quick job), in the order of the chain. */
+/** The flows on a ticket (team delivery, quick job, reports), in the order of the chain. */
 export const TICKET_FLOWS: readonly string[] = Object.values(FLOW_DEFINITIONS).filter((flow) => flow.on === "ticket").map((flow) => flow.kind);
 
 /**
  * The same as an SQL list, for `kind IN (…)`. Built from the compiled definitions, whose names the compiler allows only
  * as folder names of lowercase letters and dashes; nothing a caller sends ends up here.
  */
-export const TICKET_FLOWS_SQL = `(${TICKET_FLOWS.map((kind) => `'${kind.replace(/[^a-z-]/g, "")}'`).join(", ")})`;
+const asSql = (kinds: readonly string[]) => `(${kinds.map((kind) => `'${kind.replace(/[^a-z-]/g, "")}'`).join(", ")})`;
+export const TICKET_FLOWS_SQL = asSql(TICKET_FLOWS);
+
+/** The ticket flows that change the repository. Only they take a place of the team; a report reads (E18). */
+export const DELIVERY_FLOWS: readonly string[] = TICKET_FLOWS.filter((kind) => FLOW_DEFINITIONS[kind]?.finish !== "report");
+export const DELIVERY_FLOWS_SQL = asSql(DELIVERY_FLOWS);
 
 export function flowOf(kind: string): StepDefinition[] {
   return flowDefinition(kind).steps;

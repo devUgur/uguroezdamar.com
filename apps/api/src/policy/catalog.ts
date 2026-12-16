@@ -122,6 +122,9 @@ const TOOL_CLASSES: Record<string, ActionClass[]> = {
   team_settings: ["rules"],
 };
 
+/** Whether every call of a tool only reads; a report step gets no other (workflow/report.ts). */
+export const onlyReads = (tool: string): boolean => !TOOL_CLASSES[tool];
+
 /** What an agent with these tools can do at all, in the order of the catalog. Everybody reads. */
 export function classesOf(tools: readonly string[]): ActionClass[] {
   const reachable = new Set<ActionClass>(["read", ...tools.flatMap((tool) => TOOL_CLASSES[tool] ?? [])]);

@@ -70,7 +70,7 @@ export interface Situation {
 
 const MAX_NEXT = 5;
 const ACCEPT: Record<string, string> = { planning: "Plan freigeben", delivery: "Ticket abnehmen", quick: "Schnellauftrag abnehmen", review: "Rückblick annehmen", onboarding: "Ziel freigeben" };
-const WAITING: Record<string, string> = { planning: "Planung", delivery: "Lieferung", quick: "Schnellauftrag", review: "Rückblick", onboarding: "Ziel" };
+const WAITING: Record<string, string> = { planning: "Planung", delivery: "Lieferung", quick: "Schnellauftrag", review: "Rückblick", onboarding: "Ziel", "ci-failure": "Untersuchung der CI", upkeep: "Pflege" };
 
 interface Rows {
   projects: { id: string; name: string; goal_at: number | null; repo: string | null }[];
