@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ViewTransition } from "react";
 
 import { compileMdx } from "@/src/content/mdx";
 import { ArticleShell } from "@/src/components/public/ArticleShell";
@@ -60,7 +61,9 @@ export default async function ProjectDetailPage({ params }: Params) {
           {project.draft ? <span className="ml-3 border border-foreground/30 px-2 py-0.5 text-foreground">Draft</span> : null}
         </p>
         <div className="page-intro__content">
-          <h1 className="page-title">{project.title}</h1>
+          <ViewTransition name={`project-${project.slug}-title`}>
+            <h1 className="page-title">{project.title}</h1>
+          </ViewTransition>
           <p className="page-lede">{project.summary}</p>
         </div>
       </header>

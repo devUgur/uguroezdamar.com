@@ -12,7 +12,7 @@ export async function Work({ number, locale = "en" }: { number: string; locale?:
     <section id="work" aria-labelledby="selected-work-heading" className="site-section">
       <div className="site-container">
         <div>
-          <div className="max-w-3xl">
+          <div className="reveal max-w-3xl">
             <p className="mb-5 font-mono text-xs uppercase tracking-[0.16em] text-muted-foreground md:text-sm">
               {number} <span className="mx-2 text-border">/</span> {de ? "Ausgewählte Projekte" : "Selected work"}
             </p>

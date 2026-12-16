@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { type Locale } from "@/src/features/navigation";
 
-const HEADLINE_EN = ["I build", "digital products –", "from concept to operation."] as const;
-const HEADLINE_DE = ["Ich entwickle", "digitale Produkte –", "von der Idee bis zum Betrieb."] as const;
+const HEADLINE_EN = ["I build", "digital products\u00a0–", "from concept to operation."] as const;
+const HEADLINE_DE = ["Ich entwickle", "digitale Produkte\u00a0–", "von der Idee bis zum Betrieb."] as const;
 
 const TECH_TAGS = [
   "TypeScript",
@@ -44,7 +44,7 @@ export function Hero({ locale = "en" }: { locale?: Locale }) {
     <section className="hero-surface site-container flex min-h-[calc(100svh-5rem)] flex-col">
       <div className="grid flex-1 items-center gap-12 py-14 md:py-16 xl:grid-cols-[minmax(0,1.85fr)_minmax(14rem,0.65fr)] xl:gap-14">
         <div className="min-w-0">
-          <p className="mb-4 font-mono text-xs uppercase tracking-[0.16em] text-muted-foreground sm:text-sm">
+          <p className="hero-enter hero-enter--1 mb-4 font-mono text-xs uppercase tracking-[0.16em] text-muted-foreground sm:text-sm">
             Full-Stack Software Engineer · Dortmund
           </p>
 
@@ -56,13 +56,13 @@ export function Hero({ locale = "en" }: { locale?: Locale }) {
             ))}
           </h1>
 
-          <p className="mt-6 max-w-2xl text-base leading-7 text-muted-foreground md:text-lg md:leading-8">
+          <p className="hero-enter hero-enter--2 mt-6 max-w-2xl text-base leading-7 text-muted-foreground md:text-lg md:leading-8">
             {german
               ? "Ich konzipiere und entwickle Webanwendungen mit TypeScript, React, Next.js und PostgreSQL. Mein Schwerpunkt liegt auf durchdachten Architekturen, sicheren APIs, automatisierten Tests und skalierbaren SaaS-Systemen."
               : "I design and build web applications with TypeScript, React, Next.js, and PostgreSQL. Focused on thoughtful architectures, secure APIs, automated testing, and scalable SaaS systems."}
           </p>
 
-          <div className="mt-7 flex flex-wrap items-center gap-2 font-mono text-xs">
+          <div className="hero-enter hero-enter--3 mt-7 flex flex-wrap items-center gap-2 font-mono text-xs">
             {TECH_TAGS.map((tag) => (
               <span
                 key={tag}
@@ -73,7 +73,7 @@ export function Hero({ locale = "en" }: { locale?: Locale }) {
             ))}
           </div>
 
-          <div className="mt-8 flex flex-wrap items-center gap-x-8 gap-y-3 font-mono text-[13px] uppercase tracking-[0.08em]">
+          <div className="hero-enter hero-enter--4 mt-8 flex flex-wrap items-center gap-x-8 gap-y-3 font-mono text-[13px] uppercase tracking-[0.08em]">
             <Link
               href={german ? "/de/projects" : "/projects"}
               className="inline-flex min-h-11 items-center gap-3 rounded-sm border border-foreground/80 px-5 text-foreground transition-colors hover:bg-foreground hover:text-background focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
@@ -90,7 +90,7 @@ export function Hero({ locale = "en" }: { locale?: Locale }) {
         </div>
 
         <aside
-          className="hidden border-l border-border pl-8 xl:block"
+          className="hero-enter hero-enter--5 hidden border-l border-border pl-8 xl:block"
           aria-label={german ? "Bereiche der Softwareentwicklung" : "Areas of software engineering"}
         >
           <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">

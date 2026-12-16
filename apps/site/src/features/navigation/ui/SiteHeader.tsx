@@ -169,6 +169,7 @@ export function SiteHeader() {
             })}
           </ul>
         </nav>
+        <span aria-hidden="true" className="scroll-progress" />
       </header>
     </>
   );

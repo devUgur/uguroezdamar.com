@@ -33,7 +33,7 @@ export function Education({ number, hideWhenEmpty = false, locale = "en" }: Educ
     <section id="education" aria-labelledby="education-heading" className="site-section">
       <div className="site-container">
         <div className="grid grid-cols-1 gap-8 md:grid-cols-12 md:gap-8">
-          <div className="md:col-span-4">
+          <div className="reveal md:col-span-4">
             <p className="mb-5 font-mono text-xs uppercase tracking-[0.16em] text-muted-foreground md:text-sm">
               {number ? (
                 <>

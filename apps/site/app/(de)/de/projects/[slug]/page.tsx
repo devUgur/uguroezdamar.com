@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ViewTransition } from "react";
 import { compileMdx } from "@/src/content/mdx";
 import { ArticleShell } from "@/src/components/public/ArticleShell";
 import { ProjectVisual } from "@/src/components/public/ProjectVisual";
@@ -38,7 +39,7 @@ export default async function GermanProjectDetail({ params }: Params) {
     <article className="site-container py-16 md:py-24">
       <header className="page-intro">
         <p className="page-eyebrow page-intro__eyebrow"><Link href="/de/projects" className="link-underline">Projekte</Link><span className="mx-2 text-border">/</span>{project.category}{project.draft ? <span className="ml-3 border border-foreground/30 px-2 py-0.5 text-foreground">Entwurf</span> : null}</p>
-        <div className="page-intro__content"><h1 className="page-title">{project.title}</h1><p className="page-lede">{project.summary}</p></div>
+        <div className="page-intro__content"><ViewTransition name={`project-${project.slug}-title`}><h1 className="page-title">{project.title}</h1></ViewTransition><p className="page-lede">{project.summary}</p></div>
       </header>
       <ProjectVisual project={project} variant="detail" preload locale="de" sizes="(max-width: 1280px) 100vw, 1200px" />
       <div className="mt-12 grid grid-cols-1 gap-12 md:mt-16 md:grid-cols-12 md:gap-8">

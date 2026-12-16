@@ -1,3 +1,5 @@
+import { ViewTransition } from "react";
+
 import type { Project } from "@/src/content/projects";
 import { previewReachable, previewUrl } from "@/src/content/preview";
 import { ProjectCover } from "@/src/components/public/ProjectCover";
@@ -21,7 +23,9 @@ export async function ProjectVisual({ project, variant, sizes, preload = false, 
   const image = project.cover ? <ProjectCover cover={project.cover} preload={preload} sizes={sizes} /> : null;
   // Under the frame, an unframed cover shows until the deployment has painted.
   const under = project.cover ? <ProjectCover cover={{ ...project.cover, frame: "none" }} sizes={sizes} /> : undefined;
-  const visual = live ? <ProjectPreview url={live.url} title={text[locale].title(project.title)} interactive={variant === "detail"} eager={preload} fallback={under} /> : image;
+  const shown = live ? <ProjectPreview url={live.url} title={text[locale].title(project.title)} interactive={variant === "detail"} eager={preload} fallback={under} /> : image;
+  // The same picture on the list and on the case study: the browser moves it from one place to the other.
+  const visual = <ViewTransition name={`project-${project.slug}-visual`}>{shown}</ViewTransition>;
   const caption = live ? text[locale].live : project.cover?.caption;
 
   if (variant === "card") {

@@ -5,7 +5,7 @@ export function Contact({ number, locale = "en" }: { number: string; locale?: Lo
   const de = locale === "de";
   return (
     <section id="contact" aria-labelledby="contact-heading" className="site-section pb-24 md:pb-32">
-      <div className="site-container grid grid-cols-1 items-end gap-8 md:grid-cols-12 md:gap-8">
+      <div className="reveal site-container grid grid-cols-1 items-end gap-8 md:grid-cols-12 md:gap-8">
         <div className="md:col-span-8">
           <p className="mb-5 font-mono text-xs uppercase tracking-[0.16em] text-muted-foreground md:text-sm">
           {number} <span className="mx-2 text-border">/</span> {de ? "Kontakt" : "Contact"}

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ViewTransition } from "react";
 import { ArrowUpRight } from "lucide-react";
 
 import { formatPeriod, projectLinks, type Project } from "@/src/content/projects";
@@ -21,9 +22,11 @@ export function ProjectCard({ project, index, headingLevel = "h2", preloadCover 
           {[project.category, period].filter(Boolean).join(" · ")}
         </p>
         <div className="mb-2 flex items-baseline justify-between gap-3">
+          <ViewTransition name={`project-${project.slug}-title`}>
           <Heading className="font-serif text-2xl font-medium leading-tight text-foreground md:text-3xl">
             <Link href={`${locale === "de" ? "/de" : ""}/projects/${project.slug}`} className="decoration-border underline-offset-4 transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">{project.title}</Link>
           </Heading>
+          </ViewTransition>
           {project.draft ? <span className="shrink-0 border border-border px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{text.draft}</span> : null}
         </div>
         <p className="mb-6 max-w-2xl font-sans text-sm leading-7 text-muted-foreground md:text-base">{project.summary}</p>
