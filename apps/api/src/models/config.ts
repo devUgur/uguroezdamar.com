@@ -1,3 +1,4 @@
+import { CLAUDE } from "./claude-versions.ts";
 import type { ModelPrice, OffPeak } from "./pricing.ts";
 
 /**
@@ -138,9 +139,9 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
       apiKeySecret: "ANTHROPIC_API_KEY",
       models: [
         // Prices of 01.12.2026 (platform.claude.com/docs/en/about-claude/pricing); cache writes at the five-minute rate.
-        { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", note: "Standard für Agenten", inputUsdPerM: 2, outputUsdPerM: 10, cacheReadUsdPerM: 0.1, cacheWriteUsdPerM: 2.5 },
-        { id: "claude-opus-5-5", label: "Claude Opus 5.5", note: "für schwierige Aufgaben", inputUsdPerM: 4, outputUsdPerM: 20, cacheReadUsdPerM: 0.2, cacheWriteUsdPerM: 5 },
-        { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", note: "schnell und günstig", inputUsdPerM: 0.1, outputUsdPerM: 0.5, cacheReadUsdPerM: 0.01, cacheWriteUsdPerM: 0.125, longContext: { aboveTokens: 100_000, factor: 5 } },
+        { ...CLAUDE.sonnet, note: "Standard für Agenten", inputUsdPerM: 2, outputUsdPerM: 10, cacheReadUsdPerM: 0.1, cacheWriteUsdPerM: 2.5 },
+        { ...CLAUDE.opus, note: "für schwierige Aufgaben", inputUsdPerM: 4, outputUsdPerM: 20, cacheReadUsdPerM: 0.2, cacheWriteUsdPerM: 5 },
+        { ...CLAUDE.haiku, note: "schnell und günstig", inputUsdPerM: 0.1, outputUsdPerM: 0.5, cacheReadUsdPerM: 0.01, cacheWriteUsdPerM: 0.125, longContext: { aboveTokens: 100_000, factor: 5 } },
       ],
     },
     openai: {
@@ -423,19 +424,19 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
   aliases: {
     // Planning runs rarely and decides everything after it (ADR 0058, B3): the strongest model first.
     "planner-strong": [
-      { provider: "anthropic", model: "claude-opus-5-5" },
-      { provider: "anthropic", model: "claude-sonnet-5-5" },
+      { provider: "anthropic", model: CLAUDE.opus.id },
+      { provider: "anthropic", model: CLAUDE.sonnet.id },
       { provider: "gemini", model: "gemini-flash-latest" },
       { provider: "workers-ai", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
     ],
     "chef-smart": [
-      { provider: "anthropic", model: "claude-sonnet-5-5" },
+      { provider: "anthropic", model: CLAUDE.sonnet.id },
       { provider: "gemini", model: "gemini-flash-latest" },
       { provider: "gemini", model: "gemini-3.5-flash-lite" },
       { provider: "workers-ai", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
     ],
     coder: [
-      { provider: "anthropic", model: "claude-sonnet-5-5" },
+      { provider: "anthropic", model: CLAUDE.sonnet.id },
       { provider: "gemini", model: "gemini-flash-latest" },
       { provider: "gemini", model: "gemini-3.5-flash-lite" },
       { provider: "workers-ai", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
@@ -444,12 +445,12 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
     // with text and not with a tool. DeepSeek only where the data policy allows it; private content goes to Haiku.
     [TALK_ALIAS]: [
       { provider: "deepseek", model: "deepseek-flash" },
-      { provider: "anthropic", model: "claude-haiku-5-5" },
+      { provider: "anthropic", model: CLAUDE.haiku.id },
       { provider: "gemini", model: "gemini-3.5-flash-lite" },
       { provider: "workers-ai", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
     ],
     "worker-cheap": [
-      { provider: "anthropic", model: "claude-haiku-5-5" },
+      { provider: "anthropic", model: CLAUDE.haiku.id },
       { provider: "gemini", model: "gemini-3.5-flash-lite" },
       { provider: "workers-ai", model: "@cf/meta/llama-3.1-8b-instruct-fast" },
     ],

@@ -1,3 +1,4 @@
+import { CLAUDE } from "../models/claude-versions.ts";
 import type { StepResult } from "../workstation/port.ts";
 
 /**
@@ -148,10 +149,10 @@ export const CODER_MODELS: Record<NodeCoder, { options: readonly CoderModelOptio
       { id: "haiku", label: "Haiku", note: "neuestes Haiku des Abos; schnell, schont das Kontingent" },
       { id: "sonnet", label: "Sonnet", note: "neuestes Sonnet des Abos; die Regel" },
       { id: "opus", label: "Opus", note: "neuestes Opus des Abos; engstes Kontingent" },
-      { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", note: "feste Version" },
-      { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", note: "feste Version" },
-      { id: "claude-opus-5-5", label: "Claude Opus 5.5", note: "feste Version" },
-      { id: "claude-fable-5-2", label: "Claude Fable 5.2", note: "feste Version; nur wenn das Abo es anbietet" },
+      { ...CLAUDE.haiku, note: "feste Version" },
+      { ...CLAUDE.sonnet, note: "feste Version" },
+      { ...CLAUDE.opus, note: "feste Version" },
+      { ...CLAUDE.fable, note: "feste Version; nur wenn das Abo es anbietet" },
     ],
     tiers: { small: "haiku", standard: "sonnet", large: "opus" },
   },
