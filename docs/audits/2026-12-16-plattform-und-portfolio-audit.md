@@ -107,3 +107,21 @@ Alle acht gibt es auf Deutsch und Englisch, Platzhalter gibt es keine. Ohne Fall
 3. **Bildschirmfoto für die Produktplatzierung**, sofern der Arbeitgeber zustimmt; sonst bleibt die Architekturgrafik der Fallstudie das Bild der Karte.
 4. **Kandidaten für weitere Fallstudien:** `Repoan-CLI` (öffentlich, sofort verlinkbar) und die Agentenplattform selbst (dieses Repository ist öffentlich). Pebblewick nur nach Freigabe.
 5. **Beschriftung der Live-Vorschau** („Der Rahmen lädt die aktuell ausgelieferte Version“) klingt nach Technik; kürzer: „Live-Website“.
+
+## 8. Die übrigen Webseiten (Nachtrag 16.12.2026)
+
+Geprüft per HTTP und im Browser: Site (Produktion), Portal, Office (Produktion und Dev), Agenten-API, die fünf Demo-Seiten der Entwürfe, ViralSync. Alle 14 Adressen antworten mit 200; keine Konsolenfehler auf den geprüften Seiten.
+
+| Seite | Befund | Gewicht |
+| --- | --- | --- |
+| Portal, Login | **Offene Weiterleitung nach dem Login:** `LoginForm.tsx` lässt jedes `next` zu, das mit `/` beginnt, also auch `//fremde-seite.de`. Wer einen präparierten Link zum echten Login schickt, landet nach der Anmeldung auf einer fremden Seite. | hoch, kleine Änderung |
+| Portal | Keine Schutz-Header: weder `X-Frame-Options` noch `frame-ancestors`, kein `nosniff`, keine `Referrer-Policy`. Login und Verwaltung lassen sich in fremde Seiten einbetten (Clickjacking). Kein `noindex`; `robots.txt` leitet auf den Login um. | mittel |
+| Office | Dasselbe: keine Schutz-Header, kein HSTS. `noindex` ist gesetzt. | mittel |
+| Portal, Login | Englisch („Access Portal“, „Sign In“), Office und Fehlermeldungen Deutsch. Das Formular ruft per `fetch` die eigene API, wo nach AGENTS.md eine Server Action reicht. Die Begrenzung der Fehlversuche (5 je IP) ist vorhanden. | niedrig |
+| Demo-Seiten (5) | Sauber: als Demo gekennzeichnet, `noindex` per Meta, Header und `robots.txt`, Formulare versenden laut Text nichts, `frame-ancestors` erlaubt das Portfolio. `frame-ancestors` nennt auch `https://*.vercel.app`, also jede Vercel-Seite; enger wäre das eigene Vercel-Team. Die Formulare haben `method="get"` ohne `action`: ohne JavaScript landen Name und E-Mail in der Adresszeile. | niedrig |
+| ViralSync | `frame-ancestors 'none'`: Die Live-Vorschau im Portfolio kann nie laden, es bleibt beim Cover-Bild. Das ist gewollt, aber dann sollte die Fallstudie `preview: false` setzen, statt bei jedem Aufruf die Auslieferung zu fragen. | niedrig |
+| Site | HSTS, `nosniff`, `Referrer-Policy`, `X-Frame-Options`, Sitemap, `robots.txt`, Canonical und OG-Bild vorhanden. Keine Content-Security-Policy. | niedrig |
+
+**Release-Abstand.** `dev` ist 144 Commits vor `main`, die letzte Auslieferung war am 06.12. Der Release-PR #71 ist seit dem 14.12. offen und lässt sich mergen. Das Portal in Produktion stammt laut Cache-Alter von Ende November. Je länger der Abstand, desto größer und schwerer prüfbar wird der nächste Release. Vorschlag: wöchentlich ausliefern, in kleineren Paketen.
+
+**Stand der übrigen Empfehlungen** (unverändert offen): B3 (CI ohne `concurrency`, läuft je Push doppelt), C1 (`report.ts`, `review.ts` lesen JSON per Regex aus Freitext), C3 (Modellnamen in `models/config.ts` und `nodes/port.ts`), D1 (Cloud-Rechner, E1), E2 (`PLAN.md` zuletzt am 06.12. geändert).
