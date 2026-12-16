@@ -57,6 +57,8 @@ Dass ein Lese-Token als Maschinen-Zugang seinen Zweck nennt, auf einzelne Namen 
 
 Dass ein Ablauf von selbst starten kann (rote CI, Uhr), dann nur liest und mit einem Bericht endet, aus dem die Plattform Tickets anlegt, legt [ADR 0081](decisions/0081-self-starting-flows.md) fest (gebaut am 16.12.2026).
 
+Wie lange Protokolle bleiben und dass kein Zugang in ein Modell, ein Protokoll oder einen Commit der Cloud-Agenten gerät, legt [ADR 0082](decisions/0082-log-retention-and-redaction.md) fest (gebaut am 16.12.2026).
+
 Wie die Wissenssuche gemessen und auf Stufe 3 gebracht wird (Abrufsammlung mit Recall@8 und MRR ohne Modell, dann Reranker, Kontext je Abschnitt, Code-Graph; kein Vertex, keine Graphdatenbank), legt [ADR 0069](decisions/0069-knowledge-system-stage-3.md) fest (angenommen 04.12.2026; W1 gebaut), nach dem Plan [Wissenssystem](../product/knowledge-plan.md).
 
 Ein Projekt besitzt mehrere Repositories ([ADR 0064](decisions/0064-a-project-owns-repositories.md), ersetzt ADR 0034); seine Umgebungsvariablen liegen verschlüsselt im Tresor der Agenten-API ([ADR 0065](decisions/0065-project-variables-vault.md)). Umgesetzt nach dem Plan [Projekte, Repositories und Variablen](../product/projects-plan.md).

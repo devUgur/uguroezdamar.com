@@ -1,6 +1,7 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { OWNER_TENANT } from "../tenancy.ts";
+import { keptFor } from "../retention.ts";
 import { DATA_GROUPS, DATA_TABLES, isProtected, type DataTable } from "./catalog.ts";
 
 /**
@@ -38,7 +39,7 @@ async function overview(env: Env, tenantId: string) {
     lastEventAt: last ? Number(last.ts) : null,
     groups: DATA_GROUPS.map((group) => ({
       name: group,
-      tables: DATA_TABLES.filter((entry) => entry.group === group).map(({ name, label }) => ({ name, label, rows: Number(row?.[name] ?? 0) })),
+      tables: DATA_TABLES.filter((entry) => entry.group === group).map(({ name, label }) => ({ name, label, rows: Number(row?.[name] ?? 0), kept: keptFor(name) })),
     })),
   };
 }

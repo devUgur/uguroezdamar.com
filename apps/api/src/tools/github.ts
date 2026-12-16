@@ -1,3 +1,4 @@
+import { REDACTED, redactSecrets } from "../redact.ts";
 import type { Env } from "../env.ts";
 import { FOREIGN_NOTE, FOREIGN_TITLE, foreignPull, visibleText, type PullOrigin } from "./foreign.ts";
 import type { Tool, ToolContext } from "./port.ts";
@@ -311,6 +312,16 @@ export function applyEdits(content: string, edits: readonly FileEdit[], path: st
   return text;
 }
 
+/**
+ * New text that must not be committed: a credential, or the filter's placeholder where one stood (redact.ts). Writing
+ * a whole file back would replace its text by the placeholder. A change whose `old` carries it names real text.
+ */
+function secretIn(text: string, old = ""): string | null {
+  if (redactSecrets(text) !== text) return "enthält einen Zugang (Token oder Schlüssel). Zugänge stehen nie im Repository; lies sie aus der Umgebung. Testwerte dürfen nicht wie echte aussehen.";
+  if (text.includes(REDACTED) && !old.includes(REDACTED)) return `enthält „${REDACTED}“: Das ist der Platzhalter des Filters, nicht der Text der Datei. Ändere nur andere Stellen, mit edits statt content.`;
+  return null;
+}
+
 /** What a commit needs before anyone is asked to approve it. */
 export function commitProblem(args: Record<string, unknown>): string | null {
   if (typeof args.message !== "string" || !args.message.trim()) return "Commit-Nachricht fehlt (message).";
@@ -318,11 +329,18 @@ export function commitProblem(args: Record<string, unknown>): string | null {
   if (!files.length) return "Keine Dateien angegeben (files). Jede Datei braucht path und den vollständigen neuen Inhalt (content), Teiländerungen (edits) oder delete: true.";
   for (const [index, file] of files.entries()) {
     if (!file || typeof file.path !== "string" || !file.path.trim()) return `Datei ${index + 1}: path fehlt.`;
-    if (file.delete === true || typeof file.content === "string") continue;
+    if (file.delete === true) continue;
+    if (typeof file.content === "string") {
+      const secret = secretIn(file.content);
+      if (secret) return `Datei ${file.path}: content ${secret}`;
+      continue;
+    }
     const edits: unknown = file.edits;
     if (!Array.isArray(edits) || !edits.length) return `Datei ${file.path}: content fehlt (vollständiger neuer Inhalt), edits (Teiländerungen) oder delete: true.`;
     for (const [at, edit] of (edits as Partial<FileEdit>[]).entries()) {
       if (!edit || typeof edit.old !== "string" || !edit.old || typeof edit.new !== "string") return `Datei ${file.path}, Änderung ${at + 1}: old (nicht leer) und new fehlen.`;
+      const secret = secretIn(edit.new, edit.old);
+      if (secret) return `Datei ${file.path}, Änderung ${at + 1}: new ${secret}`;
     }
   }
   return null;

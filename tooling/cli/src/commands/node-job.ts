@@ -168,7 +168,7 @@ export function defaultUser(): string {
   return `${process.getuid()}:${process.getgid?.() ?? process.getuid()}`;
 }
 
-const SECRETS = [/\bsk-[A-Za-z0-9_-]{20,}/g, /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g, /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g, /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{16,}/gi, /\/\/[^/\s:@]+:[^/\s@]+@/g];
+const SECRETS = [/\bsk-[A-Za-z0-9_-]{20,}/g, /\bAKIA[0-9A-Z]{16}\b/g, /\bAIza[0-9A-Za-z_-]{35}/g, /\bxox[abprs]-[0-9A-Za-z-]{10,}/g, /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g, /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g, /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{16,}/gi, /\/\/[^/\s:@]+:[^/\s@]+@/g];
 
 export function redactOutput(text: string): string {
   return SECRETS.reduce((result, pattern) => result.replace(pattern, "[geschwärzt]"), text);

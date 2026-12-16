@@ -6,6 +6,7 @@ import { refreshModelLists } from "./models/verify.ts";
 import { settleWaitingClosings } from "./trace/settle.ts";
 import { syncAllProjects } from "./trace/sync.ts";
 import { continueSprints, expireApprovals, reapStaleSteps, resumeWaitingSteps } from "./workflow/engine.ts";
+import { purgeOldLogs } from "./retention.ts";
 import { releaseOrphanTickets } from "./workflow/orphans.ts";
 import { wakeQuietRuns } from "./runtime/quiet-runs.ts";
 import { pushTick } from "./notify/push.ts";
@@ -17,7 +18,7 @@ import { syncChanged } from "./variables/sync.ts";
  * What the host's clock does regularly: a cron trigger on Cloudflare, the sweep on a Node host. Kept small on purpose,
  * every call costs a Worker request and a few database rows.
  */
-export async function runMaintenance(env: Env): Promise<{ expiredApprovals: number; staleSteps: number; startedTickets: number; resumedSteps: number; gitSynced: number; gitClosed: number; inboxRetried: number; modelListsRefreshed: number; modelVerdicts: number; retrievalProposals: number; orphansReleased: number; flowsStarted: number; autopilotMoves: number; quietRunsWoken: number; abandonedRuns: number }> {
+export async function runMaintenance(env: Env): Promise<{ expiredApprovals: number; staleSteps: number; startedTickets: number; resumedSteps: number; gitSynced: number; gitClosed: number; inboxRetried: number; modelListsRefreshed: number; modelVerdicts: number; retrievalProposals: number; orphansReleased: number; flowsStarted: number; logsPurged: number; autopilotMoves: number; quietRunsWoken: number; abandonedRuns: number }> {
   // One step that throws must not cost the others their turn: it is logged and counts as nothing done.
   const guarded = async (what: string, work: () => Promise<number>): Promise<number> => work().catch((error: unknown) => {
     console.error(`[maintenance] ${what} failed`, error instanceof Error ? error.message : error);
@@ -69,6 +70,8 @@ export async function runMaintenance(env: Env): Promise<{ expiredApprovals: numb
   const retrievalProposals = await guarded("retrieval proposals", () => proposeDaily(env));
   // Once a day: the vault of every tenant that set a recipient goes into the blob store, sealed (ADR 0075).
   await guarded("vault backup", () => backupDaily(env));
+  // Once a day: the fine grain of old runs goes; what was said, decided and paid stays (retention.ts, E19).
+  const logsPurged = await guarded("log retention", () => purgeOldLogs(env));
   // Projects whose variables the platform keeps in step with Vercel: what changed in the vault is passed on (ADR 0077).
   await guarded("variable sync", () => syncChanged(env));
   // Flows that start by themselves: what a lost event left out, and what is due by the clock (efficiency plan E18).
@@ -84,7 +87,7 @@ export async function runMaintenance(env: Env): Promise<{ expiredApprovals: numb
     console.error("[autopilot] tick failed", error instanceof Error ? error.message : error);
     return [];
   })).filter((result) => result.outcome === "done").length;
-  return { expiredApprovals, staleSteps, startedTickets, resumedSteps, gitSynced, gitClosed, inboxRetried: inbox.retried, modelListsRefreshed, modelVerdicts, retrievalProposals, orphansReleased, flowsStarted, autopilotMoves, quietRunsWoken, abandonedRuns };
+  return { expiredApprovals, staleSteps, startedTickets, resumedSteps, gitSynced, gitClosed, inboxRetried: inbox.retried, modelListsRefreshed, modelVerdicts, retrievalProposals, orphansReleased, flowsStarted, logsPurged, autopilotMoves, quietRunsWoken, abandonedRuns };
 }
 
 /** Every how many minutes the full maintenance runs; the cron fires more often for the autopilot alone. */

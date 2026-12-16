@@ -5,6 +5,7 @@ import { emit } from "./events.ts";
 import { serverToolByName } from "./mcp/servers.ts";
 import { continueAfterApproval, followUpIn } from "./nodes/implement.ts";
 import { SubrequestBudget } from "./runtime/budget.ts";
+import { redact, withoutSecrets } from "./redact.ts";
 import { recordToolCall } from "./usage/ledger.ts";
 import { threadObjectName } from "./tenancy.ts";
 import { commitWaitingFor } from "./tools/github.ts";
@@ -91,16 +92,16 @@ export async function decideApproval(env: Env, caller: Caller, id: string, appro
       if (!tool) throw new Error(`Werkzeug ${row.action} existiert nicht mehr.`);
       const budget = new SubrequestBudget();
       const result = await tool.run(details.args, { env, tenantId: caller.tenantId, agentId: row.agent_id, threadId: row.thread_id ?? undefined, taskId: row.task_id ?? undefined, projectId: details.projectId, repo: details.repo, budget });
-      outcome = JSON.stringify(result);
+      outcome = redact(JSON.stringify(withoutSecrets(result)) ?? "");
       carried = result;
       ok = true;
     } catch (error) {
-      outcome = `Fehler: ${error instanceof Error ? error.message : String(error)}`;
+      outcome = `Fehler: ${redact(error instanceof Error ? error.message : String(error))}`;
       await env.DB.prepare("/* tenant:parent */ UPDATE approvals SET status = 'failed' WHERE id = ?").bind(id).run();
     }
     // The action ran now, not when it was asked for: the ledger had only the request (efficiency plan E12). The
     // approval's id ties both lines together.
-    await recordToolCall(env, { tenantId: caller.tenantId, agentId: row.agent_id, projectId: details.projectId, tool: row.action, argsPreview: JSON.stringify(details.args ?? {}).slice(0, 600), ok, approvalId: id, durationMs: Date.now() - began, resultPreview: outcome.slice(0, 600) });
+    await recordToolCall(env, { tenantId: caller.tenantId, agentId: row.agent_id, projectId: details.projectId, tool: row.action, argsPreview: redact(JSON.stringify(withoutSecrets(details.args ?? {}))).slice(0, 600), ok, approvalId: id, durationMs: Date.now() - began, resultPreview: outcome.slice(0, 600) });
   }
 
   await emit(env, {

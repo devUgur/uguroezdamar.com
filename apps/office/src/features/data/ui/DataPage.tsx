@@ -62,6 +62,7 @@ export function DataPage({ data, infra, api, error }: DataPageProps) {
                       <Link href={`/settings/data/${table.name}`} prefetch={false} className="flex items-baseline justify-between gap-3 px-4 py-2 text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
                         <span className="min-w-0 truncate">
                           {table.label} <span className="font-mono text-xs text-muted-foreground">{table.name}</span>
+                          {table.kept ? <span className="block truncate text-xs text-muted-foreground">{`Gelöscht nach ${table.kept.days} Tagen: ${table.kept.what}`}</span> : null}
                         </span>
                         <span className="font-mono text-xs text-muted-foreground">{count(table.rows)}</span>
                       </Link>

@@ -40,15 +40,16 @@ const CREDIT_SPENT = "übersprungen (kein Guthaben mehr beim Anbieter)";
 export const NO_FREE_MODEL = "Budget aufgebraucht, und kein kostenloses Modell kann diesen Schritt übernehmen.";
 
 /** Reasons a model was left out before any call; in an error they are counted, not listed (one step listed 424 models). */
-const SKIP_REASONS = [BELOW_FLOOR, "kostenpflichtig", "skipped (no credentials)", "übersprungen (Anbieter fiel in diesem Schritt aus)", FREE_QUOTA_SPENT, CREDIT_SPENT, PRIVATE_REASON];
+const SKIP_REASONS = [BELOW_FLOOR, "kostenpflichtig", "Kontext zu klein", "skipped (no credentials)", "übersprungen (Anbieter fiel in diesem Schritt aus)", FREE_QUOTA_SPENT, CREDIT_SPENT, PRIVATE_REASON];
 /** Up to this many of one reason stay named, model by model. */
 const NAMED_SKIPS = 3;
 
 /**
- * The attempts of a step as its error says them: every model that was called, word for word, and those left out
- * counted by their reason, with the first few named.
+ * The attempts of a step, short: every model that was called, word for word, and those left out counted by their
+ * reason, with the first few named. Stored in full, the lists were a third of the dev database (38 of 126 MB,
+ * 16.12.2026): one step leaves out some 350 models of OpenRouter.
  */
-export function summarizeAttempts(attempts: readonly string[]): string {
+function sortAttempts(attempts: readonly string[]): { called: string[]; left: string[] } {
   const left = new Map<string, string[]>();
   const kept: string[] = [];
   for (const entry of attempts) {
@@ -57,7 +58,19 @@ export function summarizeAttempts(attempts: readonly string[]): string {
     else kept.push(entry);
   }
   const counted = [...left].flatMap(([reason, entries]) => (entries.length <= NAMED_SKIPS ? entries : [`${entries.length} Modelle ${reason} (z. B. ${entries.slice(0, NAMED_SKIPS).map((entry) => entry.slice(0, entry.indexOf(": "))).join(", ")})`]));
-  return [...kept, ...counted].join(" | ");
+  return { called: kept, left: counted };
+}
+
+/** As an error says them: what was called first. */
+export function summarizeAttempts(attempts: readonly string[]): string {
+  const { called, left } = sortAttempts(attempts);
+  return [...called, ...left].join(" | ");
+}
+
+/** As a call of a model is recorded: in the order it happened, the model that answered last. */
+export function recordedAttempts(attempts: readonly string[]): string[] {
+  const { called, left } = sortAttempts(attempts);
+  return [...left, ...called];
 }
 /** How long an automatic attempt waits for the provider to start answering before the next model gets the step. */
 const AUTO_TIMEOUT_MS = 60_000;
@@ -484,7 +497,7 @@ export class ModelRouter {
         const price = effectivePrice(modelTarget, result.usage.inputTokens);
         const { reported, ...cost } = billedCost(usage, costOf(usage, price));
         const priceSource = reported ? "reported" : priceSourceOf(provider, provider?.models?.find((model) => model.id === target.model), modelTarget);
-        return { ...result, usage, target: modelTarget, price, ...cost, attempts, priceSource, keySource: this.keySource(target.provider) };
+        return { ...result, usage, target: modelTarget, price, ...cost, attempts: recordedAttempts(attempts), priceSource, keySource: this.keySource(target.provider) };
       } catch (error) {
         lastError = error;
         restart();

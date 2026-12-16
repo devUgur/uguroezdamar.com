@@ -3,6 +3,7 @@ import type { EventType } from "../events.ts";
 import { MODELS_BUSY, type ChatMessage, type ToolCall, type ToolSpec, type Usage } from "../models/port.ts";
 import type { Tool, ToolContext } from "../tools/port.ts";
 import type { PolicyDecision } from "../policy/engine.ts";
+import { redact, withoutSecrets } from "../redact.ts";
 import { BudgetExhausted, type SubrequestBudget } from "./budget.ts";
 
 /**
@@ -206,7 +207,6 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
       data: {
         step,
         model: turn.model,
-        attempts: turn.attempts,
         ...(turn.usage.cacheReadTokens ? { cacheReadTokens: turn.usage.cacheReadTokens } : {}),
         ...(aside ? { text: preview(aside, ASIDE_CHARS) } : {}),
       },
@@ -279,7 +279,7 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
       repeats.set(key, seen);
       if (seen >= REPEAT_REFUSE) {
         if (seen >= REPEAT_STOP) wrapUp = true;
-        await deps.emit({ type: "tool_call", data: { tool: call.name, callId: call.id, args: preview(call.arguments), step } });
+        await deps.emit({ type: "tool_call", data: { tool: call.name, callId: call.id, args: redact(preview(call.arguments)), step } });
         await deps.emit({ type: "tool_result", data: { tool: call.name, callId: call.id, ok: false, preview: `${seen}. gleicher Aufruf, nicht ausgeführt`, step } });
         await deps.history.append({ role: "tool", toolCallId: call.id, content: JSON.stringify({ error: REPEATED, repeated: seen }) });
         continue;
@@ -325,7 +325,7 @@ async function runTool(call: ToolCall, deps: LoopDeps, step: number): Promise<st
   } catch {
     return JSON.stringify({ error: "Argumente sind kein gültiges JSON." });
   }
-  await deps.emit({ type: "tool_call", data: { tool: call.name, callId: call.id, args: preview(args), step } });
+  await deps.emit({ type: "tool_call", data: { tool: call.name, callId: call.id, args: redact(preview(withoutSecrets(args))), step } });
   const started = Date.now();
   if (!tool) return JSON.stringify({ error: `Werkzeug "${call.name}" steht dir nicht zur Verfügung.` });
   // An incomplete call never becomes an approval: the model gets the problem and tries again.
@@ -365,14 +365,15 @@ async function runTool(call: ToolCall, deps: LoopDeps, step: number): Promise<st
   if (verdict.class !== "read") await deps.emit({ type: "policy_allowed", data: { tool: call.name, step, detail: verdict.detail, policy } });
 
   try {
-    const result = await tool.run(args, deps.context);
-    const resultPreview = preview(result, tool.previewChars);
+    // No credential reaches a model or a log, whatever file or output it stood in (efficiency plan E19).
+    const result = withoutSecrets(await tool.run(args, deps.context));
+    const resultPreview = redact(preview(result, tool.previewChars));
     await deps.emit({ type: "tool_result", data: { tool: call.name, callId: call.id, ok: true, preview: resultPreview, step, durationMs: Date.now() - started } });
     return JSON.stringify(result);
   } catch (error) {
     const message = error instanceof BudgetExhausted
       ? "Budget dieser Etappe erschöpft; in der nächsten Etappe erneut versuchen."
-      : error instanceof Error ? error.message : String(error);
+      : redact(error instanceof Error ? error.message : String(error));
     await deps.emit({ type: "tool_result", data: { tool: call.name, callId: call.id, ok: false, preview: message, step, durationMs: Date.now() - started } });
     return JSON.stringify({ error: message });
   }

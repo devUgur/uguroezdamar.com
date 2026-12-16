@@ -1,3 +1,5 @@
+import { redact } from "../redact.ts";
+
 /**
  * What a workstation may run (ADR 0036). The model picks a name from this list; it never sends a command line.
  * Every step is an argv list, run without a shell, each with its own time limit.
@@ -53,18 +55,6 @@ export function previewSteps(hasLockfile: boolean, workerName: string, alias: st
       timeoutSeconds: 240,
     },
   ];
-}
-
-const SECRET_PATTERNS = [
-  /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g,
-  /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
-  /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{16,}/gi,
-  /\/\/[^/\s:@]+:[^/\s@]+@/g,
-];
-
-/** Removes anything that looks like a credential. The container holds none, but output is checked anyway. */
-export function redact(text: string): string {
-  return SECRET_PATTERNS.reduce((result, pattern) => result.replace(pattern, (match) => (match.startsWith("//") ? "//[geschwärzt]@" : "[geschwärzt]")), text);
 }
 
 /** Keeps the last `limit` characters of an output, redacted, and says whether something was cut. */

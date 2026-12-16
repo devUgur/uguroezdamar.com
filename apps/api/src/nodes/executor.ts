@@ -1,7 +1,8 @@
 import { emit } from "../events.ts";
 import { gh } from "../tools/github.ts";
 import type { ToolContext } from "../tools/port.ts";
-import { MAX_OUTPUT_CHARS, redact, WORKSTATION_COMMANDS, type WorkstationCommand } from "../workstation/commands.ts";
+import { redact } from "../redact.ts";
+import { MAX_OUTPUT_CHARS, WORKSTATION_COMMANDS, type WorkstationCommand } from "../workstation/commands.ts";
 import type { WorkstationResult } from "../workstation/port.ts";
 import { nodeSessionName, type NodeJob, type NodeProgram, type NodeStep, SEEN_WITHIN_SECONDS, validSteps } from "./port.ts";
 
