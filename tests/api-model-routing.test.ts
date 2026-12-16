@@ -352,6 +352,20 @@ describe("simple steps ask free models first", () => {
     expect(calls.filter((entry) => entry.model !== PAID.model).length + workersAi).toBe(3);
   });
 
+  it("cheap first: in free mode with the paid last resort, a paid model answers after three free ones failed (ADR 0083)", async () => {
+    let workersAi = 0;
+    const calls = stubProviders((model, host) => (host === "openrouter.ai" && !model.endsWith(":free") ? answer("bezahlt") : new Response('{"error":"rate"}', { status: 429 })));
+    const { call, env } = setup({ AI: { run: async () => { workersAi += 1; throw new ModelError("überlastet", "workers-ai", 503); } } } as Partial<Env>);
+    for (const [id, apiKey] of [["nvidia", NVIDIA_KEY], ["openrouter", OPENROUTER_KEY]] as const) await call(`/api/providers/${id}/key`, { method: "PUT", body: { apiKey }, scopes: "providers:write" });
+    await call("/api/models/routing", { method: "PUT", body: { mode: "free", paidFallback: true }, scopes: "providers:write" });
+    const router = await ModelRouter.load(env, "owner", { random: () => 0.5 });
+    // A coder step of class T2: not simple, yet the tenant's setting asks the free models first and only three of them.
+    const result = await router.chat("coder", step, { tier: "T2" });
+    expect(result.priceSource).not.toBe("free");
+    const free = calls.filter((entry) => entry.host !== "openrouter.ai" || entry.model.endsWith(":free")).length + workersAi;
+    expect(free).toBe(3);
+  });
+
   it("leaves the owner's choice and the demanding classes as they were", async () => {
     const calls = stubProviders((model) => answer(`von ${model}`));
     const router = await routerWith({ AI: { run: async () => { throw new ModelError("überlastet", "workers-ai", 503); } } } as Partial<Env>);

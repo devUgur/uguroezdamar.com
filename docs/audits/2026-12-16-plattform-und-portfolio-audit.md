@@ -38,6 +38,8 @@ Dazu kommt die Platzierung `local-first` (`projects/policy.ts`): Ist der Rechner
 
 Neue Projekte starten in „Begleitet“. Die harten Grenzen aus ADR 0070, G2 (Release, Produktion, Secrets, Geld, Veröffentlichen) bleiben in jedem Profil beim Owner. Die Projektakte zeigt eine einzige Liste „Was fehlt, damit dieses Projekt läuft“ mit je einem Klick zur Lösung.
 
+> **Nachtrag 16.12.2026 ([ADR 0083](../architecture/decisions/0083-cheap-first-and-guided-start.md)).** Die Tabelle oben unterschätzt den Stand: Die Betriebsart Aus, Begleitet oder Selbstständig gibt es seit ADR 0071 (`policy/mode.ts`, `work/mode.ts`). Sie setzt Autopilot und Stufe mit einem Klick, und der Autopilot nimmt Pläne in jeder eingeschalteten Betriebsart selbst ab. Was fehlte: Neue Projekte standen auf „Aus“. Sie starten jetzt „Begleitet“. A2 ist damit bis auf den Merge erledigt; der folgt der Betriebsart.
+
 **Empfehlung A2: `finish: owner` nur, wo eine Entscheidung wirklich beim Owner liegt.** Planung und Review enden im Profil „Selbstständig“ mit `autonomy` wie die Lieferung; die Frist aus D2 (2 Stunden) gilt dann für alles andere.
 
 ## 3. Kosten und Modellwahl
@@ -48,6 +50,8 @@ Neue Projekte starten in „Begleitet“. Die harten Grenzen aus ADR 0070, G2 (R
 - `paidFallback: true` mit den vorhandenen Grenzen (10 $ am Tag, 2 $ je Ticket). Ein Durchgang mit einem starken Modell und Prompt-Caching kostet Cent-Beträge; zwölf Durchgänge mit einem schwachen kosten Stunden.
 - Für Coder und Planer ein fester, verlässlicher Anker am Ende der Kette (ein aktuelles Claude- oder gleichwertiges Modell), nicht Llama 3.3.
 - Gratis-Modelle bleiben erste Wahl für Zusammenfassungen, Einordnung, T0/T1 und Gespräche.
+
+> **Nachtrag 16.12.2026 ([ADR 0083](../architecture/decisions/0083-cheap-first-and-guided-start.md)).** Umgesetzt. Der Haken „bezahlter Ersatz“ wirkte bisher kaum: Im Modus Auto-Free kam ein bezahltes Modell erst nach allen kostenlosen, bei höchstens sechs Versuchen also oft nie. Jetzt antwortet es nach drei ausgefallenen kostenlosen Modellen, und Migration 0100 setzt den Haken für Auto-Free. Claude Sonnet und Opus stehen schon in den Ketten von Coder und Planer; Llama 3.3 fällt bei Arbeitsschritten unter die Schwelle und wird dort übersprungen.
 
 **Empfehlung B2: Abo des Owners und Abo der Projekte trennen.** U13 zeigt, dass die Sitzungen des Owners das Wochenkontingent der Tickets aufbrauchen. Entweder ein eigener API-Schlüssel für die Plattform mit festem Tagesbudget oder ein eigenes Abo für den Rechner. Solange beide aus einem Topf trinken, wartet einer.
 

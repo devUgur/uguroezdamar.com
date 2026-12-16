@@ -382,7 +382,9 @@ export class ModelRouter {
   async chat(alias: string, request: Omit<ChatRequest, "model">, options: RouteOptions = {}): Promise<RoutedResult> {
     const mode = this.modeFor(alias, options);
     const auto = mode !== "manual";
-    const freeFirst = this.freeFirst(alias, options);
+    // Cheap first: a simple step, or a tenant in free mode that allows the paid last resort (ADR 0083). After
+    // FREE_FIRST_TRIES failed free models a paid one answers; without the cap the attempts ran out on free ones first.
+    const freeFirst = this.freeFirst(alias, options) || this.cheapFirst(options);
     let freeTried = 0;
     const plan = this.plan(alias, request, options, this.policy.explore);
     const attempts: string[] = plan.skipped.map((entry) => `${entry.provider}/${entry.model}: ${entry.reason}`);
@@ -570,6 +572,11 @@ export class ModelRouter {
     if (options.freeOnly || this.policy.mode === "free" || options.pinned || options.preferred) return false;
     if (this.defaults.some((entry) => entry.alias === alias)) return false;
     return options.tier ? FREE_FIRST_TIERS.has(options.tier) : alias === FREE_FIRST_ALIAS;
+  }
+
+  /** Free mode with the paid last resort: free models first, but only FREE_FIRST_TRIES of them before a paid one. */
+  private cheapFirst(options: RouteOptions): boolean {
+    return !options.freeOnly && this.policy.mode === "free" && this.policy.paidFallback;
   }
 
   /** The order of this step. */

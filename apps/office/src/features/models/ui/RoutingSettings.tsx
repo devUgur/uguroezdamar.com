@@ -7,7 +7,7 @@ import type { Priority, RoutingMode, RoutingPolicy } from "../types";
 const MODES: { id: RoutingMode; label: string; hint: string }[] = [
   { id: "manual", label: "Fest", hint: "Je Rolle das gewählte Modell, dann die eingebaute Reihenfolge." },
   { id: "auto", label: "Auto", hint: "Alle Modelle mit Schlüssel; Qualität, Tempo, Preis und gelernte Zuverlässigkeit entscheiden." },
-  { id: "free", label: "Auto-Free", hint: "Nur kostenlose Modelle aller Anbieter, der Reihe nach bis eines antwortet." },
+  { id: "free", label: "Auto-Free", hint: "Kostenlose Modelle aller Anbieter zuerst; mit dem Haken unten antwortet nach drei Ausfällen ein bezahltes." },
 ];
 
 const PRIORITIES: { id: Priority; label: string }[] = [
@@ -56,8 +56,8 @@ export function RoutingSettings({ routing, canManage }: { routing: RoutingPolicy
           <label className="flex items-start gap-2">
             <input name="paidFallback" type="checkbox" defaultChecked={routing.paidFallback} disabled={!canManage} className={`${check} mt-0.5`} />
             <span>
-              Auto-Free darf als letzte Rettung ein kostenpflichtiges Modell nehmen
-              <span className="block text-xs text-muted-foreground">Erst wenn alle kostenlosen Modelle ausfielen. Ohne Haken scheitert der Schritt dann mit einer klaren Meldung.</span>
+              Billig zuerst: Auto-Free darf ein kostenpflichtiges Modell nehmen
+              <span className="block text-xs text-muted-foreground">Nachdem drei kostenlose Modelle in einem Schritt ausfielen, innerhalb der Tagesbudgets. Ohne Haken nur kostenlose; findet sich keines, scheitert der Schritt mit einer klaren Meldung.</span>
             </span>
           </label>
           <label className="flex items-start gap-2">

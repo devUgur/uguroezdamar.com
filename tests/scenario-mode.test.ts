@@ -4,6 +4,7 @@ import { OWNER, PROJECT, projectScenario as setup, ticket } from "./_helpers/pro
 import { runAutopilot } from "../apps/api/src/work/autopilot.ts";
 import { NEXT_INITIATIVE_TITLE } from "../apps/api/src/work/autopilot-plan.ts";
 import { modeOf } from "../apps/api/src/policy/mode.ts";
+import { startGuided } from "../apps/api/src/work/start-guided.ts";
 
 /**
  * Structure plan, S1 (06.12.2026): one choice per project. In "Selbstständig" two tickets that depend on each other run
@@ -40,6 +41,19 @@ describe("the mode of a project", () => {
     expect(await h.view()).toMatchObject({ mode: "off", autonomy: "high", enabled: false });
     // The platform's own repository changes only through Ugur, in every mode.
     expect(await h.view("uguroezdamar")).toMatchObject({ ownerMerges: true });
+  });
+});
+
+describe("a project registered anew (ADR 0083)", () => {
+  it("starts in „Begleitet“, and a project that already has a mode keeps it", async () => {
+    const h = await setup();
+    expect(await h.view()).toMatchObject({ mode: "off", autonomy: "manual" });
+    await startGuided(h.env, "owner", PROJECT);
+    expect(await h.view()).toMatchObject({ mode: "guided", autonomy: "high", enabled: true });
+    // The owner switched it off: registering the repository again changes nothing.
+    await h.mode("off");
+    await startGuided(h.env, "owner", PROJECT);
+    expect(await h.view()).toMatchObject({ mode: "off", autonomy: "high", enabled: false });
   });
 });
 
