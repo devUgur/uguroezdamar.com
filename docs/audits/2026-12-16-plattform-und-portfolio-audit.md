@@ -126,4 +126,18 @@ Geprüft per HTTP und im Browser: Site (Produktion), Portal, Office (Produktion 
 
 **Release-Abstand.** `dev` ist 144 Commits vor `main`, die letzte Auslieferung war am 06.12. Der Release-PR #71 ist seit dem 14.12. offen und lässt sich mergen. Das Portal in Produktion stammt laut Cache-Alter von Ende November. Je länger der Abstand, desto größer und schwerer prüfbar wird der nächste Release. Vorschlag: wöchentlich ausliefern, in kleineren Paketen.
 
-**Stand der übrigen Empfehlungen** (unverändert offen): B3 (CI ohne `concurrency`, läuft je Push doppelt), C1 (`report.ts`, `review.ts` lesen JSON per Regex aus Freitext), C3 (Modellnamen in `models/config.ts` und `nodes/port.ts`), D1 (Cloud-Rechner, E1), E2 (`PLAN.md` zuletzt am 06.12. geändert).
+**Stand der übrigen Empfehlungen (16.12.2026, abends).**
+
+| Punkt | Stand |
+| --- | --- |
+| Portal, Login und Einladung | Deutsch, als Server Actions statt `fetch` auf eigene Route Handler; `/api/auth/login` und `/api/auth/invites/accept` entfallen. Funktioniert ohne JavaScript, Fehlversuche behalten die E-Mail. „Zur Website“ führt auf die Website. |
+| Demo-Seiten | `frame-ancestors` nennt statt `https://*.vercel.app` die feste Branch-Adresse der Portfolio-Vorschau (ein CSP-Platzhalter kann nicht auf ein Team eingrenzen); das Portfolio prüft auf Vorschauen gegen `VERCEL_BRANCH_URL`. Formulare mit `method="post"`. In allen fünf Repositories auf `dev`. Folge: Auf der Adresse je Commit einer Vorschau bleibt das Cover-Bild. |
+| ViralSync | `preview: false` (auch die Dev-Auslieferung verbietet das Einbetten). |
+| Site, CSP | Gesendet in Produktion und auf Vorschauen; `frame-src` folgt `preview-hosts.ts`. Scripts mit `'unsafe-inline'`, weil Nonces jede Seite dynamisch machen würden. |
+| B3, CI doppelt | `concurrency` je Branch oder PR; der Release-PR `dev` → `main` läuft nicht noch einmal, `validate` des Pushs auf `dev` erfüllt die Regel von `main`. |
+| C1, Ergebnisse als Werkzeug | `report_submit` und `patch_submit` (`apps/api/src/tools/submit.ts`): Bericht und Rückblick werden mit zod geprüft, der Patch zusätzlich gegen den Plan, ein Fehler geht im selben Lauf an das Modell zurück. Die Abgabe wird das Ergebnis des Schritts in der Form, die Engine und Wiederholung schon lesen. Der Textblock bleibt für Rechner ohne Plattform-Werkzeuge. |
+| C3, Modellnamen | Die Claude-Versionen stehen in `apps/api/src/models/claude-versions.ts`; Katalog, Ketten und die festen Versionen für Claude Code lesen daraus. Ausgemusterte Namen erkennt der Router schon heute (404/410 überspringt das Modell). |
+| E2, Doku | `PLAN.md` ist ein kurzer Einstieg mit dem Offenen; die alte Roadmap liegt als [abgeschlossen](../product/portfolio-roadmap-2026-10.md) im Archiv. |
+| D1, Cloud-Rechner | Offen, Entscheidung des Owners: kostet monatlich. |
+| B2, eigenes Budget | Offen, Entscheidung des Owners. |
+| Release | PR #71, Entscheidung des Owners. |
