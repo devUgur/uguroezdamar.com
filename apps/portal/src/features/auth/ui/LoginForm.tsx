@@ -1,84 +1,30 @@
 "use client";
 
-import { useState } from "react";
-import { safeNextPath } from "@ugur/core";
-import { Button } from "@ugur/ui";
+import { useActionState } from "react";
+import { Button, Input, Label } from "@ugur/ui";
+import { signIn } from "../actions";
+import type { AuthFormState } from "../types";
 
-export function LoginForm() {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json.error || "Login failed");
-      } else {
-        // Only a path of the portal itself: "//other.site" or "/\other.site" would lead off the site.
-        window.location.href = safeNextPath(new URL(window.location.href).searchParams.get("next"));
-      }
-    } catch (err) {
-      console.error("Login error", err);
-      setError("Network error");
-    } finally {
-      setLoading(false);
-    }
-  }
+/** Sign-in for admins. Works without JavaScript too: the form posts to the server action. */
+export function LoginForm({ next }: { next?: string }) {
+  const [state, action, pending] = useActionState<AuthFormState, FormData>(signIn, {});
 
   return (
-    <form onSubmit={submit} className="flex flex-col space-y-3 max-w-sm w-full mx-auto mt-6">
+    <form action={action} className="mx-auto mt-6 flex w-full max-w-sm flex-col gap-3">
+      <input type="hidden" name="next" value={next ?? ""} />
       <div className="space-y-1">
-        <label className="text-sm font-medium leading-none text-foreground ml-1">
-          Email
-        </label>
-        <input
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          className="flex h-11 w-full rounded-md border border-input bg-background border-border/50 px-4 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 transition-colors shadow-sm"
-          required
-          placeholder="admin@example.com"
-        />
+        <Label htmlFor="login-email" className="ml-1">E-Mail</Label>
+        <Input id="login-email" key={state.email} name="email" type="email" defaultValue={state.email} autoComplete="username" required className="h-11 px-4" />
       </div>
-
       <div className="space-y-1">
-        <label className="text-sm font-medium leading-none text-foreground ml-1">
-          Password
-        </label>
-        <input
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          className="flex h-11 w-full rounded-md border border-input bg-background border-border/50 px-4 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 transition-colors shadow-sm"
-          required
-          placeholder="••••••••"
-        />
+        <Label htmlFor="login-password" className="ml-1">Passwort</Label>
+        <Input id="login-password" name="password" type="password" autoComplete="current-password" required className="h-11 px-4" />
       </div>
-
-      <div className="min-h-[16px]">
-        {error && (
-          <div className="text-sm font-medium text-destructive ml-1">
-            {error}
-          </div>
-        )}
-      </div>
-
-      <Button
-        type="submit"
-        disabled={loading}
-        className="w-full h-11 font-semibold"
-      >
-        {loading ? "Verifying..." : "Sign In"}
+      <p role="alert" aria-live="polite" className="ml-1 min-h-4 text-sm font-medium text-destructive">
+        {state.error}
+      </p>
+      <Button type="submit" disabled={pending} className="h-11 w-full font-semibold">
+        {pending ? "Wird geprüft …" : "Anmelden"}
       </Button>
     </form>
   );

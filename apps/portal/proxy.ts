@@ -14,10 +14,8 @@ export async function proxy(request: NextRequest) {
 
   const isPublic = pathname === "/login" || pathname === "/signup";
   const isApi = pathname.startsWith("/api/");
-  const isPublicApi = 
-    pathname.startsWith("/api/auth/login") || 
-    pathname.startsWith("/api/auth/invites/accept") ||
-    pathname === "/api/health";
+  // Sign-in and invites are server actions of the public pages /login and /signup.
+  const isPublicApi = pathname === "/api/health";
 
   // UI guard: Redirect to login if no cookie
   if (!isPublic && !isApi) {
