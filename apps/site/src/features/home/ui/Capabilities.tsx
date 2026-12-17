@@ -5,14 +5,14 @@ const PILLARS = {
     {
       label: "Interface engineering",
       summary:
-        "Accessible, responsive interfaces and coherent application flows — from Vue and Nuxt to React, Next.js and TypeScript.",
-      disciplines: ["React / Next.js", "Vue / Nuxt", "TypeScript"],
+        "Accessible, responsive interfaces and coherent application flows — from Vue, Nuxt and Angular to React, Next.js and TypeScript.",
+      disciplines: ["React / Next.js", "Vue / Nuxt", "Angular", "TypeScript"],
     },
     {
       label: "APIs & data",
       summary:
-        "The systems behind the UI: Node.js and Python services, REST APIs, authentication and practical data modeling.",
-      disciplines: ["Node.js / Python", "REST APIs", "PostgreSQL"],
+        "The systems behind the UI: Node.js, Laravel and Python services, REST APIs, authentication and practical data modeling.",
+      disciplines: ["Node.js / Python", "Laravel / PHP", "REST APIs", "PostgreSQL"],
     },
     {
       label: "Infrastructure & delivery",
@@ -25,14 +25,14 @@ const PILLARS = {
     {
       label: "Oberflächen",
       summary:
-        "Barrierearme, responsive Oberflächen und schlüssige Abläufe in der Anwendung – von Vue und Nuxt bis React, Next.js und TypeScript.",
-      disciplines: ["React / Next.js", "Vue / Nuxt", "TypeScript"],
+        "Barrierearme, responsive Oberflächen und schlüssige Abläufe in der Anwendung – von Vue, Nuxt und Angular bis React, Next.js und TypeScript.",
+      disciplines: ["React / Next.js", "Vue / Nuxt", "Angular", "TypeScript"],
     },
     {
       label: "APIs & Daten",
       summary:
-        "Die Systeme hinter der Oberfläche: Services in Node.js und Python, REST-APIs, Authentifizierung und praxisnahe Datenmodelle.",
-      disciplines: ["Node.js / Python", "REST APIs", "PostgreSQL"],
+        "Die Systeme hinter der Oberfläche: Services in Node.js, Laravel und Python, REST-APIs, Authentifizierung und praxisnahe Datenmodelle.",
+      disciplines: ["Node.js / Python", "Laravel / PHP", "REST APIs", "PostgreSQL"],
     },
     {
       label: "Infrastruktur & Auslieferung",

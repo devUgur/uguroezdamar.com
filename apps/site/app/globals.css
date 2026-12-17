@@ -1137,3 +1137,64 @@ html {
 	.project-index__row::after { transition: none; }
 	.project-index__preview { scale: 1; rotate: none; transition: opacity 150ms ease; }
 }
+
+/*
+ * Hero role: the words share one grid cell inside a mask and roll through once, stopping on the
+ * last one. Without motion only the last word shows. The caret after the code line blinks a few
+ * times while the line decodes, then goes away.
+ */
+.role-roll {
+	display: inline-grid;
+	overflow: clip;
+	padding-bottom: 0.12em;
+	margin-bottom: -0.12em;
+}
+
+.role-roll__word {
+	grid-area: 1 / 1;
+}
+
+.role-roll__word:not(:last-child),
+.hero-caret {
+	visibility: hidden;
+}
+
+@keyframes roll-in {
+	from { transform: translateY(115%); }
+	to { transform: none; }
+}
+
+@keyframes roll-out {
+	from { transform: none; }
+	to { transform: translateY(-115%); }
+}
+
+@keyframes caret-blink {
+	0% { opacity: 1; }
+	50% { opacity: 0; }
+	100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.role-roll__word:not(:last-child),
+	.hero-caret {
+		visibility: visible;
+	}
+
+	/* In and out share one curve, so the leaving word and the next one move as a single strip. */
+	.role-roll__word {
+		animation:
+			roll-in 600ms cubic-bezier(0.76, 0, 0.24, 1) both,
+			roll-out 600ms cubic-bezier(0.76, 0, 0.24, 1) forwards;
+	}
+	.role-roll__word:nth-child(1) { animation-delay: 450ms, 1150ms; }
+	.role-roll__word:nth-child(2) { animation-delay: 1150ms, 1850ms; }
+	.role-roll__word:nth-child(3) { animation-delay: 1850ms, 2550ms; }
+	.role-roll__word:last-child {
+		animation: roll-in 600ms cubic-bezier(0.76, 0, 0.24, 1) 2550ms both;
+	}
+
+	.hero-caret {
+		animation: caret-blink 0.8s steps(1, end) 1.9s 4 both;
+	}
+}
