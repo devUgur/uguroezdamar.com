@@ -213,26 +213,127 @@ html {
 	color: hsl(var(--muted-foreground));
 }
 
+/*
+ * Project cards. No box around the card: a quiet stage carries the picture, a hairline under the meta line
+ * carries the text. Every stage has the same proportions, so cards side by side line up with or without media.
+ */
 .project-card {
+	position: relative;
 	min-width: 0;
 	display: flex;
 	height: 100%;
 	flex-direction: column;
-	justify-content: space-between;
+}
+
+.project-card:has(.project-card__link:focus-visible) {
+	outline: 2px solid hsl(var(--ring));
+	outline-offset: 0.75rem;
+}
+
+.project-card__stage {
+	position: relative;
+	display: flex;
+	margin: 0;
+	aspect-ratio: 3 / 2;
+	flex-direction: column;
+	justify-content: center;
+	overflow: hidden;
 	border: 1px solid hsl(var(--border));
 	background: hsl(var(--surface));
-	transition: border-color 180ms ease, background-color 180ms ease;
+	transition: border-color 300ms ease;
 }
 
-.project-card:hover {
-	border-color: hsl(var(--foreground) / 0.45);
+.project-card:hover .project-card__stage {
+	border-color: hsl(var(--foreground) / 0.3);
 }
 
-.project-card__cover {
-	position: relative;
-	margin: 0;
-	border-bottom: 1px solid hsl(var(--border));
-	background: hsl(var(--background));
+/* A picture sits on its stage like a print on a mat: whole, in its own proportions, never cropped. */
+.project-card__stage[data-kind="browser"],
+.project-card__stage[data-kind="live"],
+.project-card__stage[data-kind="none"] {
+	padding: 8%;
+}
+
+.project-card__stage[data-kind="browser"] > :first-child,
+.project-card__stage[data-kind="live"] > :first-child,
+.project-card__stage[data-kind="none"] > :first-child {
+	box-shadow: 0 1.5rem 3rem -1.75rem hsl(0 0% 0% / 0.5);
+	transition: transform 600ms cubic-bezier(0.2, 0.7, 0.1, 1), box-shadow 600ms ease;
+}
+
+.project-card:hover .project-card__stage > :first-child {
+	transform: translateY(-0.4rem);
+	box-shadow: 0 2.25rem 3.5rem -1.75rem hsl(0 0% 0% / 0.55);
+}
+
+.project-card__stage .project-cover__browser-screen .project-cover__image {
+	object-fit: cover;
+	object-position: top;
+}
+
+.project-card__stage .project-cover__browser-screen .project-cover__unframed {
+	position: absolute;
+	inset: 0;
+	aspect-ratio: auto;
+}
+
+.project-card__stage .project-cover__mobile-stage {
+	height: 100%;
+	aspect-ratio: auto;
+}
+
+.project-card__live {
+	position: absolute;
+	z-index: 1;
+	top: 0.85rem;
+	right: 0.85rem;
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4rem;
+	border: 1px solid hsl(var(--border));
+	background: hsl(var(--background) / 0.85);
+	padding: 0.2rem 0.5rem;
+	font-family: var(--font-mono);
+	font-size: 0.62rem;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+	color: hsl(var(--foreground));
+	backdrop-filter: blur(6px);
+}
+
+.project-card__live-dot {
+	width: 0.4rem;
+	height: 0.4rem;
+	border-radius: 50%;
+	background: hsl(var(--foreground));
+	box-shadow: 0 0 0 3px hsl(var(--foreground) / 0.15);
+}
+
+/* Without an approved picture: the project's name as type on the site's line grid. */
+.project-card__stage--type {
+	justify-content: flex-end;
+	padding: clamp(1.25rem, 3vw, 2rem);
+	background-image:
+		linear-gradient(to right, hsl(var(--border) / 0.45) 1px, transparent 1px),
+		linear-gradient(to bottom, hsl(var(--border) / 0.45) 1px, transparent 1px);
+	background-color: hsl(var(--surface));
+	background-size: 2.75rem 2.75rem;
+	background-position: -1px -1px;
+}
+
+.project-card__type-title {
+	max-width: 14ch;
+	font-family: var(--font-serif);
+	font-size: clamp(2rem, 4.2vw, 3.6rem);
+	font-style: italic;
+	line-height: 1.02;
+	letter-spacing: -0.03em;
+	color: hsl(var(--foreground) / 0.85);
+	transition: transform 600ms cubic-bezier(0.2, 0.7, 0.1, 1);
+}
+
+.project-card:hover .project-card__type-title {
+	transform: translateY(-0.35rem);
 }
 
 .project-cover__image {
@@ -386,17 +487,22 @@ html {
 	object-fit: contain;
 }
 
-.project-card:hover .project-cover__image {
-	transform: scale(1.015);
-}
 
 @media (prefers-reduced-motion: reduce) {
 	.project-cover__image {
 		transition: none;
 	}
 
-	.project-card:hover .project-cover__image {
+	.project-card:hover .project-card__stage > :first-child,
+	.project-card:hover .project-card__type-title,
+	.project-card:hover .project-card__arrow {
 		transform: none;
+	}
+
+	.project-card__stage > :first-child,
+	.project-card__type-title,
+	.project-card__arrow {
+		transition: none;
 	}
 }
 
@@ -404,19 +510,138 @@ html {
 	display: flex;
 	flex: 1;
 	flex-direction: column;
-	padding: clamp(1.25rem, 2.5vw, 2rem);
+	padding-top: 1.25rem;
+}
+
+.project-card__meta {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+	margin-bottom: 1.1rem;
+	border-bottom: 1px solid hsl(var(--border));
+	padding-bottom: 0.85rem;
+	font-family: var(--font-mono);
+	font-size: 0.68rem;
+	line-height: 1.5;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+	color: hsl(var(--muted-foreground));
+}
+
+.project-card__badge {
+	border: 1px solid hsl(var(--border));
+	padding: 0.1rem 0.4rem;
+	font-size: 0.6rem;
+}
+
+.project-card__title {
+	font-family: var(--font-serif);
+	font-size: clamp(1.65rem, 2.6vw, 2.3rem);
+	font-weight: 500;
+	line-height: 1.08;
+	letter-spacing: -0.02em;
+	color: hsl(var(--foreground));
+	text-wrap: balance;
+}
+
+.project-card__link {
+	text-decoration-line: underline;
+	text-decoration-color: transparent;
+	text-decoration-thickness: 1px;
+	text-underline-offset: 0.18em;
+	transition: text-decoration-color 250ms ease;
+}
+
+.project-card:hover .project-card__link {
+	text-decoration-color: hsl(var(--foreground) / 0.4);
+}
+
+/* The title link is the card's one target: it reaches over the whole card. */
+.project-card__link::after {
+	position: absolute;
+	z-index: 1;
+	inset: 0;
+	content: "";
+}
+
+.project-card__link:focus-visible {
+	outline: none;
+}
+
+.project-card__arrow {
+	width: 1.25rem;
+	height: 1.25rem;
+	flex: none;
+	margin-top: 0.4rem;
+	color: hsl(var(--muted-foreground));
+	transition: transform 300ms cubic-bezier(0.2, 0.7, 0.1, 1), color 300ms ease;
+}
+
+.project-card:hover .project-card__arrow {
+	color: hsl(var(--foreground));
+	transform: translate(0.2rem, -0.2rem);
+}
+
+.project-card__stack {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.3rem 1.1rem;
+	margin-top: 1.1rem;
+	font-family: var(--font-mono);
+	font-size: 0.68rem;
+	letter-spacing: 0.04em;
+	color: hsl(var(--muted-foreground));
 }
 
 .project-card__footer {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.25rem 1.5rem;
 	margin-top: auto;
-	padding-top: 1rem;
-	border-top: 1px solid hsl(var(--border));
+	padding-top: 1.25rem;
+	font-family: var(--font-mono);
+	font-size: 0.7rem;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+}
+
+.project-card__cta {
+	display: inline-flex;
+	min-height: 2.75rem;
+	align-items: center;
+	color: hsl(var(--foreground));
+	background-image: linear-gradient(currentColor, currentColor);
+	background-position: 0 calc(50% + 0.75em);
+	background-repeat: no-repeat;
+	background-size: 0% 1px;
+	transition: background-size 400ms cubic-bezier(0.2, 0.7, 0.1, 1);
+}
+
+.project-card:hover .project-card__cta {
+	background-size: 100% 1px;
+}
+
+.project-card__external {
+	position: relative;
+	z-index: 2;
+	display: inline-flex;
+	min-height: 2.75rem;
+	align-items: center;
+	gap: 0.3rem;
+	color: hsl(var(--muted-foreground));
+	transition: color 200ms ease;
+}
+
+.project-card__external:hover {
+	color: hsl(var(--foreground));
 }
 
 .project-grid {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
-	gap: 1rem;
+	gap: 3.5rem;
 }
 
 .hero-surface {
@@ -501,7 +726,7 @@ html {
 .post-card h2 { max-width: 24ch; }
 
 .post-card a:focus-visible,
-.project-card a:focus-visible {
+.project-card__external:focus-visible {
 	outline: 2px solid hsl(var(--ring));
 	outline-offset: 4px;
 }
@@ -514,11 +739,11 @@ html {
 
 	.page-title { font-size: clamp(3.25rem, 5.6vw, 5.5rem); }
 
-	.project-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; }
+	.project-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4.5rem 2rem; }
 }
 
 @media (min-width: 1280px) {
-	.project-grid { gap: 1.5rem; }
+	.project-grid { gap: 5rem 2.75rem; }
 }
 
 @media (max-width: 480px) {
@@ -588,7 +813,7 @@ html {
 		}
 
 		/* A project's picture opens from a slightly inset frame as it scrolls in. */
-		.project-card__cover > :first-child {
+		.project-card__stage {
 			animation: cover-open 1ms cubic-bezier(0.2, 0.7, 0.1, 1) both;
 			animation-timeline: view();
 			animation-range: entry 0% cover 30%;

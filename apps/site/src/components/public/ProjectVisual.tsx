@@ -1,4 +1,4 @@
-import { ViewTransition } from "react";
+import { ViewTransition, type ReactNode } from "react";
 
 import type { Project } from "@/src/content/projects";
 import { previewReachable, previewUrl } from "@/src/content/preview";
@@ -7,18 +7,18 @@ import { ProjectPreview } from "@/src/components/public/ProjectPreview";
 import type { Locale } from "@/src/features/navigation/copy";
 
 const text = {
-  en: { live: "Live preview: the frame loads the current deployment.", title: (name: string) => `Live preview of ${name}` },
-  de: { live: "Live-Vorschau: Der Rahmen lädt die aktuell ausgelieferte Version.", title: (name: string) => `Live-Vorschau von ${name}` },
+  en: { live: "Live preview: the frame loads the current deployment.", badge: "Live", title: (name: string) => `Live preview of ${name}` },
+  de: { live: "Live-Vorschau: Der Rahmen lädt die aktuell ausgelieferte Version.", badge: "Live", title: (name: string) => `Live-Vorschau von ${name}` },
 } as const;
 
 /**
  * What a project shows of itself: its running deployment when it has one that answers, otherwise its cover image,
- * otherwise nothing. `card` is the still picture in a list, `detail` the frame a reader can scroll.
+ * otherwise `placeholder` (or nothing). `card` is the still picture on a list's stage, `detail` the frame a reader can scroll.
  */
-export async function ProjectVisual({ project, variant, sizes, preload = false, locale = "en" }: { project: Project; variant: "card" | "detail"; sizes: string; preload?: boolean; locale?: Locale }) {
+export async function ProjectVisual({ project, variant, sizes, preload = false, locale = "en", placeholder = null }: { project: Project; variant: "card" | "detail"; sizes: string; preload?: boolean; locale?: Locale; placeholder?: ReactNode }) {
   const address = previewUrl(project);
   const live = address && (await previewReachable(address)) ? { url: address } : null;
-  if (!live && !project.cover) return null;
+  if (!live && !project.cover) return placeholder;
 
   const image = project.cover ? <ProjectCover cover={project.cover} preload={preload} sizes={sizes} /> : null;
   // Under the frame, an unframed cover shows until the deployment has painted.
@@ -29,10 +29,11 @@ export async function ProjectVisual({ project, variant, sizes, preload = false, 
   const caption = live ? text[locale].live : project.cover?.caption;
 
   if (variant === "card") {
+    // The caption belongs to the case study; on the list only a live deployment says so, as a small mark.
     return (
-      <figure className="project-card__cover">
+      <figure className="project-card__stage" data-kind={live ? "live" : project.cover?.frame ?? "none"}>
         {visual}
-        <figcaption className="min-h-14 px-5 py-2 text-xs leading-5 text-muted-foreground md:px-8">{caption ?? <span aria-hidden="true">&nbsp;</span>}</figcaption>
+        {live ? <figcaption className="project-card__live"><span className="project-card__live-dot" aria-hidden="true" />{text[locale].badge}</figcaption> : null}
       </figure>
     );
   }

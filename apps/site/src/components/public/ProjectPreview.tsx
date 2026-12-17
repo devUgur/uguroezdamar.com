@@ -22,6 +22,8 @@ export function ProjectPreview({ url, title, interactive = false, eager = false,
           // Scripts for the page's own behaviour; no top navigation, popups or downloads out of the frame.
           sandbox={interactive ? "allow-scripts allow-same-origin allow-forms" : "allow-scripts allow-same-origin"}
           referrerPolicy="no-referrer"
+          // A picture has no scrollbar of its own.
+          scrolling={interactive ? undefined : "no"}
           tabIndex={interactive ? undefined : -1}
           aria-hidden={interactive ? undefined : true}
           className={interactive ? "project-preview__frame" : "project-preview__frame project-preview__frame--still"}
