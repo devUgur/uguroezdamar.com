@@ -21,6 +21,17 @@ export function ProjectIndexStage({ children, className }: { children: ReactNode
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const items = Array.from(preview.querySelectorAll<HTMLElement>("[data-index-item]"));
 
+    // The live deployments load only once a mouse reaches the list, and fade in over their cover once painted.
+    let warmed = false;
+    const warm = () => {
+      if (warmed) return;
+      warmed = true;
+      for (const frame of preview.querySelectorAll<HTMLIFrameElement>("iframe[data-src]")) {
+        frame.addEventListener("load", () => { frame.dataset.loaded = "true"; }, { once: true });
+        frame.src = frame.dataset.src ?? "";
+      }
+    };
+
     let targetX = 0;
     let targetY = 0;
     let x = 0;
@@ -76,11 +87,13 @@ export function ProjectIndexStage({ children, className }: { children: ReactNode
     // Scrolling moves the rows under a resting pointer: hide until it moves again.
     const hide = () => show("");
 
+    stage.addEventListener("pointerenter", warm);
     stage.addEventListener("pointermove", onMove, { passive: true });
     stage.addEventListener("pointerleave", hide);
     window.addEventListener("scroll", hide, { passive: true });
 
     return () => {
+      stage.removeEventListener("pointerenter", warm);
       stage.removeEventListener("pointermove", onMove);
       stage.removeEventListener("pointerleave", hide);
       window.removeEventListener("scroll", hide);

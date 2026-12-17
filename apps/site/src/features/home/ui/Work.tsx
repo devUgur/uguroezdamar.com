@@ -6,7 +6,7 @@ import { type Locale } from "@/src/features/navigation/copy";
 
 export async function Work({ number, locale = "en" }: { number: string; locale?: Locale }) {
   const [featured, all] = await Promise.all([getFeaturedProjects({ locale }), getProjects({ locale })]);
-  const projects = featured.slice(0, 3);
+  const projects = featured.slice(0, 4);
   const firstCoverIndex = projects.findIndex((project) => project.cover);
 
   const de = locale === "de";

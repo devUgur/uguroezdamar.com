@@ -35,10 +35,11 @@ const TIMEOUT_MS = 30_000;
 /** An address from a documentation range: no real client has it, so it can only come from us. */
 const FORGED_ADDRESS = "203.0.113.250";
 /** Case studies that this portfolio release promises to publish. Keep routes and covers in the smoke gate. */
-const PUBLIC_PROJECTS = [
+const PUBLIC_PROJECTS: ReadonlyArray<{ slug: string; title: string; cover?: string; live?: string }> = [
   { slug: "viralsync", title: "ViralSync", cover: "/projects/viralsync/calendar-month-light.webp", live: "https://viralsync.io" },
-  { slug: "video-lab", title: "Video Lab", cover: "/projects/video-lab/golden-recipe-contact-sheet.webp", live: undefined },
-] as const;
+  // No cover: the storyboard showed an output, not the app.
+  { slug: "video-lab", title: "Video Lab" },
+];
 
 /** Per origin: the header that lets this run through Vercel's deployment protection. */
 const bypass = new Map<string, string>();
@@ -216,7 +217,7 @@ async function smokeSite(origin: string, commit?: string): Promise<Check[]> {
         return false;
       }
     });
-    const cover = await request(`${origin}${project.cover}`, { method: "HEAD" });
+    const cover = project.cover ? await request(`${origin}${project.cover}`, { method: "HEAD" }) : null;
     const escapedTitle = project.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const englishTitleLink = new RegExp(`<h[23][^>]*>\\s*<a\\b[^>]*href=["']/projects/${project.slug}["'][^>]*>${escapedTitle}<\\/a>\\s*<\\/h[23]>`, "i");
     const germanTitleLink = new RegExp(`<h[23][^>]*>\\s*<a\\b[^>]*href=["']/de/projects/${project.slug}["'][^>]*>${escapedTitle}<\\/a>\\s*<\\/h[23]>`, "i");
@@ -227,8 +228,10 @@ async function smokeSite(origin: string, commit?: string): Promise<Check[]> {
       { name: `site: ${project.title} is in sitemap`, ok: sitemapHasProject, detail: `missing public sitemap route ${path}` },
       { name: `site: ${project.title} case study answers`, ok: !(page instanceof Error) && page.status === 200 && title.test(html), detail: page instanceof Error ? page.message : `HTTP ${page.status}, expected page title ${project.title}` },
       { name: `site: ${project.title} has canonical URL`, ok: canonical, detail: `missing canonical URL for ${project.slug}` },
-      { name: `site: ${project.title} cover is served`, ok: !(cover instanceof Error) && cover.status === 200, detail: cover instanceof Error ? cover.message : `HTTP ${cover.status}, expected 200` },
     ];
+    if (cover) {
+      checks.push({ name: `site: ${project.title} cover is served`, ok: !(cover instanceof Error) && cover.status === 200, detail: cover instanceof Error ? cover.message : `HTTP ${cover.status}, expected 200` });
+    }
     if (project.live && !isLocal(origin)) {
       const live = await request(project.live);
       checks.push({ name: `site: ${project.title} project link answers`, ok: !(live instanceof Error) && live.status >= 200 && live.status < 400, detail: live instanceof Error ? live.message : `HTTP ${live.status}, expected 2xx or 3xx` });
