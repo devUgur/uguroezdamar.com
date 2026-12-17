@@ -801,3 +801,81 @@ html {
 @media (hover: none) {
 	.contact-cta__label { background-size: 100% 0.06em; }
 }
+
+/*
+ * Project index: one line per project. With a mouse, the other lines step back, the title moves
+ * a little forward and a preview follows the pointer (position set by ProjectIndexStage).
+ */
+.project-index__row {
+	transition: opacity 300ms ease;
+}
+
+.project-index__title {
+	display: inline-block;
+	transition: translate 500ms cubic-bezier(0.2, 0.7, 0.1, 1);
+}
+
+.project-index__arrow {
+	opacity: 0.45;
+	transition: translate 500ms cubic-bezier(0.2, 0.7, 0.1, 1), opacity 300ms ease;
+}
+
+.project-index__preview {
+	display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.project-index ol:has(.project-index__row:hover) .project-index__row:not(:hover) {
+		opacity: 0.35;
+	}
+
+	.project-index__row:hover .project-index__title {
+		translate: 0.35em 0;
+	}
+
+	.project-index__row:hover .project-index__arrow {
+		opacity: 1;
+		translate: 0.15em -0.15em;
+	}
+
+	.project-index__preview {
+		display: block;
+		position: fixed;
+		top: 0;
+		left: 0;
+		z-index: 40;
+		width: clamp(15rem, 22vw, 21rem);
+		aspect-ratio: 16 / 10;
+		overflow: clip;
+		border: 1px solid hsl(var(--border));
+		background: hsl(var(--card));
+		pointer-events: none;
+		opacity: 0;
+		translate: var(--index-x, 0) var(--index-y, 0);
+		rotate: var(--index-tilt, 0deg);
+		scale: 0.9;
+		transition: opacity 250ms ease, scale 450ms cubic-bezier(0.2, 0.7, 0.1, 1);
+		will-change: translate;
+	}
+
+	.project-index__preview[data-visible="true"] {
+		opacity: 1;
+		scale: 1;
+	}
+
+	.project-index__item {
+		position: absolute;
+		inset: 0;
+		opacity: 0;
+		transition: opacity 200ms ease;
+	}
+
+	.project-index__item[data-active="true"] {
+		opacity: 1;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.project-index__row:hover .project-index__title { translate: none; }
+	.project-index__preview { scale: 1; rotate: none; transition: opacity 150ms ease; }
+}

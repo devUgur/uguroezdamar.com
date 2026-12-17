@@ -7,7 +7,7 @@ loaded through `next/font/local`; browser visits do not contact a font provider.
 The font packages are licensed under the SIL Open Font License 1.1:
 
 - Inter: `@fontsource/inter` (SIL Open Font License 1.1)
-- Playfair Display: `@fontsource/playfair-display` (SIL Open Font License 1.1)
+- Playfair Display: `@fontsource-variable/playfair-display`, one variable file for weights 400–900 (SIL Open Font License 1.1)
 - JetBrains Mono: `@fontsource/jetbrains-mono` (SIL Open Font License 1.1)
 
 Only the Latin WOFF2 weights used by the site are vendored here. When changing

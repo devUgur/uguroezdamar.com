@@ -17,7 +17,7 @@
   "dependencies": {
     "@fontsource/inter": "catalog:",
     "@fontsource/jetbrains-mono": "catalog:",
-    "@fontsource/playfair-display": "catalog:",
+    "@fontsource-variable/playfair-display": "catalog:",
     "@ugur/core": "workspace:*",
     "@ugur/server": "workspace:*",
     "@ugur/ui": "workspace:*",

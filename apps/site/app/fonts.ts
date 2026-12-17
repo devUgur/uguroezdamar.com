@@ -11,14 +11,17 @@ export const sansFont = localFont({
   fallback: ["Arial", "sans-serif"],
 });
 
+// One variable file covers every weight from 400 to 900, so font-medium and
+// font-semibold render as drawn instead of snapping to 400 or 700. The fallback
+// is a metric-adjusted Times New Roman, so swapping in Playfair does not move text.
 export const displayFont = localFont({
-  src: [
-    { path: "./fonts/playfair-display-latin-400-normal.woff2", weight: "400", style: "normal" },
-    { path: "./fonts/playfair-display-latin-700-normal.woff2", weight: "700", style: "normal" },
-  ],
+  src: "./fonts/playfair-display-latin-wght-normal.woff2",
+  weight: "400 900",
+  style: "normal",
   variable: "--font-playfair",
   display: "swap",
   preload: true,
+  adjustFontFallback: "Times New Roman",
   fallback: ["Georgia", "serif"],
 });
 

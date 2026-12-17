@@ -1,10 +1,12 @@
 import Link from "next/link";
-import { getFeaturedProjects } from "@/src/content/projects";
+import { getFeaturedProjects, getProjects } from "@/src/content/projects";
 import { SelectedProjectCard } from "./SelectedProjectCard";
+import { ProjectIndex } from "./ProjectIndex";
 import { type Locale } from "@/src/features/navigation/copy";
 
 export async function Work({ number, locale = "en" }: { number: string; locale?: Locale }) {
-  const projects = (await getFeaturedProjects({ locale })).slice(0, 3);
+  const [featured, all] = await Promise.all([getFeaturedProjects({ locale }), getProjects({ locale })]);
+  const projects = featured.slice(0, 3);
   const firstCoverIndex = projects.findIndex((project) => project.cover);
 
   const de = locale === "de";
@@ -43,6 +45,8 @@ export async function Work({ number, locale = "en" }: { number: string; locale?:
               </ol>
             )}
           </div>
+
+          <ProjectIndex projects={all} locale={locale} />
         </div>
       </div>
     </section>
