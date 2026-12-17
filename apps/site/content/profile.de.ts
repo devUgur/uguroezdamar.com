@@ -7,14 +7,14 @@ import { ProfileSchema, type ProfileInput } from "@/src/content/profile";
 const profile: ProfileInput = {
   headline: "Ich entwickle Webprodukte von Anfang bis Ende, von der Oberfläche bis zur Infrastruktur.",
   bio:
-    "Ich bin Full-Stack-Entwickler in Dortmund und bringe Webprodukte von der ersten Idee bis in den Betrieb. Beruflich habe ich Webanwendungen und REST-APIs entwickelt und die Auslieferung dahinter verantwortet. Ich arbeite mit TypeScript, Vue/Nuxt, Angular, React/Next.js, Node.js, Laravel/PHP und Python auf modernen Cloud-Plattformen. Daneben baue ich eine eigene Plattform für KI-Agenten, die Softwareentwicklung automatisieren.",
+    "Ich bin Full-Stack-Entwickler in Dortmund und bringe Webprodukte von der ersten Idee bis in den Betrieb. Beruflich habe ich Webanwendungen und REST-APIs entwickelt und die Auslieferung dahinter verantwortet. Ich arbeite mich schnell in neue Fachgebiete ein und erkläre komplexe technische Zusammenhänge verständlich. Ich arbeite mit TypeScript, Vue/Nuxt, Angular, React/Next.js, Node.js, Laravel/PHP und Python auf modernen Cloud-Plattformen. Daneben baue ich eine eigene Plattform für KI-Agenten, die Softwareentwicklung automatisieren.",
   experience: [
     {
-      title: "Full-Stack-Entwickler · DevOps",
+      title: "Full-Stack-Entwickler und Projektleiter",
       organization: "Cherry Communication GmbH",
       location: "Dortmund",
       summary:
-        "Webanwendungen mit Vue/Nuxt und REST-APIs mit Node.js auf PostgreSQL und MongoDB entwickelt. Verantwortlich für die Linux-basierte Build- und Deployment-Pipeline mit Jenkins und Git, von der lokalen Entwicklung bis in die Produktion.",
+        "Von Konzeption und Design rasch in die Entwicklung gewechselt und zuletzt ein Inhouse-Startup mit voller Projektverantwortung geführt: Projektstrukturierung und Kostenangebote, Webanwendungen mit Vue/Nuxt und REST-APIs mit Node.js auf PostgreSQL und MongoDB sowie die gesamte IT-Infrastruktur einschließlich Sicherheit und der Deployment-Pipeline mit Jenkins und Git.",
       period: { from: 2024, to: 2025 },
     },
     {
@@ -22,7 +22,7 @@ const profile: ProfileInput = {
       organization: "Selbstständig",
       location: "Dortmund",
       summary:
-        "Responsive Websites für kleine Unternehmen und Organisationen mit Vue, Next.js und TypeScript umgesetzt, jedes Projekt von den Anforderungen der Kunden über Gestaltung und SEO bis zum Launch.",
+        "Responsive Websites für Dienstleistungsbetriebe, Corona-Testzentren und Hilfsorganisationen mit Vue, Nuxt und TypeScript umgesetzt, jedes Projekt von den Anforderungen der Kunden über Gestaltung und SEO bis zum Launch und zur laufenden Pflege.",
       period: { from: 2022, to: 2024 },
     },
   ],
@@ -37,8 +37,14 @@ const profile: ProfileInput = {
       title: "Studium der Informatik",
       institution: "Technische Universität Dortmund",
       location: "Dortmund",
-      note: "Akademische Grundlagen in Algorithmen, Datenstrukturen, Softwaretechnik und Datenbanksystemen.",
+      note: "Akademische Grundlagen in Algorithmen und Datenstrukturen, Rechnerstrukturen, Logik, Informationssystemen, Softwaretechnik und Webtechnologien.",
       period: { from: 2016, to: 2024 },
+    },
+    {
+      title: "Fachgebundene Hochschulreife",
+      institution: "Kartal Anadolu Lisesi",
+      note: "Abschlussnote 1,7.",
+      period: { from: 2011, to: 2015 },
     },
   ],
 };

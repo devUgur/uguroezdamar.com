@@ -8,14 +8,14 @@ import { ProfileSchema, type ProfileInput } from "@/src/content/profile";
 const profile: ProfileInput = {
   headline: "I build web products end to end, from the interface to the infrastructure.",
   bio:
-    "I'm a full-stack developer based in Dortmund who takes web products from first idea to production. Professionally I have built web applications and REST APIs and been responsible for the delivery pipeline behind them. I work with TypeScript, Vue/Nuxt, Angular, React/Next.js, Node.js, Laravel/PHP and Python on modern cloud platforms. Alongside that, I'm building my own platform for AI agents that automate software development.",
+    "I'm a full-stack developer based in Dortmund who takes web products from first idea to production. Professionally I have built web applications and REST APIs and been responsible for the delivery pipeline behind them. I get up to speed quickly in new domains and explain complex technical topics clearly. I work with TypeScript, Vue/Nuxt, Angular, React/Next.js, Node.js, Laravel/PHP and Python on modern cloud platforms. Alongside that, I'm building my own platform for AI agents that automate software development.",
   experience: [
     {
-      title: "Full-stack Developer · DevOps",
+      title: "Full-stack Developer & Project Lead",
       organization: "Cherry Communication GmbH",
       location: "Dortmund",
       summary:
-        "Built web applications with Vue/Nuxt and REST APIs with Node.js on PostgreSQL and MongoDB. Responsible for the Linux-based build and deployment pipeline with Jenkins and Git, from local development to production.",
+        "Moved from concept and design into development and went on to lead an in-house startup with full project responsibility: project planning and cost proposals, web applications with Vue/Nuxt and Node.js REST APIs on PostgreSQL and MongoDB, and the entire IT infrastructure, including security and the Jenkins and Git deployment pipeline.",
       period: { from: 2024, to: 2025 },
     },
     {
@@ -23,7 +23,7 @@ const profile: ProfileInput = {
       organization: "Independent",
       location: "Dortmund",
       summary:
-        "Delivered responsive websites for small businesses and organizations with Vue, Next.js and TypeScript, taking each project from client requirements through design and SEO to launch.",
+        "Delivered responsive websites for service businesses, COVID-19 test centres and non-profit organizations with Vue, Nuxt and TypeScript, taking each project from client requirements through design and SEO to launch and ongoing care.",
       period: { from: 2022, to: 2024 },
     },
   ],
@@ -38,8 +38,14 @@ const profile: ProfileInput = {
       title: "Computer Science studies",
       institution: "TU Dortmund University",
       location: "Dortmund",
-      note: "Academic foundations in algorithms, data structures, software engineering and database systems.",
+      note: "Academic foundations in algorithms and data structures, computer architecture, logic, information systems, software engineering and web technologies.",
       period: { from: 2016, to: 2024 },
+    },
+    {
+      title: "University entrance qualification",
+      institution: "Kartal Anadolu Lisesi",
+      note: "Final grade 1.7.",
+      period: { from: 2011, to: 2015 },
     },
   ],
 };
