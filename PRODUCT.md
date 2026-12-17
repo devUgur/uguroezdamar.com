@@ -1,68 +1,123 @@
 # uguroezdamar.com
 
 ## Zweck
-Ugur betreibt auf uguroezdamar.com seine eigene KI-Entwicklungsfirma: Agenten planen, bauen, prüfen und liefern in seinen GitHub-Repositories, jede Handlung sichtbar und begrenzt im Office – und das öffentliche Portfolio belegt, was dabei entsteht.
+Ugur betreibt auf uguroezdamar.com seine eigene KI-Entwicklungsfirma: Agenten planen, bauen, prüfen und liefern in seinen GitHub-Repositories, jede Handlung sichtbar und begrenzt im Office, und das öffentliche Portfolio belegt, was dabei entsteht.
+
+Projektprofil: Typ `web-app` (Plattform führt, Portfolio als gepflegte Website), Phase `mvp`, Versionierung ohne SemVer: Release = Pull Request `dev` → `main` mit grüner CI, Version = Commit-SHA.
+
+Als Erstes läuft ein Experiment (M1): Die Agenten bauen ihre eigenen Fähigkeiten aus, schlagen selbst vor, planen und setzen um, in engen Grenzen und für Ugur nachvollziehbar.
 
 ## Nutzer
-- Ugur als Owner: setzt das Ziel, gibt Plan und Merge frei, sieht im Office zu und greift ein.
-- Später jeder Mandant (ADR 0032) mit eigenen Repositories, Modellen und Grenzen.
+- Ugur als Owner: setzt das Ziel, gibt Plan und Merge frei, sieht im Office zu und greift ein. Im Experiment (M1) gibt er nur den Merge frei; Vorhaben und Plan kommen von den Agenten.
+- Später weitere Mandanten (ADR 0032) mit eigenen Repositories, Modellen und Grenzen; nicht vor M6.
 - Besucher der Website: Profil, Projektseiten, Blog, Kontakt.
-Hauptablauf des Owners: Ziel → Vorhaben planen → Sprint → Ticket auf Rechner oder Cloud → Prüfung → Merge nach Freigabe.
+
+Hauptablauf des Owners: Ziel (`PRODUCT.md`) → Vorhaben je Meilenstein → Sprint → Ticket auf Rechner oder Cloud → QA → Merge nach Freigabe → Rückblick mit Plan-Patch (ADR 0059).
 
 ## Erfolgskriterien
-- Ein Vorhaben läuft vom Wunsch bis zum gemergten Ticket, ohne dass Ugur Code anfasst; seine Freigaben bleiben: Ziel, Plan, Merge.
-- Jeder Lauf ist belegt: Platz, CLI, Modell, Tokens, Kosten und Dauer stehen in Gespräch, Protokoll und Verbrauch (ADR 0057).
-- Zwei Tickets aus zwei Projekten laufen gleichzeitig auf zwei Rechnern, keines doppelt (`tests/scenario-two-machines.test.ts` grün und einmal auf dev bestätigt).
-- Grenzen halten ohne Nachfrage: Tagesbudgets und Abo-Kontingent (`apps/api/src/work/limits.ts`), private Repositories nur bei Anbietern ohne Training (ADR 0033).
-- `pnpm check` grün vor jedem Push; Doku im selben Commit (`tests/docs-drift.test.ts`).
-- Portfolio: keine erfundenen Angaben, Drafts nicht öffentlich; CLS 0 und Lighthouse 97–98 auf den Kernrouten (Messung 21.10.2026, `PLAN.md`) halten.
+- Experiment (M1): Die Agenten verbessern ihre eigene Arbeit ohne Ticket von Ugur, jede Änderung als kleiner Pull Request mit Beleg und Test; alles ist im Tagesbericht und im Office zu verfolgen, die öffentliche Website bleibt unberührt.
+- Ein Vorhaben läuft vom Wunsch bis zum gemergten Ticket, ohne dass Ugur Code anfasst; seine Freigaben bleiben Ziel, Plan und Merge.
+- Zwei Tickets aus zwei Projekten laufen gleichzeitig auf zwei gekoppelten Rechnern, keines doppelt: `tests/scenario-two-machines.test.ts` grün und einmal auf dev mit echten Tickets bestätigt.
+- Jeder Lauf ist belegt: Platz, CLI, Modell, Tokens, Kosten und Dauer stehen in Gespräch, Protokoll und Verbrauch (ADR 0057); Stichprobe von 10 Läufen auf dev ohne Lücke.
+- Arbeitsqualität wird gemessen (Seite *Qualität*): Anteil „im ersten Anlauf bestanden“ und Kosten je gemergtem Ticket über die ersten 20 Tickets erfasst; Zielwert wird danach festgelegt, nicht vorher.
+- Grenzen halten ohne Nachfrage: Tagesbudgets und Abo-Kontingent (`apps/api/src/work/limits.ts`) werden in keinem Lauf überschritten; private Repositories gehen nie an Anbieter mit `trainsOnData: true` (ADR 0033).
+- `pnpm check` ist vor jedem Push grün, die CI (`.github/workflows/ci.yml`) auf jedem PR nach `main`; Doku im selben Commit (`tests/docs-drift.test.ts`).
+- Portfolio: keine erfundenen Angaben, Drafts nicht öffentlich; CLS 0 und Lighthouse-Performance ≥ 95 auf `/`, `/de`, `/projects`, `/de/projects` (Basis 21.10.2026: 97–98).
+- Portfolio-Betrieb: eine echte Kontaktanfrage kommt an, eine Neon-Restore-Probe ist protokolliert, Impressum und Datenschutz sind vom Owner freigegeben.
 
 ## Nicht-Ziele
-- Keine Komplettneuschreibung, kein Microservice-Split, keine neue Bibliothek oder Schicht ohne belegten Nutzen.
+- Im Experiment (M1): nichts, was Besucher sehen (`apps/site`, Inhalte, `apps/portal`, `packages/ui`), und keine Änderung an den eigenen Grenzen: Autonomie, Budgets, Freigabe- und Sicherheitsregeln (ADR 0042), Auth, Schema, Deployment und CI. Wer dort etwas ändern will, schreibt einen Vorschlag ins Backlog und baut ihn nicht.
+- Keine Komplettneuschreibung, kein Microservice-Split, keine neue Bibliothek, Schicht oder kein neues Paket ohne belegten Nutzen.
 - Kein Merge nach `main` und kein Produktions-Deploy durch Agenten.
-- Kein öffentliches SaaS-Angebot, solange ein Mandant (Ugur) nicht stabil läuft; Mandantenfähigkeit bleibt im Code.
-- Keine Stimmen (ADR 0060) und keine Projektfabrik vor Meilenstein M3.
-- `PLAN.md` wird nicht weiter als Fahrplan gepflegt; die Reihenfolge steht in `docs/product/office-master-plan.md` und hier.
+- Kein öffentliches SaaS-Angebot, solange ein Mandant (Ugur) nicht stabil läuft; Mandantenfähigkeit bleibt im Code, wird aber nicht ausgebaut.
+- Keine Stimmen (ADR 0060), keine lokalen Modelle oder Egress-Proxy und keine Projektfabrik vor Abschluss von M4.
+- Kein Ausbau des Portfolios über Pflege und freigegebene Case Studies hinaus.
+- Keine neuen Funktionen, solange Gebautes aus dem Masterplan auf dev nicht abgenommen ist (M2 zuerst); ausgenommen sind die kleinen Verbesserungen des Experiments (M1).
 
 ## Leitplanken
-- Immer: `AGENTS.md` des Ziel-Repositories lesen und befolgen; klein und nachvollziehbar ändern; Doku mitziehen; Tests dort ergänzen, wo Verhalten oder Risiko es verlangen.
-- Erst fragen: Ziel und Plan freigeben, Merge, Schema-, Auth-, Deployment- und Publishing-Änderungen, neue Abhängigkeit oder Paket, Änderung an Autonomie, Budgets und Regeln der Plattform.
-- Nie: Secrets ausgeben oder in Dateien, Logs und Antworten übernehmen; private Repositories an Anbieter mit `trainsOnData: true`; Projekte, Kunden, Zahlen oder Abschlüsse erfinden; `main` direkt beschreiben.
+- Immer: `AGENTS.md` des Ziel-Repositories lesen und befolgen; kleine, nachvollziehbare Commits; Doku im selben Commit; jeder Schritt mit Szenario-Test (simulierter Rechner, simuliertes GitHub), der in `pnpm check` läuft; abnehmbar auf dev (`office-dev.uguroezdamar.com`, `api-dev`, Portal-Preview).
+- Erst fragen: Ziel und Plan, Merge, Änderungen an Schema, Auth, Deployment, Publishing oder Paketgrenzen, neue Abhängigkeit oder neues Paket, Autonomie, Budgets und Regeln der Plattform, jede Änderung an einer Sicherheitsregel aus ADR 0042, Veröffentlichung von Texten zu privaten Repositories.
+- Nie: Secrets ausgeben oder in Dateien, Logs, Issues und Antworten übernehmen; private Repositories an Anbieter mit `trainsOnData: true`; Projekte, Kunden, Zahlen, Screenshots oder Abschlüsse erfinden; `main` direkt beschreiben; angewendete Migrationen editieren.
 
 ## Technik
-- pnpm/Turborepo-Monorepo, TypeScript, Next.js App Router: `apps/site`, `apps/portal`, `apps/office`; `apps/api` als Cloudflare Worker, dessen Kern nur über Ports spricht (`apps/api/src/platform/ports.ts`, ADR 0040), `apps/node-host` als Node-24-Laufzeit (ADR 0045).
-- `packages/server`, `packages/ui`, `packages/core` als Quellcode ohne Build (ADR 0017); Datenbankzugriff nur in `packages/server`, jede Schemaänderung mit Migration.
-- Eine Umgebung zum Ansehen: `dev`. `main` nur per Pull Request von `dev` mit grüner CI.
-- Entscheidungen als ADR mit Abschnitt „Rückprüfung“; Szenario-Tests mit simuliertem Rechner und GitHub statt Ausprobieren am lebenden System.
+- pnpm/Turborepo-Monorepo, TypeScript 5.9, Node 24.21.0 (`.nvmrc`), pnpm 10.34.2, Next.js 16 App Router, React 19.3, Tailwind 4.
+- `apps/site` und `apps/portal` auf Vercel (ADR 0020), Daten in Neon Postgres über Drizzle, Zugriff nur in `packages/server`; jede Schemaänderung mit Migration (`pnpm db:check` in CI).
+- `apps/api` als Cloudflare Worker mit D1; der Kern spricht nur über Ports (`apps/api/src/platform/ports.ts`, ADR 0040), Cloudflare-Code nur in `src/cloudflare/` (Wächter in `pnpm guard`). `apps/node-host` als dieselbe API auf Node 24 mit Postgres (ADR 0045); neue D1-Migration zieht `pg:schema` nach.
+- `apps/office` als Worker per OpenNext (ADR 0039), ohne eigene Datenbank.
+- `packages/server`, `packages/ui`, `packages/core` als Quellcode ohne Build (ADR 0017).
+- Secrets in Infisical, Namen in `tooling/cli/src/secrets-manifest.ts`; API-Secrets als GitHub-Actions-Secrets (ADR 0024).
+- Prüfung: `pnpm check` (Guards, Lint, `db:check`, Typecheck, Vitest); `pnpm test:pg` für den Postgres-Pfad. CI: Lint, Migrationscheck, Typecheck, Tests, Build bei Push auf `main`/`dev` und jedem PR.
+- Entscheidungen als ADR mit „Rückprüfung“; Reihenfolge im Masterplan (`docs/product/office-master-plan.md`) und in dieser Datei.
 
 ## Meilensteine
 
-### M1: Zwei Rechner sind zwei Arbeitsplätze
-- Ergebnis: Jeder gekoppelte Rechner erscheint als Arbeitsplatz mit eigenem Entwickler und dem Projekt seines Tickets; zwei Projekte laufen gleichzeitig.
-- Abnahmekriterien: `tests/scenario-two-machines.test.ts` grün; auf dev ein echtes Ticket je Rechner gemergt; im Office zeigt jeder Platz Projekt und Ticket.
+### M1: Experiment – die Agenten bauen ihre eigenen Fähigkeiten aus
+- Ergebnis: Sieben Tage lang verbessern die Agenten ihre eigene Arbeit: Skills und Spielbücher (`apps/api/src/skills/`, `apps/api/src/profiles/`), Werkzeuge (`apps/api/src/tools/`), Rollen (`apps/api/src/agents/`), die Auswertung der eigenen Qualität (`apps/api/src/evaluation/`) und die Darstellung ihrer Arbeit im Office (`apps/office`). Sie wählen selbst, was als Nächstes kommt, und begründen es mit einem Beleg aus dem Betrieb. Betriebsart „Begleitet“: Ugur mergt.
+- Abnahmekriterien:
+  - Mindestens fünf Verbesserungen stammen von den Agenten selbst; jedes Ticket nennt Beleg und erwartete Wirkung.
+  - Jede ist ein eigener Pull Request nach `dev`: höchstens 300 geänderte Zeilen, ein Test, `pnpm check` grün.
+  - Kein Pull Request ändert `apps/site`, `apps/portal`, `packages/ui`, Migrationen, `.github/` oder `apps/api/src/policy/`.
+  - Höchstens zwei neue Vorhaben am Tag; Tagesbudget und Abo-Reserve werden nie überschritten.
+  - Der Tagesbericht nennt täglich, was vorgeschlagen, gebaut, angenommen und abgelehnt wurde.
+  - Nach sieben Tagen liegt `docs/product/experiment-selbstausbau.md` vor: Vorschläge, angenommene und abgelehnte Pull Requests mit Grund, Verbrauch, Vorschlag für die nächste Runde.
+  - Ugur entscheidet danach: beenden, weiterlaufen lassen oder mehr Spielraum geben.
+- Appetit: ein Sprint (sieben Tage).
+
+### M2: Gebautes ist abgenommen und gemessen
+- Ergebnis: Was laut Masterplan gebaut, aber nicht abgenommen ist, läuft auf dev mit echten Rechnern und echten Tickets: zwei Arbeitsplätze, Live-Protokoll, Verbrauch, Einstellungen, Lagebild und Weiter-Karte (K1–K4). Die erste Qualitätsmessung liegt vor.
+- Abnahmekriterien:
+  - `pnpm check` ist auf `dev` grün; nötige Korrekturen sind Teil des ersten Tickets.
+  - Je Rechner ist ein echtes Ticket auf dev gemergt, beide liefen gleichzeitig; im Office zeigt jeder Platz Projekt und Ticket.
+  - Ein Cloud-Lauf und ein Rechner-Lauf zeigen im Protokoll Text, Werkzeuge, Tokens und Kosten.
+  - Abnahme je Seite (Verbrauch, Einstellungen, Qualität, Aktivität, Lagebild) im Masterplan protokolliert.
+  - Eine Regressionsrunde ist ohne Merge gelaufen.
+  - Anteil „im ersten Anlauf bestanden“ und Kosten je Merge für mindestens 10 Tickets stehen auf der Seite *Qualität*.
+  - Entscheidung FL1 (Autonomie-Vorgabe) ist getroffen und in `docs/product/flow-plan.md` eingetragen.
 - Appetit: zwei Sprints.
 
-### M2: Das Ziel steuert die Arbeit
-- Ergebnis: Diese Datei ist freigegeben (`goal_sha` gesetzt), Vorhaben nennen ihren Meilenstein, und die Plattform schlägt aus offenen Kriterien das nächste Vorhaben vor.
-- Abnahmekriterien: Ein Vorhaben ohne Kriterienbezug fällt bei der Planprüfung auf; ein Meilenstein mit offenen Kriterien erzeugt einen Vorschlag; der Meilenstein-Abgleich läuft nach dem letzten Kriterium einmal auf dev.
-- Appetit: zwei bis drei Sprints.
+### M3: Das Ziel steuert die Arbeit
+- Ergebnis: Diese Datei ist freigegeben (`goal_sha` gesetzt), Vorhaben nennen ihren Meilenstein, und die Plattform schlägt aus offenen Kriterien das nächste Vorhaben vor (ADR 0059, Z5).
+- Abnahmekriterien:
+  - Ein Vorhaben ohne Bezug zu einem Kriterium fällt bei der Planprüfung auf (Test).
+  - Ein Meilenstein mit offenen Kriterien und ohne offenes Vorhaben erzeugt einen Vorschlag (Test).
+  - Der Abgleich nach dem letzten Kriterium eines Meilensteins läuft einmal auf dev.
+  - Ein überschrittener Appetit hält das Vorhaben an und fragt den Owner (Test).
+  - `PLAN.md` verweist nur noch auf diese Datei und den Masterplan; kein zweiter Status.
+- Appetit: zwei Sprints.
 
-### M3: Qualität ist messbar und abgenommen
-- Ergebnis: Qualitätsseite, Rollen und Skills als Dateien, Gedächtnis mit Fassungen, Graph und Zeitleiste, MCP-Server und Regressionsrunden sind im Browser abgenommen; eine echte Runde ist gelaufen.
-- Abnahmekriterien: Abnahme je Seite protokolliert; eine Regressionsrunde ohne Merge gelaufen; kein offener Punkt aus dem Audit vom 02.12.2026.
+### M4: Portfolio rechtlich und betrieblich sauber
+- Ergebnis: Die offenen Pflichten aus `PLAN.md` Phase 4 und `audit.md` sind erledigt, ohne die Gestaltung umzubauen.
+- Abnahmekriterien:
+  - Eine echte Kontaktanfrage auf Production ist im Portal angekommen; Cron-Löschung nach 90 Tagen einmal ausgeführt und protokolliert.
+  - Neon-Restore in einen isolierten Branch geprobt, Dauer und Stichprobe dokumentiert.
+  - Impressum und Datenschutz vom Owner freigegeben; Entwurfskennzeichnung entfernt.
+  - Playwright-Smoke für `/`, `/projects`, eine Projektseite und Kontakt läuft in CI.
+  - Lighthouse-Performance ≥ 95 und CLS 0 auf den vier Kernrouten nachgemessen.
 - Appetit: ein Sprint.
 
-### M4: Oberfläche englisch, Plattform aktuell
-- Ergebnis: Alle Texte englisch mit Wächter, Routen nach Masterplan Abschnitt 7; der Radar prüft halbjährlich Technik und Modellkatalog.
-- Abnahmekriterien: kein deutsches Wort in der Oberfläche (Test); erster Radar-Lauf mit Ergebnis im Backlog.
+### M5: Oberfläche englisch, Plattform aktuell
+- Ergebnis: Alle Texte in Office und Portal englisch mit Wächter, Routen nach Masterplan Abschnitt 7; Abhängigkeiten werden laufend gepflegt (Z7).
+- Abnahmekriterien:
+  - Ein Test findet kein deutsches Wort in der Oberfläche.
+  - Renovate (oder gleichwertig) ist konfiguriert, mit gruppierten Minor-Updates und einzelnen Major-PRs.
+  - TypeScript 7, ESLint 10 und lucide-react 1 sind je als eigener PR migriert oder als bewusste Ausnahme in `docs/engineering/dependency-matrix.md` begründet.
+  - Die Matrix nennt die tatsächlichen Versionen aus `pnpm-lock.yaml`.
+  - Der erste Radar-Lauf hat ADR-Kandidaten mit Quellen ins Backlog gelegt.
 - Appetit: ein bis zwei Sprints.
 
-### M5: Ein Projekt aus dem Wunsch
-- Ergebnis: Projektfabrik B1–B7: Fragebaum, Repository aus Vorlage in eigener Organisation, Umgebungen und Secrets je Projekt, Inventar und Abbau.
-- Abnahmekriterien: ein neues Projekt in unter einer Stunde angelegt und wieder abgebaut, ohne Handarbeit in der Konsole (F0 vorher erledigt).
+### M6: Ein Projekt aus dem Wunsch
+- Ergebnis: Projektfabrik B1–B7 (`docs/product/projektfabrik-plan.md`): Fragebaum, Repository aus Vorlage in eigener Organisation, Umgebungen und Secrets je Projekt, Inventar und Abbau.
+- Abnahmekriterien:
+  - F0 (Zugänge des Owners) ist erledigt.
+  - Ein neues Projekt ist in unter einer Stunde angelegt und wieder abgebaut, ohne Handarbeit in einer Konsole.
+  - Das Inventar listet nach dem Abbau keine verwaiste Ressource.
 - Appetit: drei Sprints.
 
 ## Offene Fragen
-- Ein Ziel für beide Hälften (Plattform und Portfolio)? Vorschlag: ja, die Plattform führt, das Portfolio wird gepflegt statt ausgebaut.
-- Zahlen für „ohne Handanlegen“: Vorschlag: erste Messung nach M1, vorher keine Zielzahl erfinden.
-- Autonomie für dieses Projekt (FL1 in `docs/product/flow-plan.md` offen): Vorschlag „Ausgewogen“ – Ziel, Plan und Merge bleiben bei Ugur.
+- Spielraum nach dem Experiment (M1)? Vorschlag: nach der Auswertung entscheiden.
+- Ein Ziel für Plattform und Portfolio? Vorschlag: ja; die Plattform führt, das Portfolio wird gepflegt (M4) statt ausgebaut.
+- FL1, die Autonomie-Vorgabe für neue Projekte? Vorschlag: „Hoch“ für Fremdprojekte; für dieses Repository gelten weiter die Regeln aus `AGENTS.md`, Ziel, Plan und Merge bleiben bei Ugur.
+- E6: Plan-Patch innerhalb eines Meilensteins ohne Freigabe? Vorschlag: ja ab „Hoch“, nach M3.
+- Zielwerte für Qualität (Anteil im ersten Anlauf, Kosten je Merge)? Vorschlag: nach der Messung in M2 festlegen, vorher keine Zahl erfinden.
+- Rolle von `PLAN.md`? Vorschlag: auf einen Verweis kürzen (in M3); die Portfolio-Pflichten wandern nach M4.
+- Rechtsprüfung von Impressum und Datenschutz durch eine Fachperson? Vorschlag: ja, vor der Abnahme von M4; Agenten schreiben nur Entwürfe.
