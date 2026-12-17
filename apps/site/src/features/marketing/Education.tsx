@@ -43,7 +43,7 @@ export function Education({ number, hideWhenEmpty = false, locale = "en" }: Educ
               {de ? "Ausbildung" : "Education"}
             </p>
             <h2 id="education-heading" className="max-w-sm text-3xl leading-tight md:text-4xl">
-              {de ? "Lernen und Ausbildung" : "Learning and education"}
+              {de ? "Fundament und Weiterbildung" : "Foundations and continuous learning"}
             </h2>
             {number ? (
               <Link href={de ? "/de/education" : "/education"} className="link-underline mt-7 inline-flex min-h-11 items-center gap-3 font-mono text-xs uppercase tracking-[0.13em] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
@@ -57,7 +57,7 @@ export function Education({ number, hideWhenEmpty = false, locale = "en" }: Educ
               <ol className="editorial-list">
                 {education.map((item) => (
                   <li key={`${item.period.from}-${item.title}`} className="grid grid-cols-1 gap-2 py-6 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-6 md:py-7">
-                    <span className="font-mono text-xs text-muted-foreground">{formatYears(item.period)}</span>
+                    <span className="font-mono text-xs text-muted-foreground">{formatYears(item.period, de ? "heute" : "Present")}</span>
                     <div>
                       <h3 className="text-xl md:text-2xl">{item.title}</h3>
                       {item.institution || item.location ? (

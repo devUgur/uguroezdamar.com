@@ -64,7 +64,7 @@ export function About({ number, hideWhenEmpty = false, locale = "en" }: AboutPro
               <ol aria-label={de ? "Berufserfahrung" : "Career experience"} className="editorial-list mt-10 md:mt-14">
                 {experience.map((item) => (
                   <li key={`${item.period.from}-${item.title}`} className="grid grid-cols-1 gap-2 py-5 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-6">
-                    <span className="font-mono text-xs text-muted-foreground">{formatYears(item.period)}</span>
+                    <span className="font-mono text-xs text-muted-foreground">{formatYears(item.period, de ? "heute" : "Present")}</span>
                     <div>
                       <h3 className="text-xl">{item.title}</h3>
                       {item.organization || item.location ? (
