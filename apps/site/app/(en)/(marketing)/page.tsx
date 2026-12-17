@@ -4,6 +4,7 @@ import { getFeaturedProjects } from "@/src/content/projects";
 import { Hero, Work, Capabilities, Contact } from "@/src/features/home";
 import { About, Education } from "@/src/features/marketing";
 import type { Metadata } from "next";
+import { PageTransition } from "@/src/components/public/PageTransition";
 
 export const metadata: Metadata = {
   title: { absolute: "Ugur Özdamar — Software Engineering" },
@@ -24,11 +25,11 @@ export default async function HomePage() {
   ].filter((section) => section.shown);
 
   return (
-    <>
+    <PageTransition>
       <Hero />
       {sections.map(({ key, Section }, index) => (
         <Section key={key} number={String(index + 2).padStart(2, "0")} />
       ))}
-    </>
+    </PageTransition>
   );
 }

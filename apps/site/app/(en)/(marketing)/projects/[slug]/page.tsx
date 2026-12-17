@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ViewTransition } from "react";
+import { NAV_BACK, PageTransition } from "@/src/components/public/PageTransition";
 
 import { compileMdx } from "@/src/content/mdx";
 import { ArticleShell } from "@/src/components/public/ArticleShell";
@@ -52,16 +53,17 @@ export default async function ProjectDetailPage({ params }: Params) {
   ].filter((fact): fact is { label: string; value: string } => Boolean(fact.value));
 
   return (
+    <PageTransition>
     <article className="site-container py-16 md:py-24">
       <header className="page-intro">
         <p className="page-eyebrow page-intro__eyebrow">
-          <Link href="/projects" className="link-underline">Projects</Link>
+          <Link href="/projects" transitionTypes={NAV_BACK} className="link-underline">Projects</Link>
           <span className="mx-2 text-border">/</span>
           {project.category ? project.category : null}
           {project.draft ? <span className="ml-3 border border-foreground/30 px-2 py-0.5 text-foreground">Draft</span> : null}
         </p>
         <div className="page-intro__content">
-          <ViewTransition name={`project-${project.slug}-title`}>
+          <ViewTransition name={`project-${project.slug}-title`} share="morph" default="none">
             <h1 className="page-title">{project.title}</h1>
           </ViewTransition>
           <p className="page-lede">{project.summary}</p>
@@ -116,5 +118,6 @@ export default async function ProjectDetailPage({ params }: Params) {
         </div>
       </div>
     </article>
+    </PageTransition>
   );
 }

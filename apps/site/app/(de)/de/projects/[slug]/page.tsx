@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ViewTransition } from "react";
+import { NAV_BACK, PageTransition } from "@/src/components/public/PageTransition";
 import { compileMdx } from "@/src/content/mdx";
 import { ArticleShell } from "@/src/components/public/ArticleShell";
 import { ProjectVisual } from "@/src/components/public/ProjectVisual";
@@ -36,10 +37,11 @@ export default async function GermanProjectDetail({ params }: Params) {
     { label: "Status", value: project.status ? statusLabels[project.status] : undefined },
   ].filter((fact): fact is { label: string; value: string } => Boolean(fact.value));
   return (
+    <PageTransition>
     <article className="site-container py-16 md:py-24">
       <header className="page-intro">
-        <p className="page-eyebrow page-intro__eyebrow"><Link href="/de/projects" className="link-underline">Projekte</Link><span className="mx-2 text-border">/</span>{project.category}{project.draft ? <span className="ml-3 border border-foreground/30 px-2 py-0.5 text-foreground">Entwurf</span> : null}</p>
-        <div className="page-intro__content"><ViewTransition name={`project-${project.slug}-title`}><h1 className="page-title">{project.title}</h1></ViewTransition><p className="page-lede">{project.summary}</p></div>
+        <p className="page-eyebrow page-intro__eyebrow"><Link href="/de/projects" transitionTypes={NAV_BACK} className="link-underline">Projekte</Link><span className="mx-2 text-border">/</span>{project.category}{project.draft ? <span className="ml-3 border border-foreground/30 px-2 py-0.5 text-foreground">Entwurf</span> : null}</p>
+        <div className="page-intro__content"><ViewTransition name={`project-${project.slug}-title`} share="morph" default="none"><h1 className="page-title">{project.title}</h1></ViewTransition><p className="page-lede">{project.summary}</p></div>
       </header>
       <ProjectVisual project={project} variant="detail" preload locale="de" sizes="(max-width: 1280px) 100vw, 1200px" />
       <div className="mt-12 grid grid-cols-1 gap-12 md:mt-16 md:grid-cols-12 md:gap-8">
@@ -50,5 +52,6 @@ export default async function GermanProjectDetail({ params }: Params) {
         <div className="md:col-span-7 md:col-start-6">{project.contributions.length ? <section aria-labelledby="contributions-heading" className="mb-12"><h2 id="contributions-heading" className="font-serif text-2xl md:text-3xl">Mein Beitrag</h2><ul className="mt-5 list-disc space-y-2 pl-5 text-base leading-7 text-muted-foreground">{project.contributions.map((item) => <li key={item}>{item}</li>)}</ul></section> : null}<ArticleShell>{body}</ArticleShell></div>
       </div>
     </article>
+    </PageTransition>
   );
 }

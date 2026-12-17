@@ -536,9 +536,14 @@ html {
 	to { opacity: 1; transform: none; }
 }
 
-@keyframes line-in {
-	from { opacity: 0; transform: translateY(0.45em); }
-	to { opacity: 1; transform: none; }
+@keyframes line-up {
+	from { transform: translateY(110%); }
+	to { transform: none; }
+}
+
+@keyframes cover-open {
+	from { clip-path: inset(6% 4% 6% 4%); }
+	to { clip-path: inset(0); }
 }
 
 @keyframes scroll-progress {
@@ -551,12 +556,18 @@ html {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-	/* Hero: the headline rises line by line, then the rest follows. */
+	/* Hero: each headline line slides up out of its own mask, then the rest follows. */
 	.hero-title-line {
-		animation: line-in 0.9s cubic-bezier(0.2, 0.7, 0.1, 1) both;
+		overflow: clip;
+		/* Room for descenders inside the mask, without changing the line spacing. */
+		padding-bottom: 0.12em;
+		margin-bottom: -0.12em;
 	}
-	.hero-title-line:nth-child(2) { animation-delay: 90ms; }
-	.hero-title-line:nth-child(3) { animation-delay: 180ms; }
+	.hero-title-line__inner {
+		animation: line-up 1s cubic-bezier(0.16, 1, 0.3, 1) both;
+	}
+	.hero-title-line:nth-child(2) .hero-title-line__inner { animation-delay: 110ms; }
+	.hero-title-line:nth-child(3) .hero-title-line__inner { animation-delay: 220ms; }
 
 	.hero-enter { animation: rise-in 0.9s cubic-bezier(0.2, 0.7, 0.1, 1) both; }
 	.hero-enter--1 { animation-delay: 60ms; }
@@ -570,9 +581,17 @@ html {
 		.reveal,
 		.project-card,
 		.editorial-list > * {
-			animation: rise-in cubic-bezier(0.2, 0.7, 0.1, 1) both;
+			/* Firefox runs a scroll-driven animation only with a duration other than zero. */
+			animation: rise-in 1ms cubic-bezier(0.2, 0.7, 0.1, 1) both;
 			animation-timeline: view();
 			animation-range: entry 0% entry 55%;
+		}
+
+		/* A project's picture opens from a slightly inset frame as it scrolls in. */
+		.project-card__cover > :first-child {
+			animation: cover-open 1ms cubic-bezier(0.2, 0.7, 0.1, 1) both;
+			animation-timeline: view();
+			animation-range: entry 0% cover 30%;
 		}
 
 		/* In a two-column grid, the right card trails the left one a little. */
@@ -581,6 +600,10 @@ html {
 			.project-grid > .project-card:nth-child(2n) {
 				animation-range: entry 10% entry 70%;
 			}
+
+			/* The three capability columns follow one another. */
+			.capabilities-list > :nth-child(2) { animation-range: entry 8% entry 63%; }
+			.capabilities-list > :nth-child(3) { animation-range: entry 16% entry 71%; }
 		}
 
 		/* Reading progress: a hairline under the header that fills as the page scrolls. */
@@ -591,23 +614,98 @@ html {
 			height: 1px;
 			background: hsl(var(--foreground) / 0.6);
 			transform-origin: 0 50%;
-			animation: scroll-progress linear both;
+			animation: scroll-progress 1ms linear both;
 			animation-timeline: scroll(root block);
 		}
 	}
 }
 
-/* Page changes: a project's picture and title move from the list to the case study. */
+/*
+ * Page changes. A project's picture and title move from the list to the case study (`.morph`), the page
+ * content slides a little in the direction of travel (`.nav-forward`, `.nav-back`), and the header stays put.
+ */
+::view-transition {
+	pointer-events: none;
+}
+
 ::view-transition-group(*) {
 	animation-duration: 420ms;
 	animation-timing-function: cubic-bezier(0.2, 0.7, 0.1, 1);
 }
 
+::view-transition-image-pair(.morph) {
+	animation-name: via-blur;
+}
+
+@keyframes via-blur {
+	30% { filter: blur(3px); }
+}
+
+.site-header {
+	view-transition-name: site-header;
+}
+
+::view-transition-group(site-header) {
+	z-index: 100;
+	animation: none;
+}
+
+::view-transition-old(site-header) {
+	display: none;
+}
+
+::view-transition-new(site-header) {
+	animation: none;
+}
+
+::view-transition-old(.nav-forward),
+::view-transition-old(.nav-back) {
+	animation:
+		150ms ease-in both vt-fade reverse,
+		400ms cubic-bezier(0.2, 0.7, 0.1, 1) both vt-slide reverse;
+}
+
+::view-transition-new(.nav-forward),
+::view-transition-new(.nav-back) {
+	animation:
+		210ms ease-out 150ms both vt-fade,
+		400ms cubic-bezier(0.2, 0.7, 0.1, 1) both vt-slide;
+}
+
+::view-transition-old(.nav-forward) { --vt-offset: -48px; }
+::view-transition-new(.nav-forward) { --vt-offset: 48px; }
+::view-transition-old(.nav-back) { --vt-offset: 48px; }
+::view-transition-new(.nav-back) { --vt-offset: -48px; }
+
+@keyframes vt-fade {
+	from { opacity: 0; }
+}
+
+@keyframes vt-slide {
+	from { translate: var(--vt-offset) 0; }
+	to { translate: 0 0; }
+}
+
+/* Without motion the content still crossfades, but nothing travels across the screen. */
 @media (prefers-reduced-motion: reduce) {
-	::view-transition-group(*),
-	::view-transition-old(*),
-	::view-transition-new(*) {
+	::view-transition-group(*) {
+		animation-duration: 0s !important;
+	}
+
+	::view-transition-image-pair(.morph) {
 		animation: none !important;
+	}
+
+	::view-transition-old(.nav-forward),
+	::view-transition-old(.nav-back),
+	::view-transition-new(.nav-forward),
+	::view-transition-new(.nav-back) {
+		animation: 160ms ease both vt-fade !important;
+	}
+
+	::view-transition-old(.nav-forward),
+	::view-transition-old(.nav-back) {
+		animation-direction: reverse !important;
 	}
 }
 
@@ -667,4 +765,39 @@ html {
 
 @media (pointer: coarse), (prefers-reduced-motion: reduce) {
 	.cursor-halo { display: none; }
+}
+
+/*
+ * Contact: the headline is the link. Its underline draws from the left on hover and focus,
+ * and the arrow moves a step forward.
+ */
+.contact-cta__label {
+	background-image: linear-gradient(currentColor, currentColor);
+	background-repeat: no-repeat;
+	background-position: 0 100%;
+	background-size: 0% 0.06em;
+	/* Each wrapped line of the headline gets its own underline. */
+	-webkit-box-decoration-break: clone;
+	box-decoration-break: clone;
+	transition: background-size 500ms cubic-bezier(0.2, 0.7, 0.1, 1);
+}
+
+.contact-cta__arrow {
+	display: inline-block;
+	transition: transform 500ms cubic-bezier(0.2, 0.7, 0.1, 1);
+}
+
+.contact-cta:hover .contact-cta__label,
+.contact-cta:focus-visible .contact-cta__label {
+	background-size: 100% 0.06em;
+}
+
+.contact-cta:hover .contact-cta__arrow,
+.contact-cta:focus-visible .contact-cta__arrow {
+	transform: translateX(0.18em);
+}
+
+/* Touch screens have no hover: the underline stays visible so the headline reads as a link. */
+@media (hover: none) {
+	.contact-cta__label { background-size: 100% 0.06em; }
 }

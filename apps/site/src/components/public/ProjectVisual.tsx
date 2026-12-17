@@ -25,7 +25,7 @@ export async function ProjectVisual({ project, variant, sizes, preload = false, 
   const under = project.cover ? <ProjectCover cover={{ ...project.cover, frame: "none" }} sizes={sizes} /> : undefined;
   const shown = live ? <ProjectPreview url={live.url} title={text[locale].title(project.title)} interactive={variant === "detail"} eager={preload} fallback={under} /> : image;
   // The same picture on the list and on the case study: the browser moves it from one place to the other.
-  const visual = <ViewTransition name={`project-${project.slug}-visual`}>{shown}</ViewTransition>;
+  const visual = <ViewTransition name={`project-${project.slug}-visual`} share="morph" default="none">{shown}</ViewTransition>;
   const caption = live ? text[locale].live : project.cover?.caption;
 
   if (variant === "card") {

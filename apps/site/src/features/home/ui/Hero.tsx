@@ -51,7 +51,7 @@ export function Hero({ locale = "en" }: { locale?: Locale }) {
           <h1 className="text-[clamp(2.5rem,12.8vw,3.5rem)] leading-[1.1] tracking-tighter md:text-[5rem] xl:text-[clamp(4.5rem,6.8vw,5.75rem)]">
             {headline.map((line) => (
               <span key={line} className="hero-title-line block cursor-default">
-                {line}
+                <span className="hero-title-line__inner block">{line}</span>
               </span>
             ))}
           </h1>
@@ -100,9 +100,9 @@ export function Hero({ locale = "en" }: { locale?: Locale }) {
             {ENGINEERING_LAYERS.map((layer) => (
               <li key={layer.number} className="border-b border-border py-5">
                 <p className="font-mono text-[11px] text-muted-foreground">{layer.number}</p>
-                <h2 className="mt-2 font-serif text-2xl leading-snug">
+                <p className="mt-2 font-serif text-2xl leading-snug">
                   {german ? layer.germanLabel : layer.label}
-                </h2>
+                </p>
                 <p className="mt-2 text-sm leading-6 text-muted-foreground">
                   {german ? layer.germanDetail : layer.detail}
                 </p>

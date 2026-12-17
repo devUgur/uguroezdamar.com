@@ -53,7 +53,7 @@ export function SiteHeader() {
 
       <header
         className={cn(
-          "fixed inset-x-0 top-0 z-40 border-b transition-[background-color,border-color,padding] duration-300",
+          "site-header fixed inset-x-0 top-0 z-40 border-b transition-[background-color,border-color,padding] duration-300",
           mobileOpen
             ? "border-border/50 bg-background py-3"
             : scrolled

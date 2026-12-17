@@ -80,7 +80,7 @@ export function Capabilities({ number, locale = "en" }: { number: string; locale
           </div>
         </div>
 
-        <ol className="mt-14 grid border-t border-background/25 md:mt-20 md:grid-cols-3">
+        <ol className="capabilities-list mt-14 grid border-t border-background/25 md:mt-20 md:grid-cols-3">
           {PILLARS[locale].map((pillar, index) => (
             <li
               key={pillar.label}

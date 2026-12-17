@@ -44,6 +44,15 @@ Der Auftritt ist in dieser Iteration englischsprachig. Eine Übersetzung wird ni
 - Bewegung ist dekorativ; `prefers-reduced-motion` reduziert Animationen und Übergänge.
 - Der R3-Mausring ist rein dekorativ, lässt den nativen Cursor sichtbar und nutzt `mix-blend-mode: difference`, damit seine Fläche die Farben darunter invertiert. Für Browser ohne diese Unterstützung bleibt die dezente Outline erhalten. Bei Touch sowie `prefers-reduced-motion` wird der Ring nicht angezeigt.
 
+### Bewegung (Stand 17.12.2026, noch nicht visuell freigegeben)
+
+Bewegung entsteht ohne Animationsbibliothek: CSS mit scrollgesteuerten Animationen (`animation-timeline: view()`, seit Firefox 159 Baseline) und Reacts `<ViewTransition>` (stabil seit React 19.3, in Next 16.4 ohne Flag). Alles läuft nur bei `prefers-reduced-motion: no-preference`; animiert werden nur `transform`, `opacity`, `filter` und `clip-path`.
+
+- Hero: Jede Zeile der Headline gleitet aus einer eigenen Maske nach oben; der Text steht vollständig im DOM, nicht in Buchstaben zerlegt.
+- Abschnitte, Karten und Listen steigen beim Eintritt in den Viewport auf; Projektbilder öffnen sich dabei aus einem leicht eingerückten Rahmen. Die drei Spalten der Arbeitsbereiche folgen einander.
+- Seitenwechsel: Titel und Bild eines Projekts wandern von der Karte in die Fallstudie (`share="morph"`). Links in die Tiefe tragen `nav-forward`, der Rückweg `nav-back`; der Inhalt gleitet 48 px in Richtung der Navigation, der Header bleibt stehen. Zurück-Taste und Neuladen wechseln ohne Animation. Bei reduzierter Bewegung bleibt nur eine Überblendung.
+- Kontakt: Die große Headline ist selbst der Link; ihre Unterstreichung zeichnet sich bei Hover und Fokus von links, auf Touch-Geräten ist sie immer sichtbar. Darunter Standort, Ortszeit in Dortmund (clientseitig, nach der Hydration) und GitHub.
+
 ## Komponenten- und Inhaltsregeln
 
 - Das Logo ist das SVG aus `apps/site/app/icon.svg` (zugleich Favicon); `BrandMark` bildet es inline ab und wird per Test gegen die Datei geprüft. Ein Text-Monogramm ist kein Ersatz.
