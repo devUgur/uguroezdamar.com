@@ -6,8 +6,8 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-	--font-sans: var(--font-inter), Arial, sans-serif;
-	--font-serif: var(--font-playfair), Georgia, serif;
+	--font-sans: var(--font-text), Arial, sans-serif;
+	--font-serif: var(--font-display), Georgia, serif;
 	--font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
 
 	--radius-sm: calc(var(--radius) - 2px);
@@ -35,6 +35,9 @@
 	--color-border: hsl(var(--border));
 	--color-input: hsl(var(--input));
 	--color-ring: hsl(var(--ring));
+	/* The one accent (ADR 0084): lines, focus, large type, the contact surface. */
+	--color-signal: var(--signal);
+	--color-signal-foreground: var(--signal-foreground);
 }
 
 /* LIGHT MODE */
@@ -69,6 +72,9 @@
   
 	--ring: 22 27% 33%;
 	--radius: 4px;
+
+	--signal: oklch(0.6 0.21 33); /* Signal-Zinnober */
+	--signal-foreground: #121212;
 }
 
 .dark {
@@ -101,6 +107,9 @@
 	--destructive-foreground: 0 0% 98%;
   
 	--ring: 22 28% 41%;
+
+	--signal: oklch(0.7 0.19 35);
+	--signal-foreground: #121212;
 }
 
 @layer base {

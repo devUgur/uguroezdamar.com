@@ -14,7 +14,7 @@ Dieses Projekt hat ein freigegebenes Design. Allgemeine Design-Skills liefern Ha
 3. Tokens in `apps/site/app/globals.css`
 4. erst danach `frontend-design`, `impeccable`, `shadcn`, `vercel-composition-patterns`, `web-design-guidelines`
 
-Der warme, helle Hintergrund mit Serif-Headlines (Playfair Display, Inter, JetBrains Mono) ist eine bewusste, vom Owner freigegebene Entscheidung. `frontend-design` nennt solche Looks „Standard“; hier gilt das Briefing, so wie `frontend-design` es selbst vorsieht. Nicht ändern, nicht „verbessern“.
+Der warme, helle Hintergrund mit Serif-Headlines (seit ADR 0084: Fraunces, Mona Sans, JetBrains Mono) und genau einem Akzent, Signal-Zinnober (`signal`), ist eine bewusste, vom Owner freigegebene Entscheidung. Bewegung: einfache Reveals in CSS, Choreografien mit GSAP und Lenis über den `MotionProvider`. `frontend-design` nennt solche Looks „Standard“; hier gilt das Briefing, so wie `frontend-design` es selbst vorsieht. Nicht ändern, nicht „verbessern“.
 
 ## Regeln
 
