@@ -1,35 +1,7 @@
 import type { Project } from "@/src/content/projects";
 import { type Locale } from "@/src/features/navigation/copy";
-import { CrossSectionScene, type Layer } from "./CrossSectionScene";
-
-/** Which layer a technology belongs to. Only names that appear in the project's own frontmatter are shown. */
-const LAYER_OF: Record<string, Layer> = {
-  "Next.js": "interface",
-  React: "interface",
-  Angular: "interface",
-  Vue: "interface",
-  Astro: "interface",
-  "Tailwind CSS": "interface",
-  TypeScript: "components",
-  "shadcn/ui": "components",
-  Hono: "api",
-  Mastra: "api",
-  "Node.js": "api",
-  Express: "api",
-  Laravel: "api",
-  PHP: "api",
-  "PostgreSQL (Neon)": "data",
-  PostgreSQL: "data",
-  "Drizzle ORM": "data",
-  Prisma: "data",
-  MongoDB: "data",
-  MySQL: "data",
-  Redis: "data",
-  "Cloudflare Workers": "delivery",
-  Vercel: "delivery",
-  Docker: "delivery",
-  "GitHub Actions": "delivery",
-};
+import { projectLayers, type Layer } from "@/src/content/layers";
+import { CrossSectionScene } from "./CrossSectionScene";
 
 const TEXT = {
   en: {
@@ -65,7 +37,8 @@ const STEP_LAYERS: Layer[][] = [["interface"], ["components"], ["api", "data"], 
 export function CrossSection({ project, locale = "en" }: { project: Project; locale?: Locale }) {
   if (!project.cover) return null;
   const text = TEXT[locale];
-  const stack = (layers: Layer[]) => project.technologies.filter((name) => layers.includes(LAYER_OF[name] as Layer));
+  const sorted = projectLayers(project);
+  const stack = (layers: Layer[]) => sorted.filter((entry) => layers.includes(entry.layer)).flatMap((entry) => entry.names);
   const tags = text.captions.map((caption, index) => `${String(index + 1).padStart(2, "0")} ${caption.title}`);
 
   return (

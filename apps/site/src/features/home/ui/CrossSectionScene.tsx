@@ -1,7 +1,5 @@
 import Image from "next/image";
 
-export type Layer = "interface" | "components" | "api" | "data" | "delivery";
-
 type Props = {
   cover: string;
   /** "01 Interface" … "04 Delivery", in the page's language. */
