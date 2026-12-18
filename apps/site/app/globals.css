@@ -1946,7 +1946,7 @@ html {
 	.xs-flow, .xs-delivery { font-size: 0.55rem; }
 	.xs-flow__label { width: 2.2rem; }
 	.xs-flow__link { margin-left: 3.4rem; height: 1.25rem; }
-	.xs-step { font-size: 0.45rem; letter-spacing: 0.04em; }
+	.xs-layers .xs-step { font-size: 0.45rem; letter-spacing: 0.04em; }
 	.xs-wire b { display: none; }
 }
 
@@ -2143,5 +2143,72 @@ html {
 			.xs-caption:nth-child(3) { animation-range: contain 50% contain 75%; }
 			.xs-caption:nth-child(4) { animation-name: xs-caption-last; animation-range: contain 75% contain 100%; }
 		}
+	}
+}
+
+/*
+ * R4 Phase 5 (Principles, NowBuilding, Contact): words that light up line by line, the project in
+ * progress, and the finale that fills with the accent. Without motion or scroll timelines everything
+ * stands in its final state.
+ */
+.xs-principle {
+	view-timeline-name: --xs-line;
+}
+
+.xs-principle__rule {
+	display: block;
+	height: 1px;
+	background: var(--signal);
+	transform-origin: left center;
+}
+
+.xs-finale {
+	background-color: var(--signal);
+	color: var(--signal-foreground);
+	view-timeline-name: --xs-finale;
+}
+
+.xs-finale__heading {
+	transform-origin: left bottom;
+}
+
+/* Muted text inside the finale follows the accent surface instead of the page grey. */
+.xs-finale .text-muted-foreground {
+	color: inherit;
+	opacity: 0.7;
+}
+
+@keyframes xs-word {
+	from { opacity: 0.14; }
+	to { opacity: 1; }
+}
+
+@keyframes xs-rule {
+	from { transform: scaleX(0); }
+	to { transform: none; }
+}
+
+/* From the page's own colours into the accent; the end state is the section's own. */
+@keyframes xs-finale {
+	from { background-color: hsl(var(--background)); color: hsl(var(--foreground)); }
+}
+
+@keyframes xs-grow {
+	from { transform: scale(0.8); }
+	to { transform: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	@supports (animation-timeline: view()) {
+		.xs-word { animation: xs-word linear both; animation-timeline: --xs-line; }
+		.xs-word--1 { animation-range: cover 8% cover 24%; }
+		.xs-word--2 { animation-range: cover 16% cover 32%; }
+		.xs-word--3 { animation-range: cover 24% cover 40%; }
+		.xs-word--4 { animation-range: cover 32% cover 48%; }
+		.xs-principle__rule { animation: xs-rule linear both; animation-timeline: --xs-line; animation-range: cover 8% cover 48%; }
+		.xs-principle__note { animation: xs-show linear both; animation-timeline: --xs-line; animation-range: cover 32% cover 46%; }
+
+		.xs-finale { animation: xs-finale linear both; animation-timeline: --xs-finale; animation-range: entry 15% entry 85%; }
+		.xs-finale__heading { animation: xs-grow linear both; animation-timeline: --xs-finale; animation-range: entry 10% cover 50%; }
 	}
 }

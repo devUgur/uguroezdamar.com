@@ -1,8 +1,5 @@
-import profile from "@/content/profile.de";
-import { hasAbout, hasEducation } from "@/src/content/profile";
-import { Hero, CrossSection, Work, Capabilities, Contact } from "@/src/features/home";
+import { Hero, CrossSection, Work, Principles, NowBuilding, Contact } from "@/src/features/home";
 import { getFeaturedProjects } from "@/src/content/projects";
-import { About, Education } from "@/src/features/marketing";
 import type { Metadata } from "next";
 import { PageTransition } from "@/src/components/public/PageTransition";
 
@@ -12,9 +9,8 @@ export default async function GermanHomePage() {
   const crossSection = (await getFeaturedProjects({ locale: "de" })).find((project) => project.cover);
   const sections = [
     { key: "work", Section: Work, shown: true },
-    { key: "capabilities", Section: Capabilities, shown: true },
-    { key: "about", Section: About, shown: hasAbout(profile) },
-    { key: "education", Section: Education, shown: hasEducation(profile) },
+    { key: "principles", Section: Principles, shown: true },
+    { key: "nowBuilding", Section: NowBuilding, shown: true },
     { key: "contact", Section: Contact, shown: true },
   ].filter((section) => section.shown);
 
