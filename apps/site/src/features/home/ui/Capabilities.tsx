@@ -59,7 +59,7 @@ const TEXT = {
 } as const;
 
 /** Editorial, static proof of engineering breadth; no client-side JavaScript. */
-export function Capabilities({ number, locale = "en" }: { number: string; locale?: Locale }) {
+export function Capabilities({ number, locale = "en" }: { number?: string; locale?: Locale }) {
   const text = TEXT[locale];
   return (
     <section id="capabilities" aria-labelledby="capabilities-heading" className="site-section bg-foreground text-background">
@@ -67,7 +67,7 @@ export function Capabilities({ number, locale = "en" }: { number: string; locale
         <div className="reveal grid gap-7 md:grid-cols-12 md:gap-8">
           <div className="md:col-span-4">
             <p className="font-mono text-xs uppercase tracking-[0.16em] text-background/70">
-              {number} <span className="mx-2 text-background/30">/</span> {text.eyebrow}
+              {number ? <>{number} <span className="mx-2 text-background/30">/</span> </> : null}{text.eyebrow}
             </p>
           </div>
           <div className="md:col-span-8">

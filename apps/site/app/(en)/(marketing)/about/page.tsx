@@ -1,10 +1,18 @@
 import type { Metadata } from "next";
 
-import { About } from "@/src/features/marketing/About";
+import { About, NextPage } from "@/src/features/marketing";
+import { Capabilities } from "@/src/features/home";
 import { PageIntro } from "@/src/components/public/PageIntro";
 
 export const metadata: Metadata = { title: "About", alternates: { canonical: "/about", languages: { en: "/about", de: "/de/about" } } };
 
 export default function AboutPage() {
-  return <><div className="site-container pt-16 md:pt-24"><PageIntro section="Profile" title="About" /></div><About /></>;
+  return (
+    <>
+      <div className="site-container pt-16 md:pt-24"><PageIntro section="Profile" title="About" /></div>
+      <About />
+      <Capabilities />
+      <div className="pt-20 md:pt-28"><NextPage href="/education" label="Next · Education" title="Foundations and continuous learning" /></div>
+    </>
+  );
 }

@@ -50,3 +50,7 @@ Das sind aber die Muster, die bei den ausgezeichneten Portfolios 2023–2026 fas
 ## Phase 4 (18.12.2026)
 
 Die Arbeitsstrecke (`Work`, `WorkPanel`, `WorkStripMotion`) zeigt die hervorgehobenen Projekte, danach eine Karte zu allen Projekten. Breite Bildschirme ohne Reduced Motion: Die Insel misst, wie weit die Strecke über den Bildschirm reicht, setzt daraus die Höhe des Abschnitts (`--work-run`) und schiebt die Strecke im per CSS angehefteten Bühnenbereich seitwärts. Bild und Text jedes Projekts öffnen sich beim Ankommen (`containerAnimation`), Zähler und Haarlinie folgen. Kein Pin und kein Snap von ScrollTrigger: Das Anheften übernimmt `position: sticky`, damit Übergänge mit `transform` nichts verschieben und Lenis nicht gegen ein Einrasten arbeitet. Ohne die Insel ist die Strecke auf Touch eine wischbare Reihe mit Scroll-Snap und auf breiten Bildschirmen eine Liste. Der Index darunter zeigt nur noch Projekte, die oben nicht stehen.
+
+## Phase 5, Footer und Profil (18.12.2026)
+
+Der Footer (`SiteFooter`) endet jede Seite mit drei Linkspalten und dem Namen in Fraunces über die volle Breite; die Schnittlinie in `signal` zieht sich beim Hineinscrollen per CSS (`animation-timeline: view()`) hindurch, ohne JavaScript. `/about` und `/education` setzen Stationen als Zeilen mit den Jahren in Fraunces; die Arbeitsbereiche (`Capabilities`) stehen jetzt auf `/about` statt auf der Startseite, und jede dieser Seiten endet mit einem großen Weiterlesen-Link (`NextPage`).
