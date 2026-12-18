@@ -1100,7 +1100,8 @@ html {
  * Prefix xs-. Without motion or scroll-driven animations everything shows in its final, opened state.
  */
 .xs-root {
-	--xs-cut: oklch(0.62 0.2 35);
+	/* The cut and the drawing use the site accent (Signal-Zinnober). */
+	--xs-cut: var(--signal);
 	/* How far each half of the name moves away from the cut. */
 	--xs-part: 0.13em;
 }
@@ -1110,9 +1111,6 @@ html {
 	.xs-root .xs-name__layers { flex-wrap: nowrap; gap: 0.75rem; font-size: 0.5rem; letter-spacing: 0.08em; }
 }
 
-.dark .xs-root {
-	--xs-cut: oklch(0.72 0.17 35);
-}
 
 .xs-name {
 	position: relative;
@@ -1175,6 +1173,8 @@ html {
 /* Cross-section: a tall section whose stage stays pinned while the layers come apart. */
 .xs-stack {
 	position: relative;
+	/* The tilted scene reaches past the side; clip keeps sticky working, hidden would not. */
+	overflow-x: clip;
 	view-timeline-name: --xs-stack;
 }
 
@@ -1313,19 +1313,20 @@ html {
 	20%, 80% { border-color: var(--xs-cut); }
 }
 
+/* One caption at a time: each fades out fully before the next fades in. */
 @keyframes xs-caption {
-	0% { opacity: 0; transform: translateY(1.5rem); }
+	0%, 4% { opacity: 0; transform: translateY(1.5rem); }
 	20%, 80% { opacity: 1; transform: none; }
-	100% { opacity: 0; transform: translateY(-1.5rem); }
+	96%, 100% { opacity: 0; transform: translateY(-1.5rem); }
 }
 
 @keyframes xs-caption-first {
 	0%, 80% { opacity: 1; transform: none; }
-	100% { opacity: 0; transform: translateY(-1.5rem); }
+	96%, 100% { opacity: 0; transform: translateY(-1.5rem); }
 }
 
 @keyframes xs-caption-last {
-	0% { opacity: 0; transform: translateY(1.5rem); }
+	0%, 4% { opacity: 0; transform: translateY(1.5rem); }
 	20%, 100% { opacity: 1; transform: none; }
 }
 
@@ -1381,10 +1382,10 @@ html {
 		.xs-layer--4 { animation-range: contain 18% contain 70%, contain 74% contain 100%; }
 
 		.xs-caption { animation: xs-caption linear both; animation-timeline: --xs-stack; }
-		.xs-caption:nth-child(1) { animation-name: xs-caption-first; animation-range: contain 0% contain 28%; }
-		.xs-caption:nth-child(2) { animation-range: contain 25% contain 52%; }
-		.xs-caption:nth-child(3) { animation-range: contain 50% contain 77%; }
-		.xs-caption:nth-child(4) { animation-name: xs-caption-last; animation-range: contain 74% contain 100%; }
+		.xs-caption:nth-child(1) { animation-name: xs-caption-first; animation-range: contain 0% contain 25%; }
+		.xs-caption:nth-child(2) { animation-range: contain 25% contain 50%; }
+		.xs-caption:nth-child(3) { animation-range: contain 50% contain 75%; }
+		.xs-caption:nth-child(4) { animation-name: xs-caption-last; animation-range: contain 75% contain 100%; }
 	}
 }
 
@@ -1462,9 +1463,10 @@ html {
 	-webkit-text-stroke: 0;
 }
 
-.xs-guide--cap { top: 0.48em; }
-.xs-guide--x { top: 0.676em; }
-.xs-guide--base { top: 1.19em; }
+/* Measured on Fraunces in a 0.95 line box, below the 0.3em of room for the umlaut dots. */
+.xs-guide--cap { top: 0.436em; }
+.xs-guide--x { top: 0.697em; }
+.xs-guide--base { top: 1.136em; }
 
 .xs-lens-dot {
 	width: 0.5rem;
