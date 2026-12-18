@@ -32,7 +32,10 @@ export default async function HomePage() {
       <Hero />
       {crossSection ? <CrossSection project={crossSection} /> : null}
       {sections.map(({ key, Section }, index) => (
-        <Section key={key} number={String(index + 2).padStart(2, "0")} />
+        // The wrapper only names the component for the page's blueprint view (B).
+        <div key={key} data-spec={`<${key[0].toUpperCase()}${key.slice(1)}>`} className="xs-spec--inset">
+          <Section number={String(index + 2).padStart(2, "0")} />
+        </div>
       ))}
     </PageTransition>
   );

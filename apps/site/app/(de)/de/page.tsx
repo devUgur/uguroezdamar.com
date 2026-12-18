@@ -18,5 +18,5 @@ export default async function GermanHomePage() {
     { key: "contact", Section: Contact, shown: true },
   ].filter((section) => section.shown);
 
-  return <PageTransition><Hero locale="de" />{crossSection ? <CrossSection project={crossSection} locale="de" /> : null}{sections.map(({ key, Section }, index) => <Section key={key} number={String(index + 2).padStart(2, "0")} locale="de" />)}</PageTransition>;
+  return <PageTransition><Hero locale="de" />{crossSection ? <CrossSection project={crossSection} locale="de" /> : null}{sections.map(({ key, Section }, index) => <div key={key} data-spec={`<${key[0].toUpperCase()}${key.slice(1)}>`} className="xs-spec--inset"><Section number={String(index + 2).padStart(2, "0")} locale="de" /></div>)}</PageTransition>;
 }
