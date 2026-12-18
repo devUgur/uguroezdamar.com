@@ -1198,3 +1198,381 @@ html {
 		animation: caret-blink 0.8s steps(1, end) 1.9s 4 both;
 	}
 }
+
+/*
+ * R4 prototype (/lab/intro): the name cut open and one product taken apart into its layers.
+ * Prefix xs-. Without motion or scroll-driven animations everything shows in its final, opened state.
+ */
+.xs-root {
+	--xs-cut: oklch(0.62 0.2 35);
+	/* How far each half of the name moves away from the cut. */
+	--xs-part: 0.13em;
+}
+
+@media (max-width: 639px) {
+	.xs-root { --xs-part: 0.22em; }
+	.xs-root .xs-name__layers { flex-wrap: nowrap; gap: 0.75rem; font-size: 0.5rem; letter-spacing: 0.08em; }
+}
+
+.dark .xs-root {
+	--xs-cut: oklch(0.72 0.17 35);
+}
+
+.xs-name {
+	position: relative;
+	display: grid;
+	white-space: nowrap;
+}
+
+.xs-name__half {
+	grid-area: 1 / 1;
+	padding-bottom: 0.1em;
+}
+
+.xs-name__half--top {
+	clip-path: inset(0 0 50% 0);
+	translate: 0 calc(-1 * var(--xs-part));
+}
+
+.xs-name__half--bottom {
+	clip-path: inset(50% 0 0 0);
+	translate: 0 var(--xs-part);
+}
+
+.xs-name__text {
+	display: block;
+}
+
+.xs-name__seam {
+	position: absolute;
+	inset-inline: 0;
+	top: calc(50% - 0.05em);
+	height: 0;
+}
+
+.xs-name__cut {
+	position: absolute;
+	left: 50%;
+	width: 100vw;
+	height: 1px;
+	translate: -50% 0;
+	background: var(--xs-cut);
+	transform-origin: left center;
+}
+
+.xs-name__layers {
+	position: absolute;
+	left: 0;
+	top: 0;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.4rem 2rem;
+	translate: 0 -50%;
+	padding-inline-end: 1rem;
+	background: hsl(var(--background));
+	font-size: clamp(0.6rem, 0.9vw, 0.8rem);
+	letter-spacing: 0.14em;
+	line-height: 1.6;
+	text-transform: uppercase;
+}
+
+/* Cross-section: a tall section whose stage stays pinned while the layers come apart. */
+.xs-stack {
+	position: relative;
+	view-timeline-name: --xs-stack;
+}
+
+.xs-stack__pin {
+	padding-block: 7rem 3rem;
+}
+
+.xs-captions {
+	display: grid;
+	gap: 2rem;
+}
+
+.xs-scene {
+	display: grid;
+	place-items: center;
+	perspective: 1800px;
+	padding-block: 4rem;
+}
+
+.xs-layers {
+	position: relative;
+	width: min(38rem, 78vw);
+	aspect-ratio: 16 / 10;
+	transform-style: preserve-3d;
+	transform: rotateX(56deg) rotateZ(-36deg) scale(0.86);
+}
+
+.xs-layer {
+	position: absolute;
+	inset: 0;
+	border: 1px solid hsl(var(--foreground) / 0.25);
+	transform: translateZ(var(--xs-z));
+}
+
+.xs-layer--1 { --xs-z: 270px; overflow: clip; background: hsl(var(--surface)); }
+.xs-layer--2 { --xs-z: 180px; }
+.xs-layer--3 { --xs-z: 90px; }
+.xs-layer--4 { --xs-z: 0px; background: hsl(var(--surface) / 0.6); }
+
+.xs-layer__tag {
+	position: absolute;
+	z-index: 1;
+	bottom: calc(100% + 0.5rem);
+	left: 0;
+	font-family: var(--font-mono);
+	font-size: 0.65rem;
+	letter-spacing: 0.14em;
+	text-transform: uppercase;
+	color: hsl(var(--muted-foreground));
+}
+
+.xs-wire {
+	position: absolute;
+	inset: 7%;
+	display: grid;
+	grid-template-columns: 18% 1fr;
+	grid-template-rows: 10% 1fr;
+	gap: 5%;
+	color: hsl(var(--foreground) / 0.55);
+}
+
+.xs-wire i {
+	display: block;
+	border: 1px dashed currentColor;
+}
+
+.xs-wire__bar { grid-column: 1 / -1; }
+
+.xs-wire__grid {
+	display: grid;
+	grid-template-columns: repeat(7, 1fr);
+	gap: 4%;
+}
+
+.xs-node {
+	border: 1px solid hsl(var(--foreground) / 0.45);
+	background: hsl(var(--background));
+	padding: 0.45rem 0.6rem;
+}
+
+.xs-live {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+	color: var(--xs-cut);
+}
+
+.xs-live::before {
+	content: "";
+	width: 0.5rem;
+	height: 0.5rem;
+	border-radius: 9999px;
+	background: currentColor;
+}
+
+@keyframes xs-cut {
+	from { transform: scaleX(0); }
+	to { transform: scaleX(1); }
+}
+
+@keyframes xs-part-top {
+	from { translate: 0 0; }
+	to { translate: 0 calc(-1 * var(--xs-part)); }
+}
+
+@keyframes xs-part-bottom {
+	from { translate: 0 0; }
+	to { translate: 0 var(--xs-part); }
+}
+
+@keyframes xs-show {
+	from { opacity: 0; }
+	to { opacity: 1; }
+}
+
+@keyframes xs-open-top {
+	to { transform: translateY(-35%); opacity: 0.2; }
+}
+
+@keyframes xs-open-bottom {
+	to { transform: translateY(35%); opacity: 0.2; }
+}
+
+@keyframes xs-tilt {
+	from { transform: none; }
+	to { transform: rotateX(56deg) rotateZ(-36deg) scale(0.86); }
+}
+
+@keyframes xs-lift {
+	from { transform: translateZ(0); }
+	to { transform: translateZ(var(--xs-z)); }
+}
+
+@keyframes xs-mark {
+	0%, 100% { border-color: hsl(var(--foreground) / 0.25); }
+	20%, 80% { border-color: var(--xs-cut); }
+}
+
+@keyframes xs-caption {
+	0% { opacity: 0; transform: translateY(1.5rem); }
+	20%, 80% { opacity: 1; transform: none; }
+	100% { opacity: 0; transform: translateY(-1.5rem); }
+}
+
+@keyframes xs-caption-first {
+	0%, 80% { opacity: 1; transform: none; }
+	100% { opacity: 0; transform: translateY(-1.5rem); }
+}
+
+@keyframes xs-caption-last {
+	0% { opacity: 0; transform: translateY(1.5rem); }
+	20%, 100% { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	/* Load: the name rises whole, a hairline cuts through it, the halves part and show the layers. */
+	.xs-name__text { animation: line-up 1s cubic-bezier(0.16, 1, 0.3, 1) 0.15s both; }
+	.xs-name__cut { animation: xs-cut 0.75s cubic-bezier(0.65, 0, 0.35, 1) 1s both; }
+	.xs-name__half--top { animation: xs-part-top 0.8s cubic-bezier(0.76, 0, 0.24, 1) 1.6s both; }
+	.xs-name__half--bottom { animation: xs-part-bottom 0.8s cubic-bezier(0.76, 0, 0.24, 1) 1.6s both; }
+	.xs-name__layers { animation: xs-show 0.5s ease 2.1s both; }
+	.xs-fade { animation: rise-in 0.9s cubic-bezier(0.2, 0.7, 0.1, 1) both; }
+	.xs-fade--1 { animation-delay: 0.1s; }
+	.xs-fade--2 { animation-delay: 2.3s; }
+	.xs-fade--3 { animation-delay: 2.7s; }
+
+	@supports (animation-timeline: view()) {
+		.xs-intro { view-timeline-name: --xs-intro; }
+
+		/* Scrolling on opens the cut: the halves drift apart and fade toward the cross-section. */
+		.xs-name__half--top {
+			animation:
+				xs-part-top 0.8s cubic-bezier(0.76, 0, 0.24, 1) 1.6s both,
+				xs-open-top linear both;
+			animation-timeline: auto, --xs-intro;
+			animation-range: normal, exit 0% exit 100%;
+		}
+		.xs-name__half--bottom {
+			animation:
+				xs-part-bottom 0.8s cubic-bezier(0.76, 0, 0.24, 1) 1.6s both,
+				xs-open-bottom linear both;
+			animation-timeline: auto, --xs-intro;
+			animation-range: normal, exit 0% exit 100%;
+		}
+
+		/* The stage pins for 300vh: first the screen tilts, then it comes apart layer by layer. */
+		.xs-stack { height: 400vh; }
+		.xs-stack__pin { position: sticky; top: 0; min-height: 100svh; }
+		.xs-captions { gap: 0; }
+		.xs-caption { grid-area: 1 / 1; }
+
+		.xs-layers {
+			animation: xs-tilt linear both;
+			animation-timeline: --xs-stack;
+			animation-range: contain 0% contain 22%;
+		}
+		.xs-layer {
+			animation: xs-lift linear both, xs-mark linear both;
+			animation-timeline: --xs-stack, --xs-stack;
+		}
+		.xs-layer--1 { animation-range: contain 18% contain 70%, contain 0% contain 28%; }
+		.xs-layer--2 { animation-range: contain 18% contain 70%, contain 25% contain 52%; }
+		.xs-layer--3 { animation-range: contain 18% contain 70%, contain 50% contain 77%; }
+		.xs-layer--4 { animation-range: contain 18% contain 70%, contain 74% contain 100%; }
+
+		.xs-caption { animation: xs-caption linear both; animation-timeline: --xs-stack; }
+		.xs-caption:nth-child(1) { animation-name: xs-caption-first; animation-range: contain 0% contain 28%; }
+		.xs-caption:nth-child(2) { animation-range: contain 25% contain 52%; }
+		.xs-caption:nth-child(3) { animation-range: contain 50% contain 77%; }
+		.xs-caption:nth-child(4) { animation-name: xs-caption-last; animation-range: contain 74% contain 100%; }
+	}
+}
+
+/*
+ * Blueprint lens (/lab/intro): every [data-lens-layer] is the construction drawing under the page.
+ * A round lens at --lx/--ly (set by BlueprintLens) uncovers it; "open" lays the whole drawing bare.
+ */
+[data-lens-layer] {
+	opacity: 0;
+	pointer-events: none;
+	-webkit-mask-image: radial-gradient(circle 9rem at var(--lx, -50vw) var(--ly, -50vh), #000 97%, transparent 100%);
+	mask-image: radial-gradient(circle 9rem at var(--lx, -50vw) var(--ly, -50vh), #000 97%, transparent 100%);
+	transition: opacity 300ms ease;
+}
+
+[data-lens="on"] [data-lens-layer],
+[data-blueprint="open"] [data-lens-layer] {
+	opacity: 1;
+}
+
+[data-blueprint="open"] [data-lens-layer] {
+	-webkit-mask-image: none;
+	mask-image: none;
+}
+
+.xs-grid {
+	position: absolute;
+	inset: 0;
+	background-image: radial-gradient(circle 9rem at var(--lx, -50vw) var(--ly, -50vh), transparent calc(100% - 2px), var(--xs-cut) calc(100% - 1px), transparent 100%);
+}
+
+[data-blueprint="open"] .xs-grid {
+	background-image: none;
+}
+
+.xs-grid__columns {
+	height: 100%;
+	border-inline: 1px solid color-mix(in oklch, var(--xs-cut) 45%, transparent);
+	background-image:
+		linear-gradient(to right, color-mix(in oklch, var(--xs-cut) 35%, transparent) 1px, transparent 1px),
+		linear-gradient(to bottom, color-mix(in oklch, var(--xs-cut) 14%, transparent) 1px, transparent 1px);
+	background-size: calc(100% / 12) 100%, 100% 2rem;
+}
+
+.xs-name__drawing {
+	position: relative;
+	z-index: 2;
+	grid-area: 1 / 1;
+	/* Room for the umlaut dots and the parted descenders, which reach past the line box. */
+	padding-block: 0.3em 0.4em;
+	margin-block: -0.3em -0.3em;
+	background: hsl(var(--background));
+	color: transparent;
+	-webkit-text-stroke: 1px var(--xs-cut);
+}
+
+.xs-guide {
+	position: absolute;
+	left: -1.5vw;
+	right: -1.5vw;
+	height: 0;
+	border-top: 1px dashed var(--xs-cut);
+}
+
+.xs-guide b {
+	position: absolute;
+	right: 0;
+	bottom: 0.3rem;
+	font-family: var(--font-mono);
+	font-size: 0.65rem;
+	font-weight: 400;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+	color: var(--xs-cut);
+	-webkit-text-stroke: 0;
+}
+
+.xs-guide--cap { top: 0.48em; }
+.xs-guide--x { top: 0.676em; }
+.xs-guide--base { top: 1.19em; }
+
+.xs-lens-dot {
+	width: 0.5rem;
+	height: 0.5rem;
+	border-radius: 9999px;
+	background: var(--xs-cut);
+}
