@@ -46,3 +46,7 @@ Das sind aber die Muster, die bei den ausgezeichneten Portfolios 2023–2026 fas
 ## Phase 2 (18.12.2026)
 
 `KineticName` (Startseite) bewegt die Achsen von Fraunces: Scrollt das Intro aus dem Bild, gehen Stärke 400 → 300, SOFT 0 → 100 und WONK 0 → 1. Der Zeiger allein schiebt bis zu 35 % davon. Alle drei Kopien des Namens (Hälften und Konstruktionszeichnung) bekommen dieselben Werte. Die Insel startet erst nach dem Einstieg (2,4 s), nur bei feinem Zeiger und ohne Reduced Motion.
+
+## Phase 4 (18.12.2026)
+
+Die Arbeitsstrecke (`Work`, `WorkPanel`, `WorkStripMotion`) zeigt die hervorgehobenen Projekte, danach eine Karte zu allen Projekten. Breite Bildschirme ohne Reduced Motion: Die Insel misst, wie weit die Strecke über den Bildschirm reicht, setzt daraus die Höhe des Abschnitts (`--work-run`) und schiebt die Strecke im per CSS angehefteten Bühnenbereich seitwärts. Bild und Text jedes Projekts öffnen sich beim Ankommen (`containerAnimation`), Zähler und Haarlinie folgen. Kein Pin und kein Snap von ScrollTrigger: Das Anheften übernimmt `position: sticky`, damit Übergänge mit `transform` nichts verschieben und Lenis nicht gegen ein Einrasten arbeitet. Ohne die Insel ist die Strecke auf Touch eine wischbare Reihe mit Scroll-Snap und auf breiten Bildschirmen eine Liste. Der Index darunter zeigt nur noch Projekte, die oben nicht stehen.

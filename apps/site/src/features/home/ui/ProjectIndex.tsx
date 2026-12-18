@@ -8,16 +8,16 @@ import { ProjectIndexStage } from "./ProjectIndexStage";
 import { ProjectIndexPreview } from "./ProjectIndexPreview";
 
 const TEXT = {
-  en: { heading: "All projects" },
-  de: { heading: "Alle Projekte" },
+  en: { heading: "More projects" },
+  de: { heading: "Weitere Projekte" },
 } as const;
 
 /**
- * Every published project as one line each. With a mouse, the line under the pointer shows the project beside it:
+ * The published projects the strip above did not show, one line each. With a mouse, the line under the pointer shows the project beside it:
  * its running deployment where one answers, else its cover, else its name, never an invented picture.
  */
 export async function ProjectIndex({ projects, locale = "en" }: { projects: Project[]; locale?: Locale }) {
-  if (projects.length < 2) return null;
+  if (projects.length === 0) return null;
   const base = locale === "de" ? "/de" : "";
   const live = await Promise.all(
     projects.map(async (project) => {

@@ -651,6 +651,186 @@ html {
 	gap: 3.5rem;
 }
 
+/*
+ * Work strip (act 3). Touch: a row that swipes and snaps. Wide screens: a list, one project per row.
+ * With WorkStripMotion ([data-motion="on"]) the stage pins for as long as the track reaches past the
+ * screen (--work-run, measured), and the track slides sideways.
+ */
+.work-strip {
+	/* The track starts where the site container starts, and runs out to the screen edge. */
+	--work-inset: max(calc(clamp(2.5rem, 10vw, 12rem) / 2), calc((100% - 88rem) / 2));
+}
+
+.work-strip__track {
+	display: flex;
+	gap: 1rem;
+	margin-top: 2.5rem;
+	padding-inline: var(--work-inset);
+	overflow-x: auto;
+	overscroll-behavior-x: contain;
+	scroll-snap-type: x mandatory;
+	scroll-padding-inline: var(--work-inset);
+	scrollbar-width: none;
+}
+
+.work-strip__track::-webkit-scrollbar { display: none; }
+
+.work-panel {
+	flex: 0 0 min(85%, 30rem);
+	scroll-snap-align: start;
+}
+
+.work-panel__card {
+	position: relative;
+	display: grid;
+	gap: 1.25rem;
+}
+
+.work-panel__card:has(.project-card__link:focus-visible) {
+	outline: 2px solid hsl(var(--ring));
+	outline-offset: 0.75rem;
+}
+
+.work-panel:hover .project-card__stage { border-color: hsl(var(--foreground) / 0.3); }
+
+.work-panel:hover .project-card__stage > :first-child {
+	transform: translateY(-0.4rem);
+	box-shadow: 0 2.25rem 3.5rem -1.75rem hsl(0 0% 0% / 0.55);
+}
+
+.work-panel__meta {
+	display: flex;
+	justify-content: space-between;
+	gap: 1rem;
+	padding-bottom: 0.75rem;
+	border-bottom: 1px solid hsl(var(--border));
+	font-family: var(--font-mono);
+	font-size: 0.7rem;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+	color: hsl(var(--muted-foreground));
+}
+
+/* The display face loosens up under the pointer: softer, and with its wonky letters (ADR 0084). */
+.work-panel__title {
+	margin-top: 1rem;
+	font-family: var(--font-serif);
+	font-size: clamp(2.25rem, 5vw, 4.75rem);
+	font-variation-settings: "SOFT" 0, "WONK" 0;
+	line-height: 0.98;
+	letter-spacing: -0.04em;
+	transition: font-variation-settings 600ms cubic-bezier(0.2, 0.7, 0.1, 1);
+}
+
+.work-panel:hover .work-panel__title { font-variation-settings: "SOFT" 100, "WONK" 1; }
+
+.work-panel__cta {
+	display: inline-flex;
+	gap: 0.5rem;
+	margin-top: 1.5rem;
+	padding-bottom: 0.25rem;
+	border-bottom: 1px solid var(--signal);
+	font-family: var(--font-mono);
+	font-size: 0.7rem;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+}
+
+.work-strip__end {
+	display: flex;
+	flex: 0 0 min(70%, 22rem);
+	scroll-snap-align: start;
+}
+
+.work-strip__end-link {
+	display: flex;
+	width: 100%;
+	flex-direction: column;
+	justify-content: flex-end;
+	padding: clamp(1.25rem, 2.5vw, 2rem);
+	border: 1px solid hsl(var(--border));
+	transition: border-color 300ms ease;
+}
+
+.work-strip__end-link:hover { border-color: var(--signal); }
+
+/* Counter and hairline only mean something while the strip runs sideways. */
+.work-strip__progress {
+	display: none;
+	align-items: center;
+	gap: 1rem;
+	font-family: var(--font-mono);
+	font-size: 0.75rem;
+	letter-spacing: 0.12em;
+	color: hsl(var(--muted-foreground));
+}
+
+.work-strip__rail {
+	display: block;
+	width: 8rem;
+	height: 1px;
+	background: hsl(var(--border));
+}
+
+.work-strip__rail i {
+	display: block;
+	height: 100%;
+	background: var(--signal);
+	transform: scaleX(0);
+	transform-origin: 0 50%;
+}
+
+@media (max-width: 480px) {
+	.work-strip { --work-inset: 1rem; }
+}
+
+@media (min-width: 768px) {
+	.work-strip__track {
+		display: grid;
+		gap: 5rem;
+		margin-top: 3.5rem;
+		overflow: visible;
+		scroll-snap-type: none;
+	}
+
+	.work-panel__card {
+		grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+		align-items: end;
+		gap: 3rem;
+	}
+
+	.work-strip[data-motion="on"] { height: calc(100svh + var(--work-run, 0px)); }
+
+	.work-strip[data-motion="on"] .work-strip__stage {
+		position: sticky;
+		top: 0;
+		display: flex;
+		height: 100svh;
+		flex-direction: column;
+		justify-content: center;
+		padding-top: 4.5rem;
+		overflow: hidden;
+	}
+
+	.work-strip[data-motion="on"] .work-strip__track {
+		display: flex;
+		width: max-content;
+		align-items: stretch;
+		gap: 6vw;
+		margin-top: clamp(1.5rem, 5svh, 3.5rem);
+		will-change: transform;
+	}
+
+	.work-strip[data-motion="on"] .work-panel { flex: 0 0 auto; width: min(78vw, 72rem); }
+
+	/* On short screens the picture gives way first, so title and role stay in view. */
+	.work-strip[data-motion="on"] .project-card__stage { width: min(100%, 90svh); justify-self: start; }
+
+	.work-strip[data-motion="on"] .work-strip__end { flex: 0 0 auto; width: min(36vw, 26rem); }
+
+	.work-strip[data-motion="on"] .work-strip__progress { display: flex; }
+}
+
 .editorial-list > * {
 	border-top: 1px solid hsl(var(--border));
 }
