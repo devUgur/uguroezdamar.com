@@ -1646,6 +1646,254 @@ html {
 	}
 }
 
+/*
+ * Case study (R4 phase 6): the title across the page, facts beside the reading, numbered chapters,
+ * the project's layers as a section drawing, and the next project as the ending.
+ */
+.case-study__title {
+	max-width: 14ch;
+	margin-top: 1.5rem;
+	font-family: var(--font-serif);
+	font-size: clamp(3rem, 9vw, 9rem);
+	line-height: 0.92;
+	letter-spacing: -0.05em;
+	text-wrap: balance;
+}
+
+.case-facts {
+	font-family: var(--font-mono);
+	font-size: 0.75rem;
+}
+
+.case-facts__row {
+	display: grid;
+	grid-template-columns: 5.5rem minmax(0, 1fr);
+	gap: 1rem;
+	padding-block: 0.9rem;
+	border-top: 1px solid hsl(var(--border));
+}
+
+.case-facts__row:last-child { border-bottom: 1px solid hsl(var(--border)); }
+
+.case-facts dt {
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+	color: hsl(var(--muted-foreground));
+}
+
+.case-facts dd { line-height: 1.6; }
+
+.case-chapters { margin-top: 2.5rem; }
+
+.case-chapters__link {
+	display: grid;
+	grid-template-columns: 1.75rem minmax(0, 1fr);
+	gap: 0.5rem;
+	align-items: baseline;
+	padding-block: 0.35rem;
+	font-family: var(--font-sans);
+	font-size: 0.85rem;
+	line-height: 1.4;
+	color: hsl(var(--muted-foreground));
+	transition: color 200ms ease;
+}
+
+.case-chapters__link:hover,
+.case-chapters__link[aria-current] { color: hsl(var(--foreground)); }
+
+.case-chapters__link[aria-current] > :first-child { color: var(--signal); }
+
+@media (min-width: 768px) {
+	.case-facts {
+		position: sticky;
+		top: 6rem;
+		max-height: calc(100svh - 7rem);
+		overflow-y: auto;
+		scrollbar-width: thin;
+	}
+}
+
+.case-contributions { margin-top: 1.5rem; }
+
+.case-contributions li {
+	display: grid;
+	grid-template-columns: 2.5rem minmax(0, 1fr);
+	gap: 1rem;
+	padding-block: 1.1rem;
+	border-top: 1px solid hsl(var(--border));
+}
+
+.case-contributions li > span {
+	padding-top: 0.4rem;
+	font-family: var(--font-mono);
+	font-size: 0.7rem;
+	color: var(--signal);
+}
+
+.case-contributions li > p { line-height: 1.75; }
+
+/* MDX chapters: each opens with a hairline and its number in the accent. */
+.case-study__body .article-prose { counter-reset: chapter; }
+
+.case-study__body .article-prose h2 {
+	counter-increment: chapter;
+	margin-top: 3.5em;
+	padding-top: 1.25rem;
+	border-top: 1px solid hsl(var(--border));
+	font-size: clamp(1.9rem, 3.4vw, 2.75rem);
+	scroll-margin-top: 6rem;
+}
+
+.case-study__body .article-prose h2::before {
+	display: block;
+	margin-bottom: 0.75rem;
+	content: counter(chapter, decimal-leading-zero);
+	font-family: var(--font-mono);
+	font-size: 0.7rem;
+	letter-spacing: 0.12em;
+	color: var(--signal);
+}
+
+/* The project's layers as a section drawing: plates on one assembly axis, each pulled a little further out. */
+.case-layers {
+	margin-top: 5rem;
+	padding-top: 1.25rem;
+	border-top: 1px solid hsl(var(--foreground) / 0.25);
+}
+
+.case-layers__stack {
+	position: relative;
+	display: grid;
+	gap: 0.75rem;
+	margin-top: 2rem;
+	padding-left: 2.25rem;
+}
+
+.case-layers__stack::before {
+	position: absolute;
+	top: 0.5rem;
+	bottom: 0.5rem;
+	left: 0.75rem;
+	content: "";
+	border-left: 1px dashed var(--signal);
+}
+
+.case-layers__plate {
+	position: relative;
+	display: grid;
+	grid-template-columns: 2rem minmax(0, 1fr);
+	gap: 0.5rem 1rem;
+	align-items: baseline;
+	padding: 1rem 1.1rem;
+	border: 1px solid hsl(var(--foreground) / 0.25);
+	background: hsl(var(--surface));
+}
+
+.case-layers__plate::before {
+	position: absolute;
+	top: 1.6rem;
+	left: -1.5rem;
+	width: 1.5rem;
+	content: "";
+	border-top: 1px solid var(--signal);
+}
+
+.case-layers__depth {
+	font-family: var(--font-mono);
+	font-size: 0.7rem;
+	color: var(--signal);
+}
+
+.case-layers__name {
+	font-family: var(--font-serif);
+	font-size: 1.35rem;
+	line-height: 1.2;
+}
+
+.case-layers__parts {
+	display: flex;
+	flex-wrap: wrap;
+	grid-column: 2;
+	gap: 0.4rem;
+}
+
+.case-layers__part {
+	padding: 0.2rem 0.5rem;
+	border: 1px solid hsl(var(--border));
+	background: hsl(var(--background));
+	font-family: var(--font-mono);
+	font-size: 0.68rem;
+}
+
+.case-layers__part--live {
+	border-color: var(--signal);
+	color: var(--signal);
+}
+
+@media (min-width: 768px) {
+	.case-layers__plate {
+		grid-template-columns: 2rem 9rem minmax(0, 1fr);
+		align-items: center;
+	}
+
+	.case-layers__parts { grid-column: auto; }
+	.case-layers__plate:nth-child(2) { margin-left: 1rem; }
+	.case-layers__plate:nth-child(3) { margin-left: 2rem; }
+	.case-layers__plate:nth-child(4) { margin-left: 3rem; }
+	.case-layers__plate:nth-child(5) { margin-left: 4rem; }
+}
+
+.case-next {
+	margin-top: clamp(5rem, 10vw, 9rem);
+	padding-block: clamp(3rem, 6vw, 5rem) clamp(1rem, 3vw, 2rem);
+	border-top: 1px solid hsl(var(--border));
+}
+
+.case-next__card {
+	position: relative;
+	margin-top: 1.25rem;
+}
+
+.case-next__title {
+	font-family: var(--font-serif);
+	font-size: clamp(2.75rem, 8vw, 8rem);
+	line-height: 0.95;
+	letter-spacing: -0.05em;
+}
+
+.case-next__arrow {
+	display: inline-block;
+	transition: transform 400ms cubic-bezier(0.2, 0.7, 0.1, 1);
+}
+
+.case-next__card:hover .case-next__arrow { transform: translateX(0.2em); }
+
+.case-next__visual {
+	max-width: 56rem;
+	margin-top: 2.5rem;
+}
+
+.case-next__card:hover .project-card__stage > :first-child {
+	transform: translateY(-0.4rem);
+	box-shadow: 0 2.25rem 3.5rem -1.75rem hsl(0 0% 0% / 0.55);
+}
+
+@keyframes case-plate {
+	from { opacity: 0; transform: translateX(-1.5rem); }
+	to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	@supports (animation-timeline: view()) {
+		/* The plates slide onto their axis one after another as the drawing scrolls in. */
+		.case-layers__plate {
+			animation: case-plate 1ms cubic-bezier(0.2, 0.7, 0.1, 1) both;
+			animation-timeline: view();
+			animation-range: entry 10% entry 90%;
+		}
+	}
+}
+
 /* ---- Cross-section: an exploded assembly drawing of one product ---- */
 
 .xs-stack {

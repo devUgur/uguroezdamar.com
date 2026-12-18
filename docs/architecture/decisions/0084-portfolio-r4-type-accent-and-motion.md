@@ -54,3 +54,7 @@ Die Arbeitsstrecke (`Work`, `WorkPanel`, `WorkStripMotion`) zeigt die hervorgeho
 ## Phase 5, Footer und Profil (18.12.2026)
 
 Der Footer (`SiteFooter`) endet jede Seite mit drei Linkspalten und dem Namen in Fraunces über die volle Breite; die Schnittlinie in `signal` zieht sich beim Hineinscrollen per CSS (`animation-timeline: view()`) hindurch, ohne JavaScript. `/about` und `/education` setzen Stationen als Zeilen mit den Jahren in Fraunces; die Arbeitsbereiche (`Capabilities`) stehen jetzt auf `/about` statt auf der Startseite, und jede dieser Seiten endet mit einem großen Weiterlesen-Link (`NextPage`).
+
+## Phase 6, Fallstudien (18.12.2026)
+
+Die Vorlage liegt im Feature `case-study` und gilt für EN und DE: Titel in Fraunces über die Seitenbreite, Bild bzw. Live-Auslieferung, daneben die Steckbrief-Leiste (Rolle, Zeitraum, Status, Stack, Links), die auf breiten Bildschirmen beim Lesen stehen bleibt und die Kapitel verlinkt. Kapitel sind die `##`-Überschriften der MDX; `MdxHeading2` gibt ihnen Anker, `chapters()` liest dieselben Anker aus dem Quelltext, `ChapterNav` markiert das gelesene Kapitel (IntersectionObserver, ohne Bibliothek). Der Querschnitt im Kleinen ordnet nur die im Frontmatter genannten Technologien Schichten zu (`src/content/layers.ts`). Am Ende steht das nächste Projekt der Liste; Titel und Bild tragen dieselben View-Transition-Namen wie auf seiner Seite.
