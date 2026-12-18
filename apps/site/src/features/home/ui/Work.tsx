@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { getFeaturedProjects, getProjects } from "@/src/content/projects";
 import { type Locale } from "@/src/features/navigation/copy";
+import { ProjectPanel } from "@/src/components/public/ProjectPanel";
 import { ProjectIndex } from "./ProjectIndex";
-import { WorkPanel } from "./WorkPanel";
 import { WorkStripMotion } from "./WorkStripMotion";
 
 const TEXT = {
@@ -75,7 +75,7 @@ export async function Work({ number, locale = "en" }: { number: string; locale?:
             {header}
             <ol className="work-strip__track" data-work-track>
               {projects.map((project, index) => (
-                <WorkPanel key={project.slug} project={project} index={index} total={projects.length} preload={index === firstCoverIndex} locale={locale} />
+                <ProjectPanel key={project.slug} project={project} index={index} total={projects.length} preload={index === firstCoverIndex} locale={locale} />
               ))}
               <li className="work-strip__end">
                 <Link href={allHref} className="work-strip__end-link focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">

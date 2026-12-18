@@ -17,7 +17,7 @@ export default async function BlogPage() {
           <p className="font-serif text-2xl text-foreground">No articles published yet.</p>
         </div>
       ) : (
-        <div className="project-grid mt-12">
+        <div className="post-list">
           {posts.map((post) => (
             <PostCard key={post.slug} post={post} />
           ))}

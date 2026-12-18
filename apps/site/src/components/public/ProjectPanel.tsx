@@ -13,10 +13,11 @@ const TEXT = {
 } as const;
 
 /**
- * One project on the work strip: its running deployment or cover large, then number, title in the
- * display face and the role in one line. The title link covers the whole panel.
+ * One project as a panel: its running deployment or cover large, then number, title in the display face and the
+ * role in one line. The title link covers the whole panel. The home page's work strip runs them sideways, the
+ * project index lists them.
  */
-export function WorkPanel({ project, index, total, preload, locale = "en" }: { project: Project; index: number; total: number; preload: boolean; locale?: Locale }) {
+export function ProjectPanel({ project, index, total, preload, locale = "en" }: { project: Project; index: number; total: number; preload: boolean; locale?: Locale }) {
   const href = `${locale === "de" ? "/de" : ""}/projects/${project.slug}`;
   const period = formatPeriod(project.period, locale);
   const number = (value: number) => String(value).padStart(2, "0");
