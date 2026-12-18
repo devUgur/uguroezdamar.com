@@ -642,37 +642,6 @@ html {
 	gap: 3.5rem;
 }
 
-.hero-surface {
-	position: relative;
-	isolation: isolate;
-}
-
-.hero-surface::before {
-	position: absolute;
-	z-index: -1;
-	top: 7%;
-	right: 0;
-	bottom: 12%;
-	left: 34%;
-	background-image:
-		linear-gradient(to right, hsl(var(--border) / 0.3) 1px, transparent 1px),
-		linear-gradient(to bottom, hsl(var(--border) / 0.3) 1px, transparent 1px);
-	background-size: 3.5rem 3.5rem;
-	content: "";
-	mask-image: linear-gradient(to right, transparent, black 22%, black 82%, transparent);
-	pointer-events: none;
-}
-
-.hero-title-line {
-	width: fit-content;
-	max-width: 100%;
-	transition: color 180ms ease;
-}
-
-.hero-title-line:hover {
-	color: hsl(var(--muted-foreground));
-}
-
 .editorial-list > * {
 	border-top: 1px solid hsl(var(--border));
 }
@@ -746,7 +715,6 @@ html {
 
 @media (max-width: 480px) {
 	.site-container { width: calc(100% - 2rem); }
-	.hero-surface::before { left: 18%; opacity: 0.55; background-size: 2.75rem 2.75rem; }
 }
 
 /*
@@ -779,26 +747,6 @@ html {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-	/* Hero: each headline line slides up out of its own mask, then the rest follows. */
-	.hero-title-line {
-		overflow: clip;
-		/* Room for descenders inside the mask, without changing the line spacing. */
-		padding-bottom: 0.12em;
-		margin-bottom: -0.12em;
-	}
-	.hero-title-line__inner {
-		animation: line-up 1s cubic-bezier(0.16, 1, 0.3, 1) both;
-	}
-	.hero-title-line:nth-child(2) .hero-title-line__inner { animation-delay: 110ms; }
-	.hero-title-line:nth-child(3) .hero-title-line__inner { animation-delay: 220ms; }
-
-	.hero-enter { animation: rise-in 0.9s cubic-bezier(0.2, 0.7, 0.1, 1) both; }
-	.hero-enter--1 { animation-delay: 60ms; }
-	.hero-enter--2 { animation-delay: 300ms; }
-	.hero-enter--3 { animation-delay: 400ms; }
-	.hero-enter--4 { animation-delay: 500ms; }
-	.hero-enter--5 { animation-delay: 650ms; }
-
 	@supports (animation-timeline: view()) {
 		/* Sections and cards rise as they enter the viewport; what is already visible stays put. */
 		.reveal,
@@ -1136,67 +1084,6 @@ html {
 	.project-index__row:hover .project-index__title { translate: none; }
 	.project-index__row::after { transition: none; }
 	.project-index__preview { scale: 1; rotate: none; transition: opacity 150ms ease; }
-}
-
-/*
- * Hero role: the words share one grid cell inside a mask and roll through once, stopping on the
- * last one. Without motion only the last word shows. The caret after the code line blinks a few
- * times while the line decodes, then goes away.
- */
-.role-roll {
-	display: inline-grid;
-	overflow: clip;
-	padding-bottom: 0.12em;
-	margin-bottom: -0.12em;
-}
-
-.role-roll__word {
-	grid-area: 1 / 1;
-}
-
-.role-roll__word:not(:last-child),
-.hero-caret {
-	visibility: hidden;
-}
-
-@keyframes roll-in {
-	from { transform: translateY(115%); }
-	to { transform: none; }
-}
-
-@keyframes roll-out {
-	from { transform: none; }
-	to { transform: translateY(-115%); }
-}
-
-@keyframes caret-blink {
-	0% { opacity: 1; }
-	50% { opacity: 0; }
-	100% { opacity: 0; }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-	.role-roll__word:not(:last-child),
-	.hero-caret {
-		visibility: visible;
-	}
-
-	/* In and out share one curve, so the leaving word and the next one move as a single strip. */
-	.role-roll__word {
-		animation:
-			roll-in 600ms cubic-bezier(0.76, 0, 0.24, 1) both,
-			roll-out 600ms cubic-bezier(0.76, 0, 0.24, 1) forwards;
-	}
-	.role-roll__word:nth-child(1) { animation-delay: 450ms, 1150ms; }
-	.role-roll__word:nth-child(2) { animation-delay: 1150ms, 1850ms; }
-	.role-roll__word:nth-child(3) { animation-delay: 1850ms, 2550ms; }
-	.role-roll__word:last-child {
-		animation: roll-in 600ms cubic-bezier(0.76, 0, 0.24, 1) 2550ms both;
-	}
-
-	.hero-caret {
-		animation: caret-blink 0.8s steps(1, end) 1.9s 4 both;
-	}
 }
 
 /*

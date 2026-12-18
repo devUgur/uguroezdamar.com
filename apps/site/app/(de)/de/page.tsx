@@ -1,13 +1,15 @@
 import profile from "@/content/profile.de";
 import { hasAbout, hasEducation } from "@/src/content/profile";
-import { Hero, Work, Capabilities, Contact } from "@/src/features/home";
+import { Hero, CrossSection, Work, Capabilities, Contact } from "@/src/features/home";
+import { getFeaturedProjects } from "@/src/content/projects";
 import { About, Education } from "@/src/features/marketing";
 import type { Metadata } from "next";
 import { PageTransition } from "@/src/components/public/PageTransition";
 
 export const metadata: Metadata = { title: { absolute: "Ugur Özdamar — Softwareentwicklung" }, alternates: { canonical: "/de", languages: { en: "/", de: "/de" } } };
 
-export default function GermanHomePage() {
+export default async function GermanHomePage() {
+  const crossSection = (await getFeaturedProjects({ locale: "de" })).find((project) => project.cover);
   const sections = [
     { key: "work", Section: Work, shown: true },
     { key: "capabilities", Section: Capabilities, shown: true },
@@ -16,5 +18,5 @@ export default function GermanHomePage() {
     { key: "contact", Section: Contact, shown: true },
   ].filter((section) => section.shown);
 
-  return <PageTransition><Hero locale="de" />{sections.map(({ key, Section }, index) => <Section key={key} number={String(index + 2).padStart(2, "0")} locale="de" />)}</PageTransition>;
+  return <PageTransition><Hero locale="de" />{crossSection ? <CrossSection project={crossSection} locale="de" /> : null}{sections.map(({ key, Section }, index) => <Section key={key} number={String(index + 2).padStart(2, "0")} locale="de" />)}</PageTransition>;
 }

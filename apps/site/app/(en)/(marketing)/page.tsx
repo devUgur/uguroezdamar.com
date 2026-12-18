@@ -1,7 +1,7 @@
 import profile from "@/content/profile";
 import { hasAbout, hasEducation } from "@/src/content/profile";
 import { getFeaturedProjects } from "@/src/content/projects";
-import { Hero, Work, Capabilities, Contact } from "@/src/features/home";
+import { Hero, CrossSection, Work, Capabilities, Contact } from "@/src/features/home";
 import { About, Education } from "@/src/features/marketing";
 import type { Metadata } from "next";
 import { PageTransition } from "@/src/components/public/PageTransition";
@@ -15,7 +15,10 @@ export const metadata: Metadata = {
 export default async function HomePage() {
   // Project drafts are visible in local development only, never in a production
   // build. Avoid promoting an empty "Selected work" section on the public site.
-  const hasFeaturedWork = (await getFeaturedProjects()).length > 0;
+  const featured = await getFeaturedProjects();
+  const hasFeaturedWork = featured.length > 0;
+  // The cross-section takes apart the first featured project that has an approved cover.
+  const crossSection = featured.find((project) => project.cover);
   const sections = [
     { key: "work", Section: Work, shown: hasFeaturedWork },
     { key: "capabilities", Section: Capabilities, shown: true },
@@ -27,6 +30,7 @@ export default async function HomePage() {
   return (
     <PageTransition>
       <Hero />
+      {crossSection ? <CrossSection project={crossSection} /> : null}
       {sections.map(({ key, Section }, index) => (
         <Section key={key} number={String(index + 2).padStart(2, "0")} />
       ))}
