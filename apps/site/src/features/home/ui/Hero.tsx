@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { type Locale } from "@/src/features/navigation";
 import { BlueprintLens } from "./BlueprintLens";
+import { KineticName } from "./KineticName";
 
 const TEXT = {
   en: {
@@ -36,6 +37,7 @@ export function Hero({ locale = "en" }: { locale?: Locale }) {
 
   return (
     <BlueprintLens cue={text.cue} toggle={text.toggle} className="xs-root xs-intro relative flex min-h-[calc(100svh-5rem)] flex-col justify-center overflow-x-clip">
+      <KineticName />
       <div className="xs-grid" data-lens-layer aria-hidden="true"><div className="site-container xs-grid__columns" /></div>
       <div className="site-container">
         <p className="xs-fade xs-fade--1 mb-6 font-mono text-xs uppercase tracking-[0.16em] text-muted-foreground sm:text-sm">

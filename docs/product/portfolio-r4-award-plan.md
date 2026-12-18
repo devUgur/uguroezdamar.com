@@ -1,6 +1,6 @@
 # R4 — Portfolio auf Award-Niveau: Recherche, Audit und Plan
 
-**Status:** Phase 0 entschieden (18.12.2026: Variante A mit Signal-Zinnober, [ADR 0084](../architecture/decisions/0084-portfolio-r4-type-accent-and-motion.md) angenommen). Phase 1 gebaut: Fraunces, Mona Sans, Token `signal`, `MotionProvider` mit GSAP und Lenis. Intro und Querschnitt (Phasen 2 und 3) stehen als erste Fassung auf der Startseite · **Owner:** Ugur Özdamar · **Stand:** 18.12.2026
+**Status:** Phase 0 entschieden (18.12.2026: Variante A mit Signal-Zinnober, [ADR 0084](../architecture/decisions/0084-portfolio-r4-type-accent-and-motion.md) angenommen). Phase 1 gebaut: Fraunces, Mona Sans, Token `signal`, `MotionProvider` mit GSAP und Lenis. Phase 2 gebaut: aufgeschnittener Name mit Blaupausen-Lupe, dazu die Achsen von Fraunces, die auf Scrollen und Zeiger reagieren (`KineticName`). Der Querschnitt (Phase 3) steht als erste Fassung auf der Startseite · **Owner:** Ugur Özdamar · **Stand:** 18.12.2026
 
 Dieser Plan baut auf [R2 Editorial Engineering](r2-design-brief.md), [R3 Redesign](portfolio-r3-redesign.md) und [R3 Erfahrung](portfolio-r3-experience-plan.md) auf. Er ändert nichts an den Inhaltsregeln: keine erfundenen Projekte, Kunden, Kennzahlen oder Screenshots, Drafts nur lokal und in Vorschauen.
 

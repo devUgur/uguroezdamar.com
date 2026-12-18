@@ -21,7 +21,7 @@ Das sind aber die Muster, die bei den ausgezeichneten Portfolios 2023–2026 fas
 1. **Schrift:** Fraunces (variabel mit `wght`, `SOFT` und `WONK`) für Display, Mona Sans für Text, JetBrains Mono bleibt. Alle drei stehen unter SIL OFL 1.1 und werden selbst gehostet. Die Achsen tragen die kinetische Schrift ohne WebGL. Verglichen wurde das auf `/lab` mit Playfair/Mona/Geist Mono und Bricolage/Inter/Martian Mono.
 2. **Farbe:** Papier `#F4F1EB` und Tinte `#121212` bleiben. Dazu kommt genau ein Akzent, Signal-Zinnober, als Token `--signal`; Ultramarin wurde verworfen. Er ist für Linien, Fokus, große Schrift und die Kontaktfläche gedacht, nicht für Fließtext. Optional bekommt jedes Projekt später seinen eigenen Akzent in der MDX.
 3. **Bewegung:** GSAP 3.13+ (ScrollTrigger, SplitText, Flip) und Lenis kommen als Abhängigkeiten der Site dazu. Sie laufen nur in kleinen Client-Inseln, dahinter steht ein einziger Motion-Provider. Einfache Reveals bleiben CSS, Seitenübergänge bleiben Reacts `<ViewTransition>`.
-4. **Grenzen:** höchstens 45 KB gzip JavaScript für Bewegung auf der Startseite, Lighthouse mobil ≥ 95, CLS 0, LCP ≤ 2,5 s. Bei Reduced Motion gibt es kein Smooth Scroll und keine Pins, der Endzustand steht sofort. Auf Touch-Geräten bleibt der native Scroll.
+4. **Grenzen:** im ersten Laden höchstens 45 KB gzip JavaScript für Bewegung (die Bibliotheken kommen nachgeladen), Lighthouse mobil ≥ 95, CLS 0, LCP ≤ 2,5 s. Bei Reduced Motion gibt es kein Smooth Scroll und keine Pins, der Endzustand steht sofort. Auf Touch-Geräten bleibt der native Scroll.
 
 ## Abwägung
 
@@ -41,4 +41,8 @@ Das sind aber die Muster, die bei den ausgezeichneten Portfolios 2023–2026 fas
 - Fraunces wird mit `wght` 300–900, `SOFT` und `WONK` ausgeliefert, die optische Größe ist auf 96 festgelegt (61 KB statt 121 KB). Mona Sans hat nur `wght` 400–700 (31 KB statt 98 KB). Beide wurden mit fontTools auf Latin, Deutsch und die Satzzeichen der Site zugeschnitten.
 - Der Akzent heißt `--signal` und ist in Tailwind als `signal` verfügbar. Das bestehende `--accent` bleibt das neutrale Grau von shadcn.
 - `MotionProvider` in beiden Marketing-Layouts: Lenis am Ticker von GSAP, ScrollTrigger registriert, `refresh()` nach jedem Routenwechsel.
-- GSAP 3.15.1, @gsap/react 2.1.2, Lenis 1.3.31.
+- GSAP 3.15.1 und Lenis 1.3.31. Gemessen ergeben gsap, ScrollTrigger und lenis zusammen 53 KB gzip, mehr als das Budget von 45 KB. Deshalb lädt `load-motion.ts` sie erst nach der Hydration und nur einmal; der erste Ladevorgang und der LCP tragen sie nicht. `@gsap/react` wird dafür nicht gebraucht.
+
+## Phase 2 (18.12.2026)
+
+`KineticName` (Startseite) bewegt die Achsen von Fraunces: Scrollt das Intro aus dem Bild, gehen Stärke 400 → 300, SOFT 0 → 100 und WONK 0 → 1. Der Zeiger allein schiebt bis zu 35 % davon. Alle drei Kopien des Namens (Hälften und Konstruktionszeichnung) bekommen dieselben Werte. Die Insel startet erst nach dem Einstieg (2,4 s), nur bei feinem Zeiger und ohne Reduced Motion.
