@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getFeaturedProjects, getProjects } from "@/src/content/projects";
 import { type Locale } from "@/src/features/navigation/copy";
 import { ProjectPanel } from "@/src/components/public/ProjectPanel";
+import { NAV_FORWARD } from "@/src/components/public/PageTransition";
 import { ProjectIndex } from "./ProjectIndex";
 import { WorkStripMotion } from "./WorkStripMotion";
 
@@ -65,7 +66,7 @@ export async function Work({ number, locale = "en" }: { number: string; locale?:
           <div className="site-container mt-10 border-y border-border py-8 md:py-10">
             <p className="text-lg">{text.empty}</p>
             <p className="mt-2 text-sm text-muted-foreground">{text.emptyHint}</p>
-            <Link href={allHref} className={`${linkClass} mt-5`}>{text.emptyLink} <span aria-hidden="true">↗</span></Link>
+            <Link href={allHref} transitionTypes={NAV_FORWARD} className={`${linkClass} mt-5`}>{text.emptyLink} <span aria-hidden="true">↗</span></Link>
           </div>
         </>
       ) : (
@@ -78,7 +79,7 @@ export async function Work({ number, locale = "en" }: { number: string; locale?:
                 <ProjectPanel key={project.slug} project={project} index={index} total={projects.length} preload={index === firstCoverIndex} locale={locale} />
               ))}
               <li className="work-strip__end">
-                <Link href={allHref} className="work-strip__end-link focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
+                <Link href={allHref} transitionTypes={NAV_FORWARD} className="work-strip__end-link focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
                   <span className="font-mono text-xs uppercase tracking-[0.14em] text-muted-foreground">{String(all.length).padStart(2, "0")} · {text.end}</span>
                   <span className="mt-4 block font-serif text-4xl leading-none tracking-tight md:text-6xl">{text.browse} <span className="text-signal" aria-hidden="true">↗</span></span>
                 </Link>
