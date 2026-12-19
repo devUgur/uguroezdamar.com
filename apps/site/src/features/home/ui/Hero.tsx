@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { NAV_FORWARD } from "@/src/components/public/PageTransition";
 import { type Locale } from "@/src/features/navigation";
 import { BlueprintLens } from "./BlueprintLens";
 import { KineticName } from "./KineticName";
@@ -73,12 +74,14 @@ export function Hero({ locale = "en" }: { locale?: Locale }) {
           <div data-spec="nav · Link × 2" className="flex flex-wrap items-center gap-x-8 gap-y-3 font-mono text-[13px] uppercase tracking-[0.08em]">
             <Link
               href={`${base}/projects`}
+              transitionTypes={NAV_FORWARD}
               className="inline-flex min-h-11 items-center gap-3 rounded-sm border border-foreground/80 px-5 text-foreground transition-colors hover:bg-foreground hover:text-background focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
             >
               {text.projects}
             </Link>
             <Link
               href={`${base}/contact`}
+              transitionTypes={NAV_FORWARD}
               className="inline-flex min-h-11 items-center gap-2 text-foreground/75 underline-offset-8 transition-colors hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
             >
               {text.contact} <span aria-hidden="true">→</span>

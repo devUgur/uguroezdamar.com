@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { NAV_FORWARD } from "@/src/components/public/PageTransition";
 import { type Locale } from "@/src/features/navigation/copy";
 
 const TEXT = {
@@ -54,6 +55,7 @@ export function Principles({ number, locale = "en" }: { number: string; locale?:
         </ol>
         <Link
           href={text.href}
+          transitionTypes={NAV_FORWARD}
           className="mt-14 inline-flex min-h-11 items-center gap-2 font-mono text-[13px] uppercase tracking-[0.08em] text-foreground/75 underline-offset-8 transition-colors hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring md:mt-20"
         >
           {text.more} <span aria-hidden="true">→</span>

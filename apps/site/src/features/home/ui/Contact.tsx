@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { NAV_FORWARD } from "@/src/components/public/PageTransition";
 import { type Locale } from "@/src/features/navigation/copy";
 import { LocalTime } from "./LocalTime";
 
@@ -44,6 +45,7 @@ export function Contact({ number, locale = "en" }: { number: string; locale?: Lo
 
         <Link
           href={text.href}
+          transitionTypes={NAV_FORWARD}
           className="contact-cta group mt-10 inline-flex items-baseline font-mono text-sm uppercase tracking-[0.12em] focus-visible:outline-2 focus-visible:outline-offset-8 focus-visible:outline-current md:mt-14 md:text-base"
         >
           <span className="contact-cta__label">{text.cta}</span>
