@@ -1,14 +1,44 @@
 import type { ChatMessage } from "../models/port.ts";
 
 /**
- * What a model sees of a thread (plan stage 2). The run in progress goes in whole and unchanged, so the provider's
- * prompt cache keeps working from step to step. Earlier runs shrink to a running summary plus the last few
+ * What a model sees of a thread (plan stage 2). The run in progress goes in with its calls and answers unchanged; its
+ * old tool results settle in blocks (settleOldResults), so the provider's prompt cache keeps working between them.
+ * Earlier runs shrink to a running summary plus the last few
  * messages, with their tool results cut short: the agent can call the tool again if it needs the full text.
  */
 export const PRIOR_MESSAGES = 10;
 export const PRIOR_TOOL_CHARS = 600;
 /** Earlier messages beyond the kept tail before a new summary is worth a model call. */
 export const SUMMARIZE_AFTER = 8;
+
+/**
+ * Tool results of the run in progress that stay whole (efficiency plan E11). Older ones shrink to their beginning:
+ * every step sends the whole run again, so a file read at step 3 was paid for at each of the twenty steps after it
+ * (12.12.2026: failed developer runs averaged 664,000 input tokens, some over a million).
+ */
+export const LIVE_TOOL_RESULTS = 8;
+/** Results settle in blocks, so the prefix of the conversation changes rarely and the provider's cache keeps working. */
+export const SETTLE_BLOCK = 4;
+/** A result this short stays as it is; a settled one keeps this much of its beginning. */
+export const SETTLE_FROM_CHARS = 1_200;
+export const SETTLED_CHARS = 300;
+
+/** The messages of the run in progress with its old tool results settled. Calls and answers stay untouched. */
+export function settleOldResults(messages: ChatMessage[]): ChatMessage[] {
+  const results = messages.filter((message) => message.role === "tool").length;
+  const settle = Math.floor(Math.max(0, results - LIVE_TOOL_RESULTS) / SETTLE_BLOCK) * SETTLE_BLOCK;
+  if (!settle) return messages;
+  const names = new Map(messages.flatMap((message) => message.toolCalls ?? []).map((call) => [call.id, call.name]));
+  let seen = 0;
+  return messages.map((message) => {
+    if (message.role !== "tool") return message;
+    seen += 1;
+    const text = message.content ?? "";
+    if (seen > settle || text.length <= SETTLE_FROM_CHARS) return message;
+    const tool = names.get(message.toolCallId ?? "") ?? "einem Werkzeug";
+    return { ...message, content: `[Älteres Ergebnis von ${tool}, auf den Anfang gekürzt (${text.length} Zeichen im Original). Brauchst du den Inhalt wieder, etwa um die Datei vollständig zu schreiben, lies ihn erneut; schreibe nichts aus der Erinnerung.]\n${text.slice(0, SETTLED_CHARS)}…` };
+  });
+}
 
 export interface StoredMessage extends ChatMessage {
   id: number;
@@ -22,7 +52,7 @@ export interface ThreadSummary {
 
 export function buildContext(messages: StoredMessage[], runFrom: number, summary: ThreadSummary | null, workingMemory?: string | null): ChatMessage[] {
   const prior = messages.filter((message) => message.id < runFrom);
-  const current = messages.filter((message) => message.id >= runFrom).map(strip);
+  const current = settleOldResults(messages.filter((message) => message.id >= runFrom).map(strip));
   const tail = prior.slice(-PRIOR_MESSAGES).map((message) => (message.role === "tool" ? { ...strip(message), content: shorten(message.content) } : strip(message)));
   // A window must not open with tool results whose call fell outside it.
   while (tail.length && tail[0]?.role === "tool") tail.shift();

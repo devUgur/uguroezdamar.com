@@ -3,9 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { AgentsApiError, agentsApi, agentsApiOrigin, isAgentsApiId } from "@/src/adapters/agents-api";
 import { getCurrentSession } from "@/src/adapters/session";
+import { isMode, type Mode } from "@/src/lib/mode";
 import { fetchOfficeBoard } from "./queries";
 import { addressOf } from "./person";
-import type { AgentConfig, AgentEvent, AgentMemory, AgentSettings, AgentSettingsForm, AgentSummary, ChatView, EnvironmentOverview, ModelCatalog, AutonomyLevel, ModelChoice, NewTask, OfficeBoard, OfficePlan, OfficeSnapshot, SentTo, TaskEnvironments, TaskPatch, Thread, ThreadDetail } from "./types";
+import type { AgentConfig, AgentEvent, AgentMemory, AgentSettings, AgentSettingsForm, AgentSummary, ChatView, EnvironmentOverview, ModelCatalog, AutonomyLevel, ModelChoice, NewTask, OfficeBoard, OfficePlan, OfficeSnapshot, OrderTrail, SentTo, TaskEnvironments, TaskPatch, Thread, ThreadDetail, TimelineEntry } from "./types";
 
 export interface ActionResult {
   ok: boolean;
@@ -268,6 +269,16 @@ export async function liveTicket(): Promise<string> {
   return ticket;
 }
 
+/** What became of one message of the owner: its tickets, pull requests and runs. */
+export async function loadOrderTrail(orderId: number): Promise<{ ok: true; trail: OrderTrail } | { ok: false; error: string }> {
+  try {
+    if (!Number.isSafeInteger(orderId) || orderId < 1) throw new Error("Ungültiger Auftrag.");
+    return { ok: true, trail: await agentsApi<OrderTrail>(`/api/usage/orders/${orderId}`, await actor()) };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "Die Spur ließ sich nicht laden." };
+  }
+}
+
 /** Current shared figure positions; the caller's 3D camera never leaves this browser. */
 export async function loadOfficeState(): Promise<{ ok: true; snapshot: OfficeSnapshot } | { ok: false; error: string }> {
   try {
@@ -314,8 +325,10 @@ export async function loadActivity(of: { agentId?: string; seatId?: string; proj
   }
   if (beforeId) query.set("before", String(Math.max(1, Math.floor(beforeId))));
   const events = await agentsApi<AgentEvent[]>(`/api/events?${query}`, who);
-  // An API from before these filters answers with everything.
-  return events.filter((event) => event.agentId && (!of.agentId || event.agentId === of.agentId) && (!of.projectId || event.projectId === of.projectId));
+  // An API from before these filters answers with everything. The autopilot's moves belong to a project, not an agent:
+  // they are part of everybody's history, not of one agent's or one workplace's.
+  const autopilot = (event: AgentEvent) => event.type === "autopilot" && !of.agentId && !of.seatId;
+  return events.filter((event) => (event.agentId || autopilot(event)) && (!of.agentId || event.agentId === of.agentId) && (!of.projectId || event.projectId === of.projectId));
 }
 
 /** Settings form of an agent: its stored settings, the models it may use and whether the viewer may change them. */
@@ -352,6 +365,16 @@ export async function refreshOfficeBoard(): Promise<OfficeBoard> {
 }
 
 const TASK_ID = /^[0-9a-f-]{36}$/i;
+
+/** Everything recorded about one ticket, oldest first. */
+export async function loadTaskTimeline(taskId: string): Promise<{ ok: true; entries: TimelineEntry[] } | { ok: false; error: string }> {
+  try {
+    if (!TASK_ID.test(taskId)) throw new Error("Ungültige Aufgabe.");
+    return { ok: true, entries: await agentsApi<TimelineEntry[]>(`/api/tasks/${taskId}/timeline`, await actor()) };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "Der Verlauf ließ sich nicht laden." };
+  }
+}
 
 /** Board: status, assignee, priority or the owner's acceptance. The API enforces the allowed transitions. */
 export async function updateTask(taskId: string, patch: TaskPatch): Promise<ActionResult> {
@@ -450,13 +473,13 @@ export async function createTask(input: NewTask): Promise<ActionResult> {
 
 const LEVELS: AutonomyLevel[] = ["manual", "balanced", "high", "max"];
 
-/** How independently the agents work in a project (ADR 0040, P2). Only the owner; the API checks the version. */
-export async function setProjectAutonomy(projectId: string, level: AutonomyLevel, version: number): Promise<ActionResult> {
+/** How a project runs (structure plan S1): the API writes the autopilot's switch and the level together. Only the owner. */
+export async function setProjectMode(projectId: string, mode: Mode): Promise<ActionResult> {
   try {
     const access = await organizationAccess();
-    if (!access.canManage) return { ok: false, error: "Nur der Owner legt die Autonomie fest." };
-    if (!isProjectId(projectId) || !LEVELS.includes(level)) return { ok: false, error: "Ungültige Angabe." };
-    await agentsApi(`/api/projects/${projectId}/policy`, access.actor, { method: "PUT", body: { level, version }, scopes: ["organization:write"] });
+    if (!access.canManage) return { ok: false, error: "Nur der Owner legt die Betriebsart fest." };
+    if (!isProjectId(projectId) || !isMode(mode)) return { ok: false, error: "Ungültige Angabe." };
+    await agentsApi(`/api/projects/${projectId}/mode`, access.actor, { method: "PUT", body: { mode }, scopes: ["organization:write"] });
     return { ok: true };
   } catch (error) {
     return failure(error);

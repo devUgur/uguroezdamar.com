@@ -6,6 +6,8 @@ import { fileMachinePlan } from "../apps/api/src/nodes/plan.ts";
 import { patchProblems, planText, refOf } from "../apps/api/src/work/plan-patch.ts";
 import type { PlanTicket, PlanView } from "../apps/api/src/work/plan.ts";
 import { machineReviewRules, type PlanPatch, patchIn } from "../apps/api/src/workflow/review.ts";
+import { toolByName } from "../apps/api/src/tools/registry.ts";
+import type { ToolContext } from "../apps/api/src/tools/port.ts";
 import { apiHarness, sign, WEBHOOK_SECRET } from "./_helpers/api-env.ts";
 
 /**
@@ -28,7 +30,7 @@ const PLAN: PlanView = {
 };
 const r = (n: number) => refOf(id(n));
 const add = (key: string, sprint: string, dependsOn: string[] = []) => ({
-  op: "add" as const, key, epic: r(90), sprint, title: `Neu ${key}`, kind: "story" as const, description: "Was fehlt, mit Tests.", acceptanceCriteria: ["klappt"], points: 2, dependsOn, areas: ["src/"],
+  op: "add" as const, key, epic: r(90), sprint, title: `Neu ${key}`, kind: "story" as const, description: "Was fehlt, mit Tests.", acceptanceCriteria: ["klappt"], claims: [{ when: "die Tests laufen", then: "sind sie grün", evidence: "test", with: "pnpm test" }], points: 2, dependsOn, areas: ["src/"],
 });
 const check = (ops: PlanPatch["ops"]) => patchProblems({ ops }, PLAN);
 
@@ -51,10 +53,27 @@ describe("a patch against a plan", () => {
     expect(check([add(r(2), r(82))]).join()).toMatch(/Schlüssel doppelt/);
   });
 
+  it("is handed in with patch_submit in the form the engine reads, and a wrong shape goes back at once (audit C1)", async () => {
+    const tool = toolByName("patch_submit")!;
+    expect(tool.check!({ reasons: "Passt.", ops: [{ op: "drop" }] })).toMatch(/ticket|reason/);
+    let handed = "";
+    const context = { tenantId: "owner", agentId: "product-owner", projectId: "shop", repo: "devUgur/shop", submitResult: async (text: string) => void (handed = text) } as unknown as ToolContext;
+    await tool.run({ reasons: "Passt.\nÜbergabe:\n- nichts", ops: [{ op: "drop", ticket: r(3), reason: "x".repeat(340) }] }, context);
+    const found = patchIn(handed);
+    expect(found).toMatchObject({ text: "Passt.\nÜbergabe:\n- nichts", problems: [] });
+    expect(found.patch?.ops).toHaveLength(1);
+  });
+
   it("is read from the end of the answer, and the plan is shown with the references a patch uses", () => {
     expect(patchIn('Passt.\nÜbergabe:\n- nichts\n\n```patch\n{"ops":[]}\n```')).toMatchObject({ text: "Passt.\nÜbergabe:\n- nichts", patch: { ops: [] }, problems: [] });
     expect(patchIn("Kein Block.").problems[0]).toMatch(/Kein Block/);
     expect(patchIn('```patch\n{"ops":[{"op":"drop"}]}\n```').problems.join()).toMatch(/ops/);
+    // A long reason is cut, not a reason to drop the whole review (skip_review on dev, 07.12.2026).
+    const long = patchIn("```patch\n" + JSON.stringify({ ops: [{ op: "drop", ticket: "T1", reason: "x".repeat(340) }] }) + "\n```");
+    expect(long.problems).toEqual([]);
+    const reason = (long.patch?.ops[0] as { reason: string }).reason;
+    expect(reason).toHaveLength(300);
+    expect(reason.endsWith("…")).toBe(true);
     const text = planText(PLAN);
     expect(text).toContain(`[${r(82)}] Sprint 2 (planned)`);
     expect(text).toContain(`[${r(3)}] T3 · backlog · 2 P. · braucht ${r(2)}`);
@@ -75,8 +94,8 @@ const PLANNED = {
   epics: [{
     key: "auth", title: "Anmeldung", goal: "Kunden können sich anmelden.",
     tickets: [
-      { key: "login", title: "Login", kind: "story", description: "Anmeldung per E-Mail, mit Tests.", acceptanceCriteria: ["Login klappt"], points: 3, areas: ["src/auth"] },
-      { key: "reset", title: "Passwort zurücksetzen", kind: "story", description: "Link per E-Mail, mit Tests.", acceptanceCriteria: ["Reset klappt"], points: 2, dependsOn: ["login"], areas: ["src/auth/reset"] },
+      { key: "login", title: "Login", kind: "story", description: "Anmeldung per E-Mail, mit Tests.", acceptanceCriteria: ["Login klappt"], claims: [{ when: "die Tests laufen", then: "sind sie grün", evidence: "test", with: "pnpm test" }], serves: "Meilenstein 1: Anmeldung klappt", points: 3, areas: ["src/auth"] },
+      { key: "reset", title: "Passwort zurücksetzen", kind: "story", description: "Link per E-Mail, mit Tests.", acceptanceCriteria: ["Reset klappt"], claims: [{ when: "die Tests laufen", then: "sind sie grün", evidence: "test", with: "pnpm test" }], serves: "Meilenstein 1: Anmeldung klappt", points: 2, dependsOn: ["login"], areas: ["src/auth/reset"] },
     ],
   }],
   sprints: [
@@ -132,9 +151,9 @@ describe("the review after a sprint", () => {
     const sprint2 = refOf(plan.sprints[1]!.id);
     const epic = refOf(plan.epics[0]!.id);
     await finish(answer({ ops: [
-      { op: "add", key: "mail", epic, sprint: sprint2, title: "Mailversand einrichten", kind: "task", description: "SMTP für den Reset-Link, mit Test.", acceptanceCriteria: ["Mail kommt an"], points: 2, areas: ["src/mail"] },
+      { op: "add", key: "mail", epic, sprint: sprint2, title: "Mailversand einrichten", kind: "task", description: "SMTP für den Reset-Link, mit Test.", acceptanceCriteria: ["Mail kommt an"], claims: [{ when: "die Tests laufen", then: "sind sie grün", evidence: "test", with: "pnpm test" }], points: 2, areas: ["src/mail"] },
       { op: "sprint", key: "s3", name: "Sprint 3", goal: "Kunden ändern ihr Profil." },
-      { op: "add", key: "profil", epic, sprint: "s3", title: "Profil bearbeiten", kind: "story", description: "Name und E-Mail ändern, mit Tests.", acceptanceCriteria: ["Profil speichert"], points: 3, areas: ["src/profile"] },
+      { op: "add", key: "profil", epic, sprint: "s3", title: "Profil bearbeiten", kind: "story", description: "Name und E-Mail ändern, mit Tests.", acceptanceCriteria: ["Profil speichert"], claims: [{ when: "die Tests laufen", then: "sind sie grün", evidence: "test", with: "pnpm test" }], points: 3, areas: ["src/profile"] },
     ] }));
     const waiting = await initiative();
     expect(waiting.review?.status).toBe("awaiting_acceptance");

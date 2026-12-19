@@ -67,7 +67,7 @@ function AccountRow({ use }: { use: AccountUse }) {
     <tr>
       <td>
         <span className="block">{use.mode === "cloud" ? "Cloud" : use.coder ? coderName(use.coder) : "Coding-CLI (älterer Lauf)"}</span>
-        <span className="block text-xs text-muted-foreground">{use.mode === "cloud" ? use.label : accountText({ mode: use.mode, label: use.label })}</span>
+        <span className="block text-xs text-muted-foreground">{use.mode === "cloud" ? use.label : accountText({ mode: use.mode, label: use.label }, use.coder)}</span>
       </td>
       <td className="text-muted-foreground">{use.seats.join(", ")}</td>
       <td className="text-right tabular-nums">
@@ -99,7 +99,7 @@ function RunLine({ run, seats, names, now }: { run: ActivityRun; seats: Activity
       </td>
       <td>
         <span className="block">{worker(run)}</span>
-        {run.seatId ? <span className="block text-xs text-muted-foreground">{accountText({ mode: run.accountMode ?? "subscription", label: run.account ?? "Abo" })}</span> : null}
+        {run.seatId ? <span className="block text-xs text-muted-foreground">{accountText({ mode: run.accountMode ?? "subscription", label: run.account ?? "Abo" }, run.coder)}</span> : null}
       </td>
       <td className={run.status === "failed" ? "text-destructive" : undefined}>
         <span className="block">{STATUS[run.status] ?? run.status}</span>

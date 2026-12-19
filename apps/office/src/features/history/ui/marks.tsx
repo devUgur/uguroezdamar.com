@@ -20,7 +20,7 @@ export const TICKET_STATUS: Record<string, string> = { backlog: "Backlog", ready
 export function TicketChip({ ticket }: { ticket: CommitTicket }) {
   const label = ticket.key ?? ticket.title.slice(0, 24);
   return (
-    <span title={`${ticket.title} · ${TICKET_STATUS[ticket.status] ?? ticket.status}${ticket.action === "close" ? " · schließt" : ""}`} className="inline-flex shrink-0 items-center gap-1 rounded-sm border border-border/60 px-1 font-mono text-[11px] leading-4 text-muted-foreground">
+    <span title={`${ticket.title} · ${TICKET_STATUS[ticket.status] ?? ticket.status}${ticket.action === "close" ? " · schließt" : ""}`} className="inline-flex shrink-0 items-center gap-1 rounded-sm border border-border/60 px-1 font-mono text-xs leading-4 text-muted-foreground">
       <span aria-hidden className={cn("size-1.5 rounded-full", TICKET_TONE[ticket.status] ?? "bg-muted-foreground/40")} />
       {label}
     </span>
@@ -31,7 +31,7 @@ export function TicketChip({ ticket }: { ticket: CommitTicket }) {
 export function RefMark({ kind, name, strong = false }: { kind: "branch" | "tag" | "pull"; name: string; strong?: boolean }) {
   const Icon = kind === "tag" ? TagIcon : kind === "pull" ? GitPullRequestIcon : GitBranchIcon;
   return (
-    <span className={cn("inline-flex max-w-48 shrink-0 items-center gap-1 rounded-sm px-1 font-mono text-[11px] leading-4", strong ? "bg-foreground text-background" : "bg-muted text-foreground")}>
+    <span className={cn("inline-flex max-w-48 shrink-0 items-center gap-1 rounded-sm px-1 font-mono text-xs leading-4", strong ? "bg-foreground text-background" : "bg-muted text-foreground")}>
       <Icon aria-hidden className="size-3 shrink-0" />
       <span className="truncate">{name}</span>
     </span>

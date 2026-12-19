@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { Server } from "node:http";
+import { createServer as createHttpServer, type Server } from "node:http";
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { stripTypeScriptTypes } from "node:module";
 import { PassThrough } from "node:stream";
@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { CODERS } from "../tooling/cli/src/coders/registry.ts";
 import { coderArgs } from "../tooling/cli/src/commands/node-implement.ts";
 import { dockerArgs, withRegistries } from "../tooling/cli/src/commands/node-job.ts";
-import { egressArgs, networkArgs, proxyArgs, proxyEnv, refusedLine, REGISTRY_HOSTS } from "../tooling/cli/src/egress/egress.ts";
+import { egressArgs, LOCAL_MODEL_ENV, networkArgs, proxyArgs, proxyEnv, refusedLine, REGISTRY_HOSTS } from "../tooling/cli/src/egress/egress.ts";
 import { allowedHost, clientHelloName, createProxy, isPublicAddress, type ProxyOptions } from "../tooling/cli/src/egress/proxy.ts";
 
 /** ADR 0042, gate 6: a container reaches its listed hosts through the proxy and nothing else. */
@@ -114,6 +114,58 @@ describe("what the proxy lets through", () => {
   });
 });
 
+describe("the model server on the machine itself", () => {
+  /** A model server here, and a proxy that may pass model calls on to it. */
+  async function local(options: { down?: boolean } = {}) {
+    const seen: { line: string; host: string | undefined; proxy: string | undefined; body: string }[] = [];
+    const server = createHttpServer((request, response) => {
+      let body = "";
+      request.on("data", (chunk: Buffer) => { body += chunk.toString("utf8"); });
+      request.on("end", () => {
+        seen.push({ line: `${request.method} ${request.url}`, host: request.headers.host, proxy: request.headers["proxy-connection"] as string | undefined, body });
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.write("event: message_start\n\n");
+        response.end("event: message_stop\n\n");
+      });
+    });
+    const upstream = await listen(server);
+    if (options.down) server.close();
+    const refused: string[] = [];
+    const port = await listen(createProxy({ hosts: [], refused: (target) => refused.push(target), local: { port: upstream, host: "127.0.0.1" } }));
+    const ask = (method: string, path: string, body?: string) =>
+      fetch(`http://127.0.0.1:${port}${path}`, { method, ...(body ? { body, headers: { "content-type": "application/json", authorization: "Bearer ollama" } } : {}) }).then(async (response) => ({ status: response.status, text: await response.text() }));
+    return { ask, seen, refused, port, upstream };
+  }
+
+  it("gets the model calls of a local plan, as from its own machine, and the answer streams back", async () => {
+    const { ask, seen, upstream, port } = await local();
+    expect(await ask("POST", "/v1/messages?beta=true", '{"model":"qwen3-coder:30b"}')).toEqual({ status: 200, text: "event: message_start\n\nevent: message_stop\n\n" });
+    expect(await ask("POST", "/v1/messages/count_tokens", "{}")).toMatchObject({ status: 200 });
+    // A client that speaks to the proxy in a proxy's way names the whole address; the target stays the model server.
+    expect(await talk(port, `POST http://egress:3128/v1/messages HTTP/1.1\r\nHost: egress:3128\r\nProxy-Connection: keep-alive\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}`)).toContain("200");
+    expect(seen.map((request) => request.line)).toEqual(["POST /v1/messages?beta=true", "POST /v1/messages/count_tokens", "POST /v1/messages"]);
+    expect(seen[0]).toMatchObject({ host: `localhost:${upstream}`, body: '{"model":"qwen3-coder:30b"}' });
+    expect(seen[2]?.proxy).toBeUndefined();
+  });
+
+  it("gets nothing else: no model list, no pulling or deleting, no other method or path", async () => {
+    const { ask, seen, refused } = await local();
+    for (const [method, path] of [["GET", "/api/tags"], ["POST", "/api/pull"], ["DELETE", "/api/delete"], ["GET", "/v1/messages"], ["POST", "/v1/models"], ["POST", "/v1/messages/../../api/pull"]] as const) {
+      expect((await ask(method, path, method === "GET" ? undefined : "{}")).status, `${method} ${path}`).toBe(403);
+    }
+    expect(seen).toEqual([]);
+    expect(refused).toHaveLength(6);
+  });
+
+  it("is out of reach for every other run, and a server that is gone is said, not hidden", async () => {
+    const { port } = await proxy();
+    expect((await fetch(`http://127.0.0.1:${port}/v1/messages`, { method: "POST", body: "{}" })).status).toBe(403);
+    const down = await local({ down: true });
+    expect((await down.ask("POST", "/v1/messages", "{}")).status).toBe(502);
+    expect(down.refused).toEqual([`local:${down.upstream}`]);
+  });
+});
+
 describe("the server name of a ClientHello", () => {
   /** Puts one more extension in front, and corrects the lengths around it. */
   const withExtension = (bytes: Buffer, type: number, body: Buffer): Buffer => {
@@ -191,12 +243,28 @@ describe("the network of a container", () => {
 
   it("lists exact names only, and no registry reaches a CLI's host", () => {
     for (const adapter of Object.values(CODERS)) {
-      expect(adapter.hosts.length).toBeGreaterThan(0);
+      // A plan whose model runs on the machine itself has no provider and so no host at all; the platform's models
+      // are reached at the platform's own address, which the job names (D2).
+      expect(adapter.hosts.length > 0).toBe(adapter.credential.kind !== "local" && adapter.credential.kind !== "job");
       for (const host of adapter.hosts) {
         expect(allowedHost(`${host}:443`, new Set(adapter.hosts))).toBe(host);
         expect(REGISTRY_HOSTS as readonly string[]).not.toContain(host);
       }
     }
+  });
+
+  it("has a proxy that knows the machine only for a local plan, and then one port of it", () => {
+    const args = proxyArgs("n", "p", "o", [], "SOURCE", 11434);
+    expect(args).toEqual(expect.arrayContaining(["--add-host", "host.docker.internal:host-gateway"]));
+    expect(args.at(-1)).toBe("SOURCE\nserve(process.argv.slice(1), 3128, 11434);");
+    for (const flag of ["--mount", "--env", "--publish"]) expect(args).not.toContain(flag);
+    expect(proxyArgs("n", "p", "o", ["api.example.com"], "SOURCE")).not.toContain("--add-host");
+    // The container of a local plan asks the proxy itself, and its model calls are not sent through a proxy again.
+    const coder = coderArgs("/w", "c", "1000:1000", CODERS.ollama, { env: {}, mounts: [] }, [], EGRESS);
+    expect(coder).toEqual(expect.arrayContaining(["ANTHROPIC_BASE_URL=http://egress:3128", "NO_PROXY=egress"]));
+    expect(coder).not.toContain("--add-host");
+    expect(coder.lastIndexOf("NO_PROXY=egress")).toBeGreaterThan(coder.indexOf("NO_PROXY="));
+    expect(LOCAL_MODEL_ENV.ANTHROPIC_BASE_URL).toBe("http://egress:3128");
   });
 
   it("names what it refused for the owner", () => {

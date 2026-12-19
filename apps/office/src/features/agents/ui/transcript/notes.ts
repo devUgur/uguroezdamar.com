@@ -1,3 +1,5 @@
+import { CODER_LABELS } from "../../../../lib/seat";
+
 /**
  * The events of a run that are neither text nor a tool, as one short line of the transcript (ADR 0049). Events without
  * a line here (task and board changes, presence) stay out of it; the board and the office show those.
@@ -5,19 +7,21 @@
 export interface Note {
   text: string;
   tone: "info" | "error";
+  /** The conversation the line points to: where the work goes on. */
+  threadId?: string;
 }
 
 const str = (value: unknown): string => (typeof value === "string" ? value : value === undefined || value === null ? "" : JSON.stringify(value));
 
 const LOCAL_PHASES: Record<string, string> = {
   source: "lädt den Quellstand",
-  coding: "Claude Code arbeitet",
+  coding: "das Coding-CLI arbeitet",
   verify: "prüft mit dem Skript „check“",
 };
 
 const VERIFY: Record<string, string> = { passed: "grün", failed: "rot", no_check: "kein Skript „check“" };
 
-const CODER: Record<string, string> = { claude: "Claude Code", codex: "Codex", copilot: "GitHub Copilot" };
+const CODER: Record<string, string> = CODER_LABELS;
 /** The class of model the platform asked for; the model that answered stands at every step. */
 const TIER: Record<string, string> = { small: "kleines Modell", standard: "Standardmodell", large: "großes Modell" };
 
@@ -65,10 +69,19 @@ export function noteOf(type: string, data: Record<string, unknown>): Note | null
       return { tone: "info", text: `Automatisch erlaubt: ${str(data.detail) || str(data.tool)}` };
     case "stage_paused":
       return { tone: "info", text: `Etappe ${str(data.stage)} beendet, geht weiter` };
+    case "workflow_handoff":
+      // Each step of a flow is its own conversation: this one ended, the next step works there.
+      return { tone: "info", text: `Weiter im nächsten Schritt: ${str(data.label) || str(data.step)}`, ...(typeof data.nextThreadId === "string" ? { threadId: data.nextThreadId } : {}) };
+    case "run_resumed":
+      return { tone: "info", text: `Nach einem Neustart der Plattform weitergemacht (Schritt ${str(data.step)})` };
     case "error":
       return { tone: "error", text: `Fehler: ${str(data.message)}` };
     case "budget_blocked":
       return { tone: "error", text: "Budget erreicht, der Lauf ist angehalten" };
+    case "budget_free":
+      return { tone: "info", text: str(data.text) || "Budget aufgebraucht, es geht mit kostenlosen Modellen weiter" };
+    case "models_busy":
+      return { tone: "info", text: "Alle passenden Modelle sind gerade ausgelastet; der Schritt wartet und geht von selbst weiter" };
     case "stopped":
       return { tone: "info", text: "Gestoppt" };
     case "sandbox_run":
@@ -80,7 +93,7 @@ export function noteOf(type: string, data: Record<string, unknown>): Note | null
     case "local_ask":
       return ask(data);
     case "implementation_placed":
-      return { tone: "info", text: `${data.where === "waiting" ? "Wartet auf einen Rechner" : "Umsetzung in der Cloud"}: ${str(data.reason)}` };
+      return { tone: "info", text: data.where === "waiting" && str(data.reason).startsWith("Alle passenden Modelle") ? `Wartet: ${str(data.reason)}` : `${data.where === "waiting" ? "Wartet auf einen Rechner" : "Umsetzung in der Cloud"}: ${str(data.reason)}` };
     default:
       return null;
   }

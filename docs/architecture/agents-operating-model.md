@@ -10,10 +10,10 @@ Definiert in `apps/api/src/agents/registry.ts` (Vertrag `core/agent.ts`, ADR 005
 
 | Rolle | Rollenprofil | Arbeitet in | Modell-Alias | Schreibt |
 | --- | --- | --- | --- | --- |
-| Assistent (id `chef`) | `chief` | Gespräch mit dem Owner; Planung, Schritt „Eingang“ | `chef-smart` | nichts im Repository; `initiative_start`, `delegate` |
-| Product Owner (Planer) | `product-analyst` | Planung, Schritt „Planung“ | lokal Opus über das Abo, sonst `planner-strong` | den ganzen Plan mit `plan_submit` oder als Block vom Rechner |
+| Assistent (id `chef`) | `chief` | Gespräch mit dem Owner; Planung, Schritt „Eingang“ | `chef-smart` | nichts im Repository; `initiative_start`, `delegate`; unter Vollmacht `project_manage`, `ticket_control`, `team_settings`, `approvals_decide` (ADR 0073) |
+| Product Owner (Planer) | `product-analyst` | Planung, Schritt „Planung“ | lokal Opus über das Abo, sonst `planner-strong` | den ganzen Plan mit `plan_submit` oder als Block vom Rechner; je Ticket eine bis sieben Prüfaussagen mit verlangtem Beleg (`task_claims`, [Plan](../product/autonomy-hardening-plan.md) H5a) |
 | Entwickler | `coding-agent` | Ticket, Schritt „Umsetzung“ | `coder`, oder lokal das Coding-CLI des Abos | Branch `agent/…`, Commit, PR |
-| QA-Reviewer | `qa-reviewer` | Ticket, Schritt „QA“ | `chef-smart` | nichts, liest und prüft mit `code_verify` |
+| QA-Reviewer | `qa-reviewer` | Ticket, Schritt „QA“ | `chef-smart` | nichts, liest und prüft mit `code_verify`; beantwortet jede Prüfaussage des Tickets mit Befund, eine nicht belegte hält den Merge ([Plan](../product/autonomy-hardening-plan.md) H5b) |
 | Designer | `designer` | Planung, Schritt „Entwurf“, wenn das Vorhaben einen will (O4) | `planner-strong` | nichts im Repository; der freigegebene Entwurf kommt von der Plattform als PR nach `docs/design/` |
 | DevOps | `devops-release` | Ticket, Schritt „Umsetzung“ bei DevOps-Tickets (O3); sonst Gespräch über `delegate` | `coder` | Branch `agent/…`, Commit, PR; `project_register`, `repo_create` |
 | Tech Lead, Scrum Master | eigene | in keinem Ablauf (seit 29.11.2026); Arbeit kommt als Gespräch über `delegate` | | |
@@ -31,10 +31,11 @@ Als Daten in `workflow/planning.ts`, `workflow/onboarding.ts`, `workflow/review.
 4. **Ticket:** Umsetzung (Rolle des Tickets: DevOps bei DevOps-Tickets, sonst Entwickler) → QA (Reviewer, bis zu zwei Nacharbeitsrunden) → Abnahme.
    **Schnellauftrag:** nur Umsetzung (Entwickler) → Abnahme. Tor ist ein Pull Request mit grüner Prüfung. Mehr als drei geänderte Dateien oder eine geschützte halten ihn an; auf dein Wort geht er als Team-Ticket zum Reviewer weiter.
 5. **Rückblick:** Endet ein Sprint eines freigegebenen Plans, gleicht der Planer ab, was geliefert ist, und antwortet mit einem Patch gegen den Plan (Tickets hinzu, verschieben, streichen, neue Epics und Sprints), nicht mit einem neuen Plan (ADR 0059, Z4). Ändert der Patch nichts, startet der nächste Sprint von selbst; sonst gibt der Owner ihn frei, verlangt Änderungen oder macht ohne Änderung weiter. Eine geänderte `PRODUCT.md` im Zielbranch liest der nächste Rückblick.
+6. **Von selbst** ([ADR 0081](decisions/0081-self-starting-flows.md)): „CI rot“ startet, wenn die CI des Zielbranches scheitert (folgt der Betriebsart), „Pflege“ einmal in der Woche (aus, bis du sie einschaltest). DevOps liest nur und schreibt einen Bericht; die Plattform legt daraus Tickets an, bei roter CI bereit zur Umsetzung, aus der Pflege im Backlog.
 
 ## Autopilot
 
-Ohne Autopilot wartet jedes Tor der Kette auf dich. Mit eingeschaltetem Autopiloten geht die Plattform den nächsten Schritt des Lagebilds alle 5 Minuten selbst ([ADR 0067](decisions/0067-autopilot.md)):
+Ohne Autopilot wartet jedes Tor der Kette auf dich. Mit eingeschaltetem Autopiloten geht die Plattform den nächsten Schritt des Lagebilds selbst: sofort, wenn in dem Projekt etwas fertig wird, und sonst alle 5 Minuten ([ADR 0067](decisions/0067-autopilot.md)). Wer frei ist, zeigt im Office beim Überfahren, worauf er wartet:
 
 - **Freigaben:** Ziel, Entwurf, Plan und Rückblick gibt sie frei. Ein unbrauchbarer Ziel-Entwurf geht zurück; ein Patch, der nicht mehr passt, wird übersprungen.
 - **Rückfragen:** Nach einer Frist (Vorgabe 30 Minuten) beantwortet sie sie mit dem Vorschlag des Agenten.
@@ -45,9 +46,32 @@ Ohne Autopilot wartet jedes Tor der Kette auf dich. Mit eingeschaltetem Autopilo
   - neue Modellarbeit nur im Betriebsfenster;
   - höchstens zwei Vorhaben je Tag;
   - Pause nach drei Fehlschlägen oder 40 Schritten in 24 Stunden.
-- **Nie:** Tickets abnehmen (Merge folgt der Autonomie), einzelne Freigaben erteilen (CI, Release und neue Repositories bleiben bei dir), Produktion ausliefern.
+- **Nie:** Tickets abnehmen (der Merge folgt der Betriebsart), einzelne Freigaben erteilen (CI, Release und neue Repositories bleiben bei dir), Produktion ausliefern.
 
-Einschalten unter *Einstellungen → Berechtigungen* oder mit `pnpm ugur autopilot on <projekt>`. Das hebt die Autonomie auf mindestens „Hoch“.
+Eingeschaltet wird er mit der **Betriebsart** des Projekts (ADR 0071, seit 06.12.2026), gewählt auf der Projektseite, an der Projektkarte oder mit `pnpm ugur autopilot mode <projekt> aus|begleitet|selbststaendig`:
+
+| Betriebsart | Was von selbst läuft | Was bei dir bleibt |
+| --- | --- | --- |
+| Aus | nichts | jeder nächste Schritt |
+| Begleitet | Planung und Arbeit bis zum Pull Request (Stufe „Hoch“) | der Merge jedes Tickets, ein Klick; am Ticket steht „Wartet auf deinen Merge“ |
+| Selbstständig | auch der Merge nach bestandener QA (Stufe „Maximal“), Sprint für Sprint | die festen Grenzen |
+
+Fest in jeder Betriebsart: Release nach `main`, Produktion, CI/CD und Anmeldung, neue Repositories, geschützte Dateien, und jeder Merge im Repository der Plattform.
+
+### Vollmacht des Assistenten
+
+Die Betriebsart sagt, was das Team von sich aus tut. Die **Vollmacht** ([ADR 0073](decisions/0073-owner-mandate-for-the-assistant.md), seit 12.12.2026) sagt, was der Assistent tut, wenn du es ihm im Gespräch aufträgst: Dein Wort ist dann die Freigabe, auch für harte Klassen.
+
+- **Gilt für:** den Assistenten, im Gespräch mit dir, und nur für einen Lauf, den deine eigene Nachricht begonnen hat. Nie für andere Rollen, Tickets, den Autopiloten oder Werkzeuge angebundener Server.
+- **Vorgabe:** eingeschaltet für Projekte und Repositories (`project`), die Betriebsart (`rules`), die Abnahme eines Tickets (`merge`) und den Release-Pull-Request (`release`). Weitere Klassen schaltest du unter Berechtigungen dazu.
+- **Was er damit kann:** `project_manage` (Projekt registrieren, Repository anlegen, Projekt aus der Liste nehmen, umbenennen, Repositories verbinden und lösen, Betriebsart setzen, Release-Pull-Request `dev` → `main` öffnen), `ticket_control` (Ticket starten, wiederholen, abbrechen, ans Team geben, abnehmen), `team_settings` (Modell, Denkaufwand, Schritte und Tagesbudget eines Mitarbeiters) und `approvals_decide` (wartende Freigaben des Teams nach deinem Wort erteilen oder ablehnen).
+- **Geht mit dem Ticket:** Ein Ticket, das er auf dein Wort startet oder an Entwickler und DevOps gibt, läuft selbstständig bis zum Merge, auch in einem Projekt in „Begleitet“. Eine Planung erbt das nicht. Der Schalter „Aufträge laufen bis zum Merge“ steht bei der Vollmacht.
+- **Abgleich mit deinen Worten:** Vor jeder Handlung auf dein Wort prüft ein zweites Modell, ob du sie verlangt hast. Es sieht nur deine letzten Nachrichten und die Handlung, nichts aus Dateien oder Werkzeugen. Passt es nicht oder antwortet es nicht, kommt eine Karte mit dem Grund. Abschaltbar bei der Vollmacht.
+- **Ruht bei Fremdem:** Liest er in einem Lauf ein fremdes Repository, einen Pull Request von außen (Fork, fremder Bot) oder nutzt einen angebundenen Server, kommen Merge, Release, Projekt und Regeln wieder als Karte, bis du das nächste Mal schreibst. Ein Auftrag deckt höchstens zwölf Handlungen.
+- **Nachvollziehbar:** Unter Berechtigungen steht, was er zuletzt in deinem Auftrag getan hat.
+- **Freigabe gilt für das Gezeigte:** Jede Karte trägt den Fingerabdruck ihrer Angaben; ändern sie sich danach, läuft nichts.
+- **Vom Handy:** Eine Freigabe lässt sich auch in der Push-Benachrichtigung erteilen oder ablehnen.
+- **Entfernen heißt archivieren:** Das Repository bei GitHub und der Verlauf bleiben; nichts wird gelöscht.
 
 ## Lokale Rechner
 
@@ -88,7 +112,7 @@ Jedes Projekt hat ein Profil (ADR 0058, B1): Typ (Web-App, Mobile-App, Spiel, Bi
 
 ## Was entsteht
 
-- Im Repository: der Code des Tickets und, wenn es fehlt, ein Prüfskript (`package.json` mit `check`); nach Freigabe des Ziels die `PRODUCT.md` per Pull Request. Keine Pläne, ADRs oder Vorlagen.
+- Im Repository: der Code des Tickets und, wenn es fehlt, ein Prüfskript (`package.json` mit `check`), das die Plattform aus einer Vorlage selbst anlegt (`workflow/verify-bootstrap.ts`); nach Freigabe des Ziels die `PRODUCT.md` per Pull Request. Keine Pläne, ADRs oder Vorlagen.
 - Ein neues Repository (`repo_create`) ist leer und privat.
 - In der Datenbank: Vorhaben, Epics, Tickets mit Abhängigkeiten, Sprints, Artefakte, Bewertungen je Schritt (`step_scores`). In GitHub: Issues nach der Freigabe.
 

@@ -58,7 +58,7 @@ function Attach({ project, repositories }: { project: Project; repositories: Git
   );
 }
 
-/** Tab Repositories: every repository of the project, its role, and the way to attach another (ADR 0064). */
+/** Within Apps und Umgebungen: every repository of the project, its role, and the way to attach another (ADR 0064). */
 export function RepositoriesTab({ project, connections, canManage }: RepositoriesTabProps) {
   return (
     <>

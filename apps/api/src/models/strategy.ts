@@ -1,5 +1,5 @@
 import type { ModelProfile } from "./capabilities.ts";
-import { coolingDown, learnedQuality, PROVIDER_ROW, reliability, sampleReliability, statsKey, type ModelStats } from "./health.ts";
+import { coolingDown, FREE_ROW, learnedQuality, PAID_ROW, PROVIDER_ROW, reliability, sampleReliability, statsKey, type ModelStats } from "./health.ts";
 import type { AliasProfile, RoutingMode } from "./policy.ts";
 import type { ModelPrice } from "./pricing.ts";
 
@@ -46,6 +46,33 @@ export interface RouteNeed {
 }
 
 export const BELOW_FLOOR = "unter der Mindestqualität der Rolle";
+
+/**
+ * Proven work first (Planungs-Pipeline PL1). A model is proven when the QA accepted at least this much of its work
+ * (decayed verdicts, health.ts). In a step of work, proven models go before unproven ones; an unproven model goes
+ * first only on probation, in one of PROBATION steps (drawn, when exploring). And the floor cannot be higher than the
+ * best proven model minus FLOOR_MARGIN: the floor is an estimate, the proven model a fact (07.12.2026: DeepSeek V4 Pro,
+ * the only model with accepted work, stood at 0.37 and fell under the developer's floor of 0.72, while free models
+ * that never delivered anything stayed above it on the estimate from their name).
+ */
+export const PROVEN_GOOD = 1;
+export const PROBATION = 0.2;
+export const FLOOR_MARGIN = 0.05;
+
+const proven = (record: ModelStats | undefined) => (record?.good ?? 0) >= PROVEN_GOOD;
+
+/** The floor a step of work holds: the role's, lowered to just below the best proven model when that one is under it. */
+export function workFloor(candidates: readonly Candidate[], stats: ReadonlyMap<string, ModelStats>, need: RouteNeed): number {
+  let best: number | null = null;
+  for (const candidate of candidates) {
+    if (need.privateContent && candidate.trainsOnData) continue;
+    const record = stats.get(statsKey(candidate.provider, candidate.model));
+    if (!proven(record)) continue;
+    const quality = learnedQuality(record, candidate.profile.quality);
+    best = best === null ? quality : Math.max(best, quality);
+  }
+  return best === null ? need.profile.minQuality : Math.min(need.profile.minQuality, best - FLOOR_MARGIN);
+}
 
 export interface PlannedTarget extends Candidate {
   /** Null in manual order. */
@@ -96,6 +123,10 @@ export function planRoute(input: PlanInput): RoutePlan {
   const main: PlannedTarget[] = [];
   const paid: PlannedTarget[] = [];
   const later: (PlannedTarget & { until: number })[] = [];
+  const work = Boolean(need.floor && need.withTools);
+  const floor = work ? workFloor(unique, stats, need) : need.profile.minQuality;
+  // Unproven models go first in about one of five steps of work, so new ones still get a chance (PROBATION).
+  const probation = input.explore && input.random() < PROBATION;
 
   for (const candidate of unique) {
     if (need.privateContent && candidate.trainsOnData) {
@@ -104,6 +135,9 @@ export function planRoute(input: PlanInput): RoutePlan {
     }
     const record = stats.get(statsKey(candidate.provider, candidate.model));
     const providerRecord = stats.get(statsKey(candidate.provider, PROVIDER_ROW));
+    // A spent daily quota of free requests (OpenRouter's "free-models-per-day") holds back all free models of the provider.
+    // An account without credit holds back its paid models; the free ones of the same provider still answer.
+    const freeRecord = stats.get(statsKey(candidate.provider, candidate.free ? FREE_ROW : PAID_ROW));
     const window = Math.min(record?.contextLimit ?? Number.POSITIVE_INFINITY, candidate.profile.context ?? Number.POSITIVE_INFINITY);
     if (need.promptTokens >= window && !(candidate.source === "pinned")) {
       skipped.push({ provider: candidate.provider, model: candidate.model, reason: `Kontext zu klein (${Math.round(window / 1000)} Tsd. Tokens)` });
@@ -111,8 +145,8 @@ export function planRoute(input: PlanInput): RoutePlan {
     }
     if (need.floor && need.withTools && !explicit(candidate)) {
       const quality = learnedQuality(record, candidate.profile.quality);
-      if (quality < need.profile.minQuality) {
-        skipped.push({ provider: candidate.provider, model: candidate.model, reason: `${BELOW_FLOOR} (${quality.toFixed(2)} < ${need.profile.minQuality.toFixed(2)})` });
+      if (quality < floor) {
+        skipped.push({ provider: candidate.provider, model: candidate.model, reason: `${BELOW_FLOOR} (${quality.toFixed(2)} < ${floor.toFixed(2)})` });
         continue;
       }
     }
@@ -127,7 +161,7 @@ export function planRoute(input: PlanInput): RoutePlan {
     const target: PlannedTarget = { ...candidate, score, note: noteOf(candidate) };
 
     // Waiting out a rate limit, an outage or a refused key: tried only after everything else.
-    const cooling = [record, providerRecord].filter((entry) => coolingDown(entry, now)).map((entry) => entry!.cooldownUntil!);
+    const cooling = [record, providerRecord, freeRecord].filter((entry) => coolingDown(entry, now)).map((entry) => entry!.cooldownUntil!);
     const toolless = need.withTools && (record?.noTools === true || !candidate.profile.tools);
     if (!(candidate.source === "pinned") && (cooling.length || toolless)) {
       const until = cooling.length ? Math.max(...cooling) : now;
@@ -142,7 +176,9 @@ export function planRoute(input: PlanInput): RoutePlan {
     if (input.mode === "manual") return targets;
     const first = targets.filter(explicit);
     const rest = targets.filter((target) => !explicit(target)).sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
-    return [...first, ...spread(rest, input.perProvider ?? 2)];
+    if (!work || probation) return [...first, ...spread(rest, input.perProvider ?? 2)];
+    const known = (target: PlannedTarget) => proven(stats.get(statsKey(target.provider, target.model)));
+    return [...first, ...spread(rest.filter(known), input.perProvider ?? 2), ...spread(rest.filter((target) => !known(target)), input.perProvider ?? 2)];
   };
   later.sort((a, b) => a.until - b.until);
   return { targets: [...ordered(main), ...ordered(paid), ...later.map(({ until: _until, ...target }) => target)], skipped };

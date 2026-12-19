@@ -1,14 +1,15 @@
 import Link from "next/link";
 import { LockIcon } from "lucide-react";
 import { cn } from "@ugur/core";
-import { Badge } from "@ugur/ui";
+import { Badge, Button } from "@ugur/ui";
+import { MODE } from "@/src/lib/mode";
+import { projectFile } from "@/src/lib/scope";
 import { EnvironmentDot } from "@/src/ui/environment";
-import { Block, Nothing, Notice, Page, textLink } from "@/src/ui/parts";
-import { registerProject, unregisterProject } from "../actions";
+import { Block, Box, Nothing, Notice, Page, textLink } from "@/src/ui/parts";
 import type { Projects } from "../queries";
-import type { EnvironmentOverview, Project } from "../types";
-import { GithubPanel } from "./GithubPanel";
-import { RepositoryList } from "./RepositoryList";
+import { rankOrder } from "../rank";
+import type { EnvironmentOverview, Project, ProjectRun } from "../types";
+import { ProjectRanking } from "./ProjectRanking";
 
 interface ProjectsPageProps {
   data: Projects;
@@ -37,7 +38,7 @@ function StageLinks({ projectId, overview }: { projectId: string; overview: Envi
         </a>
       ))}
       {previews ? (
-        <Link href={`/settings/projects/${projectId}#umgebungen`} prefetch={false} className={textLink}>
+        <Link href={`${projectFile(projectId, "apps")}#umgebungen`} prefetch={false} className={textLink}>
           {previews === 1 ? "1 Vorschau" : `${previews} Vorschauen`}
         </Link>
       ) : null}
@@ -46,7 +47,7 @@ function StageLinks({ projectId, overview }: { projectId: string; overview: Envi
 }
 
 /** One project as a card: key, name, what it is, its repositories, and the way in. */
-function ProjectTile({ project, overview }: { project: Project; overview: EnvironmentOverview | undefined }) {
+function ProjectTile({ project, overview, run }: { project: Project; overview: EnvironmentOverview | undefined; run: ProjectRun | undefined }) {
   const [primary, ...more] = project.repositories;
   return (
     <li className="relative flex min-w-0 flex-col gap-3 rounded-lg border border-border/60 bg-card/60 p-4 transition-colors focus-within:ring-2 focus-within:ring-ring hover:border-border">
@@ -54,13 +55,18 @@ function ProjectTile({ project, overview }: { project: Project; overview: Enviro
         <div className="min-w-0">
           <p className="font-mono text-xs text-muted-foreground">{project.key ?? "ohne Kürzel"}</p>
           <h3 className="truncate font-serif text-lg">
-            <Link href={`/settings/projects/${project.id}`} className="after:absolute after:inset-0 focus-visible:outline-none">
+            <Link href={projectFile(project.id)} className="after:absolute after:inset-0 focus-visible:outline-none">
               {project.name}
             </Link>
           </h3>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {project.visibility === "private" ? <LockIcon aria-label="privat" className="size-3.5 text-muted-foreground" /> : null}
+          {run ? (
+            <Badge variant={run.mode === "off" ? "outline" : "secondary"} title="Betriebsart">
+              {run.pausedReason ? `${MODE[run.mode].label} · pausiert` : MODE[run.mode].label}
+            </Badge>
+          ) : null}
           <Badge variant="outline">{project.modelPolicy === "strict" ? "Daten streng" : "Daten offen"}</Badge>
         </div>
       </div>
@@ -77,29 +83,52 @@ function ProjectTile({ project, overview }: { project: Project; overview: Enviro
   );
 }
 
-/** /settings/projects: which repositories the agents may work on, and how they reach GitHub. */
+/**
+ * /settings/projects: every project of the firm, each the way into its file. Repositories are connected in the
+ * office's own window and nowhere else (structure plan 3.5); this page leads there.
+ */
 export function ProjectsPage({ data, notice, error }: ProjectsPageProps) {
-  const { projects, repositories, app, environments, canManage } = data;
+  const { projects, environments, runs, canManage } = data;
+  const ranked = rankOrder(projects.value ?? []);
   return (
-    <Page title="Projekte" intro="Ein Projekt fasst seine Repositories, Tickets, Sprints und Einstellungen zusammen. Die Agenten schreiben nur im primären Repository eines Projekts, auf eigenen Branches; bei strenger Datenrichtlinie antworten nur Anbieter ohne Datenauswertung.">
+    <Page title="Projekte" intro="Ein Projekt fasst seine Repositories, Tickets, Sprints und Einstellungen zusammen. Seine Betriebsart sagt, was das Team von selbst tut. Die Agenten schreiben nur im primären Repository eines Projekts, auf eigenen Branches; bei strenger Datenrichtlinie antworten nur Anbieter ohne Datenauswertung.">
       {notice ? <Notice>{notice}</Notice> : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
       <Block title={`Projekte (${projects.value?.length ?? 0})`}>
         {projects.error ? <Notice tone="error">{projects.error}</Notice> : null}
         {projects.value?.length ? (
           <ul className="grid gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3">
-            {projects.value.map((project) => (
-              <ProjectTile key={project.id} project={project} overview={environments.find((entry) => entry.projectId === project.id)} />
+            {ranked.map((project) => (
+              <ProjectTile key={project.id} project={project} overview={environments.find((entry) => entry.projectId === project.id)} run={runs.find((entry) => entry.projectId === project.id)} />
             ))}
           </ul>
         ) : projects.value ? (
           <Nothing>Noch kein Projekt registriert.</Nothing>
         ) : null}
       </Block>
-      <Block title="GitHub-Verbindung">{app.value ? <GithubPanel app={app.value} canManage={canManage} /> : <Notice tone="error">{app.error}</Notice>}</Block>
-      <Block title="Neues Projekt aus einem Repository" hint="Alles, was die GitHub-Verbindung sieht. „Verbinden“ legt ein Projekt an; weitere Repositories ordnest du auf der Projektseite unter Repositories zu.">
-        {repositories.value ? <RepositoryList repositories={repositories.value} canManage={canManage} onAdd={registerProject} onRemove={unregisterProject} /> : <Notice tone="error">{repositories.error}</Notice>}
-      </Block>
+      {ranked.length > 1 ? (
+        <Block title="Rangfolge" hint="Wenn Tickets um einen freien Platz konkurrieren, geht das höhere Projekt vor. Innerhalb eines Sprints ordnen Priorität, Meilenstein und Größe.">
+          <ProjectRanking projects={ranked} canManage={canManage} />
+        </Block>
+      ) : null}
+      {canManage ? (
+        <Block title="Neues Projekt" hint="Neu anlegen lässt die Projektfabrik Repository, Projekt und Dev-Umgebung bauen, nach einem Plan, den du einmal freigibst. Ein vorhandenes Repository verbindest du im Projekte-Fenster des Büros; weitere Repositories eines Projekts ordnest du in seiner Akte zu.">
+          <div className="grid gap-3 @2xl:grid-cols-2">
+            <Box className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-muted-foreground">Aus einem Satz entsteht ein Projekt mit laufender Dev-Adresse.</p>
+              <Button asChild size="sm">
+                <Link href="/settings/projects/new">Neu anlegen</Link>
+              </Button>
+            </Box>
+            <Box className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-muted-foreground">Ein Repository verbinden macht daraus ein Projekt.</p>
+              <Button asChild variant="outline" size="sm">
+                <Link href="/?view=projects">Im Büro verbinden</Link>
+              </Button>
+            </Box>
+          </div>
+        </Block>
+      ) : null}
     </Page>
   );
 }

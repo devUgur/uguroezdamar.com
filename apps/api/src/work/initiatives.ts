@@ -96,6 +96,22 @@ function designView(row: InitiativeRow, artifact: { version: number; content: st
   };
 }
 
+/** Saves Ugur's answers; once none is open, the step that asked runs again with them (also from the inbox, PL6). Returns how many stay open. */
+export async function answerOwnerQuestions(env: Env, caller: Caller, initiativeId: string, answers: { id: string; answer: string }[]): Promise<number> {
+  await env.DB.batch(
+    answers.map((entry) =>
+      env.DB.prepare("UPDATE owner_questions SET answer = ?, answered_at = unixepoch() WHERE tenant_id = ? AND id = ? AND initiative_id = ?")
+        .bind(entry.answer.trim().slice(0, 4_000), caller.tenantId, entry.id, initiativeId),
+    ),
+  );
+  const open = await env.DB.prepare("SELECT COUNT(*) AS n FROM owner_questions WHERE tenant_id = ? AND initiative_id = ? AND answer IS NULL").bind(caller.tenantId, initiativeId).first<{ n: number }>();
+  // All answered: the step that asked runs again with the answers in its prompt.
+  if (!open?.n) await retryWorkflow(env, caller, initiativeId, "Ugur hat deine Rückfragen beantwortet (siehe „Ugurs Antworten“). Arbeite den Schritt damit vollständig aus.").catch((error) => {
+    if (!(error instanceof WorkflowError)) throw error;
+  });
+  return open?.n ?? 0;
+}
+
 export async function handleInitiatives(request: Request, env: Env, caller: Caller, path: string): Promise<Response | null> {
   if (path === "/api/initiatives" && request.method === "POST") {
     const input = (await request.json().catch(() => ({}))) as { projectId?: unknown; title?: unknown; brief?: unknown; design?: unknown };
@@ -236,18 +252,8 @@ export async function handleInitiatives(request: Request, env: Env, caller: Call
       const input = (await request.json().catch(() => ({}))) as { answers?: { id?: unknown; answer?: unknown }[] };
       const answers = (input.answers ?? []).filter((entry) => typeof entry.id === "string" && typeof entry.answer === "string" && entry.answer.trim());
       if (!answers.length) return json({ error: "Keine Antworten." }, 400);
-      await env.DB.batch(
-        answers.map((entry) =>
-          env.DB.prepare("UPDATE owner_questions SET answer = ?, answered_at = unixepoch() WHERE tenant_id = ? AND id = ? AND initiative_id = ?")
-            .bind(String(entry.answer).trim().slice(0, 4_000), caller.tenantId, entry.id, initiativeId),
-        ),
-      );
-      const open = await env.DB.prepare("SELECT COUNT(*) AS n FROM owner_questions WHERE tenant_id = ? AND initiative_id = ? AND answer IS NULL").bind(caller.tenantId, initiativeId).first<{ n: number }>();
-      // All answered: the step that asked runs again with the answers in its prompt.
-      if (!open?.n) await retryWorkflow(env, caller, initiativeId, "Ugur hat deine Rückfragen beantwortet (siehe „Ugurs Antworten“). Arbeite den Schritt damit vollständig aus.").catch((error) => {
-        if (!(error instanceof WorkflowError)) throw error;
-      });
-      return json({ ok: true, open: open?.n ?? 0 });
+      const open = await answerOwnerQuestions(env, caller, initiativeId, answers.map((entry) => ({ id: String(entry.id), answer: String(entry.answer) })));
+      return json({ ok: true, open });
     }
     if (match[2] === "approve") {
       // Before the plan, the design waits for its own approval (O4); the same button approves what waits.

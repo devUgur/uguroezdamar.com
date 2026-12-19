@@ -145,8 +145,8 @@ export function AgentView({
               {current.title}
             </button>
           ) : (
-            <span className={cn(activity === "error" && "text-destructive")}>
-              {ACTIVITY_LABEL[activity]}
+            <span className={cn(activity === "error" && "text-destructive")} title={activity === "idle" ? facts?.reason?.text : undefined}>
+              {activity === "idle" && facts?.reason ? `${ACTIVITY_LABEL.idle} · ${facts.reason.label}` : ACTIVITY_LABEL[activity]}
             </span>
           )
         }

@@ -23,7 +23,12 @@ describe("prompt budget", () => {
     // +the verification rule for every role (local-developer-plan.md, 30.11.2026): about 270 characters; measured 5,302.
     // +what QA does not send back (MNP-12 three times, 03.12.2026): the design in the order, no CI, another ticket's pull
     // request, what only a person can check; measured 5,930.
-    expect(fixedPart("reviewer").size).toBeLessThan(6_050);
+    // +the claims field of the result (hardening plan H5b, 12.12.2026): one sentence, the form stands in the order.
+    // +fromLine of repo_read_file (audit, 12.12.2026): a file comes in whole sections instead of cut in the middle.
+    // +skill_read for every role (ADR 0068, O7c, 13.12.2026): about 210 characters; measured 6,359.
+    // +ci_logs, repo_diff and ref of repo_search_code (efficiency plan E17, 14.12.2026): the QA reads why a check is red
+    // and what a branch changed; measured 7,114.
+    expect(fixedPart("reviewer").size).toBeLessThan(7_140);
   });
 
   it("keeps every working rule of the Assistent, who reads and hands work on (orchestration plan O2)", () => {

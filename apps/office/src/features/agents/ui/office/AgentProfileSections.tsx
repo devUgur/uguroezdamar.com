@@ -3,8 +3,9 @@ import { cn } from "@ugur/core";
 import type { AgentProfile } from "../../types";
 import { mono, Section, usd } from "./ConfigParts";
 import { MemoryEditor } from "./MemoryEditor";
+import { roleName } from "@/src/lib/words";
 
-const FLOW: Record<string, string> = { planning: "Planung", onboarding: "Ziel", delivery: "Lieferung" };
+const FLOW: Record<string, string> = { planning: "Planung", onboarding: "Ziel", delivery: "Lieferung", "ci-failure": "CI rot", upkeep: "Pflege" };
 const KIND: Record<string, string> = { chat: "Gespräch", task: "Ticket", review: "Prüfung" };
 const STATUS: Record<string, string> = { done: "fertig", failed: "fehlgeschlagen", stopped: "gestoppt", running: "läuft", step_limit: "Schrittgrenze" };
 
@@ -28,7 +29,7 @@ export function AgentProfileSections({ agentId, profile }: { agentId: string; pr
                   {flow.steps.map((step, index) => (
                     <li key={step.id} className="flex items-center gap-1.5">
                       {index ? <span aria-hidden className="text-muted-foreground">→</span> : null}
-                      <span className={cn("rounded-md border px-2 py-0.5 text-xs", step.mine ? "border-primary bg-primary/15 font-medium" : "border-border text-muted-foreground")} title={step.mine ? "Dieser Schritt gehört diesem Mitarbeiter" : `Schritt von ${step.agentId}`}>
+                      <span className={cn("rounded-md border px-2 py-0.5 text-xs", step.mine ? "border-primary bg-primary/15 font-medium" : "border-border text-muted-foreground")} title={step.mine ? "Dieser Schritt gehört diesem Mitarbeiter" : `Schritt von ${roleName(step.agentId)}`}>
                         {step.label}
                       </span>
                     </li>

@@ -100,6 +100,8 @@ export interface SkillsPageData {
   projects: Named[];
   /** The employee the page is filtered to; null shows every install. */
   agentId: string | null;
+  /** The project the page shows (structure plan 3.5); null: every project. */
+  scope: string | null;
   canManage: boolean;
   error: string | null;
 }

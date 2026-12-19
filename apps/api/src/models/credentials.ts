@@ -1,5 +1,6 @@
 import type { Env } from "../env.ts";
 import { DEFAULT_MODEL_CONFIG } from "./config.ts";
+import type { ModelFacts } from "./discover.ts";
 
 /**
  * Model provider keys per tenant (ADR 0033). A key is written once and never read back by the portal: D1 holds
@@ -29,6 +30,7 @@ export interface StoredCredential {
   /** The owner says the key is on the provider's free tier; null: as the provider is configured. */
   freeTier: boolean | null;
   models: string[] | null;
+  modelFacts: Record<string, ModelFacts> | null;
   verifiedAt: number | null;
   lastError: string | null;
   createdBy: string | null;
@@ -42,6 +44,8 @@ export interface TenantKey {
   baseUrl: string | null;
   trainsOnData: boolean | null;
   models: string[] | null;
+  /** What the provider's list said about each model, by id (discover.ts). */
+  modelFacts: Record<string, ModelFacts> | null;
   freeTier: boolean | null;
 }
 
@@ -64,6 +68,7 @@ interface CredentialRow {
   key_hint: string;
   free_tier: number | null;
   models: string | null;
+  model_facts?: string | null;
   verified_at: number | null;
   last_error: string | null;
   created_by: string | null;
@@ -74,11 +79,20 @@ export function keyStoreConfigured(env: Env): boolean {
   return Boolean(env.PROVIDER_KEYS_SECRET && env.PROVIDER_KEYS_SECRET.length >= 32);
 }
 
+/** A rotation is under way (ADR 0076): the secret before it is still set, for reading what was sealed under it. */
+export function previousKeyConfigured(env: Env): boolean {
+  return Boolean(env.PROVIDER_KEYS_SECRET_PREVIOUS && env.PROVIDER_KEYS_SECRET_PREVIOUS.length >= 32 && env.PROVIDER_KEYS_SECRET_PREVIOUS !== env.PROVIDER_KEYS_SECRET);
+}
+
+/** Which secret a key is derived from: the one everything is written with, or the one before a rotation. */
+export type KeyGeneration = "current" | "previous";
+
 const encoder = new TextEncoder();
 
-async function tenantKey(env: Env, tenantId: string): Promise<CryptoKey> {
+async function tenantKey(env: Env, tenantId: string, generation: KeyGeneration = "current"): Promise<CryptoKey> {
   if (!keyStoreConfigured(env)) throw new CredentialError("Die Schlüsselablage ist nicht eingerichtet (PROVIDER_KEYS_SECRET fehlt).", 503);
-  const base = await crypto.subtle.importKey("raw", encoder.encode(env.PROVIDER_KEYS_SECRET), "HKDF", false, ["deriveKey"]);
+  const secret = generation === "current" ? env.PROVIDER_KEYS_SECRET : env.PROVIDER_KEYS_SECRET_PREVIOUS;
+  const base = await crypto.subtle.importKey("raw", encoder.encode(secret), "HKDF", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
     { name: "HKDF", hash: "SHA-256", salt: encoder.encode("uguroezdamar/provider-keys/v1"), info: encoder.encode(`tenant:${tenantId}`) },
     base,
@@ -91,6 +105,7 @@ async function tenantKey(env: Env, tenantId: string): Promise<CryptoKey> {
 const base64 = (bytes: Uint8Array): string => btoa(String.fromCharCode(...bytes));
 const unbase64 = (text: string): Uint8Array => Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
 
+/** Always under the current secret: nothing new is ever sealed with the one before a rotation. */
 export async function encryptSecret(env: Env, tenantId: string, providerId: string, plaintext: string): Promise<{ ciphertext: string; iv: string }> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const sealed = await crypto.subtle.encrypt(
@@ -101,13 +116,48 @@ export async function encryptSecret(env: Env, tenantId: string, providerId: stri
   return { ciphertext: base64(new Uint8Array(sealed)), iv: base64(iv) };
 }
 
-export async function decryptSecret(env: Env, tenantId: string, providerId: string, sealed: { ciphertext: string; iv: string }): Promise<string> {
+async function decryptWith(env: Env, generation: KeyGeneration, tenantId: string, providerId: string, sealed: { ciphertext: string; iv: string }): Promise<string> {
   const plain = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: unbase64(sealed.iv), additionalData: encoder.encode(`${tenantId}:${providerId}`) },
-    await tenantKey(env, tenantId),
+    await tenantKey(env, tenantId, generation),
     unbase64(sealed.ciphertext),
   );
   return new TextDecoder().decode(plain);
+}
+
+/**
+ * Under the current secret, and during a rotation under the one before it: AES-GCM tells a wrong key apart from a
+ * right one, so trying the second is safe. Throws when neither opens the value.
+ */
+export async function decryptSecret(env: Env, tenantId: string, providerId: string, sealed: { ciphertext: string; iv: string }): Promise<string> {
+  try {
+    return await decryptWith(env, "current", tenantId, providerId, sealed);
+  } catch (error) {
+    if (!previousKeyConfigured(env)) throw error;
+    return decryptWith(env, "previous", tenantId, providerId, sealed);
+  }
+}
+
+/** What a rotation finds in one sealed value. `sealed` only for one under the previous secret: the same value, re-sealed. */
+export interface Resealed {
+  state: KeyGeneration | "unreadable";
+  sealed?: { ciphertext: string; iv: string };
+}
+
+/** Says which secret a value is sealed under and, for the previous one, seals it again under the current. */
+export async function resealSecret(env: Env, tenantId: string, providerId: string, sealed: { ciphertext: string; iv: string }): Promise<Resealed> {
+  try {
+    await decryptWith(env, "current", tenantId, providerId, sealed);
+    return { state: "current" };
+  } catch {
+    if (!previousKeyConfigured(env)) return { state: "unreadable" };
+  }
+  try {
+    const plain = await decryptWith(env, "previous", tenantId, providerId, sealed);
+    return { state: "previous", sealed: await encryptSecret(env, tenantId, providerId, plain) };
+  } catch {
+    return { state: "unreadable" };
+  }
 }
 
 function toStored(row: CredentialRow): StoredCredential {
@@ -119,6 +169,7 @@ function toStored(row: CredentialRow): StoredCredential {
     keyHint: row.key_hint,
     freeTier: row.free_tier === null || row.free_tier === undefined ? null : Number(row.free_tier) === 1,
     models: row.models ? (JSON.parse(row.models) as string[]) : null,
+    modelFacts: row.model_facts ? (JSON.parse(row.model_facts) as Record<string, ModelFacts>) : null,
     verifiedAt: row.verified_at,
     lastError: row.last_error,
     createdBy: row.created_by,
@@ -141,7 +192,7 @@ export async function loadTenantKeys(env: Env, tenantId: string): Promise<Map<st
     try {
       const apiKey = await decryptSecret(env, tenantId, row.provider_id, row);
       const stored = toStored(row);
-      keys.set(row.provider_id, { providerId: row.provider_id, apiKey, label: stored.label, baseUrl: stored.baseUrl, trainsOnData: stored.trainsOnData, models: stored.models, freeTier: stored.freeTier });
+      keys.set(row.provider_id, { providerId: row.provider_id, apiKey, label: stored.label, baseUrl: stored.baseUrl, trainsOnData: stored.trainsOnData, models: stored.models, modelFacts: stored.modelFacts, freeTier: stored.freeTier });
     } catch (error) {
       console.error(`provider key ${row.provider_id} could not be decrypted`, error instanceof Error ? error.name : "error");
     }
@@ -182,7 +233,7 @@ export async function saveCredential(env: Env, tenantId: string, actor: string, 
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (tenant_id, provider_id) DO UPDATE SET label = excluded.label, base_url = excluded.base_url,
        trains_on_data = excluded.trains_on_data, ciphertext = excluded.ciphertext, iv = excluded.iv, key_hint = excluded.key_hint,
-       models = NULL, verified_at = NULL, last_error = NULL, created_by = excluded.created_by, updated_at = unixepoch(),
+       models = NULL, model_facts = NULL, verified_at = NULL, last_error = NULL, created_by = excluded.created_by, updated_at = unixepoch(),
        free_tier = COALESCE(excluded.free_tier, provider_credentials.free_tier)`,
   )
     .bind(tenantId, providerId, fields.label, fields.baseUrl, fields.trainsOnData === null ? null : fields.trainsOnData ? 1 : 0, sealed.ciphertext, sealed.iv, apiKey.slice(-4), actor, input.freeTier === undefined ? null : input.freeTier ? 1 : 0)
@@ -206,10 +257,10 @@ export async function deleteCredential(env: Env, tenantId: string, providerId: s
   return (result.meta.changes ?? 0) > 0;
 }
 
-export async function recordVerification(env: Env, tenantId: string, providerId: string, outcome: { models: string[] } | { error: string }): Promise<void> {
+export async function recordVerification(env: Env, tenantId: string, providerId: string, outcome: { models: string[]; facts?: Record<string, ModelFacts> } | { error: string }): Promise<void> {
   if ("models" in outcome) {
-    await env.DB.prepare("UPDATE provider_credentials SET models = ?, verified_at = unixepoch(), last_error = NULL WHERE tenant_id = ? AND provider_id = ?")
-      .bind(JSON.stringify(outcome.models), tenantId, providerId)
+    await env.DB.prepare("UPDATE provider_credentials SET models = ?, model_facts = ?, verified_at = unixepoch(), last_error = NULL WHERE tenant_id = ? AND provider_id = ?")
+      .bind(JSON.stringify(outcome.models), outcome.facts && Object.keys(outcome.facts).length ? JSON.stringify(outcome.facts) : null, tenantId, providerId)
       .run();
   } else {
     await env.DB.prepare("UPDATE provider_credentials SET last_error = ? WHERE tenant_id = ? AND provider_id = ?").bind(outcome.error.slice(0, 500), tenantId, providerId).run();

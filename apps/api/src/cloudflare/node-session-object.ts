@@ -3,7 +3,7 @@ import { emit } from "../events.ts";
 import type { StepResult } from "../workstation/port.ts";
 import { localAskDelta, localAskFinished, localAskLost, localAskProgress, localAskTranscript, reconcileLocalAsk } from "../nodes/ask.ts";
 import { localImplementationDelta, localImplementationFinished, localImplementationLost, localImplementationProgress, localImplementationTranscript, machineFree, reconcileLocalImplementation } from "../nodes/implement.ts";
-import { type AskJob, askResult, type ChangedFile, type ImplementJob, type ImplementResult, type NodeJob, type NodeJobResult, type NodeSessionPort, safeAccounts, safeClis, safeCoders, safeJobs } from "../nodes/port.ts";
+import { type AskJob, askResult, type ChangedFile, type ImplementJob, type ImplementResult, type NodeJob, type NodeJobResult, type NodeSessionPort, offeredCoders, safeAccounts, safeClis, safeCoders, safeJobs } from "../nodes/port.ts";
 import { platformFrom } from "./platform.ts";
 import type { CloudflareBindings } from "./platform.ts";
 
@@ -405,8 +405,8 @@ function safeCapabilities(value: unknown): Record<string, unknown> | null {
     containers: { available: containers.available, rootless: containers.rootless === true },
     gpus,
     localModelServices: providers,
-    // Coding CLIs the node can run as the developer (L3); only known names.
-    coders: safeCoders(caps.coders),
+    // The plans the node can work with as the developer (L3): only known names, a local model only with its server.
+    coders: offeredCoders(safeCoders(caps.coders), providers),
     clis: safeClis(caps.clis),
     // Which account stands behind each sign-in: the owner's own name for it, never a credential (ADR 0057).
     accounts: safeAccounts(caps.accounts),

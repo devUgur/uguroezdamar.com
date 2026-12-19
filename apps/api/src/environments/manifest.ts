@@ -4,11 +4,13 @@
  * catalogue, not a token. The same rules exist twice, as the check below and as the JSON Schema the API serves at
  * /schemas/platform.json for editors; a test keeps the two together.
  */
+import { checkEnvironment, ENVIRONMENT_SCHEMA, type EnvironmentProfile, PROJECT_KEY } from "./profile.ts";
+
 export const MANIFEST_PATH = ".github/platform.json";
 export const MANIFEST_SCHEMA_URL = "https://api.uguroezdamar.com/schemas/platform.json";
 
 export const APP_KINDS = ["web", "api", "static", "worker", "mobile", "cli", "library"] as const;
-export const APP_TARGETS = ["cloudflare-workers", "vercel", "expo", "github-release", "npm", "container"] as const;
+export const APP_TARGETS = ["cloudflare-workers", "cloudflare-pages", "vercel", "expo", "github-release", "npm", "container"] as const;
 export type AppKind = (typeof APP_KINDS)[number];
 export type AppTarget = (typeof APP_TARGETS)[number];
 
@@ -117,8 +119,16 @@ function checkApp(raw: unknown, at: string, errors: string[]): ManifestApp | nul
   };
 }
 
-/** The manifest's apps, or every reason it is not valid (at most ten). */
-export function parseManifest(text: string): { apps: ManifestApp[] } | { error: string } {
+export interface Manifest {
+  apps: ManifestApp[];
+  /** The key of the project this repository belongs to; null in a repository that does not say. */
+  project: string | null;
+  /** The project's environment profile; null where the repository does not declare one (ADR 0074). */
+  environment: EnvironmentProfile | null;
+}
+
+/** The manifest, or every reason it is not valid (at most ten). */
+export function parseManifest(text: string): Manifest | { error: string } {
   if (new TextEncoder().encode(text).length > MAX_BYTES) return { error: `Größer als ${MAX_BYTES / 1024} KB.` };
   let parsed: unknown;
   try {
@@ -128,7 +138,10 @@ export function parseManifest(text: string): { apps: ManifestApp[] } | { error: 
   }
   if (!isObject(parsed)) return { error: "Ein Objekt mit apps erwartet." };
   const errors: string[] = [];
-  for (const key of Object.keys(parsed)) if (!["$schema", "apps"].includes(key)) errors.push(`${key}: unbekanntes Feld`);
+  for (const key of Object.keys(parsed)) if (!["$schema", "project", "environment", "apps"].includes(key)) errors.push(`${key}: unbekanntes Feld`);
+  const project = typeof parsed.project === "string" && PROJECT_KEY.test(parsed.project) ? parsed.project : null;
+  if (parsed.project !== undefined && !project) errors.push("project: das Kürzel des Projekts, 2 bis 6 Zeichen (A-Z, 0-9)");
+  const environment = parsed.environment === undefined ? null : checkEnvironment(parsed.environment, "environment", errors);
   if (!Array.isArray(parsed.apps) || !parsed.apps.length) errors.push("apps: mindestens eine App");
   else if (parsed.apps.length > MAX_APPS) errors.push(`apps: höchstens ${MAX_APPS}`);
   const raw: unknown[] = Array.isArray(parsed.apps) ? parsed.apps.slice(0, MAX_APPS) : [];
@@ -138,8 +151,15 @@ export function parseManifest(text: string): { apps: ManifestApp[] } | { error: 
   for (const id of new Set(ids.filter((value, index) => ids.indexOf(value) !== index))) errors.push(`apps: id ${id} doppelt`);
   const vercel = apps.flatMap((app) => (app?.vercelProject ? [app.vercelProject] : []));
   for (const name of new Set(vercel.filter((value, index) => vercel.indexOf(value) !== index))) errors.push(`apps: Vercel-Projekt ${name} doppelt`);
+  // An account an app names must be one the profile knows, once the profile lists any.
+  const accounts = environment ? Object.keys(environment.accounts) : [];
+  if (accounts.length) {
+    apps.forEach((app, index) => {
+      if (app?.account && !accounts.includes(app.account)) errors.push(`apps[${index}].production.account: ${app.account} steht nicht in environment.accounts`);
+    });
+  }
   if (errors.length) return { error: errors.slice(0, 10).join("; ") };
-  return { apps: apps.filter((app): app is ManifestApp => app !== null) };
+  return { apps: apps.filter((app): app is ManifestApp => app !== null), project, environment };
 }
 
 /** The same rules for editors (JSON Schema 2020-12), served at /schemas/platform.json. */
@@ -152,6 +172,8 @@ export const PLATFORM_SCHEMA = {
   required: ["apps"],
   properties: {
     $schema: { type: "string" },
+    project: { type: "string", pattern: PROJECT_KEY.source, description: "Kürzel des Projekts; mehrere Repositories eines Projekts nennen dasselbe" },
+    environment: ENVIRONMENT_SCHEMA,
     apps: {
       type: "array",
       minItems: 1,

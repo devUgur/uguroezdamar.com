@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { ChatMessage, ChatRequest, ChatResult, ModelPort, ToolCall } from "./port.ts";
 import { ModelError } from "./port.ts";
 import { retryAfter } from "./openai-compatible.ts";
+import { argumentsObject } from "./tool-arguments.ts";
 
 type MessageParam = Anthropic.Beta.Messages.BetaMessageParam;
 type ContentBlockParam = Anthropic.Beta.Messages.BetaContentBlockParam;
@@ -148,13 +149,7 @@ function assistantBlocks(message: ChatMessage): ContentBlockParam[] {
   const blocks: ContentBlockParam[] = [];
   if (message.content) blocks.push({ type: "text", text: message.content });
   for (const call of message.toolCalls ?? []) {
-    let input: unknown = {};
-    try {
-      input = JSON.parse(call.arguments || "{}");
-    } catch {
-      input = {};
-    }
-    blocks.push({ type: "tool_use", id: call.id, name: call.name, input: input as Record<string, unknown> });
+    blocks.push({ type: "tool_use", id: call.id, name: call.name, input: argumentsObject(call.arguments) });
   }
   return blocks;
 }

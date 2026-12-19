@@ -1,5 +1,5 @@
 import { lookup } from "node:dns/promises";
-import { createServer, type Server } from "node:http";
+import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { BlockList, connect, isIP, type Socket } from "node:net";
 
 /**
@@ -8,6 +8,10 @@ import { BlockList, connect, isIP, type Socket } from "node:net";
  * the clear is compared with the host it asked for, because a CDN would otherwise serve a foreign site on a listed name.
  *
  * This file runs inside a container as one script (egress.ts sends its text): only node: imports.
+ *
+ * One exception, only for a run whose model lives on the machine itself (ADR 0052, addendum 3): a model call in the
+ * Anthropic format is passed on to the model server's port on the host. Nothing else of that server and nothing else
+ * of the machine is reachable; the model list, pulling or deleting models stay out.
  */
 const MAX_TUNNELS = 256;
 const MAX_HELLO = 16_384 + 5;
@@ -68,8 +72,21 @@ export function clientHelloName(data: Buffer): string | null | "more" {
   }
 }
 
+/** The paths of a model call, and nothing else a model server offers. */
+export const MODEL_CALL = /^\/v1\/messages(\/count_tokens)?(\?[A-Za-z0-9=&_.,%-]{0,200})?$/;
+/** The machine as a container on Docker's open network names it; egress.ts adds the name where Docker does not. */
+const MACHINE = "host.docker.internal";
+
+/** A client may ask in a proxy's way, with the whole address; only the path counts, the target is fixed. */
+function modelPath(url: string): string | null {
+  const path = url.replace(/^http:\/\/[^/]+/i, "");
+  return MODEL_CALL.test(path) ? path : null;
+}
+
 export interface ProxyOptions {
   hosts: Iterable<string>;
+  /** The port of the model server on the machine itself; absent for every run whose model is elsewhere. */
+  local?: { port: number; host?: string };
   /** Called per refused connection; the target is a stranger's, cut to plain characters. */
   refused?: (target: string) => void;
   resolve?: (host: string) => Promise<string[]>;
@@ -85,7 +102,25 @@ export function createProxy(options: ProxyOptions): Server {
   const refused = (target: string) => options.refused?.(target.replace(/[^A-Za-z0-9.:_-]/g, "?").slice(0, 120));
   let tunnels = 0;
 
+  const pass = (request: IncomingMessage, response: ServerResponse, path: string, local: NonNullable<ProxyOptions["local"]>) => {
+    // The server sees a caller from its own machine; nothing about the proxy or the container is passed on.
+    const headers = Object.fromEntries(Object.entries(request.headers).filter(([name]) => !["connection", "proxy-connection", "proxy-authorization", "host"].includes(name)));
+    const upstream = httpRequest({ host: local.host ?? MACHINE, port: local.port, method: "POST", path, headers: { ...headers, host: `localhost:${local.port}` } }, (answer) => {
+      response.writeHead(answer.statusCode ?? 502, answer.headers);
+      answer.pipe(response);
+    });
+    upstream.on("error", () => {
+      refused(`local:${local.port}`);
+      if (!response.headersSent) response.writeHead(502, { connection: "close" });
+      response.end();
+    });
+    response.on("close", () => upstream.destroy());
+    request.pipe(upstream);
+  };
+
   const server = createServer((request, response) => {
+    const path = options.local && request.method === "POST" ? modelPath(request.url ?? "") : null;
+    if (options.local && path) return pass(request, response, path, options.local);
     refused(`http:${request.headers.host ?? ""}`);
     response.writeHead(403, { connection: "close" }).end("only CONNECT to listed hosts\n");
   });
@@ -150,8 +185,10 @@ export function createProxy(options: ProxyOptions): Server {
 }
 
 /** Inside the container: the end of stdin means the node is gone, and then nothing goes out any more. */
-export function serve(hosts: string[], port: number): void {
-  const server = createProxy({ hosts, refused: (target) => console.log(`refused ${target}`) });
+export function serve(hosts: string[], port: number, local?: number): void {
+  const server = createProxy({ hosts, refused: (target) => console.log(`refused ${target}`), ...(local ? { local: { port: local } } : {}) });
+  // A model on this machine thinks for minutes before its answer begins.
+  server.requestTimeout = 0;
   server.listen(port, "0.0.0.0", () => console.log("ready"));
   process.stdin.resume();
   for (const event of ["end", "close", "error"]) process.stdin.on(event, () => process.exit(0));

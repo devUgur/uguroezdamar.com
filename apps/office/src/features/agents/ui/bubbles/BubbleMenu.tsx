@@ -3,7 +3,7 @@
 import { MessageCircleIcon } from "lucide-react";
 import { DropdownMenuCheckboxItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "@ugur/ui";
 import type { AgentSummary } from "../../types";
-import { speakersOf, withSpeakers, type Speakers, type StagePrefs } from "../hud/stagePrefs";
+import { speakersOf, withSpeakers, type BubbleDensity, type Speakers, type StagePrefs } from "../hud/stagePrefs";
 import { BUBBLE_KIND_LABEL, BUBBLE_KINDS, type BubbleKind } from "./bubbles";
 
 interface BubbleMenuProps {
@@ -17,6 +17,11 @@ const SPEAKERS: { value: Speakers; label: string }[] = [
   { value: "all", label: "Alle" },
   { value: "selected", label: "Nur wer ausgewählt ist" },
   { value: "none", label: "Keine" },
+];
+
+const DENSITIES: { value: BubbleDensity; label: string }[] = [
+  { value: "compact", label: "Kompakt: nur das Neueste, kurz" },
+  { value: "chat", label: "Verlauf: alles, wie ein Chat" },
 ];
 
 function toggle<T>(list: readonly T[], value: T, on: boolean): T[] {
@@ -48,14 +53,24 @@ export function BubbleMenu({ prefs, agents, onChange }: BubbleMenuProps) {
           </DropdownMenuRadioGroup>
           <DropdownMenuSeparator />
           <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Wie</DropdownMenuLabel>
+          <DropdownMenuRadioGroup value={prefs.bubbleDensity} onValueChange={(next) => onChange({ bubbleDensity: next as BubbleDensity })}>
+            {DENSITIES.map(({ value, label }) => (
+              <DropdownMenuRadioItem key={value} value={value} disabled={off} onSelect={stayOpen}>
+                {label}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
           <DropdownMenuCheckboxItem disabled={off} checked={prefs.bubbleWriting} onSelect={stayOpen} onCheckedChange={(bubbleWriting) => onChange({ bubbleWriting })}>
             Schon beim Schreiben sprechen, Satz für Satz
           </DropdownMenuCheckboxItem>
-          <DropdownMenuCheckboxItem disabled={off} checked={prefs.bubbleLong} onSelect={stayOpen} onCheckedChange={(bubbleLong) => onChange({ bubbleLong })}>
+          <DropdownMenuCheckboxItem disabled={off || prefs.bubbleDensity === "compact"} checked={prefs.bubbleLong} onSelect={stayOpen} onCheckedChange={(bubbleLong) => onChange({ bubbleLong })}>
             Lange Texte ganz zeigen (mehr Blasen)
           </DropdownMenuCheckboxItem>
           <DropdownMenuCheckboxItem checked={prefs.stream} onSelect={stayOpen} onCheckedChange={(stream) => onChange({ stream })}>
             Stream der Auswahl über dem Eingabefeld
+          </DropdownMenuCheckboxItem>
+          <DropdownMenuCheckboxItem checked={prefs.nowList} onSelect={stayOpen} onCheckedChange={(nowList) => onChange({ nowList })}>
+            Liste „Gerade aktiv“: wer was gerade tut
           </DropdownMenuCheckboxItem>
           <DropdownMenuSeparator />
           <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Was</DropdownMenuLabel>

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { PrivacyNotice } from "@/src/components/public/PrivacyNotice";
+import { PageTransition } from "@/src/components/public/PageTransition";
 
 export const metadata: Metadata = {
   title: "Datenschutzhinweise",
@@ -8,5 +9,5 @@ export const metadata: Metadata = {
 };
 
 export default function GermanPrivacyPage() {
-  return <PrivacyNotice locale="de" />;
+  return <PageTransition><PrivacyNotice locale="de" /></PageTransition>;
 }

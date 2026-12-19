@@ -145,7 +145,7 @@ export async function handlePublicNodeState(request: Request, env: Env): Promise
 }
 
 /** Compares two hex digests without stopping at the first difference. */
-function sameDigest(left: string, right: string): boolean {
+export function sameDigest(left: string, right: string): boolean {
   if (left.length !== right.length) return false;
   let difference = 0;
   for (let index = 0; index < left.length; index += 1) difference |= left.charCodeAt(index) ^ right.charCodeAt(index);

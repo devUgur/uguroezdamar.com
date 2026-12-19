@@ -25,7 +25,7 @@ export async function OverviewPage({ query }: { query: UsageQuery }) {
       <Suspense fallback={<AttentionList items={limitsAttention(limits.data)} />}>
         <Hints limits={limits.data} now={now} />
       </Suspense>
-      <PeriodFilter path="/settings/usage" query={query} projects={options.projects} agents={options.agents} now={now} />
+      <PeriodFilter path="/settings/usage" query={query} agents={options.agents} now={now} />
       {summary.data ? (
         <>
           <Totals summary={summary.data} limits={limits.data} />

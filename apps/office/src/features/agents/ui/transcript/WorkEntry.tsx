@@ -1,5 +1,6 @@
 import { cn } from "@ugur/core";
 import { AnswerOrigin } from "../chat/AnswerOrigin";
+import { ThreadLink } from "../chat/ThreadLink";
 import { TypedText } from "../chat/TypedText";
 import { StepHeader } from "./StepHeader";
 import { ToolEntry } from "./ToolEntry";
@@ -36,7 +37,19 @@ export function WorkEntry({ entry, newest }: { entry: TranscriptEntry; newest: b
     case "tool":
       return <ToolEntry tool={entry.tool} args={entry.args} result={entry.result} state={entry.state} durationMs={entry.durationMs} />;
     case "note":
-      return <p className={cn("text-xs", entry.tone === "error" ? "text-destructive" : "text-muted-foreground")}>{entry.text}</p>;
+      return (
+        <p className={cn("text-xs", entry.tone === "error" ? "text-destructive" : "text-muted-foreground")}>
+          {entry.text}
+          {entry.threadId ? (
+            <>
+              {" · "}
+              <ThreadLink threadId={entry.threadId} className="underline underline-offset-2 hover:text-foreground">
+                öffnen
+              </ThreadLink>
+            </>
+          ) : null}
+        </p>
+      );
     default:
       return null;
   }

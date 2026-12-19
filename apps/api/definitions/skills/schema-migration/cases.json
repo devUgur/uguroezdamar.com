@@ -1,0 +1,44 @@
+[
+  {
+    "situation": "Ticket: „Aufgaben bekommen ein Fälligkeitsdatum“",
+    "role": "developer",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Ticket: „Spalte email in contact_email umbenennen“",
+    "role": "developer",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Ticket: „Index auf tasks(project_id, status), die Liste ist langsam“",
+    "role": "developer",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Planung eines Vorhabens, das eine neue Tabelle braucht",
+    "role": "product-owner",
+    "step": "plan",
+    "read": true
+  },
+  {
+    "situation": "Ticket: „Alte Sitzungen nach 30 Tagen löschen“",
+    "role": "developer",
+    "step": "implement",
+    "read": true
+  },
+  {
+    "situation": "Ticket: „Sortierung der Liste im Browser merken“",
+    "role": "developer",
+    "step": "implement",
+    "read": false
+  },
+  {
+    "situation": "Ticket: „Fehlermeldung beim Login freundlicher formulieren“",
+    "role": "developer",
+    "step": "implement",
+    "read": false
+  }
+]

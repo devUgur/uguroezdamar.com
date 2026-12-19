@@ -1,9 +1,16 @@
+import type { Mode } from "@/src/lib/mode";
+import type { Level } from "@/src/lib/permissions";
+import type { CoderId } from "@/src/lib/seat";
+import type { TicketWait, WaitReason } from "@/src/lib/wait";
+
 /** Shapes of the agent API's project routes (apps/api/src/projects, apps/api/src/index.ts). */
 export interface Project {
   id: string;
   /** Short key of the project (ADR 0062), e.g. UGR; its tickets read UGR-42. Null until the API gave it one. */
   key: string | null;
   name: string;
+  /** The owner's order of the projects (PL7): 1 goes first when tickets compete for a place; null after the ranked ones. */
+  rank: number | null;
   /** What the project is, in a sentence or two; null until the owner writes one. */
   summary: string | null;
   /** The primary repository: the one agents write to (ADR 0064). Its further ones are in `repositories`. */
@@ -21,8 +28,8 @@ export interface Project {
   modelPolicyExplicit: boolean;
   /** Where tickets are implemented (ADR 0055): the owner's machines first, only there, or only in the cloud. */
   placement: "local-first" | "local-only" | "cloud-only";
-  /** The coding CLI for this project on the owner's machines (ADR 0052); null: the platform chooses. */
-  coder: "claude" | "codex" | "copilot" | null;
+  /** The plan for this project on the owner's machines (ADR 0052); null: the platform chooses. */
+  coder: CoderId | null;
   /** What kind of project it is, how far along and how it is versioned (ADR 0058, B1); null: the planner derives it. */
   profile: ProfileId | null;
   stage: ProjectStage | null;
@@ -152,9 +159,19 @@ export interface ProjectApp {
   environments: EnvironmentSlot[];
 }
 
+/** Addresses only: a store's project id and an account id, never a credential. */
+export interface EnvironmentProfile {
+  mode: "platform" | "own";
+  secrets: { store: "vault" } | { store: "infisical"; project: string; domain: string; stages: { dev: string; production: string } };
+  accounts: Record<string, { provider: "cloudflare" | "vercel"; id: string; credentials: "profile" | "secrets" }>;
+  deploy: "workflow" | "project";
+}
+
 export interface ProjectEnvironments {
   repo: string | null;
-  manifest: { path: string; state: "present" | "absent" | "invalid" | "unread"; ref: string | null; error: string | null; readAt: number | null };
+  manifest: { path: string; state: "present" | "absent" | "invalid" | "unread"; ref: string | null; error: string | null; readAt: number | null; projectKey: string | null };
+  /** What the project runs as (ADR 0074); `declared` is false where it runs the platform's way by default. */
+  environment: { declared: boolean; profile: EnvironmentProfile };
   apps: ProjectApp[];
 }
 
@@ -197,6 +214,55 @@ export interface WorkingMemoryEntry {
 export type Part<T> = { value: T; error: null } | { value: null; error: string };
 
 /** How the API reaches the repositories, and which ones it sees. */
+/** How a project runs (GET /api/autopilot; structure plan S1): its mode, and what the autopilot last did or why it stopped. */
+export interface ProjectRun {
+  projectId: string;
+  mode: Mode;
+  /** The level behind the mode; null when the API did not say. */
+  autonomy: Level | null;
+  /** The platform's own repository: Ugur merges, in every mode. */
+  ownerMerges: boolean;
+  pausedReason: string | null;
+  lastNote: string | null;
+  lastTickAt: number | null;
+}
+
+/** A step that is due in a project (GET /api/situation, apps/api/src/work/situation.ts). */
+export interface NextStep {
+  kind: string;
+  label: string;
+  detail?: string;
+  projectId: string;
+  targetId?: string;
+  /** What targetId names: ticket, initiative, goal or sprint. */
+  on?: string;
+  /** For a flow that is stuck: why it waits, as the flow wrote it. */
+  stuck?: string;
+}
+
+/** How one project stands (GET /api/situation?project=): what is due, and why it waits. */
+export interface ProjectStanding {
+  id: string;
+  next: NextStep[];
+  /** Null while somebody works in the project; missing from an API before the structure plan's S2. */
+  waiting?: WaitReason | null;
+  /** Its tickets that do not run, each with its reason; missing from an API before S2. */
+  waits?: TicketWait[];
+  /** A dev environment that does not run: the project merges only its repair until it does (S7); missing before S7. */
+  incident?: DevIncident | null;
+}
+
+export interface DevIncident {
+  app: string;
+  text: string;
+  /** The repair ticket. */
+  taskId: string | null;
+  taskKey: string | null;
+  /** The run that failed, at GitHub. */
+  logUrl: string | null;
+  since: number;
+}
+
 export interface Connections {
   repositories: Part<GithubRepository[]>;
   app: Part<GithubApp>;
@@ -239,4 +305,28 @@ export interface GoalDraft {
 export interface GoalView {
   goal: ProjectGoal | null;
   draft: GoalDraft | null;
+}
+
+/** Progress against the approved goal (PL7), as apps/api/src/projects/progress.ts counts it. */
+export interface GoalCriterion {
+  id: string;
+  text: string;
+  tickets: number;
+  done: number;
+  met: boolean;
+}
+
+export interface GoalMilestone {
+  id: string;
+  number: number;
+  title: string;
+  criteria: GoalCriterion[];
+  met: number;
+}
+
+export interface GoalProgress {
+  projectId: string;
+  milestones: GoalMilestone[];
+  current: string | null;
+  unassigned: number;
 }

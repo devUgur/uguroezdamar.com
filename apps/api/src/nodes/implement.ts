@@ -1,12 +1,15 @@
-import { APPROVAL_TTL_SECONDS, describeApproval } from "../approvals.ts";
+import { APPROVAL_TTL_SECONDS, approvalHash, describeApproval } from "../approvals.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { liveViewers } from "../live/presence.ts";
 import { batchedLive } from "../runtime/live-batch.ts";
 import { hubObjectName } from "../tenancy.ts";
-import { effectivePolicy } from "../projects/policy.ts";
+import { anyStrict, effectivePolicy } from "../projects/policy.ts";
+import { ModelRouter } from "../models/router.ts";
+import { AGENTS } from "../agents/registry.ts";
 import { AUTOMATIONS, type AutonomyLevel, reaches } from "../policy/catalog.ts";
-import { agentLevel, decide, recordDecision } from "../policy/engine.ts";
+import { agentLevel, decide, loadProjectPolicy, recordDecision } from "../policy/engine.ts";
+import { ticketLevel } from "../policy/mandate.ts";
 import { SubrequestBudget } from "../runtime/budget.ts";
 import { gh } from "../tools/github.ts";
 import type { ToolContext } from "../tools/port.ts";
@@ -20,9 +23,10 @@ import { pauseCoder, pauseText } from "./coder-pause.ts";
 import { gateText, planGate, type PlanPolicy, type QuotaClass } from "../usage/plan-gate.ts";
 import { quotaView, type QuotaWithGates } from "../usage/plan-policy.ts";
 import { coderAccount, type CoderWorker, recordCoderLimit, recordCoderUsage } from "./coder-usage.ts";
-import { digest, type SourceGrant, sourceGrantKey } from "./executor.ts";
+import { BUSY, digest, type SourceGrant, sourceGrantKey } from "./executor.ts";
+import { sameDigest } from "./routes.ts";
 import { ticketBranch, ticketOf } from "../trace/convention.ts";
-import { type ChangedFile, type CoderAccount, CODER_LABELS, coderItems, coderTier, DEFAULT_ACCOUNT_LABEL, type ImplementJob, type ImplementResult, isNodeCoder, type NodeCoder, type NodeJobKind, coderOutKey, nodeSessionName, pickCoder, safeAccounts, safeCoders, safeJobs } from "./port.ts";
+import { type ChangedFile, type CoderAccount, CODER_LABELS, CODER_PLACES, coderAllowed, coderItems, coderLostCause, coderTier, DEFAULT_ACCOUNT_LABEL, type ImplementJob, type ImplementResult, isNodeCoder, type NodeCoder, type NodeJobKind, coderOutKey, nodeSessionName, pickCoder, safeAccounts, safeCoders, safeJobs } from "./port.ts";
 
 /**
  * The developer on the owner's machine (local-developer-plan.md, L3). The cloud orchestrates; a coding CLI on the
@@ -129,6 +133,8 @@ export interface NoLocalSeat {
    * plan rather than going to paid API calls.
    */
   throttled?: boolean;
+  /** No machine can be reached at all (none connected, offline, not ready, not signed in); not: busy or out of quota. */
+  unreachable?: boolean;
 }
 
 interface SeatQuery {
@@ -142,13 +148,16 @@ interface SeatQuery {
   klass?: QuotaClass;
   /** Whose autonomy decides whether a ticket may run on a machine (O3); by default the developer's. */
   agentId?: string;
+  /** The ticket, when there is one: one the owner ordered works at "max" (policy/mandate.ts, ticketLevel). */
+  taskId?: string | null;
 }
 
 /** The plan accounts' gates for one class, read once per search; a CLI on an API key is never held back by them. */
 function planGates(env: Env, tenantId: string, klass: QuotaClass) {
   let loaded: Promise<{ accounts: QuotaWithGates[]; policy: PlanPolicy }> | null = null;
   return async (coder: NodeCoder, account: CoderAccount | undefined): Promise<string | null> => {
-    if (klass === "P0" || (account && account.mode !== "subscription")) return null;
+    // The platform's models have no plan: their limits are the router's mode, budget and floor (model-gateway.ts).
+    if (klass === "P0" || coder === "platform" || (account && account.mode !== "subscription")) return null;
     loaded ??= quotaView(env, tenantId);
     const { accounts, policy } = await loaded;
     const label = account?.label ?? DEFAULT_ACCOUNT_LABEL;
@@ -183,7 +192,7 @@ const BLOCKER_WORDS: Record<SeatBlocker, string> = {
  */
 export async function findLocalSeat(env: Env, tenantId: string, projectId: string, query: SeatQuery = {}): Promise<LocalSeat | NoLocalSeat> {
   const kind = query.kind ?? "implement";
-  if (!env.NODE_SESSIONS) return { reason: "Rechner sind an diesem Host nicht angebunden.", none: true };
+  if (!env.NODE_SESSIONS) return { reason: "Rechner sind an diesem Host nicht angebunden.", none: true, unreachable: true };
   const wanted = query.seatId?.startsWith("node:") ? query.seatId.slice(5) : null;
   if (query.seatId && !wanted) return { reason: "Der gewünschte Arbeitsplatz ist kein Rechner." };
   const columns = "id, name, status, project_id, capabilities_json, last_seen_at";
@@ -194,23 +203,26 @@ export async function findLocalSeat(env: Env, tenantId: string, projectId: strin
           WHERE tenant_id = ? AND status = 'online' AND (project_id IS NULL OR project_id = ?) ORDER BY last_seen_at DESC LIMIT 8`,
       ).bind(tenantId, projectId).all<NodeRow>();
   if (!results.length) {
-    if (wanted) return { reason: "Der gewünschte Rechner ist nicht mehr gekoppelt." };
+    if (wanted) return { reason: "Der gewünschte Rechner ist nicht mehr gekoppelt.", unreachable: true };
     const paired = await env.DB.prepare("SELECT 1 FROM execution_nodes WHERE tenant_id = ? AND status <> 'revoked' AND (project_id IS NULL OR project_id = ?) LIMIT 1").bind(tenantId, projectId).first();
-    return paired ? { reason: "Kein Rechner ist verbunden." } : { reason: "Für dieses Projekt ist kein Rechner gekoppelt.", none: true };
+    return paired ? { reason: "Kein Rechner ist verbunden.", unreachable: true } : { reason: "Für dieses Projekt ist kein Rechner gekoppelt.", none: true, unreachable: true };
   }
 
   if (kind === "implement") {
-    const { level } = await agentLevel(env.DB, tenantId, projectId, query.agentId ?? "developer");
+    const { level } = await agentLevel(env.DB, tenantId, projectId, query.agentId ?? "developer", await ticketLevel(env.DB, tenantId, query.taskId, (await loadProjectPolicy(env.DB, tenantId, projectId)).level));
     if (!reaches(level, AUTOMATIONS.local.from)) return { reason: `Die Umsetzung auf Rechnern beginnt ab Autonomie „${LEVEL_WORDS[AUTOMATIONS.local.from]}“; ${query.agentId === "devops" ? "DevOps" : "der Entwickler"} steht in diesem Projekt darunter.` };
   }
 
   const choice = await coderChoice(env, tenantId, projectId);
   if (query.strict) choice.strict = true;
+  // The project chose a provider its own data policy rules out: no machine can help, and no other plan may step in.
+  if (choice.coder && !coderAllowed(choice.coder, choice.strict)) return { reason: `Dieses Projekt hat ${CODER_LABELS[choice.coder]} gewählt, seine strenge Datenrichtlinie lässt diesen Anbieter aber nicht zu.` };
   const now = Math.floor(Date.now() / 1000);
   // The reason that says most about why nothing runs: a busy machine is closer to working than one without Docker.
-  let best = { rank: 0, reason: "Kein Rechner ist arbeitsbereit.", throttled: false };
-  const miss = (rank: number, reason: string, throttled = false) => {
-    if (rank > best.rank) best = { rank, reason, throttled };
+  let best = { rank: 0, reason: "Kein Rechner ist arbeitsbereit.", throttled: false, unreachable: true };
+  // `reached`: the machine is there and could work, it is only busy, resting or saving its plan.
+  const miss = (rank: number, reason: string, throttled = false, reached = throttled) => {
+    if (rank > best.rank) best = { rank, reason, throttled, unreachable: !reached };
   };
   const gate = planGates(env, tenantId, query.klass ?? (kind === "implement" ? "P1" : "P0"));
   for (const row of results) {
@@ -225,7 +237,8 @@ export async function findLocalSeat(env: Env, tenantId: string, projectId: strin
     } catch {
       // Unreadable capabilities: not a coder.
     }
-    const coders = safeCoders(caps.coders);
+    // Only an implementation reaches the platform's models (the gateway knows implementation jobs only).
+    const coders = safeCoders(caps.coders).filter((entry) => entry !== "platform" || kind === "implement");
     const usable = await withQuota(env, row.id, coders);
     const blockers = blockersOf(
       { online: row.status === "online", lastSeenAt: row.last_seen_at, capabilities: { containers: caps.containers?.available === true, coders, clis: [] } },
@@ -233,7 +246,7 @@ export async function findLocalSeat(env: Env, tenantId: string, projectId: strin
       now,
     );
     if (blockers.length) {
-      miss(blockers.includes("offline") ? 2 : 3, `${machine} ${BLOCKER_WORDS[blockers[0]!]}.`);
+      miss(blockers.includes("offline") ? 2 : 3, `${machine} ${BLOCKER_WORDS[blockers[0]!]}.`, false, blockers[0] === "coder_paused");
       continue;
     }
     // An agent from before the list of kinds implements and nothing else.
@@ -244,24 +257,124 @@ export async function findLocalSeat(env: Env, tenantId: string, projectId: strin
     }
     if (!pickCoder(usable, choice)) {
       const need = choice.coder ? CODER_LABELS[choice.coder] : choice.strict ? CODER_LABELS.claude : "ein passendes Coding-CLI";
-      miss(4, pickCoder(coders, choice) ? `Auf dem Rechner „${row.name}“ pausiert ${need} (Kontingent oder Anmeldung).` : `Auf dem Rechner „${row.name}“ ist ${need} nicht angemeldet; dieses Projekt verlangt es.`);
+      const local = choice.coder !== null && CODER_PLACES[choice.coder] === "local";
+      const resting = Boolean(pickCoder(coders, choice));
+      miss(4, resting
+        ? `Auf dem Rechner „${row.name}“ pausiert ${need} (${local ? "Modellserver oder Modell fehlte" : "Kontingent oder Anmeldung"}).`
+        : local
+          ? `Auf dem Rechner „${row.name}“ ist ${need} nicht bereit (kein Modell gewählt, oder der Modellserver läuft nicht); dieses Projekt verlangt es.`
+          : `Auf dem Rechner „${row.name}“ ist ${need} nicht angemeldet; dieses Projekt verlangt es.`, false, resting);
       continue;
     }
     // The plan's quota for this class of work (ADR 0059, Z2): a held-back plan says most, since the machine could work.
     const accounts = safeAccounts(caps.accounts);
     const held = await Promise.all(usable.map((entry) => gate(entry, accounts.find((account) => account.coder === entry))));
-    const coder = pickCoder(usable.filter((_entry, index) => held[index] === null), choice);
+    const open = usable.filter((_entry, index) => held[index] === null);
+    let coder = pickCoder(open, choice);
+    // The last link of the chain: the platform's models, only while one of them is fit for the role (D2).
+    if (coder === "platform" && !(await platformCanCode(env, tenantId, projectId, query.agentId ?? "developer"))) {
+      coder = pickCoder(open.filter((entry) => entry !== "platform"), choice);
+      if (!coder) {
+        const plan = held.find((text) => text !== null);
+        miss(6, `${plan ?? `${machine} schont sein Abo.`} Die Plattform-Modelle erreichen für diese Rolle gerade kein ausreichend starkes Modell.`, true);
+        continue;
+      }
+    }
     if (!coder) {
       miss(6, held.find((text) => text !== null) ?? `${machine} schont sein Abo.`, true);
       continue;
     }
-    if (await env.CONFIG.get(openJobKey(row.id))) {
-      miss(5, `${machine} arbeitet gerade an einem anderen Auftrag.`);
+    if ((await env.CONFIG.get(openJobKey(row.id))) || (await seatWorks(env, tenantId, row.id))) {
+      miss(5, `${machine} arbeitet gerade an einem anderen Auftrag.`, false, true);
       continue;
     }
     return { nodeId: row.id, name: row.name, coder };
   }
-  return best.throttled ? { reason: best.reason, throttled: true } : { reason: best.reason };
+  return best.throttled ? { reason: best.reason, throttled: true } : { reason: best.reason, ...(best.unreachable ? { unreachable: true } : {}) };
+}
+
+/**
+ * Why a free machine takes no ticket because of its own accounts (dauerbetrieb-plan.md, D1): every plan held back or
+ * out, and the platform's models not there or not fit. With what would change that. Null: its accounts could work, so
+ * the reason lies elsewhere (the projects, work/reason.ts).
+ */
+export async function seatHeldReason(env: Env, tenantId: string, nodeId: string, caps: { coders: NodeCoder[]; accounts?: CoderAccount[]; clis: { id: string; desktopLogin: boolean }[] }): Promise<string | null> {
+  const coders = caps.coders.filter((coder) => CODER_PLACES[coder] !== "local");
+  const usable = await withQuota(env, nodeId, coders);
+  const gate = planGates(env, tenantId, "P1");
+  const held = await Promise.all(usable.map((coder) => gate(coder, caps.accounts?.find((account) => account.coder === coder))));
+  const open = usable.filter((_coder, index) => held[index] === null);
+  if (open.some((coder) => coder !== "platform")) return null;
+  const platformFit = open.includes("platform") && (await platformCanServe(env, tenantId));
+  if (platformFit) return null;
+  const parts = [held.find((text) => text !== null) ?? (coders.some((coder) => coder !== "platform") ? "Kein Abo des Rechners hat gerade Kontingent." : "Auf dem Rechner ist kein Abo angemeldet.")];
+  if (!caps.coders.includes("platform")) parts.push("Neu starten (pnpm ugur node), dann nimmt er die Plattform-Modelle.");
+  else if (open.includes("platform")) parts.push("Die Plattform-Modelle erreichen für den Entwickler gerade kein ausreichend starkes Modell.");
+  for (const cli of caps.clis) {
+    if (cli.desktopLogin && isNodeCoder(cli.id) && CODER_PLACES[cli.id] === "plan" && !caps.coders.includes(cli.id)) {
+      parts.push(`${CODER_LABELS[cli.id]} ist angemeldet, nicht für Tickets: pnpm ugur node coder login ${cli.id}.`);
+    }
+  }
+  return parts.join(" ");
+}
+
+/** Whether the platform's models can take a developer's step in some project: without the project, its open content. */
+async function platformCanServe(env: Env, tenantId: string): Promise<boolean> {
+  try {
+    return (await ModelRouter.load(env, tenantId)).canServe(AGENTS.developer?.modelAlias ?? "coder", { privateContent: false });
+  } catch {
+    return false;
+  }
+}
+
+/** An implementation job that works with the platform's models, as the gateway needs it (model-gateway.ts). */
+export interface PlatformJob {
+  tenantId: string;
+  projectId: string;
+  taskId: string;
+  threadId: string;
+  runId: string;
+  agentId: string;
+  /** The ticket's class for the router (ADR 0066). */
+  tier: string | null;
+  /** The project's content may only go to providers that do not evaluate it. */
+  strict: boolean;
+}
+
+/** The running job behind a gateway call: its source token must match and its CLI must be "platform"; null otherwise. */
+export async function platformJob(env: Env, jobId: string, token: string): Promise<PlatformJob | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(jobId) || !/^[0-9a-f]{64}$/.test(token)) return null;
+  const [grantRaw, pendingRaw] = await Promise.all([env.CONFIG.get(sourceGrantKey(jobId)), env.CONFIG.get(pendingKey(jobId))]);
+  if (!grantRaw || !pendingRaw) return null;
+  const grant = JSON.parse(grantRaw) as SourceGrant;
+  const pending = JSON.parse(pendingRaw) as Pending;
+  if (!sameDigest(await digest(token), grant.tokenHash) || coderOf(pending) !== "platform" || grant.tenantId !== pending.tenantId) return null;
+  const task = await env.DB.prepare("SELECT model_tier FROM tasks WHERE tenant_id = ? AND id = ?").bind(pending.tenantId, pending.taskId).first<{ model_tier: string | null }>();
+  return {
+    tenantId: pending.tenantId,
+    projectId: pending.projectId,
+    taskId: pending.taskId,
+    threadId: pending.threadId,
+    runId: pending.runId,
+    agentId: workerOf(pending),
+    tier: task?.model_tier ?? null,
+    strict: await anyStrict(env, pending.tenantId, [pending.repo]),
+  };
+}
+
+/**
+ * Whether the platform's models can take a step of this role in this project now: a key, a model above the role's
+ * floor, allowed for the project's content. Without that, "platform" on a machine would only fail its run.
+ */
+export async function platformCanCode(env: Env, tenantId: string, projectId: string, agentId: string): Promise<boolean> {
+  try {
+    const project = await env.DB.prepare("SELECT repo FROM projects WHERE tenant_id = ? AND id = ?").bind(tenantId, projectId).first<{ repo: string | null }>();
+    const [router, strict] = await Promise.all([ModelRouter.load(env, tenantId), project?.repo ? anyStrict(env, tenantId, [project.repo]) : Promise.resolve(true)]);
+    return router.canServe(AGENTS[agentId]?.modelAlias ?? "coder", { privateContent: strict });
+  } catch (error) {
+    console.error("platform model check failed", error instanceof Error ? error.message : error);
+    return false;
+  }
 }
 
 /** A node that can be the developer now; null when none can (findLocalSeat says why). */
@@ -282,6 +395,7 @@ const LOCAL_RULES = [
   "Du arbeitest lokal im Arbeitsverzeichnis, einem frischen Checkout des Repositories. Die Werkzeuge repo_commit_files, repo_open_pull_request und code_verify gibt es hier nicht: Ändere die Dateien direkt.",
   "Committe und pushe nicht. Die Plattform committet deine Änderungen auf den Ticket-Branch, öffnet oder aktualisiert den Pull Request und prüft den Commit erneut.",
   "Prüfe selbst, bevor du aufhörst: Installiere mit dem Paketmanager des Repositories und führe das Skript „check“ aus package.json aus, bis es grün ist. Fehlt es, lege es an.",
+  "Im Container gibt es Node, Python 3 (pip, venv) und Go; Pakete kommen aus npm, PyPI und dem Go-Proxy, sonst gibt es kein Netz. Das Skript „check“ ruft die echten Tests der Sprache auf (pytest, go vet und go test), kein Ersatz, der nur Dateien zählt. Die Plattform prüft danach mit „install“ (mit Netz) und „check“ (ohne Netz): Was „check“ braucht, installiert ein „postinstall“ in package.json (pip install -r …, go mod download).",
   "Ändere nichts außerhalb des Arbeitsverzeichnisses, keine Secrets, keine CI- oder Deploy-Konfiguration, wenn das Ticket es nicht verlangt.",
 ].join("\n");
 
@@ -378,7 +492,7 @@ async function underPolicy<T>(env: Env, ctx: ToolContext, follow: FollowUp, tool
     .bind(tenantId, projectId).first<{ default_branch: string | null; write_mode: string | null }>();
   if (!project) throw new Error("Projekt nicht aktiv.");
   const writeMode = project.write_mode === "dev-first" ? "dev-first" as const : "pr-only" as const;
-  const { level, projectLevel } = await agentLevel(env.DB, tenantId, projectId, workerOf(pending));
+  const { level, projectLevel } = await agentLevel(env.DB, tenantId, projectId, workerOf(pending), await ticketLevel(env.DB, tenantId, taskId, (await loadProjectPolicy(env.DB, tenantId, projectId)).level));
   const decision = decide({ tool, args, writes: true, needsProject: true, repo, level, projectLevel, writeMode });
   if (decision.decision === "allow") {
     await recordDecision(env.DB, { tenantId, runId, threadId, agentId: workerOf(pending), projectId, tool, decision });
@@ -389,12 +503,12 @@ async function underPolicy<T>(env: Env, ctx: ToolContext, follow: FollowUp, tool
   if (!approvalId) throw new Error(decision.reason);
   const card = describeApproval(tool, args, { writeMode, defaultBranch: project.default_branch ?? undefined });
   await env.DB.prepare(
-    `INSERT INTO approvals (id, tenant_id, agent_id, thread_id, task_id, action, details, summary, risk, warnings, expires_at)
-     VALUES (?, ?, 'developer', ?, ?, ?, ?, ?, ?, ?, unixepoch() + ?)`,
+    `INSERT INTO approvals (id, tenant_id, agent_id, thread_id, task_id, action, details, summary, risk, warnings, expires_at, args_hash)
+     VALUES (?, ?, 'developer', ?, ?, ?, ?, ?, ?, ?, unixepoch() + ?, ?)`,
   ).bind(
     approvalId, tenantId, threadId, taskId, tool,
     JSON.stringify({ args, projectId, repo, policy: { class: decision.class, level: decision.level, version: decision.policyVersion }, follow }),
-    card.summary, card.risk, JSON.stringify([...card.warnings, `Regel: ${decision.reason}`]), APPROVAL_TTL_SECONDS,
+    card.summary, card.risk, JSON.stringify([...card.warnings, `Regel: ${decision.reason}`]), APPROVAL_TTL_SECONDS, await approvalHash(tool, { args, projectId, repo }),
   ).run();
   await emit(env, { tenantId, agentId: workerOf(pending), threadId, taskId, projectId, type: "approval_requested", data: { approvalId, tool, summary: card.summary, risk: card.risk, source: "node" } });
   return null;
@@ -449,12 +563,28 @@ export async function machineFree(env: Env, tenantId: string): Promise<void> {
   await resumeWaitingSteps(env, tenantId).catch((error: unknown) => console.error("waiting steps not resumed", error instanceof Error ? error.message : error));
 }
 
+/**
+ * Whether the machine's seat has a job running, read from the runs. The note in the configuration store alone is not
+ * enough: it is only eventually consistent, so two tickets started within seconds both saw a free machine. The second
+ * was refused by the machine, and its answer cleared the note of the first; from then on every ticket was sent to the
+ * busy machine and failed within seconds (dev, 11.12.2026).
+ */
+async function seatWorks(env: Env, tenantId: string, nodeId: string): Promise<boolean> {
+  const since = Date.now() - (IMPLEMENT_SECONDS + 15 * 60) * 1000;
+  return Boolean(await env.DB.prepare("SELECT 1 FROM runs WHERE tenant_id = ? AND seat_id = ? AND status = 'running' AND started_at > ?").bind(tenantId, nodeSeat(nodeId), since).first());
+}
+
+/** The machine's note goes only with the job it names: an answer to another job must not free a machine that works. */
+async function closeOpenJob(env: Env, nodeId: string, id: string): Promise<void> {
+  if ((await env.CONFIG.get(openJobKey(nodeId))) === id) await env.CONFIG.delete(openJobKey(nodeId));
+}
+
 async function deliver(env: Env, tenantId: string, nodeId: string, result: ImplementResult): Promise<void> {
   const raw = await env.CONFIG.get(pendingKey(result.id));
   if (!raw) return;
   const pending = JSON.parse(raw) as Pending;
   if (pending.tenantId !== tenantId || pending.nodeId !== nodeId) return;
-  await Promise.all([env.CONFIG.delete(pendingKey(result.id)), env.CONFIG.delete(sourceGrantKey(result.id)), env.CONFIG.delete(openJobKey(nodeId))]);
+  await Promise.all([env.CONFIG.delete(pendingKey(result.id)), env.CONFIG.delete(sourceGrantKey(result.id)), closeOpenJob(env, nodeId, result.id)]);
 
   const finish = async (outcome: "done" | "failed", output: string) => {
     await emit(env, { tenantId, agentId: workerOf(pending), threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "message", data: { text: output.slice(0, 8_000) }, runId: pending.runId });
@@ -470,12 +600,20 @@ async function deliver(env: Env, tenantId: string, nodeId: string, result: Imple
     return;
   }
 
+  // The machine refused because it works on another job: nothing ran and nothing failed. The step runs again and waits
+  // for a free machine like any other.
+  if (!result.ok && !result.files.length && result.summary.includes(BUSY)) {
+    const cause = "Der Rechner arbeitete schon an einem anderen Auftrag.";
+    await finishRun(env, tenantId, pending.runId, "failed", { outcome: cause });
+    await stepLost(env, { tenantId, threadId: pending.threadId, cause });
+    return;
+  }
+
   // No quota or no sign-in: nobody's work failed. The CLI is left out for a while and the step runs again, with another
   // CLI, on another machine or in the cloud, under the rule of a lost job (once by itself, then Ugur decides).
   if (!result.ok && result.reason) {
-    const label = CODER_LABELS[coderOf(pending)];
     const pause = await pauseCoder(env, tenantId, nodeId, coderOf(pending), result.reason, result.summary);
-    const cause = result.reason === "limit" ? `Das Kontingent von ${label} ist aufgebraucht. ${pauseText(pause)}` : `${label} ist auf diesem Rechner nicht mehr angemeldet.`;
+    const cause = `${coderLostCause(coderOf(pending), result.reason)}${result.reason === "limit" ? ` ${pauseText(pause)}` : ""}`;
     await finishRun(env, tenantId, pending.runId, "failed", { outcome: `${cause} ${result.summary}`.slice(0, 500) });
     await emit(env, { tenantId, agentId: workerOf(pending), threadId: pending.threadId, taskId: pending.taskId, projectId: pending.projectId, type: "local_implementation", data: { phase: "lost", jobId: result.id, nodeId, coder: coderOf(pending), reason: cause } });
     await stepLost(env, { tenantId, threadId: pending.threadId, cause });
@@ -613,9 +751,50 @@ export async function localImplementationTranscript(env: Env, tenantId: string, 
       ...(item.kind === "usage" ? { tokensIn: item.tokensIn, tokensOut: item.tokensOut } : {}),
     });
     if (item.kind === "usage") await recordCoderUsage(env, pending, worker, item);
+    if (item.kind === "tool_call") cliCalls.set(`${open.id}:${item.callId}`, { tool: item.tool, args: item.args, at: Date.now() });
+    if (item.kind === "tool_result") {
+      const call = await cliCallOf(env, tenantId, pending.threadId, open.id, item.callId);
+      await recordToolCall(env, {
+        tenantId, runId: pending.runId, agentId: workerOf(pending), projectId: pending.projectId, step: item.step,
+        tool: `${CLI_TOOL}${call?.tool ?? "unbekannt"}`, argsPreview: call?.args, ok: item.ok, resultPreview: item.preview,
+        durationMs: call?.at ? Date.now() - call.at : null,
+      });
+    }
   }
+  if (cliCalls.size > 2_000) cliCalls.clear();
   await live.flush();
   return true;
+}
+
+/**
+ * The tools a CLI used on a machine stand in the tool log like the platform's own (efficiency plan E9), marked by
+ * this prefix: "cli:Read", "cli:Bash". Until now they were only lines of the transcript, and a run on a machine
+ * looked in the numbers as if it had used no tool at all.
+ */
+export const CLI_TOOL = "cli:";
+/** A call waits here for its result; they can arrive in different messages. */
+const cliCalls = new Map<string, { tool: string; args: string; at?: number }>();
+
+/** The call a result belongs to: from memory, or, when another instance took the call, from the transcript. */
+async function cliCallOf(env: Env, tenantId: string, threadId: string, jobId: string, callId: string): Promise<{ tool: string; args: string; at?: number } | null> {
+  const key = `${jobId}:${callId}`;
+  const known = cliCalls.get(key);
+  if (known) {
+    cliCalls.delete(key);
+    return known;
+  }
+  if (!callId) return null;
+  const { results } = await env.DB.prepare("SELECT data FROM events WHERE tenant_id = ? AND thread_id = ? AND type = 'coder_step' ORDER BY id DESC LIMIT 200")
+    .bind(tenantId, threadId).all<{ data: string | null }>();
+  for (const row of results) {
+    try {
+      const data = JSON.parse(row.data ?? "{}") as { kind?: string; callId?: string; jobId?: string; tool?: string; args?: string };
+      if (data.kind === "tool_call" && data.callId === callId && data.jobId === jobId) return { tool: String(data.tool ?? ""), args: String(data.args ?? "") };
+    } catch {
+      // A line that is no JSON is no call.
+    }
+  }
+  return null;
 }
 
 /** Text the coder is writing right now: only live, never stored, and only when someone watches. */

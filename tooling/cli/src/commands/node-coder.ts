@@ -3,9 +3,10 @@ import { readFile, rm, stat } from "node:fs/promises";
 import { homedir, platform } from "node:os";
 import { join } from "node:path";
 import { type CliEntry, scanClis } from "../coders/inventory.ts";
+import { LOCAL_SERVICES, localModels } from "../coders/local.ts";
 import { accountLabel, CODER_IDS, type CoderAdapter, type CoderId, type CoderMode } from "../coders/port.ts";
 import { CODERS, coderById } from "../coders/registry.ts";
-import { CoderVault, decryptSecret, type EncryptedKey, envSession, NODES_DIRECTORY } from "../coders/vault.ts";
+import { CoderVault, decryptSecret, type EncryptedKey, envSession, localSession, NODES_DIRECTORY } from "../coders/vault.ts";
 import { agentOutdated, restartHint } from "../lib/agent-code.ts";
 import { run } from "../lib/exec.ts";
 import { dockerRunning, startDocker } from "../lib/machine-setup.ts";
@@ -37,10 +38,21 @@ export async function nodeCoder(stage: Stage, action: string, coder?: string, gi
     return 1;
   }
   if (action === "list") return list(nodeId, stage);
+  // A CLI is not a plan: the owner may name a program he knows that has no adapter here.
+  const listed = coder && !coderById(coder) ? scanClis().find((cli) => cli.id === coder && !cli.coder) : undefined;
+  if (listed) {
+    console.error(`${listed.label}: ${listed.note ?? "Dafür gibt es keinen Adapter."}`);
+    return 1;
+  }
   const adapter = coder === undefined && action === "login" ? await pick(nodeId) : coderById(coder);
   if (!adapter) {
-    console.error(coder === undefined && action === "login" ? `Nichts gewählt. Später: pnpm ugur node coder login --stage ${stage}` : `Welches CLI? ${CODER_IDS.join(", ")}`);
+    console.error(coder === undefined && action === "login" ? `Nichts gewählt. Später: pnpm ugur node coder login --stage ${stage}` : `Welches Abo oder lokale Modell? ${CODER_IDS.join(", ")}`);
     return 1;
+  }
+  // The platform's models need no sign-in: every job brings its own key (node-implement.ts, jobSession).
+  if (adapter.credential.kind === "job") {
+    console.log(`${adapter.label}: ${adapter.instructions}`);
+    return action === "list" ? 0 : 1;
   }
   if (options.apiKey && (action !== "login" || !adapter.apiKey)) {
     console.error(action === "login" ? `${adapter.label} meldet sich hier nur über das Abo an. Mit API-Schlüssel: ${CODER_IDS.filter((id) => CODERS[id].apiKey).join(", ")}` : "--api-key gehört zu login.");
@@ -86,18 +98,34 @@ export async function offerSignIn(stage: Stage, nodeId: string, passphrase: stri
   if (!vault.available().length) console.log(`Ohne Anmeldung verbindet sich der Rechner, nimmt aber kein Ticket. Später in einem zweiten Terminal: pnpm ugur node coder login --stage ${stage}`);
 }
 
-/** What the owner chooses from: every CLI the node can run, with what this machine already has of it. */
-export function loginChoices(clis: readonly CliEntry[], signedIn: readonly CoderId[]): { coder: CoderId; text: string }[] {
-  return clis.flatMap((cli) =>
-    cli.coder
-      ? [{ coder: cli.coder, text: `${cli.label.padEnd(15)} ${signedIn.includes(cli.coder) ? "für diesen Rechner angemeldet (neu anmelden ersetzt es)" : cli.installed ? "hier installiert, für diesen Rechner noch nicht angemeldet" : "noch nicht angemeldet"}` }]
-      : [],
-  );
+/** The model servers that answer on this machine right now, with their models. */
+async function runningServices(): Promise<{ name: string; models: string[] }[]> {
+  const found = await Promise.all(LOCAL_SERVICES.map(async (service) => ({ name: service.name, models: await localModels(service) })));
+  return found.flatMap(({ name, models }) => (models ? [{ name, models }] : []));
+}
+
+/**
+ * What the owner chooses from: every plan the node can work with, with what this machine already has of it. A plan
+ * with a model on this machine is only offered while its server answers here.
+ */
+export function loginChoices(clis: readonly CliEntry[], signedIn: readonly CoderId[], services: readonly { name: string; models: string[] }[] = []): { coder: CoderId; text: string }[] {
+  return CODER_IDS.flatMap((id) => {
+    const adapter = CODERS[id];
+    const { credential } = adapter;
+    const service = credential.kind === "local" ? services.find((found) => found.name === credential.service.name) : null;
+    if ((credential.kind === "local" && !service) || credential.kind === "job") return [];
+    const installed = clis.some((cli) => cli.coder === id && cli.installed);
+    const state = signedIn.includes(id)
+      ? credential.kind === "local" ? "Modell gewählt (neu wählen ersetzt es)" : "für diesen Rechner angemeldet (neu anmelden ersetzt es)"
+      : service ? `läuft hier mit ${service.models.length} ${service.models.length === 1 ? "Modell" : "Modellen"}, braucht kein Abo`
+      : installed ? "hier installiert, für diesen Rechner noch nicht angemeldet" : "noch nicht angemeldet";
+    return [{ coder: id, text: `${adapter.label.padEnd(18)} ${state}` }];
+  });
 }
 
 async function pick(nodeId: string): Promise<CoderAdapter | null> {
-  const choices = loginChoices(scanClis(), new CoderVault(nodeId, "").available());
-  console.log("\nMit welchem Abo soll dieser Rechner programmieren?");
+  const choices = loginChoices(scanClis(), new CoderVault(nodeId, "").available(), await runningServices());
+  console.log("\nMit welchem Abo oder lokalen Modell soll dieser Rechner programmieren?");
   const index = await choose("Nummer (Enter: keines):", choices.map((choice) => choice.text));
   return index === null ? null : CODERS[choices[index]!.coder];
 }
@@ -113,7 +141,8 @@ async function renewsWhileRunning(adapter: CoderAdapter, nodeId: string): Promis
 async function signIn(adapter: CoderAdapter, nodeId: string, vault: CoderVault, stage: Stage, mode: CoderMode = "subscription"): Promise<number> {
   const result = await obtain(adapter, nodeId, vault, mode);
   if (result === 0) {
-    await nameAccount(adapter, vault, mode);
+    // A model on this machine has no account to name; chooseLocalModel wrote the model's name in its place.
+    if (adapter.credential.kind !== "local") await nameAccount(adapter, vault, mode);
     await sayWhatHappensNext(nodeId, stage);
   }
   return result;
@@ -136,6 +165,10 @@ async function rename(adapter: CoderAdapter, vault: CoderVault): Promise<number>
   const account = vault.accounts().find((entry) => entry.coder === adapter.id);
   if (!account) {
     console.error(`${adapter.label} ist für diesen Node nicht angemeldet.`);
+    return 1;
+  }
+  if (adapter.credential.kind === "local") {
+    console.error(`${adapter.label} hat kein Konto: Dort steht das gewählte Modell. Ein anderes wählst du mit pnpm ugur node coder login ${adapter.id}.`);
     return 1;
   }
   await nameAccount(adapter, vault, account.mode);
@@ -169,7 +202,47 @@ async function obtain(adapter: CoderAdapter, nodeId: string, vault: CoderVault, 
     }
   }
   if (mode === "api") return loginWithApiKey(adapter, vault);
+  if (adapter.credential.kind === "local") return chooseLocalModel(adapter, vault);
+  if (adapter.caution) {
+    console.log(`\n${adapter.caution}`);
+    if (!(await confirm(`${adapter.label} für diesen Rechner anmelden?`))) return 1;
+  }
   return adapter.credential.kind === "file" ? loginWithFile(adapter, vault) : loginWithToken(adapter, vault);
+}
+
+/**
+ * A plan with a model on this machine: nothing to sign in, but one model to choose. The server must run now, the model
+ * is tested in the container on the path a ticket takes, and only its name is stored. The name also stands where
+ * another plan has its account (ADR 0057), so the Office shows which model works at this workplace.
+ */
+async function chooseLocalModel(adapter: CoderAdapter, vault: CoderVault): Promise<number> {
+  const { credential } = adapter;
+  if (credential.kind !== "local") return 1;
+  const models = await localModels(credential.service, 3_000);
+  if (!models?.length) {
+    console.error(`${credential.service.name} ${models ? "hat kein Modell" : "antwortet auf diesem Rechner nicht"}. ${adapter.instructions}`);
+    return 1;
+  }
+  console.log(`\n${adapter.instructions}\n\nWelches Modell soll ${adapter.label} für Tickets nehmen?`);
+  const index = await choose("Nummer (Enter: keines):", models);
+  const model = index === null ? null : adapter.extract(models[index]!);
+  if (!model) {
+    console.error("Nichts gewählt.");
+    return 1;
+  }
+  console.log(`Prüfe ${model} im Container (das Modell wird dazu geladen; beim ersten Mal wird das Image gebaut) …`);
+  const check = await checkCoder(adapter, localSession(adapter, model), (line) => console.log(line));
+  if (!check.ok) {
+    console.error(`${adapter.label} antwortet mit ${model} nicht, nichts gespeichert: ${check.output.slice(-300)}`);
+    return 1;
+  }
+  if (!(await vault.write(adapter.id, model))) {
+    console.error("Die Datei ließ sich nicht schützen. Nichts gespeichert.");
+    return 1;
+  }
+  await vault.setAccount(adapter.id, { mode: "subscription", label: model.replace(/[:/]/g, " ") });
+  console.log(`${adapter.label} arbeitet mit ${model}. Der Rechner bietet es an, solange ${credential.service.name} läuft.`);
+  return 0;
 }
 
 /**
@@ -200,17 +273,26 @@ async function loginWithApiKey(adapter: CoderAdapter, vault: CoderVault): Promis
   return stored(adapter, "Leere jetzt die Zwischenablage.");
 }
 
-function list(nodeId: string, stage: Stage): number {
+async function list(nodeId: string, stage: Stage): Promise<number> {
   const accounts = new CoderVault(nodeId, "").accounts();
   const signedIn = accounts.map((account) => account.coder);
-  const accountOf = (coder: CoderId) => accounts.find((account) => account.coder === coder);
-  for (const cli of scanClis()) {
-    const state = cli.coder
-      ? signedIn.includes(cli.coder) ? `für diesen Node angemeldet: ${accountOf(cli.coder)?.mode === "api" ? "API-Schlüssel" : "Abo"} „${accountOf(cli.coder)?.label}“` : `nicht angemeldet → pnpm ugur node coder login ${cli.coder} --stage ${stage}`
-      : cli.note;
-    console.log(`${cli.label.padEnd(16)} ${(cli.installed ? "installiert" : "nicht installiert").padEnd(18)} ${state}`);
+  const clis = scanClis();
+  const services = await runningServices();
+  for (const id of CODER_IDS) {
+    const adapter = CODERS[id];
+    const { credential } = adapter;
+    const account = accounts.find((entry) => entry.coder === id);
+    const there = credential.kind === "local"
+      ? services.some((service) => service.name === credential.service.name) ? "läuft" : "läuft nicht"
+      : clis.some((cli) => cli.coder === id && cli.installed) ? "installiert" : adapter.cli === id ? "nicht installiert" : `über ${CODERS[adapter.cli].label}`;
+    const state = !account
+      ? `nicht angemeldet → pnpm ugur node coder login ${id} --stage ${stage}`
+      : credential.kind === "local" ? `für diesen Node gewählt: Modell „${account.label}“`
+      : `für diesen Node angemeldet: ${account.mode === "api" ? "API-Schlüssel" : "Abo"} „${account.label}“`;
+    console.log(`${adapter.label.padEnd(18)} ${there.padEnd(18)} ${state}`);
   }
-  console.log("\nInstalliert sein muss nichts davon: Der Node bringt jedes CLI in einem eigenen Container mit.");
+  for (const cli of clis.filter((entry) => !entry.coder)) console.log(`${cli.label.padEnd(18)} ${(cli.installed ? "installiert" : "nicht installiert").padEnd(18)} ${cli.note}`);
+  console.log("\nInstalliert sein muss kein CLI: Der Node bringt jedes in einem eigenen Container mit. Ein lokales Modell braucht seinen Server (Ollama, LM Studio) auf diesem Rechner.");
   if (!signedIn.length) console.log(`Geführt anmelden: pnpm ugur node coder login --stage ${stage}`);
   return 0;
 }
@@ -244,7 +326,7 @@ async function loginWithToken(adapter: CoderAdapter, vault: CoderVault): Promise
     const seen = readClipboard();
     console.error(seen === null
       ? "Die Zwischenablage ließ sich nicht lesen."
-      : `Gelesen: ${seen.length} Zeichen, ${seen.split(/\r?\n/).length} Zeilen, Token-Anfang ${/sk-ant-oat\d{2}-/.test(seen) ? "gefunden" : "nicht gefunden"}.`);
+      : `Gelesen: ${seen.length} Zeichen, ${seen.split(/\r?\n/).length} Zeilen${adapter.tokenStart ? `, Token-Anfang ${adapter.tokenStart.test(seen) ? "gefunden" : "nicht gefunden"}` : ""}.`);
     if (attempt === 3 || !adapter.token || !(await confirm(`Soll ${adapter.label} den Token jetzt neu erstellen?`))) break;
     made = makeToken(adapter);
   }

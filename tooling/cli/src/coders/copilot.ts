@@ -37,6 +37,7 @@ export class TextStream implements CoderReader {
 export const copilot: CoderAdapter = {
   id: "copilot",
   label: "GitHub Copilot",
+  cli: "copilot",
   package: "@github/copilot",
   version: "1.0.117",
   credential: { kind: "env", variable: "COPILOT_GITHUB_TOKEN" },

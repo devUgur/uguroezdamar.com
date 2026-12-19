@@ -1,0 +1,18 @@
+name: Platform vault
+description: >-
+  Variables of the stage for the steps that follow (ADR 0072). From the platform's vault when the caller names one:
+  the job shows the identity GitHub signs for it (OIDC), no secret is kept in the repository. The Cloudflare
+  credentials come from the repository's secrets where the vault gave none.
+inputs:
+  vault:
+    description: Origin of the platform's API (https://…), or empty for a repository that keeps its secrets at GitHub.
+    default: ""
+  cloudflare_api_token:
+    description: CLOUDFLARE_API_TOKEN from the repository's secrets; used when the vault has none.
+    default: ""
+  cloudflare_account_id:
+    description: CLOUDFLARE_ACCOUNT_ID from the repository's secrets; used when the vault has none.
+    default: ""
+runs:
+  using: node24
+  main: main.mjs

@@ -25,6 +25,23 @@ export interface ToolContext {
    * evaluate requests answer (ADR 0033). Repositories whose project the owner set to "open" do not restrict it.
    */
   markPrivate?: (repos: string[]) => Promise<void>;
+  /**
+   * Call before text that a third party wrote reaches the model (a pull request from a fork or of a foreign bot,
+   * tools/foreign.ts): a run that carries the owner's mandate lets it rest from here on (ADR 0073, section 9).
+   */
+  markForeign?: () => Promise<void>;
+  /**
+   * The run acts on the owner's own order, and his mandate lets a ticket inherit it (ADR 0073): a ticket this run
+   * creates or starts is marked (policy/mandate.ts, markOrdered). Only the Assistent's conversation ever sets it.
+   */
+  ownerOrder?: boolean;
+  /** The order this run follows from (work/order.ts, E12): a ticket it creates or starts is tied to it. */
+  orderId?: number | null;
+  /**
+   * A step that hands in its result with a tool (report_submit, patch_submit; tools/submit.ts) gives it here, in the
+   * form the step's text answer would have: it becomes the step's output instead of the run's last text.
+   */
+  submitResult?: (text: string) => Promise<void>;
   /** The choice that goes under this run's answer (flow-plan.md, K4); only conversations take one. */
   offerChoices?: (options: NextOption[], question?: string) => void;
   /** The situation's next steps, read in this run: the choice when the agent offers none. */
@@ -56,6 +73,11 @@ export interface Tool {
    * reads. Asked before the policy, so Ugur never has to approve something that has already happened.
    */
   already?(args: Record<string, unknown>, context: ToolContext): Promise<unknown>;
+  /**
+   * Why the call cannot work yet, read from the world (a pull request of a branch that has no commit); null when it
+   * can. Only reads. Asked before the policy, so Ugur is never asked to approve a call that could only fail.
+   */
+  blocked?(args: Record<string, unknown>, context: ToolContext): Promise<string | null>;
 }
 
 export class ToolInputError extends Error {}

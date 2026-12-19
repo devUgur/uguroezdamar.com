@@ -8,7 +8,7 @@ interface EnvironmentsProps {
   previews: ProjectPreviews;
 }
 
-const TARGET: Record<string, string> = { "cloudflare-workers": "Cloudflare Workers", vercel: "Vercel", expo: "Expo", "github-release": "GitHub Release", npm: "npm", container: "Container" };
+const TARGET: Record<string, string> = { "cloudflare-workers": "Cloudflare Workers", "cloudflare-pages": "Cloudflare Pages", vercel: "Vercel", expo: "Expo", "github-release": "GitHub Release", npm: "npm", container: "Container" };
 
 function ManifestLine({ manifest, repo }: { manifest: ProjectEnvironments["manifest"]; repo: string | null }) {
   const file = repo ? (

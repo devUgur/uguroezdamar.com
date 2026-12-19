@@ -2,6 +2,7 @@ import type { Env } from "../env.ts";
 import { loadGithubApp } from "../github/app-store.ts";
 import { syncEnvironments } from "../environments/sync.ts";
 import { githubMode } from "../github/credentials.ts";
+import { followDev } from "../work/dev-health.ts";
 import { encodePath, type GithubCommit, type RepoReader, repoReader, TraceGithubError } from "./github.ts";
 import { fromGithubCommit, type MirrorProject, newCommitsBehind, recordCommits, setRef, tenantKeys } from "./mirror.ts";
 
@@ -130,6 +131,8 @@ export async function syncProject(env: Env, tenantId: string, projectId: string,
   }
   // Before the old history: what is deployed now matters more than last year's commits.
   report.environments = await syncEnvironments(env, { tenantId, projectId, repo: project.repo, integration: branches[0] ?? "main" }, reader);
+  // The cron makes up for a deployment event that never arrived: the incident and its ticket follow the mirror's state.
+  await followDev(env, tenantId, projectId).catch((error: unknown) => console.error("[trace] dev follow-up failed", projectId, error instanceof Error ? error.message : error));
   for (const ref of branches) {
     if (reader.left() <= 0) break;
     report.history.push(await catchUp(env, mirror, reader, ref, keys));

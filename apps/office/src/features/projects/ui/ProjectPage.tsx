@@ -1,17 +1,22 @@
 import Link from "next/link";
-import { ArrowLeftIcon, GitCommitHorizontalIcon, KanbanSquareIcon, MessageSquareIcon } from "lucide-react";
+import { ArrowLeftIcon, FileCodeIcon, KanbanSquareIcon, MessageSquareIcon } from "lucide-react";
 import { Button } from "@ugur/ui";
 import { ActionForm, Submit } from "@/src/ui/ActionForm";
 import { Block, Notice, Page } from "@/src/ui/parts";
 import { startProjectChat } from "../actions";
+import type { ProjectBindingsData } from "../connection-queries";
+import type { ProjectInventoryData } from "../factory-queries";
 import type { ProjectDetail, ProjectTab } from "../queries";
+import type { ProjectVariablesData } from "../variable-queries";
 import type { Project } from "../types";
+import { AppsTab } from "./AppsTab";
+import { ConnectionsTab } from "./connections/ConnectionsTab";
 import { Knowledge } from "./Knowledge";
 import { OverviewTab } from "./OverviewTab";
 import { PlanningTab } from "./PlanningTab";
 import { ProjectTabs } from "./ProjectTabs";
-import { RepositoriesTab } from "./RepositoriesTab";
 import { SettingsTab } from "./SettingsTab";
+import { VariablesTab } from "./variables/VariablesTab";
 
 function Actions({ project, canManage }: { project: Project; canManage: boolean }) {
   return (
@@ -30,9 +35,9 @@ function Actions({ project, canManage }: { project: Project; canManage: boolean 
       </Button>
       {project.repo ? (
         <Button asChild variant="outline" size="sm">
-          <Link href={`/settings/projects/${project.id}/history`}>
-            <GitCommitHorizontalIcon />
-            Verlauf
+          <Link href={`/settings/projects/${project.id}/code`}>
+            <FileCodeIcon />
+            Code
           </Link>
         </Button>
       ) : null}
@@ -54,11 +59,22 @@ function intro(project: Project): string {
   return `${where} · ${project.visibility === "private" ? "privat" : "öffentlich"} · Ziel ${project.defaultBranch}`;
 }
 
-function Body({ tab, project, data }: { tab: ProjectTab; project: Project; data: ProjectDetail }) {
+interface Parts {
+  /** Loaded for their part only. */
+  variables: ProjectVariablesData | null;
+  bindings: ProjectBindingsData | null;
+  inventory: ProjectInventoryData | null;
+}
+
+function Body({ tab, project, data, variables, bindings, inventory }: Parts & { tab: ProjectTab; project: Project; data: ProjectDetail }) {
   switch (tab) {
-    case "repositories":
-      return <RepositoriesTab project={project} connections={data.connections} canManage={data.canManage} />;
-    case "planning":
+    case "apps":
+      return <AppsTab project={project} data={data} />;
+    case "variables":
+      return variables ? <VariablesTab project={project} data={variables} /> : null;
+    case "connections":
+      return bindings ? <ConnectionsTab project={project} data={bindings} /> : null;
+    case "work":
       return <PlanningTab project={project} data={data} />;
     case "knowledge":
       return (
@@ -75,14 +91,18 @@ function Body({ tab, project, data }: { tab: ProjectTab; project: Project; data:
         </Block>
       );
     case "settings":
-      return <SettingsTab project={project} canManage={data.canManage} />;
+      return <SettingsTab project={project} canManage={data.canManage} inventory={inventory} />;
     default:
       return <OverviewTab project={project} data={data} />;
   }
 }
 
-/** /settings/projects/[id]: one project in parts (`?tab=`): overview, repositories, planning, knowledge, settings. */
-export function ProjectPage({ data, tab }: { data: ProjectDetail; tab: ProjectTab }) {
+/**
+ * /settings/projects/[id]: the file of one project (structure plan 3.5), the one page that says everything about it,
+ * in parts (`?tab=`): overview, apps and environments, variables, connections, work, knowledge, settings. `variables`,
+ * `bindings` and `inventory` are loaded for their part only.
+ */
+export function ProjectPage({ data, tab, variables = null, bindings = null, inventory = null }: Partial<Parts> & { data: ProjectDetail; tab: ProjectTab }) {
   const { project, error } = data;
   const backlog = data.tasks.filter((task) => task.status !== "done").length;
   return (
@@ -94,8 +114,8 @@ export function ProjectPage({ data, tab }: { data: ProjectDetail; tab: ProjectTa
       {error ? <Notice tone="error">{error}</Notice> : null}
       {project ? (
         <>
-          <ProjectTabs projectId={project.id} active={tab} counts={{ repositories: project.repositories.length, planning: backlog }} />
-          <Body tab={tab} project={project} data={data} />
+          <ProjectTabs projectId={project.id} active={tab} counts={{ work: backlog }} />
+          <Body tab={tab} project={project} data={data} variables={variables} bindings={bindings} inventory={inventory} />
         </>
       ) : null}
     </Page>

@@ -15,6 +15,14 @@ export type EventType =
   | "message"
   | "error"
   | "budget_blocked"
+  /** A daily budget is spent: the run goes on with free models only (work/limits.ts, models/router.ts freeOnly). */
+  | "budget_free"
+  /** Every model that may answer is busy for the moment (models/port.ts, MODELS_BUSY): the run waits, no error. */
+  | "models_busy"
+  /** A model of the step did not answer; the router goes on with the next (models/router.ts, onAttempt). */
+  | "model_attempt"
+  /** A stage cut off by a restart was taken up again where it stopped (runtime/thread-runtime.ts, cutOff). */
+  | "run_resumed"
   | "limits_changed"
   | "stage_paused"
   | "stopped"
@@ -31,16 +39,24 @@ export type EventType =
   | "project_policy_changed"
   | "project_changed"
   | "project_repositories_changed"
+  /** A variable of the vault was set, removed or restored, or a project's groups changed (ADR 0065). Never a value. */
+  | "project_variables_changed"
+  | "project_binding_changed"
   | "project_profile_changed"
   | "project_key_changed"
   /** The Git mirror changed: a push, a pull request, a CI state or a catch-up (trace/, ADR 0062, N3). */
   | "git_updated"
+  /** A dev environment stopped running or runs again (work/dev-health.ts, ADR 0072). */
+  | "deployment_incident"
+  /** A run of the project factory was planned, approved, moved a step or ended (factory/, ADR 0072). */
+  | "factory_run"
   | "project_goal_approved"
   | "autopilot"
   /** Ugur approved an initiative's design; the platform opened its pull request (orchestration plan O4). */
   | "initiative_design_approved"
   | "policy_allowed"
   | "workflow_updated"
+  | "workflow_handoff"
   | "workflow_step_timeout"
   | "workflow_step_lost"
   | "knowledge_indexed"
@@ -120,7 +136,7 @@ interface EventRow {
  * The events that can change what an agent does in the office (working, waiting, error, idle). Steps in between
  * (thinking, model and tool results, stage pauses) keep it working and need no call to the office's Durable Object.
  */
-const ACTIVITY_EVENTS = new Set<string>(["user_message", "approval_requested", "approval_decided", "message", "stopped", "error", "budget_blocked", "local_implementation"]);
+const ACTIVITY_EVENTS = new Set<string>(["user_message", "approval_requested", "approval_decided", "message", "stopped", "error", "budget_blocked", "models_busy", "run_resumed", "local_implementation"]);
 
 export async function emit(env: Env, given: AgentEvent): Promise<StoredEvent> {
   const { runId, ...event } = given;
@@ -133,8 +149,8 @@ export async function emit(env: Env, given: AgentEvent): Promise<StoredEvent> {
     if (by) event.data = { ...(event.data as Record<string, unknown>), by };
   }
   const row = await env.DB.prepare(
-    `INSERT INTO events (tenant_id, agent_id, thread_id, task_id, project_id, type, data, tokens_in, tokens_out, cost_usd)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO events (tenant_id, agent_id, thread_id, task_id, project_id, type, data, tokens_in, tokens_out, cost_usd, run_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      RETURNING id, ts, (SELECT sockets FROM live_presence WHERE hub = ?) AS listeners, (SELECT office FROM live_presence WHERE hub = ?) AS watchers,
        (SELECT seat_id FROM threads WHERE tenant_id = ? AND id = ?) AS seat`,
   )
@@ -149,6 +165,8 @@ export async function emit(env: Env, given: AgentEvent): Promise<StoredEvent> {
       event.tokensIn ?? 0,
       event.tokensOut ?? 0,
       event.costUsd ?? 0,
+      // The run that wrote the event (efficiency plan E12): a step's events are found without guessing by time.
+      runId ?? null,
       hubObjectName(event.tenantId),
       hubObjectName(event.tenantId),
       event.tenantId,
@@ -224,7 +242,8 @@ export async function recentEvents(
     conditions.push(`thread_id IN (${seat})`, `id >= ${edge("ASC")}`, `id <= ${edge("DESC")}`);
     params.push(...of, options.tenantId, ...of, options.tenantId, ...of);
   }
-  if (options.agentsOnly) conditions.push("agent_id IS NOT NULL");
+  // The autopilot works for a project, not as an agent: its moves belong in the history all the same.
+  if (options.agentsOnly) conditions.push("(agent_id IS NOT NULL OR type = 'autopilot')");
   const more = conditions.map((condition) => ` AND ${condition}`).join("");
   const { results } = await env.DB.prepare(`SELECT * FROM events WHERE tenant_id = ?${more} ORDER BY id DESC LIMIT ?`)
     .bind(...params, limit)

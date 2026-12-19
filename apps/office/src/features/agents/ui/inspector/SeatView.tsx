@@ -1,7 +1,5 @@
 "use client";
 
-import type { ReactNode } from "react";
-import Link from "next/link";
 import { cn } from "@ugur/core";
 import {
   ActivityIcon,
@@ -11,31 +9,19 @@ import {
   MonitorIcon,
   Settings2Icon,
   ShieldCheckIcon,
-  SlidersHorizontalIcon,
   UserRoundIcon,
 } from "lucide-react";
 import {
   Badge,
-  Button,
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
   Tabs,
   TabsContent,
 } from "@ugur/ui";
 import { useAgentPanels } from "@/src/ui/agentPanels";
 import {
   BLOCKER,
-  codersText,
-  memoryText,
-  platformText,
   READY_LABEL,
   readinessOf,
-  seenText,
-  twinText,
 } from "@/src/lib/seat";
-import { ThreadLink } from "../chat/ThreadLink";
 import type {
   AgentSummary,
   OfficeDelivery,
@@ -43,22 +29,19 @@ import type {
   OfficeTask,
   PolicyCatalog,
   Seat,
-  SeatRun,
   ThreadProject,
 } from "../../types";
-import { runningStep } from "../board/progress";
-import { StepProgress } from "../board/StepProgress";
 import { AgentAvatar } from "../hud/AgentAvatar";
 import { AgentSettingsPanel } from "../office/AgentSettingsPanel";
-import { Facts } from "../office/ConfigParts";
 import { PermissionsPanel } from "../office/PermissionsPanel";
 import { doingAt, isWaiting } from "../office/seats";
 import type { AgentLiveState } from "../office/agentState";
 import { ActivityStream } from "../stream/ActivityStream";
 import { AgentChat } from "./AgentChat";
 import { AgentFacts } from "./AgentFacts";
-import { groupTitle, Panel, rowButton, rowList } from "./frame";
+import { Panel } from "./frame";
 import { InspectorTabs, type InspectorTab } from "./InspectorTabs";
+import { SeatWork } from "./SeatWork";
 import { DEFAULT_AGENT_TAB, type AgentTab, type Selection } from "./selection";
 
 interface SeatViewProps {
@@ -83,89 +66,6 @@ interface SeatViewProps {
   onBack: () => void;
 }
 
-const RUN_STATUS: Record<string, string> = {
-  done: "fertig",
-  failed: "fehlgeschlagen",
-  stopped: "gestoppt",
-  step_limit: "Schrittgrenze erreicht",
-};
-
-const time = (ms: number) =>
-  new Date(ms).toLocaleString("de-DE", {
-    dateStyle: "short",
-    timeStyle: "short",
-  });
-
-/** What the machine itself reported with its last sign of life; nothing here is typed in by hand. */
-function deviceRows(
-  { kind, device, capabilities, projectId, lastSeenAt, status }: Seat,
-  projectName: SeatViewProps["projectName"],
-): [string, ReactNode][] {
-  const rows: [string, ReactNode][] = [];
-  if (device?.hostname) rows.push(["Computer", device.hostname]);
-  if (device?.platform)
-    rows.push([
-      "System",
-      [platformText(device.platform), device.architecture]
-        .filter(Boolean)
-        .join(" · "),
-    ]);
-  if (device?.logicalCpus)
-    rows.push(["Prozessor", `${device.logicalCpus} Kerne`]);
-  if (device?.memoryBytes)
-    rows.push(["Speicher", memoryText(device.memoryBytes)]);
-  if (capabilities) {
-    rows.push([
-      "Programmiert mit",
-      codersText(capabilities) ?? "kein Abo angemeldet",
-    ]);
-    rows.push(["Docker", capabilities.containers ? "läuft" : "läuft nicht"]);
-  }
-  rows.push([
-    "Arbeitet für",
-    projectId ? projectName(projectId) : "alle Projekte",
-  ]);
-  if (kind === "node" && lastSeenAt)
-    rows.push([
-      status === "offline" ? "Zuletzt da" : "Lebenszeichen",
-      status === "offline"
-        ? time(lastSeenAt * 1000)
-        : seenText(lastSeenAt, Date.now()),
-    ]);
-  return rows;
-}
-
-function Run({
-  run,
-  onSelect,
-}: {
-  run: SeatRun;
-  onSelect: SeatViewProps["onSelect"];
-}) {
-  const { taskId } = run;
-  const text = (
-    <>
-      <span className="line-clamp-2 text-sm">{run.title ?? "Ohne Ticket"}</span>
-      <span className="text-xs text-muted-foreground">
-        {RUN_STATUS[run.status] ?? run.status} · {time(run.startedAt)}
-        {run.endedAt
-          ? ` · ${Math.max(1, Math.round((run.endedAt - run.startedAt) / 60_000))} Min.`
-          : ""}
-      </span>
-    </>
-  );
-  if (!taskId)
-    return <div className="flex flex-col gap-0.5 px-3 py-2.5">{text}</div>;
-  return (
-    <button
-      type="button"
-      onClick={() => onSelect({ kind: "task", id: taskId })}
-      className={rowButton}
-    >
-      {text}
-    </button>
-  );
-}
 
 const TABS = [
   { value: "profile", label: "Profil", icon: UserRoundIcon },
@@ -317,120 +217,7 @@ export function SeatView({
           value="work"
           className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto p-4"
         >
-          {seat.jobs.map((job) => {
-            const step = runningStep(
-              deliveries.find((delivery) => delivery.taskId === job.taskId),
-            );
-            return (
-              <section
-                key={job.threadId}
-                aria-label="Laufender Auftrag"
-                className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3"
-              >
-                <button
-                  type="button"
-                  onClick={() => onSelect({ kind: "task", id: job.taskId })}
-                  className="flex flex-col gap-0.5 rounded-sm text-left hover:underline hover:underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <span className="text-xs text-muted-foreground">
-                    {isWaiting(job)
-                      ? "Wartet auf deine Freigabe"
-                      : "Läuft gerade"}{" "}
-                    · {projectName(job.projectId)}
-                  </span>
-                  <span className="text-sm">{job.title}</span>
-                </button>
-                {step ? <StepProgress step={step} /> : null}
-                {/* The run step by step, as it happens on this machine or in the cloud (ADR 0049). */}
-                <div className="flex flex-wrap gap-2">
-                  {isWaiting(job) ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => onSelect({ kind: "approvals" })}
-                    >
-                      Freigabe ansehen
-                    </Button>
-                  ) : null}
-                  <Button asChild variant="outline" size="sm">
-                    <ThreadLink threadId={job.threadId}>
-                      <MessageSquareIcon data-icon="inline-start" />
-                      Live-Protokoll
-                    </ThreadLink>
-                  </Button>
-                </div>
-              </section>
-            );
-          })}
-
-          {seat.sameMachineAs || (ready !== "offline" && blockers.length) ? (
-            <section
-              aria-label="Was diesem Platz fehlt"
-              className="flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm"
-            >
-              {seat.sameMachineAs ? (
-                <p>{twinText(seat.sameMachineAs)}</p>
-              ) : null}
-              {ready === "offline"
-                ? null
-                : blockers.map((blocker) => (
-                    <p key={blocker}>
-                      <span className="font-medium">
-                        {BLOCKER[blocker].label}.
-                      </span>{" "}
-                      {BLOCKER[blocker].hint}
-                    </p>
-                  ))}
-              {ready !== "offline" && blockers.length ? (
-                <Link
-                  href="/settings/machines"
-                  className="self-start underline underline-offset-4"
-                >
-                  Befehle unter Einstellungen → Rechner
-                </Link>
-              ) : null}
-            </section>
-          ) : null}
-
-          <section className="flex flex-col gap-2">
-            <h3 className={groupTitle}>
-              {seat.kind === "cloud" ? "Umgebung" : "Gerät"}
-            </h3>
-            <Facts rows={deviceRows(seat, projectName)} />
-          </section>
-
-          <section className="flex flex-col gap-2">
-            <h3 className={groupTitle}>Letzte Läufe</h3>
-            {seat.recent.length ? (
-              <ul className={rowList}>
-                {seat.recent.map((run) => (
-                  <li key={run.runId}>
-                    <Run run={run} onSelect={onSelect} />
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <Empty className="border p-4">
-                <EmptyHeader>
-                  <EmptyTitle className="text-sm">
-                    Noch nichts gelaufen
-                  </EmptyTitle>
-                  <EmptyDescription className="text-xs">
-                    Aufträge dieses Platzes erscheinen hier.
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            )}
-          </section>
-
-          <div className="flex flex-wrap gap-2">
-            <Button asChild variant="ghost" size="sm">
-              <Link href="/settings/machines">
-                <SlidersHorizontalIcon data-icon="inline-start" />
-                Rechner verwalten
-              </Link>
-            </Button>
-          </div>
+          <SeatWork seat={seat} deliveries={deliveries} projectName={projectName} onSelect={onSelect} />
         </TabsContent>
         {shown === "skills" && Skills ? (
           <TabsContent

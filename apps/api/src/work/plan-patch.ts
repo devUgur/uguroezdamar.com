@@ -3,6 +3,7 @@ import type { Env } from "../env.ts";
 import { findCycle } from "../workflow/plan-draft.ts";
 import type { PatchOp, PlanPatch } from "../workflow/review.ts";
 import { type PlanTicket, type PlanView, planOf } from "./plan.ts";
+import { saveClaims } from "./claims.ts";
 import { createTask } from "./tasks.ts";
 import { transitionStatements } from "./transition.ts";
 
@@ -203,12 +204,14 @@ export async function applyPatch(env: Env, caller: Caller, input: { projectId: s
       if ("error" in ticket) throw new Error(`Ticket „${op.title}“: ${ticket.error}`);
       ids.set(op.key, ticket.task.id);
       created.push(ticket.task.id);
+      await saveClaims(env.DB, caller.tenantId, ticket.task.id, op.claims);
       await env.DB.prepare("UPDATE tasks SET areas = ?, sprint_id = ? WHERE tenant_id = ? AND id = ?").bind(JSON.stringify(op.areas), idOf(op.sprint), caller.tenantId, ticket.task.id).run();
     }
   } catch (error) {
     await env.DB.batch([
       ...created.flatMap((id) => [
         env.DB.prepare("DELETE FROM task_dependencies WHERE tenant_id = ? AND (task_id = ? OR depends_on = ?)").bind(caller.tenantId, id, id),
+        env.DB.prepare("DELETE FROM task_claims WHERE tenant_id = ? AND task_id = ?").bind(caller.tenantId, id),
         env.DB.prepare("DELETE FROM tasks WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, id),
       ]),
       ...sprintsCreated.map((id) => env.DB.prepare("DELETE FROM sprints WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, id)),

@@ -3,12 +3,13 @@ import { existsSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { platform, tmpdir } from "node:os";
 import { join } from "node:path";
+import { localModels } from "../coders/local.ts";
 import { CODER_TIERS, type CoderAdapter, type CoderFailure, type CoderId, type CoderTier } from "../coders/port.ts";
 import { coderById } from "../coders/registry.ts";
 import type { CoderSession } from "../coders/vault.ts";
 import { openEgress, refusedLine, REGISTRY_HOSTS, type Egress } from "../egress/egress.ts";
 import { type CoderItem, type CoderLine, shapeOf } from "./coder-stream.ts";
-import { dockerArgs, IMAGE, redactOutput, type StepOutcome, withRegistries } from "./node-job.ts";
+import { build, dockerArgs, ensureToolsImage, IMAGE, redactOutput, type StepOutcome, TOOL_CACHE, withModulesVolume, withRegistries } from "./node-job.ts";
 
 /**
  * The developer on the owner's machine (local-developer-plan.md, L3; ADR 0052). A coding CLI works on a fresh checkout
@@ -18,10 +19,13 @@ import { dockerArgs, IMAGE, redactOutput, type StepOutcome, withRegistries } fro
  * changed files and checks them itself with the repository's own "check" script; the platform commits them. The CLI
  * never commits or pushes. Which CLI it is, is the adapter's business (coders/).
  */
-export const coderImage = (adapter: CoderAdapter): string => `ugur-coder:${adapter.id}-${adapter.version}`;
+/**
+ * One image per CLI and version: the plans of one CLI differ in variables only. Named after the tools image too, so a
+ * new one rebuilds every coder image on top of it.
+ */
+export const coderImage = (adapter: CoderAdapter): string => `ugur-coder:${adapter.cli}-${adapter.version}-${IMAGE.replace(/[^a-z0-9]+/g, "")}`;
 
 const dockerfile = (adapter: CoderAdapter): string => `FROM ${IMAGE}
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
 RUN npm install -g ${adapter.package}@${adapter.version} && npm cache clean --force
 `;
 const WINDOWS_TAR = "C:/Windows/System32/tar.exe";
@@ -151,10 +155,12 @@ type Git = (args: string[]) => ReturnType<typeof exec>;
 
 /** Builds a coder image once; later jobs reuse it. */
 export async function ensureCoderImage(adapter: CoderAdapter, log: (line: string) => void): Promise<string | null> {
+  const tools = await ensureToolsImage(log);
+  if (tools) return tools;
   const image = coderImage(adapter);
   if ((await exec("docker", ["image", "inspect", image], { timeoutMs: 15_000 })).code === 0) return null;
   log(`Baue das Coder-Image ${image} (einmalig, einige Minuten) …`);
-  const built = await exec("docker", ["build", "-t", image, "-"], { input: dockerfile(adapter), timeoutMs: 15 * 60_000, keep: 4_000 });
+  const built = await build(image, dockerfile(adapter), 15 * 60_000);
   return built.code === 0 ? null : `Coder-Image ließ sich nicht bauen: ${built.output.slice(-600)}`;
 }
 
@@ -180,11 +186,76 @@ export function nodeUser(): string {
   return platform() === "win32" || typeof process.getuid !== "function" ? "1000:1000" : `${process.getuid()}:${process.getgid?.() ?? process.getuid()}`;
 }
 
+/**
+ * A CLI that writes nothing for this long is not working: every model turn and every tool call is a line of its
+ * transcript (12.12.2026: two runs of 25 minutes without one model call). Longer than any check or install it runs.
+ */
+export const SILENCE_SECONDS = 10 * 60;
+
+/**
+ * Calls `onSilent` once when `touch` was not called for `seconds`. `stop` ends the watch. A plain timer that is pushed
+ * back on every sign of life, on its own so it can be tested without a container.
+ */
+export function silenceWatch(seconds: number, onSilent: () => void): { touch: () => void; stop: () => void } {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let done = false;
+  const arm = () => {
+    if (done) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => { done = true; onSilent(); }, seconds * 1000);
+  };
+  arm();
+  return { touch: arm, stop: () => { done = true; clearTimeout(timer); } };
+}
+
+/** Why a run was ended from outside, in the words the platform and the next round read. */
+export function cutOffReason(label: string, cut: "time" | "silence", maxSeconds: number): string {
+  return cut === "silence"
+    ? `${label} hat ${Math.round(SILENCE_SECONDS / 60)} Minuten nichts ausgegeben und wurde beendet.`
+    : `${label} hat die Zeitgrenze von ${Math.round(maxSeconds / 60)} Minuten erreicht.`;
+}
+
+/**
+ * The summary of a run that was cut off but had changed files: the work is handed over instead of thrown away, and
+ * says so first, so the check, QA and the next round know it is unfinished (efficiency plan E6b).
+ */
+export function cutOffSummary(reason: string, files: number, said: string): string {
+  return `${reason} Der Stand bis dahin ist übergeben (${files} Datei${files === 1 ? "" : "en"}), er ist nicht fertig: Die nächste Runde setzt darauf auf.\n${said}`.trim();
+}
+
 interface CoderRun {
   code: number;
   output: string;
   timedOut: boolean;
+  /** Ended because the CLI wrote nothing for SILENCE_SECONDS. */
+  silent?: boolean;
   result: { text: string; ok: boolean } | null;
+  /** The reader ended the run: the sign-in was refused and the CLI would only have retried. */
+  failure?: CoderFailure;
+}
+
+/**
+ * Removes the run's own sign-in from what the CLI wrote, by value. The patterns in redactOutput know the shapes of
+ * Claude's, OpenAI's and GitHub's tokens; a key of another provider has no shape to go by.
+ */
+export function withoutSecrets<T>(value: T, secrets: readonly string[]): T {
+  const known = secrets.filter((secret) => secret.length >= 8);
+  if (!known.length) return value;
+  const clean = (text: string) => known.reduce((result, secret) => result.replaceAll(secret, "[geschwärzt]"), text);
+  return typeof value === "string" ? (clean(value) as T) : (JSON.parse(clean(JSON.stringify(value))) as T);
+}
+
+/**
+ * Why a plan with a model on this machine cannot run now; null when it can, and for every other plan. Asked before the
+ * container starts: against a server that is not there, the CLI retries for minutes and says nothing.
+ */
+export async function localProblem(adapter: CoderAdapter, session: Pick<CoderSession, "env">): Promise<string | null> {
+  const { credential } = adapter;
+  if (credential.kind !== "local") return null;
+  const model = session.env[credential.variable] ?? "";
+  const models = await localModels(credential.service, 3_000);
+  if (!models) return `${credential.service.name} antwortet auf diesem Rechner nicht (Port ${credential.service.port}).`;
+  return models.includes(model) ? null : `${credential.service.name} hat das gewählte Modell „${model}“ nicht mehr (pnpm ugur node coder login ${adapter.id}).`;
 }
 
 interface CoderInput {
@@ -202,12 +273,16 @@ interface CoderInput {
   onRaw?: (chunk: string) => void;
   /** Another command of the same CLI in place of its run (`claude auth status`); the prompt is still sent on stdin. */
   command?: string[];
+  /** Hosts besides the adapter's own: the paired API for the platform's models (jobSession). */
+  hosts?: string[];
   log: (line: string) => void;
 }
 
 /** One run of a CLI in a network of its own. Without that network the CLI does not start. */
 async function runCoder(input: CoderInput): Promise<CoderRun> {
-  const egress = await openEgress([...input.adapter.hosts, ...REGISTRY_HOSTS]);
+  const { credential } = input.adapter;
+  // A plan whose model runs on this machine reaches no provider: its model calls go to that server's port, through the proxy.
+  const egress = await openEgress([...input.adapter.hosts, ...(input.hosts ?? []), ...REGISTRY_HOSTS], credential.kind === "local" ? credential.service.port : undefined);
   if (typeof egress === "string") return { code: 1, output: egress, timedOut: false, result: null };
   try {
     return await runCoderIn(egress, input);
@@ -222,9 +297,16 @@ async function runCoder(input: CoderInput): Promise<CoderRun> {
 async function runCoderIn(egress: Egress, input: CoderInput): Promise<CoderRun> {
   const reader = input.adapter.reader();
   let result: CoderRun["result"] = null;
+  let failure: CoderFailure | undefined;
   const forward = (lines: CoderLine[]) => {
-    for (const line of lines) {
+    for (const line of withoutSecrets(lines, input.session.secrets)) {
+      // After the reader's verdict nothing the dying CLI still writes counts.
+      if (failure) return;
       if (line.result) result = line.result;
+      if (line.failure) {
+        failure = line.failure;
+        void exec("docker", ["kill", input.container], { timeoutMs: 30_000 });
+      }
       input.onLine?.(line);
     }
   };
@@ -233,22 +315,25 @@ async function runCoderIn(egress: Egress, input: CoderInput): Promise<CoderRun> 
     // stdout is the transcript; only stderr (and a non-JSON stdout) is kept as raw output for a failure message.
     let output = "";
     let timedOut = false;
+    let silent = false;
+    const silence = silenceWatch(SILENCE_SECONDS, () => { silent = true; child.kill(); void exec("docker", ["kill", input.container], { timeoutMs: 30_000 }); });
     child.stdout.on("data", (chunk: Buffer) => {
+      silence.touch();
       const text = chunk.toString("utf8");
       input.onRaw?.(text);
       forward(reader.push(text));
       if (!text.trimStart().startsWith("{")) output = (output + text).slice(-20_000);
     });
-    child.stderr.on("data", (chunk: Buffer) => { output = (output + chunk.toString("utf8")).slice(-20_000); });
+    child.stderr.on("data", (chunk: Buffer) => { silence.touch(); output = (output + chunk.toString("utf8")).slice(-20_000); });
     child.stdin.on("error", () => undefined);
     const timer = setTimeout(() => { timedOut = true; child.kill(); }, input.maxSeconds * 1000);
     child.on("error", (error) => { output = (output + error.message).slice(-20_000); });
-    child.on("close", (code) => { clearTimeout(timer); forward(reader.end()); resolve({ code: code ?? 1, output, timedOut }); });
+    child.on("close", (code) => { clearTimeout(timer); silence.stop(); forward(reader.end()); resolve({ code: code ?? 1, output, timedOut, ...(silent ? { silent } : {}) }); });
     child.stdin.end(input.prompt);
   });
   // The client may end before its container: what the sign-in's folder holds is read only once nothing writes it.
   await exec("docker", ["rm", "--force", input.container], { timeoutMs: 30_000 });
-  return { ...run, result };
+  return { ...run, output: withoutSecrets(run.output, input.session.secrets), result, ...(failure ? { failure } : {}) };
 }
 
 async function fetchInto(origin: string, job: Pick<ImplementJob, "source">, folder: string): Promise<string | null> {
@@ -275,7 +360,8 @@ async function plainFile(path: string, max: number): Promise<Buffer | null> {
 
 /** The changed files against the checkout, as the platform's commit tool takes them. */
 async function changedFiles(work: string, git: Git, secrets: string[]): Promise<ImplementOutcome["files"] | string> {
-  const added = await git(["add", "-A"]);
+  // What the CLI installed while it worked (Go modules, Python packages) is no change of the repository.
+  const added = await git(["add", "-A", "--", ".", `:(exclude)${TOOL_CACHE}`]);
   if (added.code !== 0) return `git add gescheitert: ${added.output.slice(-300)}`;
   const status = await git(["diff", "--cached", "--name-status", "--no-renames", "-z"]);
   if (status.code !== 0) return `git diff gescheitert: ${status.output.slice(-300)}`;
@@ -315,34 +401,43 @@ async function verifyTree(work: string, folder: string, jobId: string, user: str
   const program = existsSync(join(work, "pnpm-lock.yaml")) ? "pnpm" : existsSync(join(work, "yarn.lock")) ? "yarn" : "npm";
   const install = program === "pnpm" ? ["pnpm", "install", "--frozen-lockfile"] : program === "yarn" ? ["yarn", "install", "--immutable"] : existsSync(join(work, "package-lock.json")) ? ["npm", "ci"] : ["npm", "install", "--no-audit", "--no-fund"];
   const steps: StepOutcome[] = [];
-  for (const [index, step] of [
-    { name: "install", argv: install, timeoutSeconds: 300, network: true },
-    { name: "check", argv: [program, "run", "check"], timeoutSeconds: 420, network: false },
-  ].entries()) {
-    const container = `ugur-impl-${jobId.slice(0, 8)}-v${index}`;
-    const started = Date.now();
-    const run = await withRegistries(step, (egress) => exec("docker", dockerArgs(step, work, container, user, egress), { timeoutMs: step.timeoutSeconds * 1000, keep: 16_000, onTimeout: () => void exec("docker", ["kill", container]) }));
-    if (typeof run === "string") {
-      steps.push({ name: step.name, command: step.argv.join(" "), exitCode: 1, durationMs: Date.now() - started, output: run, truncated: false });
-      return { state: "failed", steps };
+  // node_modules on a volume of the check, not in the tree: faster on Windows, and nothing of it reaches the commit.
+  const failed = await withModulesVolume(user, async (modules) => {
+    for (const [index, step] of [
+      { name: "install", argv: install, timeoutSeconds: 300, network: true },
+      { name: "check", argv: [program, "run", "check"], timeoutSeconds: 420, network: false },
+    ].entries()) {
+      const container = `ugur-impl-${jobId.slice(0, 8)}-v${index}`;
+      const started = Date.now();
+      const run = await withRegistries(step, (egress) => exec("docker", dockerArgs(step, work, container, user, egress, modules), { timeoutMs: step.timeoutSeconds * 1000, keep: 16_000, onTimeout: () => void exec("docker", ["kill", container]) }));
+      if (typeof run === "string") {
+        steps.push({ name: step.name, command: step.argv.join(" "), exitCode: 1, durationMs: Date.now() - started, output: run, truncated: false });
+        return true;
+      }
+      steps.push({ name: step.name, command: step.argv.join(" "), exitCode: run.timedOut ? 124 : run.code, durationMs: Date.now() - started, output: run.output, truncated: false });
+      log(`  Prüfung ${step.name}: Exit ${run.code}`);
+      if (run.code !== 0 || run.timedOut) return true;
     }
-    steps.push({ name: step.name, command: step.argv.join(" "), exitCode: run.timedOut ? 124 : run.code, durationMs: Date.now() - started, output: run.output, truncated: false });
-    log(`  Prüfung ${step.name}: Exit ${run.code}`);
-    if (run.code !== 0 || run.timedOut) return { state: "failed", steps };
-  }
-  // node_modules from the check must not end up in the commit.
+    return false;
+  });
+  // node_modules from the check (or the empty mount point of its volume) and its tool cache must not end up in the commit.
   await rm(join(work, "node_modules"), { recursive: true, force: true });
-  return { state: "passed", steps };
+  await rm(join(work, TOOL_CACHE), { recursive: true, force: true });
+  return { state: failed ? "failed" : "passed", steps };
 }
 
 /** One short prompt on exactly the path a job uses: does the plan answer? */
 export async function checkCoder(adapter: CoderAdapter, session: CoderSession, log: (line: string) => void, record?: (line: string) => void): Promise<{ ok: boolean; output: string }> {
   const image = await ensureCoderImage(adapter, log);
   if (image) return { ok: false, output: image };
+  const missing = await localProblem(adapter, session);
+  if (missing) return { ok: false, output: missing };
+  // A model on this machine may first have to be loaded into memory, and it reads the CLI's long instructions slowly.
+  const maxSeconds = adapter.credential.kind === "local" ? 600 : 120;
   const folder = await mkdtemp(join(tmpdir(), "ugur-coder-test-"));
   try {
     const recorder = record ? shapeRecorder(record) : undefined;
-    const run = await runCoder({ folder, container: `ugur-coder-test-${process.pid}-${Date.now()}`, adapter, session, tier: "small", prompt: "Antworte nur mit OK. Benutze keine Werkzeuge.", maxSeconds: 120, log, onRaw: recorder?.push });
+    const run = await runCoder({ folder, container: `ugur-coder-test-${process.pid}-${Date.now()}`, adapter, session, tier: "small", prompt: "Antworte nur mit OK. Benutze keine Werkzeuge.", maxSeconds, log, onRaw: recorder?.push });
     recorder?.end();
     if (record && adapter.status) {
       let printed = "";
@@ -356,7 +451,7 @@ export async function checkCoder(adapter: CoderAdapter, session: CoderSession, l
       record(`${adapter.status.join(" ")} → Exit ${status.code}: ${shape}`);
     }
     const said = redactOutput(run.result?.text || run.output).slice(-400);
-    if (run.timedOut) return { ok: false, output: `Keine Antwort in 120 Sekunden. ${said}` };
+    if (run.timedOut) return { ok: false, output: `Keine Antwort in ${maxSeconds} Sekunden. ${said}` };
     return { ok: run.code === 0 && run.result?.ok === true, output: said };
   } finally {
     await rm(folder, { recursive: true, force: true }).catch(() => undefined);
@@ -428,6 +523,26 @@ export interface CoderTranscript {
   delta(text: string): void;
 }
 
+/**
+ * The platform's models for one job (dauerbetrieb-plan.md, D2): Claude Code talks to the API this node is paired with,
+ * under the job's own path and with its one-time token. The address is the node's own origin, never one from the job;
+ * a container cannot reach a platform on this machine's localhost, so only an HTTPS origin counts.
+ */
+export function jobSession(origin: string, job: Pick<ImplementJob, "id" | "source">): { session: CoderSession; host: string } | null {
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || !/^[0-9a-f-]{36}$/i.test(job.id)) return null;
+  const token = job.source.token;
+  return {
+    session: { env: { ANTHROPIC_BASE_URL: `${url.origin}/api/nodes/jobs/${job.id}/model`, ANTHROPIC_AUTH_TOKEN: token }, mounts: [], secrets: [token], close: async () => undefined },
+    host: url.hostname,
+  };
+}
+
 /** Opens the sign-in of a job's CLI; null when this node has none (coders/vault.ts). */
 export type OpenSession = (adapter: CoderAdapter) => Promise<CoderSession | null>;
 
@@ -457,23 +572,34 @@ export async function runImplement(origin: string, job: ImplementJob, open: Open
     }
 
     phase("coding");
-    const session = await open(adapter);
+    const viaPlatform = adapter.credential.kind === "job" ? jobSession(origin, job) : null;
+    if (adapter.credential.kind === "job" && !viaPlatform) return fail("Die Plattform-Modelle brauchen eine Plattform unter HTTPS; dieser Rechner ist mit einer lokalen gekoppelt.", "auth");
+    const session = viaPlatform?.session ?? (await open(adapter));
     if (!session) return fail(`Auf diesem Node ist ${adapter.label} nicht angemeldet (pnpm ugur node coder login ${adapter.id}).`, "auth");
+    const missing = await localProblem(adapter, session);
+    if (missing) return fail(missing, "auth");
     const coding = await runCoder({
-      folder: work, container: `ugur-impl-${job.id.slice(0, 8)}`, adapter, session, tier: job.tier ?? "standard", model: job.model, prompt: job.prompt, maxSeconds: job.maxSeconds, log,
+      folder: work, container: `ugur-impl-${job.id.slice(0, 8)}`, adapter, session, tier: job.tier ?? "standard", model: job.model, prompt: job.prompt, maxSeconds: job.maxSeconds, log, hosts: viaPlatform ? [viaPlatform.host] : [],
       onLine: (line) => {
         if (line.items.length) transcript?.items(line.items);
         if (line.delta) transcript?.delta(line.delta);
       },
     }).finally(() => session.close());
-    log(`  ${adapter.label}: ${coding.timedOut ? "Zeit abgelaufen" : `Exit ${coding.code}`}`);
+    const cut = coding.silent ? "silence" : coding.timedOut ? "time" : null;
+    log(`  ${adapter.label}: ${cut === "silence" ? "keine Ausgabe mehr" : cut ? "Zeit abgelaufen" : `Exit ${coding.code}`}`);
     const said = coding.result?.text || coding.output;
-    const summary = redactOutput(said).slice(-12_000);
-    if (coding.timedOut) return fail(`${adapter.label} hat die Zeitgrenze von ${Math.round(job.maxSeconds / 60)} Minuten erreicht.\n${summary}`);
-    if (coding.code !== 0 || coding.result?.ok === false) return fail(`${adapter.label} endete mit Exit ${coding.code}.\n${summary}`, adapter.failure(`${coding.output}\n${said}`));
+    let summary = redactOutput(said).slice(-12_000);
+    if (!cut && (coding.code !== 0 || coding.result?.ok === false)) return fail(`${adapter.label} endete mit Exit ${coding.code}.\n${summary}`, coding.failure ?? adapter.failure(`${coding.output}\n${said}`));
 
     // Collected before the check, so its artifacts (node_modules, a generated lockfile) never reach the commit.
     const files = await changedFiles(work, git, session.secrets);
+    if (cut) {
+      // Cut off from outside: what the CLI changed until then is work, not waste (12.12.2026: 46 steps and 3.4 million
+      // tokens thrown away at the time limit). It goes on like any result; the check says what it is worth.
+      const reason = cutOffReason(adapter.label, cut, job.maxSeconds);
+      if (typeof files === "string" || !files.length) return fail(`${reason}\n${summary}`);
+      summary = cutOffSummary(reason, files.length, summary);
+    }
     if (typeof files === "string") return fail(files);
     phase("verify");
     const verify = await verifyTree(work, folder, job.id, user, log);
@@ -521,6 +647,8 @@ export async function runAsk(origin: string, job: AskJob, open: OpenSession, log
     phase("coding");
     const session = await open(adapter);
     if (!session) return fail(`Auf diesem Node ist ${adapter.label} nicht angemeldet (pnpm ugur node coder login ${adapter.id}).`, "auth");
+    const missing = await localProblem(adapter, session);
+    if (missing) return fail(missing, "auth");
     const coding = await runCoder({
       folder: work, container: `ugur-ask-${job.id.slice(0, 8)}`, adapter, session, tier: job.tier ?? "standard", model: job.model, prompt: job.prompt, maxSeconds: job.maxSeconds, log,
       onLine: (line) => {
@@ -531,8 +659,8 @@ export async function runAsk(origin: string, job: AskJob, open: OpenSession, log
     log(`  ${adapter.label}: ${coding.timedOut ? "Zeit abgelaufen" : `Exit ${coding.code}`}`);
     const said = coding.result?.text || coding.output;
     const text = redactOutput(said).slice(-24_000);
-    if (coding.timedOut) return fail(`${adapter.label} hat die Zeitgrenze von ${Math.round(job.maxSeconds / 60)} Minuten erreicht.`);
-    if (coding.code !== 0 || coding.result?.ok === false) return fail(text.slice(-2_000), adapter.failure(`${coding.output}\n${said}`));
+    if (coding.silent || coding.timedOut) return fail(cutOffReason(adapter.label, coding.silent ? "silence" : "time", job.maxSeconds));
+    if (coding.code !== 0 || coding.result?.ok === false) return fail(text.slice(-2_000), coding.failure ?? adapter.failure(`${coding.output}\n${said}`));
     // The sign-in never leaves this machine, not even quoted in an answer.
     if (session.secrets.some((secret) => said.includes(secret))) return fail("Die Anmeldung der CLI steht in der Antwort. Nichts übernommen.");
     return { id: job.id, ok: true, text, discarded: baseline ? await changedCount(git) : 0, durationMs: Date.now() - started };

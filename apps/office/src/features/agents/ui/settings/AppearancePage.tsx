@@ -128,6 +128,16 @@ export function AppearancePage({ email, owner, portalUrl }: AppearancePageProps)
             ]}
             onChange={(speakers) => setPrefs(withSpeakers(speakers as Speakers))}
           />
+          <Choice
+            label="Sprechblasen-Dichte"
+            hint="Kompakt: über jedem Kopf nur die neuesten drei kurzen Zeilen. Verlauf: alles, die Zeilen steigen bis zum Fensterrand."
+            value={prefs?.bubbleDensity}
+            options={[
+              { value: "compact", label: "Kompakt" },
+              { value: "chat", label: "Verlauf" },
+            ]}
+            onChange={(density) => setPrefs({ bubbleDensity: density === "chat" ? "chat" : "compact" })}
+          />
         </ul>
       </Block>
       <Block title="Konto">

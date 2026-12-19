@@ -20,7 +20,7 @@ import { machineGoalRules } from "../workflow/onboarding.ts";
 import { machineReviewRules } from "../workflow/review.ts";
 import { machineDesignRules } from "../workflow/design.ts";
 import { machinePlanRules, PLAN_SECONDS, PLAN_TIER } from "./plan.ts";
-import { type AskJob, type AskResult, CODER_LABELS, coderItems, type NodeCoder, nodeSessionName } from "./port.ts";
+import { type AskJob, type AskResult, CODER_LABELS, coderItems, coderLostCause, type NodeCoder, nodeSessionName } from "./port.ts";
 
 /**
  * A conversation with the developer of a machine, answered on that machine (ADR 0055). The owner's message goes to the
@@ -278,7 +278,7 @@ export async function localAskFinished(env: Env, tenantId: string, nodeId: strin
   if (!result.ok) {
     // No quota or no sign-in: the CLI is left out for a while, as after a ticket, so the next message does not try it again.
     const pause = result.reason ? await pauseCoder(env, tenantId, nodeId, pending.coder, result.reason, result.text) : null;
-    const cause = result.reason === "limit" && pause ? `Das Kontingent von ${label} ist aufgebraucht. ${pauseText(pause)}` : result.reason === "auth" ? `${label} ist auf dem Rechner nicht mehr angemeldet.` : `${label} hat auf dem Rechner nicht geantwortet.`;
+    const cause = result.reason ? `${coderLostCause(pending.coder, result.reason)}${result.reason === "limit" && pause ? ` ${pauseText(pause)}` : ""}` : `${label} hat auf dem Rechner nicht geantwortet.`;
     await emit(env, { ...base, type: "local_ask", data: { phase: "failed", jobId: result.id, nodeId, coder: pending.coder, reason: cause, detail: result.text.slice(-500) } });
     await thread.machineAnswer({ jobId: result.id, ok: false, text: cause });
     await machineFree(env, tenantId);

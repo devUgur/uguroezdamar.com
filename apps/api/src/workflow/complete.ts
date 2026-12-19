@@ -1,15 +1,19 @@
 import { PROTECTED_PATHS } from "../approvals.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
+import { mergeHold } from "../environments/incidents.ts";
 import { githubToken } from "../github/credentials.ts";
 import { AUTOMATIONS, reaches } from "../policy/catalog.ts";
 import { loadProjectPolicy } from "../policy/engine.ts";
+import { ticketLevel } from "../policy/mandate.ts";
+import { claimsGap, claimsOf } from "../work/claims.ts";
 import { transitionTask } from "../work/transition.ts";
 import { onTicket } from "./flows.ts";
 import type { WorkflowRunRow } from "./steps.ts";
 
 /**
- * Finishing a ticket without Ugur (local-developer-plan.md, step L2). At autonomy "max" a QA "pass" backed by a
+ * Finishing a ticket without Ugur (local-developer-plan.md, step L2). At autonomy "max", which is the mode
+ * "Selbstständig" (policy/mode.ts), a QA "pass" backed by a
  * real, green run of exactly the pull request's head commit replaces his acceptance: the platform itself — not a
  * model — squash-merges the pull request, closes the ticket's issue and marks the ticket done. Everything else keeps
  * waiting for him: a lower autonomy, the platform's own repository, a release into main, a head that moved after the
@@ -25,7 +29,7 @@ export interface MergeConflict {
   base: string;
 }
 
-export type Completion = { merged: true; number: number; sha: string } | { merged: false; reason: string; conflict?: MergeConflict };
+export type Completion = { merged: true; number: number; sha: string } | { merged: false; reason: string; conflict?: MergeConflict; /** Held because dev does not run: it waits for the repair, not for Ugur. */ hold?: "dev" };
 
 interface ProjectRow {
   id: string;
@@ -47,14 +51,22 @@ export async function completeWithoutOwner(env: Env, run: WorkflowRunRow, branch
   if (!onTicket(run.kind) || !run.project_id) return { merged: false, reason: "kein Ticket eines Projekts" };
   // Ugur's own acceptance needs no autonomy: he decides himself. Every other check below holds for him too.
   if (!acceptedBy) {
-    const policy = await loadProjectPolicy(env.DB, run.tenant_id, run.project_id);
-    if (!reaches(policy.level, AUTOMATIONS.merge.from)) return { merged: false, reason: `QA bestanden. Ein Klick auf „Passt – mergen und weiter“ merged den Pull Request; von selbst mergt das Team erst bei Autonomie „max“ (jetzt „${policy.level}“).` };
+    // A ticket the owner ordered through the Assistent is merged like one of a project at "max" (ADR 0073).
+    const level = await ticketLevel(env.DB, run.tenant_id, run.task_id, (await loadProjectPolicy(env.DB, run.tenant_id, run.project_id)).level);
+    if (!reaches(level, AUTOMATIONS.merge.from)) return { merged: false, reason: `QA bestanden. Ein Klick auf „Passt – mergen und weiter“ merged den Pull Request; von selbst mergt das Team in der Betriebsart „Selbstständig“ (Stufe „max“, jetzt „${level}“).` };
+    // The contract (H5b): the platform merges only what is shown, claim by claim. Ugur's own click stays his decision.
+    const gap = claimsGap(await claimsOf(env.DB, run.tenant_id, run.task_id));
+    if (gap) return { merged: false, reason: gap };
   }
   const project = await env.DB.prepare("SELECT id, repo, default_branch, write_mode FROM projects WHERE tenant_id = ? AND id = ? AND status = 'active'")
     .bind(run.tenant_id, run.project_id).first<ProjectRow>();
   if (!project) return { merged: false, reason: "Projekt nicht aktiv" };
   // The platform's own repository changes only through Ugur (AGENTS.md).
   if (env.DEFAULT_REPO && project.repo.toLowerCase() === env.DEFAULT_REPO.toLowerCase()) return { merged: false, reason: "Repository der Plattform: Merge nur durch Ugur" };
+  // The state after a deployment counts (structure plan SD8): while dev does not run, only its repair is merged. Ugur's own
+  // acceptance waits too, so that he is not the one who piles a change onto a broken dev by a click.
+  const hold = await mergeHold(env, run.tenant_id, project.id, run.task_id);
+  if (hold) return { merged: false, reason: hold, hold: "dev" };
   if (!branch?.startsWith("agent/")) return { merged: false, reason: "kein Branch agent/… gefunden" };
   const base = project.write_mode === "dev-first" ? "dev" : project.default_branch || "main";
 

@@ -32,9 +32,9 @@ const GROUPS: { label: string; activities: AgentActivity[] }[] = [
 
 /** One person: a click goes there, the submenu offers everything else. */
 function Member({ facts, simulation, onPick, onAction }: { facts: PersonFacts } & Pick<TeamMenuProps, "simulation" | "onPick" | "onAction">) {
-  const { person, activity, absent, ticket } = facts;
+  const { person, activity, absent, ticket, reason } = facts;
   const caption = useCaption(simulation, person.id);
-  const doing = absent ? "offline" : activity === "idle" ? (caption ? CAPTION_LABEL[caption] : ACTIVITY_LABEL.idle) : (ticket?.title ?? ACTIVITY_LABEL[activity]);
+  const doing = absent ? "offline" : activity === "idle" ? (caption ? CAPTION_LABEL[caption] : (reason?.label ?? ACTIVITY_LABEL.idle)) : (ticket?.title ?? ACTIVITY_LABEL[activity]);
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger onClick={() => onPick(person.id)} className="gap-3 py-1.5">
@@ -43,7 +43,7 @@ function Member({ facts, simulation, onPick, onAction }: { facts: PersonFacts } 
           <span className="truncate font-medium">{person.name}</span>
           <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
             {ticket && !absent && activity !== "idle" ? <ProjectDot id={ticket.projectId} className="size-2" /> : null}
-            <span className="truncate">{doing}</span>
+            <span className="truncate" title={activity === "idle" && !absent ? reason?.text : undefined}>{doing}</span>
           </span>
         </span>
       </DropdownMenuSubTrigger>

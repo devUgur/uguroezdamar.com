@@ -2,7 +2,8 @@ import type { Env } from "../env.ts";
 import { NO_CAPABLE_MODEL } from "../models/port.ts";
 import { planOf } from "../work/plan.ts";
 import { designIn } from "./design.ts";
-import type { StepDefinition } from "./flows.ts";
+import { FLOW_DEFINITIONS, type StepDefinition } from "./flows.ts";
+import { reportIn } from "./report.ts";
 
 /**
  * What the engine does on its own before a step waits for Ugur (05.12.2026, after the design step of UGR-11 stopped six
@@ -18,6 +19,16 @@ import type { StepDefinition } from "./flows.ts";
 export const AUTO_RETRIES = 2;
 /** Marks a failed pass the engine already ran again by itself; the passes in a row with it are counted. */
 export const AUTO_PREFIX = "Automatisch wiederholt:";
+/** Marks a pass that ended because every model was busy; the step waited and ran again (models/port.ts, MODELS_BUSY). */
+export const BUSY_PREFIX = "Modelle ausgelastet:";
+/** Waits for busy models in a row before Ugur decides: with waits of up to an hour, most of a day. */
+export const MAX_BUSY_WAITS = 12;
+
+/** When a parked step goes on, as a time of day in Germany. */
+export function resumeTime(at: number): string {
+  return new Date(at).toLocaleTimeString("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" });
+}
+
 /** Marks a pass that ended without delivering what its step produces. */
 export const GAP_PREFIX = "Ergebnis unvollständig:";
 
@@ -39,7 +50,8 @@ export function answerGap(produced: StepDefinition["produces"] | null, output: s
 }
 
 /** What the pass did not deliver, with a plan's backlog read from the database; null when it is complete. */
-export async function resultGap(env: Env, run: { tenant_id: string; task_id: string }, produced: StepDefinition["produces"] | null, output: string): Promise<string | null> {
+export async function resultGap(env: Env, run: { tenant_id: string; task_id: string; kind: string }, produced: StepDefinition["produces"] | null, output: string): Promise<string | null> {
+  if (produced === "report") return reportIn(output, FLOW_DEFINITIONS[run.kind]?.report?.maxTickets ?? 0).problem;
   const gap = answerGap(produced, output);
   if (gap || produced !== "plan") return gap;
   const plan = await planOf(env, run.tenant_id, run.task_id);

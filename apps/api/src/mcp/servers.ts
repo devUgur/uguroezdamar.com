@@ -130,6 +130,19 @@ export async function serverToolByName(env: Env, tenantId: string, name: string)
   return undefined;
 }
 
+/** Every server of the tenant as the settings show it: names and states, never the token. */
+export async function listToolServers(env: Env, tenantId: string): Promise<ToolServer[]> {
+  return (await rows(env, tenantId)).map(toServer);
+}
+
+/** Reads one server's tools again (plugins/mcp.ts, the check of a connection); false when it is gone. */
+export async function refreshToolServer(env: Env, tenantId: string, id: string): Promise<boolean> {
+  const row = (await rows(env, tenantId)).find((entry) => entry.id === id);
+  if (!row) return false;
+  await refresh(env, tenantId, row);
+  return true;
+}
+
 /** Asks the server for its tools and stores the answer, or the reason it failed. */
 async function refresh(env: Env, tenantId: string, row: Row): Promise<void> {
   try {

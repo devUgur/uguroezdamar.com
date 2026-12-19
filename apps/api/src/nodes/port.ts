@@ -1,3 +1,4 @@
+import { CLAUDE } from "../models/claude-versions.ts";
 import type { StepResult } from "../workstation/port.ts";
 
 /**
@@ -75,13 +76,40 @@ export function validSteps(steps: unknown): steps is NodeStep[] {
   });
 }
 
-/** Coding CLIs a node may run as the developer (ADR 0052), in the order they are taken when a project chose none. */
-export const NODE_CODERS = ["claude", "codex", "copilot"] as const;
+/**
+ * The plans a node may work with as the developer (ADR 0052), in the order they are taken when a project chose none.
+ * An id names a plan and with it who receives the code, not a program: "zai", "ollama" and "lmstudio" all run Claude
+ * Code (addendum 3). The node's list is the same (tooling/cli coders/port.ts); a test holds them equal.
+ * "platform" comes last: Claude Code with the platform's own models (nodes/model-gateway.ts), taken when every plan of
+ * the machine is held back or signed out (dauerbetrieb-plan.md, D2).
+ */
+export const NODE_CODERS = ["claude", "codex", "copilot", "zai", "ollama", "lmstudio", "platform"] as const;
 export type NodeCoder = (typeof NODE_CODERS)[number];
-export const CODER_LABELS: Record<NodeCoder, string> = { claude: "Claude Code", codex: "Codex", copilot: "GitHub Copilot" };
+export const CODER_LABELS: Record<NodeCoder, string> = { claude: "Claude Code", codex: "Codex", copilot: "GitHub Copilot", zai: "Z.ai GLM", ollama: "Ollama (lokal)", lmstudio: "LM Studio (lokal)", platform: "Plattform-Modelle" };
 
 export function isNodeCoder(value: unknown): value is NodeCoder {
   return NODE_CODERS.includes(value as NodeCoder);
+}
+
+/**
+ * Where a plan sends a project's code.
+ * - plan: one of the owner's subscriptions with the CLI's own provider (Anthropic, OpenAI, GitHub).
+ * - open: a provider that may evaluate what it receives (ADR 0033). Never for a project with a strict data policy,
+ *   not even when the project chose it.
+ * - local: a model server on the machine itself. Nothing leaves the computer, so this is the strictest place there is
+ *   and every policy allows it. It is taken only when a project chose it: whether such a model gets a ticket done is
+ *   not measured, so it never is the silent default.
+ * - platform: the platform's model router. It applies the project's data policy itself (privateContent), so every
+ *   policy allows it; it has no plan quota, only the router's mode, budget and the role's quality floor.
+ */
+export type CoderPlace = "plan" | "open" | "local" | "platform";
+export const CODER_PLACES: Record<NodeCoder, CoderPlace> = { claude: "plan", codex: "plan", copilot: "plan", zai: "open", ollama: "local", lmstudio: "local", platform: "platform" };
+/** The model server a local plan needs, as a node's heartbeat names it (localModelServices). */
+export const CODER_SERVICES: Partial<Record<NodeCoder, string>> = { ollama: "Ollama", lmstudio: "LM Studio" };
+
+/** Whether a project's data policy lets its code go to this plan at all. */
+export function coderAllowed(coder: NodeCoder, strict: boolean): boolean {
+  return !(strict && CODER_PLACES[coder] === "open");
 }
 
 /** A node counts as reachable while its last heartbeat is this recent; it sends one every 4 minutes. */
@@ -121,10 +149,10 @@ export const CODER_MODELS: Record<NodeCoder, { options: readonly CoderModelOptio
       { id: "haiku", label: "Haiku", note: "neuestes Haiku des Abos; schnell, schont das Kontingent" },
       { id: "sonnet", label: "Sonnet", note: "neuestes Sonnet des Abos; die Regel" },
       { id: "opus", label: "Opus", note: "neuestes Opus des Abos; engstes Kontingent" },
-      { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", note: "feste Version" },
-      { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", note: "feste Version" },
-      { id: "claude-opus-5-5", label: "Claude Opus 5.5", note: "feste Version" },
-      { id: "claude-fable-5-2", label: "Claude Fable 5.2", note: "feste Version; nur wenn das Abo es anbietet" },
+      { ...CLAUDE.haiku, note: "feste Version" },
+      { ...CLAUDE.sonnet, note: "feste Version" },
+      { ...CLAUDE.opus, note: "feste Version" },
+      { ...CLAUDE.fable, note: "feste Version; nur wenn das Abo es anbietet" },
     ],
     tiers: { small: "haiku", standard: "sonnet", large: "opus" },
   },
@@ -137,6 +165,20 @@ export const CODER_MODELS: Record<NodeCoder, { options: readonly CoderModelOptio
     tiers: { small: "low", standard: "medium", large: "high" },
   },
   copilot: { options: [], tiers: null },
+  // Claude Code's two aliases, which Z.ai's variables resolve (tooling/cli coders/claude-plans.ts); a critical ticket
+  // gets the same model as a standard one, because Z.ai's page names one model for both.
+  zai: {
+    options: [
+      { id: "haiku", label: "GLM-5.3-Flash", note: "schnell, schont das Kontingent" },
+      { id: "sonnet", label: "GLM-5.4", note: "die Regel" },
+    ],
+    tiers: { small: "haiku", standard: "sonnet", large: "sonnet" },
+  },
+  // The model is chosen on the machine, where it is loaded; the platform has nothing to choose.
+  ollama: { options: [], tiers: null },
+  lmstudio: { options: [], tiers: null },
+  // The platform's router chooses, with the role's alias and the ticket's tier.
+  platform: { options: [], tiers: null },
 };
 
 /** A model as a job may name it; which ones a CLI takes is its adapter's check. */
@@ -171,9 +213,14 @@ export function safeAccounts(value: unknown): CoderAccount[] {
   return accounts;
 }
 
-/** The CLIs a node says it is signed in with, cut to the known ones. */
+/** The plans a node says it is signed in with, cut to the known ones. */
 export function safeCoders(value: unknown): NodeCoder[] {
   return Array.isArray(value) ? NODE_CODERS.filter((coder) => value.includes(coder)) : [];
+}
+
+/** A plan with a model on the machine counts only while the node reports its server in the same heartbeat. */
+export function offeredCoders(coders: readonly NodeCoder[], services: readonly { name: string }[]): NodeCoder[] {
+  return coders.filter((coder) => !CODER_SERVICES[coder] || services.some((service) => service.name === CODER_SERVICES[coder]));
 }
 
 /** The AI CLIs a node found on its machine: names only, for display. */
@@ -186,13 +233,23 @@ export function safeClis(value: unknown): { id: string; desktopLogin: boolean }[
 }
 
 /**
- * The CLI that takes a ticket on one node. A project's own choice is final: its code goes to no other provider. Without
- * one, a project with a strict data policy stays with Claude Code, as before there were others; an open one takes the
- * first that is signed in and has quota left.
+ * The plan that takes a ticket on one node. A project's own choice is final: its code goes to no other provider, and
+ * to this one only when the data policy allows it (coderAllowed). Without a choice, a project with a strict data
+ * policy stays with Claude Code, as before there were others; an open one takes the first that is signed in and has
+ * quota left. A local model is never taken without a choice (CODER_PLACES).
  */
 export function pickCoder(available: readonly NodeCoder[], project: { coder: NodeCoder | null; strict: boolean }): NodeCoder | null {
-  const allowed: readonly NodeCoder[] = project.coder ? [project.coder] : project.strict ? ["claude"] : NODE_CODERS;
+  const allowed: readonly NodeCoder[] = project.coder
+    ? coderAllowed(project.coder, project.strict) ? [project.coder] : []
+    : project.strict ? ["claude", "platform"] : NODE_CODERS.filter((coder) => CODER_PLACES[coder] !== "local");
   return allowed.find((coder) => available.includes(coder)) ?? null;
+}
+
+/** Why a plan gave a job back, in a sentence for the owner: a subscription has a quota and a sign-in, a local model has a server. */
+export function coderLostCause(coder: NodeCoder, reason: "limit" | "auth"): string {
+  const label = CODER_LABELS[coder];
+  if (CODER_PLACES[coder] === "local") return `${label} antwortet auf dem Rechner nicht: Der Modellserver läuft nicht, oder das gewählte Modell fehlt.`;
+  return reason === "limit" ? `Das Kontingent von ${label} ist aufgebraucht.` : `${label} ist auf diesem Rechner nicht mehr angemeldet.`;
 }
 
 /**

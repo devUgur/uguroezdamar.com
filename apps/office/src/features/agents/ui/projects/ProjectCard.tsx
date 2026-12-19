@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { cn } from "@ugur/core";
 import { BookOpenIcon, HammerIcon, CirclePlusIcon, EllipsisVerticalIcon, ExternalLinkIcon, LockIcon, MessageSquareIcon, SlidersHorizontalIcon, SquareKanbanIcon } from "lucide-react";
-import { AvatarGroup, Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@ugur/ui";
+import { AvatarGroup, Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@ugur/ui";
 import { usd } from "@/src/lib/format";
+import { isMode, MODE, MODES, type Mode } from "@/src/lib/mode";
+import { projectFile } from "@/src/lib/scope";
 import type { AgentSummary, EnvironmentOverview } from "../../types";
 import { AgentAvatar } from "../hud/AgentAvatar";
 import { EnvironmentChips } from "./EnvironmentChips";
@@ -23,6 +25,8 @@ interface ProjectCardProps {
   environments?: EnvironmentOverview;
   onChoose: () => void;
   onAction: (action: ProjectAction) => void;
+  /** The owner picks how the project runs (structure plan S1). */
+  onMode: (mode: Mode) => void;
 }
 
 function Count({ label, value, alert = false }: { label: string; value: number; alert?: boolean }) {
@@ -35,8 +39,8 @@ function Count({ label, value, alert = false }: { label: string; value: number; 
 }
 
 /** One repository with its work. The card itself makes it the scope of the office; its menu does everything else. */
-export function ProjectCard({ state, active, people, environments, onChoose, onAction }: ProjectCardProps) {
-  const { project, level, costUsd } = state;
+export function ProjectCard({ state, active, people, environments, onChoose, onAction, onMode }: ProjectCardProps) {
+  const { project, level, mode, costUsd } = state;
   return (
     <article
       className={cn(
@@ -82,15 +86,28 @@ export function ProjectCard({ state, active, people, environments, onChoose, onA
               </DropdownMenuItem>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
+            {mode ? (
+              <>
+                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Betriebsart</DropdownMenuLabel>
+                <DropdownMenuRadioGroup value={mode} onValueChange={(next) => (isMode(next) && next !== mode ? onMode(next) : undefined)}>
+                  {MODES.map((option) => (
+                    <DropdownMenuRadioItem key={option} value={option}>
+                      {MODE[option].label}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+                <DropdownMenuSeparator />
+              </>
+            ) : null}
             <DropdownMenuGroup>
               <DropdownMenuItem onSelect={() => onAction("autonomy")}>
                 <SlidersHorizontalIcon />
-                Autonomie
+                Berechtigungen
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
-                <Link href={`/settings/projects/${project.id}`} prefetch={false}>
+                <Link href={projectFile(project.id)} prefetch={false}>
                   <BookOpenIcon />
-                  Sprints, Wissen, Datenrichtlinie
+                  Projektakte
                 </Link>
               </DropdownMenuItem>
               {project.repo ? (
@@ -129,7 +146,7 @@ export function ProjectCard({ state, active, people, environments, onChoose, onA
           <span>niemand daran</span>
         )}
         <span className="ml-auto flex shrink-0 items-center gap-2">
-          {level ? <span title="Autonomie">{LEVEL_LABEL[level]}</span> : null}
+          {mode ? <span title="Betriebsart">{MODE[mode].label}</span> : level ? <span title="Stufe">{LEVEL_LABEL[level]}</span> : null}
           {costUsd === null ? null : (
             <span className="font-mono" title="Verbrauch heute">
               {usd(costUsd)}

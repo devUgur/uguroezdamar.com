@@ -1,0 +1,71 @@
+---
+# Draft, not approved by the owner yet. Freelance site from 2025, rebuilt as a demo in 2026.
+# No contact data of the studio, no names, no photos, no claims about results.
+title: Atiye Beauty Studio
+summary: A website for a laser hair removal studio, built in 2025 and rebuilt in 2026 as a one-page demo in which a figure is the price list and the page works out the cheapest way to pay.
+category: Business website
+status: active
+role: Freelance web developer
+contributions:
+  - Built the original site in 2025, alone, with Next.js, TypeScript, Tailwind CSS and Framer Motion.
+  - Rebuilt it in 2026 around one question, what exactly these areas cost, with a figure drawn in SVG as the way to choose.
+  - Wrote a price calculator that compares single areas, combined prices and packages, covered by tests.
+featured: false
+displayOrder: 50
+draft: true
+technologies:
+  - TypeScript
+  - Next.js
+  - React
+  - Tailwind CSS
+  - Cloudflare Workers
+period:
+  from: 2025
+  to: 2026
+links:
+  live: https://atiye-demo-dev.uguroezdamar.workers.dev
+  github: https://github.com/devUgur/atiye-beauty-studio.de
+repositoryVisibility: public
+updatedAt: 2026-12-15
+---
+
+## Challenge
+
+The studio's price list has 23 areas, four combined prices and six packages. Whoever wants to know
+what their own choice costs has to add up and compare by hand, and will hardly notice that a
+package with more areas can be cheaper than three single ones.
+
+## The 2025 site
+
+I built the first version with Next.js and the App Router. It had ten pages, a booking page with
+Calendly, a price section with a body image for women and men, and structured data for search
+engines. Prices were kept in two places that listed different packages.
+
+## The 2026 rebuild
+
+The rebuild keeps the price list and puts it on one page.
+
+- **Figure:** a jointed figure made of simple shapes shows every area as a part of its own. Tapping a part selects it. It has no gender, no skin colour and needs no photo.
+- **Price:** the page tries every combination of combined prices and packages and shows the cheapest one. Areas that a package adds are marked in a lighter colour.
+- **Request:** the choice moves into the request for a consultation, which needs only a name and a way to reach the visitor.
+- **Accessibility:** the figure is a second way for mouse and touch. Keyboard and screen reader use a list with real checkboxes, and both show the same choice.
+- **Design tokens:** violet instead of the beige and rosé of the trade, and orange only for what is chosen and for the next step.
+
+## What changed, layer by layer
+
+| Layer | 2025 | 2026 |
+| --- | --- | --- |
+| Structure | Ten pages | One page |
+| Prices | Two places with different packages | One source and one calculator |
+| Body image | Four image files | One SVG figure that can be operated |
+| Main action | Appointment through Calendly | Consultation request that includes the choice |
+| Images | Photos of people, 48 MB | No photos |
+| Dependencies | 22 runtime packages | Next.js, React and two self-hosted typefaces |
+| Tests | None | Price calculator and content |
+
+## Status
+
+The rebuild is a portfolio demo and not the studio's official site: it is excluded from search
+engines, sends nothing and shows no contact data. Prices and procedure date from 2025 and are not
+confirmed by the studio. Two packages are missing because they listed the same areas as a third
+one at a higher price. The 2025 code stays in the repository under `legacy/`, without the photos.

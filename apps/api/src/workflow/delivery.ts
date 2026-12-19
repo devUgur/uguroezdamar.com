@@ -4,7 +4,14 @@
  */
 /** A platform rule for every role (local-developer-plan.md): only a real, green run makes work checkable. */
 export const VERIFY_CONVENTION =
-  "Jedes Repository braucht ein Prüfskript, das code_verify ausführt (package.json mit „check“ und den dafür nötigen devDependencies). Es gehört immer zum Ticket, das es als Erstes braucht, ebenso Korrekturen, die die Prüfung grün machen; beides ist nie ein Verstoß gegen den Umfang.";
+  "Jedes Repository braucht ein Prüfskript, das code_verify ausführt (package.json mit „check“ und den dafür nötigen devDependencies). Fehlt es, legt die Plattform es aus einer Vorlage auf den Branch des Tickets, wo sie eine passende hat; sonst gehört es zum Ticket, das es als Erstes braucht. Korrekturen, die die Prüfung grün machen, sind nie ein Verstoß gegen den Umfang.";
+
+/**
+ * Opens the note of a ticket whose rounds of implementation are spent without a checkable result (Planungs-Pipeline,
+ * PL2). With the autopilot on, such a ticket goes to the planner at once: no grace period, no last round, because a
+ * further round of the same work would only repeat it.
+ */
+export const ROUNDS_SPENT = "Rundenbudget verbraucht:";
 
 /** QA may send the work back this often; then Ugur decides. */
 export const MAX_REWORK = 2;

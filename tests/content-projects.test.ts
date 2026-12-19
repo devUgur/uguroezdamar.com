@@ -25,6 +25,17 @@ describe("project content", () => {
     // than the default hook limit and failed runs that had nothing to do with content.
   }, 120_000);
 
+  it("accepts a live preview only on the owner's hosts", () => {
+    const preview = (value: unknown) => content.ProjectFrontmatterSchema.safeParse({ ...valid, preview: value }).success;
+    expect(preview({ url: "https://spotlees-demo-dev.uguroezdamar.workers.dev" })).toBe(true);
+    expect(preview(false)).toBe(true);
+    expect(preview({ url: "https://example.com" })).toBe(false);
+    expect(preview(true)).toBe(false);
+    expect(preview({ devUrl: "https://dev.viralsync-marketing.pages.dev" })).toBe(true);
+    expect(preview({ devUrl: "https://example.com" })).toBe(false);
+    expect(preview({})).toBe(false);
+  });
+
   it("parses every file in content/projects", async () => {
     const projects = await content.getProjects({ includeDrafts: true });
     expect(projects.length).toBeGreaterThan(0);

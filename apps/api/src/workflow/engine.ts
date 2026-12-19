@@ -3,31 +3,37 @@ import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
 import { syncTaskIssue } from "../github/issues.ts";
 import { threadObjectName } from "../tenancy.ts";
-import { areaConflict, budgetBlock, capacityBlock, parseAreas } from "../work/limits.ts";
+import { areaConflict, budgetBlock, capacityBlock, parseAreas, stops } from "../work/limits.ts";
+import { claimsOf, reworkOrder } from "../work/claims.ts";
+import { CUT_OFF } from "../nodes/executor.ts";
 import { writeSprintReport } from "../work/capacity.ts";
 import { CHANGE_REQUEST } from "../work/plan.ts";
 import { loadTask } from "../work/tasks.ts";
 import { transitionStatements, transitionTask } from "../work/transition.ts";
-import { handoffOf, MAX_REWORK, VERIFY_CONVENTION } from "./delivery.ts";
+import { handoffOf, MAX_REWORK, ROUNDS_SPENT, VERIFY_CONVENTION } from "./delivery.ts";
 import { type DeliveryFacts, deliveryFacts, factsText } from "./facts.ts";
 import { latestReview, scoreStep } from "./scorers.ts";
 import { codeStep, findStep, flowDefinition, flowOf, nextStep, onTicket, producedBy, stepLabel, TICKET_FLOWS, TICKET_FLOWS_SQL, type WorkflowKind, verdictStep, writesArtifacts } from "./flows.ts";
 import { DesignRefused, designWanted, publishDesign } from "./design.ts";
 import { PROTECTED_PATHS } from "../approvals.ts";
 import { reportFlow } from "../work/delegation-report.ts";
+import { requestWake, wakeAutopilot } from "../work/wake.ts";
+import { finishReport } from "./report.ts";
 import { patchIn, REVIEW_STEP } from "./review.ts";
 import { type AppliedPatch, applyPatch, patchProblems } from "../work/plan-patch.ts";
 import { planOf } from "../work/plan.ts";
 import { pullRequestBranch } from "./branch.ts";
 import { closeSupersededPull, type Completion, completeWithoutOwner, type MergeConflict } from "./complete.ts";
 import { isRegressionTask } from "../work/base.ts";
+import { WAITS_FOR_DEV } from "../work/reason.ts";
 import { CHANGE_REQUEST_LENGTH } from "./planning.ts";
 import type { WorkflowPort } from "./port.ts";
 import { type MachineProgress, machineProgress } from "./progress.ts";
 import { startStep, type WorkflowRunRow } from "./steps.ts";
 import { parkStep, SeatWait, takeWait, waitingSteps } from "./waits.ts";
 import { OPEN, workflowRuns } from "./run-store.ts";
-import { AUTO_PREFIX, AUTO_RETRIES, GAP_PREFIX, noModelNote, resultGap, retryHelps, retryNote } from "./recovery.ts";
+import { AUTO_PREFIX, AUTO_RETRIES, BUSY_PREFIX, GAP_PREFIX, MAX_BUSY_WAITS, noModelNote, resultGap, resumeTime, retryHelps, retryNote } from "./recovery.ts";
+import { busyWaitMs } from "../models/port.ts";
 
 /**
  * The workflow engine on SQL (ADR 0040 P3, ADR 0041). A step is an agent run; when the run ends, the runtime reports
@@ -50,6 +56,12 @@ function openRun(env: Env, tenantId: string, taskId: string): Promise<WorkflowRu
 
 async function changed(env: Env, run: WorkflowRunRow, status: string, step: string, note?: string) {
   await emit(env, { tenantId: run.tenant_id, taskId: run.task_id, projectId: run.project_id ?? undefined, type: "workflow_updated", data: { workflowRunId: run.id, kind: run.kind, status, step, note } });
+  // A flow that stopped running is an event for the project's autopilot (masterplan R2): it looks once this change is through.
+  if (status !== "running") requestWake(run.tenant_id, run.project_id);
+  // Something now waits on Ugur: the inbox announces it at once (PL6); loaded here, push.ts reaches back into the engine.
+  if (status === "waiting_owner" || status === "awaiting_acceptance") {
+    await (await import("../notify/push.ts")).notifyOwner(env, run.tenant_id).catch((error: unknown) => console.error("[push] not announced", error instanceof Error ? error.message : error));
+  }
   // Delegated work says in the conversation it came from what it does (orchestration plan O2); a failed note stops nothing.
   await reportFlow(env, run, status, step, note).catch((error: unknown) => console.error("delegation report failed", error instanceof Error ? error.message : error));
 }
@@ -102,7 +114,7 @@ async function startOrWait(env: Env, caller: Caller, run: WorkflowRunRow, step: 
     return await startStep(env, caller, run, step, note, attempt, options);
   } catch (error) {
     if (!(error instanceof SeatWait)) throw error;
-    await parkStep(env, run.tenant_id, run.id, { step, note, attempt, branch: options.branch, reason: error.message });
+    await parkStep(env, run.tenant_id, run.id, { step, note, attempt, branch: options.branch, reason: error.message, cause: error.kind });
     await workflowRuns(env.DB).moveTo(run, step, error.message);
     await emit(env, { tenantId: run.tenant_id, taskId: run.task_id, projectId: run.project_id ?? undefined, type: "implementation_placed", data: { where: "waiting", workflowRunId: run.id, reason: error.message } });
     await changed(env, run, "running", step, error.message);
@@ -129,7 +141,7 @@ export async function resumeWaitingSteps(env: Env, tenantId?: string): Promise<n
       await changed(env, run, "running", wait.step, threadId ? "ein Rechner ist frei" : undefined);
     } catch (error) {
       if (error instanceof SeatWait) {
-        await parkStep(env, wait.tenant_id, wait.run_id, { step: wait.step, note: wait.note ?? "", attempt: wait.attempt, branch: wait.branch ?? undefined, reason: error.message });
+        await parkStep(env, wait.tenant_id, wait.run_id, { step: wait.step, note: wait.note ?? "", attempt: wait.attempt, branch: wait.branch ?? undefined, reason: error.message, cause: error.kind });
         // Only a new reason is news: the same wait is not announced with every sign of life of a machine.
         if (error.message !== wait.reason) {
           await workflowRuns(env.DB).setNote(run, error.message);
@@ -164,21 +176,54 @@ async function begin(env: Env, caller: Caller, kind: WorkflowKind, task: { id: s
  * `kind = "quick"` the developer alone does a small job, and Ugur accepts it (orchestration plan O2).
  */
 export async function startDelivery(env: Env, caller: Caller, taskId: string, kind: WorkflowKind = "delivery"): Promise<{ workflowRunId: string; threadId: string | null }> {
-  if (!onTicket(kind)) throw new WorkflowError(`„${kind}“ ist kein Ablauf für ein Ticket.`);
+  if (!onTicket(kind) || flowDefinition(kind).report) throw new WorkflowError(`„${kind}“ liefert kein Ticket.`);
   const task = await loadTask(env, caller.tenantId, taskId);
   if (!task) throw new WorkflowError("Aufgabe nicht gefunden.", 404);
   if (task.status !== "ready") throw new WorkflowError("Nur Aufgaben auf „Ready“ kann das Team übernehmen.");
   if (await openRun(env, caller.tenantId, taskId)) throw new WorkflowError("Für diese Aufgabe läuft schon ein Ablauf.");
+
   // The owner's limits (work/limits.ts): a full team or a used-up budget starts nothing new; the ticket stays ready.
   const areas = parseAreas((await env.DB.prepare("SELECT areas FROM tasks WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, taskId).first<{ areas: string | null }>())?.areas);
-  const full = (await capacityBlock(env, caller.tenantId, task.project_id, areas)) ?? (await budgetBlock(env, caller.tenantId, task.project_id, taskId))?.message;
+  const full = (await capacityBlock(env, caller.tenantId, task.project_id, areas)) ?? stops(await budgetBlock(env, caller.tenantId, task.project_id, taskId))?.message;
   if (full) throw new WorkflowError(full, 429);
   // Room in the project, but maybe not for this ticket: it waits while it would change what another one changes.
   const overlap = await areaConflict(env, caller.tenantId, task.project_id, areas);
   if (overlap) throw new WorkflowError(overlap, 409);
   const claim = await transitionTask(env, { tenantId: caller.tenantId, taskId, from: ["ready"], to: "in_progress", source: "workflow", actor: caller.actor, reason: `${kind} gestartet` });
   if (!claim) throw new WorkflowError("Aufgabe wurde gerade geändert. Bitte neu laden.");
+  // A flow that ends in a verdict needs something to judge against (efficiency plan E8b). A ticket Ugur wrote by hand or
+  // the Assistent made from his words has neither criteria nor claims: QA could then only say "a person must look",
+  // after the whole implementation was paid for. The order itself is what he wants done, so it becomes the criteria,
+  // and says where it came from. Refusing instead would stop exactly the tickets he orders himself.
+  if (verdictStep(kind) && !task.acceptance_criteria?.trim() && !(await claimsOf(env.DB, caller.tenantId, taskId)).length) {
+    task.acceptance_criteria = criteriaFromOrder(task);
+    await env.DB.prepare("UPDATE tasks SET acceptance_criteria = ?, updated_at = unixepoch() WHERE tenant_id = ? AND id = ?").bind(task.acceptance_criteria, caller.tenantId, taskId).run();
+  }
   return begin(env, caller, kind, task);
+}
+
+/**
+ * Starts a flow that ends with a report on a ticket from the backlog (efficiency plan E18). It reads only, so it takes
+ * no place of the team and shares no area with a running ticket; the money limits hold for each of its model calls.
+ */
+export async function startReport(env: Env, caller: Caller, taskId: string, kind: WorkflowKind): Promise<{ workflowRunId: string; threadId: string | null }> {
+  if (!flowDefinition(kind).report) throw new WorkflowError(`„${kind}“ endet nicht mit einem Bericht.`);
+  const task = await loadTask(env, caller.tenantId, taskId);
+  if (!task) throw new WorkflowError("Aufgabe nicht gefunden.", 404);
+  // Both moves in one batch: on "ready" alone the autopilot would take the ticket for one to deliver.
+  const move = { tenantId: caller.tenantId, taskId, source: "workflow", actor: caller.actor, reason: `${kind} gestartet` } as const;
+  const moved = await env.DB.batch([...transitionStatements(env, { ...move, from: ["backlog"], to: "ready" }), ...transitionStatements(env, { ...move, from: ["ready"], to: "in_progress" })]);
+  if (!moved[3]?.meta.changes) throw new WorkflowError("Aufgabe wurde gerade geändert. Bitte neu laden.");
+  return begin(env, caller, kind, task);
+}
+
+/** How criteria begin that the platform took from the order because the ticket had none (E8b). */
+export const FROM_ORDER = "Aus dem Auftrag übernommen (das Ticket hatte keine eigenen Kriterien):";
+
+/** The order of a ticket as its acceptance criteria: what it asks for is done, and nothing else is changed. */
+export function criteriaFromOrder(task: { title: string; description: string | null }): string {
+  const order = [task.title.trim(), task.description?.trim()].filter(Boolean).join(": ").replace(/\s+/g, " ").slice(0, 800);
+  return `${FROM_ORDER}\n- Umgesetzt ist, was der Auftrag verlangt: ${order}\n- Außerhalb des Auftrags ist nichts geändert.`;
 }
 
 /** How a quick job that grew too big waits for Ugur; the office offers to hand it to the team. */
@@ -269,6 +314,13 @@ export async function expireApprovals(env: Env): Promise<number> {
  * An open approval keeps the step waiting: the agent resumes after Ugur's decision and ends again later.
  */
 export async function stepFinished(env: Env, input: { tenantId: string; threadId: string; outcome: "done" | "failed" | "cancelled"; output: string }): Promise<boolean> {
+  const handled = await finishStep(env, input);
+  // The event is over: where it ended a flow, the project's autopilot takes the next step now, not with the next tick.
+  await wakeAutopilot(env);
+  return handled;
+}
+
+async function finishStep(env: Env, input: { tenantId: string; threadId: string; outcome: "done" | "failed" | "cancelled"; output: string }): Promise<boolean> {
   const step = await env.DB.prepare(
     "SELECT id, run_id, step, agent_id, attempt FROM workflow_steps WHERE tenant_id = ? AND thread_id = ? AND status IN ('running', 'waiting_approval')",
   )
@@ -291,10 +343,12 @@ export async function stepFinished(env: Env, input: { tenantId: string; threadId
   const produced = producedBy(run.kind, step.step);
   const artifacts = writesArtifacts(run.kind);
   // Questions to Ugur come first: with his answers the step runs again anyway.
-  const asks = input.outcome === "done" && artifacts ? await openQuestions(env, run) : 0;
+  // On a ticket only the code may ask (efficiency plan E9): the developer needs a decision the ticket does not give.
+  const asks = input.outcome === "done" && (artifacts || produced === "code") ? await openQuestions(env, run) : 0;
+  const asking = asks > 0 && !artifacts;
   // A step is done only when it delivered what it produces (recovery.ts); a gap is a failed pass, not a result.
   const gap = input.outcome === "done" && !asks ? await resultGap(env, run, produced, input.output) : null;
-  const delivered = input.outcome === "done" && !gap;
+  const delivered = input.outcome === "done" && !gap && !asking;
   // Read once: the handoff names them and the scorers rate them.
   const facts = delivered && produced === "code" && run.project_id
     ? await deliveryFacts(env.DB, run.tenant_id, run.project_id, run.task_id).catch(() => null)
@@ -308,7 +362,9 @@ export async function stepFinished(env: Env, input: { tenantId: string; threadId
   if (!closed.meta.changes) return true;
 
   if (!delivered) {
-    if (input.outcome === "cancelled") await waitForOwner(env, run, `${stepLabel(run.kind, step.step)} wurde abgebrochen: ${input.output.slice(0, 500)}`, true);
+    // The ticket waits for Ugur, not for another try: with his answers the step runs again (answerOwnerQuestions).
+    if (asking) await waitForOwner(env, run, `${asks} Rückfrage(n) an dich. Mit deinen Antworten läuft „${stepLabel(run.kind, step.step)}“ erneut.`, true);
+    else if (input.outcome === "cancelled") await waitForOwner(env, run, `${stepLabel(run.kind, step.step)} wurde abgebrochen: ${input.output.slice(0, 500)}`, true);
     else await recover(env, run, { id: step.id, step: step.step }, input.output, gap);
     return true;
   }
@@ -354,6 +410,11 @@ async function openQuestions(env: Env, run: WorkflowRunRow): Promise<number> {
  */
 async function recover(env: Env, run: WorkflowRunRow, row: { id: string; step: string }, output: string, gap: string | null): Promise<void> {
   const label = stepLabel(run.kind, row.step);
+  const busy = gap ? null : busyWaitMs(output);
+  if (busy !== null) {
+    await waitForModels(env, run, row, label, output, busy);
+    return;
+  }
   const why = gap ? `${label} ist unvollständig: ${gap}` : `${label} ist nicht durchgelaufen: ${output.slice(0, 500)}`;
   if (!gap && !retryHelps(output)) {
     await waitForOwner(env, run, noModelNote(label, output), true);
@@ -383,8 +444,36 @@ async function recover(env: Env, run: WorkflowRunRow, row: { id: string; step: s
   }
 }
 
-/** Rounds of implementation before Ugur decides; a QA rework also counts as a round. */
-const MAX_IMPLEMENT_ATTEMPTS = 4;
+/**
+ * Every model that may take the step was busy (models/port.ts, MODELS_BUSY): the step does not run again at once, it
+ * is parked until the first of them is free and the host's clock starts it then (resumeWaitingSteps). Only after
+ * MAX_BUSY_WAITS such waits in a row does Ugur decide; a pass that waited counts as no failed round.
+ */
+async function waitForModels(env: Env, run: WorkflowRunRow, row: { id: string; step: string }, label: string, output: string, waitMs: number): Promise<void> {
+  await env.DB.prepare("UPDATE workflow_steps SET summary = ? || COALESCE(summary, '') WHERE tenant_id = ? AND id = ?").bind(`${BUSY_PREFIX} `, run.tenant_id, row.id).run();
+  const { results } = await env.DB.prepare("SELECT summary FROM workflow_steps WHERE tenant_id = ? AND run_id = ? AND step = ? ORDER BY started_at DESC, rowid DESC LIMIT ?")
+    .bind(run.tenant_id, run.id, row.step, MAX_BUSY_WAITS + 1).all<{ summary: string | null }>();
+  const inRow = results.findIndex((entry) => !entry.summary?.startsWith(BUSY_PREFIX));
+  const waits = inRow === -1 ? results.length : inRow;
+  if (waits > MAX_BUSY_WAITS) {
+    await waitForOwner(env, run, `${label} wartet: Die passenden Modelle waren ${waits}-mal hintereinander ausgelastet. Hinterlege einen Schlüssel für ein weiteres Modell oder lass den Schritt auf deinem Rechner laufen, dann „Erneut versuchen“. Zuletzt: ${output.slice(0, 300)}`, true);
+    return;
+  }
+  const at = Date.now() + waitMs;
+  const reason = `Alle passenden Modelle sind gerade ausgelastet; „${label}“ geht um ${resumeTime(at)} Uhr weiter.`;
+  const hint = `${label} wurde unterbrochen, weil kein Modell antworten konnte. Mach dort weiter, wo der letzte Durchgang aufgehört hat.`;
+  const note = row.step === codeStep(run.kind) ? await withBranch(env, run, hint) : hint;
+  await parkStep(env, run.tenant_id, run.id, { step: row.step, note, attempt: (await attemptsOf(env, run, row.step)) + 1, reason, cause: "quota", notBefore: at });
+  await workflowRuns(env.DB).moveTo(run, row.step, reason);
+  await emit(env, { tenantId: run.tenant_id, taskId: run.task_id, projectId: run.project_id ?? undefined, type: "implementation_placed", data: { where: "waiting", workflowRunId: run.id, reason } });
+  await changed(env, run, "running", row.step, reason);
+}
+
+/**
+ * Rounds of implementation without a checkable result before the ticket leaves the developer (PL2): three, then the
+ * planner cuts it anew (with the autopilot) or Ugur decides. A QA rework also counts as a round.
+ */
+export const MAX_IMPLEMENT_ATTEMPTS = 3;
 
 /** The latest code_verify of this run's code steps: way and state, or null when none ran. */
 async function lastVerification(env: Env, run: WorkflowRunRow): Promise<{ way: string; state: string } | null> {
@@ -419,6 +508,7 @@ export function verificationGap(verification: { way: string; state: string } | n
     return `code_verify hat nichts ausführen können (kein Prüfskript). Lege es in diesem Ticket an: package.json mit dem Skript „check“, das die Abnahmekriterien prüft (für Markdown z. B. markdownlint-cli2 als devDependency). Dann erneut code_verify. ${VERIFY_CONVENTION}`;
   }
   if (verification.state === "pending") return "Die Prüfung läuft noch. Rufe code_verify erneut auf, bis ein Ergebnis da ist.";
+  if (verification.state === "unavailable") return "Die Prüfumgebung hat den letzten Lauf nicht zu Ende gebracht; das liegt nicht am Code. Rufe code_verify erneut auf, ohne den Code deswegen zu ändern.";
   return "code_verify ist rot. Behebe die Fehler aus dem Log-Ende, committe auf denselben Branch und prüfe erneut.";
 }
 
@@ -449,13 +539,22 @@ async function advance(env: Env, run: WorkflowRunRow, finished: string, output: 
   const code = codeStep(run.kind);
   // A verdict needs something to check: code is done only with a pull request and a real, green run.
   if (produced === "code") {
-    const gap = (await pullRequestOpened(env, run)) ? verificationGap(await lastVerification(env, run)) : "Es gibt noch keinen Pull Request. Öffne ihn mit repo_open_pull_request.";
+    const opened = await pullRequestOpened(env, run);
+    const verification = opened ? await lastVerification(env, run) : null;
+    let gap = opened ? verificationGap(verification) : "Es gibt noch keinen Pull Request. Öffne ihn mit repo_open_pull_request.";
+    // No check script: the platform writes it from a template instead of the model (PL3; loaded here, it uses tools).
+    if (gap && verification?.state === "no_check") gap = (await (await import("./verify-bootstrap.ts")).setUpCheck(env, run)) ?? gap;
+    // A run the machine cut off handed over what it had (E6b): green or not, QA would judge half a ticket.
+    if (!gap && output.includes(CUT_OFF)) gap = "Der letzte Lauf wurde vor dem Ende beendet, sein Stand liegt auf dem Branch. Setze darauf auf und bringe das Ticket zu Ende.";
     if (gap) {
       const attempts = await roundsSinceQa(env, run);
       if (attempts >= MAX_IMPLEMENT_ATTEMPTS) {
-        await waitForOwner(env, run, `Die Umsetzung ist nach ${attempts} Runden nicht prüfbar fertig: ${gap} ${handoffOf(output, 400)}`, true);
+        await waitForOwner(env, run, `${ROUNDS_SPENT} Die Umsetzung ist nach ${attempts} Runden nicht prüfbar fertig: ${gap} ${handoffOf(output, 400)}`, true);
         return;
       }
+      // The next round runs a tier higher (PL2): the cheaper model had its try (nodes/port.ts, coderTier).
+      await env.DB.prepare("UPDATE tasks SET escalated = 1, escalated_at = unixepoch() WHERE tenant_id = ? AND id = ? AND COALESCE(escalated, 0) = 0")
+        .bind(run.tenant_id, run.task_id).run();
       next = finished;
       note = `Die Umsetzung ist noch nicht fertig: ${gap}`;
     }
@@ -481,7 +580,8 @@ async function advance(env: Env, run: WorkflowRunRow, finished: string, output: 
       }
       await workflowRuns(env.DB).addRework(run);
       next = code;
-      note = `QA hat Nacharbeit verlangt. Befund: ${review.summary ?? ""}\n${review.findings ?? ""}`.slice(0, 4_000);
+      // The failed claims of the ticket's contract are the order of the round, by key (hardening plan H5c).
+      note = reworkOrder(await claimsOf(env.DB, run.tenant_id, run.task_id), review).slice(0, 4_000);
     } else if (review?.verdict !== "pass") {
       await waitForOwner(env, run, `QA braucht deine Einschätzung: ${review?.summary ?? "kein Ergebnis"}`);
       return;
@@ -491,6 +591,12 @@ async function advance(env: Env, run: WorkflowRunRow, finished: string, output: 
   // "max" a passed QA with a green run of the head commit finishes the ticket without him (complete.ts).
   if (!next) {
     const flow = flowDefinition(run.kind);
+    if (flow.finish === "report") {
+      const note = await finishReport(env, run, output);
+      await workflowRuns(env.DB).setStatus(run, "done", note);
+      await changed(env, run, "done", finished, note);
+      return;
+    }
     if (flow.finish === "autonomy" && (await finishWithoutOwner(env, run)) !== "waiting") return;
     // A review with nothing to change lets the plan go on by itself (ADR 0059, Z4); any change waits for Ugur.
     if (flow.finish === "empty-patch" && (await settleEmptyReview(env, run))) return;
@@ -633,6 +739,9 @@ export async function cancelWorkflow(env: Env, caller: Caller, taskId: string, o
   await changed(env, run, "cancelled", run.step);
 }
 
+/** How the note of a ticket begins that passed QA and was not merged by the platform; the reason follows (structure plan, S1). */
+export const WAITS_FOR_MERGE = "Wartet auf deinen Merge";
+
 /**
  * Tries to merge and close a ticket whose QA passed (complete.ts). True when it is done; otherwise the reason stays as
  * the run's note, so Ugur sees why it waits for him.
@@ -651,7 +760,8 @@ async function finishWithoutOwner(env: Env, run: WorkflowRunRow, owner: { actor:
   }
   if (!completion.merged) {
     if (completion.conflict && run.rework < MAX_REWORK && (await reworkAfterConflict(env, run, completion.conflict))) return "reworking";
-    await workflowRuns(env.DB).setNote(run, owner ? `Nicht gemergt: ${completion.reason}` : `Wartet auf deine Abnahme: ${completion.reason}`, false);
+    const prefix = completion.hold === "dev" ? WAITS_FOR_DEV : owner ? "Nicht gemergt" : WAITS_FOR_MERGE;
+    await workflowRuns(env.DB).setNote(run, `${prefix}: ${completion.reason}`, false);
     return "waiting";
   }
   await workflowRuns(env.DB).setStatus(run, "done", owner ? `Von ${owner.name} abgenommen und als #${completion.number} gemergt.` : `Von der QA abgenommen und als #${completion.number} gemergt.`);
@@ -701,6 +811,49 @@ export async function completeDelivery(env: Env, caller: Caller, taskId: string)
   // Ugur accepts: his click replaces the autonomy that would let the team merge alone (complete.ts).
   const merged = (await finishWithoutOwner(env, run, { actor: caller.actor, name: callerName(caller) })) === "merged";
   return { merged, note: await workflowRuns(env.DB).note(run) };
+}
+
+/** How many waiting tickets one change of the mode merges: each is a handful of GitHub calls within one request. */
+const MERGES_PER_CHANGE = 3;
+
+/**
+ * The project was switched to "Selbstständig" (policy/mode.ts): tickets that passed QA and wait for the merge are merged
+ * now, oldest first, under every check of complete.ts. A ticket that may not be merged keeps waiting, with the reason
+ * as its note. `waiting` counts what is left for Ugur, the tickets beyond the limit included.
+ */
+export async function completeWaiting(env: Env, tenantId: string, projectId: string): Promise<{ merged: number; waiting: number }> {
+  const { results } = await env.DB.prepare(
+    `SELECT task_id FROM workflow_runs WHERE tenant_id = ? AND project_id = ? AND kind IN ${TICKET_FLOWS_SQL} AND status = 'awaiting_acceptance' ORDER BY updated_at, id LIMIT 20`,
+  ).bind(tenantId, projectId).all<{ task_id: string }>();
+  let merged = 0;
+  for (const row of results.slice(0, MERGES_PER_CHANGE)) {
+    const run = await openRun(env, tenantId, row.task_id);
+    if (run?.status === "awaiting_acceptance" && flowDefinition(run.kind).finish === "autonomy" && (await finishWithoutOwner(env, run)) === "merged") merged += 1;
+  }
+  return { merged, waiting: results.length - merged };
+}
+
+/**
+ * Dev runs again (work/dev-health.ts): the tickets that passed QA and were held for it get their merge now, oldest
+ * first and under every check of complete.ts. What the platform may not merge itself goes back to waiting for Ugur,
+ * with that reason; the tickets beyond the limit are told that dev runs again, so they are offered for the merge.
+ */
+export async function continueAfterDev(env: Env, tenantId: string, projectId: string): Promise<{ merged: number; waiting: number }> {
+  const { results } = await env.DB.prepare(
+    `SELECT task_id FROM workflow_runs WHERE tenant_id = ? AND project_id = ? AND kind IN ${TICKET_FLOWS_SQL} AND status = 'awaiting_acceptance' AND note LIKE ? ORDER BY updated_at, id LIMIT 20`,
+  ).bind(tenantId, projectId, `${WAITS_FOR_DEV}%`).all<{ task_id: string }>();
+  let merged = 0;
+  for (const [index, row] of results.entries()) {
+    const run = await openRun(env, tenantId, row.task_id);
+    if (run?.status !== "awaiting_acceptance") continue;
+    if (index < MERGES_PER_CHANGE && flowDefinition(run.kind).finish === "autonomy") {
+      if ((await finishWithoutOwner(env, run)) === "merged") merged += 1;
+    } else {
+      await workflowRuns(env.DB).setNote(run, `${WAITS_FOR_MERGE}: Dev läuft wieder.`, false);
+    }
+  }
+  if (results.length) requestWake(tenantId, projectId);
+  return { merged, waiting: results.length - merged };
 }
 
 /** Ugur accepted the task on the board: the workflow is done, and its sprint moves on. */
@@ -863,6 +1016,37 @@ export async function startReview(env: Env, tenantId: string, initiativeId: stri
   return Boolean(await openRun(env, tenantId, initiativeId));
 }
 
+/**
+ * A ticket was laid aside by the autopilot (work/autopilot-moves.ts, settle): the planner reviews its initiative now
+ * and answers with a patch, instead of only after the sprint (U10, the backlog was a dead end). A sprint that lost its
+ * last ticket this way is closed first: it would stay active for ever and hold every sprint behind it. True when a
+ * review started; false when the ticket belongs to no approved plan or a flow of its initiative is open, and then the
+ * review after the sprint reads the same note.
+ */
+export async function replanAside(env: Env, tenantId: string, input: { taskId: string; sprintId: string | null }): Promise<boolean> {
+  let emptied: string | null = null;
+  if (input.sprintId) {
+    const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM tasks WHERE tenant_id = ? AND sprint_id = ? AND kind IN ('story', 'task')").bind(tenantId, input.sprintId).first<{ n: number }>();
+    if (!Number(left?.n ?? 0)) {
+      const closed = await env.DB.prepare("UPDATE sprints SET status = 'done', updated_at = unixepoch() WHERE tenant_id = ? AND id = ? AND status = 'active'").bind(tenantId, input.sprintId).run();
+      const sprint = closed.meta.changes ? await env.DB.prepare("SELECT project_id FROM sprints WHERE tenant_id = ? AND id = ?").bind(tenantId, input.sprintId).first<{ project_id: string }>() : null;
+      if (sprint) {
+        emptied = sprint.project_id;
+        await emit(env, { tenantId, projectId: sprint.project_id, type: "sprint_updated", data: { sprintId: input.sprintId, status: "done", by: "autopilot" } });
+      }
+    }
+  }
+  const initiative = await env.DB.prepare(
+    `SELECT r.task_id FROM tasks t
+       JOIN tasks p ON p.tenant_id = t.tenant_id AND p.id = t.parent_id
+       JOIN workflow_runs r ON r.tenant_id = t.tenant_id AND r.kind = 'planning' AND r.status = 'done' AND r.task_id IN (p.id, p.parent_id)
+      WHERE t.tenant_id = ? AND t.id = ? LIMIT 1`,
+  ).bind(tenantId, input.taskId).first<{ task_id: string }>();
+  if (initiative && (await startReview(env, tenantId, initiative.task_id))) return true;
+  if (emptied) await continuePlan(env, tenantId, emptied);
+  return false;
+}
+
 /** The next sprint of an approved plan in the project begins; a sprint the owner drew up by hand is not started for him. */
 export async function continuePlan(env: Env, tenantId: string, projectId: string): Promise<string | null> {
   const next = await env.DB.prepare(
@@ -990,7 +1174,9 @@ export async function continueSprints(env: Env, tenantId?: string): Promise<numb
         AND EXISTS (SELECT 1 FROM tasks t WHERE t.tenant_id = s.tenant_id AND t.sprint_id = s.id AND t.status = 'ready' AND t.kind IN ('story', 'task'))
       -- Fair share across projects (ADR 0058, B5): the project with the fewest tickets at work goes first, so with three
       -- projects none waits behind another's whole sprint; then the older sprint.
+      -- Among equals the owner's order of the projects decides (PL7, SD7): a ranked project before an unranked one.
       ORDER BY (SELECT COUNT(*) FROM workflow_runs w WHERE w.tenant_id = s.tenant_id AND w.project_id = s.project_id AND w.kind IN ${TICKET_FLOWS_SQL} AND w.status = 'running'),
+               COALESCE((SELECT p.rank FROM projects p WHERE p.tenant_id = s.tenant_id AND p.id = s.project_id), 999),
                s.starts_at, s.created_at LIMIT 10`,
   ).bind(tenantId ?? "", tenantId ?? "").all<{ id: string; tenant_id: string }>();
   let started = 0;
@@ -1022,7 +1208,11 @@ export async function continueSprint(env: Env, tenantId: string, sprintId: strin
       WHERE t.tenant_id = ? AND t.sprint_id = ? AND t.status = 'ready' AND t.kind IN ('story', 'task')
         AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks b ON b.id = d.depends_on AND b.tenant_id = d.tenant_id
                          WHERE d.tenant_id = t.tenant_id AND d.task_id = t.id AND b.status != 'done')
-      ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, t.created_at, t.rowid LIMIT ?`,
+      -- The ticket's rank (PL7): priority, then the earlier milestone, then what unblocks most, then the smaller one.
+      ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,
+               COALESCE(t.milestone, 99),
+               (SELECT COUNT(*) FROM task_dependencies x WHERE x.tenant_id = t.tenant_id AND x.depends_on = t.id) DESC,
+               COALESCE(t.story_points, 3), t.created_at, t.rowid LIMIT ?`,
   ).bind(tenantId, sprintId, SPRINT_STARTS).all<{ id: string }>();
   let first: string | null = null;
   for (const next of results) {

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { cn } from "@ugur/core";
+import { withScope } from "@/src/lib/scope";
 import { Block, Box, Nothing, Notice, Page } from "@/src/ui/parts";
 import type { SkillsPageData } from "../types";
 import { InstallCard } from "./InstallCard";
@@ -12,7 +13,8 @@ const chip =
 function TeamFilter({
   team,
   agentId,
-}: Pick<SkillsPageData, "team" | "agentId">) {
+  scope,
+}: Pick<SkillsPageData, "team" | "agentId" | "scope">) {
   const entries = [{ id: null, name: "Alle" }, ...team];
   return (
     <nav
@@ -24,11 +26,7 @@ function TeamFilter({
         return (
           <Link
             key={entry.id ?? "all"}
-            href={
-              entry.id
-                ? `/settings/skills?agent=${entry.id}`
-                : "/settings/skills"
-            }
+            href={withScope(entry.id ? `/settings/skills?agent=${entry.id}` : "/settings/skills", scope)}
             aria-current={current ? "page" : undefined}
             className={cn(
               chip,
@@ -49,6 +47,7 @@ export function SkillsPage({
   team,
   projects,
   agentId,
+  scope,
   canManage,
   error,
 }: SkillsPageData) {
@@ -63,14 +62,14 @@ export function SkillsPage({
       intro="Arbeitsanleitungen für die Agenten aus öffentlichen Quellen. Du fügst eine Adresse ein, die Plattform friert den Skill auf einen Commit ein und prüft ihn ohne Modell. Erst wenn du ihn freigibst, gilt er für den Mitarbeiter und das Projekt, die du wählst. Er wird nie von selbst aktualisiert."
     >
       {error ? <Notice tone="error">{error}</Notice> : null}
-      {team.length ? <TeamFilter team={team} agentId={agentId} /> : null}
+      {team.length ? <TeamFilter team={team} agentId={agentId} scope={scope} /> : null}
 
       {canManage ? (
         <Block
           title="Skill hinzufügen"
           hint="Entfernt werden Werkzeugfreigaben (allowed-tools), Hooks, Befehle beim Laden (!`…`) und Skripte. Versteckter Text, Fernausführung und Übernahme-Muster sperren die Installation."
         >
-          <SkillImport team={team} projects={projects} agentId={agentId} />
+          <SkillImport team={team} projects={projects} agentId={agentId} projectId={scope} />
         </Block>
       ) : (
         <Notice>Installieren und ändern darf nur der Owner.</Notice>
@@ -82,9 +81,7 @@ export function SkillsPage({
             ? `Installiert für ${who} (${installs.length})`
             : `Installiert (${installs.length})`
         }
-        hint={
-          who ? "Auch die Skills, die für alle Mitarbeiter gelten." : undefined
-        }
+        hint={[who ? "Auch die Skills, die für alle Mitarbeiter gelten." : null, scope ? "Für dieses Projekt und für alle Projekte." : null].filter(Boolean).join(" ") || undefined}
       >
         {installs.length ? (
           <ul className="grid items-start gap-3 @3xl:grid-cols-2">

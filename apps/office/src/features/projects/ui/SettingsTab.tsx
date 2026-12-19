@@ -1,8 +1,11 @@
 import { Input, Textarea } from "@ugur/ui";
 import { ActionForm, Submit } from "@/src/ui/ActionForm";
 import { Block, Box, Labeled } from "@/src/ui/parts";
+import type { ProjectInventoryData } from "../factory-queries";
+import { isLive } from "../factory-types";
 import { removeProject, saveProjectAbout } from "../repository-actions";
 import type { Project } from "../types";
+import { Inventory } from "./factory/Inventory";
 import { ModelPolicy } from "./ModelPolicy";
 import { Placement } from "./Placement";
 import { ProjectKey } from "./ProjectKey";
@@ -32,7 +35,9 @@ function About({ project, canManage }: { project: Project; canManage: boolean })
 }
 
 /** Tab Einstellungen: everything about how the project is set up, the way out at the end. */
-export function SettingsTab({ project, canManage }: { project: Project; canManage: boolean }) {
+export function SettingsTab({ project, canManage, inventory = null }: { project: Project; canManage: boolean; inventory?: ProjectInventoryData | null }) {
+  // A project of the factory is taken down through its inventory; "entfernen" would leave what was made for it.
+  const made = (inventory?.resources ?? []).some(isLive);
   return (
     <>
       <Block title="Name und Beschreibung">
@@ -50,7 +55,8 @@ export function SettingsTab({ project, canManage }: { project: Project; canManag
       <Block title="Umsetzung" hint="Wo die Tickets dieses Projekts gebaut werden und mit welchem Coding-CLI auf deinen Rechnern.">
         <Placement project={project} canManage={canManage} />
       </Block>
-      {canManage && project.id !== PLATFORM ? (
+      {inventory ? <Inventory projectId={project.id} data={inventory} /> : null}
+      {canManage && project.id !== PLATFORM && !made ? (
         <Block title="Projekt entfernen" hint="Die Agenten arbeiten danach nicht mehr darin; seine Repositories werden frei. Gespräche, Tickets und Verlauf bleiben erhalten, auf GitHub ändert sich nichts.">
           <Box className="flex flex-wrap items-center justify-between gap-3 border-destructive/40">
             <p className="text-sm text-muted-foreground">{project.repositories.length} Repositories werden gelöst.</p>

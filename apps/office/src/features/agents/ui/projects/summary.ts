@@ -1,3 +1,4 @@
+import type { Mode } from "@/src/lib/mode";
 import type { AutonomyLevel, OfficeBoard, ThreadProject } from "../../types";
 import { tasksInScope } from "../board/board";
 import type { Ticket } from "../board/tickets";
@@ -15,6 +16,8 @@ export interface ProjectState {
   waiting: number;
   costUsd: number | null;
   level: AutonomyLevel | null;
+  /** How the project runs; null when the API did not say. */
+  mode: Mode | null;
   /** Who works on one of its tickets. */
   people: string[];
 }
@@ -33,6 +36,7 @@ export function projectStates(board: OfficeBoard, projects: ThreadProject[], tic
         waiting: needsOwner({ ...board, approvals: board.approvals.filter((approval) => approval.projectId === project.id) }, project.id).length,
         costUsd: board.usage ? (board.usage.byProject[project.id]?.costUsd ?? 0) : null,
         level: board.policies ? (board.policies.projects.find((entry) => entry.projectId === project.id)?.level ?? board.policies.defaultLevel) : null,
+        mode: board.policies?.projects.find((entry) => entry.projectId === project.id)?.mode ?? null,
         people: Object.keys(tickets).filter((id) => tickets[id]?.projectId === project.id),
       };
     })

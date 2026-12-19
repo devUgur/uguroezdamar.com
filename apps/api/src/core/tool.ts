@@ -24,6 +24,8 @@ export interface ToolDefinition<Input extends z.ZodObject> {
   check?(args: z.output<Input>): string | null;
   /** The result when the call would change nothing because it has already happened; null otherwise. Only reads. */
   already?(args: z.output<Input>, context: ToolContext): Promise<unknown>;
+  /** Why the call cannot work yet, read from the world; null when it can. Only reads, asked before any approval. */
+  blocked?(args: z.output<Input>, context: ToolContext): Promise<string | null>;
   run(args: z.output<Input>, context: ToolContext): Promise<unknown>;
 }
 
@@ -44,16 +46,85 @@ function withoutNulls(args: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(args).filter(([, value]) => value !== null && value !== ""));
 }
 
+/**
+ * Models send a list or an object as its JSON text (`"files": "[{…}]"`; 12.12.2026: most failed calls of
+ * repo_commit_files, plan_submit and ask_owner). Where the text parses to what the argument expects, that is what was
+ * meant. An argument that expects text keeps its text, whatever it contains.
+ */
+function unstringed<Input extends z.ZodObject>(input: Input, args: Record<string, unknown>): Record<string, unknown> {
+  const shape = input.shape as Record<string, z.ZodType | undefined>;
+  return Object.fromEntries(Object.entries(args).map(([key, value]) => {
+    const expects = shape[key];
+    if (typeof value !== "string" || !expects || !/^\s*[[{]/.test(value) || expects.safeParse(value).success) return [key, value];
+    try {
+      const parsed: unknown = JSON.parse(value);
+      return [key, expects.safeParse(parsed).success ? parsed : value];
+    } catch {
+      return [key, value];
+    }
+  }));
+}
+
+/** What a call's arguments are parsed from: nothing left out by name, lists and objects as themselves. */
+const prepared = <Input extends z.ZodObject>(input: Input, args: Record<string, unknown>) => unstringed(input, withoutNulls(args ?? {}));
+
+function valueAt(args: unknown, path: PropertyKey[]): unknown {
+  return path.reduce<unknown>((node, key) => (node && typeof node === "object" ? (node as Record<PropertyKey, unknown>)[key] : undefined), args);
+}
+
+const KIND: Record<string, string> = { string: "Text", number: "eine Zahl", boolean: "ja/nein", object: "ein Objekt" };
+const kindOf = (value: unknown) => (Array.isArray(value) ? "eine Liste" : KIND[typeof value] ?? typeof value);
+
+const EXAMPLE_CHARS = 500;
+
+/** A small valid value for a JSON Schema node: the required fields (at least two fields, so the form shows), "…" for text. */
+function exampleOf(node: unknown, depth = 0): unknown {
+  if (!node || typeof node !== "object" || depth > 4) return "…";
+  const schema = node as { type?: unknown; enum?: unknown[]; const?: unknown; items?: unknown; properties?: Record<string, unknown>; required?: string[]; anyOf?: unknown[] };
+  if (schema.const !== undefined) return schema.const;
+  if (schema.enum?.length) return schema.enum[0];
+  if (schema.anyOf?.length) return exampleOf(schema.anyOf[0], depth);
+  switch (schema.type) {
+    case "array": return [exampleOf(schema.items, depth + 1)];
+    case "object": {
+      const all = Object.keys(schema.properties ?? {});
+      const required = schema.required ?? [];
+      const names = required.length >= 2 ? required : all.filter((name, index) => required.includes(name) || index < 2);
+      return Object.fromEntries(names.map((name) => [name, exampleOf(schema.properties?.[name], depth + 1)]));
+    }
+    case "number": case "integer": return 1;
+    case "boolean": return true;
+    default: return "…";
+  }
+}
+
+/**
+ * The form of the argument a problem is in, as one small example (efficiency plan E9). A model that only hears
+ * "missing" sends the same call again; one that sees the form corrects it. "" for plain text and for forms too long
+ * to help.
+ */
+export function formOf(input: z.ZodObject, argument: string): string {
+  const node = (modelSchema(input).properties as Record<string, unknown> | undefined)?.[argument];
+  const type = (node as { type?: unknown } | undefined)?.type;
+  if (type !== "array" && type !== "object") return "";
+  const example = JSON.stringify(exampleOf(node));
+  return example.length > EXAMPLE_CHARS ? "" : ` Form von "${argument}": ${example}`;
+}
+
 function where(path: PropertyKey[]): string {
   return path.reduce<string>((label, key) => (typeof key === "number" ? `${label}[${key}]` : label ? `${label}.${String(key)}` : String(key)), "");
 }
 
 /** The first problem of a failed parse, in the words the agents read (German, like every tool message). */
-export function describeIssue(issue: z.core.$ZodIssue): string {
+export function describeIssue(issue: z.core.$ZodIssue, args?: Record<string, unknown>): string {
   const name = where(issue.path);
   switch (issue.code) {
-    case "invalid_type":
-      return (issue as { input?: unknown }).input === undefined ? `Argument "${name}" fehlt.` : `Argument "${name}": erwartet ${issue.expected}.`;
+    case "invalid_type": {
+      // Zod leaves the input out of an issue: without the arguments a wrong type read as "missing" (12.12.2026).
+      const given = args ? valueAt(args, issue.path) : (issue as { input?: unknown }).input;
+      if (given === undefined) return `Argument "${name}" fehlt.`;
+      return args ? `Argument "${name}": erwartet ${issue.expected}, bekommen ${kindOf(given)}.` : `Argument "${name}": erwartet ${issue.expected}.`;
+    }
     case "invalid_value":
       return `Argument "${name}": erlaubt ist ${issue.values.map((value) => String(value)).join(", ")}.`;
     case "too_small":
@@ -69,9 +140,16 @@ export function describeIssue(issue: z.core.$ZodIssue): string {
 
 /** Parses a call's arguments; throws the first problem as a ToolInputError, which the loop returns to the model. */
 export function parseInput<Input extends z.ZodObject>(input: Input, args: Record<string, unknown>): z.output<Input> {
-  const parsed = input.safeParse(withoutNulls(args ?? {}));
-  if (!parsed.success) throw new ToolInputError(describeIssue(parsed.error.issues[0]!));
+  const given = prepared(input, args);
+  const parsed = input.safeParse(given);
+  if (!parsed.success) throw new ToolInputError(problemOf(input, parsed.error.issues[0]!, given));
   return parsed.data;
+}
+
+/** The first problem of a call with the form of the argument it is in. */
+function problemOf(input: z.ZodObject, issue: z.core.$ZodIssue, given: Record<string, unknown>): string {
+  const argument = issue.path[0];
+  return `${describeIssue(issue, given)}${typeof argument === "string" ? formOf(input, argument) : ""}`;
 }
 
 const DROPPED = new Set(["$schema", "additionalProperties"]);
@@ -105,12 +183,16 @@ export function defineTool<Input extends z.ZodObject>(definition: ToolDefinition
     ...(definition.requiresProject ? { requiresProject: true } : {}),
     ...(definition.previewChars ? { previewChars: definition.previewChars } : {}),
     check(args) {
-      const parsed = input.safeParse(withoutNulls(args ?? {}));
-      if (!parsed.success) return describeIssue(parsed.error.issues[0]!);
+      const given = prepared(input, args);
+      const parsed = input.safeParse(given);
+      if (!parsed.success) return problemOf(input, parsed.error.issues[0]!, given);
       return definition.check?.(parsed.data) ?? null;
     },
     ...(definition.already
       ? { already: async (args: Record<string, unknown>, context: ToolContext) => definition.already!(parseInput(input, args), context) }
+      : {}),
+    ...(definition.blocked
+      ? { blocked: async (args: Record<string, unknown>, context: ToolContext) => definition.blocked!(parseInput(input, args), context) }
       : {}),
     // Async, so a bad call is a rejected promise like every other failure of a tool, never a synchronous throw.
     run: async (args, context) => definition.run(parseInput(input, args), context),

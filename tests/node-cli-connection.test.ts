@@ -17,7 +17,7 @@ import { chosen } from "../tooling/cli/src/lib/prompt.ts";
  */
 describe("a machine that is connected but not yet a workplace", () => {
   it("says at the start what is missing, with the command, and when it is ready", () => {
-    expect(workplaceReport("dev", true, []).join("\n")).toContain("In einem zweiten Terminal: pnpm ugur node coder login");
+    expect(workplaceReport("dev", true, []).join("\n")).toContain("in einem zweiten Terminal: pnpm ugur node coder login");
     expect(workplaceReport("prod", true, []).join("\n")).toContain("pnpm ugur node coder login --stage prod");
     expect(workplaceReport("dev", false, ["claude"]).join("\n")).toContain("Docker läuft nicht");
     const ready = workplaceReport("dev", true, ["claude", "codex"]);
@@ -38,9 +38,10 @@ describe("a machine that is connected but not yet a workplace", () => {
     expect([upCommand("dev"), upCommand("prod")]).toEqual(["pnpm ugur node up", "pnpm ugur node up --stage prod"]);
   });
 
-  it("offers the three plans to choose from by number, whatever is installed", () => {
+  it("offers the plans to choose from by number, whatever is installed", () => {
     const choices = loginChoices(scanClis({ home: "/nowhere", path: "" }), ["codex"]);
-    expect(choices.map((choice) => choice.coder)).toEqual(["claude", "codex", "copilot"]);
+    // A model on this machine joins the list only while its server answers (tests/node-coder-plans.test.ts).
+    expect(choices.map((choice) => choice.coder)).toEqual(["claude", "codex", "copilot", "zai"]);
     expect(choices[0]?.text).toContain("noch nicht angemeldet");
     expect(choices[1]?.text).toContain("für diesen Rechner angemeldet");
     expect([chosen("2", 3), chosen(" 3 ", 3), chosen("", 3), chosen("4", 3), chosen("claude", 3)]).toEqual([1, 2, null, null, null]);

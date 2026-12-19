@@ -18,10 +18,12 @@ import {
   SidebarRail,
   useSidebar,
 } from "@ugur/ui";
+import { withScope } from "@/src/lib/scope";
 import { SETTINGS } from "@/src/lib/settingsMenu";
 import type { ThreadProject } from "../../types";
 import type { MainView } from "../inspector/selection";
 import { setView, useView } from "../inspector/useInspector";
+import { useOfficeScope } from "../office/useOfficeScope";
 import { AccountMenu } from "./AccountMenu";
 import { ScopeMenu } from "./ScopeMenu";
 
@@ -35,7 +37,7 @@ const VIEWS: { view: MainView; label: string; icon: LucideIcon }[] = [
 /** The settings one sets work up with, as their own menu orders and names them; the office itself is in the account menu. */
 const SET_UP = SETTINGS.filter((group) => group.label !== "Office");
 
-const SettingsLinks = memo(function SettingsLinks({ pathname, onOpen }: { pathname: string; onOpen: () => void }) {
+const SettingsLinks = memo(function SettingsLinks({ pathname, scope, onOpen }: { pathname: string; scope: string | null; onOpen: () => void }) {
   return (
     <>
       {SET_UP.map((group) => (
@@ -46,7 +48,7 @@ const SettingsLinks = memo(function SettingsLinks({ pathname, onOpen }: { pathna
               {group.sections.map(({ path, label, hint, icon: Icon }) => (
                 <SidebarMenuItem key={path}>
                   <SidebarMenuButton asChild isActive={pathname.startsWith(path)} tooltip={label} title={hint}>
-                    <Link href={path} prefetch={false} onClick={onOpen}>
+                    <Link href={withScope(path, scope)} prefetch={false} onClick={onOpen}>
                       <Icon />
                       <span>{label}</span>
                     </Link>
@@ -66,6 +68,8 @@ export function OfficeSidebar({ projects }: { projects: ThreadProject[] }) {
   const pathname = usePathname();
   const { setOpenMobile } = useSidebar();
   const view = useView();
+  // The settings open inside of the chosen scope (structure plan 3.5).
+  const [scope] = useOfficeScope(projects);
   const inSettings = pathname.startsWith("/settings");
   const close = useCallback(() => setOpenMobile(false), [setOpenMobile]);
 
@@ -100,7 +104,7 @@ export function OfficeSidebar({ projects }: { projects: ThreadProject[] }) {
           </SidebarGroupContent>
         </SidebarGroup>
 
-        <SettingsLinks pathname={pathname} onOpen={close} />
+        <SettingsLinks pathname={pathname} scope={scope} onOpen={close} />
       </SidebarContent>
 
       <SidebarFooter>

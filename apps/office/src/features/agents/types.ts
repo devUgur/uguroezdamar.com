@@ -1,6 +1,8 @@
+import type { Mode } from "../../lib/mode";
 import type { Origin } from "../../lib/origin";
 import type { AgentLimit, Automation } from "../../lib/permissions";
 import type { Readiness, SeatDevice } from "../../lib/seat";
+import type { OfficeWaits, WaitReason } from "../../lib/wait";
 
 /** Shapes of the agent API (apps/api) as the portal chat uses them. */
 
@@ -45,6 +47,34 @@ export interface ChatMessage {
   next?: NextOption[];
   /** The agent's heading for that choice. */
   nextQuestion?: string;
+  /** On a message of the owner that became work: the order's id and what followed, in numbers (apps/api/src/work/order.ts). */
+  order?: OrderMark;
+}
+
+export interface OrderMark {
+  id: number;
+  runs: number;
+  tasks: number;
+  pullRequests: number;
+  costUsd: number;
+}
+
+/** One line of a ticket's timeline, as GET /api/tasks/:id/timeline returns it (apps/api/src/work/timeline.ts). Times in ms. */
+export type TimelineEntry = { at: number } & (
+  | { kind: "status"; from: string; to: string; source: string; actor: string | null; reason: string | null }
+  | { kind: "step"; step: string; agentId: string; status: string; attempt: number; summary: string | null; threadId: string; endedAt: number | null }
+  | { kind: "run"; runId: string; agentId: string; status: string; steps: number; costUsd: number; endedAt: number | null }
+  | { kind: "verdict"; verdict: string | null; status: string; summary: string | null; agentId: string }
+  | { kind: "rule"; decision: string; tool: string; reason: string; agentId: string | null }
+  | { kind: "link"; link: string; ref: string; title: string | null; state: string | null; url: string | null }
+);
+
+/** Everything that followed from one order, as GET /api/usage/orders/:id returns it. */
+export interface OrderTrail {
+  runs: { id: string; agentId: string; status: string; taskId: string | null; costUsd: number }[];
+  tasks: { id: string; key: string | null; kind: string; title: string; status: string; parentId: string | null }[];
+  pullRequests: { taskId: string; projectId: string; number: number; state: string | null; title: string | null; url: string | null }[];
+  totals: { runs: number; tokensIn: number; tokensOut: number; costUsd: number };
 }
 
 /** What a next step does (apps/api/src/work/situation.ts). */
@@ -84,6 +114,12 @@ export interface Approval {
   expiresAt: number | null;
   /** The project the action belongs to; null on the company level or for old records. */
   projectId?: string | null;
+  /** The repository it writes to, owner/name; missing from an older API. */
+  repo?: string | null;
+  /** The ticket whose work asks; null for a conversation without one. */
+  taskId?: string | null;
+  /** The machine whose developer asks ("cloud", "node:<id>"); null: the cloud or no developer. */
+  seatId?: string | null;
   createdAt?: number;
   /** What the action would change, as the API shows it (apps/api/src/approval-preview.ts). */
   preview?: ApprovalPreview;
@@ -333,7 +369,11 @@ export interface OfficeTask {
   role?: string | null;
   description: string | null;
   acceptanceCriteria: string | null;
+  /** The validation contract the planner wrote (hardening plan H5a). Missing in old answers and for tickets without one. */
+  claims?: TaskClaim[];
   completionNote: string | null;
+  /** When Ugur ordered it through the Assistent (ADR 0073): it then runs by itself up to its merge. Missing in old answers. */
+  ownerOrder?: number | null;
   /** initiative → epic → story/task (ADR 0041). */
   kind: "initiative" | "epic" | "story" | "task";
   parentId: string | null;
@@ -379,6 +419,8 @@ export interface Seat {
   conversations?: string[];
   /** The conversation this machine's coding CLI answers right now (ADR 0055); missing from an API before it. */
   answering?: string | null;
+  /** Why this seat, ready as it is, has no ticket (masterplan R3); null while it works or cannot take one. */
+  idle?: WaitReason | null;
 }
 
 /** Times in milliseconds, as the usage ledger keeps them; jobs and lastSeenAt count in seconds. */
@@ -529,8 +571,9 @@ export interface PolicyCatalog {
   version: string;
   levels: AutonomyLevel[];
   defaultLevel: AutonomyLevel;
-  classes: { id: string; label: string; levels: Record<AutonomyLevel, "allow" | "approve">; hard: boolean }[];
-  projects: { projectId: string; level: AutonomyLevel; version: number; updatedBy: string | null }[];
+  classes: { id: string; label: string; levels: Record<AutonomyLevel, "allow" | "approve">; hard: boolean; frame?: string }[];
+  /** `mode` and `ownerMerges` are missing from an API before the structure plan's S1. */
+  projects: { projectId: string; level: AutonomyLevel; version: number; updatedBy: string | null; mode?: Mode; ownerMerges?: boolean }[];
   /** What the platform does by itself from a level on; missing from an API before ADR 0054, like the two below. */
   automations?: Automation[];
   /** What each agent can do at all, from its tools. */
@@ -555,6 +598,8 @@ export interface OfficeBoard {
   initiatives: OfficeInitiative[];
   /** The workplaces; empty when they could not be read, then the office shows the one developer. */
   seats: Seat[];
+  /** Why whoever is free has no work, for the firm and per project; missing from an API before the structure plan's S2. */
+  waits?: OfficeWaits | null;
   /** Answers of handed-on conversations Ugur has not read yet (orchestration plan O2). */
   answers: UnreadAnswer[];
 }
@@ -567,4 +612,20 @@ export interface UnreadAnswer {
   brief: string;
   projectId: string | null;
   at: number;
+}
+
+/** One statement of a ticket's validation contract: in which situation what holds, and which proof shows it. */
+export interface TaskClaim {
+  /** A1, A2, …: how the team names it. */
+  key: string;
+  when: string;
+  then: string;
+  evidence: "test" | "command" | "response" | "code";
+  /** Which test, command, address or file. */
+  with: string;
+  state: "open" | "passed" | "failed" | "unverifiable";
+  /** What QA found; null while it is open. */
+  proof: string | null;
+  /** How often QA found it not met. Missing in old answers. */
+  failures?: number;
 }

@@ -36,8 +36,8 @@ export type ProfileInput = z.input<typeof ProfileSchema>;
 export type Profile = z.infer<typeof ProfileSchema>;
 type Period = z.infer<typeof period>;
 
-export function formatYears({ from, to, ongoing }: Period): string {
-  if (ongoing) return `${from}–Present`;
+export function formatYears({ from, to, ongoing }: Period, present = "Present"): string {
+  if (ongoing) return `${from}–${present}`;
   return to && to !== from ? `${from}–${to}` : String(from);
 }
 

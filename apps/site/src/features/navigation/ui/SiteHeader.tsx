@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { NAV_LATERAL } from "@/src/components/public/PageTransition";
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { ThemeToggle } from "@ugur/ui/client";
@@ -53,7 +54,7 @@ export function SiteHeader() {
 
       <header
         className={cn(
-          "fixed inset-x-0 top-0 z-40 border-b transition-[background-color,border-color,padding] duration-300",
+          "site-header fixed inset-x-0 top-0 z-40 border-b transition-[background-color,border-color,padding] duration-300",
           mobileOpen
             ? "border-border/50 bg-background py-3"
             : scrolled
@@ -76,6 +77,7 @@ export function SiteHeader() {
                   <Link
                     key={item.href}
                     href={item.href}
+                    transitionTypes={NAV_LATERAL}
                     aria-current={isActive ? "page" : undefined}
                     className="group relative inline-flex min-h-11 flex-col justify-center rounded-xs focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
                   >
@@ -155,6 +157,7 @@ export function SiteHeader() {
                 <li key={item.href} className="border-t border-border/50 first:border-t-0">
                   <Link
                     href={item.href}
+                    transitionTypes={NAV_LATERAL}
                     aria-current={isActive ? "page" : undefined}
                     onClick={() => setMobileOpen(false)}
                     className={cn(
@@ -169,6 +172,7 @@ export function SiteHeader() {
             })}
           </ul>
         </nav>
+        <span aria-hidden="true" className="scroll-progress" />
       </header>
     </>
   );

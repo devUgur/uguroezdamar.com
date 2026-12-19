@@ -3,7 +3,8 @@ export interface DataOverview {
   environment: string;
   storage: { database: string; region: string; config: string; files: string };
   lastEventAt: number | null;
-  groups: { name: string; tables: { name: string; label: string; rows: number }[] }[];
+  /** `kept`: what of a table goes after how many days (retention.ts); null: everything stays; missing: an older API. */
+  groups: { name: string; tables: { name: string; label: string; rows: number; kept?: { days: number; what: string } | null }[] }[];
 }
 
 export type DataCell = string | number | null | { protected: true };

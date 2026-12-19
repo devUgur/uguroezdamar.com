@@ -76,7 +76,7 @@ describe("the project card's chips", () => {
     expect(html).toContain('href="https://uguroezdamar.com"');
     expect(html).toContain('title="site · Dev: https://dev.example.com"');
     expect(html).toContain("3 Vorschauen");
-    expect(html).toContain('href="/settings/projects/uguroezdamar#umgebungen"');
+    expect(html).toContain('href="/settings/projects/uguroezdamar?tab=apps#umgebungen"');
     expect(renderToStaticMarkup(<EnvironmentChips projectId="x" overview={{ projectId: "x", app: "app", apps: 1, production: null, dev: null, previews: 0 }} />)).toBe("");
   });
 });

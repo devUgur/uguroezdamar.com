@@ -1,4 +1,5 @@
 import { compactTokens } from "./transcript";
+import { modelName } from "@/src/lib/words";
 
 interface StepHeaderProps {
   step: number;
@@ -19,7 +20,7 @@ export function StepHeader({ step, local, model, tokensIn, tokensOut, cacheReadT
     <div className="flex min-w-0 items-baseline gap-x-2 border-t border-border pt-3 font-mono text-xs text-muted-foreground">
       <span className="shrink-0 font-medium text-foreground">Schritt {step}</span>
       <span className="shrink-0">{local ? "lokal" : "Cloud"}</span>
-      {model ? <span className="min-w-0 truncate">{model}</span> : null}
+      {model ? <span className="min-w-0 truncate" title={model}>{modelName(model)}</span> : null}
       <span className="ml-auto shrink-0 tabular-nums" title={done ? `${tokensIn.toLocaleString("de-DE")} Tokens gelesen${cached}, ${tokensOut.toLocaleString("de-DE")} geschrieben` : undefined}>
         {done ? `↑ ${compactTokens(tokensIn)} ↓ ${compactTokens(tokensOut)}${cost}` : <span className="motion-safe:animate-pulse">denkt …</span>}
       </span>

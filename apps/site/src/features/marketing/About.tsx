@@ -6,80 +6,85 @@ import { byRecency, formatYears, hasAbout } from "@/src/content/profile";
 import { type Locale } from "@/src/features/navigation/copy";
 
 interface AboutProps {
-  /** Position on the home page, e.g. "03". */
+  /** Position in a sequence of sections, e.g. "03". */
   number?: string;
-  /** On the home page an empty profile is left out; its own page says that nothing is published. */
+  /** Leaves an empty profile out instead of saying that nothing is published. */
   hideWhenEmpty?: boolean;
   locale?: Locale;
 }
 
+const TEXT = {
+  en: { profile: "Profile", experience: "Experience", present: "Present", list: "Career experience", empty: "Profile details have not been published yet.", more: "More about Ugur" },
+  de: { profile: "Profil", experience: "Erfahrung", present: "heute", list: "Berufserfahrung", empty: "Es wurden noch keine Profilinformationen veröffentlicht.", more: "Mehr über Ugur" },
+} as const;
+
+/**
+ * The profile, set like an editorial page: the headline large in the display face, the bio beside its label,
+ * then each position as a row whose years stand in the display face too.
+ */
 export function About({ number, hideWhenEmpty = false, locale = "en" }: AboutProps) {
   const de = locale === "de";
+  const text = TEXT[locale];
   const localizedProfile = de ? germanProfile : profile;
   if (hideWhenEmpty && !hasAbout(localizedProfile)) return null;
   const experience = byRecency(localizedProfile.experience);
 
   if (!hasAbout(localizedProfile)) {
     return (
-      <section id="about" className="site-container pb-16 md:pb-24" aria-label="Profile">
-        <p className="max-w-xl border-y border-border py-5 text-sm leading-6 text-muted-foreground">
-          {de ? "Es wurden noch keine Profilinformationen veröffentlicht." : "Profile details have not been published yet."}
-        </p>
+      <section id="about" className="site-container pb-16 md:pb-24" aria-label={text.profile}>
+        <p className="max-w-xl border-y border-border py-5 text-sm leading-6 text-muted-foreground">{text.empty}</p>
       </section>
     );
   }
 
   return (
-    <section id="about" aria-labelledby="profile-heading" className="site-section">
+    <section id="about" aria-labelledby="profile-heading" className="site-section pt-0 md:pt-0">
       <div className="site-container">
-        <div className="grid grid-cols-1 gap-10 md:grid-cols-12 md:gap-8">
-          <div className="md:col-span-4">
-            <p className="mb-5 font-mono text-xs uppercase tracking-[0.16em] text-muted-foreground md:text-sm">
-              {number ? (
-                <>
-                  {number} <span className="mx-2 text-border">/</span>{" "}
-                </>
-              ) : null}
-              {de ? "Profil" : "Profile"}
-            </p>
-            <h2 id="profile-heading" className="max-w-sm text-3xl leading-tight md:text-4xl">
-              {de ? "Profil und Erfahrung" : "Profile and experience"}
-            </h2>
+        {localizedProfile.headline ? (
+          <p className="reveal max-w-[22ch] font-serif text-[clamp(2rem,4.6vw,4.25rem)] leading-[1.06] tracking-[-0.035em]">
+            {localizedProfile.headline}
+          </p>
+        ) : null}
+
+        <div className="mt-14 grid gap-6 border-t border-border pt-8 md:mt-20 md:grid-cols-12 md:gap-8">
+          <h2 id="profile-heading" className="page-eyebrow md:col-span-4">
+            {number ? <>{number} <span className="mx-2" aria-hidden="true">/</span></> : null}
+            {text.profile}
+          </h2>
+          <div className="md:col-span-7 md:col-start-6">
+            {localizedProfile.bio ? <p className="text-base leading-7 text-muted-foreground md:text-lg md:leading-8">{localizedProfile.bio}</p> : null}
             {number ? (
               <Link href={de ? "/de/about" : "/about"} className="link-underline mt-7 inline-flex min-h-11 items-center gap-3 font-mono text-xs uppercase tracking-[0.13em] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
-                {de ? "Mehr über Ugur" : "More about Ugur"} <span aria-hidden="true">↗</span>
+                {text.more} <span aria-hidden="true">↗</span>
               </Link>
             ) : null}
           </div>
-
-          <div className="md:col-span-7 md:col-start-6">
-            {localizedProfile.headline || localizedProfile.bio ? (
-              <div className="max-w-3xl">
-                {localizedProfile.headline ? <p className="text-xl leading-[1.55] md:text-2xl md:leading-[1.65]">{localizedProfile.headline}</p> : null}
-                {localizedProfile.bio ? <p className="mt-6 text-base leading-7 text-muted-foreground md:mt-8 md:text-lg md:leading-8">{localizedProfile.bio}</p> : null}
-              </div>
-            ) : null}
-
-            {experience.length > 0 ? (
-              <ol aria-label={de ? "Berufserfahrung" : "Career experience"} className="editorial-list mt-10 md:mt-14">
-                {experience.map((item) => (
-                  <li key={`${item.period.from}-${item.title}`} className="grid grid-cols-1 gap-2 py-5 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-6">
-                    <span className="font-mono text-xs text-muted-foreground">{formatYears(item.period)}</span>
-                    <div>
-                      <h3 className="text-xl">{item.title}</h3>
-                      {item.organization || item.location ? (
-                        <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                          {[item.organization, item.location].filter(Boolean).join(" · ")}
-                        </p>
-                      ) : null}
-                      {item.summary ? <p className="mt-1 text-sm leading-6 text-muted-foreground">{item.summary}</p> : null}
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            ) : null}
-          </div>
         </div>
+
+        {experience.length > 0 ? (
+          <div className="mt-16 md:mt-24">
+            <h3 className="page-eyebrow mb-4 flex items-baseline justify-between">
+              <span>{text.experience}</span>
+              <span aria-hidden="true">{String(experience.length).padStart(2, "0")}</span>
+            </h3>
+            <ol aria-label={text.list} className="editorial-list">
+              {experience.map((item) => (
+                <li key={`${item.period.from}-${item.title}`} className="profile-row grid gap-3 py-7 md:grid-cols-12 md:gap-8 md:py-10">
+                  <span className="profile-row__years md:col-span-4">{formatYears(item.period, text.present)}</span>
+                  <div className="md:col-span-7 md:col-start-6">
+                    <h4 className="font-serif text-2xl leading-tight md:text-3xl">{item.title}</h4>
+                    {item.organization || item.location ? (
+                      <p className="mt-2 font-mono text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                        {[item.organization, item.location].filter(Boolean).join(" · ")}
+                      </p>
+                    ) : null}
+                    {item.summary ? <p className="mt-4 max-w-2xl text-sm leading-7 text-muted-foreground md:text-base md:leading-7">{item.summary}</p> : null}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
+        ) : null}
       </div>
     </section>
   );

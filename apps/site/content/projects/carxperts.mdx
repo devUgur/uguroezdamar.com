@@ -1,0 +1,76 @@
+---
+# Draft, not approved by the owner yet. Freelance draft from 2023, rebuilt as a demo in 2026.
+# No contact data of the business, no photos, no reviews.
+title: CarXperts
+summary: A website for a vehicle damage assessor in Dortmund, drafted with Vue in 2023 and rebuilt in 2026 as a Next.js demo in which visitors mark the damage on a car sketch and request an inspection with it.
+category: Business website
+status: active
+role: Freelance web developer
+contributions:
+  - Designed and built the 2023 draft alone, with Vue 3, Vuex and GSAP.
+  - Rebuilt the site in 2026 around a car sketch, with fifteen parts that can be marked by touch, mouse or keyboard.
+  - Modelled the sketch as data, so drawing, summary and request share one list of parts and tests cover the wording.
+featured: false
+displayOrder: 60
+draft: true
+technologies:
+  - TypeScript
+  - Next.js
+  - React
+  - Tailwind CSS
+  - SVG
+  - Cloudflare Workers
+  - Vue 3 (2023)
+  - GSAP (2023)
+period:
+  from: 2023
+  to: 2026
+links:
+  live: https://carxperts-demo-dev.uguroezdamar.workers.dev
+  github: https://github.com/devUgur/carxperts2
+repositoryVisibility: public
+updatedAt: 2026-12-15
+---
+
+## Challenge
+
+People look for a damage assessor when something has just happened to their car, often on a phone.
+They want someone to look at it. The 2023 draft greeted them with a slideshow and six long service
+texts, and its contact page was never finished. The shortest way to an inspection was missing.
+
+## The 2023 draft
+
+I built the draft alone, over a short period in the summer of 2023:
+
+- **Front end:** Vue 3 with Vue CLI, Vuex and Vue Router, with GSAP for the animation.
+- **Content:** services, process and arguments as small data files, plus a map and reviews copied from Google.
+- **State:** home page and service pages were built; the contact and about pages stayed empty.
+
+## The 2026 rebuild
+
+Assessors work with a car sketch on which they mark the damage. In the rebuild the customer starts it.
+
+- **Car sketch:** the first screen asks where the damage is. The car is unfolded as on a form, with fifteen parts to tap. The marks turn into a sentence such as "Schaden vorn und links".
+- **Request:** the sketch goes into the request, together with the service, the place of the car and whether it still runs. A valuation or a used-car check needs no sketch, and the form says so.
+- **Design tokens:** pink like a carbon copy, blue like the pen, red only for damage and the main action. The typeface Overpass is drawn after the lettering of road signs.
+- **Accessibility:** every part is a checkbox with a name, usable by keyboard and announced by screen readers. The request also works without the sketch.
+- **Parts as data:** names, positions and outlines are data; the right side of the car is the mirrored left one.
+
+## What changed, layer by layer
+
+| Layer | 2023 | 2026 |
+| --- | --- | --- |
+| Framework | Vue 3, Vue CLI, Vuex | Next.js App Router, React, static export |
+| First screen | Slideshow with four slides | Car sketch to mark |
+| Main action | Link to an empty contact page | Request with sketch, service and place |
+| Services | Six pages with long texts | Six options with one sentence each |
+| Images | Photos without proof of licence, up to 7 MB | No photos, the sketch is SVG |
+| Third parties | Google Fonts, map | None |
+| Tests | None | Sketch, wording and content |
+
+## Status
+
+The rebuild is a portfolio demo and not the business's official site: it is excluded from search
+engines, sends nothing and shows no contact data. Services and process follow the 2023 draft and
+are not confirmed by the business. The 2023 draft stays in the repository under `legacy/`,
+without its photos and reviews.

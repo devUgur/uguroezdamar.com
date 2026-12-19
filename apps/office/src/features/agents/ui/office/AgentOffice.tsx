@@ -3,17 +3,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@ugur/core";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle, StageBackdrop, useIsMobile } from "@ugur/ui";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle, StageBackdrop, toast, useIsMobile } from "@ugur/ui";
+import { MODE, type Mode } from "@/src/lib/mode";
 import { useSettingsShown } from "@/src/lib/settingsShown";
 import { DRAWER_MS } from "@/src/ui/menuFrame";
 import { useStage } from "@/src/ui/stage";
 import { equipmentOf, type OfficeOutside } from "../../links";
-import type { OfficeBoard, OfficeRoom } from "../../types";
-import { BoardDialog } from "../board/BoardDialog";
-import { bubblesByPerson, withAsks } from "../bubbles/bubbles";
+import type { AgentEvent, OfficeBoard, OfficeRoom } from "../../types";
+import { bubblesByPerson, goalOf, withAsks, type ShownBubble } from "../bubbles/bubbles";
+import { useDoing } from "../bubbles/useDoing";
+import { NowList, type NowTarget } from "../hud/NowList";
 import { bubbleFilterOf } from "../bubbles/filter";
+import { useSettle } from "../bubbles/useSettle";
 import { useSpeechBubbles } from "../bubbles/useSpeechBubbles";
-import { ChatsDialog } from "../chat/ChatsDialog";
 import { openThread } from "../chat/ThreadLink";
 import { Portraits } from "../hud/AgentAvatar";
 import { NO_FILTER } from "../board/filter";
@@ -37,8 +39,8 @@ import { parseSelection, type AgentTab, type Selection } from "../inspector/sele
 import { useDesktop } from "../inspector/useDesktop";
 import { setView, useInspector } from "../inspector/useInspector";
 import { useProjectTones } from "../projects/marks";
+import { setProjectMode } from "../../actions";
 import type { ProjectAction } from "../projects/ProjectCard";
-import { ProjectsDialog } from "../projects/ProjectsDialog";
 import { ScopeSwitch } from "../projects/ScopeSwitch";
 import { projectStates } from "../projects/summary";
 import type { CameraApi } from "../world/CameraRig";
@@ -48,10 +50,13 @@ import { LiveFeedProvider } from "../stream/feed";
 import { ApprovalStrip } from "../stream/ApprovalStrip";
 import { LivePanel } from "../stream/LivePanel";
 import { seatOf } from "./seats";
+import { OfficeDialogs } from "./OfficeDialogs";
+import { StageBottomRow } from "./StageBottomRow";
 import { useEvent } from "./useEvent";
 import { useCompanion } from "./useCompanion";
 import { useDesk } from "./useDesk";
 import { useLinger } from "./useLinger";
+import { reasonsOf } from "./reasons";
 import { useOfficeActions } from "./useOfficeActions";
 import { useTalkInWorld } from "../talk/presence";
 import { useOfficeData } from "./useOfficeData";
@@ -72,17 +77,6 @@ interface AgentOfficeProps {
 
 /** The bar with its distance to the edge: the camera keeps this strip free. */
 const BAR = 56;
-/**
- * How a part of the bottom row comes and goes: in with a long, soft glide from its own edge, out quickly towards it.
- * Only opacity and translate change, which the browser moves without the main thread. Reduced motion only fades.
- */
-function glide(away: boolean, from: "right" | "below", delay: "delay-0" | "delay-75"): string {
-  const off = from === "right" ? "translate-x-[calc(100%+var(--stage-edge))]" : "translate-y-[calc(100%+var(--stage-edge))]";
-  return cn(
-    "transition-[opacity,translate] motion-reduce:translate-none motion-reduce:transition-opacity",
-    away ? cn(off, "opacity-0 duration-200 ease-in") : cn("duration-500 ease-glide", delay),
-  );
-}
 /** As long as a drawer from below takes to slide away, and the moment after it in which its content goes. */
 const DRAWER_GONE_MS = DRAWER_MS + 60;
 
@@ -105,7 +99,21 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
   // Known only with the seats, which come with the data; the bubbles ask at the moment somebody speaks.
   const [chosen, setChosen] = useState<string | null>(null);
   const speech = useSpeechBubbles(bubbleFilter, chosen);
-  const { board, tasks, counts, waiting, tickets, approvals, people, states, absent, signs, simulation, team, live, feed, asks, reload, decide } = useOfficeData(room, initialBoard, liveOrigin, scope, speech.push, (delta, speaker) => speech.write(speaker, delta.text, delta.threadId), equipmentOf(projects, outside));
+  // What everybody does now, for the list "Gerade aktiv": fed by the same events, whatever the bubbles show.
+  const now = useDoing();
+  const { push: pushSpeech, write: writeSpeech } = speech;
+  const { push: pushDoing, write: writeDoing } = now;
+  const onEvent = useCallback((event: AgentEvent, speaker: string | null) => {
+    pushSpeech(event, speaker);
+    pushDoing(event, speaker);
+  }, [pushSpeech, pushDoing]);
+  const onDelta = useCallback((delta: { text: string; threadId?: string }, speaker: string) => {
+    writeSpeech(speaker, delta.text, delta.threadId);
+    writeDoing(speaker, delta.threadId);
+  }, [writeSpeech, writeDoing]);
+  const { board, tasks, counts, waiting, tickets, approvals, people, states, absent, signs, simulation, team, live, feed, asks, reload, decide } = useOfficeData(room, initialBoard, liveOrigin, scope, onEvent, onDelta, equipmentOf(projects, outside));
+  // Somebody who stopped working no longer does what its last lines say.
+  useSettle(states, speech.rest);
   const [canDraw, giveUp] = useCanDraw();
   const [worldReady, setWorldReady] = useState(false);
   const markReady = useCallback(() => setWorldReady(true), []);
@@ -152,7 +160,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
   const selected = people.find((person) => person.id === selectedId) ?? null;
   if (chosen !== selectedId) setChosen(selectedId);
   const bubbles = useMemo(
-    () => (bubbleFilter ? withAsks(bubblesByPerson(speech.bubbles, bubbleFilter, selectedId), asks) : null),
+    () => (bubbleFilter ? withAsks(bubblesByPerson(speech.bubbles, bubbleFilter, selectedId), asks, bubbleFilter.compact) : null),
     [bubbleFilter, speech.bubbles, selectedId, asks],
   );
 
@@ -172,7 +180,9 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
     },
     [],
   );
-  const { team: crew, pick, act: actOn } = useOfficeActions({ people, states, seats: board.seats, absent, tickets, selectedId, simulation, camera, follow: prefs?.cameraFollow ?? true, select, show, showTickets });
+  // Why whoever is free has no work (masterplan R3): at the figure under the pointer, in the team menu and the inspector.
+  const reasons = useMemo(() => reasonsOf(people, board.seats, board.waits ?? null, scope), [people, board.seats, board.waits, scope]);
+  const { team: crew, pick, act: actOn } = useOfficeActions({ people, states, seats: board.seats, absent, tickets, reasons, selectedId, simulation, camera, follow: prefs?.cameraFollow ?? true, select, show, showTickets });
   useTalkInWorld(simulation, pick);
   const openSeat = useCallback((id: string) => show({ kind: "seat", id }, "work"), [show]);
   const deskSigns = useMemo(() => ({ byOwner: signs, onOpen: openSeat }), [signs, openSeat]);
@@ -211,6 +221,13 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
     const lead = agents.find((agent) => agent.role === "ceo") ?? agents[0];
     if (lead) show({ kind: "agent", id: lead.id }, "chat");
   });
+  /** How a project runs, picked at its card; the board hears of the change by itself (useOfficeData). */
+  const setMode = useEvent(async (projectId: string, mode: Mode) => {
+    const result = await setProjectMode(projectId, mode);
+    if (result.ok) toast.success(`Betriebsart: ${MODE[mode].label}.`);
+    else toast.error(result.error ?? "Die Betriebsart konnte nicht gespeichert werden.");
+    reload();
+  });
   const enter = useEvent((next: string | null) => {
     setScope(next);
     setView("world");
@@ -225,6 +242,14 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
   const openLogOf = useEvent((id: string) => actOn(id, { kind: "open", tab: "log" }));
   const openLog = useEvent(() => selected && actOn(selected.id, { kind: "open", tab: "log" }));
   const hideStream = useEvent(() => setPrefs({ stream: false }));
+  const hideNow = useEvent(() => setPrefs({ nowList: false }));
+  /** A bubble or a row of "Gerade aktiv" leads where it is about: the approvals, the conversation, or the history. */
+  const openTarget = useEvent(({ personId, goal, threadId }: NowTarget) => {
+    if (goal === "approvals") openApprovals();
+    else if (goal === "thread" && threadId) openThread(threadId);
+    else openLogOf(personId);
+  });
+  const openBubble = useEvent((bubble: ShownBubble) => openTarget({ personId: bubble.agentId, goal: goalOf(bubble), threadId: bubble.threadId ?? null }));
   const closeFigure = useEvent(() => setClick(null));
   const actOnFigure = useEvent((action: AgentAction) => click && actOn(click.id, action));
   const here = useMemo(() => <ScopeSwitch projects={projects} look="title" />, [projects]);
@@ -250,7 +275,7 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
         onCover={cover}
         world={
           agents.length ? (
-            <OfficeWorld agents={people} states={states} simulation={simulation} team={team} selectedId={follow} onSelect={pick} onMenu={setClick} board={wallBoard} projects={projectWall} work={work} scope={scope} onServers={openServers} equipment={equipment} signs={deskSigns} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} onReady={markReady} onFailure={giveUp} bubbles={bubbles} onBubble={openLogOf} />
+            <OfficeWorld agents={people} states={states} simulation={simulation} team={team} selectedId={follow} onSelect={pick} onMenu={setClick} board={wallBoard} projects={projectWall} work={work} reasons={reasons} scope={scope} onServers={openServers} equipment={equipment} signs={deskSigns} camera={camera} insets={insets} prefs={prefs} canDraw={canDraw} onReady={markReady} onFailure={giveUp} bubbles={bubbles} onBubble={openBubble} />
           ) : (
             <Empty className="h-full">
               <EmptyHeader>
@@ -307,82 +332,57 @@ export function AgentOffice({ room, initialBoard, outside, liveOrigin, canManage
               <TeamMenu team={crew} scope={scope} simulation={simulation} onPick={pick} onAction={actOn} onOverview={seeAll} />
               {prefs ? <ViewMenu prefs={prefs} canDraw={canDraw !== false} camera={camera} agents={people} onChange={setPrefs} /> : null}
             </TopBar>
-            {/* Who is selected, under the bar on the right: the way to the inspector, where it opens. It steps aside
-                while a window is to be seen, as the row at the bottom does: it would lie over the window. */}
-            {open || sheetShown ? null : (
+            {/* Under the bar: on the left who works on what right now, on the right who is selected, the way to the
+                inspector, where it opens. Both step aside while a window is to be seen, as the row at the bottom does:
+                they would lie over the window. */}
+            {sheetShown ? null : (
               <div
                 inert={covered}
                 className={cn(
-                  "pointer-events-none mt-2 flex justify-end transition-[opacity,translate] duration-300 ease-out empty:hidden motion-reduce:transition-none",
+                  "pointer-events-none mt-2 flex items-start gap-2 transition-[opacity,translate] duration-300 ease-out motion-reduce:transition-none",
                   covered && "-translate-y-2 opacity-0 *:pointer-events-none!",
                 )}
               >
-                <InspectorPill agent={selected} state={selected ? states[selected.id] : undefined} ticket={selected ? tickets[selected.id]?.title : undefined} onOpen={openInspector} />
+                {prefs?.nowList && !phone ? <NowList people={people} states={states} doing={now.doing} asks={asks} onOpen={openTarget} onHide={hideNow} /> : null}
+                {open ? null : (
+                  <div className="ml-auto flex">
+                    <InspectorPill agent={selected} state={selected ? states[selected.id] : undefined} ticket={selected ? tickets[selected.id]?.title : undefined} onOpen={openInspector} />
+                  </div>
+                )}
               </div>
             )}
           </div>
-          {/* A menu takes the place of this row for as long as it is open. Bottom: places and camera upright on the right
-              edge, the central input below them across the bottom; where the stage is wide, both share one row. With the
-              inspector open beside the world its conversation is the input; as a drawer from below it covers this row,
-              which then steps aside. */}
-          <div
-            inert={docked}
-            className={cn(
-              "absolute inset-x-(--stage-edge) bottom-(--stage-edge) grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-2 @5xl/stage:grid-cols-[1fr_minmax(0,42rem)_1fr]",
-              docked && "pointer-events-none",
-            )}
-          >
-            {/* Each part comes from its own edge: places and camera from the right, the input from below, a moment later. */}
-            <div className={cn("pointer-events-auto col-start-3 row-start-1 flex flex-col items-end gap-2 justify-self-end", glide(docked, "right", "delay-0"))}>
-              <PlacesMenu simulation={simulation} agents={people} camera={camera} onSelect={pick} onAction={act} />
-              {prefs?.mode === "2d" || canDraw === false ? null : <CameraDock camera={camera} />}
-            </div>
-            {/* Beside the world the inspector's conversation is the input. As a drawer from below it only covers this row,
-                which stays: closing it brings the row back as it was, without building it anew while the drawer moves. */}
-            {(open && desktop !== false) || !agents.length ? null : (
-              <div className={cn("col-span-3 row-start-2 flex w-full min-w-0 flex-col gap-2 justify-self-center @5xl/stage:col-span-1 @5xl/stage:col-start-2 @5xl/stage:row-start-1", glide(docked, "below", "delay-75"))}>
-                <ApprovalStrip asks={asks} people={people} selectedId={selectedId} onOpen={openApprovals} />
-                {selected && prefs?.stream ? <LivePanel key={selected.id} person={selected} seat={seatOf(board.seats, selected.id)} state={states[selected.id]} tasks={board.tasks} onOpen={openLog} onHide={hideStream} /> : null}
-                <CommandDock agents={people} absent={absent} states={states} scope={scope} scopeSwitch={chip} selectedAgent={selectedId} onSent={reload} initiatives={board.initiatives} onInitiative={openInitiative} />
-              </div>
-            )}
-          </div>
+          <StageBottomRow
+            docked={docked}
+            side={
+              <>
+                <PlacesMenu simulation={simulation} agents={people} camera={camera} onSelect={pick} onAction={act} />
+                {prefs?.mode === "2d" || canDraw === false ? null : <CameraDock camera={camera} />}
+              </>
+            }
+            input={
+              (open && desktop !== false) || !agents.length ? null : (
+                <>
+                  <ApprovalStrip asks={asks} people={people} selectedId={selectedId} onOpen={openApprovals} />
+                  {selected && prefs?.stream ? <LivePanel key={selected.id} person={selected} seat={seatOf(board.seats, selected.id)} state={states[selected.id]} tasks={board.tasks} onOpen={openLog} onHide={hideStream} /> : null}
+                  <CommandDock agents={people} absent={absent} states={states} scope={scope} scopeSwitch={chip} selectedAgent={selectedId} onSent={reload} initiatives={board.initiatives} onInitiative={openInitiative} />
+                </>
+              )
+            }
+          />
           {/* Only the phone's drawer darkens the world; windows lie on it as on a desktop. */}
           <StageBackdrop open={phone && view !== "world"} onClose={() => setView("world")} />
         </div>
         <FigureMenu click={click} facts={crew.find(({ person }) => person.id === click?.id) ?? null} onAction={actOnFigure} onClose={closeFigure} />
         <LinkMenu {...linkMenu} />
-        <BoardDialog
-          control={desk.controls.board}
-          container={stage}
-          title={title}
-          tasks={tasks}
-          projects={projects}
-          agents={agents}
-          company={scope === null}
-          deliveries={board.deliveries}
-          selectedId={selection?.kind === "task" ? selection.id : null}
-          filter={filter}
-          onFilter={setFilter}
-          onSelect={show}
-        />
-        <ChatsDialog
-          control={desk.controls.chats}
+        <OfficeDialogs
+          controls={desk.controls}
           container={stage}
           title={title}
           scope={scope}
-          threadId={threadId}
-          onThread={setThread}
-        />
-        <ProjectsDialog
-          control={desk.controls.projects}
-          container={stage}
-          states={projectList}
-          scope={scope}
-          people={people}
-          connect={connect}
-          onScope={enter}
-          onAction={actIn}
+          board={{ tasks, projects, agents, company: scope === null, deliveries: board.deliveries, selectedId: selection?.kind === "task" ? selection.id : null, filter, onFilter: setFilter, onSelect: show }}
+          chats={{ threadId, onThread: setThread }}
+          projects={{ states: projectList, people, connect, onScope: enter, onAction: actIn, onMode: setMode }}
         />
       </StageLayout>
       </LiveFeedProvider>

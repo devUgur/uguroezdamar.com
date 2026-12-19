@@ -1,3 +1,4 @@
+import { loadAgentSettings } from "../agents/settings.ts";
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { emit } from "../events.ts";
@@ -5,7 +6,7 @@ import { spentToday, type SpentToday } from "../usage/daily.ts";
 import { agentBudgets } from "../usage/summary.ts";
 import { runtimeLimits } from "../usage/runtime-limits.ts";
 import { overlappingAreas } from "../workflow/plan-draft.ts";
-import { TICKET_FLOWS_SQL } from "../workflow/flows.ts";
+import { DELIVERY_FLOWS_SQL } from "../workflow/flows.ts";
 
 /**
  * The owner's limits (office master plan, phase 1). Money: per day for the whole tenant and per project, and per
@@ -24,6 +25,14 @@ export const DEFAULT_LIMITS = {
  * its own limit; areaConflict keeps overlapping ones apart. A limit the owner set for the project always wins.
  */
 export const PARALLEL_WITH_AREAS = 3;
+
+/**
+ * A running ticket flow holds a place only while a step works on it. A step that waits for Ugur's approval (a commit
+ * touching CI, a new dependency) costs no model and no machine; on 07.12.2026 three such steps held all three places
+ * of the team for a day, and every other project waited "for capacity". Areas still count (areaConflict): the branch
+ * of a waiting ticket is open, so overlapping work stays apart. After the approval the step goes on even above the limit.
+ */
+const WORKING_SQL = `NOT EXISTS (SELECT 1 FROM workflow_steps s WHERE s.tenant_id = workflow_runs.tenant_id AND s.run_id = workflow_runs.id AND s.status = 'waiting_approval')`;
 
 export const LIMIT_RANGES = { usd: { min: 0, max: 1_000 }, parallel: { min: 1, max: 20 } } as const;
 
@@ -65,9 +74,22 @@ export interface BudgetBlock {
   limitUsd: number;
   spentUsd: number;
   message: string;
+  /**
+   * The day of the tenant or the project is spent: work goes on, but only on models that cost nothing (models/router.ts,
+   * RouteOptions.freeOnly). A ticket at its own limit stops: the brake against one ticket that never ends.
+   */
+  freeOnly: boolean;
 }
 
-/** The first money limit that is used up, or null. Checked before every stage of a run and before a ticket starts. */
+/** A block that stops work, not one that only leaves the paid models out. */
+export function stops(block: BudgetBlock | null): BudgetBlock | null {
+  return block && !block.freeOnly ? block : null;
+}
+
+/**
+ * The first money limit that is used up, or null; a ticket at its own limit first, since that one stops. Checked before
+ * every stage of a run and before a ticket starts.
+ */
 export async function budgetBlock(env: Env, tenantId: string, projectId: string | null | undefined, taskId?: string | null, known?: SpentToday): Promise<BudgetBlock | null> {
   const limits = await effectiveLimits(env, tenantId, projectId);
   const [day, ticket] = await Promise.all([
@@ -77,22 +99,57 @@ export async function budgetBlock(env: Env, tenantId: string, projectId: string 
       : Promise.resolve(null),
   ]);
   const usd = (value: number) => `${value.toFixed(2)} $`;
+  const spent = Number(ticket?.spent ?? 0);
+  if (taskId && spent >= limits.ticketUsd) {
+    return { scope: "ticket", limitUsd: limits.ticketUsd, spentUsd: spent, freeOnly: false, message: `Dieses Ticket hat sein Budget von ${usd(limits.ticketUsd)} erreicht (${usd(spent)}). Erhöhe das Ticket-Limit oder zerlege das Ticket.` };
+  }
   const total = day.totalUsd;
   if (total >= limits.tenantDailyUsd) {
-    return { scope: "tenant", limitUsd: limits.tenantDailyUsd, spentUsd: total, message: `Das Tagesbudget für alle Projekte (${usd(limits.tenantDailyUsd)}) ist aufgebraucht (${usd(total)}). Weiter geht es morgen oder mit einem höheren Limit.` };
+    return { scope: "tenant", limitUsd: limits.tenantDailyUsd, spentUsd: total, freeOnly: true, message: `Das Tagesbudget für alle Projekte (${usd(limits.tenantDailyUsd)}) ist aufgebraucht (${usd(total)}). Bis morgen geht es nur mit kostenlosen Modellen weiter.` };
   }
   const project = projectId ? (day.byProject[projectId]?.costUsd ?? 0) : 0;
   if (projectId && limits.projectDailyUsd !== null && project >= limits.projectDailyUsd) {
-    return { scope: "project", limitUsd: limits.projectDailyUsd, spentUsd: project, message: `Das Tagesbudget dieses Projekts (${usd(limits.projectDailyUsd)}) ist aufgebraucht (${usd(project)}).` };
-  }
-  const spent = Number(ticket?.spent ?? 0);
-  if (taskId && spent >= limits.ticketUsd) {
-    return { scope: "ticket", limitUsd: limits.ticketUsd, spentUsd: spent, message: `Dieses Ticket hat sein Budget von ${usd(limits.ticketUsd)} erreicht (${usd(spent)}). Erhöhe das Ticket-Limit oder zerlege das Ticket.` };
+    return { scope: "project", limitUsd: limits.projectDailyUsd, spentUsd: project, freeOnly: true, message: `Das Tagesbudget dieses Projekts (${usd(limits.projectDailyUsd)}) ist aufgebraucht (${usd(project)}). Bis morgen geht es nur mit kostenlosen Modellen weiter.` };
   }
   return null;
 }
 
-/** Why no further ticket may start right now, or null. Only tickets a step is working on count, not those waiting for Ugur. */
+/** A spent day that leaves the agent the free models only: what it says once, and what the event carries. */
+export interface FreeOnlyReason {
+  scope: "agent" | BudgetBlock["scope"];
+  budget: number;
+  spent: number;
+  text: string;
+}
+
+/** What money allows a step of an agent now: stop (a ticket at its own limit), go on with free models only, or as usual. */
+export interface BudgetState {
+  stop: BudgetBlock | null;
+  freeOnly: FreeOnlyReason | null;
+}
+
+/**
+ * The money check before a model is asked for an agent, the same in a stage of the runtime and in the gateway a machine
+ * calls (nodes/model-gateway.ts). The agent's budget is its own setting, else its role's default (usage/summary.ts).
+ */
+export async function budgetState(env: Env, tenantId: string, agentId: string, projectId: string | null | undefined, taskId?: string | null, known?: SpentToday): Promise<BudgetState> {
+  const [row, settings, day] = await Promise.all([
+    env.DB.prepare("/* tenant:platform */ SELECT daily_budget_usd FROM agents WHERE id = ?").bind(agentId).first<{ daily_budget_usd: number }>(),
+    loadAgentSettings(env, tenantId, agentId),
+    known ?? spentToday(env, tenantId),
+  ]);
+  const blocked = await budgetBlock(env, tenantId, projectId, taskId, day);
+  const stop = stops(blocked);
+  if (stop) return { stop, freeOnly: null };
+  const budget = settings.dailyBudgetUsd ?? row?.daily_budget_usd ?? 0.5;
+  const spent = day.byAgent[agentId] ?? 0;
+  if (spent >= budget) {
+    return { stop: null, freeOnly: { scope: "agent", budget, spent, text: `Mein Tagesbudget von ${budget.toFixed(2)} $ ist aufgebraucht (${spent.toFixed(2)} $). Ich arbeite bis morgen mit kostenlosen Modellen weiter.` } };
+  }
+  return { stop: null, freeOnly: blocked ? { scope: blocked.scope, budget: blocked.limitUsd, spent: blocked.spentUsd, text: blocked.message } : null };
+}
+
+/** Why no further ticket may start right now, or null. Only tickets a step is working on count, not those waiting for Ugur (a run on waiting_owner, a step on an approval). */
 export async function capacityBlock(env: Env, tenantId: string, projectId: string | null | undefined, areas: readonly string[] | null = null): Promise<string | null> {
   const limits = await effectiveLimits(env, tenantId, projectId);
   if (areas?.length && projectId) {
@@ -100,7 +157,7 @@ export async function capacityBlock(env: Env, tenantId: string, projectId: strin
     if (own?.max_parallel == null) limits.projectParallel = PARALLEL_WITH_AREAS;
   }
   const row = await env.DB.prepare(
-    `SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN project_id = ? THEN 1 ELSE 0 END), 0) AS project FROM workflow_runs WHERE tenant_id = ? AND kind IN ${TICKET_FLOWS_SQL} AND status = 'running'`,
+    `SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN project_id = ? THEN 1 ELSE 0 END), 0) AS project FROM workflow_runs WHERE tenant_id = ? AND kind IN ${DELIVERY_FLOWS_SQL} AND status = 'running' AND ${WORKING_SQL}`,
   ).bind(projectId ?? "", tenantId).first<{ total: number; project: number }>();
   const total = Number(row?.total ?? 0);
   if (total >= limits.tenantParallel) return `Es laufen schon ${total} Tickets gleichzeitig (Obergrenze ${limits.tenantParallel}).`;
@@ -117,7 +174,7 @@ export async function areaConflict(env: Env, tenantId: string, projectId: string
   if (!projectId) return null;
   const { results } = await env.DB.prepare(
     `SELECT t.title, t.areas FROM workflow_runs r JOIN tasks t ON t.tenant_id = r.tenant_id AND t.id = r.task_id
-      WHERE r.tenant_id = ? AND r.project_id = ? AND r.kind IN ${TICKET_FLOWS_SQL} AND r.status = 'running'`,
+      WHERE r.tenant_id = ? AND r.project_id = ? AND r.kind IN ${DELIVERY_FLOWS_SQL} AND r.status = 'running'`,
   ).bind(tenantId, projectId).all<{ title: string; areas: string | null }>();
   for (const running of results) {
     const theirs = parseAreas(running.areas);
@@ -154,7 +211,7 @@ async function limitsView(env: Env, tenantId: string) {
   const [rows, day, running, agents] = await Promise.all([
     env.DB.prepare("SELECT scope, scope_id, daily_usd, ticket_usd, max_parallel, version FROM work_limits WHERE tenant_id = ? ORDER BY scope DESC, scope_id").bind(tenantId).all<LimitRow>(),
     spentToday(env, tenantId),
-    env.DB.prepare(`SELECT COUNT(*) AS n FROM workflow_runs WHERE tenant_id = ? AND kind IN ${TICKET_FLOWS_SQL} AND status = 'running'`).bind(tenantId).first<{ n: number }>(),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM workflow_runs WHERE tenant_id = ? AND kind IN ${DELIVERY_FLOWS_SQL} AND status = 'running' AND ${WORKING_SQL}`).bind(tenantId).first<{ n: number }>(),
     agentBudgets(env, tenantId),
   ]);
   const tenant = rows.results.find((row) => row.scope === "tenant");

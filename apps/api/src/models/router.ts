@@ -8,26 +8,92 @@ import { DEFAULT_MODEL_CONFIG, DEFAULT_PAID_PRICE } from "./config.ts";
 import { listModelDefaults, loadTenantKeys, type ModelDefault, type TenantKey } from "./credentials.ts";
 import { OpenAICompatibleModel } from "./openai-compatible.ts";
 import type { ChatRequest, ChatResult, ModelPort, Usage } from "./port.ts";
-import { EmptyResponseError, ModelError, NO_CAPABLE_MODEL } from "./port.ts";
-import { addUsage, costOf, effectivePrice, type EffectivePrice, type ModelPrice } from "./pricing.ts";
+import { BUSY_MAX_MS, busyMessage, EmptyResponseError, ModelError, NO_CAPABLE_MODEL } from "./port.ts";
+import { addUsage, billedCost, costOf, effectivePrice, type EffectivePrice, type ModelPrice } from "./pricing.ts";
 import { WorkersAiModel } from "./workers-ai.ts";
 import type { SubrequestBudget } from "../runtime/budget.ts";
 import { estimateTokens, isFreeModel, profileOf } from "./capabilities.ts";
 import { isChatModel } from "./discover.ts";
-import { classifyError, coolingDown, emptyStats, learnedQuality, loadModelStats, observe, PROVIDER_ROW, reliability, saveModelStats, statsKey, type AttemptOutcome, type ModelStats } from "./health.ts";
-import { ALIAS_PROFILES, DEFAULT_POLICY, loadRoutingPolicy, profileFor, type RoutingPolicy } from "./policy.ts";
+import { classifyError, coolingDown, emptyStats, FREE_ROW, learnedQuality, loadModelStats, observe, PAID_ROW, PROVIDER_ROW, reliability, saveModelStats, statsKey, type AttemptOutcome, type ModelStats } from "./health.ts";
+import { ALIAS_PROFILES, DEFAULT_POLICY, loadRoutingPolicy, profileFor, type RoutingMode, type RoutingPolicy } from "./policy.ts";
 import { BELOW_FLOOR, planRoute, PRIVATE_REASON, type Candidate, type CandidateSource, type PlannedTarget, type RouteNeed } from "./strategy.ts";
 
 /** Marker in the attempts of a run: the target was left out because the content is private. The portal reads it. */
 export const PRIVATE_BLOCK = PRIVATE_REASON;
+/** Failures that concern a provider's account, not one model: two of them in a step and the provider is left out. */
+const PROVIDER_WIDE = new Set<string>(["rate_limit", "outage"]);
+/** Failures that pass by themselves; a step whose every attempt ended so waits instead of failing (port.ts, MODELS_BUSY). */
+const PASSING = new Set<string>(["rate_limit", "outage", "timeout", "not_found"]);
+/**
+ * Failures that cost a provider its turn: after this many in a step, its further models wait until every other provider
+ * had its turn (07.12.2026: seven of twelve attempts of a step went to Gemini, each a 429, and eight models of other
+ * providers were never tried). A retired model or a refused request says nothing about the account and costs nothing.
+ */
+const TURN_ENDING = new Set<string>(["rate_limit", "outage", "timeout"]);
+const FAILURES_PER_TURN = 2;
+/** Marker of a free model left out because its provider's daily free quota is spent. */
+const FREE_QUOTA_SPENT = "übersprungen (freies Tageskontingent des Anbieters aufgebraucht)";
+/** Marker of a paid model left out because its provider's account has no credit left. */
+const CREDIT_SPENT = "übersprungen (kein Guthaben mehr beim Anbieter)";
+
+/** Why a step whose agent spent its budget waits: no free model may take it (RouteOptions.freeOnly). */
+export const NO_FREE_MODEL = "Budget aufgebraucht, und kein kostenloses Modell kann diesen Schritt übernehmen.";
+
+/** Reasons a model was left out before any call; in an error they are counted, not listed (one step listed 424 models). */
+const SKIP_REASONS = [BELOW_FLOOR, "kostenpflichtig", "Kontext zu klein", "skipped (no credentials)", "übersprungen (Anbieter fiel in diesem Schritt aus)", FREE_QUOTA_SPENT, CREDIT_SPENT, PRIVATE_REASON];
+/** Up to this many of one reason stay named, model by model. */
+const NAMED_SKIPS = 3;
+
+/**
+ * The attempts of a step, short: every model that was called, word for word, and those left out counted by their
+ * reason, with the first few named. Stored in full, the lists were a third of the dev database (38 of 126 MB,
+ * 16.12.2026): one step leaves out some 350 models of OpenRouter.
+ */
+function sortAttempts(attempts: readonly string[]): { called: string[]; left: string[] } {
+  const left = new Map<string, string[]>();
+  const kept: string[] = [];
+  for (const entry of attempts) {
+    const reason = SKIP_REASONS.find((prefix) => entry.slice(entry.indexOf(": ") + 2).startsWith(prefix));
+    if (reason) left.set(reason, [...(left.get(reason) ?? []), entry]);
+    else kept.push(entry);
+  }
+  const counted = [...left].flatMap(([reason, entries]) => (entries.length <= NAMED_SKIPS ? entries : [`${entries.length} Modelle ${reason} (z. B. ${entries.slice(0, NAMED_SKIPS).map((entry) => entry.slice(0, entry.indexOf(": "))).join(", ")})`]));
+  return { called: kept, left: counted };
+}
+
+/** As an error says them: what was called first. */
+export function summarizeAttempts(attempts: readonly string[]): string {
+  const { called, left } = sortAttempts(attempts);
+  return [...called, ...left].join(" | ");
+}
+
+/** As a call of a model is recorded: in the order it happened, the model that answered last. */
+export function recordedAttempts(attempts: readonly string[]): string[] {
+  const { called, left } = sortAttempts(attempts);
+  return [...left, ...called];
+}
 /** How long an automatic attempt waits for the provider to start answering before the next model gets the step. */
 const AUTO_TIMEOUT_MS = 60_000;
 const FREE_TIMEOUT_MS = 45_000;
+/**
+ * Simple steps ask free models first, whatever the tenant's mode (freeFirst). After this many free models failed in
+ * one step a paid one answers, so a bad hour of the free tiers costs seconds and not the step.
+ */
+const FREE_FIRST_TRIES = 3;
+/** The classes whose steps a free model can carry: lookups, summaries, small edits (ADR 0043). */
+const FREE_FIRST_TIERS = new Set(["T0", "T1"]);
+/** The role of the side calls without a ticket: reading the intent, summarising a thread. */
+const FREE_FIRST_ALIAS = "worker-cheap";
 
 export interface RouteOptions {
   /** Each external attempt takes one subrequest; without a budget nothing is counted. */
   budget?: SubrequestBudget;
   onDelta?: (text: string) => void;
+  /**
+   * What streamed of an attempt is void: the model failed or answered empty after it began, and another attempt
+   * writes the step anew. Called only when something streamed; the listener drops the text it holds of the step.
+   */
+  onRestart?: () => void;
   /** Only providers that never train on content: set for private repositories. */
   privateContent?: boolean;
   /** A model chosen in the portal for this thread; tried first, the alias chain stays as fallback. */
@@ -38,6 +104,25 @@ export interface RouteOptions {
   tier?: string | null;
   /** A step of work with tools: no model below the role's quality floor (strategy.ts, RouteNeed.floor). */
   floor?: boolean;
+  /**
+   * Only models that cost nothing, whatever the tenant's mode: the step runs as in the free mode without a paid last
+   * resort, and a paid model chosen for the thread or the employee is left out too. Set when a daily budget is spent:
+   * the agent goes on without spending more (runtime/thread-runtime.ts).
+   */
+  freeOnly?: boolean;
+  /**
+   * Each model that failed in this step, as it happens. A step can try twelve models for minutes; without this the
+   * live view showed "denkt" and nothing else, and nobody could tell a search for a free model from a dead run.
+   */
+  onAttempt?: (attempt: FailedAttempt) => void | Promise<void>;
+}
+
+/** One model of a step that did not answer, and what kind of failure it was (health.ts, AttemptKind). */
+export interface FailedAttempt {
+  provider: string;
+  model: string;
+  kind: string;
+  status?: number;
 }
 
 /** How many models of the catalog may stand in for a manual chain whose own models are all below the floor. */
@@ -119,7 +204,8 @@ export interface RoutedResult extends ChatResult {
   keySource: KeySource;
 }
 
-export type PriceSource = "catalog" | "provider_default" | "paid_default" | "free";
+/** reported: the provider's own bill for the call, not a price list. */
+export type PriceSource = "catalog" | "provider_default" | "paid_default" | "free" | "reported";
 
 /** Resolves an alias to providers and falls back along the configured chain, with the tenant's own keys and choices. */
 export class ModelRouter {
@@ -189,7 +275,7 @@ export class ModelRouter {
     return [...this.stats.values()]
       .map((stats) => {
         const provider = this.config.providers[stats.provider];
-        const whole = stats.model === PROVIDER_ROW;
+        const whole = stats.model === PROVIDER_ROW || stats.model === FREE_ROW || stats.model === PAID_ROW;
         const prior = whole ? 0 : profileOf(stats.provider, provider, provider?.models.find((model) => model.id === stats.model), stats.model).quality;
         return {
           provider: stats.provider,
@@ -228,7 +314,7 @@ export class ModelRouter {
 
   /** The order an alias would try, with the state of each provider, for the configuration view and the talk model. */
   chain(alias: string): { provider: string; providerLabel: string; model: string; available: boolean }[] {
-    const targets = this.policy.mode === "manual" ? this.ordered(alias) : this.plan(alias, { messages: [] }, {}, false).targets;
+    const targets = this.modeFor(alias, {}) === "manual" ? this.ordered(alias) : this.plan(alias, { messages: [] }, {}, false).targets;
     return targets.map((target) => ({
       provider: target.provider,
       providerLabel: this.config.providers[target.provider]?.label ?? target.provider,
@@ -258,6 +344,17 @@ export class ModelRouter {
   }
 
   /**
+   * Whether a model with a key, above the role's floor and allowed for this content, could answer the alias now. Asks no
+   * model: the placement uses it to decide whether a ticket may leave a held-back plan for the API (nodes/placement.ts).
+   */
+  canServe(alias: string, options: RouteOptions = {}): boolean {
+    // Planned as a step of work with tools, so the role's floor holds (strategy.ts). The plan keeps targets without a
+    // key (chat() reports them as skipped); only one that could be called counts.
+    const work = { messages: [], tools: [{ name: "probe", description: "", parameters: { type: "object" } }] };
+    return this.plan(alias, work, { ...options, floor: true }, false).targets.some((target) => this.hasCredentials(target.provider) && this.port(target.provider, target.model)?.available() === true);
+  }
+
+  /**
    * Starts the GPU behind a model that has its own endpoint (Modal) without waiting for it. A cold start
    * takes longer than the 100 s Cloudflare allows a request, so the first message would otherwise fail
    * and fall back to another provider. The request only needs to arrive; it is not awaited for long.
@@ -283,18 +380,27 @@ export class ModelRouter {
    * to the back; the automatic modes rank every usable model and stop after the policy's number of attempts.
    */
   async chat(alias: string, request: Omit<ChatRequest, "model">, options: RouteOptions = {}): Promise<RoutedResult> {
-    const auto = this.policy.mode !== "manual";
+    const mode = this.modeFor(alias, options);
+    const auto = mode !== "manual";
+    // Cheap first: a simple step, or a tenant in free mode that allows the paid last resort (ADR 0083). After
+    // FREE_FIRST_TRIES failed free models a paid one answers; without the cap the attempts ran out on free ones first.
+    const freeFirst = this.freeFirst(alias, options) || this.cheapFirst(options);
+    let freeTried = 0;
     const plan = this.plan(alias, request, options, this.policy.explore);
     const attempts: string[] = plan.skipped.map((entry) => `${entry.provider}/${entry.model}: ${entry.reason}`);
+    // Spent budget and no free model that may take the step: it waits for the longest pause, by then a free quota may be
+    // back or the day over (the budget then lets paid models answer again). Waiting is not failing (port.ts, MODELS_BUSY).
+    const noFreeModel = () => new ModelError(busyMessage(alias, BUSY_MAX_MS, `${NO_FREE_MODEL} ${summarizeAttempts(attempts)}`), "router", 503);
+    if (!plan.targets.length && options.freeOnly) throw noFreeModel();
     if (!plan.targets.length) {
       if (!plan.skipped.length) throw new ModelError(`Unknown model alias "${alias}"`, "router", 400);
       if (options.privateContent && plan.skipped.some((entry) => entry.reason === PRIVATE_BLOCK)) {
-        throw new ModelError(`Dieses Projekt ist privat: Es darf nur ein Modell ohne Datenauswertung antworten (z. B. Claude, OpenAI, Workers AI oder Modal), und keines davon ist für diese Rolle eingetragen. ${attempts.join(" | ")}`, "router", 400);
+        throw new ModelError(`Dieses Projekt ist privat: Es darf nur ein Modell ohne Datenauswertung antworten (z. B. Claude, OpenAI, Workers AI oder Modal), und keines davon ist für diese Rolle eingetragen. ${summarizeAttempts(attempts)}`, "router", 400);
       }
       if (plan.skipped.some((entry) => entry.reason.startsWith(BELOW_FLOOR))) {
-        throw new ModelError(`${NO_CAPABLE_MODEL} für "${alias}": Jedes Modell mit Schlüssel liegt ${BELOW_FLOOR}. ${attempts.join(" | ")}`, "router", 503);
+        throw new ModelError(`${NO_CAPABLE_MODEL} für "${alias}": Jedes Modell mit Schlüssel liegt ${BELOW_FLOOR}. ${summarizeAttempts(attempts)}`, "router", 503);
       }
-      throw new ModelError(`Kein Modell für "${alias}" im Modus ${this.policy.mode}. ${attempts.join(" | ")}`, "router", 400);
+      throw new ModelError(`Kein Modell für "${alias}" im Modus ${mode}. ${summarizeAttempts(attempts)}`, "router", 400);
     }
 
     const need = this.need(alias, request, options);
@@ -303,15 +409,46 @@ export class ModelRouter {
     const failuresByProvider = new Map<string, number>();
     const blocked = new Set<string>();
     const refusedBy = new Set<string>();
+    const failedKinds: string[] = [];
+    const triedKeys: string[] = [];
+    // Breadth first: a provider that failed FAILURES_PER_TURN times waits with its other models for a second round.
+    const queue = [...plan.targets];
+    const secondRound: PlannedTarget[] = [];
+    const failuresInTurn = new Map<string, number>();
+    const freeQuotaSpent = new Set<string>();
+    const creditSpent = new Set<string>();
+    let inSecondRound = false;
     let tried = 0;
     let lastError: unknown;
-    for (const [index, target] of plan.targets.entries()) {
+    for (;;) {
+      if (!queue.length && !inSecondRound && secondRound.length) {
+        queue.push(...secondRound.splice(0));
+        inSecondRound = true;
+      }
+      const target = queue.shift();
+      if (!target) break;
       if (auto && tried >= this.policy.maxAttempts) {
-        attempts.push(`${plan.targets.length - index} weitere nicht versucht (höchstens ${this.policy.maxAttempts} Versuche je Schritt)`);
+        attempts.push(`${queue.length + secondRound.length + 1} weitere nicht versucht (höchstens ${this.policy.maxAttempts} Versuche je Schritt)`);
         break;
+      }
+      if (freeFirst && target.free && freeTried >= FREE_FIRST_TRIES && [...queue, ...secondRound].some((other) => !other.free)) {
+        attempts.push(`${target.provider}/${target.model}: nicht versucht (${FREE_FIRST_TRIES} freie Modelle fielen aus, ein bezahltes antwortet)`);
+        continue;
       }
       if (blocked.has(target.provider)) {
         attempts.push(`${target.provider}/${target.model}: übersprungen (Anbieter fiel in diesem Schritt aus)`);
+        continue;
+      }
+      if (target.free && freeQuotaSpent.has(target.provider)) {
+        attempts.push(`${target.provider}/${target.model}: ${FREE_QUOTA_SPENT}`);
+        continue;
+      }
+      if (!target.free && creditSpent.has(target.provider)) {
+        attempts.push(`${target.provider}/${target.model}: ${CREDIT_SPENT}`);
+        continue;
+      }
+      if (auto && !inSecondRound && (failuresInTurn.get(target.provider) ?? 0) >= FAILURES_PER_TURN) {
+        secondRound.push(target);
         continue;
       }
       let discarded: Usage | undefined;
@@ -321,18 +458,26 @@ export class ModelRouter {
         continue;
       }
       tried += 1;
+      if (target.free) freeTried += 1;
       if (port.external) options.budget?.take();
       const provider = this.config.providers[target.provider];
-      const timeoutMs = provider?.autoRoute === false ? undefined : this.policy.mode === "free" ? FREE_TIMEOUT_MS : AUTO_TIMEOUT_MS;
+      const timeoutMs = provider?.autoRoute === false ? undefined : mode === "free" ? FREE_TIMEOUT_MS : AUTO_TIMEOUT_MS;
       const call = { ...request, model: target.model, effort, timeoutMs };
       const started = Date.now();
       let firstToken: number | null = null;
+      let streamed = false;
       const onDelta = options.onDelta
         ? (text: string) => {
             firstToken ??= Date.now() - started;
+            if (text) streamed = true;
             options.onDelta?.(text);
           }
         : undefined;
+      const restart = () => {
+        if (!streamed) return;
+        streamed = false;
+        options.onRestart?.();
+      };
       try {
         const result = await port.chat(call, onDelta).catch(async (error: unknown) => {
           // One more try of the same model after an empty answer; anything else goes to the next target.
@@ -340,6 +485,7 @@ export class ModelRouter {
           attempts.push(`${target.provider}/${target.model}: ${error.message.slice(0, 200)}, erneut`);
           if (port.external) options.budget?.take();
           discarded = error.usage;
+          restart();
           // Cut off while thinking: the second try gets room for the answer as well.
           const maxTokens = error.lengthLimited ? Math.min((request.maxTokens ?? 8_192) * 3, 32_768) : request.maxTokens;
           return port.chat({ ...call, maxTokens }, onDelta);
@@ -351,23 +497,43 @@ export class ModelRouter {
         const usage = addUsage(result.usage, discarded);
         const modelTarget = this.target(target);
         const price = effectivePrice(modelTarget, result.usage.inputTokens);
-        const priceSource = priceSourceOf(provider, provider?.models?.find((model) => model.id === target.model), modelTarget);
-        return { ...result, usage, target: modelTarget, price, ...costOf(usage, price), attempts, priceSource, keySource: this.keySource(target.provider) };
+        const { reported, ...cost } = billedCost(usage, costOf(usage, price));
+        const priceSource = reported ? "reported" : priceSourceOf(provider, provider?.models?.find((model) => model.id === target.model), modelTarget);
+        return { ...result, usage, target: modelTarget, price, ...cost, attempts: recordedAttempts(attempts), priceSource, keySource: this.keySource(target.provider) };
       } catch (error) {
         lastError = error;
+        restart();
         const message = error instanceof Error ? error.message : String(error);
         attempts.push(`${target.provider}/${target.model}: ${message.slice(0, 200)}`);
         const classified = classifyError(error);
-        outcomes.push({ provider: target.provider, model: target.model, ...classified, latencyMs: Date.now() - started, promptTokens: need.promptTokens, withTools: need.withTools, error: message, at: Date.now() });
+        failedKinds.push(classified.kind);
+        triedKeys.push(statsKey(target.provider, target.model));
+        outcomes.push({ provider: target.provider, model: target.model, ...classified, free: target.free, latencyMs: Date.now() - started, promptTokens: need.promptTokens, withTools: need.withTools, error: message, at: Date.now() });
+        // Reported, never in the way: a listener that fails does not end the search for a model.
+        await Promise.resolve(options.onAttempt?.({ provider: target.provider, model: target.model, kind: classified.kind, status: classified.status })).catch(() => undefined);
         // A refused key fails for every model of the provider.
         if (classified.kind === "auth") blocked.add(target.provider);
+        // A spent daily quota of free requests fails for every free model of the provider until it resets.
+        if (classified.scope === "free") freeQuotaSpent.add(target.provider);
+        // An account without credit fails for every paid model of the provider; a free one may still answer.
+        if (classified.kind === "billing") {
+          if (target.free) blocked.add(target.provider);
+          else creditSpent.add(target.provider);
+        }
+        if (TURN_ENDING.has(classified.kind)) failuresInTurn.set(target.provider, (failuresInTurn.get(target.provider) ?? 0) + 1);
         if (auto) {
-          // Two failures of one provider in one step: its account is likely exhausted; the others get the attempts.
-          const failures = (failuresByProvider.get(target.provider) ?? 0) + 1;
-          failuresByProvider.set(target.provider, failures);
-          if (failures >= 2) blocked.add(target.provider);
-          // Two providers refusing the same request: the request is at fault, not the models.
-          if (classified.kind === "rejected") refusedBy.add(target.provider);
+          // Two failures of one provider in one step: its account is likely exhausted; the others get the attempts. Only a
+          // failure of the account counts: a retired or slow model says nothing about the next one (07.12.2026: a timeout
+          // and a 410 of NVIDIA kept Kimi K2 from being tried at all).
+          if (PROVIDER_WIDE.has(classified.kind) && !(classified.kind === "rate_limit" && provider?.limitsPerModel)) {
+            const failures = (failuresByProvider.get(target.provider) ?? 0) + 1;
+            failuresByProvider.set(target.provider, failures);
+            if (failures >= 2) blocked.add(target.provider);
+          }
+          // Two providers refusing the same request: the request is at fault, not the models. Only a model that has
+          // answered before is a witness: one from a provider's list that never did may be no chat model at all, and two
+          // of those ended the step before a capable model was asked (08.12.2026).
+          if (classified.kind === "rejected" && (this.stats.get(statsKey(target.provider, target.model))?.ok ?? 0) >= 0.5) refusedBy.add(target.provider);
           if (refusedBy.size >= 2) break;
         } else if (classified.kind === "rejected" && error instanceof ModelError && !error.retryable) {
           break;
@@ -376,18 +542,53 @@ export class ModelRouter {
     }
     await this.learn(outcomes);
     // Nothing was tried at all: no key for any model that may take the step.
-    if (!tried) throw new ModelError(`${NO_CAPABLE_MODEL} für "${alias}": Für kein zulässiges Modell ist ein Schlüssel hinterlegt. ${attempts.join(" | ")}`, "router", 503);
-    throw new ModelError(`All models for "${alias}" failed. ${attempts.join(" | ")}`, "router", lastError instanceof ModelError ? lastError.status : undefined);
+    if (!tried && options.freeOnly) throw noFreeModel();
+    if (!tried) throw new ModelError(`${NO_CAPABLE_MODEL} für "${alias}": Für kein zulässiges Modell ist ein Schlüssel hinterlegt. ${summarizeAttempts(attempts)}`, "router", 503);
+    // Only limits, outages and timeouts: the models are busy, not unable. The step can wait until the first is free again.
+    // An empty account does not pass by itself, but it does not make the others unable either: it is left out of the count.
+    const counted = failedKinds.filter((kind) => kind !== "billing");
+    if (counted.length && counted.every((kind) => PASSING.has(kind)) && counted.some((kind) => kind !== "not_found")) {
+      const now = Date.now();
+      const free = triedKeys.map((key) => this.stats.get(key)?.cooldownUntil ?? 0).filter((until) => until > now);
+      throw new ModelError(busyMessage(alias, free.length ? Math.min(...free) - now : 0, summarizeAttempts(attempts)), "router", 503);
+    }
+    throw new ModelError(`All models for "${alias}" failed. ${summarizeAttempts(attempts)}`, "router", lastError instanceof ModelError ? lastError.status : undefined);
+  }
+
+  /**
+   * The tenant's mode, or the free mode when only free models may answer (RouteOptions.freeOnly) or the step is simple
+   * enough to ask them first (freeFirst).
+   */
+  private modeFor(alias: string, options: RouteOptions): RoutingMode {
+    return options.freeOnly || this.freeFirst(alias, options) ? "free" : this.policy.mode;
+  }
+
+  /**
+   * A simple step asks the free models first and a paid one only after they failed: a ticket of class T0 or T1, or a
+   * side call of the cheap role. The owner's own choices stand: a model picked for the thread, the employee or the
+   * role is asked as chosen, and a tenant in free mode keeps its own setting for the paid last resort.
+   */
+  private freeFirst(alias: string, options: RouteOptions): boolean {
+    if (options.freeOnly || this.policy.mode === "free" || options.pinned || options.preferred) return false;
+    if (this.defaults.some((entry) => entry.alias === alias)) return false;
+    return options.tier ? FREE_FIRST_TIERS.has(options.tier) : alias === FREE_FIRST_ALIAS;
+  }
+
+  /** Free mode with the paid last resort: free models first, but only FREE_FIRST_TRIES of them before a paid one. */
+  private cheapFirst(options: RouteOptions): boolean {
+    return !options.freeOnly && this.policy.mode === "free" && this.policy.paidFallback;
   }
 
   /** The order of this step. */
   private plan(alias: string, request: Pick<ChatRequest, "messages" | "tools">, options: RouteOptions, explore: boolean) {
+    const candidates = this.candidates(alias, options);
     return planRoute({
-      mode: this.policy.mode,
-      candidates: this.candidates(alias, options),
+      mode: this.modeFor(alias, options),
+      // A paid model chosen for the thread is exempt from the free mode; with a spent budget it is not.
+      candidates: options.freeOnly ? candidates.filter((candidate) => candidate.free || candidate.source !== "pinned") : candidates,
       stats: this.stats,
       need: this.need(alias, request, options),
-      paidFallback: this.policy.paidFallback,
+      paidFallback: options.freeOnly ? false : this.freeFirst(alias, options) || this.policy.paidFallback,
       explore,
       now: Date.now(),
       random: this.random,
@@ -413,7 +614,7 @@ export class ModelRouter {
   private candidates(alias: string, options: RouteOptions): Candidate[] {
     const explicit: [PinnedModel | undefined, CandidateSource][] = [[options.pinned, "pinned"], [options.preferred, "preferred"]];
     const list = explicit.filter(([choice]) => choice && this.offers(choice)).map(([choice, source]) => this.candidate(choice!, source));
-    if (this.policy.mode === "manual") {
+    if (this.modeFor(alias, options) === "manual") {
       const chosen = this.defaults.find((entry) => entry.alias === alias);
       const chain = this.ordered(alias).map((target) => this.candidate(target, chosen && sameTarget(target, chosen) ? "default" : "chain"));
       return [...list, ...chain, ...(options.floor ? this.rescue(alias, options, chain) : [])];
@@ -464,11 +665,18 @@ export class ModelRouter {
     if (!outcomes.length) return;
     const changed = new Map<string, ModelStats>();
     for (const outcome of outcomes.splice(0)) {
-      const model = outcome.kind === "auth" ? PROVIDER_ROW : outcome.model;
-      const key = statsKey(outcome.provider, model);
-      const next = observe(changed.get(key) ?? this.stats.get(key) ?? emptyStats(outcome.provider, model, outcome.at), { ...outcome, model });
-      changed.set(key, next);
-      this.stats.set(key, next);
+      const rows = [outcome.kind === "auth" ? PROVIDER_ROW : outcome.model];
+      // The provider's free quota as a whole: the next steps leave all its free models out until it resets (strategy.ts).
+      if (outcome.scope === "free") rows.push(FREE_ROW);
+      // An account without credit: the next steps leave its paid models out for a while (strategy.ts). A free model that
+      // got the refusal holds back the whole provider.
+      if (outcome.kind === "billing") rows.splice(0, 1, outcome.free ? PROVIDER_ROW : PAID_ROW);
+      for (const model of rows) {
+        const key = statsKey(outcome.provider, model);
+        const next = observe(changed.get(key) ?? this.stats.get(key) ?? emptyStats(outcome.provider, model, outcome.at), { ...outcome, model });
+        changed.set(key, next);
+        this.stats.set(key, next);
+      }
     }
     await saveModelStats(this.env, this.tenantId, [...changed.values()]);
   }
@@ -531,7 +739,7 @@ export class ModelRouter {
       : provider.baseUrl);
     if (!baseUrl) return undefined;
     const shortToolCallIds = provider.shortToolCallIds || provider.models?.find((entry) => entry.id === model)?.shortToolCallIds;
-    return new OpenAICompatibleModel(providerId, baseUrl, apiKey, {}, { shortToolCallIds, reasoningEffort: provider.reasoningEffort, reasoningStyle: provider.reasoningStyle });
+    return new OpenAICompatibleModel(providerId, baseUrl, apiKey, {}, { shortToolCallIds, reasoningEffort: provider.reasoningEffort, reasoningStyle: provider.reasoningStyle, thoughtSignatures: provider.thoughtSignatures, autoToolChoiceOnly: provider.autoToolChoiceOnly, reportsCost: provider.reportsCost });
   }
 }
 
@@ -627,7 +835,9 @@ export function mergeConfig(override: Partial<ModelConfig> | null, keys: Map<str
         : undefined);
     if (!base) continue;
     const known = new Set(base.models.map((model) => model.id));
-    const discovered = (key.models ?? []).filter((id) => !known.has(id)).map((id) => ({ id, label: id }));
+    // A model the provider's list described brings its window, its tools and its price along (discover.ts); one it
+    // only named is estimated from its name, as before.
+    const discovered = (key.models ?? []).filter((id) => !known.has(id)).map((id) => ({ id, label: id, ...key.modelFacts?.[id] }));
     // The owner said this key is on a free tier (or that it is not): that decides price and the free mode for this tenant.
     const tier: Partial<ProviderConfig> = key.freeTier === true ? { free: "all", paid: false } : key.freeTier === false ? { free: undefined, paid: true } : {};
     providers[key.providerId] = { ...base, ...tier, models: [...base.models, ...discovered] };

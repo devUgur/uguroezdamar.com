@@ -60,7 +60,7 @@ function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 }
 
-interface SettingsInput {
+export interface SettingsInput {
   model: { provider: string; model: string } | null;
   effort: Effort | null;
   maxSteps: number | null;
@@ -85,22 +85,31 @@ export async function handleAgentSettings(request: Request, env: Env, caller: Ca
   } catch {
     return json({ error: "Ungültiger JSON-Body." }, 400);
   }
+  const saved = await saveAgentSettings(env, caller, agentId, input);
+  return "error" in saved ? json({ error: saved.error }, saved.status) : json(saved.settings);
+}
+
+/**
+ * Checks and stores the settings of one agent, if nobody changed them since `input.version`. One function for the
+ * owner's form and his word to the Assistent (tools/authority.ts, team_settings).
+ */
+export async function saveAgentSettings(env: Env, caller: Caller, agentId: string, input: Partial<SettingsInput>): Promise<{ settings: AgentSettings } | { error: string; status: number }> {
   const current = await loadAgentSettings(env, caller.tenantId, agentId);
-  if (input.version !== current.version) return json({ error: "Die Einstellungen wurden zwischenzeitlich geändert. Bitte neu laden." }, 409);
+  if (input.version !== current.version) return { error: "Die Einstellungen wurden zwischenzeitlich geändert. Bitte neu laden.", status: 409 };
 
   const model = input.model ?? null;
   if (model) {
     const router = await ModelRouter.load(env, caller.tenantId);
-    if (!router.usable(model)) return json({ error: "Dieses Modell bietet der Anbieter nicht an oder es ist kein Schlüssel hinterlegt." }, 400);
+    if (!router.usable(model)) return { error: "Dieses Modell bietet der Anbieter nicht an oder es ist kein Schlüssel hinterlegt.", status: 400 };
   }
   const effort = input.effort ?? null;
-  if (effort !== null && !EFFORTS.includes(effort)) return json({ error: "Denkaufwand: low, medium oder high." }, 400);
+  if (effort !== null && !EFFORTS.includes(effort)) return { error: "Denkaufwand: low, medium oder high.", status: 400 };
   const maxSteps = input.maxSteps ?? null;
   if (maxSteps !== null && (!Number.isInteger(maxSteps) || maxSteps < STEP_RANGE.min || maxSteps > STEP_RANGE.max)) {
-    return json({ error: `Schritte je Lauf: ${STEP_RANGE.min} bis ${STEP_RANGE.max}.` }, 400);
+    return { error: `Schritte je Lauf: ${STEP_RANGE.min} bis ${STEP_RANGE.max}.`, status: 400 };
   }
   const budget = input.dailyBudgetUsd ?? null;
-  if (budget !== null && (!Number.isFinite(budget) || budget < 0 || budget > BUDGET_MAX_USD)) return json({ error: `Tagesbudget: 0 bis ${BUDGET_MAX_USD} $.` }, 400);
+  if (budget !== null && (!Number.isFinite(budget) || budget < 0 || budget > BUDGET_MAX_USD)) return { error: `Tagesbudget: 0 bis ${BUDGET_MAX_USD} $.`, status: 400 };
 
   const result = await env.DB.prepare(
     `INSERT INTO agent_settings (tenant_id, agent_id, model_provider, model, reasoning_effort, max_steps, daily_budget_usd, version, updated_by)
@@ -112,7 +121,7 @@ export async function handleAgentSettings(request: Request, env: Env, caller: Ca
   )
     .bind(caller.tenantId, agentId, model?.provider ?? null, model?.model ?? null, effort, maxSteps, budget, caller.actor, current.version)
     .run();
-  if (!(result.meta.changes ?? 0)) return json({ error: "Die Einstellungen wurden zwischenzeitlich geändert. Bitte neu laden." }, 409);
+  if (!(result.meta.changes ?? 0)) return { error: "Die Einstellungen wurden zwischenzeitlich geändert. Bitte neu laden.", status: 409 };
   const saved = await loadAgentSettings(env, caller.tenantId, agentId);
   await emit(env, {
     tenantId: caller.tenantId,
@@ -120,5 +129,5 @@ export async function handleAgentSettings(request: Request, env: Env, caller: Ca
     type: "organization_updated",
     data: { scope: "settings", entityId: agentId, version: saved.version, by: caller.actor, before: current, after: saved },
   }).catch((error) => console.error("settings event failed", error));
-  return json(saved);
+  return { settings: saved };
 }

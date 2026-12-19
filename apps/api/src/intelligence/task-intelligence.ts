@@ -7,6 +7,12 @@ export type Risk = typeof RISKS[number];
 export const UNCERTAINTIES = ["low", "medium", "high"] as const;
 export type Uncertainty = typeof UNCERTAINTIES[number];
 export const MODEL_TIERS = ["T0", "T1", "T2", "T3", "T4"] as const;
+
+/** The class one above, for a ticket that came back from QA or ended a round without a result (E11); T4 stays T4. */
+export function tierAbove(tier: string | null | undefined): string {
+  const index = MODEL_TIERS.indexOf((tier ?? "T2") as (typeof MODEL_TIERS)[number]);
+  return MODEL_TIERS[Math.min((index < 0 ? 2 : index) + 1, MODEL_TIERS.length - 1)]!;
+}
 export type ModelTier = typeof MODEL_TIERS[number];
 export const REASONING_LEVELS = ["low", "medium", "high"] as const;
 export type ReasoningLevel = typeof REASONING_LEVELS[number];

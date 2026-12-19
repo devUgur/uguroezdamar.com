@@ -1,6 +1,8 @@
 import { cn } from "@ugur/core";
+import { ThreadLink } from "./ThreadLink";
 import type { ActivityLine } from "./useLiveRun";
 import { TypedText } from "./TypedText";
+import { toolWords } from "../transcript/toolWords";
 
 interface RunActivityProps {
   /** What was just sent and is not in the stored history yet. */
@@ -13,6 +15,19 @@ interface RunActivityProps {
 }
 
 const MARK: Record<ActivityLine["state"], string> = { running: "…", ok: "✓", failed: "✗", note: "", said: "" };
+
+/** One step of the run in the owner's words: what the tool does and what it is about, not its name and JSON. */
+function ToolLine({ line }: { line: ActivityLine }) {
+  const words = toolWords(line.label, line.detail);
+  return (
+    <li className={cn(line.state === "failed" && "text-destructive")}>
+      <span>
+        {MARK[line.state]} {words.label}
+      </span>
+      {words.detail ? <span className="block truncate opacity-70">{words.detail}</span> : null}
+    </li>
+  );
+}
 
 /** Lines in the order they came, tools and remarks that follow each other as one block. */
 function blocks(lines: ActivityLine[]): (ActivityLine | ActivityLine[])[] {
@@ -48,14 +63,17 @@ export function RunActivity({ pending, lines, running, status, compact = false }
               line.state === "note" ? (
                 <li key={line.key} className="font-sans text-sm text-foreground/80">
                   {line.label}
+                  {line.threadId ? (
+                    <>
+                      {" · "}
+                      <ThreadLink threadId={line.threadId} className="underline underline-offset-2">
+                        öffnen
+                      </ThreadLink>
+                    </>
+                  ) : null}
                 </li>
               ) : (
-                <li key={line.key} className={cn(line.state === "failed" && "text-destructive")}>
-                  <span>
-                    {MARK[line.state]} {line.label}
-                  </span>
-                  {line.detail ? <span className="block truncate opacity-70">{line.detail}</span> : null}
-                </li>
+                <ToolLine key={line.key} line={line} />
               ),
             )}
           </ol>

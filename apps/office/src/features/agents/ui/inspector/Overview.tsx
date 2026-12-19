@@ -3,8 +3,7 @@
 import Link from "next/link";
 import { memo, type ReactNode } from "react";
 import { cn } from "@ugur/core";
-import { ActivityIcon, ChartColumnIcon, ChevronRightIcon, CircleCheckIcon, LightbulbIcon, ListTodoIcon, MonitorIcon, ShieldCheckIcon, SlidersHorizontalIcon, type LucideIcon } from "lucide-react";
-import { Badge } from "@ugur/ui";
+import { ActivityIcon, ChartColumnIcon, ChevronRightIcon, LightbulbIcon, ListTodoIcon, MonitorIcon, ShieldCheckIcon, SlidersHorizontalIcon, type LucideIcon } from "lucide-react";
 import { usd } from "@/src/lib/format";
 import type { AgentSummary, OfficeBoard, OfficeScope } from "../../types";
 import { COLUMNS, type StatusCounts } from "../board/board";
@@ -13,9 +12,9 @@ import { phaseOf } from "../initiatives/phase";
 import { ACTIVITY_LABEL, type AgentLiveState } from "../office/agentState";
 import { LEVEL_LABEL } from "../office/autonomy";
 import { groupTitle, Panel, rowButton, rowList } from "./frame";
-import type { OwnerItem, OwnerTarget } from "./needsOwner";
-import { openThread } from "../chat/ThreadLink";
+import type { OwnerItem } from "./needsOwner";
 import { RunningNow } from "./RunningNow";
+import { WaitingList } from "./WaitingList";
 import type { Selection } from "./selection";
 
 interface OverviewProps {
@@ -31,38 +30,6 @@ interface OverviewProps {
   states: Record<string, AgentLiveState>;
   onSelect: (selection: Selection) => void;
   onPick: (personId: string) => void;
-}
-
-const SHOWN = 5;
-
-function Waiting({ items, onSelect }: { items: OwnerItem[]; onSelect: (selection: Selection) => void }) {
-  const open = (target: OwnerTarget) => (target.kind === "thread" ? openThread(target.id) : onSelect(target));
-  if (!items.length) {
-    return (
-      <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <CircleCheckIcon aria-hidden className="size-4" />
-        Nichts wartet auf dich.
-      </p>
-    );
-  }
-  return (
-    <section aria-labelledby="inspector-waiting" className="flex flex-col gap-2">
-      <h3 id="inspector-waiting" className={cn(groupTitle, "flex items-center gap-2")}>
-        Wartet auf dich <Badge variant="destructive">{items.length}</Badge>
-      </h3>
-      <ul className={rowList}>
-        {items.slice(0, SHOWN).map((item) => (
-          <li key={item.key}>
-            <button type="button" onClick={() => open(item.target)} className={rowButton}>
-              <span className="line-clamp-2 text-sm">{item.title}</span>
-              <span className="text-xs text-destructive">{item.reason}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      {items.length > SHOWN ? <p className="text-xs text-muted-foreground">und {items.length - SHOWN} weitere</p> : null}
-    </section>
-  );
 }
 
 interface AreaProps {
@@ -104,10 +71,18 @@ export const Overview = memo(function Overview({ title, scope, board, counts, wa
 
   return (
     <Panel title="Überblick" kicker={title}>
-      <Waiting items={waiting} onSelect={onSelect} />
+      <WaitingList items={waiting} scope={scope} agents={agents} onSelect={onSelect} />
       <RunningNow board={board} scope={scope} agents={agents} onSelect={onSelect} />
 
-      <ul aria-label="Bereiche" className={rowList}>
+      <section aria-labelledby="inspector-areas" className="flex flex-col gap-2">
+        <div className="flex flex-col gap-0.5">
+          <h3 id="inspector-areas" className={groupTitle}>
+            Bereiche
+          </h3>
+          {/* How the office hangs together, so every notice above has a place to come from. */}
+          <p className="text-xs text-muted-foreground">Ein Projekt hat Vorhaben, ein Vorhaben wird zu Tickets, Agenten arbeiten die Tickets ab. Was sie nicht allein dürfen oder wissen, landet oben bei dir.</p>
+        </div>
+      <ul className={rowList}>
         <Area
           icon={ListTodoIcon}
           title="Arbeit"
@@ -122,6 +97,7 @@ export const Overview = memo(function Overview({ title, scope, board, counts, wa
         <Area icon={ActivityIcon} title="Verlauf" text="Jeder Schritt aller Agenten, live, mit Tokens" onOpen={() => onSelect({ kind: "activity" })} />
         <Area icon={ChartColumnIcon} title="Verbrauch heute" text={spend && usage ? `${spend.calls} Aufrufe · ${usage.running} Läufe aktiv` : "nicht lesbar"} value={spend ? usd(spend.costUsd) : "–"} onOpen={() => onSelect({ kind: "usage" })} />
       </ul>
+      </section>
 
       <section aria-labelledby="inspector-team" className="flex flex-col gap-2">
         <h3 id="inspector-team" className={groupTitle}>

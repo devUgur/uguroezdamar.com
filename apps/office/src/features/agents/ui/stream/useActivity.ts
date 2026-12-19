@@ -53,7 +53,9 @@ export function useActivity({ agentId, seatId, personId, projectId = null }: Act
     () =>
       feed?.subscribe({
         onEvent: (event, speaker) => {
-          if (!event.agentId || (agentId && event.agentId !== agentId) || (personId && speaker !== personId) || (projectId && event.projectId !== projectId)) return;
+          // The autopilot works for a project, not as anyone: only everybody's history shows it.
+          const autopilot = event.type === "autopilot" && !agentId && !seatId;
+          if ((!event.agentId && !autopilot) || (agentId && event.agentId !== agentId) || (personId && speaker !== personId) || (projectId && event.projectId !== projectId)) return;
           setEvents((known) => mergeEvents(known, [event]));
           const { threadId } = event;
           if (threadId && endsWriting(event.type, event.data ?? {})) setWriting((current) => Object.fromEntries(Object.entries(current).filter(([id]) => id !== threadId)));
@@ -61,10 +63,17 @@ export function useActivity({ agentId, seatId, personId, projectId = null }: Act
         onDelta: (delta, speaker) => {
           const { threadId } = delta;
           if (!threadId || (agentId && delta.agentId !== agentId) || (personId && speaker !== personId)) return;
-          setWriting((current) => ({ ...current, [threadId]: (current[threadId] ?? "") + delta.text }));
+          setWriting((current) => ({ ...current, [threadId]: (delta.reset ? "" : (current[threadId] ?? "")) + delta.text }));
+        },
+        // Whatever came while the socket was down is in the newest stored page.
+        onResync: () => {
+          loadActivity({ agentId, seatId, projectId }).then(
+            (page) => setEvents((known) => mergeEvents(known, page)),
+            (error: unknown) => console.error("activity catch-up failed", error),
+          );
         },
       }),
-    [feed, agentId, personId, projectId],
+    [feed, agentId, seatId, personId, projectId],
   );
 
   const loadOlder = useCallback(async () => {

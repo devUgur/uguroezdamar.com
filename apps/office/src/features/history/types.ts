@@ -95,3 +95,119 @@ export interface HistoryView {
   canManage: boolean;
   error: string | null;
 }
+
+/* The code of the project's repositories, live from GitHub (apps/api/src/trace/browse.ts). */
+
+export interface CodeRepository {
+  repo: string;
+  role: string | null;
+  primary: boolean;
+  visibility: "private" | "public";
+  defaultBranch: string;
+}
+
+export interface CodeBranch {
+  name: string;
+  sha: string;
+  protected: boolean;
+}
+
+export interface TreeEntry {
+  path: string;
+  type: "blob" | "tree" | "commit";
+  size: number | null;
+}
+
+export interface CodeTree {
+  repo: string;
+  ref: string;
+  /** The commit the tree was read at. */
+  sha: string;
+  entries: TreeEntry[];
+  truncated: boolean;
+}
+
+export interface CodeBlob {
+  path: string;
+  sha: string;
+  size: number;
+  text: string | null;
+  note: string | null;
+  /** A data URL for an image file. */
+  image: string | null;
+  url: string | null;
+}
+
+export interface CodeCommit {
+  sha: string;
+  subject: string;
+  body: string;
+  author: string;
+  login: string | null;
+  /** Seconds since the epoch. */
+  at: number;
+  parents: string[];
+  url: string | null;
+}
+
+export interface CodeHistory {
+  commits: CodeCommit[];
+  page: number;
+  more: boolean;
+}
+
+export interface ComparedFile {
+  path: string;
+  previousPath: string | null;
+  status: string;
+  additions: number;
+  deletions: number;
+  patch: string | null;
+  note: string | null;
+}
+
+export interface Comparison {
+  base: string;
+  head: string;
+  status: string;
+  ahead: number;
+  behind: number;
+  commits: CodeCommit[];
+  files: ComparedFile[];
+  truncated: boolean;
+  url: string | null;
+}
+
+/** Where the code view stands, as in the URL. */
+export interface CodeLocation {
+  repo: string;
+  ref: string;
+  /** "" is the root. */
+  path: string;
+}
+
+export interface CodeView {
+  projectId: string;
+  projectName: string;
+  repositories: CodeRepository[];
+  branches: CodeBranch[];
+  location: CodeLocation;
+  tree: CodeTree | null;
+  /** The file at `path`, or the README of the folder at `path`. */
+  blob: CodeBlob | null;
+  /** The commits that touched `path` (a file), newest first. */
+  history: CodeHistory | null;
+  error: string | null;
+}
+
+export interface CompareView {
+  projectId: string;
+  projectName: string;
+  repositories: CodeRepository[];
+  branches: CodeBranch[];
+  repo: string;
+  base: string;
+  head: string;
+  comparison: Comparison | null;
+  error: string | null;
+}

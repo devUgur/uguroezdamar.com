@@ -19,7 +19,19 @@ import { ToolInputError, type ToolContext } from "../apps/api/src/tools/port.ts"
 // it himself, and lost his writing tools for it: 15,054.
 // +work_amend (05.12.2026), only in conversations: an answer of Ugur goes into the running ticket or initiative instead
 // of a new initiative; with separate on initiative_start and delegate: 15,885.
-const SPEC_BUDGET_CHARS = 15_950;
+// +serves and enabler on each ticket of plan_submit (Planungs-Pipeline PL4, 08.12.2026): 15,971.
+// +project_manage and approvals_decide (ADR 0073, 12.12.2026), only in the Assistent's conversations and only while the
+// owner's mandate is on: he manages projects and decides the team's approvals on Ugur's word, one tool with an action
+// instead of seven: 17,315. +ticket_control and the release action, under the same conditions: 17,910.
+// +team_settings, likewise.
+// +claims on each ticket of plan_submit and of a patch (hardening plan H5a, 12.12.2026): 19,076.
+// +fromLine of repo_read_file (audit, 12.12.2026): reading in sections, so a result is never cut in the middle.
+// +skill_read (ADR 0068, O7c, 13.12.2026), every role: a skill's text comes on demand instead of standing in a prompt.
+// +ci_logs, repo_diff, ref of repo_search_code and edits of repo_commit_files (efficiency plan E17, 14.12.2026): why the
+// CI is red, a diff before there is a pull request, and a change without resending the whole file; measured 20,323.
+// +report_submit and patch_submit (audit 16.12.2026, C1), each only in its own step: the result as checked arguments
+// instead of a JSON block in text; the patch's schema replaces the form the review's prompt spelled out: 23,822.
+const SPEC_BUDGET_CHARS = 23_840;
 
 describe("tool contract", () => {
   it("every registered tool is defined with a schema and a unique name", () => {
@@ -51,7 +63,8 @@ describe("tool contract", () => {
     expect(toolByName("repo_read_file")!.check?.({})).toBe('Argument "path" fehlt.');
     expect(toolByName("repo_read_file")!.check?.({ path: "  " })).toBe('Argument "path" fehlt oder ist leer.');
     expect(toolByName("repo_list_pull_requests")!.check?.({ state: "merged" })).toBe('Argument "state": erlaubt ist open, closed, all.');
-    expect(toolByName("ask_owner")!.check?.({ questions: [{ why: "x" }] })).toBe('Argument "questions[0].question" fehlt.');
+    // The problem comes with the form of the argument it is in (efficiency plan E9).
+    expect(toolByName("ask_owner")!.check?.({ questions: [{ why: "x" }] })).toBe('Argument "questions[0].question" fehlt. Form von "questions": [{"question":"…","why":"…"}]');
   });
 
   it("treats null as left out and coerces numbers the model sends as text", async () => {

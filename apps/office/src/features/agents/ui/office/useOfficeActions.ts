@@ -7,6 +7,7 @@ import type { AgentAction, PersonFacts } from "../hud/AgentActions";
 import type { AgentTab, Selection } from "../inspector/selection";
 import type { CameraApi } from "../world/CameraRig";
 import type { OfficeSimulation } from "../../world/simulation";
+import type { WaitReason } from "../../../../lib/wait";
 import type { AgentLiveState } from "./agentState";
 import { agentIdOf, seatOf } from "./seats";
 
@@ -16,6 +17,8 @@ interface OfficeActionsInput {
   seats: Seat[];
   absent: readonly string[];
   tickets: Readonly<Record<string, Ticket>>;
+  /** Why whoever is free has no work, by person (reasons.ts). */
+  reasons: Readonly<Record<string, WaitReason>>;
   selectedId: string | null;
   simulation: OfficeSimulation;
   camera: RefObject<CameraApi | null>;
@@ -30,18 +33,19 @@ interface OfficeActionsInput {
 }
 
 /** Everything one can do with the people of the office, the same from the world, the team menu and the inspector. */
-export function useOfficeActions({ people, states, seats, absent, tickets, selectedId, simulation, camera, follow, select, show, showTickets }: OfficeActionsInput) {
+export function useOfficeActions({ people, states, seats, absent, tickets, reasons, selectedId, simulation, camera, follow, select, show, showTickets }: OfficeActionsInput) {
   const team = useMemo(
     () =>
       people.map((person): PersonFacts => ({
         person,
         activity: states[person.id]?.activity ?? "idle",
+        reason: (states[person.id]?.activity ?? "idle") === "idle" && !absent.includes(person.id) ? (reasons[person.id] ?? null) : null,
         absent: absent.includes(person.id),
         ticket: tickets[person.id] ?? null,
         seat: seatOf(seats, person.id),
         selected: person.id === selectedId,
       })),
-    [people, states, absent, tickets, seats, selectedId],
+    [people, states, absent, tickets, seats, reasons, selectedId],
   );
 
   /** The camera goes to somebody and stays with them; nobody sits at an offline seat, so it goes to the empty desk. */

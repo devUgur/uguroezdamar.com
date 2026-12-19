@@ -6,8 +6,17 @@ on:
   # Every pull request, also one stacked on another branch.
   pull_request:
 
+# A newer push to the same branch or pull request makes the older run pointless.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validate:
+    # The release pull request dev -> main tests the commit the push to dev has just tested: main only ever
+    # changes by merging dev, so its merge result is that commit. The push run's `validate` on the same commit
+    # is the check the ruleset of main asks for. Every other pull request (agent/... -> dev) runs as before.
+    if: github.event_name != 'pull_request' || github.head_ref != 'dev'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

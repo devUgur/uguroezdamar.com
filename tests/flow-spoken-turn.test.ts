@@ -116,7 +116,7 @@ describe("a spoken turn", () => {
     expect(system(model.calls.at(-1))).not.toContain(voiceRule());
   });
 
-  it("leaves a typed conversation as it was: the talk model's words are held back", async () => {
+  it("streams a typed conversation's talk model, and withdraws its words when the role's model takes the step", async () => {
     const h = setup();
     const threadId = await thread(h);
     model.talk = "tool";
@@ -124,8 +124,13 @@ describe("a spoken turn", () => {
     await say(h, threadId, { text: "Was machst du gerade?" });
     expect(model.calls.map((call) => call.alias)).toEqual(["talk", "coder"]);
     expect(system(model.calls[0])).not.toContain(voiceRule());
-    expect(h.live.join("\n")).not.toContain("Moin, ich schau kurz nach.");
-    expect(h.live.join("\n")).toContain("Stark");
+    const live = h.live.join("\n");
+    // The announcement streamed, then a reset withdraws it, then the role's model streams its own words.
+    const said = live.indexOf("Moin, ich schau kurz nach.");
+    const reset = live.indexOf('\\"reset\\":true');
+    expect(said).toBeGreaterThanOrEqual(0);
+    expect(reset).toBeGreaterThan(said);
+    expect(live.indexOf("Stark", reset)).toBeGreaterThan(reset);
   });
 
   it("says the talk model's first words at once, and the role's model works without saying its own", async () => {

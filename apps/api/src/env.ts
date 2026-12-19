@@ -98,6 +98,8 @@ export interface Env {
    * kept in Infisical (prod). Losing it makes stored keys unreadable; they then have to be entered again.
    */
   PROVIDER_KEYS_SECRET?: string;
+  /** The secret before a rotation (ADR 0076): read with it, never write. Set only while rows are being re-sealed. */
+  PROVIDER_KEYS_SECRET_PREVIOUS?: string;
   /** Key of the vLLM servers on Modal (apps/api/modal/llm.py); same value as the Modal secret uguroezdamar-llm. */
   MODAL_LLM_API_KEY?: string;
   /** Signs the tickets of spoken conversations; same value as the Modal secret uguroezdamar-voice. */

@@ -4,6 +4,7 @@ import { appConfigured, GithubAccessError, installations } from "../github/app.t
 import { githubToken, personalToken } from "../github/credentials.ts";
 import { allowedOwnersFor } from "../github/tenants.ts";
 import { OWNER_TENANT } from "../tenancy.ts";
+import { startGuided } from "../work/start-guided.ts";
 
 const API = "https://api.github.com";
 const REPO_NAME = /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/;
@@ -179,6 +180,7 @@ export async function registerProject(env: Env, tenantId: string, fullName: stri
     await recordPrimary(env, tenantId, id, repo, null);
     // Its key (ADR 0062) from the name at once, so the first ticket already reads KEY-1.
     await ensureProjectKeys(env, tenantId);
+    await startGuided(env, tenantId, id);
     return { id, created: true };
   }
   throw new ProjectError("Kein freier Projektname gefunden.", 409);

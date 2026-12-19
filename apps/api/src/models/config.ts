@@ -1,3 +1,4 @@
+import { CLAUDE } from "./claude-versions.ts";
 import type { ModelPrice, OffPeak } from "./pricing.ts";
 
 /**
@@ -35,10 +36,11 @@ export interface CatalogModel extends Partial<ModelPrice> {
 
 /**
  * Which models of a provider cost nothing: all of them (a free tier such as NVIDIA's API catalog or Workers AI's daily
- * allotment), or those whose id ends in a suffix (OpenRouter's ":free"). Free decides the price (0 $) and whether the
- * automatic free mode may use the model. A price of 0 alone is not free: Modal's own GPUs bill per second.
+ * allotment), those whose id ends in a suffix (OpenRouter's ":free"), or a named few (Z.ai's flash models). Free decides
+ * the price (0 $) and whether the automatic free mode may use the model. A price of 0 alone is not free: Modal's own GPUs
+ * bill per second.
  */
-export type FreeRule = "all" | { suffix: string };
+export type FreeRule = "all" | { suffix: string } | { ids: readonly string[] };
 
 export interface ProviderConfig {
   /** Which adapter speaks to it: the OpenAI chat format, Anthropic's Messages API, or the Workers AI binding. */
@@ -80,8 +82,25 @@ export interface ProviderConfig {
   free?: FreeRule;
   /** How thinking effort is sent: OpenAI's `reasoning_effort` (see reasoningEffort) or OpenRouter's `reasoning.effort`. */
   reasoningStyle?: "openai" | "openrouter";
+  /** The provider names the cost of each call in its answer (`usage.cost` in USD); the ledger books that, not a list price. */
+  reportsCost?: boolean;
   /** False: never chosen by automatic routing, only when picked by name (own GPUs with cold starts). */
   autoRoute?: boolean;
+  /**
+   * Rate limits count per model, not per account (Gemini: requests per day per project and model). A 429 of one model
+   * then says nothing about the next, and does not take the provider out of the step.
+   */
+  limitsPerModel?: boolean;
+  /**
+   * Thinking models want each tool call's thought signature back on the next turn (Gemini 3:
+   * `extra_content.google.thought_signature`); without one they refuse the request with 400.
+   */
+  thoughtSignatures?: boolean;
+  /**
+   * The provider knows only tool_choice "auto" (Z.ai). A step that must answer without a tool then goes out without the
+   * tools instead of with "none", which it would refuse.
+   */
+  autoToolChoiceOnly?: boolean;
 }
 
 /** Assumed price of a paid model without a known price: deliberately high, so an unknown model cannot run up a bill. */
@@ -120,9 +139,9 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
       apiKeySecret: "ANTHROPIC_API_KEY",
       models: [
         // Prices of 01.12.2026 (platform.claude.com/docs/en/about-claude/pricing); cache writes at the five-minute rate.
-        { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", note: "Standard für Agenten", inputUsdPerM: 2, outputUsdPerM: 10, cacheReadUsdPerM: 0.1, cacheWriteUsdPerM: 2.5 },
-        { id: "claude-opus-5-5", label: "Claude Opus 5.5", note: "für schwierige Aufgaben", inputUsdPerM: 4, outputUsdPerM: 20, cacheReadUsdPerM: 0.2, cacheWriteUsdPerM: 5 },
-        { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", note: "schnell und günstig", inputUsdPerM: 0.1, outputUsdPerM: 0.5, cacheReadUsdPerM: 0.01, cacheWriteUsdPerM: 0.125, longContext: { aboveTokens: 100_000, factor: 5 } },
+        { ...CLAUDE.sonnet, note: "Standard für Agenten", inputUsdPerM: 2, outputUsdPerM: 10, cacheReadUsdPerM: 0.1, cacheWriteUsdPerM: 2.5 },
+        { ...CLAUDE.opus, note: "für schwierige Aufgaben", inputUsdPerM: 4, outputUsdPerM: 20, cacheReadUsdPerM: 0.2, cacheWriteUsdPerM: 5 },
+        { ...CLAUDE.haiku, note: "schnell und günstig", inputUsdPerM: 0.1, outputUsdPerM: 0.5, cacheReadUsdPerM: 0.01, cacheWriteUsdPerM: 0.125, longContext: { aboveTokens: 100_000, factor: 5 } },
       ],
     },
     openai: {
@@ -260,6 +279,10 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
       baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
       gatewayPath: "google-ai-studio/v1beta/openai",
       apiKeySecret: "GEMINI_API_KEY",
+      // 07.12.2026: a 429 of a model without free quota took all of Gemini out of the step, and a missing thought
+      // signature failed every step after the first tool call (400); see models/openai-compatible.ts.
+      limitsPerModel: true,
+      thoughtSignatures: true,
       reasoningEffort: true,
       free: "all",
     },
@@ -279,7 +302,6 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
       apiKeySecret: "NVIDIA_API_KEY",
       models: [
         { id: "moonshotai/kimi-k2-instruct", label: "Kimi K2", note: "stark mit Werkzeugen" },
-        { id: "qwen/qwen3-coder-480b-a35b-instruct", label: "Qwen3 Coder 480B", note: "Code" },
         { id: "openai/gpt-oss-120b", label: "gpt-oss 120B", note: "denkt nach" },
         { id: "meta/llama-3.3-70b-instruct", label: "Llama 3.3 70B", note: "schnell, solide" },
       ],
@@ -296,6 +318,39 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
       baseUrl: "https://api.cerebras.ai/v1",
       apiKeySecret: "CEREBRAS_API_KEY",
       models: [],
+    },
+    // Z.ai (Zhipu), the GLM models, list prices of 08.12.2026 (docs.z.ai/guides/overview/pricing). Three flash models
+    // cost nothing; the rest is billed. The API has no GET /models, so the catalog stands here. Its terms exclude
+    // training on API content except for abuse and safety: counted as evaluating, as for the other Chinese providers.
+    // Not the Coding Plan: that one may only be used from Z.ai's supported tools and runs as a coder on a machine
+    // (nodes/port.ts, "zai").
+    zai: {
+      kind: "openai-compatible",
+      label: "Z.ai (GLM)",
+      shortLabel: "GLM",
+      description: "GLM-Modelle von Z.ai; GLM-4.7-Flash, GLM-4.5-Flash und GLM-4.6V-Flash sind kostenlos. Ein Schlüssel der normalen API (nicht des Coding Plans) genügt.",
+      trainsOnData: true,
+      paid: true,
+      keyUrl: "https://z.ai/manage-apikey/apikey-list",
+      baseUrl: "https://api.z.ai/api/paas/v4",
+      apiKeySecret: "ZAI_API_KEY",
+      free: { ids: ["glm-4.7-flash", "glm-4.5-flash", "glm-4.6v-flash"] },
+      // tool_choice takes only "auto" (docs.z.ai, chat completion); the free flash models allow few requests at a time
+      // each, so a 429 of one says nothing about the next.
+      autoToolChoiceOnly: true,
+      limitsPerModel: true,
+      unknownModelPrice: { inputUsdPerM: 1.4, outputUsdPerM: 4.4, cacheReadUsdPerM: 0.26 },
+      models: [
+        { id: "glm-4.7-flash", label: "GLM-4.7-Flash", note: "kostenlos", inputUsdPerM: 0, outputUsdPerM: 0, quality: 0.72 },
+        { id: "glm-4.5-flash", label: "GLM-4.5-Flash", note: "kostenlos", inputUsdPerM: 0, outputUsdPerM: 0, quality: 0.62 },
+        { id: "glm-4.6v-flash", label: "GLM-4.6V-Flash", note: "kostenlos, liest Bilder", inputUsdPerM: 0, outputUsdPerM: 0, quality: 0.55 },
+        { id: "glm-5.4", label: "GLM-5.4", note: "stärkstes, 1 Mio. Kontext", inputUsdPerM: 1.4, outputUsdPerM: 4.4, cacheReadUsdPerM: 0.26, context: 1_000_000, quality: 0.88 },
+        { id: "glm-5.3", label: "GLM-5.3", inputUsdPerM: 1.4, outputUsdPerM: 4.4, cacheReadUsdPerM: 0.26, context: 1_000_000, quality: 0.86 },
+        { id: "glm-5.3-flash", label: "GLM-5.3-Flash", note: "günstig, schnell", inputUsdPerM: 0.15, outputUsdPerM: 0.5, cacheReadUsdPerM: 0.03, context: 1_000_000, quality: 0.78 },
+        { id: "glm-5", label: "GLM-5", inputUsdPerM: 1, outputUsdPerM: 3.2, cacheReadUsdPerM: 0.2, context: 200_000 },
+        { id: "glm-4.7", label: "GLM-4.7", inputUsdPerM: 0.6, outputUsdPerM: 2.2, cacheReadUsdPerM: 0.11, context: 200_000 },
+        { id: "glm-4.5-air", label: "GLM-4.5-Air", note: "günstig", inputUsdPerM: 0.2, outputUsdPerM: 1.1, cacheReadUsdPerM: 0.03, quality: 0.72 },
+      ],
     },
     openrouter: {
       kind: "openai-compatible",
@@ -314,6 +369,8 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
       free: { suffix: ":free" },
       reasoningEffort: true,
       reasoningStyle: "openrouter",
+      // Every answer carries usage.cost in credits, one credit is one US dollar (openrouter.ai/docs/use-cases/usage-accounting).
+      reportsCost: true,
     },
     // Own GPUs on Modal (apps/api/modal/llm.py), billed per second and idle at zero. Never part of
     // an alias chain: only used when a thread picks one of these models explicitly.
@@ -367,19 +424,19 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
   aliases: {
     // Planning runs rarely and decides everything after it (ADR 0058, B3): the strongest model first.
     "planner-strong": [
-      { provider: "anthropic", model: "claude-opus-5-5" },
-      { provider: "anthropic", model: "claude-sonnet-5-5" },
+      { provider: "anthropic", model: CLAUDE.opus.id },
+      { provider: "anthropic", model: CLAUDE.sonnet.id },
       { provider: "gemini", model: "gemini-flash-latest" },
       { provider: "workers-ai", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
     ],
     "chef-smart": [
-      { provider: "anthropic", model: "claude-sonnet-5-5" },
+      { provider: "anthropic", model: CLAUDE.sonnet.id },
       { provider: "gemini", model: "gemini-flash-latest" },
       { provider: "gemini", model: "gemini-3.5-flash-lite" },
       { provider: "workers-ai", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
     ],
     coder: [
-      { provider: "anthropic", model: "claude-sonnet-5-5" },
+      { provider: "anthropic", model: CLAUDE.sonnet.id },
       { provider: "gemini", model: "gemini-flash-latest" },
       { provider: "gemini", model: "gemini-3.5-flash-lite" },
       { provider: "workers-ai", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
@@ -388,12 +445,12 @@ export const DEFAULT_MODEL_CONFIG: ModelConfig = {
     // with text and not with a tool. DeepSeek only where the data policy allows it; private content goes to Haiku.
     [TALK_ALIAS]: [
       { provider: "deepseek", model: "deepseek-flash" },
-      { provider: "anthropic", model: "claude-haiku-5-5" },
+      { provider: "anthropic", model: CLAUDE.haiku.id },
       { provider: "gemini", model: "gemini-3.5-flash-lite" },
       { provider: "workers-ai", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
     ],
     "worker-cheap": [
-      { provider: "anthropic", model: "claude-haiku-5-5" },
+      { provider: "anthropic", model: CLAUDE.haiku.id },
       { provider: "gemini", model: "gemini-3.5-flash-lite" },
       { provider: "workers-ai", model: "@cf/meta/llama-3.1-8b-instruct-fast" },
     ],

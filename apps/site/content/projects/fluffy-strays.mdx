@@ -1,0 +1,74 @@
+---
+# Draft, not approved by the owner yet. Started in 2023, public site rebuilt as a demo in 2026. All animals are made up.
+title: Fluffy Strays
+summary: A site for sponsoring stray animals, started in 2023 with Vue and Express and rebuilt in 2026 as a Next.js demo in which six drawn strays wake up when they match what you like.
+category: Community website
+status: active
+role: Freelance web developer
+contributions:
+  - Built version 0.1 in 2023, alone, with a Vue 3 front end and an Express and MongoDB back end for accounts and animals.
+  - Rebuilt the public site in 2026 around one question, which animal suits you, and tied the sponsorship request to the answer.
+  - Replaced photos, videos and icons of unclear origin with one SVG component that draws every animal from its data.
+featured: false
+displayOrder: 70
+draft: true
+technologies:
+  - TypeScript
+  - Next.js
+  - React
+  - Tailwind CSS
+  - Cloudflare Workers
+  - Vue 3 (2023)
+  - Express (2023)
+  - MongoDB (2023)
+period:
+  from: 2023
+  to: 2026
+links:
+  live: https://fluffy-strays-demo-dev.uguroezdamar.workers.dev
+  github: https://github.com/devUgur/Fluffy-Strays
+repositoryVisibility: public
+updatedAt: 2026-12-15
+---
+
+## Challenge
+
+People rarely sponsor "stray animals". They sponsor one animal they have met. The 2023 site opened
+with changing background pictures and the goals of the project, and the animals came further down,
+each with a name, a picture and placeholder text.
+
+## The 2023 version
+
+Version 0.1 was a front end and a back end of my own:
+
+- **Front end:** Vue 3 with Vuex, Vue Router and GSAP, a public site and an admin area with guarded routes.
+- **Back end:** Express with MongoDB and Mongoose: sign-up and sign-in with JWT, profiles, and animals with uploaded pictures, validated with Joi.
+- **Unfinished:** payment through PayPal, the blog and the sponsorship itself.
+
+## The 2026 rebuild
+
+The rebuild covers the public site and starts with the animals.
+
+- **The wall:** six strays sit on a wall. Visitors pick a species and traits, and the animals that match wake up and look at the chosen one.
+- **No dead ends:** if no animal has every trait, the closest ones wake up and the page says so. A test runs through every possible wish.
+- **One request:** the chosen animal tells its story, and the form below already belongs to it, as a sponsor or with a single food donation.
+- **Drawn from data:** one SVG component draws each animal from its coat, ears and markings. A new animal is one entry in the content file.
+- **Motion:** heads and eyes move only in answer to an action, and not at all with reduced motion.
+
+## What changed, layer by layer
+
+| Layer | 2023 | 2026 |
+| --- | --- | --- |
+| Framework | Vue 3, Vue CLI, Vuex, GSAP | Next.js App Router, React, static export |
+| Animals | Name and picture, placeholder text | Traits, story and need, marked as examples |
+| Main action | Sponsor button without a function | Validated request for the chosen animal |
+| Images | Photos, videos and icons of unclear origin | One SVG component |
+| Back end | Express and MongoDB | Not rebuilt |
+| Accessibility | Few alt texts, language not set | Language set, skip link, visible focus, keyboard operation |
+| Tests | None | Matching and content |
+
+## Status
+
+The rebuild is a portfolio demo: all animals are made up, it is excluded from search engines, sends
+nothing and takes no money. Accounts, the admin area and payment are not part of it. The 2023 code
+stays in the repository under `legacy/`, without uploaded pictures and media.

@@ -16,6 +16,11 @@ export interface SkillDefinition {
   steps?: readonly string[];
   /** Project profiles (profiles/catalog.ts); empty or absent means every profile, also none. */
   profiles?: readonly string[];
+  /**
+   * "demand": the skill fits only some of the work of its step (a migration, a new package), so a step's prompt
+   * carries its line and the agent reads the rules with skill_read (efficiency plan E15). Absent: whole in the prompt.
+   */
+  load?: "demand";
   /** The rules, one per line, imperative and short. */
   rules: readonly string[];
 }
@@ -42,9 +47,22 @@ export function applies(skill: SkillDefinition, scope: SkillScope): boolean {
 
 /** The skills of a step as one prompt section, stable order for the prompt cache; empty when none applies. */
 export function skillSection(skills: readonly SkillDefinition[], scope: SkillScope): string {
-  const chosen = skills.filter((skill) => applies(skill, scope));
+  const chosen = skills.filter((skill) => applies(skill, scope) && skill.load !== "demand");
   if (!chosen.length) return "";
   return ["Skills für diesen Schritt:", ...chosen.map((skill) => `### ${skill.id}\n${skill.rules.map((rule) => `- ${rule}`).join("\n")}`)].join("\n\n");
+}
+
+/** The skills of a step that stand in its prompt as one line each, read on demand. */
+export function demandSkills(skills: readonly SkillDefinition[], scope: SkillScope): SkillDefinition[] {
+  return skills.filter((skill) => applies(skill, scope) && skill.load === "demand");
+}
+
+/** A short stamp of everything a skill says and where it applies: it changes when the skill does (skill check, E16). */
+export function skillStamp(skill: SkillDefinition): string {
+  let hash = 5381;
+  const text = JSON.stringify([skill.description, skill.roles ?? [], skill.steps ?? [], skill.profiles ?? [], skill.load ?? "", skill.rules]);
+  for (let index = 0; index < text.length; index += 1) hash = ((hash * 33) ^ text.charCodeAt(index)) >>> 0;
+  return hash.toString(36);
 }
 
 /** A skill as a SKILL.md file, for Claude Code on the owner's machines (export, ADR 0058, B6). */

@@ -8,7 +8,7 @@ import { apiHarness } from "./_helpers/api-env.ts";
 /**
  * ADR 0059, Z2: work on a plan comes in classes. The owner's conversations always run; tickets, planning and background
  * work start only while the five-hour window, the week and the hours leave room for them. A ticket that the plan holds
- * back waits for it instead of going to paid API calls.
+ * back waits for it, unless a strong API model with a key can take it on a local-first project (07.12.2026).
  */
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -85,8 +85,8 @@ describe("the gate of a plan", () => {
 const NODE = "d6fd9abe-5902-40bc-a333-d2176ffbb709";
 
 /** A machine on a plan; without a policy the owner saved none and the defaults apply. */
-async function machine(policy?: { reservePercent: number; windowStartHour: number; windowHours: number }) {
-  const h = apiHarness({ NODE_SESSIONS: { get: () => ({}) } });
+async function machine(policy?: { reservePercent: number; windowStartHour: number; windowHours: number }, env: Record<string, unknown> = {}) {
+  const h = apiHarness({ NODE_SESSIONS: { get: () => ({}) }, ...env });
   await h.db.prepare("INSERT INTO projects (id, tenant_id, name, repo, status, default_branch, write_mode, model_policy) VALUES ('mnp', 'owner', 'P', 'devUgur/mein-neues-projekt', 'active', 'main', 'pr-only', 'open')").run();
   await h.db.prepare("INSERT INTO project_policies (tenant_id, project_id, level) VALUES ('owner', 'mnp', 'max')").run();
   await h.db.prepare("INSERT INTO node_enrollments (id, tenant_id, name, code_hash, expires_at, created_by) VALUES ('e1', 'owner', 'R', 'h', unixepoch() + 600, 'test')").run();
@@ -112,7 +112,7 @@ describe("a machine whose plan is held back", () => {
 
     await used(h, 0.9);
     const ticket = await placeImplementation(h.env, "owner", "mnp", null);
-    expect(ticket).toEqual({ where: "wait", reason: expect.stringContaining("Das 5-Stunden-Fenster des Abos „Max“ ist für Tickets voll (ab 85 %)") });
+    expect(ticket).toEqual({ where: "wait", cause: "quota", reason: expect.stringContaining("Das 5-Stunden-Fenster des Abos „Max“ ist für Tickets voll (ab 85 %)") });
     // The owner's question still goes to the machine; planning yields and the cloud plans.
     expect(await findLocalSeat(h.env, "owner", "mnp", { kind: "ask", klass: "P0" })).toMatchObject({ nodeId: NODE });
     expect(await findLocalSeat(h.env, "owner", "mnp", { kind: "ask", klass: "P2" })).toMatchObject({ throttled: true });
@@ -122,11 +122,21 @@ describe("a machine whose plan is held back", () => {
     expect(view.policy.reservePercent).toBe(30);
   });
 
+  it("hands the ticket to the cloud where a strong API model has a key, unless the project works only on machines (07.12.2026)", async () => {
+    // Ugur chose the API with a daily budget for when his plan is full; the key is only a placeholder, nothing is called.
+    const h = await machine({ reservePercent: 30, windowStartHour: 0, windowHours: 24 }, { ANTHROPIC_API_KEY: "test-key" });
+    await used(h, 0.9);
+    expect(await placeImplementation(h.env, "owner", "mnp", null)).toEqual({ where: "cloud", reason: expect.stringMatching(/ist für Tickets voll .* Die Cloud übernimmt mit einem API-Modell\.$/) });
+    // "Nur Rechner" keeps the ticket for the machine, and a ticket that names its seat waits for it.
+    await h.db.prepare("UPDATE projects SET placement = 'local-only' WHERE id = 'mnp'").run();
+    expect(await placeImplementation(h.env, "owner", "mnp", null)).toMatchObject({ where: "wait", cause: "quota" });
+  });
+
   it("holds unattended work outside the owner's hours", async () => {
     // One hour that is never now: the window starts in the next hour and lasts one.
     const next = (Number(new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Berlin", hourCycle: "h23", hour: "numeric" }).format(Date.now())) + 2) % 24;
     const h = await machine({ reservePercent: 30, windowStartHour: next, windowHours: 1 });
-    expect(await placeImplementation(h.env, "owner", "mnp", null)).toEqual({ where: "wait", reason: expect.stringContaining(`Tickets über das Abo „Max“ starten nur zwischen ${next} und`) });
+    expect(await placeImplementation(h.env, "owner", "mnp", null)).toEqual({ where: "wait", cause: "quota", reason: expect.stringContaining(`Tickets über das Abo „Max“ starten nur zwischen ${next} und`) });
   });
 
   it("follows the default hours when the owner saved none: by day the machine takes the ticket, at night it waits", async () => {
@@ -141,7 +151,7 @@ describe("a machine whose plan is held back", () => {
     // Thursday, 03.12.2026, 12:00 in Berlin.
     expect(await at("2026-12-03T11:00:00Z")).toMatchObject({ where: "local", seat: { nodeId: NODE, coder: "claude" } });
     // The same day, 03:00: the ticket waits and says until when. The owner's question is answered all the same.
-    expect(await at("2026-12-03T02:00:00Z")).toEqual({ where: "wait", reason: "Tickets über das Abo „Max“ starten nur zwischen 6 und 0 Uhr; es wartet bis Do., 06:00." });
+    expect(await at("2026-12-03T02:00:00Z")).toEqual({ where: "wait", cause: "quota", reason: "Tickets über das Abo „Max“ starten nur zwischen 6 und 0 Uhr; es wartet bis Do., 06:00." });
     expect(await findLocalSeat(h.env, "owner", "mnp", { kind: "ask", klass: "P0" })).toMatchObject({ nodeId: NODE });
     // 06:00: the hours begin.
     expect(await at("2026-12-03T05:00:00Z")).toMatchObject({ where: "local" });

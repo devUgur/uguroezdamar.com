@@ -23,6 +23,11 @@ export interface ChatInput {
   text: string;
   /** Set where the message was spoken; a typed message ends the speaking. */
   voice?: VoiceTurn;
+  /**
+   * The owner wrote or spoke this himself, through the office. Only such a message can carry his mandate (ADR 0073);
+   * what the platform or another agent sends into a thread never does.
+   */
+  owner?: boolean;
 }
 
 /** The voice part of a chat request's body ({spoken, cutOff}), as ChatInput takes it. */

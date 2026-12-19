@@ -1,5 +1,6 @@
 import type { ChatRequest, ChatResult, ModelPort, ToolCall } from "./port.ts";
 import { ModelError } from "./port.ts";
+import { wireArguments } from "./tool-arguments.ts";
 import type { InferencePort } from "../platform/ports.ts";
 
 /**
@@ -40,7 +41,7 @@ export class WorkersAiModel implements ModelPort {
           tool_calls: message.toolCalls.map((call) => ({
             id: call.id,
             type: "function",
-            function: { name: call.name, arguments: call.arguments },
+            function: { name: call.name, arguments: wireArguments(call.arguments) },
           })),
         };
       }

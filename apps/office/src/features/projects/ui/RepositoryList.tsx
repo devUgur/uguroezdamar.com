@@ -6,20 +6,17 @@ import { SearchIcon } from "lucide-react";
 import { Badge, Input, ToggleGroup, ToggleGroupItem } from "@ugur/ui";
 import type { FormAction } from "@/src/lib/action";
 import { ActionForm, Submit } from "@/src/ui/ActionForm";
-import { Dot, listBox, Nothing } from "@/src/ui/parts";
+import { projectFile } from "@/src/lib/scope";
+import { Dot, listBox, Nothing, textLink } from "@/src/ui/parts";
 import type { GithubRepository } from "../types";
 
 const SHOWN = { open: "Frei", connected: "Verbunden", all: "Alle" } as const;
 type Shown = keyof typeof SHOWN;
 
-/** The platform's own project can't be removed (apps/api/src/projects/repositories.ts). */
-const PLATFORM = "uguroezdamar";
-
 interface RepositoryListProps {
   repositories: GithubRepository[];
   canManage: boolean;
   onAdd: FormAction;
-  onRemove: FormAction;
 }
 
 function belongs(repository: GithubRepository, shown: Shown): boolean {
@@ -27,8 +24,11 @@ function belongs(repository: GithubRepository, shown: Shown): boolean {
   return shown === "open" ? !repository.projectId && !repository.archived : true;
 }
 
-/** Every repository the connection sees: which ones are projects, and the button to change that. */
-export function RepositoryList({ repositories, canManage, onAdd, onRemove }: RepositoryListProps) {
+/**
+ * Every repository the connection sees: which ones are projects, and the button to make one. A project is removed in
+ * its own file and nowhere else (structure plan 3.5); a connected repository leads there.
+ */
+export function RepositoryList({ repositories, canManage, onAdd }: RepositoryListProps) {
   const [shown, setShown] = useState<Shown>("open");
   const [text, setText] = useState("");
   const wanted = useDeferredValue(text).trim().toLowerCase();
@@ -57,7 +57,7 @@ export function RepositoryList({ repositories, canManage, onAdd, onRemove }: Rep
               <div className="min-w-0 flex-1">
                 <p className="flex items-center gap-2 text-sm">
                   {repository.projectId ? (
-                    <Link href={`/settings/projects/${repository.projectId}`} prefetch={false} className="truncate underline-offset-4 hover:underline">
+                    <Link href={projectFile(repository.projectId)} prefetch={false} className="truncate underline-offset-4 hover:underline">
                       {repository.fullName}
                     </Link>
                   ) : (
@@ -72,17 +72,13 @@ export function RepositoryList({ repositories, canManage, onAdd, onRemove }: Rep
                   {repository.description ? ` · ${repository.description}` : null}
                 </p>
               </div>
-              {!canManage ? null : !repository.projectId ? (
-                repository.archived ? null : (
-                  <ActionForm action={onAdd} values={{ repo: repository.fullName }}>
-                    <Submit variant="outline">Verbinden</Submit>
-                  </ActionForm>
-                )
-              ) : repository.projectId === PLATFORM ? null : (
-                <ActionForm action={onRemove} values={{ projectId: repository.projectId }}>
-                  <Submit variant="ghost" confirm="Wirklich entfernen?">
-                    Entfernen
-                  </Submit>
+              {repository.projectId ? (
+                <Link href={projectFile(repository.projectId)} prefetch={false} className={`${textLink} shrink-0 text-xs text-muted-foreground`}>
+                  Projektakte
+                </Link>
+              ) : !canManage || repository.archived ? null : (
+                <ActionForm action={onAdd} values={{ repo: repository.fullName }}>
+                  <Submit variant="outline">Verbinden</Submit>
                 </ActionForm>
               )}
             </li>

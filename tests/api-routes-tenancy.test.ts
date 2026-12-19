@@ -115,6 +115,16 @@ describe("routes on real SQLite", () => {
     expect(await texts("/api/events?agents=1&agent=chef")).toEqual(["im Projekt", "auf Firmenebene"]);
   });
 
+  it("keeps the autopilot's moves in the history, though no agent made them", async () => {
+    const { call, db } = setup();
+    db.raw.exec(`
+      INSERT INTO events (tenant_id, project_id, type, data) VALUES ('owner', 'uguroezdamar', 'autopilot', '{"move":"start_task","outcome":"done","detail":"gestartet"}');
+      INSERT INTO events (tenant_id, project_id, type, data) VALUES ('owner', 'uguroezdamar', 'task_updated', '{}');
+    `);
+    const types = ((await call("/api/events?agents=1&project=uguroezdamar")).body as { type: string }[]).map((event) => event.type);
+    expect(types).toEqual(["autopilot"]);
+  });
+
   it("answers the list routes the portal uses", async () => {
     const { call } = setup();
     for (const path of ["/api/projects", "/api/threads", "/api/tasks", "/api/agents", "/api/approvals", "/api/events", "/api/office/state", "/api/agents/chef/config"]) {

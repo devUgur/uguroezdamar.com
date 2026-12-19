@@ -15,11 +15,11 @@ export interface StepScoreInput {
   review: { verdict: string | null; evidence: string[] } | null;
 }
 
-/** The step wrote the handoff the next role reads (HANDOFF_RULE). The QA answers in JSON and has none. */
+/** The step wrote the handoff the next role reads (HANDOFF_RULE). The QA answers in JSON and a report has no next role: neither has one. */
 const handoff = defineScorer<StepScoreInput>({
   id: "handoff",
   description: "Übergabe für die nächste Rolle vorhanden",
-  score: ({ kind, step, output }) => (producedBy(kind, step) === "verdict" ? null : /Übergabe:/i.test(output) ? { score: 1, reason: null } : { score: 0, reason: "Keine Übergabe geschrieben." }),
+  score: ({ kind, step, output }) => (["verdict", "report"].includes(producedBy(kind, step) ?? "") ? null : /Übergabe:/i.test(output) ? { score: 1, reason: null } : { score: 0, reason: "Keine Übergabe geschrieben." }),
 });
 
 /**

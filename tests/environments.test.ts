@@ -242,6 +242,28 @@ describe("environments from webhooks", () => {
     expect(observed.manifest.state).toBe("absent");
     expect(observed.apps.map((app) => [app.id, app.source, app.environments.map((entry) => entry.slot)])).toEqual([["uguroezdamar-com", "observed", ["production"]]]);
   });
+
+  it("records the environment profile of the manifest, keeps it while the file is broken, and drops it with the file (ADR 0074)", async () => {
+    const { gh, h, push } = await setup();
+    const profile = async () => (await h.request("/api/projects/uguroezdamar/environments")).body as { manifest: { projectKey: string | null }; environment: { declared: boolean; profile: { mode: string; secrets: { store: string }; deploy: string } } };
+    expect((await profile()).environment).toMatchObject({ declared: false, profile: { mode: "platform", secrets: { store: "vault" }, deploy: "workflow" } });
+
+    const own = { ...JSON.parse(platform), project: "UGR", environment: { mode: "own", secrets: { store: "infisical", project: "50635bbf-0000-4000-8000-000000000000", domain: "https://eu.infisical.com" } } };
+    const c0 = gh.commit("c0", "Profil");
+    gh.contents.set(`${MANIFEST}@${c0}`, JSON.stringify(own));
+    await push("dev", c0, { added: [MANIFEST] });
+    expect(await profile()).toMatchObject({ manifest: { projectKey: "UGR" }, environment: { declared: true, profile: { mode: "own", secrets: { store: "infisical" }, deploy: "project" } } });
+
+    const c1 = gh.commit("c1", "Kaputt", [c0]);
+    gh.contents.set(`${MANIFEST}@${c1}`, JSON.stringify({ ...own, environment: { mode: "own" } }));
+    await push("dev", c1, { modified: [MANIFEST] });
+    expect(await profile()).toMatchObject({ manifest: { projectKey: "UGR" }, environment: { declared: true, profile: { mode: "own" } } });
+
+    const c2 = gh.commit("c2", "Weg damit", [c1]);
+    gh.contents.set(`${MANIFEST}@${c2}`, null);
+    await push("dev", c2, { removed: [MANIFEST] });
+    expect(await profile()).toMatchObject({ manifest: { projectKey: null }, environment: { declared: false, profile: { mode: "platform" } } });
+  });
 });
 
 describe("the note that a ticket waits for Ugur", () => {

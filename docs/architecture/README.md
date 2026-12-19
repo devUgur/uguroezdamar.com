@@ -35,6 +35,32 @@ Wie Skills per URL installiert werden (skills.sh, GitHub oder `npx skills add`; 
 
 Dass aus Office und Agenten-API eine universelle Agentenplattform mit drei Produkten wird (Agent Infrastructure als späteres Open Source, Agent Office als Steuerung, Anwendungen wie Video Studio), mit fünf Schichten, Fähigkeiten statt Anbietern und der Reihenfolge „erst Laufzeit, die von selbst arbeitet“, legt [ADR 0070](decisions/0070-one-platform-three-products.md) fest (angenommen 06.12.2026), nach dem [Masterplan Agentenplattform](../product/platform-masterplan.md).
 
+Woran die Dinge der Plattform hängen und wo man sie einstellt (vier Ebenen Konto, Projekt, App, Umgebung; Plugin, Verbindung und Bindung statt fünf getrennter Speicher; eine Besetzung je Projekt; eine Betriebsart statt Autopilot und Autonomie; eine Projektakte), schlägt [ADR 0071](decisions/0071-account-project-app-connection.md) vor (06.12.2026, noch nicht angenommen), umgesetzt nach dem [Strukturplan](../product/structure-plan.md).
+
+Wie ein neues Projekt aus dem Office entsteht und wieder verschwindet (Plan, eine Freigabe für genau diesen Plan, wiederholbare Schritte, Inventar vor dem Anlegen, Abbau nur aus dem Inventar), wie der Ablauf eines Projekts seine Variablen per GitHub-OIDC aus dem Tresor holt und was auf ein gescheitertes Dev-Deployment folgt (eine Störung, ein Reparatur-Ticket, kein weiterer Merge), legt [ADR 0072](decisions/0072-project-factory-and-state-after-deployment.md) fest (gebaut 07.12.2026, Strukturplan S7).
+
+Dass der Assistent im Gespräch mit dem Owner unter einer Vollmacht selbst handelt (der Auftrag ist die Freigabe; Projekte und Repositories verwalten, Betriebsart setzen, Freigaben des Teams entscheiden; nie für andere Rollen, Tickets oder den Autopiloten), legt [ADR 0073](decisions/0073-owner-mandate-for-the-assistant.md) fest (gebaut 12.12.2026).
+
+Dass ein Projekt die Einheit ist und seine Repositories es im Manifest nennen (`project`), und wie ein Projekt seine Betriebsart erklärt (Umgebungsprofil `environment`: Tresor, Konten, Auslieferung; `platform` oder `own`), legt [ADR 0074](decisions/0074-environment-profile-per-project.md) fest (gebaut bis U3 am 14.12.2026; geprüft wird mit `pnpm ugur env check`).
+
+Dass der Tresor täglich in den Blob-Speicher gesichert wird, versiegelt für einen Schlüssel, dessen private Hälfte nur der Owner hat, und wie daraus wiederhergestellt wird, legt [ADR 0075](decisions/0075-vault-backups.md) fest (gebaut am 14.12.2026, auf Dev ausgeliefert; bedient wird es mit `pnpm ugur vars backup`).
+
+Dass sich der Schlüssel, mit dem die Plattform alle abgelegten Zugänge versiegelt, wechseln lässt (zwei Schlüssel während des Wechsels, neu versiegeln je Teil, vier Schritte), legt [ADR 0076](decisions/0076-key-store-rotation.md) fest (gebaut am 14.12.2026, auf Dev ausgeliefert; bedient wird es mit `pnpm ugur api keys`).
+
+Dass der Tresor die Variablen einer Stufe an das Vercel-Projekt einer App weitergibt, nur entfernt, was er selbst dort gesetzt hat, und das auf Wunsch von selbst tut, legt [ADR 0077](decisions/0077-variables-to-hosters.md) fest (gebaut am 14.12.2026, auf Dev ausgeliefert und noch nicht gegen das echte Vercel gelaufen; bedient wird es mit `pnpm ugur vars sync`).
+
+Dass ein Repository außerhalb der Plattform seine Variablen mit einer kopierten Datei ohne Abhängigkeiten und einem Lese-Token liest, die Werte nur im gestarteten Prozess existieren und das Token aus der Umgebung oder der eigenen Token-Datei des Benutzers kommt, legt [ADR 0078](decisions/0078-vault-client-for-other-repositories.md) fest (gebaut am 14.12.2026, auf Dev ausgeliefert und noch in keinem anderen Repository im Einsatz).
+
+Dass ein Projekt im Umgebungsprofil erklärt, welche seiner GitHub-Umgebungen zu welcher Stufe des Tresors gehört und welche eigene Workflow-Datei lesen darf, während Produktion immer nur der Standard-Branch liest, legt [ADR 0079](decisions/0079-vault-stage-from-environment-profile.md) fest (gebaut am 15.12.2026, auf Dev ausgeliefert und noch von keinem echten Lauf benutzt).
+
+Dass ein Lese-Token als Maschinen-Zugang seinen Zweck nennt, auf einzelne Namen beschränkt sein kann und mit einem Übergang erneuert wird, legt [ADR 0080](decisions/0080-machine-access-to-the-vault.md) fest (gebaut am 15.12.2026, auf Dev ausgeliefert; im Office noch ohne Bedienung dafür).
+
+Dass ein Ablauf von selbst starten kann (rote CI, Uhr), dann nur liest und mit einem Bericht endet, aus dem die Plattform Tickets anlegt, legt [ADR 0081](decisions/0081-self-starting-flows.md) fest (gebaut am 16.12.2026).
+
+Wie lange Protokolle bleiben und dass kein Zugang in ein Modell, ein Protokoll oder einen Commit der Cloud-Agenten gerät, legt [ADR 0082](decisions/0082-log-retention-and-redaction.md) fest (gebaut am 16.12.2026).
+
+Dass Auto-Free mit bezahltem Ersatz nach drei ausgefallenen kostenlosen Modellen ein bezahltes nimmt („billig zuerst“, innerhalb der Budgets) und neue Projekte in der Betriebsart „Begleitet“ starten, legt [ADR 0083](decisions/0083-cheap-first-and-guided-start.md) fest (gebaut am 16.12.2026).
+
 Wie die Wissenssuche gemessen und auf Stufe 3 gebracht wird (Abrufsammlung mit Recall@8 und MRR ohne Modell, dann Reranker, Kontext je Abschnitt, Code-Graph; kein Vertex, keine Graphdatenbank), legt [ADR 0069](decisions/0069-knowledge-system-stage-3.md) fest (angenommen 04.12.2026; W1 gebaut), nach dem Plan [Wissenssystem](../product/knowledge-plan.md).
 
 Ein Projekt besitzt mehrere Repositories ([ADR 0064](decisions/0064-a-project-owns-repositories.md), ersetzt ADR 0034); seine Umgebungsvariablen liegen verschlüsselt im Tresor der Agenten-API ([ADR 0065](decisions/0065-project-variables-vault.md)). Umgesetzt nach dem Plan [Projekte, Repositories und Variablen](../product/projects-plan.md).

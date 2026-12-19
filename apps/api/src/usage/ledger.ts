@@ -23,6 +23,8 @@ export interface RunStart {
   /** A coding CLI on a machine did the run: which one, and behind which account (ADR 0057). */
   coder?: string;
   account?: { label: string; mode: string };
+  /** The owner's order this run follows from: the event of his message (work/order.ts, E12). */
+  orderId?: number | null;
 }
 
 export interface ModelCallRecord {
@@ -81,8 +83,8 @@ async function safely(what: string, work: () => Promise<unknown>): Promise<void>
 
 export function startRun(env: Env, run: RunStart): Promise<void> {
   return safely("start run", () =>
-    env.DB.prepare("INSERT OR IGNORE INTO runs (id, tenant_id, agent_id, project_id, thread_id, task_id, kind, started_at, seat_id, coder, account, account_mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(run.id, run.tenantId, run.agentId, run.projectId || null, run.threadId ?? null, run.taskId ?? null, run.kind, run.startedAt, run.seatId ?? null, run.coder ?? null, run.account?.label ?? null, run.account?.mode ?? null)
+    env.DB.prepare("INSERT OR IGNORE INTO runs (id, tenant_id, agent_id, project_id, thread_id, task_id, kind, started_at, seat_id, coder, account, account_mode, order_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(run.id, run.tenantId, run.agentId, run.projectId || null, run.threadId ?? null, run.taskId ?? null, run.kind, run.startedAt, run.seatId ?? null, run.coder ?? null, run.account?.label ?? null, run.account?.mode ?? null, run.orderId ?? null)
       .run(),
   );
 }
@@ -97,6 +99,24 @@ export function setRunSeat(env: Env, tenantId: string, runId: string, seatId: st
       .bind(seatId, seatId ? (by?.coder ?? null) : null, seatId ? (by?.account.label ?? null) : null, seatId ? (by?.account.mode ?? null) : null, tenantId, runId)
       .run(),
   );
+}
+
+/** A run without a model call for this long has no host any more; nothing waits that long (approvals expire sooner). */
+export const ABANDONED_RUN_MS = 24 * 60 * 60_000;
+
+/**
+ * Runs the ledger still shows as running although nothing happened for a day: their host ended without writing the
+ * end (a deploy, a lost machine, a failed write of finishRun). They end here with the reason, so the activity view,
+ * the seats and the numbers do not carry runs that no longer exist. Returns how many it closed.
+ */
+export async function closeAbandonedRuns(env: Env, now = Date.now()): Promise<number> {
+  const before = now - ABANDONED_RUN_MS;
+  const result = await env.DB.prepare(
+    `UPDATE runs SET status = 'failed', ended_at = ?, outcome = COALESCE(outcome, 'Ohne Abschluss beendet: seit über 24 Stunden keine Meldung.')
+     WHERE status = 'running' AND started_at < ?
+       AND NOT EXISTS (SELECT 1 FROM model_calls c WHERE c.tenant_id = runs.tenant_id AND c.run_id = runs.id AND c.ts >= ?)`,
+  ).bind(now, before, before).run();
+  return result.meta?.changes ?? 0;
 }
 
 export function finishRun(env: Env, tenantId: string, runId: string, status: Exclude<RunStatus, "running">, fields: { steps?: number; stages?: number; outcome?: string }): Promise<void> {

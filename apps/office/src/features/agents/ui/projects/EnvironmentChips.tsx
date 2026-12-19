@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { cn } from "@ugur/core";
+import { projectFile } from "@/src/lib/scope";
 import { EnvironmentDot } from "@/src/ui/environment";
 import type { EnvironmentOverview } from "../../types";
 
@@ -26,7 +27,7 @@ export function EnvironmentChips({ projectId, overview }: { projectId: string; o
         </a>
       ))}
       {overview.previews ? (
-        <Link href={`/settings/projects/${projectId}#umgebungen`} prefetch={false} className={cn(chip, "text-muted-foreground")}>
+        <Link href={`${projectFile(projectId, "apps")}#umgebungen`} prefetch={false} className={cn(chip, "text-muted-foreground")}>
           {overview.previews === 1 ? "1 Vorschau" : `${overview.previews} Vorschauen`}
         </Link>
       ) : null}

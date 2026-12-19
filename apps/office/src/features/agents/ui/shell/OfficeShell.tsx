@@ -10,6 +10,7 @@ import { changeAddress, useAddressValue } from "../office/address";
 import { ProjectMarksProvider } from "../projects/marks";
 import { PortalUrlProvider } from "../portal";
 import { OfficeSidebar } from "./OfficeSidebar";
+import { SettingsScope } from "./SettingsScope";
 
 interface OfficeShellProps {
   projects: ThreadProject[];
@@ -87,6 +88,7 @@ export function OfficeShell({ projects, portalUrl, sidebarOpen, office, children
         <ProjectMarksProvider projects={projects}>
           <SidebarProvider defaultOpen={sidebarOpen ?? true} className="h-dvh min-h-0 overflow-hidden">
             <SettingsAccess />
+            <SettingsScope projects={projects} />
             <WayBack />
             <TextSize />
             {sidebarOpen === null ? <StartNarrow /> : null}

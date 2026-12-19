@@ -6,6 +6,7 @@ import { ActionForm, Submit } from "@/src/ui/ActionForm";
 import { Block, Box, Nothing, selectField, Table, textLink } from "@/src/ui/parts";
 import { closeRound, createCase, removeCase, startRound, toggleCase } from "../actions";
 import type { CaseResult, Regression } from "../types";
+import { SkillChecks } from "./SkillChecks";
 
 const OUTCOME: Record<CaseResult["outcome"], string> = { accepted: "im ersten Anlauf bestanden", rework: "zurückgegeben", owner: "an dich übergeben", failed: "gescheitert", open: "läuft noch" };
 const percent = (value: number | null) => (value === null ? "–" : `${Math.round(value * 100)} %`);
@@ -120,6 +121,19 @@ export function RegressionBlock({ regression, projects, canManage }: { regressio
                   Bezeichnung
                   <Input name="label" maxLength={40} placeholder="was du vergleichst, z. B. Sonnet 5.5 oder neuer Prompt" className="h-9" />
                 </label>
+                {regression.skills?.length ? (
+                  <label className={label}>
+                    Ohne Skill
+                    <select name="without" className={selectField} defaultValue="">
+                      <option value="">alle Skills an</option>
+                      {regression.skills.map((skill) => (
+                        <option key={skill.id} value={skill.id}>
+                          {skill.id}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
                 <Submit confirm="Kostet Geld oder Kontingent. Starten?">Runde starten</Submit>
               </ActionForm>
             ) : (
@@ -133,15 +147,16 @@ export function RegressionBlock({ regression, projects, canManage }: { regressio
               <summary className="flex cursor-pointer flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
                 <span className="font-medium">{round.label}</span>
                 <span className="text-xs text-muted-foreground">
-                  {[project(round.projectId), when(round.createdAt), round.status === "running" ? "läuft" : "abgeschlossen"].join(" · ")}
+                  {[project(round.projectId), when(round.createdAt), round.status === "running" ? "läuft" : "abgeschlossen", ...(round.withoutSkills?.length ? [`ohne ${round.withoutSkills.join(", ")}`] : [])].join(" · ")}
                 </span>
                 <span className="ml-auto tabular-nums">
                   im ersten Anlauf {percent(round.firstPass)} · am Ende {percent(round.finalPass)} · {usd(round.costUsd)}
                   {round.meanToolCalls == null ? null : ` · Ø ${decimal(round.meanToolCalls)} Werkzeuge, ${decimal(round.meanFilesRead ?? null)} Dateien`}
+                  {round.meanTokens == null ? null : ` · Ø ${round.meanTokens.toLocaleString("de-DE")} Tokens`}
                 </span>
               </summary>
               <div className="flex flex-col gap-3 border-t border-border/60 p-4">
-                <Table caption={`Ergebnisse der Runde ${round.label}`} columns={[{ label: "Aufgabe" }, { label: "Ergebnis" }, { label: "Am Ende" }, { label: "Durchgänge", right: true }, { label: "Modell" }, { label: "Wo" }, { label: "Kosten", right: true }, { label: "Dauer", right: true }, { label: "Werkzeuge", right: true }, { label: "Dateien", right: true }]}>
+                <Table caption={`Ergebnisse der Runde ${round.label}`} columns={[{ label: "Aufgabe" }, { label: "Ergebnis" }, { label: "Am Ende" }, { label: "Durchgänge", right: true }, { label: "Modell" }, { label: "Wo" }, { label: "Kosten", right: true }, { label: "Dauer", right: true }, { label: "Werkzeuge", right: true }, { label: "Dateien", right: true }, { label: "Gelesene Skills" }]}>
                   {round.results.map((result) => (
                     <tr key={result.caseId}>
                       <td>
@@ -162,6 +177,7 @@ export function RegressionBlock({ regression, projects, canManage }: { regressio
                       <td className="text-right tabular-nums">{result.minutes === null ? "–" : `${result.minutes.toLocaleString("de-DE")} min`}</td>
                       <td className="text-right tabular-nums">{result.toolCalls ?? "–"}</td>
                       <td className="text-right tabular-nums">{result.filesRead ?? "–"}</td>
+                      <td className="text-xs">{result.skillReads?.join(", ") || "–"}</td>
                     </tr>
                   ))}
                 </Table>
@@ -179,6 +195,7 @@ export function RegressionBlock({ regression, projects, canManage }: { regressio
           <Nothing>Noch keine Runde.</Nothing>
         )}
       </Block>
+      <SkillChecks regression={regression} project={project} />
     </>
   );
 }

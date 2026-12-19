@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SubrequestBudget } from "../apps/api/src/runtime/budget.ts";
 import type { ToolContext } from "../apps/api/src/tools/port.ts";
 import { toolByName } from "../apps/api/src/tools/registry.ts";
-import { ciState, logTail } from "../apps/api/src/tools/verify.ts";
+import { ciState, hasActions, latestRuns, logTail } from "../apps/api/src/tools/verify.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
 /** code_verify (plan stage 4): one tool, two ways. Without a workstation it reads the repository's CI for free. */
@@ -28,6 +28,7 @@ function stubGithub(checkRuns: unknown[], extra: (url: string) => Response | und
       const answer = extra(url);
       if (answer) return answer;
       if (url.endsWith("/repos/devUgur/uguroezdamar.com")) return json({ full_name: "devUgur/uguroezdamar.com", private: false, default_branch: "main" });
+      if (/\/commits\/(agent%2Ffix|main)$/.test(url)) return json({ sha: HEAD });
       if (url.includes("/check-runs?")) return json({ check_runs: checkRuns });
       if (url.includes("/annotations")) return json([{ path: "src/a.ts", start_line: 3, annotation_level: "failure", message: "Type 'x' is not assignable" }]);
       return json({ message: "Not Found" }, 404);
@@ -36,6 +37,7 @@ function stubGithub(checkRuns: unknown[], extra: (url: string) => Response | und
   return calls;
 }
 
+const HEAD = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b";
 const run = (fields: Record<string, unknown>) => ({ id: 11, name: "check", status: "completed", conclusion: "success", html_url: "https://github.com/x", app: { slug: "github-actions" }, ...fields });
 
 describe("CI state", () => {
@@ -59,7 +61,19 @@ describe("code_verify over CI", () => {
     stubGithub([run({})]);
     const { env } = apiHarness({ AGENT_GITHUB_TOKEN: "test-token" });
     const result = (await tool.run({ ref: "agent/fix" }, contextFor(env))) as Record<string, unknown>;
-    expect(result).toMatchObject({ way: "ci", state: "passed", ref: "agent/fix", failures: [] });
+    // The commit the checks ran on: merge and QA accept only a green run of exactly the pull request's head.
+    expect(result).toMatchObject({ way: "ci", state: "passed", ref: "agent/fix", commit: HEAD, failures: [] });
+  });
+
+  it("judges each check by its latest run and needs the repository's own CI", async () => {
+    // A cancelled duplicate (push and pull request run of the same job) is replaced by the newer, green one.
+    stubGithub([run({ id: 11, conclusion: "cancelled" }), run({ id: 12 }), run({ id: 13, name: "CodeRabbit", app: { slug: "coderabbitai" } })]);
+    const { env } = apiHarness({ AGENT_GITHUB_TOKEN: "test-token" });
+    expect(await tool.run({ ref: "agent/fix" }, contextFor(env))).toMatchObject({ way: "ci", state: "passed" });
+    expect(latestRuns([run({ id: 2 }), run({ id: 1, conclusion: "failure" })]).map((entry) => entry.id)).toEqual([2]);
+    // A review bot alone is no CI.
+    expect(hasActions([{ app: { slug: "coderabbitai" } }])).toBe(false);
+    expect(hasActions([{ app: { slug: "github-actions" } }])).toBe(true);
   });
 
   it("returns the end of the failed job's log", async () => {

@@ -1,23 +1,21 @@
 import Link from "next/link";
 
 import type { PostRecord } from "@/src/features/blog/types";
-import { ArrowUpRight } from "lucide-react";
 import { type Locale } from "@/src/features/navigation/copy";
 
+/** An article as one row: date, title in the display face, summary. The title link covers the row. */
 export function PostCard({ post, locale = "en" }: { post: PostRecord; locale?: Locale }) {
   const base = locale === "de" ? "/de" : "";
   return (
-    <article className="post-card">
-      {post.date ? <p className="page-eyebrow mb-4">{post.date}</p> : null}
-      <h2 className="font-serif text-2xl leading-tight md:text-3xl">
-        <Link href={`${base}/blog/${post.slug}`} className="hover:underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
-          {post.title}
-        </Link>
-      </h2>
-      {post.summary ? (
-        <p className="mt-3 max-w-2xl text-sm leading-7 text-muted-foreground md:text-base">{post.summary}</p>
-      ) : null}
-      <Link href={`${base}/blog/${post.slug}`} className="link-underline mt-4 inline-flex min-h-11 items-center gap-2 font-mono text-xs uppercase tracking-wider">{locale === "de" ? "Beitrag lesen" : "Read article"} <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" /></Link>
+    <article className="post-row">
+      <p className="post-row__date">{post.date ?? ""}</p>
+      <div>
+        <h2 className="post-row__title">
+          <Link href={`${base}/blog/${post.slug}`} className="project-card__link">{post.title}</Link>
+        </h2>
+        {post.summary ? <p className="mt-3 max-w-2xl text-sm leading-7 text-muted-foreground md:text-base">{post.summary}</p> : null}
+      </div>
+      <span className="post-row__arrow" aria-hidden="true">↗</span>
     </article>
   );
 }

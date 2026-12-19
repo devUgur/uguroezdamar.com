@@ -13,16 +13,16 @@ interface PeriodFilterProps {
   /** The view the filter belongs to. */
   path: string;
   query: UsageQuery;
-  projects: FilterOption[];
   agents: FilterOption[];
   now: number;
 }
 
 /** Period and filter live in the address, so every view can be kept and shared. */
-export function PeriodFilter({ path, query, projects, agents, now }: PeriodFilterProps) {
+export function PeriodFilter({ path, query, agents, now }: PeriodFilterProps) {
   const period = periodOf(query, now);
   const filters = filterCount(query);
-  const select = (name: "project" | "agent", label: string, options: FilterOption[]) => (
+  // The project is the scope: chosen at the head of the settings, kept here through every filter (structure plan 3.5).
+  const select = (name: "agent", label: string, options: FilterOption[]) => (
     <Labeled label={label}>
       <select name={name} defaultValue={query[name] ?? ""} className={selectField}>
         <option value="">alle</option>
@@ -61,7 +61,7 @@ export function PeriodFilter({ path, query, projects, agents, now }: PeriodFilte
         className="rounded-lg border border-border/60 bg-card/60"
         summary={
           <span className="text-sm">
-            Filter <span className="text-xs text-muted-foreground">{[period === null ? `${query.from ?? "…"} bis ${query.to ?? "heute"}` : "", filters ? `${filters} gesetzt` : "", "Mitarbeiter, Projekt, Anbieter, Modell, eigener Zeitraum"].find(Boolean)}</span>
+            Filter <span className="text-xs text-muted-foreground">{[period === null ? `${query.from ?? "…"} bis ${query.to ?? "heute"}` : "", filters ? `${filters} gesetzt` : "", "Mitarbeiter, Anbieter, Modell, eigener Zeitraum"].find(Boolean)}</span>
           </span>
         }
       >
@@ -74,7 +74,7 @@ export function PeriodFilter({ path, query, projects, agents, now }: PeriodFilte
               <Input type="date" name="to" defaultValue={query.to} className="h-9" />
             </Labeled>
             {select("agent", "Mitarbeiter", agents)}
-            {select("project", "Projekt", projects)}
+            {query.project ? <input type="hidden" name="project" value={query.project} /> : null}
             <Labeled label="Anbieter">
               <Input name="provider" defaultValue={query.provider} placeholder="alle" className="h-9" />
             </Labeled>
@@ -87,7 +87,7 @@ export function PeriodFilter({ path, query, projects, agents, now }: PeriodFilte
               Anwenden
             </Button>
             <Button asChild variant="ghost" size="sm">
-              <Link href={path}>Zurücksetzen</Link>
+              <Link href={query.project ? `${path}?project=${encodeURIComponent(query.project)}` : path}>Zurücksetzen</Link>
             </Button>
           </div>
         </Form>

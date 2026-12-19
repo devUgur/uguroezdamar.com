@@ -40,14 +40,14 @@ export class ThreadMemory {
    * Folds earlier messages into the thread summary with the cheap role model, once at the start of a run and only when
    * enough has piled up. A failure keeps the old summary; the run goes on either way.
    */
-  async summarize(input: { tenantId: string; agentId: string; projectId: string; threadId: string; taskId?: string; runId?: string; runFrom: number; router: ModelRouter; budget: SubrequestBudget; strict: boolean }): Promise<void> {
+  async summarize(input: { tenantId: string; agentId: string; projectId: string; threadId: string; taskId?: string; runId?: string; runFrom: number; router: ModelRouter; budget: SubrequestBudget; strict: boolean; freeOnly?: boolean }): Promise<void> {
     this.summaryCache = (await this.state.get<ThreadSummary>(SUMMARY)) ?? null;
     const rows = await this.state.messages.between(this.summaryCache?.upTo ?? 0, input.runFrom);
     const pending = unsummarized(rows, input.runFrom, this.summaryCache);
     if (pending.length < SUMMARIZE_AFTER) return;
     const started = Date.now();
     try {
-      const result = await input.router.chat("worker-cheap", { messages: summaryPrompt(this.summaryCache, pending), temperature: 0.2, maxTokens: 1_200 }, { budget: input.budget, privateContent: input.strict });
+      const result = await input.router.chat("worker-cheap", { messages: summaryPrompt(this.summaryCache, pending), temperature: 0.2, maxTokens: 1_200 }, { budget: input.budget, privateContent: input.strict, freeOnly: input.freeOnly });
       const text = result.message.content?.trim();
       if (text) {
         this.summaryCache = { text: text.slice(0, 4_000), upTo: pending.at(-1)?.id ?? this.summaryCache?.upTo ?? 0 };

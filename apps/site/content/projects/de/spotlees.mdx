@@ -1,0 +1,72 @@
+---
+# Entwurf, vom Owner noch nicht freigegeben. Freelance-Arbeit von 2024, 2026 als Demo neu aufgebaut.
+# Keine Kontaktdaten des Betriebs, keine Originalfotos.
+title: Spotlees Facility Management
+summary: Website für eine Gebäudereinigung in Dortmund, 2024 mit Nuxt gebaut und 2026 als statische Next.js-Demo neu aufgebaut, mit klarem Konzept, Design-Tokens und geführter Angebotsanfrage.
+category: Unternehmenswebsite
+status: active
+role: Freiberuflicher Webentwickler
+contributions:
+  - Aufbau der ursprünglichen Website 2024 in Eigenregie, mit Nuxt 3, TypeScript, Tailwind CSS und einem Express-Mailserver für das Kontaktformular.
+  - Neuaufbau 2026 nach einem schriftlichen Konzept, mit Leistungen nach Objektart, einer Inhaltsquelle und einer Angebotsanfrage, die von jeder Seite erreichbar ist.
+  - Drei Animationsbibliotheken durch einen Baustein ersetzt, der reduzierte Bewegung achtet; Tracking und Bilder ohne Lizenz entfernt.
+featured: true
+displayOrder: 30
+draft: true
+technologies:
+  - TypeScript
+  - Next.js
+  - React
+  - Tailwind CSS
+  - Cloudflare Workers
+  - Nuxt 3 (2024)
+  - Express (2024)
+period:
+  from: 2024
+  to: 2026
+links:
+  live: https://spotlees-demo-dev.uguroezdamar.workers.dev
+  github: https://github.com/devUgur/spotlees.de
+repositoryVisibility: public
+updatedAt: 2026-12-14
+---
+
+## Herausforderung
+
+Eine Reinigungsfirma wird auf Vertrauen ausgewählt, und ihre Kunden kommen mit einem konkreten Objekt im Kopf: einem Büro, einer Praxis, einem Treppenhaus. Die Website von 2024 zeigte acht Leistungen als gleichwertige Karten in einem grauen Look und schickte Besucher auf eine eigene Kontaktseite. Sie funktionierte, führte aber niemanden zu dem, was der Betrieb braucht: einer Angebotsanfrage.
+
+## Die Website von 2024
+
+Die erste Version habe ich als Freelance-Projekt in wenigen Tagen gebaut:
+
+- **Frontend:** Nuxt 3 mit TypeScript, Pinia und Tailwind CSS, vorab gerenderte Startseite, eine Detailseite je Leistung aus einer JSON-Datei.
+- **Kontakt:** ein validiertes Formular an einen Express-Server, der eine Handlebars-Vorlage füllt und per SMTP versendet, mit Begrenzung je IP-Adresse und eingeschränktem CORS.
+- **Auslieferung:** Jenkins-Pipeline und PM2 auf einem Server.
+
+Es war die erste meiner Kundenseiten, die durchgängig fertig war, einschließlich der Rechtsseiten.
+
+## Der Neuaufbau von 2026
+
+Der Neuaufbau behält die Inhalte und beginnt mit einem schriftlichen Konzept: Wer sucht, mit welchem Anliegen, und was soll in zehn Sekunden passieren.
+
+- **Aufbau:** Die Leistungen sind nach Objektart geordnet (Innenräume, Fassade und Außenflächen, rund ums Objekt), jede mit eigener Seite zu Umfang und typischem Turnus.
+- **Hauptaktion:** eine Angebotsanfrage mit wenigen Feldern (Objektart, ungefähre Fläche, Turnus, Ort), von jeder Seite erreichbar und auf jeder Leistungsseite vorbelegt.
+- **Design-Tokens:** Petrol als ruhige Markenfarbe, Zitronengelb nur für die Hauptaktion, eine Serife für Überschriften und eine klare Grotesk für Text, einmal definiert und begründet.
+- **Bewegung:** ein Baustein für die ganze Seite, nur mit transform und opacity, bei reduzierter Bewegung abgeschaltet.
+- **Inhalte als Daten:** Seiten, Fußzeile und strukturierte Daten lesen dieselben Inhaltsdateien; Tests prüfen Slugs, Vollständigkeit und Gruppen.
+
+## Was sich geändert hat, Schicht für Schicht
+
+| Schicht | 2024 | 2026 |
+| --- | --- | --- |
+| Framework | Nuxt 3, Vue, Pinia | Next.js App Router, React, statischer Export |
+| Formular | Ohne Beschriftungen, Ergebnis per alert | Beschriftung je Feld, Fehler am Feld, Ergebnis als Text, Honeypot |
+| Animation | Drei Bibliotheken, Logik je Komponente | Ein Baustein, reduzierte Bewegung wird geachtet |
+| Bilder | Bilder ohne Lizenz und KI-Bilder bis 2,8 MB | Keine Fotos, eine Illustration aus HTML und CSS |
+| Barrierefreiheit | Keine Alt-Texte, Sprache nicht gesetzt | Sprache gesetzt, Sprunglink, sichtbarer Fokus, Tippflächen ab 44 px |
+| Datenschutz | Analyse-Skript ohne Einwilligung | Kein Tracking, keine Dienste Dritter |
+| Auslieferung | Jenkins und PM2 auf einem Server | Statische Dateien auf Cloudflare Workers |
+
+## Stand
+
+Der Neuaufbau ist eine Portfolio-Demo und kein offizieller Auftritt des Unternehmens: Er ist für Suchmaschinen gesperrt, versendet nichts und zeigt keine Kontaktdaten des Betriebs. Die Texte zu Umfang und Turnus der Leistungen sind für die Demo geschrieben und vom Unternehmen nicht bestätigt. Der Code von 2024 liegt zum Vergleich im Repository unter `legacy/`.

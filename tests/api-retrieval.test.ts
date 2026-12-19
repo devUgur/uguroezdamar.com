@@ -132,7 +132,7 @@ describe("run measures of a regression round", () => {
       { task_id: "t1", tool: "repo_read_file", args_preview: '{"path":"/a.ts"}' },
       { task_id: "t1", tool: "repo_read_file", args_preview: '{"path":"b.ts"}' },
     ]);
-    expect(measures.get("t1")).toEqual({ toolCalls: 4, filesRead: 2 });
+    expect(measures.get("t1")).toEqual({ toolCalls: 4, filesRead: 2, skillReads: [] });
     const row = (task: string, seat: string | null) => ({
       case_id: `c-${task}`, title: task, task_id: task, step_id: `s-${task}`, run_id: "w", step: "implement", thread_id: `th-${task}`, attempt: 1, status: "done",
       started_at: 1, finished_at: 61, verdict: null, provider: "anthropic", model: "claude", seat_id: seat, cost_usd: 0,

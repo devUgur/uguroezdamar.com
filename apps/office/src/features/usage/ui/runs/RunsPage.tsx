@@ -10,7 +10,7 @@ export async function RunsPage({ query }: { query: UsageQuery }) {
   const [runs, options] = await Promise.all([getRuns(query), getOptions()]);
   return (
     <UsageFrame intro="Jeder Lauf eines Mitarbeiters, der neueste zuerst. Aufklappen zeigt die Schritte mit Tokens und Kosten.">
-      <PeriodFilter path="/settings/usage/runs" query={query} projects={options.projects} agents={options.agents} now={Date.now()} />
+      <PeriodFilter path="/settings/usage/runs" query={query} agents={options.agents} now={Date.now()} />
       {runs.error ? <Notice tone="error">{runs.error}</Notice> : null}
       {runs.data?.length ? (
         <ul className={listBox}>

@@ -51,6 +51,8 @@ export function useOfficeLive(
   onAnyEvent?: (event: AgentEvent) => void,
   /** Text an agent is writing at this moment. */
   onAnyDelta?: (delta: LiveDelta) => void,
+  /** The socket (re)opened: views beside the room read what they may have missed. */
+  onResync?: () => void,
 ) {
   const onAnyEventRef = useRef(onAnyEvent);
   useEffect(() => {
@@ -103,10 +105,20 @@ export function useOfficeLive(
     return () => clearInterval(retry);
   }, [loaded, refresh]);
 
+  const resyncRef = useRef(onResync);
+  useEffect(() => {
+    resyncRef.current = onResync;
+  });
   const { connected } = useLiveSocket(origin, {
-    onOpen: refresh,
+    onOpen: async () => {
+      resyncRef.current?.();
+      await refresh();
+    },
     // Without a socket the room still follows: every reconnect attempt reloads it (ADR 0045, R5).
-    onReconnect: refresh,
+    onReconnect: async () => {
+      resyncRef.current?.();
+      await refresh();
+    },
     onOffice: applySnapshot,
     onDelta: (delta) => onDeltaRef.current?.(delta),
     onEvent: (event) => {

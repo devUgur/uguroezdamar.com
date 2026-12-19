@@ -8,7 +8,9 @@ import type { AgentSummary, OfficeDelivery, OfficeTask, TaskPatch } from "../../
 import { AcceptancePanel } from "./AcceptancePanel";
 import { DeliveryProgress } from "./DeliveryProgress";
 import { STATUS_LABEL } from "./board";
+import { TaskClaims } from "./TaskClaims";
 import { TaskEnvironments } from "./TaskEnvironments";
+import { TaskTimeline } from "./TaskTimeline";
 import { useTaskEnvironments } from "./useTaskEnvironments";
 import { PRIORITIES, PRIORITY_LABEL } from "./filter";
 import { MOVES } from "./transitions";
@@ -64,6 +66,7 @@ export function TaskDetail({ task, agents, delivery, onChanged }: TaskDetailProp
         <h3 className="font-sans text-sm font-medium">Abnahmekriterien</h3>
         <p className="whitespace-pre-line text-sm">{task.acceptanceCriteria ?? "Keine. Ohne Kriterien kann QA nicht bestehen."}</p>
       </section>
+      <TaskClaims claims={task.claims ?? []} />
       <TaskEnvironments deployed={deployed} />
       {task.latestReview ? (
         <p className="text-sm">
@@ -144,6 +147,8 @@ export function TaskDetail({ task, agents, delivery, onChanged }: TaskDetailProp
           Gespräch zur Aufgabe öffnen
         </ThreadLink>
       ) : null}
+      <TaskTimeline key={task.id} taskId={task.id} />
+      {task.ownerOrder ? <p className="text-xs text-muted-foreground">Dein Auftrag an den Assistenten: läuft selbstständig bis zum Merge, solange die Vollmacht das erlaubt.</p> : null}
       {task.completionNote ? <p className="text-xs text-muted-foreground">Abnahme: {task.completionNote}</p> : null}
     </>
   );

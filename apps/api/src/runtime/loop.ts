@@ -1,8 +1,9 @@
 import type { ApprovalDescription } from "../approvals.ts";
 import type { EventType } from "../events.ts";
-import type { ChatMessage, ToolCall, ToolSpec, Usage } from "../models/port.ts";
+import { MODELS_BUSY, type ChatMessage, type ToolCall, type ToolSpec, type Usage } from "../models/port.ts";
 import type { Tool, ToolContext } from "../tools/port.ts";
 import type { PolicyDecision } from "../policy/engine.ts";
+import { redact, withoutSecrets } from "../redact.ts";
 import { BudgetExhausted, type SubrequestBudget } from "./budget.ts";
 
 /**
@@ -11,6 +12,16 @@ import { BudgetExhausted, type SubrequestBudget } from "./budget.ts";
  * many steps it took, and the runtime schedules the next stage.
  */
 export const TOOL_RESULT_CHARS = 20_000;
+
+/**
+ * A result longer than the limit is cut, and says so: a silent cut leaves half a JSON document, and the model either
+ * trusts a file or diff that ends in the middle or reads it again.
+ */
+export function clipResult(output: string): string {
+  if (output.length <= TOOL_RESULT_CHARS) return output;
+  const note = `\n[Gekürzt: ${TOOL_RESULT_CHARS} von ${output.length} Zeichen. Der Rest fehlt; lies gezielter (Abschnitt, Pfad, Filter).]`;
+  return output.slice(0, TOOL_RESULT_CHARS - note.length) + note;
+}
 const PREVIEW_CHARS = 600;
 /** Text the model writes beside its tool calls, as stored with the step. */
 const ASIDE_CHARS = 4_000;
@@ -56,6 +67,16 @@ export interface LoopDeps {
    * history by then; the message returned only steers this one call and is not stored.
    */
   interjection?: () => Promise<ChatMessage | null>;
+  /**
+   * The model sent the same incomplete call twice although the error named the form (efficiency plan E9): the host
+   * may give the rest of the run to a stronger model. Called once per run.
+   */
+  struggling?: () => void;
+  /**
+   * Asked before every step: why the run has to end now (its token or cost limit, E11), or null. With a reason the
+   * step is the last one: no tools, the model delivers what it has and says what is open.
+   */
+  overLimit?: () => Promise<string | null>;
   /** Steps already taken in earlier stages of this run. */
   stepsDone: number;
   /**
@@ -99,6 +120,16 @@ export function preview(value: unknown, maxChars = PREVIEW_CHARS): string {
  */
 export const REPEAT_REFUSE = 3;
 export const REPEAT_STOP = 5;
+/**
+ * The same error from different calls is the same dead end (hardening plan H7, after the stuck detector of OpenHands):
+ * from the third time in a row the model is told so with the result, from the fifth the run goes to its last round.
+ */
+/** The same incomplete call this often: the model does not get the form, a stronger one takes over (E9). */
+export const SAME_ERROR_RAISE = 2;
+const INCOMPLETE = "Rufe das Werkzeug mit vollständigen Argumenten erneut auf.";
+export const SAME_ERROR_HINT = 3;
+export const SAME_ERROR_STOP = 5;
+const SAME_ERROR = "Derselbe Fehler zum wiederholten Mal: Dieser Weg führt nicht weiter. Nimm einen anderen oder liefere dein Ergebnis und nenne das Hindernis.";
 const REPEATED =
   "Diesen Aufruf hast du mit denselben Argumenten schon mehrmals gemacht; sein Ergebnis steht oben und ändert sich nicht. Mach mit etwas anderem weiter oder liefere dein Ergebnis.";
 /**
@@ -133,18 +164,25 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
   let answered = "";
   let offeredAgain = 0;
   const repeats = new Map<string, number>();
+  // The error the last calls ended on, and how many in a row.
+  let lastError = "";
+  let sameErrors = 0;
+  let raised = false;
 
   while (step < deps.maxSteps) {
     if (deps.budget.remaining < STEP_RESERVE) return { kind: "paused", steps: step };
     step += 1;
     await deps.emit({ type: "thinking", data: { step } });
+    const over = wrapUp ? null : ((await deps.overLimit?.().catch(() => null)) ?? null);
+    if (over) wrapUp = true;
     const last = specs.length > 0 && (wrapUp || step === deps.maxSteps);
+    const finalRound: ChatMessage = over ? { role: "user", content: `${over} ${FINAL.content}` } : FINAL;
 
     let turn: ModelTurn;
     try {
       const cutIn = (await deps.interjection?.()) ?? null;
       // The owner spoke into the run: his words count, not the reminder to do what was announced before them.
-      const reminder = [...(last ? [FINAL] : nudgeNext && !cutIn ? [NUDGE] : []), ...(answered && !cutIn ? [OFFER_AGAIN] : []), ...(cutIn ? [cutIn] : [])];
+      const reminder = [...(last ? [finalRound] : nudgeNext && !cutIn ? [NUDGE] : []), ...(answered && !cutIn ? [OFFER_AGAIN] : []), ...(cutIn ? [cutIn] : [])];
       nudgeNext = false;
       turn = await deps.model(
         { messages: [deps.system, ...(await deps.history.recent()), ...reminder], tools: specs, ...(last ? { toolChoice: "none" as const } : {}) },
@@ -154,7 +192,8 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
     } catch (error) {
       if (error instanceof BudgetExhausted) return { kind: "paused", steps: step - 1 };
       const message = error instanceof Error ? error.message : String(error);
-      await deps.emit({ type: "error", data: { step, message } });
+      // Busy models are no error: the run waits for them, and the workflow parks the step (workflow/engine.ts).
+      await deps.emit({ type: message.startsWith(MODELS_BUSY) ? "models_busy" : "error", data: { step, message } });
       return { kind: "failed", reply: `Das Modell hat nicht geantwortet: ${message}`, steps: step };
     }
 
@@ -168,7 +207,6 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
       data: {
         step,
         model: turn.model,
-        attempts: turn.attempts,
         ...(turn.usage.cacheReadTokens ? { cacheReadTokens: turn.usage.cacheReadTokens } : {}),
         ...(aside ? { text: preview(aside, ASIDE_CHARS) } : {}),
       },
@@ -196,7 +234,7 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
       for (const call of calls) {
         const output = await runTool(call, deps, step);
         refused ||= output.startsWith('{"error"');
-        await deps.history.append({ role: "tool", toolCallId: call.id, content: output.slice(0, TOOL_RESULT_CHARS) });
+        await deps.history.append({ role: "tool", toolCallId: call.id, content: clipResult(output) });
       }
       const content: unknown = turn.message.content;
       const text = (typeof content === "string" ? content : content == null ? "" : JSON.stringify(content)).trim();
@@ -241,13 +279,24 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
       repeats.set(key, seen);
       if (seen >= REPEAT_REFUSE) {
         if (seen >= REPEAT_STOP) wrapUp = true;
-        await deps.emit({ type: "tool_call", data: { tool: call.name, callId: call.id, args: preview(call.arguments), step } });
+        await deps.emit({ type: "tool_call", data: { tool: call.name, callId: call.id, args: redact(preview(call.arguments)), step } });
         await deps.emit({ type: "tool_result", data: { tool: call.name, callId: call.id, ok: false, preview: `${seen}. gleicher Aufruf, nicht ausgeführt`, step } });
         await deps.history.append({ role: "tool", toolCallId: call.id, content: JSON.stringify({ error: REPEATED, repeated: seen }) });
         continue;
       }
-      const output = await runTool(call, deps, step);
-      await deps.history.append({ role: "tool", toolCallId: call.id, content: output.slice(0, TOOL_RESULT_CHARS) });
+      let output = await runTool(call, deps, step);
+      const failure = errorOf(output);
+      sameErrors = failure && failure === lastError ? sameErrors + 1 : failure ? 1 : 0;
+      lastError = failure;
+      if (sameErrors === SAME_ERROR_RAISE && output.includes(INCOMPLETE) && !raised) {
+        raised = true;
+        deps.struggling?.();
+      }
+      if (sameErrors >= SAME_ERROR_HINT) {
+        if (sameErrors >= SAME_ERROR_STOP) wrapUp = true;
+        output = JSON.stringify({ error: failure, stuck: SAME_ERROR, sameError: sameErrors });
+      }
+      await deps.history.append({ role: "tool", toolCallId: call.id, content: clipResult(output) });
     }
     if (deferred) return { kind: "paused", steps: step };
   }
@@ -255,6 +304,17 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopOutcome> {
   const reply = `Ich habe nach ${deps.maxSteps} Schritten angehalten, damit nichts aus dem Ruder läuft. Sag mir, ob ich weitermachen soll.`;
   await deps.emit({ type: "message", data: { text: reply, step } });
   return { kind: "step_limit", reply, steps: step };
+}
+
+/** The error a tool call ended on, "" for a result. An approval that waits is no error. */
+function errorOf(output: string): string {
+  if (!output.startsWith('{"error"')) return "";
+  try {
+    const error = (JSON.parse(output) as { error?: unknown }).error;
+    return typeof error === "string" ? error : "";
+  } catch {
+    return "";
+  }
 }
 
 async function runTool(call: ToolCall, deps: LoopDeps, step: number): Promise<string> {
@@ -265,20 +325,26 @@ async function runTool(call: ToolCall, deps: LoopDeps, step: number): Promise<st
   } catch {
     return JSON.stringify({ error: "Argumente sind kein gültiges JSON." });
   }
-  await deps.emit({ type: "tool_call", data: { tool: call.name, callId: call.id, args: preview(args), step } });
+  await deps.emit({ type: "tool_call", data: { tool: call.name, callId: call.id, args: redact(preview(withoutSecrets(args))), step } });
   const started = Date.now();
   if (!tool) return JSON.stringify({ error: `Werkzeug "${call.name}" steht dir nicht zur Verfügung.` });
   // An incomplete call never becomes an approval: the model gets the problem and tries again.
   const problem = tool.check?.(args);
   if (problem) {
     await deps.emit({ type: "tool_result", data: { tool: call.name, callId: call.id, ok: false, preview: problem, step } });
-    return JSON.stringify({ error: problem, hint: "Rufe das Werkzeug mit vollständigen Argumenten erneut auf." });
+    return JSON.stringify({ error: problem, hint: INCOMPLETE });
   }
   // Nothing to do, nothing to approve. A failing look only means the ordinary way is taken.
   const done = tool.already ? await tool.already(args, deps.context).catch(() => null) : null;
   if (done) {
     await deps.emit({ type: "tool_result", data: { tool: call.name, callId: call.id, ok: true, preview: preview(done), step, durationMs: Date.now() - started } });
     return JSON.stringify(done);
+  }
+  // Cannot work yet: the model hears why and does what is missing first, instead of Ugur approving a sure failure.
+  const blocked = tool.blocked ? await tool.blocked(args, deps.context).catch(() => null) : null;
+  if (blocked) {
+    await deps.emit({ type: "tool_result", data: { tool: call.name, callId: call.id, ok: false, preview: blocked, step, durationMs: Date.now() - started } });
+    return JSON.stringify({ error: blocked });
   }
   const verdict = await deps.policy(tool, args);
   const policy = { class: verdict.class, level: verdict.level, reason: verdict.reason, version: verdict.policyVersion };
@@ -299,14 +365,15 @@ async function runTool(call: ToolCall, deps: LoopDeps, step: number): Promise<st
   if (verdict.class !== "read") await deps.emit({ type: "policy_allowed", data: { tool: call.name, step, detail: verdict.detail, policy } });
 
   try {
-    const result = await tool.run(args, deps.context);
-    const resultPreview = preview(result, tool.previewChars);
+    // No credential reaches a model or a log, whatever file or output it stood in (efficiency plan E19).
+    const result = withoutSecrets(await tool.run(args, deps.context));
+    const resultPreview = redact(preview(result, tool.previewChars));
     await deps.emit({ type: "tool_result", data: { tool: call.name, callId: call.id, ok: true, preview: resultPreview, step, durationMs: Date.now() - started } });
     return JSON.stringify(result);
   } catch (error) {
     const message = error instanceof BudgetExhausted
       ? "Budget dieser Etappe erschöpft; in der nächsten Etappe erneut versuchen."
-      : error instanceof Error ? error.message : String(error);
+      : redact(error instanceof Error ? error.message : String(error));
     await deps.emit({ type: "tool_result", data: { tool: call.name, callId: call.id, ok: false, preview: message, step, durationMs: Date.now() - started } });
     return JSON.stringify({ error: message });
   }

@@ -58,9 +58,12 @@ export async function startRound(_: ActionState | null, form: FormData): Promise
   return ownerAction("organization:write", async ({ actor, scopes }) => {
     const projectId = field(form, "projectId");
     if (!PROJECT_ID.test(projectId)) throw new Error("Wähle ein Projekt.");
-    const started = await agentsApi<{ tickets: number; started: number }>("/api/regression/rounds", actor, { method: "POST", body: { projectId, label: field(form, "label") }, scopes });
+    // The skill check (E16): the round's tickets work without this built-in skill.
+    const without = field(form, "without");
+    if (without && !/^[a-z0-9-]{1,64}$/.test(without)) throw new Error("Ungültiger Skill.");
+    const started = await agentsApi<{ tickets: number; started: number }>("/api/regression/rounds", actor, { method: "POST", body: { projectId, label: field(form, "label"), ...(without ? { withoutSkills: [without] } : {}) }, scopes });
     revalidatePath("/settings/quality");
-    return `Runde gestartet: ${started.tickets} Tickets, ${started.started} laufen schon. Der Rest folgt, sobald Platz ist.`;
+    return `Runde gestartet${without ? ` ohne ${without}` : ""}: ${started.tickets} Tickets, ${started.started} laufen schon. Der Rest folgt, sobald Platz ist.`;
   });
 }
 

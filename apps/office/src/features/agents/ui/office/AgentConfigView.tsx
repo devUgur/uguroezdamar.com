@@ -36,11 +36,11 @@ export function AgentConfigView({ config }: { config: AgentConfig }) {
             <li key={tool.name} className="flex flex-col gap-0.5">
               <span className="flex items-center gap-2">
                 {mono(tool.name)}
-                {tool.requiresApproval ? <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[11px]" title="Ob es Ugurs Freigabe braucht, entscheidet die Autonomie des Projekts.">schreibt</span> : null}
+                {tool.requiresApproval ? <span className="rounded bg-primary/15 px-1.5 py-0.5 text-xs" title="Ob es Ugurs Freigabe braucht, entscheidet die Autonomie des Projekts.">schreibt</span> : null}
               </span>
               <span className="text-muted-foreground">{tool.description}</span>
               {tool.inputs.length ? (
-                <span className="font-mono text-[11px] text-muted-foreground">
+                <span className="font-mono text-xs text-muted-foreground">
                   {tool.inputs.map((input) => `${input.name}${input.required ? "*" : ""}`).join(", ")}
                 </span>
               ) : null}
@@ -52,7 +52,7 @@ export function AgentConfigView({ config }: { config: AgentConfig }) {
       <Section title="Systemprompt">
         <details>
           <summary className="cursor-pointer text-muted-foreground underline-offset-4 hover:underline">Anzeigen</summary>
-          <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted p-3 font-mono text-[11px] leading-5">
+          <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted p-3 font-mono text-xs leading-5">
             {config.prompt}
           </pre>
           <p className="mt-1 text-xs text-muted-foreground">{data.projectNotes} gespeicherte Projekt-Notizen kommen zur Laufzeit dazu.</p>

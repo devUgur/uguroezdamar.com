@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { stepFinished, tooBig } from "../apps/api/src/workflow/engine.ts";
-import { FLOW_DEFINITIONS, TICKET_FLOWS } from "../apps/api/src/workflow/flows.ts";
+import { DELIVERY_FLOWS, FLOW_DEFINITIONS } from "../apps/api/src/workflow/flows.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
 /**
@@ -40,7 +40,7 @@ const runOf = (h: ReturnType<typeof setup>, taskId: string) => h.db.prepare("SEL
 
 describe("the quick job (orchestration plan O2)", () => {
   it("is a flow on a ticket of its own, with the developer alone and at most three files", () => {
-    expect(TICKET_FLOWS).toEqual(["delivery", "quick"]);
+    expect(DELIVERY_FLOWS).toEqual(["delivery", "quick"]);
     expect(FLOW_DEFINITIONS.quick).toMatchObject({ on: "ticket", finish: "owner", maxFiles: 3 });
     expect(FLOW_DEFINITIONS.quick!.steps.map((step) => [step.id, step.agentId, step.produces])).toEqual([["implement", "developer", "code"]]);
     expect(tooBig(["a.ts", "b.ts", "c.ts"], 3)).toBeNull();

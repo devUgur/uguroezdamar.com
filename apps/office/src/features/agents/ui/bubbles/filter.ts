@@ -6,5 +6,5 @@ export function bubbleFilterOf(prefs: StagePrefs | null): BubbleFilter | null {
   if (!prefs) return null;
   const speakers = speakersOf(prefs);
   if (speakers === "none") return null;
-  return { kinds: prefs.bubbleKinds, muted: prefs.bubbleMuted, onlySelected: speakers === "selected", silent: speakers === "selected", writing: prefs.bubbleWriting, long: prefs.bubbleLong };
+  return { kinds: prefs.bubbleKinds, muted: prefs.bubbleMuted, onlySelected: speakers === "selected", silent: speakers === "selected", writing: prefs.bubbleWriting, long: prefs.bubbleLong, compact: prefs.bubbleDensity === "compact" };
 }

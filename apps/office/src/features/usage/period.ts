@@ -32,5 +32,6 @@ export function withPeriod(query: UsageQuery, days: number, now: number): string
 
 /** How many filters besides the period are set. */
 export function filterCount(query: UsageQuery): number {
-  return [query.project, query.agent, query.provider, query.model].filter(Boolean).length;
+  // The project is the scope of the office, not a filter of this page.
+  return [query.agent, query.provider, query.model].filter(Boolean).length;
 }

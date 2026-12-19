@@ -12,11 +12,20 @@ import { processAlive } from "../lib/process-alive.ts";
 export const PROXY_IMAGE = "node:24-bookworm-slim";
 const ALIAS = "egress";
 const PORT = 3128;
+/**
+ * Where the container of a local plan finds its model (ADR 0052, addendum 3): the proxy itself, which passes model
+ * calls on to the model server on this machine and nothing else (proxy.ts). Asked directly, not through a proxy.
+ */
+export const LOCAL_MODEL_URL = `http://${ALIAS}:${PORT}`;
+export const LOCAL_MODEL_ENV = { ANTHROPIC_BASE_URL: LOCAL_MODEL_URL, NO_PROXY: ALIAS, no_proxy: ALIAS };
 const LABEL = "ugur.egress";
 const START_TIMEOUT_MS = 180_000;
 
-/** Where packages come from. Package managers only; no release downloads, no git hosts. */
-export const REGISTRY_HOSTS = ["registry.npmjs.org", "registry.yarnpkg.com", "repo.yarnpkg.com"] as const;
+/**
+ * Where packages come from: npm and Yarn, PyPI, and Go's module proxy with its checksum database. Package managers
+ * only; no release downloads, no git hosts. Go fetches a newer toolchain as a module from its proxy, too.
+ */
+export const REGISTRY_HOSTS = ["registry.npmjs.org", "registry.yarnpkg.com", "repo.yarnpkg.com", "pypi.org", "files.pythonhosted.org", "proxy.golang.org", "sum.golang.org"] as const;
 
 /** The network a container gets. Without one it has none at all. */
 export interface Egress {
@@ -49,13 +58,15 @@ export function networkArgs(network: string, owner: string): string[] {
   return ["network", "create", "--internal", "--ipv6=false", "--opt", "com.docker.network.bridge.gateway_mode_ipv4=isolated", "--label", `${LABEL}=${owner}`, network];
 }
 
-export function proxyArgs(network: string, container: string, owner: string, hosts: readonly string[], source: string): string[] {
+export function proxyArgs(network: string, container: string, owner: string, hosts: readonly string[], source: string, local?: number): string[] {
   return [
     "run", "--rm", "--interactive", "--name", container, "--label", `${LABEL}=${owner}`,
     "--network", "bridge", "--network", `name=${network},alias=${ALIAS}`,
+    // Only the proxy of a local plan learns a name for this machine; Docker Desktop knows it anyway, the Linux engine not.
+    ...(local ? ["--add-host", "host.docker.internal:host-gateway"] : []),
     "--cpus", "1", "--memory", "256m", "--pids-limit", "64",
     "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--user", "65534:65534",
-    PROXY_IMAGE, "node", "--input-type=module-typescript", "--eval", `${source}\nserve(process.argv.slice(1), ${PORT});`, ...hosts,
+    PROXY_IMAGE, "node", "--input-type=module-typescript", "--eval", `${source}\nserve(process.argv.slice(1), ${PORT}${local ? `, ${Math.floor(local)}` : ""});`, ...hosts,
   ];
 }
 
@@ -118,8 +129,11 @@ export async function sweepEgress(): Promise<void> {
   }
 }
 
-/** Opens a network for one run. A string is the reason it could not; a run without its network does not start. */
-export async function openEgress(hosts: readonly string[]): Promise<OpenEgress | string> {
+/**
+ * Opens a network for one run. A string is the reason it could not; a run without its network does not start.
+ * `local`: the port of the model server on this machine that model calls are passed on to.
+ */
+export async function openEgress(hosts: readonly string[], local?: number): Promise<OpenEgress | string> {
   const id = randomBytes(8).toString("hex");
   const network = `ugur-egress-${id}`;
   const proxy = `ugur-egress-proxy-${id}`;
@@ -134,7 +148,7 @@ export async function openEgress(hosts: readonly string[]): Promise<OpenEgress |
   }
 
   const source = readFileSync(new URL("./proxy.ts", import.meta.url), "utf8");
-  const child = spawn("docker", proxyArgs(network, proxy, owner, hosts, source), { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+  const child = spawn("docker", proxyArgs(network, proxy, owner, hosts, source, local), { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
   const refused = new Set<string>();
   const close = async () => {
     child.stdin.end();

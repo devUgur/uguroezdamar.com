@@ -44,8 +44,8 @@ export function AcceptancePanel({ task, viaTeam, previews, pending, run }: Accep
         <Button variant="secondary" disabled={pending} onClick={rework}>
           Ändern lassen
         </Button>
-        <Link href="/settings/autonomy" className="text-xs text-muted-foreground underline underline-offset-2">
-          Ohne dich: Bei Autonomie „max“ merged das Team bestandene Tickets selbst.
+        <Link href={task.projectId ? `/settings/projects/${task.projectId}` : "/settings/autonomy"} className="text-xs text-muted-foreground underline underline-offset-2">
+          Ohne dich: In der Betriebsart „Selbstständig“ mergt das Team bestandene Tickets selbst.
         </Link>
       </section>
     );

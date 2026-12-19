@@ -1,0 +1,70 @@
+---
+# Entwurf, vom Owner noch nicht freigegeben. Freelance-Entwürfe von 2022, 2026 als Demo neu aufgebaut.
+# Keine Kontaktdaten des Ladens, keine Namen, keine Fotos.
+title: La Barberia
+summary: Website für einen Barbershop in Dortmund, 2022 mit Vue entworfen und 2026 als einseitige Next.js-Demo neu aufgebaut, in der die Preistafel der erste Schritt der Terminanfrage ist.
+category: Unternehmenswebsite
+status: active
+role: Freiberuflicher Webentwickler
+contributions:
+  - Drei Entwürfe im Jahr 2022 in Eigenregie gestaltet und gebaut, mit Vue 3, Vuex und GSAP.
+  - Die Website 2026 als eine Seite neu aufgebaut, auf der Besucher eine Leistung auf der Preistafel wählen, dann Tag und Uhrzeit.
+  - Öffnungsstatus, buchbare Uhrzeiten und Wochenübersicht aus einem Satz Öffnungszeiten abgeleitet, immer in Berliner Zeit und durch Tests abgesichert.
+featured: true
+displayOrder: 40
+draft: true
+technologies:
+  - TypeScript
+  - Next.js
+  - React
+  - Tailwind CSS
+  - Cloudflare Workers
+  - Vue 3 (2022)
+  - GSAP (2022)
+period:
+  from: 2022
+  to: 2026
+links:
+  live: https://la-barberia-demo-dev.uguroezdamar.workers.dev
+  github: https://github.com/devUgur/la-barberia
+repositoryVisibility: public
+updatedAt: 2026-12-15
+---
+
+## Herausforderung
+
+Wer einen Barber sucht, will drei Dinge wissen: was es kostet, ob heute offen ist und wann er kommen kann. Der Entwurf von 2022 begann mit einem Intro und verteilte die Antworten auf mehrere Seiten. Der Laden bietet drei Leistungen an, also passt die ganze Preisliste auf den ersten Bildschirm.
+
+## Die Entwürfe von 2022
+
+Für den Laden habe ich in etwa einem Monat drei Entwürfe gebaut. Der vollständigste hatte diese Teile:
+
+- **Frontend:** Vue 3 mit Vue CLI, Vuex und Vue Router, dazu GSAP und jQuery für die Animationen.
+- **Inhalte:** Leistungen, Preise und Öffnungszeiten als kleine Datendateien, eine Galerie aus Instagram und eine Karte.
+- **Kontakt:** ein Formular, das an einen externen Formulardienst sendete.
+
+## Der Neuaufbau von 2026
+
+Der Neuaufbau behält Leistungen, Preise und Öffnungszeiten und bringt sie auf eine Seite.
+
+- **Preistafel:** Der erste Bildschirm ist das Ladenschild. Wer eine Zeile auf der Tafel wählt, hat den ersten Schritt der Terminanfrage schon gemacht.
+- **Termin:** Tag und Uhrzeit folgen aus den Öffnungszeiten. Ruhetage erscheinen nicht, vergangene Zeiten verschwinden, und die letzte Uhrzeit liegt eine Stunde vor Ladenschluss.
+- **Öffnungsstatus:** Die Seite sagt, bis wann heute offen ist oder wann wieder geöffnet wird, in Berliner Zeit, egal wo das Gerät des Besuchers steht.
+- **Design-Tokens:** Das Dunkelgrün kommt aus dem Entwurf von 2022, die Schablonenschrift antwortet auf das alte Logo. Rot steht für Aktionen, Blau für das Gewählte und den heutigen Tag.
+- **Bewegung:** Nur der Barber-Pole dreht sich, einmal beim Laden. Bei reduzierter Bewegung steht er still.
+
+## Was sich geändert hat, Schicht für Schicht
+
+| Schicht | 2022 | 2026 |
+| --- | --- | --- |
+| Framework | Vue 3, Vue CLI, Vuex, jQuery | Next.js App Router, React, statischer Export |
+| Hauptaktion | Kontaktformular über einen externen Dienst | Terminanfrage mit Leistung, Tag und Uhrzeit |
+| Öffnungszeiten | Text in einer Liste | Daten hinter Status, Uhrzeiten und Wochenübersicht |
+| Bilder | Fotos von Personen und aus Instagram | Keine Fotos, der Barber-Pole ist CSS |
+| Barrierefreiheit | Keine Alt-Texte, Sprache nicht gesetzt | Sprache gesetzt, Sprunglink, sichtbarer Fokus, Bedienung per Tastatur |
+| Dienste Dritter | Google Fonts, Karte, Formulardienst, Instagram | Keine |
+| Tests | Keine | Zeitlogik und Inhalte |
+
+## Stand
+
+Der Neuaufbau ist eine Portfolio-Demo und kein offizieller Auftritt des Ladens: Er ist für Suchmaschinen gesperrt, versendet nichts und zeigt keine Kontaktdaten. Er kennt die Öffnungszeiten, aber keinen Kalender, und weiß deshalb nicht, ob eine Uhrzeit frei ist. Preise und Zeiten sind von 2022 und vom Laden nicht bestätigt. Die Entwürfe von 2022 liegen im Repository unter `legacy/`, ohne die Fotos von Personen.

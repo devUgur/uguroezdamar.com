@@ -1,11 +1,17 @@
 import type { CoderLine } from "../commands/coder-stream.ts";
+import type { LocalService } from "./local.ts";
 
 /**
- * The seam to one coding CLI (ADR 0052). Everything that differs between Claude Code, Codex and Copilot is here: the
- * package, how it signs in, the command line and how its output is read. Where it runs (the container, its limits, the
- * checkout, the check) is the same for all and lives in commands/node-implement.ts.
+ * The seam to one plan of a coding CLI (ADR 0052). Everything that differs between Claude Code, Codex and Copilot is
+ * here: the package, how it signs in, the command line and how its output is read. Where it runs (the container, its
+ * limits, the checkout, the check) is the same for all and lives in commands/node-implement.ts.
+ *
+ * An id names a plan, and with it who receives the code: one CLI can serve several (addendum 3). "claude" is Claude
+ * Code with the Anthropic plan, "zai" is Claude Code with Z.ai's coding plan, "ollama" and "lmstudio" are Claude Code
+ * with a model server on the machine itself. "platform" is Claude Code with the platform's own models, through the
+ * API this node is paired with (dauerbetrieb-plan.md, D2). A project chooses an id, never a CLI.
  */
-export const CODER_IDS = ["claude", "codex", "copilot"] as const;
+export const CODER_IDS = ["claude", "codex", "copilot", "zai", "ollama", "lmstudio", "platform"] as const;
 export type CoderId = (typeof CODER_IDS)[number];
 
 /** How demanding the ticket is (ADR 0043). The adapter maps it to its own models; the platform names none. */
@@ -23,10 +29,18 @@ export interface CoderReader {
 /**
  * How a CLI signs in inside the container. `env`: one long-lived token in a variable. `file`: a login the CLI renews
  * itself, so its file must be writable during the run and is read back afterwards. Never the login of the desktop.
+ * `local`: no secret at all. The model runs on this machine; what the node stores is the name of the model the owner
+ * chose, and `variable` and `also` are the variables that carry it.
  */
 export type CoderCredential =
   | { kind: "env"; variable: string }
-  | { kind: "file"; variable: string; directory: string; file: string; login: string[]; refreshed(before: string, after: string): string | null };
+  | { kind: "file"; variable: string; directory: string; file: string; login: string[]; refreshed(before: string, after: string): string | null }
+  | { kind: "local"; variable: string; also: string[]; service: LocalService }
+  /**
+   * `job`: nothing to sign in. The job's one-time token is the key and the API this node is paired with the address
+   * (node-implement.ts, jobSession); it dies with the job.
+   */
+  | { kind: "job" };
 
 /** How a CLI is signed in: with the owner's plan, or with an API key that is billed per token (ADR 0057). */
 export type CoderMode = "subscription" | "api";
@@ -47,6 +61,8 @@ export function accountLabel(text: string | null | undefined): string {
 export interface CoderAdapter {
   id: CoderId;
   label: string;
+  /** The program this plan runs with. Plans of one CLI share its image. */
+  cli: "claude" | "codex" | "copilot";
   /** The npm package and the exact version in the image. */
   package: string;
   version: string;
@@ -57,6 +73,10 @@ export interface CoderAdapter {
   hosts: string[];
   /** How to get the credential, as the CLI tells the owner. */
   instructions: string;
+  /** What the owner should know before he signs this plan in: what its provider allows. Absent: nothing to add. */
+  caution?: string;
+  /** How a token of this plan begins; only used to say whether a copied text contains one at all. */
+  tokenStart?: RegExp;
   /**
    * For a token the CLI makes itself: the command that makes it, with the program on this machine or, without it,
    * the same version through npx. Absent: the owner makes the token elsewhere, as the instructions say.

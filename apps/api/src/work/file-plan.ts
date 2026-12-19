@@ -2,7 +2,9 @@ import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import type { PlanDraft } from "../workflow/plan-draft.ts";
 import { discardDraft } from "./plan.ts";
+import { saveClaims } from "./claims.ts";
 import { createTask } from "./tasks.ts";
+import { servesRef } from "../projects/progress.ts";
 
 export interface FiledPlan {
   epics: number;
@@ -31,7 +33,13 @@ export async function filePlan(env: Env, caller: Caller, input: { projectId: str
         kind: ticket.kind,
         parentId: ids.get(ticket.epic),
         title: ticket.title,
-        description: `${ticket.description}\n\nBereiche: ${ticket.areas.join(", ")}`,
+        // What of the goal it serves stays with the ticket, for the developer and the QA (PL4).
+        description: [
+          ticket.description,
+          ticket.serves ? `Zahlt ein auf: ${ticket.serves}` : "",
+          ticket.enabler ? "Befähiger: Arbeit am Repository, die Tickets des Ziels brauchen." : "",
+          `Bereiche: ${ticket.areas.join(", ")}`,
+        ].filter(Boolean).join("\n\n"),
         acceptanceCriteria: ticket.acceptanceCriteria.join("\n"),
         role: ticket.role ?? "developer",
         storyPoints: ticket.points,
@@ -40,7 +48,11 @@ export async function filePlan(env: Env, caller: Caller, input: { projectId: str
       });
       if ("error" in created) throw new Error(`Ticket „${ticket.title}“: ${created.error}`);
       ids.set(ticket.key, created.task.id);
-      await env.DB.prepare("UPDATE tasks SET areas = ? WHERE tenant_id = ? AND id = ?").bind(JSON.stringify(ticket.areas), caller.tenantId, created.task.id).run();
+      await saveClaims(env.DB, caller.tenantId, created.task.id, ticket.claims);
+      // Milestone and criterion order the sprint and count towards the goal (PL7).
+      const ref = servesRef(ticket.serves);
+      await env.DB.prepare("UPDATE tasks SET areas = ?, serves = ?, milestone = ?, criterion = ? WHERE tenant_id = ? AND id = ?")
+        .bind(JSON.stringify(ticket.areas), ticket.serves ?? null, ref.milestone, ref.criterion, caller.tenantId, created.task.id).run();
     }
     // created_at orders the sprints (approvePlanning, finishSprint): one second apart, after any sprint of the project.
     const last = await env.DB.prepare("SELECT MAX(created_at) AS at FROM sprints WHERE tenant_id = ? AND project_id = ?").bind(caller.tenantId, input.projectId).first<{ at: number | null }>();

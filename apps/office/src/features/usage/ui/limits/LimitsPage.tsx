@@ -10,15 +10,17 @@ import { PlanRulesForm } from "./PlanRulesForm";
 import { RuntimeLimits } from "./RuntimeLimits";
 
 /** /settings/usage/limits: everything that holds work back, from your budget to the runtime. */
-export async function LimitsPage() {
+export async function LimitsPage({ project = null }: { project?: string | null }) {
   const [limits, options, rules] = await Promise.all([getLimits(), getOptions(), getPlanRules()]);
+  // Inside of a project its own limits beside the firm's, which hold for it too (structure plan 3.5).
+  const projects = project && options.projects.some(({ id }) => id === project) ? options.projects.filter(({ id }) => id === project) : options.projects;
   return (
     <UsageFrame intro="Alles, was Arbeit anhält. Ein erreichtes Limit stoppt neue Modellaufrufe und neue Tickets; was schon passiert ist, bleibt. Tage sind UTC-Tage.">
       {limits.error ? <Notice tone="error">{limits.error}</Notice> : null}
       {limits.data ? (
         <>
           <Block title="Deine Limits" hint="Für alles zusammen, und je Projekt zum Aufklappen. Leer heißt: Standard.">
-            <OwnerLimits limits={limits.data} projects={options.projects} canManage={limits.canManage} />
+            <OwnerLimits limits={limits.data} projects={projects} canManage={limits.canManage} />
           </Block>
           {rules ? (
             <Block title="Abos auf deinen Rechnern" hint="Wie viel die Plattform von deinen Abos nimmt und wann. Wie voll jedes Abo gerade ist, steht unter Aktivität.">

@@ -44,10 +44,20 @@ pnpm build          # Produktionsbuild beider Apps
 pnpm ugur smoke --site <url> --portal <url>   # Deployment über HTTP prüfen
 pnpm ugur hosting status                      # Vercel-Projekte gegen das Repository prüfen
 pnpm ugur cf login | whoami                   # Cloudflare: eigenes Wrangler-Profil für diesen Checkout, Konto wird geprüft
+pnpm ugur env check [verzeichnis …]           # Umgebungsprofil eines Projekts über seine Repositories prüfen (ADR 0074)
 pnpm ugur cf usage | sync                     # Cloudflare: Plan und Auslastung; Plan an die Agenten-API geben (ADR 0053)
 pnpm ugur ticket UGR-42                       # Ticket dieses Checkouts; mit dem Hook (pnpm ugur hooks on) bekommt jeder Commit "Refs: UGR-42"
 pnpm ugur trace status [projekt] | sync <projekt>   # Nachverfolgung je Projekt: Webhook, Kopf bei GitHub und im Spiegel, Eingang, wartende Abschlüsse
 pnpm ugur trace retry | dismiss <zustellung>        # gescheiterte Zustellung von GitHub erneut verarbeiten oder aufgeben
+pnpm ugur report <projekt> [--days 7]              # Durchsatz je Tag: erledigt, zurückgelegt, Läufe, Kosten, QA-Urteile und die häufigsten Gründe
+pnpm ugur vars ls | set | rm | diff | run | import | token   # Variablen der Projekte im Tresor der Agenten-API, je Stufe (ADR 0065)
+pnpm ugur vars backup init | ls | now | pull | verify | restore   # Sicherungen des Tresors, versiegelt für die Schlüsseldatei des Owners (ADR 0075)
+pnpm ugur vars sync <projekt> [stufe] [--apply]   # Variablen des Tresors an das Vercel-Projekt jeder App weitergeben (ADR 0077)
+pnpm ugur vars client install|check <ordner>      # Client des Tresors für ein anderes Repository (ADR 0078); Token: vars token create … --local
+pnpm ugur vars group ls|create|set|attach         # Gemeinsame Werte mehrerer Projekte, z. B. der Cloudflare-Zugang (secrets.md)
+pnpm ugur vars token create|ls|renew|revoke       # Lese-Tokens und Maschinen-Zugänge: --purpose, --only, --local | --repo (ADR 0080)
+pnpm ugur vars check <projekt>                    # Namen, die auf einer Stufe fehlen, und Testwerte auf Produktion (Exit 1)
+pnpm ugur api keys status | begin | rotate | finish   # PROVIDER_KEYS_SECRET wechseln, ohne einen abgelegten Wert zu verlieren (ADR 0076)
 pnpm ugur --help    # Secrets, Datenbank, Admin-Konten
 ```
 
@@ -96,6 +106,7 @@ Details: [`docs/operations/secrets.md`](docs/operations/secrets.md).
 - Projekte liegen als MDX in `apps/site/content/projects/`, Profil und Werdegang in `apps/site/content/profile.ts`; Blogartikel sind ebenfalls MDX. Git ist die einzige Quelle (ADR 0019); geparst wird nur im Server-Layer über `apps/site/src/content/`.
 - Ein Projekt mit `draft: true` erscheint nur lokal. Private Repositories werden nie verlinkt, und Texte dazu gehen erst nach Freigabe des Owners auf `draft: false`.
 - Keine erfundenen Projekte, Kunden, Abschlüsse, Kennzahlen oder Screenshots. Fehlen Inhalte, wird die Sektion klein gehalten oder ausgeblendet.
+- Ein Projekt mit Live-Link auf einem eigenen Host zeigt seine Auslieferung automatisch live im Cover; die Hosts stehen nur in `apps/site/src/content/preview-hosts.ts` (daraus folgt auch `frame-src` der Content-Security-Policy). `preview.url` nennt eine andere Adresse, `preview.devUrl` die Dev-Auslieferung des Projekts (gezeigt, solange das Portfolio selbst lokal oder als Vorschau läuft), `preview: false` behält das Cover-Bild. Antwortet die Auslieferung nicht oder verbietet sie das Einbetten, erscheint das Cover-Bild. Die eingebettete Seite muss das Portfolio in `frame-ancestors` erlauben.
 - Metadata-API, `next/image`, selbst gehostete Fonts, Sitemap.
 
 **Arbeitsweise**

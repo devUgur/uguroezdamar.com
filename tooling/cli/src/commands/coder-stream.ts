@@ -98,6 +98,8 @@ export interface CoderLine {
   delta?: string;
   /** The CLI's final answer (the `result` line). */
   result?: { text: string; ok: boolean };
+  /** The run cannot go on and the CLI would only retry: the node ends it now, with this as the reason. */
+  failure?: "limit" | "auth";
 }
 
 interface Usage {
@@ -152,7 +154,7 @@ export class CoderStream {
     this.buffer = lines.pop() ?? "";
     // A single line beyond 4 MB is not a transcript line any more; drop it instead of growing without bound.
     if (this.buffer.length > 4_000_000) this.buffer = "";
-    return lines.map((line) => this.line(line)).filter((line) => line.items.length || line.delta || line.result);
+    return lines.map((line) => this.line(line)).filter((line) => line.items.length || line.delta || line.result || line.failure);
   }
 
   /** The rest of the stream once the process ended. */
@@ -182,6 +184,13 @@ export class CoderStream {
       return { items: [] };
     }
     const items: CoderItem[] = [];
+    // Seen on 01.12.2026 with 2.1.332: a refused key is retried up to ten times, with growing pauses (attempt 8 after 100 seconds)
+    // ({"type":"system","subtype":"api_retry","attempt":2,"max_retries":10,"error_status":401,"error":"authentication_failed"}).
+    // The second refusal is the answer: a key does not become valid by waiting.
+    if (message.type === "system" && message.subtype === "api_retry" && message.error_status === 401 && count(message.attempt) >= 2) {
+      const text = `Der Anbieter lehnt die Anmeldung ab (HTTP 401, ${stringify(message.error).slice(0, 60) || "unauthorized"}).`;
+      return { items, result: { text, ok: false }, failure: "auth" };
+    }
     if (message.type === "rate_limit_event") {
       return { items: planLimits(message.rate_limit_info).map((limit) => ({ kind: "limit", step: this.step, ...limit })) };
     }

@@ -1,0 +1,75 @@
+---
+# Draft, not approved by the owner yet. Freelance drafts from 2022, rebuilt as a demo in 2026.
+# No contact data of the shop, no names, no photos.
+title: La Barberia
+summary: A website for a barbershop in Dortmund, drafted with Vue in 2022 and rebuilt in 2026 as a one-page Next.js demo in which the price board is the first step of the appointment request.
+category: Business website
+status: active
+role: Freelance web developer
+contributions:
+  - Designed and built three drafts in 2022, alone, with Vue 3, Vuex and GSAP.
+  - Rebuilt the site in 2026 as one page in which visitors pick a service on the price board, then a day and a time.
+  - Derived opening status, bookable times and the weekly overview from one set of opening hours, always in Berlin time and covered by tests.
+featured: true
+displayOrder: 40
+draft: true
+technologies:
+  - TypeScript
+  - Next.js
+  - React
+  - Tailwind CSS
+  - Cloudflare Workers
+  - Vue 3 (2022)
+  - GSAP (2022)
+period:
+  from: 2022
+  to: 2026
+links:
+  live: https://la-barberia-demo-dev.uguroezdamar.workers.dev
+  github: https://github.com/devUgur/la-barberia
+repositoryVisibility: public
+updatedAt: 2026-12-15
+---
+
+## Challenge
+
+Someone looking for a barber wants to know three things: what it costs, whether the shop is open
+today and when they can come. The 2022 draft opened with an intro and spread the answers over
+several pages. The shop offers three services, so the whole price list fits on the first screen.
+
+## The 2022 drafts
+
+I built three drafts for the shop in about a month. The most complete one had these parts:
+
+- **Front end:** Vue 3 with Vue CLI, Vuex and Vue Router, with GSAP and jQuery for the animation.
+- **Content:** services, prices and opening hours as small data files, a gallery fed from Instagram and a map.
+- **Contact:** a form that posted to an external form service.
+
+## The 2026 rebuild
+
+The rebuild keeps the services, prices and opening hours and puts them on one page.
+
+- **Price board:** the first screen is the shop's sign. Choosing a line on the board is already the first step of the appointment request.
+- **Appointment:** day and time follow from the opening hours. Closed days do not appear, past times disappear, and the last time is an hour before closing.
+- **Opening status:** the page says until when the shop is open today or when it opens again, in Berlin time wherever the visitor's device is.
+- **Design tokens:** the dark green comes from the 2022 draft, the stencil typeface answers the old logo. Red marks actions, blue marks what is chosen and today.
+- **Motion:** only the barber pole turns, once on load. With reduced motion it stands still.
+
+## What changed, layer by layer
+
+| Layer | 2022 | 2026 |
+| --- | --- | --- |
+| Framework | Vue 3, Vue CLI, Vuex, jQuery | Next.js App Router, React, static export |
+| Main action | Contact form through an external service | Appointment request with service, day and time |
+| Opening hours | Text in a list | Data behind status, times and weekly overview |
+| Images | Photos of people and from Instagram | No photos, the barber pole is CSS |
+| Accessibility | No alt texts, language not set | Language set, skip link, visible focus, keyboard operation |
+| Third parties | Google Fonts, map, form service, Instagram | None |
+| Tests | None | Time logic and content |
+
+## Status
+
+The rebuild is a portfolio demo and not the shop's official site: it is excluded from search
+engines, sends nothing and shows no contact data. It knows the opening hours but no calendar, so
+it cannot tell whether a time is free. Prices and hours date from 2022 and are not confirmed by
+the shop. The 2022 drafts stay in the repository under `legacy/`, without the photos of people.

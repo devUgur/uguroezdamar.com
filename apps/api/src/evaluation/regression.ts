@@ -1,7 +1,10 @@
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
+import { skillStamp } from "../core/skill.ts";
 import { emit } from "../events.ts";
 import { githubToken } from "../github/credentials.ts";
+import { SKILLS } from "../skills/catalog.ts";
+import { parseSkillList } from "../skills/withheld.ts";
 import { createTask } from "../work/tasks.ts";
 import { transitionStatements } from "../work/transition.ts";
 import { pullRequestBranch } from "../workflow/branch.ts";
@@ -21,9 +24,14 @@ import { type Outcome, outcomeOf, type StepRow } from "./scorecard.ts";
  * - The **result** of a case is what happened to its first implementation: the QA passed it, sent it back, handed it
  *   to the owner, or it failed (evaluation/scorecard.ts). Nothing is judged by a model.
  *
+ * - The **skill check** (efficiency plan E16): a round may run without some built-in skills. The same cases, once with
+ *   a skill and once without, show what it is worth (`skillChecks`): pass rate, tokens, and whether it was read.
+ *
  * A round costs real money or plan quota. It never starts by itself.
  */
 export const MAX_CASES = 60;
+/** How many skills one round may leave out: the fewer, the clearer what the difference comes from. */
+export const MAX_WITHOUT = 3;
 const SHA = /^[0-9a-f]{40}$/;
 const UUID = /^[0-9a-f-]{36}$/;
 const PROJECT = /^[a-z0-9-]{1,60}$/;
@@ -193,7 +201,11 @@ export async function continueRounds(env: Env, tenantId?: string): Promise<numbe
 export async function startRound(env: Env, caller: Caller, input: Record<string, unknown>): Promise<{ roundId: string; tickets: number; started: number } | { error: string; status: number }> {
   const projectId = text(input.projectId, 60);
   if (!PROJECT.test(projectId) || !(await projectOf(env, caller.tenantId, projectId))) return { error: "Projekt nicht gefunden oder nicht aktiv.", status: 404 };
-  const label = text(input.label, 40) || new Date().toISOString().slice(0, 16).replace("T", " ");
+  const without = [...new Set(Array.isArray(input.withoutSkills) ? input.withoutSkills.filter((entry): entry is string => typeof entry === "string") : [])];
+  const unknown = without.filter((id) => !SKILLS.some((skill) => skill.id === id));
+  if (unknown.length) return { error: `Kein eingebauter Skill: ${unknown.join(", ").slice(0, 200)}.`, status: 400 };
+  if (without.length > MAX_WITHOUT) return { error: `Höchstens ${MAX_WITHOUT} Skills je Runde weglassen, sonst ist nicht zu sagen, woran der Unterschied liegt.`, status: 400 };
+  const label = text(input.label, 40) || (without.length ? `ohne ${without.join(", ")}`.slice(0, 40) : new Date().toISOString().slice(0, 16).replace("T", " "));
   if (!/^[^\p{C}<>"'`\\[\]]{1,40}$/u.test(label)) return { error: "Bezeichnung: 1 bis 40 Zeichen, ohne Klammern, Anführungszeichen und Steuerzeichen.", status: 400 };
   const open = await env.DB.prepare("SELECT 1 FROM eval_rounds WHERE tenant_id = ? AND project_id = ? AND status = 'running'").bind(caller.tenantId, projectId).first();
   if (open) return { error: "In diesem Projekt läuft schon eine Runde. Schließe sie zuerst ab.", status: 409 };
@@ -201,7 +213,8 @@ export async function startRound(env: Env, caller: Caller, input: Record<string,
   if (!cases.length) return { error: "Keine aktive Aufgabe in diesem Projekt.", status: 400 };
 
   const roundId = crypto.randomUUID();
-  await env.DB.prepare("INSERT INTO eval_rounds (id, tenant_id, project_id, label, created_by) VALUES (?, ?, ?, ?, ?)").bind(roundId, caller.tenantId, projectId, label, caller.actor).run();
+  await env.DB.prepare("INSERT INTO eval_rounds (id, tenant_id, project_id, label, created_by, without_skills, skill_stamps) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind(roundId, caller.tenantId, projectId, label, caller.actor, without.length ? JSON.stringify(without) : null, JSON.stringify(currentStamps())).run();
   let tickets = 0;
   for (const entry of cases) {
     const branch = roundBranch(roundId, entry.id);
@@ -224,7 +237,7 @@ export async function startRound(env: Env, caller: Caller, input: Record<string,
     ]);
     tickets += 1;
   }
-  await emit(env, { tenantId: caller.tenantId, projectId, type: "regression_round", data: { change: "started", roundId, label, tickets, by: caller.actor } });
+  await emit(env, { tenantId: caller.tenantId, projectId, type: "regression_round", data: { change: "started", roundId, label, tickets, without, by: caller.actor } });
   return { roundId, tickets, started: await startReady(env, caller, roundId) };
 }
 
@@ -248,6 +261,10 @@ export interface CaseResult {
    */
   toolCalls: number | null;
   filesRead: number | null;
+  /** Tokens in and out over all runs of the ticket, as the platform counted them; a CLI on a machine may report none. */
+  tokens: number;
+  /** The skills the agents of the ticket read with skill_read. */
+  skillReads: string[];
 }
 
 export interface RoundView {
@@ -265,6 +282,12 @@ export interface RoundView {
   /** Means over the cases measured in the cloud; null while there is none. */
   meanToolCalls: number | null;
   meanFilesRead: number | null;
+  /** The built-in skills the tickets of this round worked without (E16). */
+  withoutSkills: string[];
+  /** Built-in skills whose text changed since the round began; empty for rounds from before E16, which recorded none. */
+  changedSkills: string[];
+  /** Mean tokens per decided case. */
+  meanTokens: number | null;
 }
 
 interface ResultRow {
@@ -284,23 +307,30 @@ interface ResultRow {
   model: string | null;
   seat_id: string | null;
   cost_usd: number | null;
+  tokens?: number | null;
 }
 
 export interface RunMeasure {
   toolCalls: number;
   filesRead: number;
+  skillReads?: string[];
 }
+
+const currentStamps = (): Record<string, string> => Object.fromEntries(SKILLS.map((skill) => [skill.id, skillStamp(skill)]));
 
 /** Tool calls and distinct files read per ticket, from the tool calls of its runs. */
 export function runMeasures(rows: readonly { task_id: string; tool: string; args_preview: string | null }[]): Map<string, RunMeasure> {
   const calls = new Map<string, number>();
   const files = new Map<string, Set<string>>();
+  const skills = new Map<string, Set<string>>();
   for (const row of rows) {
     calls.set(row.task_id, (calls.get(row.task_id) ?? 0) + 1);
+    const skill = row.tool === "skill_read" ? argument(row.args_preview, "name") : null;
+    if (skill) skills.set(row.task_id, (skills.get(row.task_id) ?? new Set()).add(skill));
     const path = row.tool === "repo_read_file" ? argument(row.args_preview, "path")?.replace(/^\.?\/+/, "") : null;
     if (path) files.set(row.task_id, (files.get(row.task_id) ?? new Set()).add(path));
   }
-  return new Map([...calls].map(([taskId, toolCalls]) => [taskId, { toolCalls, filesRead: files.get(taskId)?.size ?? 0 }]));
+  return new Map([...calls].map(([taskId, toolCalls]) => [taskId, { toolCalls, filesRead: files.get(taskId)?.size ?? 0, skillReads: [...(skills.get(taskId) ?? [])].sort() }]));
 }
 
 const meanOf = (values: number[]) => (values.length ? Math.round((values.reduce((sum, value) => sum + value, 0) / values.length) * 10) / 10 : null);
@@ -339,22 +369,26 @@ export function caseResults(rows: readonly ResultRow[], measures: ReadonlyMap<st
       threadId: start?.threadId ?? null,
       toolCalls: measure?.toolCalls ?? null,
       filesRead: measure?.filesRead ?? null,
+      tokens: list.reduce((sum, row) => sum + Number(row.tokens ?? 0), 0),
+      skillReads: measures.get(first.task_id)?.skillReads ?? [],
     };
   });
 }
 
 export async function listRounds(env: Env, tenantId: string, projectId?: string): Promise<RoundView[]> {
   const { results: rounds } = await env.DB.prepare(
-    `SELECT id, project_id, label, status, created_at, closed_at FROM eval_rounds WHERE tenant_id = ?${projectId ? " AND project_id = ?" : ""} ORDER BY created_at DESC LIMIT 12`,
-  ).bind(tenantId, ...(projectId ? [projectId] : [])).all<{ id: string; project_id: string; label: string; status: "running" | "closed"; created_at: number; closed_at: number | null }>();
+    `SELECT id, project_id, label, status, created_at, closed_at, without_skills, skill_stamps FROM eval_rounds WHERE tenant_id = ?${projectId ? " AND project_id = ?" : ""} ORDER BY created_at DESC LIMIT 12`,
+  ).bind(tenantId, ...(projectId ? [projectId] : [])).all<{ id: string; project_id: string; label: string; status: "running" | "closed"; created_at: number; closed_at: number | null; without_skills: string | null; skill_stamps: string | null }>();
   const views: RoundView[] = [];
+  const now = currentStamps();
   for (const round of rounds) {
     const { results } = await env.DB.prepare(
       `SELECT rc.case_id, c.title, rc.task_id, s.id AS step_id, s.run_id, s.step, s.thread_id, s.attempt, s.status, s.started_at, s.finished_at, tr.verdict,
               (SELECT mc.provider FROM model_calls mc WHERE mc.tenant_id = rc.tenant_id AND mc.thread_id = s.thread_id AND mc.status = 'ok' ORDER BY mc.id DESC LIMIT 1) AS provider,
               (SELECT mc.model FROM model_calls mc WHERE mc.tenant_id = rc.tenant_id AND mc.thread_id = s.thread_id AND mc.status = 'ok' ORDER BY mc.id DESC LIMIT 1) AS model,
               (SELECT ru.seat_id FROM runs ru WHERE ru.tenant_id = rc.tenant_id AND ru.thread_id = s.thread_id ORDER BY ru.started_at DESC LIMIT 1) AS seat_id,
-              (SELECT COALESCE(SUM(ru.cost_usd), 0) FROM runs ru WHERE ru.tenant_id = rc.tenant_id AND ru.thread_id = s.thread_id) AS cost_usd
+              (SELECT COALESCE(SUM(ru.cost_usd), 0) FROM runs ru WHERE ru.tenant_id = rc.tenant_id AND ru.thread_id = s.thread_id) AS cost_usd,
+              (SELECT COALESCE(SUM(ru.tokens_in + ru.tokens_out), 0) FROM runs ru WHERE ru.tenant_id = rc.tenant_id AND ru.thread_id = s.thread_id) AS tokens
          FROM eval_round_cases rc
          JOIN eval_cases c ON c.tenant_id = rc.tenant_id AND c.id = rc.case_id
          LEFT JOIN workflow_runs wr ON wr.tenant_id = rc.tenant_id AND wr.task_id = rc.task_id
@@ -377,9 +411,84 @@ export async function listRounds(env: Env, tenantId: string, projectId?: string)
       costUsd: Math.round(cases.reduce((sum, entry) => sum + entry.costUsd, 0) * 10_000) / 10_000,
       meanToolCalls: meanOf(measured.map((entry) => entry.toolCalls ?? 0)),
       meanFilesRead: meanOf(measured.map((entry) => entry.filesRead ?? 0)),
+      withoutSkills: parseSkillList(round.without_skills),
+      changedSkills: changedSince(round.skill_stamps, now),
+      meanTokens: decided.length ? Math.round(decided.reduce((sum, entry) => sum + entry.tokens, 0) / decided.length) : null,
     });
   }
   return views;
+}
+
+/** The skills whose stamp at the start of a round is not the one of now; a skill added since counts as changed. */
+function changedSince(stamps: string | null, now: Record<string, string>): string[] {
+  if (!stamps) return [];
+  try {
+    const then = JSON.parse(stamps) as Record<string, string>;
+    return Object.keys(now).filter((id) => then[id] !== now[id]).sort();
+  } catch {
+    return [];
+  }
+}
+
+export interface SkillCheck {
+  skill: string;
+  projectId: string;
+  /** The newest round that left the skill out, and the newest of the same project that had it. */
+  withRound: { id: string; label: string };
+  withoutRound: { id: string; label: string };
+  /** Cases decided in both rounds: only they are compared. */
+  cases: number;
+  firstPass: { with: number; without: number };
+  finalPass: { with: number; without: number };
+  meanTokens: { with: number; without: number };
+  /** In how many of those cases an agent read the skill with skill_read, in the round that had it. */
+  reads: number;
+  /** The skill's text changed since one of the two rounds began: the numbers describe an older skill. */
+  stale: boolean;
+  /** Both rounds were implemented by the same models, case by case; otherwise the difference may be the model's. */
+  sameModels: boolean;
+}
+
+/**
+ * What each skill is worth, from pairs of rounds (E16): for every skill a round left out, that round against the
+ * newest round of the same project that had the skill, over the cases both decided. Nothing is judged by a model, and
+ * with few cases a difference is an indication, not a proof: `cases` says how few.
+ */
+export function skillChecks(rounds: readonly RoundView[]): SkillCheck[] {
+  const checks: SkillCheck[] = [];
+  const seen = new Set<string>();
+  const decided = (round: RoundView) => new Map(round.results.filter((entry) => entry.outcome !== "open").map((entry) => [entry.caseId, entry]));
+  const share = (count: number, of: number) => Math.round((count / of) * 100) / 100;
+  // Newest first, as listRounds returns them.
+  for (const without of rounds) {
+    for (const skill of without.withoutSkills) {
+      const key = `${without.projectId}:${skill}`;
+      if (seen.has(key)) continue;
+      const withIt = rounds.find((round) => round.projectId === without.projectId && round.id !== without.id && !round.withoutSkills.includes(skill) && round.results.some((entry) => entry.outcome !== "open"));
+      if (!withIt) continue;
+      const left = decided(withIt);
+      const right = decided(without);
+      const common = [...left.keys()].filter((caseId) => right.has(caseId));
+      if (!common.length) continue;
+      seen.add(key);
+      const pick = (side: Map<string, CaseResult>) => common.map((caseId) => side.get(caseId)!);
+      const figures = (list: CaseResult[]) => ({
+        first: share(list.filter((entry) => entry.outcome === "accepted").length, list.length),
+        final: share(list.filter((entry) => entry.passed).length, list.length),
+        tokens: Math.round(list.reduce((sum, entry) => sum + entry.tokens, 0) / list.length),
+      });
+      const a = figures(pick(left));
+      const b = figures(pick(right));
+      checks.push({
+        skill, projectId: without.projectId, withRound: { id: withIt.id, label: withIt.label }, withoutRound: { id: without.id, label: without.label }, cases: common.length,
+        firstPass: { with: a.first, without: b.first }, finalPass: { with: a.final, without: b.final }, meanTokens: { with: a.tokens, without: b.tokens },
+        reads: pick(left).filter((entry) => entry.skillReads.includes(skill)).length,
+        stale: withIt.changedSkills.includes(skill) || without.changedSkills.includes(skill),
+        sameModels: common.every((caseId) => left.get(caseId)!.model === right.get(caseId)!.model),
+      });
+    }
+  }
+  return checks;
 }
 
 /**
@@ -429,7 +538,7 @@ export async function closeRound(env: Env, caller: Caller, roundId: string): Pro
  * POST   /api/regression/cases               a new case ({ taskId } from a ticket, or title, acceptance, projectId; baseSha optional)
  * PUT    /api/regression/cases/:id           switch a case on or off ({ active })
  * DELETE /api/regression/cases/:id           remove a case; results of past rounds stay
- * POST   /api/regression/rounds              start a round ({ projectId, label? })
+ * POST   /api/regression/rounds              start a round ({ projectId, label?, withoutSkills? }: built-in skills the round works without, E16)
  * POST   /api/regression/rounds/:id/close    end it and clean up
  * Everything but reading is the owner's: a round spends his money or his plan's quota.
  */
@@ -439,7 +548,12 @@ export async function handleRegression(request: Request, env: Env, caller: Calle
   if (path === "/api/regression" && method === "GET") {
     const project = new URL(request.url).searchParams.get("project") ?? undefined;
     const scope = project && PROJECT.test(project) ? project : undefined;
-    return json({ cases: await listCases(env, caller.tenantId, scope), rounds: await listRounds(env, caller.tenantId, scope), limit: MAX_CASES });
+    const rounds = await listRounds(env, caller.tenantId, scope);
+    return json({
+      cases: await listCases(env, caller.tenantId, scope), rounds, limit: MAX_CASES,
+      // The skill check (E16): what can be left out, and what the rounds so far say about each skill.
+      skills: SKILLS.map((skill) => ({ id: skill.id, onDemand: skill.load === "demand" })), skillChecks: skillChecks(rounds),
+    });
   }
   if (!caller.scopes.includes("organization:write")) return json({ error: "Nur der Owner pflegt die Regressionssammlung und startet Runden." }, 403);
   if (path === "/api/regression/cases" && method === "POST") {

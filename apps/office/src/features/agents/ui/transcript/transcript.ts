@@ -1,3 +1,4 @@
+import { CODER_LABELS as SEAT_CODER_LABELS } from "../../../../lib/seat";
 import type { AgentEvent, NextOption, Origin } from "../../types";
 import { noteOf } from "./notes";
 
@@ -14,7 +15,7 @@ export type TranscriptEntry =
   | { key: string; kind: "text"; text: string; final: boolean; /** Of a final answer: when it was written and who produced it. */ at?: number; by?: Origin; /** The choice under a final answer (flow-plan K4). */ next?: NextOption[]; nextQuestion?: string }
   | { key: string; kind: "thinking"; text: string }
   | { key: string; kind: "tool"; tool: string; callId?: string; args: string; result?: string; state: ToolState; durationMs?: number }
-  | { key: string; kind: "note"; text: string; tone: "info" | "error" };
+  | { key: string; kind: "note"; text: string; tone: "info" | "error"; threadId?: string };
 
 export interface TranscriptTotals {
   tokensIn: number;
@@ -104,8 +105,8 @@ function apply(entries: TranscriptEntry[], event: AgentEvent): void {
   if (note) entries.push({ key: `note-${event.id}`, kind: "note", ...note });
 }
 
-/** Names of the coding CLIs (apps/api/src/nodes/port.ts). */
-const CODER_LABELS: Record<string, string> = { claude: "Claude Code", codex: "Codex", copilot: "GitHub Copilot" };
+/** Names of the plans a machine works with (apps/api/src/nodes/port.ts). */
+const CODER_LABELS: Record<string, string> = SEAT_CODER_LABELS;
 
 /** One item of the coder on a node: the same shapes as a cloud step, marked local. */
 function applyCoder(entries: TranscriptEntry[], event: AgentEvent, data: Record<string, unknown>): void {

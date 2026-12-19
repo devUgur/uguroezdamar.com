@@ -3,7 +3,7 @@ import { secret } from "../env.ts";
 import { OWNER_TENANT } from "../tenancy.ts";
 import { DEFAULT_MODEL_CONFIG } from "./config.ts";
 import { CredentialError, CUSTOM_PROVIDER, keyStoreConfigured, loadTenantKeys, recordVerification } from "./credentials.ts";
-import { discoverModels } from "./discover.ts";
+import { discoverCatalog } from "./discover.ts";
 
 /** Lists the provider's models with the stored key (or the owner's Worker secret) and records the result. */
 export async function verifyProvider(env: Env, tenantId: string, providerId: string): Promise<{ ok: boolean; models: string[] | null; lastError: string | null }> {
@@ -18,8 +18,8 @@ export async function verifyProvider(env: Env, tenantId: string, providerId: str
     throw new CredentialError("Für diesen Anbieter ist kein Schlüssel hinterlegt.", 404);
   }
   try {
-    const models = await discoverModels({ kind, baseUrl, apiKey });
-    if (tenantKey) await recordVerification(env, tenantId, providerId, { models });
+    const { models, facts } = await discoverCatalog({ kind, baseUrl, apiKey });
+    if (tenantKey) await recordVerification(env, tenantId, providerId, { models, facts });
     return { ok: true, models, lastError: null };
   } catch (error) {
     // The provider's answer can quote the request; it never contains the key, but stays short anyway.

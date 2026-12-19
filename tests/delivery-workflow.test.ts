@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Env } from "../apps/api/src/env.ts";
-import { NO_CAPABLE_MODEL } from "../apps/api/src/models/port.ts";
-import { stepFinished } from "../apps/api/src/workflow/engine.ts";
+import { busyMessage, NO_CAPABLE_MODEL } from "../apps/api/src/models/port.ts";
+import { criteriaFromOrder, FROM_ORDER, resumeWaitingSteps, stepFinished } from "../apps/api/src/workflow/engine.ts";
+import { cutOffReason, cutOffSummary } from "../tooling/cli/src/commands/node-implement.ts";
+import { MAX_BUSY_WAITS } from "../apps/api/src/workflow/recovery.ts";
+import { ROUNDS_SPENT } from "../apps/api/src/workflow/delivery.ts";
 import { apiHarness } from "./_helpers/api-env.ts";
 
 /**
@@ -81,12 +84,18 @@ describe("delivery workflow", () => {
     // QA starts through the existing independent review and asks for rework once
     const qa = await openStep(db);
     expect(qa).toMatchObject({ step: "qa", agent_id: "reviewer" });
+    // Each step is its own conversation: the one before points to where the work goes on.
+    const handoff = await db.prepare("SELECT agent_id, data FROM events WHERE type = 'workflow_handoff' AND thread_id = ?").bind(implement!.thread_id).first<{ agent_id: string; data: string }>();
+    expect(handoff?.agent_id).toBe("developer");
+    expect(JSON.parse(handoff?.data ?? "{}")).toMatchObject({ nextThreadId: qa!.thread_id, step: "qa", agentId: "reviewer" });
     expect((await db.prepare("SELECT status FROM tasks WHERE id = ?").bind(taskId).first())?.status).toBe("qa");
     await db.prepare("UPDATE task_reviews SET status = 'completed', verdict = 'changes_requested', summary = 'Link fehlt im Footer' WHERE thread_id = ?").bind(qa!.thread_id).run();
     await db.prepare("UPDATE tasks SET status = 'in_progress' WHERE id = ?").bind(taskId).run();
     await finish(qa!.thread_id)(env);
     const rework = await openStep(db);
     expect(rework).toMatchObject({ step: "implement", attempt: 2 });
+    const back = await db.prepare("SELECT data FROM events WHERE type = 'workflow_handoff' AND thread_id = ?").bind(qa!.thread_id).first<{ data: string }>();
+    expect(JSON.parse(back?.data ?? "{}")).toMatchObject({ nextThreadId: rework!.thread_id, attempt: 2 });
     expect(chats.at(-1)?.text).toContain("QA hat Nacharbeit verlangt");
     expect(chats.at(-1)?.text).toContain("Link fehlt im Footer");
     // The rework continues the open pull request.
@@ -142,19 +151,72 @@ describe("delivery workflow", () => {
     expect(chats.at(-1)?.text).toContain("agent/md-config");
     expect((await db.prepare("SELECT COUNT(*) AS n FROM workflow_steps WHERE step = 'qa'").first<{ n: number }>())?.n).toBe(0);
 
-    // Rounds 3 and 4 stay red: after the fourth round Ugur decides, and retrying runs the implementation again.
-    for (let round = 3; round <= 4; round += 1) {
-      const open = await openStep(db);
-      await verified(db, open!.thread_id, "failed");
-      await finish(open!.thread_id)(env);
-    }
+    // A round without a checkable result raises the ticket a tier for the next one (PL2).
+    expect((await db.prepare("SELECT escalated FROM tasks WHERE id = ?").bind(taskId).first<{ escalated: number }>())?.escalated).toBe(1);
+
+    // Round 3 stays red: the budget of three rounds is spent, the note says so, and retrying runs the implementation again.
+    const third = await openStep(db);
+    await verified(db, third!.thread_id, "failed");
+    await finish(third!.thread_id)(env);
     const run = await db.prepare("SELECT status, step, note FROM workflow_runs WHERE task_id = ?").bind(taskId).first<{ status: string; step: string; note: string }>();
     expect(run).toMatchObject({ status: "waiting_owner", step: "implement" });
-    expect(run?.note).toContain("nach 4 Runden");
+    expect(run?.note).toContain("nach 3 Runden");
+    expect(run?.note.startsWith(ROUNDS_SPENT)).toBe(true);
     expect((await request(`/api/tasks/${taskId}/delivery/retry`, { method: "POST" })).status).toBe(200);
-    expect(await openStep(db)).toMatchObject({ step: "implement", attempt: 5 });
+    expect(await openStep(db)).toMatchObject({ step: "implement", attempt: 4 });
     // The new round learns why the run waited.
     expect(chats.at(-1)?.text).toContain("Grund, warum der Ablauf wartete");
+  });
+
+  it("takes the order as the criteria of a ticket that has none, and keeps the ones it has (efficiency plan E8b)", async () => {
+    const { request, db } = setup();
+    const bare = await readyTask(request);
+    expect((await request(`/api/tasks/${bare}/delivery`, { method: "POST" })).status).toBe(202);
+    const taken = (await db.prepare("SELECT acceptance_criteria FROM tasks WHERE id = ?").bind(bare).first<{ acceptance_criteria: string }>())!.acceptance_criteria;
+    expect(taken.startsWith(FROM_ORDER)).toBe(true);
+    expect(taken).toContain("Footer verlinken: Impressum fehlt");
+    expect(criteriaFromOrder({ title: " Titel ", description: null })).toBe(`${FROM_ORDER}\n- Umgesetzt ist, was der Auftrag verlangt: Titel\n- Außerhalb des Auftrags ist nichts geändert.`);
+
+    const other = setup();
+    const own = (await other.request("/api/tasks", { method: "POST", body: { title: "Kopfzeile", acceptanceCriteria: "Logo links", projectId: "uguroezdamar" } })).body as { id: string };
+    await other.request(`/api/tasks/${own.id}`, { method: "PATCH", body: { status: "ready" } });
+    expect((await other.request(`/api/tasks/${own.id}/delivery`, { method: "POST" })).status).toBe(202);
+    expect((await other.db.prepare("SELECT acceptance_criteria FROM tasks WHERE id = ?").bind(own.id).first<{ acceptance_criteria: string }>())!.acceptance_criteria).toBe("Logo links");
+  });
+
+  it("sends a run the machine cut off back to the developer although its check is green (efficiency plan E6b)", async () => {
+    const { request, env, db, chats } = setup();
+    const taskId = await readyTask(request);
+    await request(`/api/tasks/${taskId}/delivery`, { method: "POST" });
+    const first = await openStep(db);
+    await db.prepare("INSERT INTO approvals (id, tenant_id, agent_id, thread_id, action, details, status) VALUES ('ap-cut', 'owner', 'developer', ?, 'repo_open_pull_request', ?, 'approved')")
+      .bind(first!.thread_id, JSON.stringify({ args: { branch: "agent/x" } })).run();
+    await verified(db, first!.thread_id, "passed");
+    await stepFinished(env, { tenantId: "owner", threadId: first!.thread_id, outcome: "done", output: cutOffSummary(cutOffReason("Claude Code", "time", 1_500), 3, "Schema angelegt, Routen fehlen noch.") });
+    expect(await openStep(db)).toMatchObject({ step: "implement", attempt: 2 });
+    expect(chats.at(-1)?.text).toContain("vor dem Ende beendet");
+    expect((await db.prepare("SELECT COUNT(*) AS n FROM workflow_steps WHERE step = 'qa'").first<{ n: number }>())?.n).toBe(0);
+  });
+
+  it("waits for Ugur when the developer asks, and runs the step again with his answer (efficiency plan E9)", async () => {
+    const { request, env, db, chats, owner } = setup();
+    const taskId = await readyTask(request);
+    await request(`/api/tasks/${taskId}/delivery`, { method: "POST" });
+    const first = await openStep(db);
+    await db.prepare("INSERT INTO owner_questions (id, tenant_id, initiative_id, question, kind, asked_by) VALUES ('q-1', 'owner', ?, ?, 'yes_no', 'developer')").bind(taskId, "Soll das Impressum auch in die App?").run();
+    await stepFinished(env, { tenantId: "owner", threadId: first!.thread_id, outcome: "done", output: "Eine Frage ist offen.\nÜbergabe:\n- wartet" });
+
+    // No second try, no QA: the ticket is Ugur's until he answers.
+    expect(await openStep(db)).toBeNull();
+    expect(await db.prepare("SELECT status, note FROM workflow_runs WHERE task_id = ?").bind(taskId).first()).toMatchObject({ status: "waiting_owner", note: expect.stringContaining("1 Rückfrage(n) an dich") });
+    expect((await db.prepare("SELECT status FROM tasks WHERE id = ?").bind(taskId).first<{ status: string }>())?.status).toBe("blocked");
+
+    const answered = await request(`/api/initiatives/${taskId}/answers`, { method: "POST", headers: owner, body: { answers: [{ id: "q-1", answer: "Nein, nur die Website." }] } });
+    expect(answered.status).toBeLessThan(300);
+    expect(await openStep(db)).toMatchObject({ step: "implement", attempt: 2 });
+    expect(chats.at(-1)?.text).toContain("Soll das Impressum auch in die App?");
+    expect(chats.at(-1)?.text).toContain("→ Nein, nur die Website.");
+    expect((await db.prepare("SELECT status FROM tasks WHERE id = ?").bind(taskId).first<{ status: string }>())?.status).toBe("in_progress");
   });
 
   it("repeats a failed step by itself twice, then hands it to Ugur, lets him retry it, and can be cancelled", async () => {
@@ -190,6 +252,52 @@ describe("delivery workflow", () => {
     expect((await db.prepare("SELECT status FROM workflow_runs WHERE task_id = ?").bind(taskId).first())?.status).toBe("cancelled");
     // a run that ends after the cancel changes nothing
     expect(await stepFinished(env, { tenantId: "owner", threadId: "unbekannt", outcome: "done", output: "" })).toBe(false);
+  });
+
+  it("parks a step whose models were all busy until the first is free, starts it then and asks Ugur only after many waits", async () => {
+    const { request, env, db, chats } = setup();
+    const taskId = await readyTask(request);
+    await request(`/api/tasks/${taskId}/delivery`, { method: "POST" });
+    const busy = `Das Modell hat nicht geantwortet: ${busyMessage("coder", 10 * 60_000, "nvidia/x: 429")}`;
+    const first = await openStep(db);
+    await stepFinished(env, { tenantId: "owner", threadId: first!.thread_id, outcome: "failed", output: busy });
+
+    // Not run again at once, not handed to Ugur: the run waits and says until when.
+    const run = await db.prepare("SELECT status, note FROM workflow_runs WHERE task_id = ?").bind(taskId).first<{ status: string; note: string }>();
+    expect(run).toMatchObject({ status: "running" });
+    expect(run?.note).toMatch(/ausgelastet; „.+“ geht um \d\d:\d\d Uhr weiter/);
+    expect(await openStep(db)).toBeNull();
+    const wait = await db.prepare("SELECT not_before, attempt FROM workflow_waits").first<{ not_before: number; attempt: number }>();
+    expect(wait?.attempt).toBe(2);
+    expect(wait!.not_before * 1000 - Date.now()).toBeGreaterThan(9 * 60_000);
+
+    // The clock before the time: nothing starts. After it: the step runs again and knows why it was interrupted.
+    expect(await resumeWaitingSteps(env as Env)).toBe(0);
+    const resumeNow = () => db.prepare("UPDATE workflow_waits SET not_before = unixepoch() - 1").run();
+    await resumeNow();
+    expect(await resumeWaitingSteps(env as Env)).toBe(1);
+    expect(await openStep(db)).toMatchObject({ step: "implement", attempt: 2 });
+    expect(chats.at(-1)?.text).toContain("unterbrochen, weil kein Modell antworten konnte");
+    expect((await db.prepare("SELECT status FROM workflow_runs WHERE task_id = ?").bind(taskId).first<{ status: string }>())?.status).toBe("running");
+
+    // A wait is no failed round: an ordinary failure afterwards is still repeated by itself.
+    const second = await openStep(db);
+    await stepFinished(env, { tenantId: "owner", threadId: second!.thread_id, outcome: "failed", output: "Ich habe nach 24 Schritten angehalten, damit nichts aus dem Ruder läuft." });
+    expect(await openStep(db)).toMatchObject({ step: "implement", attempt: 3 });
+
+    // Busy again and again: after MAX_BUSY_WAITS waits in a row Ugur decides.
+    for (let wait = 1; wait <= MAX_BUSY_WAITS; wait += 1) {
+      const open = await openStep(db);
+      await stepFinished(env, { tenantId: "owner", threadId: open!.thread_id, outcome: "failed", output: busy });
+      await resumeNow();
+      expect(await resumeWaitingSteps(env as Env)).toBe(1);
+    }
+    const last = await openStep(db);
+    await stepFinished(env, { tenantId: "owner", threadId: last!.thread_id, outcome: "failed", output: busy });
+    const held = await db.prepare("SELECT status, note FROM workflow_runs WHERE task_id = ?").bind(taskId).first<{ status: string; note: string }>();
+    expect(held).toMatchObject({ status: "waiting_owner" });
+    expect(held?.note).toContain(`${MAX_BUSY_WAITS + 1}-mal hintereinander ausgelastet`);
+    expect((await db.prepare("SELECT COUNT(*) AS n FROM workflow_waits").first<{ n: number }>())?.n).toBe(0);
   });
 
   it("hands a step no capable model can take to Ugur at once, without repeating it", async () => {

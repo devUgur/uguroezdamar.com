@@ -24,6 +24,8 @@ export function fakeGithub(repo: string) {
   const calls: string[] = [];
   /** Paths containing one of these answer 502, as GitHub does when it has trouble. */
   const failing = new Set<string>();
+  /** Paths containing one of these answer 403 for good, as GitHub does for a feature the owner's plan lacks. */
+  const refused = new Set<string>();
   function commit(name: string, message: string, parents: string[] = []) {
     return put(sha(name), message, parents);
   }
@@ -53,6 +55,7 @@ export function fakeGithub(repo: string) {
     const url = new URL(String(input));
     calls.push(url.pathname + url.search);
     if ([...failing].some((part) => url.pathname.includes(part))) return new Response(JSON.stringify({ message: "Server Error" }), { status: 502 });
+    if ([...refused].some((part) => url.pathname.includes(part))) return new Response(JSON.stringify({ message: "Upgrade to GitHub Pro or make this repository public to enable this feature." }), { status: 403, headers: { "x-ratelimit-remaining": "4990" } });
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
     const base = `/repos/${repo}`;
     if (url.pathname === `${base}/commits`) {
@@ -117,5 +120,5 @@ export function fakeGithub(repo: string) {
     if (rules) return json(rulesets.get(decodeURIComponent(rules[1] ?? "")) ?? []);
     return json({ message: "Not Found" }, 404);
   }));
-  return { sha, commit, put, branches, pullCommits, suites, runs, statuses, protection, rulesets, files, calls, failing, asApi, deployments, deploymentStatuses, contents };
+  return { sha, commit, put, branches, pullCommits, suites, runs, statuses, protection, rulesets, files, calls, failing, refused, asApi, deployments, deploymentStatuses, contents };
 }

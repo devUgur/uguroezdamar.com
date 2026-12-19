@@ -11,6 +11,7 @@ import { handleModels, PROVIDERS_WRITE } from "./models/routes.ts";
 import { continueAfterApproval, followUpIn } from "./nodes/implement.ts";
 import { isNodeCoder, NODE_CODERS } from "./nodes/port.ts";
 import { answersOf, withOrigins } from "./origin.ts";
+import { ordersOfThread, withOrders } from "./work/order.ts";
 import { effectivePlacement, effectivePolicy, MODEL_POLICIES, PLACEMENTS, setProjectCoder, setProjectPlacement, setProjectPolicy, setProjectProfile, type ModelPolicy, type Placement } from "./projects/policy.ts";
 import { checkProfileChange } from "./profiles/change.ts";
 import { approvalSettled, resumeWaitingSteps } from "./workflow/engine.ts";
@@ -20,6 +21,13 @@ import { githubStatus } from "./github/credentials.ts";
 import { handleInbox } from "./github/inbox.ts";
 import type { BackgroundPort } from "./platform/ports.ts";
 import { handleGithubWebhook } from "./github/webhook.ts";
+import { handlePlugins } from "./plugins/routes.ts";
+import { handleFactory } from "./factory/routes.ts";
+import { handleVariables, handleVariablesExport } from "./variables/routes.ts";
+import { handleVariablesWorkflow } from "./variables/workflow.ts";
+import { resealVault } from "./variables/rotate.ts";
+import { handleKeyStore } from "./keystore/routes.ts";
+import { wakeAutopilot } from "./work/wake.ts";
 import { listRepositories, ProjectError, registerProject, unregisterProject } from "./projects/repositories.ts";
 import { handleProjects } from "./projects/routes.ts";
 import { ACTIVITY_EVENT_TYPES, activityOfEvent, beginsActivity, storedPhaseOf } from "./office/activity.ts";
@@ -29,6 +37,7 @@ import { SubrequestBudget } from "./runtime/budget.ts";
 import { hubObjectName, officeObjectName, threadObjectName } from "./tenancy.ts";
 import { liveTicket, readLiveTicket } from "./live/ticket.ts";
 import { toolByName } from "./tools/registry.ts";
+import { commitWaitingFor } from "./tools/github.ts";
 import { handleRegression } from "./evaluation/regression.ts";
 import { handleRetrieval } from "./evaluation/retrieval.ts";
 import { handleMemory } from "./knowledge/memory.ts";
@@ -40,9 +49,12 @@ import { CLOUD_SEAT, handleSeats, localJobRunning, seatExists } from "./work/sea
 import { handleQuota } from "./usage/plan-policy.ts";
 import { handleGoal } from "./projects/goal.ts";
 import { handleAutopilot } from "./work/autopilot-routes.ts";
+import { handleFlowStarts } from "./work/flow-starts-routes.ts";
+import { handleNotify } from "./notify/routes.ts";
 import { infraUsage } from "./usage/infra.ts";
 import { sharedThreadView } from "./runtime/shared-view.ts";
 import { approvalPreview } from "./approval-preview.ts";
+import { decideApproval } from "./approval-decision.ts";
 import { completeAppRegistration, handleGithubAppRoutes } from "./github/app-routes.ts";
 import { loadGithubApp } from "./github/app-store.ts";
 import { completeUserAuthorization } from "./github/user-auth.ts";
@@ -63,6 +75,7 @@ import { handleToolServers, serverToolByName } from "./mcp/servers.ts";
 import { createMcpToken, listMcpDevices, revokeMcpToken } from "./mcp/tokens.ts";
 import { handleNodeLinks, handlePublicNodeLinkPoll, handlePublicNodeLinkStart } from "./nodes/link.ts";
 import { handleNodes, handlePublicNodeEnroll, handlePublicNodeSource, handlePublicNodeState } from "./nodes/routes.ts";
+import { handleModelGateway } from "./nodes/model-gateway.ts";
 import { nodeSessionName } from "./nodes/port.ts";
 import { handleVoice } from "./voice/routes.ts";
 
@@ -158,23 +171,13 @@ async function officeSnapshot(env: Env, tenantId: string) {
   );
 }
 
-interface ApprovalRow {
-  id: string;
-  agent_id: string;
-  thread_id: string | null;
-  task_id: string | null;
-  action: string;
-  details: string;
-  status: string;
-  expires_at: number | null;
-  created_at: number;
-}
-
 async function pendingApprovals(env: Env, tenantId: string, threadId?: string) {
   const { results } = await env.DB.prepare(
-    `SELECT id, agent_id, thread_id, action, summary, risk, warnings, expires_at, created_at, details FROM approvals
-      WHERE tenant_id = ? AND status = 'pending' AND (expires_at IS NULL OR expires_at > unixepoch()) AND (? IS NULL OR thread_id = ?)
-      ORDER BY created_at DESC LIMIT 50`,
+    // The conversation's seat says at which machine the developer asked; the office names it (ADR 0051).
+    `SELECT a.id, a.agent_id, a.thread_id, a.task_id, a.action, a.summary, a.risk, a.warnings, a.expires_at, a.created_at, a.details, t.seat_id
+       FROM approvals a LEFT JOIN threads t ON t.tenant_id = a.tenant_id AND t.id = a.thread_id
+      WHERE a.tenant_id = ? AND a.status = 'pending' AND (a.expires_at IS NULL OR a.expires_at > unixepoch()) AND (? IS NULL OR a.thread_id = ?)
+      ORDER BY a.created_at DESC LIMIT 50`,
   )
     .bind(tenantId, threadId ?? null, threadId ?? null)
     .all<Record<string, unknown>>();
@@ -182,91 +185,17 @@ async function pendingApprovals(env: Env, tenantId: string, threadId?: string) {
     id: String(row.id),
     agentId: String(row.agent_id),
     threadId: row.thread_id ? String(row.thread_id) : null,
+    taskId: row.task_id ? String(row.task_id) : null,
+    seatId: row.seat_id ? String(row.seat_id) : null,
     action: String(row.action),
     summary: row.summary ? String(row.summary) : null,
     risk: row.risk ? String(row.risk) : null,
     warnings: row.warnings ? (JSON.parse(String(row.warnings)) as string[]) : [],
     expiresAt: row.expires_at === null ? null : Number(row.expires_at),
     createdAt: Number(row.created_at),
-    // Project and a short preview, so the office inbox can decide without opening the conversation.
+    // Project, repository and a short preview, so the office inbox can decide without opening the conversation.
     ...approvalPreview(String(row.action), row.details ? String(row.details) : null),
   }));
-}
-
-async function decideApproval(env: Env, caller: Caller, id: string, approve: boolean): Promise<Response> {
-  const row = await env.DB.prepare("SELECT * FROM approvals WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, id).first<ApprovalRow>();
-  if (!row) return json({ error: "Freigabe nicht gefunden" }, 404);
-  if (row.status !== "pending") return json({ error: `Bereits entschieden: ${row.status}` }, 409);
-  if (row.expires_at && row.expires_at * 1000 < Date.now()) {
-    await env.DB.prepare("/* tenant:parent */ UPDATE approvals SET status = 'expired' WHERE id = ? AND status = 'pending'").bind(id).run();
-    if (row.thread_id) await approvalSettled(env, caller.tenantId, row.thread_id);
-    return json({ error: "Freigabe abgelaufen; der Agent muss sie neu vorschlagen." }, 410);
-  }
-
-  // Claim it first so a double click cannot run the action twice.
-  const claimed = await env.DB.prepare("/* tenant:parent */ UPDATE approvals SET status = ?, decided_at = unixepoch() WHERE id = ? AND status = 'pending'")
-    .bind(approve ? "approved" : "rejected", id)
-    .run();
-  if (!claimed.meta.changes) return json({ error: "Bereits entschieden" }, 409);
-
-  const details = JSON.parse(row.details) as { args: Record<string, unknown>; projectId: string; repo: string };
-  let outcome = `Abgelehnt von ${caller.actor}.`;
-  let ok = false;
-  let carried: unknown = null;
-  if (approve) {
-    // A built-in tool, or one of a server the owner connected (mcp/servers.ts).
-    const tool = toolByName(row.action) ?? (await serverToolByName(env, caller.tenantId, row.action).catch(() => undefined));
-    try {
-      if (!tool) throw new Error(`Werkzeug ${row.action} existiert nicht mehr.`);
-      const budget = new SubrequestBudget();
-      const result = await tool.run(details.args, { env, tenantId: caller.tenantId, agentId: row.agent_id, threadId: row.thread_id ?? undefined, projectId: details.projectId, repo: details.repo, budget });
-      outcome = JSON.stringify(result);
-      carried = result;
-      ok = true;
-    } catch (error) {
-      outcome = `Fehler: ${error instanceof Error ? error.message : String(error)}`;
-      await env.DB.prepare("/* tenant:parent */ UPDATE approvals SET status = 'failed' WHERE id = ?").bind(id).run();
-    }
-  }
-
-  await emit(env, {
-    tenantId: caller.tenantId,
-    agentId: row.agent_id,
-    threadId: row.thread_id ?? undefined,
-    taskId: row.task_id ?? undefined,
-    projectId: details.projectId,
-    type: "approval_decided",
-    data: { approvalId: id, tool: row.action, approved: approve, ok, by: caller.actor, outcome: outcome.slice(0, 600) },
-  });
-
-  // Decided: the step no longer waits for Ugur, whoever goes on with it now (the agent below, or the silence limit).
-  if (row.thread_id) await approvalSettled(env, caller.tenantId, row.thread_id);
-
-  // A node's delivery that waited for this yes is finished by the platform; no agent has to be woken for it.
-  const follow = approve && ok ? followUpIn(JSON.parse(row.details)) : null;
-  if (follow) {
-    await continueAfterApproval(env, caller.tenantId, follow, row.action, carried);
-    return json({ approved: approve, ok, outcome });
-  }
-
-  // An archived conversation stays quiet: the decision is recorded, the agent is not woken up again.
-  const live = row.thread_id
-    ? await env.DB.prepare("SELECT 1 FROM threads WHERE tenant_id = ? AND id = ? AND archived = 0").bind(caller.tenantId, row.thread_id).first()
-    : null;
-  if (row.thread_id && live) {
-    await threadStub(env, caller.tenantId, row.thread_id).resume({
-      tenantId: caller.tenantId,
-      threadId: row.thread_id,
-      agentId: row.agent_id,
-      projectId: details.projectId,
-      taskId: row.task_id ?? undefined,
-      approvalId: id,
-      tool: row.action,
-      approved: approve,
-      outcome: outcome.slice(0, 4000),
-    });
-  }
-  return json({ approved: approve, ok, outcome });
 }
 
 async function handleThreads(request: Request, env: Env, caller: Caller, path: string): Promise<Response | null> {
@@ -321,6 +250,11 @@ async function handleThreads(request: Request, env: Env, caller: Caller, path: s
     const events = await recentEvents(env, { tenantId: caller.tenantId, threadId, limit: 200 });
     // The conversation is what the model reads; when and by whom each answer was written is in the event log (origin.ts).
     const answers = await answersOf(env, caller.tenantId, threadId);
+    // What became of each of the owner's messages (work/order.ts); a failure costs the line, not the conversation.
+    const orders = await ordersOfThread(env, caller.tenantId, threadId).catch((error: unknown) => {
+      console.error("orders of thread failed", error instanceof Error ? error.message : error);
+      return [];
+    });
     // Opening the conversation reads the answers of the work it handed on (orchestration plan O2): off the bell.
     await answersSeen(env, caller.tenantId, threadId).catch((error: unknown) => console.error("answers seen failed", error instanceof Error ? error.message : error));
     const { results: projects } = await env.DB.prepare("SELECT id, name, repo, visibility, model_policy FROM projects WHERE tenant_id = ? AND status = 'active' ORDER BY name")
@@ -328,7 +262,7 @@ async function handleThreads(request: Request, env: Env, caller: Caller, path: s
       .all();
     return json({
       thread: toThread(thread),
-      messages: withOrigins(messages, answers),
+      messages: withOrders(withOrigins(messages, answers), orders),
       status,
       approvals,
       events,
@@ -403,7 +337,7 @@ async function handleThreads(request: Request, env: Env, caller: Caller, path: s
       .bind(text.replace(/\s+/g, " ").slice(0, 80), threadId)
       .run();
     return json(
-      await stub.chat({ tenantId: caller.tenantId, threadId, agentId: thread.agent_id, projectId: thread.project_id ?? "", taskId: thread.task_id ?? undefined, text: text.slice(0, 20_000), ...voiceTurn(input) }),
+      await stub.chat({ tenantId: caller.tenantId, threadId, agentId: thread.agent_id, projectId: thread.project_id ?? "", taskId: thread.task_id ?? undefined, text: text.slice(0, 20_000), owner: true, ...voiceTurn(input) }),
     );
   }
 
@@ -426,6 +360,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     if (!ticket) return new Response("Ticket ungültig oder abgelaufen", { status: 401 });
     const forwarded = new URL(request.url);
     forwarded.searchParams.set("ticket", ticket.secret);
+    forwarded.searchParams.set("hub", ticket.hub);
     return env.HUB.get(ticket.hub).fetch(new Request(forwarded, request));
   }
 
@@ -459,12 +394,19 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   // The source archive of one node job (L1); its one-time token is the only authority.
   const nodeSource = path.match(/^\/api\/nodes\/jobs\/([0-9a-f-]{36})\/source$/i);
   if (nodeSource && method === "GET") return handlePublicNodeSource(request, env, nodeSource[1] ?? "");
+  // The platform's models for a CLI in that job's container (D2): the same one-time token, only for the coder "platform".
+  const nodeModel = path.match(/^\/api\/nodes\/jobs\/([0-9a-f-]{36})\/model(\/v1\/messages(?:\/count_tokens)?)$/i);
+  if (nodeModel && method === "POST") return handleModelGateway(request, env, nodeModel[1] ?? "", nodeModel[2] ?? "");
 
   // GitHub's return after registering the platform's app (ADR 0046): public, the signed state is the proof.
   if (path === "/api/github/app/created" && method === "GET") return completeAppRegistration(env, url);
 
   // The platform as an MCP server for Claude Code and Claude Desktop (ADR 0058, B6): a device's own token is its authority.
   if (path === "/api/mcp") return handleMcp(request, env);
+  // The vault for a CI job (ADR 0065): a read token is the authority for one project and one stage.
+  if (path === "/api/variables/export") return handleVariablesExport(request, env);
+  // The vault for the platform's deploy workflow (ADR 0072): the identity GitHub signs for the job is the authority.
+  if (path === "/api/variables/workflow") return handleVariablesWorkflow(request, env);
 
   const caller = await authorize(request, env);
   if (!caller) return json({ error: "Nicht angemeldet" }, 401);
@@ -481,6 +423,15 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     if (device && method === "DELETE") return (await revokeMcpToken(env, caller.tenantId, device[1] ?? "")) ? json({ ok: true }) : json({ error: "Gerät nicht gefunden." }, 404);
     return json({ error: "Nicht gefunden" }, 404);
   }
+  const variables = await handleVariables(request, env, caller, path, url);
+  if (variables) return variables;
+  // Rotation of the key store's secret (ADR 0076): the vault walks its own tables, everything else is walked here.
+  const keyStore = await handleKeyStore(request, env, caller, path, resealVault);
+  if (keyStore) return keyStore;
+  const plugins = await handlePlugins(request, env, caller, path);
+  if (plugins) return plugins;
+  const factory = await handleFactory(request, env, caller, path, url);
+  if (factory) return factory;
   const githubApp = await handleGithubAppRoutes(request, env, caller, path, url.origin);
   if (githubApp) return githubApp;
   const inbox = await handleInbox(request, env, caller, path, url);
@@ -535,8 +486,13 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   if (quota) return quota;
   const goal = await handleGoal(request, env, caller, path);
   if (goal) return goal;
+  const notify = await handleNotify(request, env, caller, path);
+  if (notify) return notify;
+
   const autopilot = await handleAutopilot(request, env, caller, path);
   if (autopilot) return autopilot;
+  const flowStarts = await handleFlowStarts(request, env, caller, path);
+  if (flowStarts) return flowStarts;
   const usage = await handleUsage(request, env, caller, path);
   if (usage) return usage;
 
@@ -661,7 +617,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   if (approvalMatch && method === "POST") {
     const { decision } = await body<{ decision: "approve" | "reject" }>(request);
     if (decision !== "approve" && decision !== "reject") return json({ error: "decision: approve | reject" }, 400);
-    return decideApproval(env, caller, approvalMatch[1] ?? "", decision === "approve");
+    const { status, ...decided } = await decideApproval(env, caller, approvalMatch[1] ?? "", decision === "approve");
+    return json(decided, status);
   }
 
   // The link behind the portal's "Connect GitHub" button.
@@ -771,7 +728,15 @@ export default {
     if (url.pathname === "/schemas/platform.json" && request.method === "GET") return platformSchema();
     if (!url.pathname.startsWith("/api/")) return json({ service: "uguroezdamar-api", env: env.API_ENV || "production" });
     try {
-      return await handleApi(request, env, url);
+      const response = await handleApi(request, env, url);
+      // A request that changed something may have ended a flow or picked a mode: the autopilot of that project looks
+      // now (masterplan R2), after the answer, as the clock would within five minutes.
+      if (request.method !== "GET") {
+        const wake = wakeAutopilot(env);
+        if (background?.waitUntil) background.waitUntil(wake);
+        else void wake;
+      }
+      return response;
     } catch (error) {
       console.error("api error", error);
       return json({ error: error instanceof Error ? error.message : "Interner Fehler" }, 500);

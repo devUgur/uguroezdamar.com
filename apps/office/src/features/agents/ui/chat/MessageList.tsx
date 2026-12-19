@@ -1,8 +1,10 @@
 import { cn } from "@ugur/core";
 import type { ChatMessage } from "../../types";
 import type { TranscriptEntry } from "../transcript/transcript";
+import { toolWords } from "../transcript/toolWords";
 import { WorkSteps } from "../transcript/WorkSteps";
 import { AnswerOrigin } from "./AnswerOrigin";
+import { OrderTrail } from "./OrderTrail";
 import { TypedText } from "./TypedText";
 
 interface MessageListProps {
@@ -35,10 +37,11 @@ export function MessageList({ messages, work, compact = false }: MessageListProp
         }
         if (message.role === "user") {
           return (
-            <li key={index} className="flex justify-end">
+            <li key={index} className="flex flex-col items-end gap-1">
               <div className="max-w-[min(42rem,85%)] rounded-2xl rounded-br-sm bg-accent px-3.5 py-2 text-sm text-accent-foreground">
                 <p className="whitespace-pre-wrap break-words">{content}</p>
               </div>
+              {message.order ? <OrderTrail order={message.order} /> : null}
             </li>
           );
         }
@@ -52,8 +55,8 @@ export function MessageList({ messages, work, compact = false }: MessageListProp
             {content ? <TypedText text={content} resume={index === newest} /> : null}
             {content ? <AnswerOrigin at={message.at} by={message.by} /> : null}
             {tools.length ? (
-              <p className="font-mono text-xs text-muted-foreground">
-                {tools.map((tool) => `→ ${tool}`).join("  ")}
+              <p className="text-xs text-muted-foreground">
+                {tools.map((tool) => `→ ${toolWords(tool).label}`).join("  ")}
               </p>
             ) : null}
           </li>

@@ -17,7 +17,15 @@ interface ComposerProps {
   onStop: () => void;
 }
 
-/** One box for text and tools. Enter sends, Shift+Enter breaks the line; during a run a message joins it at the next step. */
+/** A keyboard on glass has no Shift+Enter within reach: there Enter breaks the line and the button sends. */
+const onTouch = () => window.matchMedia?.("(pointer: coarse)").matches === true;
+/** On a phone a finger needs 44px; with a mouse the row stays slim. */
+const TOUCH = "pointer-coarse:size-11";
+
+/**
+ * One box for text and tools. Enter sends, Shift+Enter breaks the line (on a touch screen Enter breaks it and the
+ * button sends); during a run a message joins it at the next step.
+ */
 export function Composer({ running, recipient = "Assistent", tools, footer, onSend, onStop }: ComposerProps) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -50,7 +58,7 @@ export function Composer({ running, recipient = "Assistent", tools, footer, onSe
           rows={1}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !onTouch()) {
               event.preventDefault();
               void submit();
             }
@@ -61,13 +69,13 @@ export function Composer({ running, recipient = "Assistent", tools, footer, onSe
         />
         <div className="flex items-center gap-1 p-1.5 pt-0">
           <div className="flex min-w-0 flex-1 items-center gap-1">{tools}</div>
-          <VoiceButton value={text} onChange={setText} disabled={sending} size="icon-sm" />
+          <VoiceButton value={text} onChange={setText} disabled={sending} size="icon-sm" className={TOUCH} />
           {running ? (
-            <Button type="button" variant="outline" size="icon-sm" aria-label="Stopp" title="Stopp" onClick={onStop}>
+            <Button type="button" variant="outline" size="icon-sm" className={TOUCH} aria-label="Stopp" title="Stopp" onClick={onStop}>
               <SquareIcon />
             </Button>
           ) : null}
-          <Button type="submit" size="icon-sm" aria-label="Senden" title="Senden" disabled={sending || !text.trim()}>
+          <Button type="submit" size="icon-sm" className={TOUCH} aria-label="Senden" title="Senden" disabled={sending || !text.trim()}>
             <ArrowUpIcon />
           </Button>
         </div>

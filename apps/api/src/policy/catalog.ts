@@ -22,7 +22,13 @@ export type ActionClass =
   | "deps"
   | "pipeline"
   | "release"
-  | "project";
+  | "merge"
+  | "project"
+  | "rules"
+  | "publish"
+  | "secrets"
+  | "spend"
+  | "infra";
 
 export type Verdict = "allow" | "approve";
 
@@ -32,6 +38,10 @@ interface ClassRule {
   levels: Record<AutonomyLevel, Verdict>;
   /** Never automatic, whatever the project says: the global limit of ADR 0040. */
   hard?: boolean;
+  /** For a hard class: what the owner can approve once in place of every single action. */
+  frame?: string;
+  /** Whether that frame exists: until then the class only says what is planned. */
+  framed?: boolean;
 }
 
 export const CLASSES: Record<ActionClass, ClassRule> = {
@@ -43,7 +53,19 @@ export const CLASSES: Record<ActionClass, ClassRule> = {
   deps: { label: "Abhängigkeiten ändern", levels: { manual: "approve", balanced: "approve", high: "approve", max: "allow" } },
   pipeline: { label: "CI/CD, Deploy-Konfiguration, Anmeldung, Freigaberegeln", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
   release: { label: "Release-PR nach main", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
-  project: { label: "Repositories anlegen oder registrieren", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
+  // ADR 0073: accepting a ticket is its merge. The platform does it by itself from "max" on (AUTOMATIONS.merge,
+  // workflow/complete.ts, with all of its checks); the Assistent does it on the owner's word (ticket_control).
+  merge: { label: "Ticket abnehmen: Pull Request mergen", levels: { manual: "approve", balanced: "approve", high: "approve", max: "allow" } },
+  project: { label: "Projekte und Repositories anlegen, verbinden oder entfernen", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
+  // ADR 0073: the rules themselves. Only the Assistent has a tool for it, and it runs only on the owner's word.
+  rules: { label: "Betriebsart eines Projekts und Einstellungen der Mitarbeiter ändern", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
+  // Platform masterplan, P8 (G2, G3): what reaches beyond the platform stays with the owner at every level. No tool
+  // falls into these yet; a plugin's capability names its class (plugins/capabilities.ts), so the rule is in place
+  // before the first plugin publishes, spends or creates something.
+  publish: { label: "Nach außen veröffentlichen (Beitrag, Video, Paket)", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true, frame: "Ein Redaktionsplan, den du je Kanal freigibst, kann die einzelne Freigabe ersetzen." },
+  secrets: { label: "Variablen und Secrets setzen oder ändern", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true },
+  spend: { label: "Ein einzelner bezahlter Auftrag (Bild, Stimme, Rendern)", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true, frame: "Ein Geldrahmen, den du je Projekt freigibst, kann die einzelne Freigabe ersetzen." },
+  infra: { label: "Eine Ressource bei einem Anbieter anlegen oder löschen", levels: { manual: "approve", balanced: "approve", high: "approve", max: "approve" }, hard: true, frame: "Die Freigabe am Anfang der Projektfabrik nennt, was entsteht, und gilt für genau das.", framed: true },
 };
 
 const rank = (level: AutonomyLevel) => AUTONOMY_LEVELS.indexOf(level);
@@ -95,13 +117,29 @@ const TOOL_CLASSES: Record<string, ActionClass[]> = {
   preview_deploy: ["preview"],
   project_register: ["project"],
   repo_create: ["project"],
+  project_manage: ["release", "project", "rules"],
+  ticket_control: ["work", "merge"],
+  team_settings: ["rules"],
 };
+
+/** Whether every call of a tool only reads; a report step gets no other (workflow/report.ts). */
+export const onlyReads = (tool: string): boolean => !TOOL_CLASSES[tool];
 
 /** What an agent with these tools can do at all, in the order of the catalog. Everybody reads. */
 export function classesOf(tools: readonly string[]): ActionClass[] {
   const reachable = new Set<ActionClass>(["read", ...tools.flatMap((tool) => TOOL_CLASSES[tool] ?? [])]);
   return (Object.keys(CLASSES) as ActionClass[]).filter((id) => reachable.has(id));
 }
+
+/** project_manage's actions in the words of the log and the approval card. */
+const PROJECT_ACTS: Record<string, string> = {
+  register: "Projekt registrieren",
+  create: "Repository anlegen",
+  archive: "Projekt aus der Liste nehmen",
+  rename: "Projekt umbenennen oder beschreiben",
+  attach: "Repository verbinden",
+  detach: "Repository lösen",
+};
 
 const DEPENDENCY_FILES = /(^|\/)(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|package-lock\.json|yarn\.lock|requirements[^/]*\.txt|pyproject\.toml|poetry\.lock|go\.mod|go\.sum|Cargo\.(toml|lock))$/;
 
@@ -162,6 +200,23 @@ export function classify(tool: string, args: Record<string, unknown>, writeMode:
       return { class: "project", detail: `Projekt registrieren: ${String(args.repo ?? "?")}` };
     case "repo_create":
       return { class: "project", detail: `Repository anlegen: ${String(args.name ?? "?")}` };
+    case "project_manage": {
+      const action = String(args.action ?? "?");
+      const subject = [args.project, args.repo, args.name].filter((part) => typeof part === "string" && part).join(", ");
+      if (action === "release") return { class: "release", detail: `Pull Request dev → main: ${subject}` };
+      if (action === "mode") return { class: "rules", detail: `Betriebsart „${String(args.mode ?? "?")}“: ${subject}` };
+      return { class: "project", detail: `${PROJECT_ACTS[action] ?? `Projekt ${action}`}: ${subject}` };
+    }
+    case "ticket_control": {
+      const action = String(args.action ?? "?");
+      if (action === "accept") return { class: "merge", detail: `Ticket abnehmen: ${String(args.ticket ?? "?")}` };
+      return { class: "work", detail: `Ticket ${action}: ${String(args.ticket ?? "?")}` };
+    }
+    case "team_settings":
+      // Reading them changes nothing.
+      if (args.action !== "set") return { class: "read", detail: tool };
+      // With the values: the card and the log say what changes, not only which field.
+      return { class: "rules", detail: `Mitarbeiter einstellen: ${String(args.agent ?? "?")} (${args.default === true ? "alles auf Vorgabe" : ["model", "effort", "maxSteps", "dailyBudgetUsd"].filter((key) => args[key] !== undefined).map((key) => `${key}=${String(args[key]).slice(0, 80)}`).join(", ")})` };
     default:
       return { class: "read", detail: tool };
   }

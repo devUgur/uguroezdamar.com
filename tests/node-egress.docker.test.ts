@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer as createHttpServer } from "node:http";
 import { createServer, type AddressInfo, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,7 +10,7 @@ import { CODERS } from "../tooling/cli/src/coders/registry.ts";
 import type { CoderAdapter } from "../tooling/cli/src/coders/port.ts";
 import { coderArgs, ensureCoderImage } from "../tooling/cli/src/commands/node-implement.ts";
 import { dockerArgs, withRegistries } from "../tooling/cli/src/commands/node-job.ts";
-import { egressArgs, openEgress, PROXY_IMAGE, REGISTRY_HOSTS, sweepEgress, type OpenEgress } from "../tooling/cli/src/egress/egress.ts";
+import { egressArgs, LOCAL_MODEL_ENV, LOCAL_MODEL_URL, openEgress, PROXY_IMAGE, REGISTRY_HOSTS, sweepEgress, type OpenEgress } from "../tooling/cli/src/egress/egress.ts";
 
 /**
  * The network of a coder container with real containers (ADR 0042, gate 6). Needs Docker and the internet, so it runs
@@ -78,6 +79,31 @@ describe.skipIf(!process.env.UGUR_DOCKER_TESTS)("a container's network, for real
     expect((await inside(egress, get(`https://host.docker.internal:${port}/`))).output).toContain("failed");
   });
 
+  it("lets the container of a local plan make model calls at the machine's model server and reach nothing else of it", async () => {
+    // ADR 0052, addendum 3. The server listens on this machine only, as Ollama and LM Studio do by default.
+    const seen: string[] = [];
+    const model = createHttpServer((request, response) => { seen.push(`${request.method} ${request.url} ${request.headers.host}`); response.end("model"); });
+    await new Promise<void>((resolve) => model.listen(0, "127.0.0.1", resolve));
+    const port = (model.address() as AddressInfo).port;
+    const run = await openEgress(REGISTRY_HOSTS, port);
+    if (typeof run === "string") throw new Error(run);
+    const direct_ = Object.entries(LOCAL_MODEL_ENV).flatMap(([name, value]) => ["--env", `${name}=${value}`]);
+    const call = (method: string, path: string, env: string[] = direct_) =>
+      dockerLive(["run", "--rm", "--cap-drop", "ALL", ...egressArgs(run), ...env, PROXY_IMAGE, "node", "-e", `fetch(${JSON.stringify(LOCAL_MODEL_URL + path)},{method:${JSON.stringify(method)}${method === "POST" ? ',body:"{}"' : ""}}).then(async r=>console.log("status",r.status,await r.text()),e=>console.log("failed",e.cause?.code??e.message))`]);
+    try {
+      expect((await call("POST", "/v1/messages?beta=true")).output).toContain("status 200 model");
+      // Asked directly: a call sent through the proxy variables would be a CONNECT to a port that is not 443, and refused.
+      expect((await call("POST", "/v1/messages", [])).output).toContain("failed");
+      for (const [method, path] of [["GET", "/api/tags"], ["POST", "/api/pull"], ["DELETE", "/api/delete"], ["GET", "/"]] as const) expect((await call(method, path)).output, path).toContain("status 403");
+      // The machine itself stays out of reach: only the proxy knows a way, and only for that one path.
+      for (const host of ["host.docker.internal", "gateway.docker.internal"]) expect((await inside(run, direct(host, port))).output, host).toContain("closed");
+      expect(seen).toEqual([`POST /v1/messages?beta=true localhost:${port}`]);
+    } finally {
+      model.close();
+      await run.close();
+    }
+  });
+
   it("refuses a foreign site behind a listed name", async () => {
     const script = `const n=require("net"),t=require("tls");const s=n.connect(3128,"egress",()=>s.write("CONNECT registry.npmjs.org:443 HTTP/1.1\\r\\n\\r\\n"));s.once("data",()=>{const c=t.connect({socket:s,servername:"example.com",rejectUnauthorized:false},()=>console.log("open"));c.on("error",()=>console.log("closed"))});s.on("close",()=>console.log("closed"))`;
     expect((await inside(egress, script)).output).not.toContain("open");
@@ -143,7 +169,8 @@ describe.skipIf(!process.env.UGUR_DOCKER_TESTS)("the CLIs through the proxy", ()
   const jwt = (claims: object) => ["e30", Buffer.from(JSON.stringify(claims)).toString("base64url"), "eA"].join(".");
   const login = JSON.stringify({ auth_mode: "chatgpt", OPENAI_API_KEY: null, last_refresh: new Date().toISOString(), tokens: { id_token: jwt({ email: "a@example.com", exp: 4_000_000_000, "https://api.openai.com/auth": { chatgpt_plan_type: "plus", chatgpt_account_id: "acc" } }), access_token: jwt({ exp: 4_000_000_000 }), refresh_token: "invalid", account_id: "acc" } });
 
-  it.each(Object.values(CODERS).map((adapter) => [adapter.label, adapter] as [string, CoderAdapter]))("%s", async (_label, adapter) => {
+  // A plan with a model on this machine has no provider to be refused by; its way is tested above.
+  it.each(Object.values(CODERS).filter((adapter) => adapter.credential.kind !== "local").map((adapter) => [adapter.label, adapter] as [string, CoderAdapter]))("%s", async (_label, adapter) => {
     expect(await ensureCoderImage(adapter, () => undefined)).toBeNull();
     const egress = await opened([...adapter.hosts, ...REGISTRY_HOSTS]);
     const folder = await mkdtemp(join(tmpdir(), "ugur-egress-cli-"));
@@ -151,7 +178,7 @@ describe.skipIf(!process.env.UGUR_DOCKER_TESTS)("the CLIs through the proxy", ()
     try {
       const { credential } = adapter;
       if (credential.kind === "file") await writeFile(join(state, credential.file), login);
-      const value = credential.kind === "file" ? credential.directory : adapter.id === "claude" ? `sk-ant-oat01-${"x".repeat(90)}` : `github_pat_${"x".repeat(60)}`;
+      const value = credential.kind === "file" ? credential.directory : adapter.id === "claude" ? `sk-ant-oat01-${"x".repeat(90)}` : adapter.id === "zai" ? `${"0123456789abcdef".repeat(2)}.Invented00000000` : `github_pat_${"x".repeat(60)}`;
       const session = { env: {}, mounts: ["--env", `${credential.variable}=${value}`, ...(credential.kind === "file" ? ["--mount", `type=bind,source=${state},target=${credential.directory}`] : [])] };
       const args = coderArgs(folder, `ugur-egress-cli-${adapter.id}-${Date.now()}`, "1000:1000", adapter, session, adapter.command("small"), egress);
       const run = await new Promise<string>((resolve) => {

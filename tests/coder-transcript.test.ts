@@ -100,5 +100,16 @@ describe("the platform's side", () => {
     expect(results.every((row) => row.agent_id === "developer" && row.thread_id === "th" && row.cost_usd === 0)).toBe(true);
     expect(results.map((row) => [row.tokens_in, row.tokens_out])).toEqual([[0, 0], [1200, 80], [0, 0]]);
     expect(JSON.parse(results[0]!.data)).toMatchObject({ kind: "tool_call", tool: "Edit", jobId, nodeId: node });
+
+    // The result of that call arrives in a later message: the CLI's tool stands in the tool log, with its outcome (E9).
+    await localImplementationTranscript(h.env, "owner", node, { id: jobId, items: [
+      { kind: "tool_result", step: 1, callId: "c", ok: false, preview: "String to replace not found" },
+      { kind: "tool_result", step: 2, callId: "nie-gesehen", ok: true, preview: "ok" },
+    ] });
+    const calls = (await h.db.prepare("SELECT run_id, agent_id, tool, args_preview, ok, result_preview FROM tool_calls ORDER BY id").all<Record<string, unknown>>()).results;
+    expect(calls).toEqual([
+      { run_id: "r", agent_id: "developer", tool: "cli:Edit", args_preview: "{}", ok: 0, result_preview: "String to replace not found" },
+      { run_id: "r", agent_id: "developer", tool: "cli:unbekannt", args_preview: null, ok: 1, result_preview: "ok" },
+    ]);
   });
 });

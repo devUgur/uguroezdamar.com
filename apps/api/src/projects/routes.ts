@@ -4,6 +4,7 @@ import { emit } from "../events.ts";
 import { PROVIDERS_WRITE } from "../models/routes.ts";
 import { ensureProjectKeys } from "../trace/keys.ts";
 import { effectivePlacement, effectivePolicy } from "./policy.ts";
+import { goalProgress } from "./progress.ts";
 import { attachRepository, detachRepository, isRepositoryRole, projectRepositories, ProjectError, REPOSITORY_ROLES, setRepositoryRole, type ProjectRepository } from "./repositories.ts";
 
 /** One project and its repositories (ADR 0064): GET /api/projects/:id, its name and summary, and /repositories. */
@@ -25,7 +26,7 @@ async function bodyOf(request: Request): Promise<Record<string, unknown> | null>
 }
 
 const PROJECT_COLUMNS =
-  "id, key, name, summary, repo, domain, status, visibility, model_policy, coder, placement, profile, stage, versioning, default_branch AS defaultBranch, write_mode AS writeMode";
+  "id, key, name, summary, repo, domain, status, visibility, model_policy, coder, placement, profile, stage, versioning, default_branch AS defaultBranch, write_mode AS writeMode, rank";
 
 type ProjectRow = Record<string, unknown> & { id: string; visibility: string; model_policy: string | null; placement: string | null };
 
@@ -103,6 +104,22 @@ async function patchAbout(request: Request, env: Env, caller: Caller, id: string
 export async function handleProjects(request: Request, env: Env, caller: Caller, path: string): Promise<Response | null> {
   const method = request.method;
   if (path === "/api/projects" && method === "GET") return json(await listProjects(env, caller.tenantId));
+  // The owner's order of the projects (PL7, SD7): the listed ones get 1, 2, 3 …, every other loses its rank.
+  if (path === "/api/projects/ranking" && method === "PUT") {
+    if (!caller.scopes.includes(PROVIDERS_WRITE)) return json({ error: "Nur der Owner legt die Rangfolge fest." }, 403);
+    const order = (await bodyOf(request))?.order;
+    if (!Array.isArray(order) || order.length > 50 || !order.every((id) => typeof id === "string" && /^[a-z0-9-]{1,40}$/.test(id))) return json({ error: "order: Liste von Projekt-IDs" }, 400);
+    const unique = [...new Set(order as string[])];
+    await env.DB.batch([
+      env.DB.prepare("UPDATE projects SET rank = NULL WHERE tenant_id = ?").bind(caller.tenantId),
+      ...unique.map((id, index) => env.DB.prepare("UPDATE projects SET rank = ? WHERE tenant_id = ? AND id = ?").bind(index + 1, caller.tenantId, id)),
+    ]);
+    await emit(env, { tenantId: caller.tenantId, type: "project_changed", data: { fields: ["rank"], order: unique, by: caller.actor } });
+    return json({ ok: true, order: unique });
+  }
+  // Progress against the goal (PL7, D5): criteria met per milestone; null without an approved goal.
+  const progress = path.match(/^\/api\/projects\/([a-z0-9-]{1,40})\/progress$/);
+  if (progress && method === "GET") return json(await goalProgress(env, caller.tenantId, progress[1] ?? ""));
 
   const project = path.match(PROJECT_PATH);
   if (project && method === "GET") {

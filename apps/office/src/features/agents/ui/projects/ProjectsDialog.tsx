@@ -10,6 +10,7 @@ import { StageWindow } from "@/src/ui/window/StageWindow";
 import { loadEnvironmentOverview } from "../../actions";
 import type { AgentSummary, EnvironmentOverview, OfficeScope } from "../../types";
 import { QUICK_LOOK } from "../board/quick";
+import type { Mode } from "@/src/lib/mode";
 import { ProjectCard, type ProjectAction } from "./ProjectCard";
 import type { ProjectState } from "./summary";
 
@@ -32,10 +33,11 @@ interface ProjectsDialogProps {
   connect: ReactNode;
   onScope: (scope: OfficeScope) => void;
   onAction: (projectId: string, action: ProjectAction) => void;
+  onMode: (projectId: string, mode: Mode) => void;
 }
 
 /** All repositories over the world, as the board lies over it: what each one does, and the way to connect more. */
-export const ProjectsDialog = memo(function ProjectsDialog({ control, container, states, scope, people, connect, onScope, onAction }: ProjectsDialogProps) {
+export const ProjectsDialog = memo(function ProjectsDialog({ control, container, states, scope, people, connect, onScope, onAction, onMode }: ProjectsDialogProps) {
   const [chosen, setChosen] = useState<"overview" | "connect" | null>(null);
   const [quick, setQuick] = useState<Quick>("all");
   const [environments, setEnvironments] = useState<EnvironmentOverview[]>([]);
@@ -99,6 +101,7 @@ export const ProjectsDialog = memo(function ProjectsDialog({ control, container,
                     environments={environments.find((entry) => entry.projectId === state.project.id)}
                     onChoose={() => onScope(state.project.id)}
                     onAction={(action) => onAction(state.project.id, action)}
+                    onMode={(mode) => onMode(state.project.id, mode)}
                   />
                 </li>
               ))}
@@ -129,7 +132,7 @@ export const ProjectsDialog = memo(function ProjectsDialog({ control, container,
         </>
       )
     ),
-    [tab, connect, quick, states, visible, text, scope, people, environments, onScope, onAction],
+    [tab, connect, quick, states, visible, text, scope, people, environments, onScope, onAction, onMode],
   );
 
   return (

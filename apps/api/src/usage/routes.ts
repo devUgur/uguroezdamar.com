@@ -1,3 +1,4 @@
+import { orderTrail } from "../work/order.ts";
 import type { Caller } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { usageSummary, usageToday } from "./summary.ts";
@@ -158,6 +159,11 @@ export async function handleUsage(request: Request, env: Env, caller: Caller, pa
   if (request.method !== "GET" || !path.startsWith("/api/usage")) return null;
   const params = new URL(request.url).searchParams;
   const filter = parseFilter(params);
+  const order = /^\/api\/usage\/orders\/(\d{1,15})$/.exec(path);
+  if (order) {
+    const trail = await orderTrail(env, caller.tenantId, Number(order[1]));
+    return trail ? json(trail) : json({ error: "Diesen Auftrag gibt es nicht." }, 404);
+  }
   if (path === "/api/usage/today") return json(await usageToday(env, caller.tenantId));
   if (path === "/api/usage/summary") return json(await usageSummary(env, caller.tenantId, filter));
   if (path === "/api/usage/calls") return json(await usageCalls(env, caller.tenantId, filter, Math.min(Number(params.get("limit") ?? 200) || 200, MAX_ROWS)));

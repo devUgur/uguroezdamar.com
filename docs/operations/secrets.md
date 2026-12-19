@@ -113,6 +113,144 @@ Lokale Läufe sind keine dritte Stage: Sie nutzen die Secrets und die Datenbank 
 4. `pnpm ugur secrets audit` für beide Stages: kein *Missing*, kein *Unknown*.
 5. Manifest zusammen mit dem Code committen, der die Variable liest.
 
+## Der Tresor der Projekte
+
+Infisical hält die Secrets **dieser Plattform**. Die Variablen der **Projekte, an denen die Agenten arbeiten**, liegen im Tresor der Agenten-API ([ADR 0065](../architecture/decisions/0065-project-variables-vault.md)): je Projekt und Stufe (`all`, `development`, `preview`, `production`), verschlüsselt, mit Fassungen und Protokoll. Gepflegt werden sie im Office (Projektakte, Teil *Variablen*; geteilte Gruppen unter Einstellungen → Variablen) oder mit der CLI. Kein Modell und kein Agent liest einen Wert.
+
+| Befehl | Wirkung |
+| --- | --- |
+| `pnpm ugur vars ls <projekt> [stufe]` | Namen, Art und Herkunft je Stufe; nie ein geheimer Wert |
+| `pnpm ugur vars set <projekt> <stufe> <NAME> [--plain] [--test]` | Wert per verdeckter Eingabe oder stdin, nie als Argument |
+| `pnpm ugur vars rm <projekt> <stufe> <NAME> --apply` | Variable mit ihren Fassungen löschen |
+| `pnpm ugur vars diff <projekt> <stufe> <stufe>` | welche Namen fehlen oder abweichen, ohne Werte |
+| `pnpm ugur vars run <projekt> <stufe> -- <befehl>` | Befehl mit den Variablen der Stufe, nur für diesen Prozess |
+| `pnpm ugur vars import <projekt> <stufe> --apply` | `NAME=wert`-Zeilen von stdin, etwa `infisical export --format=dotenv \| pnpm ugur vars import …` |
+| `pnpm ugur vars token ls\|create\|revoke <projekt> …` | Lese-Tokens für CI: ein Projekt, eine Stufe, mit Ablauf |
+
+`<projekt>` ist die Kennung oder das Kürzel. `--stage dev|prod` wählt wie überall die Agenten-API (`api-dev` oder Produktion), nicht die Stufe im Tresor.
+
+**Ein Workflow liest mit Token.** `pnpm ugur vars token create <projekt> production "GitHub Actions" --repo <owner>/<repo> --apply` legt ein Token an und speichert es über `gh secret set` als Actions-Secret `UGUR_VARS_TOKEN_PRODUCTION` im Repository; die CLI zeigt es nie. Im Office entsteht ein Token im Teil *Variablen* und steht dort genau einmal. Der Workflow holt damit die Variablen dieser einen Stufe:
+
+```yaml
+- name: Variablen aus dem Tresor
+  env:
+    UGUR_VARS_TOKEN: ${{ secrets.UGUR_VARS_TOKEN_PRODUCTION }}
+  run: |
+    curl -fsS -H "Authorization: Bearer $UGUR_VARS_TOKEN" https://api.uguroezdamar.com/api/variables/export > "$RUNNER_TEMP/vars.json"
+    jq -r '.variables[] | split("\n")[] | select(length > 3) | "::add-mask::\(.)"' "$RUNNER_TEMP/vars.json"
+    jq -r '.variables | to_entries[] | "\(.key)<<UGUR_VARS_END\n\(.value)\nUGUR_VARS_END"' "$RUNNER_TEMP/vars.json" >> "$GITHUB_ENV"
+    rm "$RUNNER_TEMP/vars.json"
+```
+
+Die Antwort ist `{ project, stage, variables: { NAME: wert } }`. Die zweite Zeile maskiert jeden Wert in den Logs des Laufs, die dritte reicht die Variablen an die folgenden Schritte weiter. Jeder Abruf steht im Protokoll des Tresors mit dem Namen des Tokens. Ein Token liest nichts anderes und läuft ab (Vorgabe 90 Tage); danach ein neues anlegen. Dieses Muster ist über die Route getestet, aber noch in keinem Repository in Betrieb.
+
+**Der Ablauf der Plattform liest ohne Token.** Ein Repository, das `project-deploy.yml@env-v2` mit `vault` ruft, braucht kein Lese-Token: Der Lauf weist sich mit dem OIDC-Token von GitHub Actions aus (`GET /api/variables/workflow`, [ADR 0072](../architecture/decisions/0072-project-factory-and-state-after-deployment.md)), und die Stufe folgt aus Zweig und Ereignis. So arbeiten die Projekte aus der Projektfabrik; Einzelheiten unter [Umgebungen für ein Projekt](project-deploy.md#variablen-und-secrets). Lese-Tokens bleiben für alles, was nicht über diesen Ablauf ausliefert.
+
+**Der Schlüssel.** Der Tresor leitet seinen Schlüssel je Mandant aus `PROVIDER_KEYS_SECRET` ab, demselben Worker-Secret wie die Schlüssel der Modellanbieter. `pnpm ugur api secrets --apply` erzeugt es einmal, legt es in Infisical (`prod`) und als GitHub-Actions-Secret ab und erneuert es nie, auch nicht mit `--rotate`. Fehlt es im Worker, antwortet der Tresor mit 503 und legt nichts ab; dann kopiert derselbe Befehl den Wert aus Infisical zurück nach GitHub, und der nächste Deploy setzt ihn. **Geht der Wert auch in Infisical verloren oder wird er ersetzt, ist kein Wert im Tresor mehr lesbar:** Namen, Stufen und Protokoll bleiben, jede Variable muss neu gesetzt werden (`vars set` oder `vars import`), und die alten Fassungen lassen sich nicht mehr aufdecken. Einen Befehl, der beim Wechsel des Schlüssels alle Werte neu verschlüsselt, gibt es noch nicht (`key_version` ist dafür an jeder Zeile vorbereitet).
+
+### Variablen in einem anderen Repository benutzen
+
+Ein Projekt außerhalb dieses Repositories liest seine Variablen mit einer Datei ohne Abhängigkeiten ([ADR 0078](../architecture/decisions/0078-vault-client-for-other-repositories.md)).
+
+| Befehl | Wo | Wirkung |
+| --- | --- | --- |
+| `pnpm ugur vars client install <ordner> --apply` | hier | legt `tooling/ugur-vars.mjs` im anderen Checkout an oder ersetzt es |
+| `pnpm ugur vars client check <ordner>` | hier | ob die Kopie dort aktuell ist |
+| `pnpm ugur vars token create <projekt> <stufe> <name> --local --apply` | hier | Lese-Token für diesen Rechner, direkt in `~/.ugur/vars-tokens.json` |
+| `node tooling/ugur-vars.mjs run development -- <befehl>` | dort | startet den Befehl mit den Variablen der Stufe |
+| `node tooling/ugur-vars.mjs names development` | dort | welche Namen die Stufe liefert, ohne Werte |
+
+In CI kommt das Token aus `UGUR_VARS_TOKEN_<STUFE>`. Die Werte gibt es nur im gestarteten Prozess; eine `.env` entsteht nicht.
+
+### Gleiche und abweichende Werte je Stufe
+
+Jede Variable hat einen Namen und gilt für eine Stufe: `all` (überall gleich) oder `development`, `preview`, `production`. Ein Wert auf einer einzelnen Stufe geht dem Wert auf `all` vor. Daraus ergeben sich die drei üblichen Fälle, immer unter demselben Namen:
+
+| Fall | So ablegen |
+| --- | --- |
+| Überall derselbe Wert | einmal auf `all` |
+| Überall gleich, nur Produktion anders | auf `all` und zusätzlich auf `production` |
+| Je Stufe ein eigener Wert | auf `development` und auf `production` (und `preview`, wenn Vorschauen ihn brauchen) |
+
+`pnpm ugur vars ls <projekt>` zeigt je Name, woher jede Stufe ihren Wert nimmt. `pnpm ugur vars check <projekt>` meldet, was vergessen wurde: ein Name, der auf Dev liegt und auf Produktion fehlt (oder umgekehrt), und ein Testwert auf Produktion. Der Befehl endet dann mit Fehler und eignet sich als Schritt vor einem Release.
+
+### Ein Wert für mehrere Projekte
+
+Was mehrere Projekte gleich brauchen, etwa der Zugang zum Hosting, liegt einmal in einer Gruppe. Jedes Projekt, das sie einbindet, bekommt den Wert; ein eigener Wert des Projekts geht vor.
+
+| Befehl | Wirkung |
+| --- | --- |
+| `pnpm ugur vars group ls [<gruppe>]` | Gruppen und ihre Projekte, oder die Namen in einer Gruppe |
+| `pnpm ugur vars group create <gruppe> --apply` | Gruppe anlegen |
+| `pnpm ugur vars group set <gruppe> <NAME> [<stufe>] [--plain]` | Wert per verdeckter Eingabe oder stdin |
+| `pnpm ugur vars group attach <gruppe> <projekt …> --apply` | Projekte binden die Gruppe ein (`detach` löst sie) |
+
+**Der Zugang zu Cloudflare** für alle Projekte im Plattformkonto liegt in der Gruppe `Cloudflare`: `CLOUDFLARE_ACCOUNT_ID` (plain) und `CLOUDFLARE_API_TOKEN`. Das Token bekommt nur *Account → Workers Scripts → Edit* für dieses Konto, damit ein Projekt nicht an Datenbanken oder DNS der Plattform kommt; es ist deshalb ein anderes als das Token, mit dem die Plattform sich selbst ausliefert. Die CLI probiert es bei Cloudflare aus, bevor sie es speichert. Ein neues Projekt braucht danach nur `attach` und `vault` in seiner `deploy.yml`.
+
+### Zugänge für Maschinen
+
+Ein Skript, ein Agent oder eine Auslieferung von Hand liest mit einem Lese-Token, das seinen Zweck nennt und auf Wunsch nur einzelne Namen sieht ([ADR 0080](../architecture/decisions/0080-machine-access-to-the-vault.md)).
+
+| Befehl | Wirkung |
+| --- | --- |
+| `pnpm ugur vars token create <projekt> production "Auslieferung" --local --purpose deploy --only "CLOUDFLARE_*" --days 30 --apply` | Zugang nur für die Hoster-Zugänge der Produktion, auf diesem Rechner |
+| `pnpm ugur vars token ls <projekt>` | alle Zugänge mit Zweck, Umfang und Warnung vor Ablauf |
+| `pnpm ugur vars token renew <projekt> <id> --local --apply` | Nachfolger ausstellen und ablegen; der alte gilt noch 24 Stunden (`--grace 0`: endet sofort) |
+| `pnpm ugur vars token revoke <projekt> <id> --apply` | sofort beenden |
+
+Besteht der Verdacht, dass ein Token gesehen wurde: `renew … --grace 0`.
+
+### Eigene Namen für GitHub-Umgebungen
+
+Ein Lauf in GitHub Actions liest den Tresor mit GitHubs Signatur. Heißen die Umgebungen eines Projekts nicht `<app>-dev` und `<app>-production`, oder liefert es mit einer eigenen Workflow-Datei aus, erklärt es das im Block `environment.github` von `.github/platform.json` ([ADR 0079](../architecture/decisions/0079-vault-stage-from-environment-profile.md)). Produktion liest immer nur der Standard-Branch. `pnpm ugur env check` zeigt die Zuordnung.
+
+### Variablen an Vercel weitergeben
+
+Für Apps auf Vercel schreibt die Plattform die Variablen des Tresors in das Vercel-Projekt der App ([ADR 0077](../architecture/decisions/0077-variables-to-hosters.md)). Voraussetzung: Das Manifest nennt die App mit `target: vercel` und dem Vercel-Projekt, und im Tresor des Projekts (oder einer eingebundenen Gruppe) liegt `VERCEL_TOKEN`, für ein Team dazu `VERCEL_TEAM_ID`.
+
+| Befehl | Wirkung |
+| --- | --- |
+| `pnpm ugur vars sync <projekt> [<stufe>]` | Trockenlauf: was je App gesetzt und entfernt würde, nur Namen |
+| `pnpm ugur vars sync <projekt> [<stufe>] --apply` | schreibt es; entfernt bei Vercel nur, was die Plattform selbst gesetzt hat |
+| `pnpm ugur vars sync <projekt> auto on [<stufe> …]` | die Plattform gibt Änderungen von selbst weiter (`auto off` schaltet es ab) |
+
+`production` geht an Vercels Produktion, `development` an die Vorschau des Branches `dev`, `preview` an alle Vorschauen. Ein laufendes Deployment behält seine Werte bis zum nächsten.
+
+### Den Schlüssel der Plattform wechseln
+
+`PROVIDER_KEYS_SECRET` versiegelt die Schlüssel der Modellanbieter, die GitHub App, die GitHub-Anmeldung, die Tokens der Werkzeug-Server, den Schlüssel der Benachrichtigungen und den Tresor. Er wird nie von Hand ersetzt: Ein neuer Wert allein macht alles unlesbar. Der Wechsel läuft über vier Schritte ([ADR 0076](../architecture/decisions/0076-key-store-rotation.md)), Dev und Produktion zusammen, weil beide denselben Wert tragen.
+
+| Schritt | Befehl | Wirkung |
+| --- | --- | --- |
+| 0 | `pnpm ugur vars backup now --apply` (je Stufe) | vorher eine Sicherung des Tresors |
+| 1 | `pnpm ugur api keys begin --apply` | sichert den gültigen Schlüssel als `PROVIDER_KEYS_SECRET_PREVIOUS`, erzeugt einen neuen (Infisical prod und GitHub Actions) |
+| 2 | API auf Dev und Produktion ausliefern | beide lesen mit beiden Schlüsseln und schreiben mit dem neuen |
+| 3 | `pnpm ugur api keys rotate --stage dev --apply`, dann `--stage prod --apply` | versiegelt alles neu, was noch unter dem alten liegt; nennt nur Anzahlen |
+| 4 | `pnpm ugur api keys finish --apply` | entfernt den vorherigen Schlüssel; lehnt ab, solange eine Stufe noch etwas unter ihm hält |
+
+`pnpm ugur api keys status` zeigt jederzeit je Teil, wie viele Werte unter dem gültigen Schlüssel liegen, wie viele unter dem vorherigen und wie viele keiner öffnet. **Unlesbare Werte** heißen: Sie wurden unter einem Schlüssel versiegelt, den die API nicht mehr kennt. Den vorherigen Schlüssel dann nicht entfernen, bevor das geklärt ist.
+
+Zwischen Schritt 1 und 4 ist nichts in Gefahr: Beide Schlüssel öffnen alles. Scheitert Schritt 1 mittendrin, gilt überall weiter der alte Schlüssel.
+
+### Sicherungen des Tresors
+
+Einmal am Tag schreibt die API je Mandant eine Sicherung aller Variablen in den Blob-Speicher (R2), versiegelt für den Schlüssel des Owners ([ADR 0075](../architecture/decisions/0075-vault-backups.md)). Die API kann sie nicht öffnen; das kann nur, wer Schlüsseldatei und Kennwort hat.
+
+| Befehl | Wirkung |
+| --- | --- |
+| `pnpm ugur vars backup init --key <datei> --apply` | legt die Schlüsseldatei an, falls sie fehlt (fragt das Kennwort verdeckt ab), und hinterlegt ihren öffentlichen Schlüssel bei der API von `--stage`. Dieselbe Datei gilt für Dev und Produktion: einmal je Stufe ausführen |
+| `pnpm ugur vars backup ls` | Sicherungen der Stufe und der Schlüssel, für den sie versiegelt sind |
+| `pnpm ugur vars backup now --apply` | jetzt eine Sicherung schreiben |
+| `pnpm ugur vars backup pull [<id>] --out <datei>` | versiegelte Kopie auf die Platte, für einen zweiten Ort außerhalb von Cloudflare |
+| `pnpm ugur vars backup verify [<id>] --key <datei> [--file <sicherung>]` | öffnet eine Sicherung und vergleicht sie mit dem Tresor nach Name, Stufe und Fassung; zeigt nie einen Wert |
+| `pnpm ugur vars backup restore [<id>] --key <datei> [--file <sicherung>] [--apply]` | setzt jeden Wert der Sicherung neu; ohne `--apply` nur die Liste der Schritte. Löscht nichts |
+
+**Die Schlüsseldatei** liegt außerhalb jedes Repositories (die CLI lehnt einen Pfad im Repository ab), mit einer Kopie an einem zweiten sicheren Ort, das Kennwort im Passwortmanager. Ohne beides öffnet niemand eine Sicherung, auch die Plattform nicht.
+
+**Nach einem Verlust** (Datenbank weg oder `PROVIDER_KEYS_SECRET` verloren): API mit neuem Secret und leerem Tresor ausliefern, Projekte anlegen, dann `pnpm ugur vars backup restore --key <datei> --apply`. Ist auch das Verzeichnis der Sicherungen weg, die Datei aus R2 holen (`pnpm exec wrangler r2 object get uguroezdamar/vault-backups/<stufe>/<mandant>/<name>.json --file <ziel> --remote`, im Dashboard unter R2 nach dem Präfix `vault-backups/` suchen) und mit `--file` zurückspielen. Lese-Tokens werden danach neu ausgestellt.
+
+**Aufbewahrt** werden die neuesten 30 Sicherungen und die erste jedes der letzten 12 Monate.
+
 ## Rotation und Vorfälle
 
 - Eigene Zufallswerte (`ADMIN_API_KEY`, `CONTACT_RATE_LIMIT_SECRET`, `CRON_SECRET`): `pnpm ugur secrets generate --rotate --apply`, je Stage, soweit dort deklariert. `CRON_SECRET` gilt nur für `prod`; nach einer Rotation muss `pnpm ugur hosting env --stage prod --apply` vor dem nächsten Cron-Aufruf ausgeführt werden.

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../apps/api/src/env.ts";
-import { type CheckRun, type CommitStatus, requiredChecksOf, requiredStateOf } from "../apps/api/src/trace/ci.ts";
+import { type CheckRun, ciStateOf, type CommitStatus, requiredChecksOf, requiredStateOf } from "../apps/api/src/trace/ci.ts";
 import { ensureProjectKeys } from "../apps/api/src/trace/keys.ts";
 import { checkTracePolicy, DEFAULT_TRACE_POLICY, parseTracePolicy } from "../apps/api/src/trace/policy.ts";
 import { settleWaitingClosings } from "../apps/api/src/trace/settle.ts";
@@ -133,6 +133,27 @@ describe("the CI a closing counts (ADR 0062, H3)", () => {
     await age(login.id, 600);
     expect(await settleWaitingClosings(env)).toBe(1);
     expect(await status(login.id)).toBe("done");
+  });
+
+  it("closes when GitHub refuses rulesets for good (a private repository on a free plan), and lets a superseded run not count", async () => {
+    const { gh, env, ticket, push, status, rule, age } = await setup();
+    const login = await ticket("Login");
+    const fix = gh.commit("fix", "Login\n\nCloses UGR-1");
+    // As video-studio answered: apps that never run anything, one green run, and runs cancelled by the newer one.
+    gh.suites.set(fix, [
+      { status: "queued", conclusion: null, latest_check_runs_count: 0 },
+      { status: "completed", conclusion: "success", latest_check_runs_count: 4 },
+      { status: "completed", conclusion: "cancelled", latest_check_runs_count: 4 },
+    ]);
+    gh.refused.add("/rules/branches/");
+    await push("dev", fix);
+    expect((await rule(login.id))?.state).toBe("applied");
+    expect(await status(login.id)).toBe("done");
+
+    // Cancelled alone says nothing good about the commit: red, and asked again.
+    expect(ciStateOf([{ status: "completed", conclusion: "cancelled", latest_check_runs_count: 2 }])).toBe("failure");
+    expect(ciStateOf([{ status: "completed", conclusion: "cancelled", latest_check_runs_count: 2 }, { status: "in_progress", conclusion: null, latest_check_runs_count: 2 }])).toBe("pending");
+
   });
 
   it("asks a red closing again for a day, and a closing of a gone project holds up none", async () => {

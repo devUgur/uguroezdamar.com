@@ -5,6 +5,7 @@ import { ThreadLink } from "../chat/ThreadLink";
 import type { AgentSummary, OfficeBoard, OfficeScope } from "../../types";
 import { progressLine, runningStep } from "../board/progress";
 import { useNow } from "../board/useNow";
+import { ProjectName } from "../projects/marks";
 import { groupTitle, rowButton, rowList } from "./frame";
 import type { Selection } from "./selection";
 
@@ -33,6 +34,12 @@ export function RunningNow({ board, scope, agents, onSelect }: RunningNowProps) 
         {running.map(({ step, task }) => (
           <li key={step.threadId} className="flex items-start gap-2">
             <button type="button" onClick={() => onSelect({ kind: "task", id: task.id })} className={cn(rowButton, "min-w-0 flex-1")}>
+              {!scope || task.key ? (
+                <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                  {scope ? null : <ProjectName id={task.projectId} />}
+                  {task.key ? <span className="shrink-0 font-mono">{task.key}</span> : null}
+                </span>
+              ) : null}
               <span className="line-clamp-2 text-sm">{task.title}</span>
               <span className="text-xs text-muted-foreground">
                 {agents.find((agent) => agent.id === step.agentId)?.name ?? step.agentId} · {progressLine(step, now)}

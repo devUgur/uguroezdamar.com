@@ -30,14 +30,18 @@ export async function readManifest(env: Env, project: EnvProject, reader: RepoRe
   const file = await reader.get<{ type?: string; encoding?: string; content?: string }>(`/repos/${encodePath(project.repo)}/contents/${MANIFEST_PATH}?ref=${encodeURIComponent(at)}`);
   let state: ManifestState = "absent";
   let error: string | null = null;
+  // The profile of the last good reading stays where the file is broken, as its apps do.
+  let profile: { key: string | null; environment: string | null } | "keep" = { key: null, environment: null };
   const statements: SqlStatement[] = [];
   if (file) {
     const parsed = file.type === "file" && file.encoding === "base64" && typeof file.content === "string" ? parseManifest(decode(file.content)) : { error: "Keine Datei." };
     if ("error" in parsed) {
       state = "invalid";
       error = parsed.error;
+      profile = "keep";
     } else {
       state = "present";
+      profile = { key: parsed.project, environment: parsed.environment ? JSON.stringify(parsed.environment) : null };
       statements.push(env.DB.prepare("DELETE FROM project_apps WHERE tenant_id = ? AND project_id = ?").bind(project.tenantId, project.projectId));
       parsed.apps.forEach((app, position) =>
         statements.push(
@@ -51,11 +55,16 @@ export async function readManifest(env: Env, project: EnvProject, reader: RepoRe
   } else {
     statements.push(env.DB.prepare("DELETE FROM project_apps WHERE tenant_id = ? AND project_id = ? AND source = 'manifest'").bind(project.tenantId, project.projectId));
   }
+  const headSha = head && /^[0-9a-f]{40}$/i.test(head) ? head.toLowerCase() : null;
+  const keep = profile === "keep";
   statements.push(
     env.DB.prepare(
-      `INSERT INTO project_manifests (tenant_id, project_id, state, ref, head_sha, error, read_at) VALUES (?, ?, ?, ?, ?, ?, unixepoch())
-       ON CONFLICT (tenant_id, project_id) DO UPDATE SET state = excluded.state, ref = excluded.ref, head_sha = excluded.head_sha, error = excluded.error, read_at = unixepoch()`,
-    ).bind(project.tenantId, project.projectId, state, project.integration, head && /^[0-9a-f]{40}$/i.test(head) ? head.toLowerCase() : null, error?.slice(0, 1_000) ?? null),
+      `INSERT INTO project_manifests (tenant_id, project_id, state, ref, head_sha, error, project_key, environment, read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, unixepoch())
+       ON CONFLICT (tenant_id, project_id) DO UPDATE SET state = excluded.state, ref = excluded.ref, head_sha = excluded.head_sha, error = excluded.error,
+         project_key = CASE WHEN ? = 1 THEN project_manifests.project_key ELSE excluded.project_key END,
+         environment = CASE WHEN ? = 1 THEN project_manifests.environment ELSE excluded.environment END,
+         read_at = unixepoch()`,
+    ).bind(project.tenantId, project.projectId, state, project.integration, headSha, error?.slice(0, 1_000) ?? null, profile === "keep" ? null : profile.key, profile === "keep" ? null : profile.environment, keep ? 1 : 0, keep ? 1 : 0),
   );
   await env.DB.batch(statements);
   // A broken file keeps the last good apps, so nothing moves.

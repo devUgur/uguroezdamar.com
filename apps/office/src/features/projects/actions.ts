@@ -7,8 +7,10 @@ import { getCurrentSession } from "@/src/adapters/session";
 import { officeOrigin, ownerAction, reason } from "@/src/adapters/viewer";
 import { field, PROJECT_ID, type ActionState } from "@/src/lib/action";
 import { chatHref } from "@/src/lib/place";
+import { coderLabel, isCoderId } from "@/src/lib/seat";
 import { fetchConnections } from "./queries";
-import type { Connections } from "./types";
+import { rankOrder } from "./rank";
+import type { Connections, Project } from "./types";
 
 function projectId(form: FormData): string {
   const id = field(form, "projectId");
@@ -29,14 +31,6 @@ export async function registerProject(_: ActionState | null, form: FormData): Pr
     const { created } = await agentsApi<{ created: boolean }>("/api/projects", actor, { method: "POST", body: { repo } });
     revalidatePath("/", "layout");
     return created ? `${repo} ist jetzt ein Projekt.` : `${repo} war schon ein Projekt und ist aktualisiert.`;
-  });
-}
-
-export async function unregisterProject(_: ActionState | null, form: FormData): Promise<ActionState> {
-  return ownerAction(null, async ({ actor }) => {
-    await agentsApi(`/api/projects/${projectId(form)}`, actor, { method: "DELETE" });
-    revalidatePath("/", "layout");
-    return "Projekt entfernt. Gespräche und Aufgaben bleiben als Verlauf erhalten.";
   });
 }
 
@@ -105,10 +99,10 @@ export async function setPlacement(_: ActionState | null, form: FormData): Promi
 export async function setCoder(_: ActionState | null, form: FormData): Promise<ActionState> {
   return ownerAction("providers:write", async ({ actor, scopes }) => {
     const value = field(form, "coder");
-    const coder = value === "claude" || value === "codex" || value === "copilot" ? value : null;
+    const coder = isCoderId(value) ? value : null;
     await agentsApi(`/api/projects/${projectId(form)}`, actor, { method: "PATCH", body: { coder }, scopes });
     revalidatePath("/settings/projects", "layout");
-    return coder ? "Dieses Projekt geht auf deinen Rechnern nur an dieses Coding-CLI." : "Die Plattform wählt das Coding-CLI.";
+    return coder ? `Dieses Projekt geht auf deinen Rechnern nur an ${coderLabel(coder)}.` : "Die Plattform wählt das Coding-CLI.";
   });
 }
 
@@ -238,5 +232,22 @@ export async function answerGoal(_: ActionState | null, form: FormData): Promise
     await agentsApi(`/api/initiatives/${initiativeId}/answers`, actor, { method: "POST", body: { answers } });
     revalidatePath("/settings/projects", "layout");
     return "Antworten gespeichert.";
+  });
+}
+
+/** The owner's order of the projects (PL7): moves one project a place up or down; afterwards every project has a rank. */
+export async function moveProject(_: ActionState | null, form: FormData): Promise<ActionState> {
+  return ownerAction("providers:write", async ({ actor, scopes }) => {
+    const id = projectId(form);
+    const step = field(form, "direction") === "down" ? 1 : -1;
+    const projects = await agentsApi<Project[]>("/api/projects", actor);
+    const order = rankOrder(projects).map((project) => project.id);
+    const from = order.indexOf(id);
+    const to = from + step;
+    if (from < 0 || to < 0 || to >= order.length) return "Schon ganz oben oder ganz unten.";
+    [order[from], order[to]] = [order[to] ?? "", order[from] ?? ""];
+    await agentsApi("/api/projects/ranking", actor, { method: "PUT", body: { order }, scopes });
+    revalidatePath("/settings/projects", "layout");
+    return `Neue Rangfolge: ${order.map((entry) => projects.find((project) => project.id === entry)?.name ?? entry).join(", ")}.`;
   });
 }

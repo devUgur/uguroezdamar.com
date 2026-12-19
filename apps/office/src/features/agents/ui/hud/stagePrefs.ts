@@ -25,6 +25,10 @@ export interface StagePrefs {
   bubbleWriting: boolean;
   /** More of what is said in one bubble. */
   bubbleLong: boolean;
+  /** compact: the newest few short lines over a head; chat: every line, rising to the top of the window. */
+  bubbleDensity: BubbleDensity;
+  /** The list of who works on what at this moment, under the bar on the left. */
+  nowList: boolean;
   /** The run of whoever is selected, live over the input, while the inspector is closed. */
   stream: boolean;
   /** Clicking somebody flies the camera to them and stays with them. */
@@ -77,6 +81,9 @@ const TALK_LANGUAGE_CODES = TALK_LANGUAGES.map((language) => language.code);
 export const TEXT_SIZES = ["compact", "normal", "large"] as const;
 export type TextSize = (typeof TEXT_SIZES)[number];
 
+export const BUBBLE_DENSITIES = ["compact", "chat"] as const;
+export type BubbleDensity = (typeof BUBBLE_DENSITIES)[number];
+
 /** Who speaks: everybody, whoever is selected, or nobody. */
 export type Speakers = "all" | "selected" | "none";
 
@@ -89,7 +96,7 @@ export function withSpeakers(speakers: Speakers): Partial<StagePrefs> {
   return { bubbles: speakers === "all", bubbleOnlySelected: false, bubbleSelected: speakers === "selected" };
 }
 
-export const DEFAULT_PREFS: StagePrefs = { mode: "3d", names: "selected", quality: "auto", inspectorOpen: true, inspectorWidth: 384, bubbles: false, bubbleKinds: [...BUBBLE_KINDS], bubbleMuted: [], bubbleOnlySelected: false, bubbleSelected: true, bubbleWriting: true, bubbleLong: false, stream: true, cameraFollow: true, textSize: "normal", talkOver: "auto", talkVoice: "agent", talkLanguage: "de" };
+export const DEFAULT_PREFS: StagePrefs = { mode: "3d", names: "selected", quality: "auto", inspectorOpen: true, inspectorWidth: 384, bubbles: false, bubbleKinds: [...BUBBLE_KINDS], bubbleMuted: [], bubbleOnlySelected: false, bubbleSelected: true, bubbleWriting: true, bubbleLong: false, bubbleDensity: "compact", nowList: true, stream: true, cameraFollow: true, textSize: "normal", talkOver: "auto", talkVoice: "agent", talkLanguage: "de" };
 
 /** An agent, or the developer of one seat ("developer@node:…"). */
 const AGENT_ID = /^[A-Za-z0-9-]{1,60}(?:@[A-Za-z0-9:-]{1,70})?$/;
@@ -120,6 +127,8 @@ export function parsePrefs(stored: string | null): StagePrefs {
     bubbleSelected: value.bubbleSelected !== false,
     bubbleWriting: value.bubbleWriting !== false,
     bubbleLong: value.bubbleLong === true,
+    bubbleDensity: oneOf(value.bubbleDensity, BUBBLE_DENSITIES, DEFAULT_PREFS.bubbleDensity),
+    nowList: value.nowList !== false,
     stream: value.stream !== false,
     cameraFollow: value.cameraFollow !== false,
     textSize: oneOf(value.textSize, TEXT_SIZES, DEFAULT_PREFS.textSize),

@@ -1,6 +1,6 @@
 # ADR 0068: Installierte Skills – per URL, je Agent und Projekt, auf einen Commit eingefroren
 
-- **Status:** angenommen am 04.12.2026; O7a (Import) und O7b (Office) gebaut am 04.12.2026, O7c bis O7e folgen
+- **Status:** angenommen am 04.12.2026; O7a (Import) und O7b (Office) gebaut am 04.12.2026, O7c (Cloud-Laufzeit) am 13.12.2026, O7d und O7e folgen
 - **Datum:** 04.12.2026
 - **Bezug:** [ADR 0058](0058-agent-operating-model.md) (B6: Skills und MCP-Server), [ADR 0052](0052-coding-clis-behind-one-contract.md) (Coding-CLIs auf den Rechnern), [ADR 0065](0065-project-variables-vault.md) (Werte je Projekt), [ADR 0067](0067-autopilot.md) (Autopilot), [Orchestrierungsplan](../../product/orchestration-plan.md) (4.5, O7, OR4), [`.claude/skills/README.md`](../../../.claude/skills/README.md)
 - **Ändert:** Orchestrierungsplan 4.5 (eine Tabelle `agent_skills` wird zu vier Tabellen, Git-URL wird zu jeder öffentlichen GitHub-Quelle); entscheidet OR4
@@ -98,10 +98,21 @@ Die kritischen Muster sind bewusst eng. Ein Fehlalarm dort sperrt einen Skill, d
 
 Entfernen löscht Installation und Schalter. Quelle, Version und Bündel bleiben als Nachweis dessen, was installiert war.
 
-### Geltung (wird in O7c ausgewertet)
+### Geltung (`skills/runtime.ts`, O7c)
 
-- Der engere Geltungsbereich gewinnt: Schritt vor Agent × Projekt, vor nur Agent oder nur Projekt, vor allen.
-- Ein eingebauter Skill gleichen Namens hat immer Vorrang.
+- Der engere Geltungsbereich gewinnt: Schritt vor Agent × Projekt, vor nur Agent oder nur Projekt, vor allen. Das gilt auch, wenn die engere Installation ausgeschaltet ist; so nimmt man einem Agenten einen Skill, der für alle gilt.
+- Ein eingebauter Skill gleichen Namens hat immer Vorrang. Eine Installation kann die Regeln der Plattform nicht ersetzen.
+- Auf Firmenebene (ohne Projekt) gelten nur Installationen für alle Projekte.
+
+### Laufzeit in Stufen (O7c)
+
+- **Stufe 1, eine Zeile:** Name und Beschreibung. In einem Schritt eines Ablaufs steht sie im Auftrag des Schritts (`stepSkills`), im Gespräch im Systemprompt (`conversationSkills`, E4).
+- **Stufe 2, der Text:** Das Werkzeug `skill_read { name }` liefert die `SKILL.md` ohne Kopf, höchstens 16.000 Zeichen. Jede Rolle hat es.
+- **Stufe 3, Beilagen:** `skill_read { name, file }` liefert eine weitere Datei des Skills; die Antwort auf Stufe 2 nennt die Pfade.
+- **Eingebaute Skills eines Schritts bleiben ganz im Auftrag.** Die Plattform hat sie nach Rolle, Schritt und Profil gewählt, das „Wann“ ist also entschieden. Ein schwaches Modell, das einen Werkzeugaufruf auslässt, arbeitet so trotzdem nach den Regeln. Ob Zeilen auch hier reichen, misst erst die Skill-Prüfung (Effizienzplan E16). Ausnahme seit E15: Ein eingebauter Skill mit `load: demand` im Kopf gilt nur für einen Teil der Arbeit seines Schritts (Migration, neues Paket, Oberfläche) und steht deshalb als Zeile da.
+- **Im Gespräch** steht von jedem Skill der Rolle nur die Zeile, eingebaut wie installiert. Bisher waren Skills dort unsichtbar.
+- **Kein Fremdinhalt:** Ein installierter Skill ist geprüft, vom Owner freigegeben und auf einen Commit eingefroren. Sein Text lässt die Vollmacht des Owners (ADR 0073) deshalb nicht ruhen.
+- **Fehler halten keinen Lauf an:** Sind die Installationen nicht lesbar, arbeitet der Schritt mit den eingebauten Skills; ein fehlendes oder verändertes Bündel meldet `skill_read` dem Agenten.
 
 ### API (O7a)
 
@@ -142,7 +153,7 @@ Noch größere Skills bräuchten einen Abruf ohne eine Anfrage je Datei, etwa pe
 | --- | --- | --- |
 | O7a Import | Migration 0076, `resolve.ts`, `import.ts`, `checks.ts`, `bundle.ts`, `installs.ts`, `routes.ts`, Tests mit GitHub-Fixtures (`tests/api-skill-installs.test.ts`) | gebaut 04.12.2026 |
 | O7b Office | eigenes Feature `src/features/skills/`: Seite `/settings/skills` und Reiter „Skills“ im Inspektor jedes Mitarbeiters (über den Steckplatz `src/ui/agentPanels.tsx`, weil ein Feature kein anderes importiert). URL einfügen, Vorschau mit Befunden je Art („1 Warnung an 100 Stellen“), Freigabe, Liste je Mitarbeiter und Projekt, Schalter je Schritt | gebaut 04.12.2026 |
-| O7c Cloud-Laufzeit | `resolveSkills` ersetzt `skillsFor`. Im Prompt steht je Skill eine Kurzzeile, den Volltext liefert das Werkzeug `skill_read`. Auch in Gesprächen (E4). | offen |
+| O7c Cloud-Laufzeit | `skills/runtime.ts` und `tools/skills.ts`: je installiertem Skill eine Kurzzeile im Auftrag, den Volltext und die Beilagen liefert `skill_read`. Auch in Gesprächen (E4). Eingebaute Skills eines Schritts bleiben ganz im Auftrag. Tests: `tests/api-skill-runtime.test.ts` | gebaut 13.12.2026 |
 | O7d Rechner und MCP | Skill-Ordner je CLI, abgelegt vor dem Baseline-Commit, damit er nie im Diff landet; `skill_get` im MCP-Server | offen |
 | O7e Updates und Vorschläge | täglicher Vergleich der Tree-SHA, Karte mit Diff, nie selbst übernommen (E2); skills.sh-API über das Portal (E5); `skill_suggest` für Agenten | offen |
 

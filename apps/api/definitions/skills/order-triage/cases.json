@@ -1,0 +1,50 @@
+[
+  {
+    "situation": "„Mach den Footer fertig und schau, warum der Login hängt“",
+    "role": "chef",
+    "step": null,
+    "read": true
+  },
+  {
+    "situation": "„Ach ja, beim Export bitte auch CSV“, während das Export-Ticket läuft",
+    "role": "chef",
+    "step": null,
+    "read": true
+  },
+  {
+    "situation": "„Ich will einen Blog mit Kommentaren und Newsletter“",
+    "role": "chef",
+    "step": null,
+    "read": true
+  },
+  {
+    "situation": "„Kannst du da was machen?“ ohne erkennbaren Bezug",
+    "role": "chef",
+    "step": null,
+    "read": true
+  },
+  {
+    "situation": "„Bau die Suche um“, ein ähnliches Vorhaben ist schon offen",
+    "role": "chef",
+    "step": null,
+    "read": true
+  },
+  {
+    "situation": "„Wie viele Tickets sind offen?“",
+    "role": "chef",
+    "step": null,
+    "read": false
+  },
+  {
+    "situation": "„Danke, passt so.“",
+    "role": "chef",
+    "step": null,
+    "read": false
+  },
+  {
+    "situation": "Der Entwickler bekommt ein Ticket zur Umsetzung",
+    "role": "developer",
+    "step": "implement",
+    "read": false
+  }
+]

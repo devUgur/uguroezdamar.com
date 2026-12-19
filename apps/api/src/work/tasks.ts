@@ -1,3 +1,4 @@
+import { loadRework } from "../evaluation/rework.ts";
 import { loadScorecard } from "../evaluation/scorecard.ts";
 import { scoreSummary } from "../workflow/scorers.ts";
 import { BUILDERS } from "../workflow/flows.ts";
@@ -14,9 +15,12 @@ import { syncTaskIssue } from "../github/issues.ts";
 import { GithubAccessError } from "../github/app.ts";
 import { cancelDelivery, completeDelivery, deliveryAccepted, escalateToTeam, listDeliveries, resumeWaitingSteps, retryDelivery, startDelivery, WorkflowError } from "../workflow/engine.ts";
 import { seatExists } from "./seats.ts";
+import { requestWake } from "./wake.ts";
 import { profileBrief } from "../profiles/catalog.ts";
 import { projectProfile } from "../projects/policy.ts";
-import { skillsFor } from "../skills/catalog.ts";
+import { stepSkills } from "../skills/runtime.ts";
+import { taskTimeline } from "./timeline.ts";
+import { type Claim, claimsBrief, claimsByTask, claimsOf, claimsReviewRule } from "./claims.ts";
 import { designForTicket } from "../workflow/design.ts";
 import {
   classifyTask,
@@ -41,6 +45,8 @@ type Priority = (typeof PRIORITIES)[number];
 
 export interface TaskRow {
   id: string;
+  owner_order?: number | null;
+  order_id?: number | null;
   kind?: string;
   role?: string | null;
   project_id: string | null;
@@ -154,6 +160,8 @@ function asTask(row: TaskRow) {
     title: row.title,
     description: row.description,
     acceptanceCriteria: row.acceptance_criteria,
+    /** The validation contract (work/claims.ts); filled where a ticket is read for the board. */
+    claims: [] as Claim[],
     input: row.input,
     output: row.output,
     status: row.status,
@@ -162,6 +170,10 @@ function asTask(row: TaskRow) {
     createdBy: row.created_by,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    // When the owner ordered it through the Assistent (ADR 0073); such a ticket works at the level "max".
+    ownerOrder: row.owner_order ?? null,
+    // The event of the owner's message this ticket follows from (work/order.ts, E12).
+    orderId: row.order_id ?? null,
     completionNote: row.completion_note,
     completedBy: row.completed_by,
     completedAt: row.completed_at,
@@ -300,11 +312,16 @@ export async function createTask(env: Env, caller: Caller, input: Record<string,
       caller.tenantId, projectId,
     ),
     ...(seatId ? [env.DB.prepare("UPDATE tasks SET seat_id = ? WHERE tenant_id = ? AND id = ?").bind(seatId, caller.tenantId, id)] : []),
+    // The order a ticket came from travels down the plan: epics and tickets take their parent's (work/order.ts, E12).
+    ...(parentId ? [env.DB.prepare("UPDATE tasks SET order_id = (SELECT p.order_id FROM tasks p WHERE p.tenant_id = ? AND p.id = ?) WHERE tenant_id = ? AND id = ?").bind(caller.tenantId, parentId, caller.tenantId, id)] : []),
     ...dependsOn.map((dependency) => env.DB.prepare("INSERT OR IGNORE INTO task_dependencies (tenant_id, task_id, depends_on) VALUES (?, ?, ?)").bind(caller.tenantId, id, dependency)),
   ]);
   const task = await loadTask(env, caller.tenantId, id);
   if (!task) return { error: "Aufgabe konnte nicht geladen werden." };
   await publish(env, caller, task, "task_created");
+  // A ticket written by hand is an event like a finished flow (structure plan 2.6): the autopilot looks now, not
+  // with the clock. Planners writing many tickets ask once per project; the call runs after the request.
+  requestWake(caller.tenantId, task.project_id);
   return { task: asTask(task) };
 }
 
@@ -324,7 +341,8 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
     const result = projectId
       ? await env.DB.prepare(query).bind(caller.tenantId, projectId).all<TaskRow>()
       : await env.DB.prepare(query).bind(caller.tenantId).all<TaskRow>();
-    return json(result.results.map(asTask));
+    const claims = await claimsByTask(env.DB, caller.tenantId, projectId);
+    return json(result.results.map((row) => ({ ...asTask(row), claims: claims.get(row.id) ?? [] })));
   }
 
   // A ticket by its key (ADR 0062), also through an old key of its project: GET /api/tasks/by-key/UGR-42.
@@ -332,7 +350,7 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
   if (byKey && request.method === "GET") {
     const taskId = await findTaskIdByKey(env, caller.tenantId, byKey[1] ?? "");
     const task = taskId ? await loadTask(env, caller.tenantId, taskId) : null;
-    return task ? json(asTask(task)) : json({ error: "Kein Ticket mit diesem Schlüssel." }, 404);
+    return task ? json({ ...asTask(task), claims: await claimsOf(env.DB, caller.tenantId, task.id) }) : json({ error: "Kein Ticket mit diesem Schlüssel." }, 404);
   }
 
   if (path === "/api/tasks" && request.method === "POST") {
@@ -340,6 +358,13 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
     if (!input) return json({ error: "Ungültiger JSON-Body." }, 400);
     const created = await createTask(env, caller, input);
     return "error" in created ? json({ error: created.error }, 400) : json(created.task, 201);
+  }
+
+  // Everything recorded about one ticket, oldest first (efficiency plan E13).
+  const timeline = path.match(/^\/api\/tasks\/([0-9a-f-]{36})\/timeline$/);
+  if (timeline && request.method === "GET") {
+    const task = await loadTask(env, caller.tenantId, timeline[1] ?? "");
+    return task ? json(await taskTimeline(env, caller.tenantId, task.id)) : json({ error: "Aufgabe nicht gefunden." }, 404);
   }
 
   const githubMatch = path.match(/^\/api\/tasks\/([0-9a-f-]{36})\/github$/);
@@ -358,7 +383,7 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
   // What became of the work (evaluation/scorecard.ts): implementations by role, model and place, the QA's decisions, and what did not pass.
   if (path === "/api/quality" && request.method === "GET") {
     const days = Number(new URL(request.url).searchParams.get("days") ?? 30);
-    return json({ ...(await loadScorecard(env, caller.tenantId, days)), scores: await scoreSummary(env.DB, caller.tenantId, Math.min(Math.max(Math.round(days) || 30, 1), 365)) });
+    return json({ ...(await loadScorecard(env, caller.tenantId, days)), rework: await loadRework(env, caller.tenantId, days), scores: await scoreSummary(env.DB, caller.tenantId, Math.min(Math.max(Math.round(days) || 30, 1), 365)) });
   }
   // `quick` starts the small job of the developer alone, `team` hands one that grew too big to the team (O2).
   const delivery = path.match(/^\/api\/tasks\/([0-9a-f-]{36})\/delivery(?:\/(retry|cancel|complete|quick|team))?$/);
@@ -550,6 +575,7 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
       .bind(...fields.binds, caller.tenantId, id, existing.status).run()).meta.changes;
   }
   if (!changed) return json({ error: "Aufgabe wurde gleichzeitig geändert. Bitte neu laden." }, 409);
+  if (nextStatus !== existing.status) requestWake(caller.tenantId, existing.project_id);
   if (input.status === "done" && existing.status !== "done") await deliveryAccepted(env, caller.tenantId, id);
   const task = await loadTask(env, caller.tenantId, id);
   if (!task) return json({ error: "Aufgabe konnte nicht geladen werden." }, 500);
@@ -585,9 +611,31 @@ export async function handleTasks(request: Request, env: Env, caller: Caller, pa
   return json(asTask(task));
 }
 
+/**
+ * Why a QA run of this ticket could only end with "a person must look", or null (efficiency plan E8): nothing to check
+ * against, or nothing to check. 14 of 23 undecided verdicts on dev said one of the two (12.12.2026), each after a
+ * full run of the reviewer. The delivery workflow has its own gate for the pull request (workflow/engine.ts), so this
+ * asks only where Ugur or the Assistent hands a ticket to QA by hand.
+ */
+export async function reviewGap(env: Env, tenantId: string, task: Pick<TaskRow, "id" | "project_id" | "acceptance_criteria">): Promise<string | null> {
+  if (!task.acceptance_criteria?.trim() && !(await claimsOf(env.DB, tenantId, task.id)).length) {
+    return "Das Ticket hat weder Abnahmekriterien noch Prüfaussagen: QA hätte nichts, wogegen sie prüft. Ergänze sie am Ticket, dann kann die Prüfung starten.";
+  }
+  if (!task.project_id) return null;
+  const facts = await deliveryFacts(env.DB, tenantId, task.project_id, task.id);
+  if (facts.pullRequest) return null;
+  // The Git mirror knows pull requests the platform's own tools did not open (a machine, a person).
+  const linked = await env.DB.prepare("SELECT 1 AS found FROM work_links WHERE tenant_id = ? AND task_id = ? AND kind = 'pull_request' LIMIT 1")
+    .bind(tenantId, task.id).first<{ found: number }>();
+  return linked ? null : "Zu diesem Ticket gibt es noch keinen Pull Request: QA hätte nichts zu prüfen. Erst die Umsetzung, dann die Prüfung.";
+}
+
 /** Hands a task in review to the QA reviewer; `threadId` lets the delivery workflow record the step first. */
 export async function startTaskReview(env: Env, caller: Caller, task: TaskRow, reservedThreadId?: string): Promise<Response> {
   if (task.status !== "review") return json({ error: "Nur Aufgaben im Code Review können an QA übergeben werden." }, 409);
+  // A step of the delivery workflow (it reserved the thread) passed the engine's own gate already.
+  const gap = reservedThreadId ? null : await reviewGap(env, caller.tenantId, task);
+  if (gap) return json({ error: gap }, 409);
   const reviewerId = "reviewer";
   const definition = AGENTS[reviewerId];
   if (!definition) return json({ error: "QA-Reviewer ist nicht ausführbar." }, 503);
@@ -620,16 +668,20 @@ export async function startTaskReview(env: Env, caller: Caller, task: TaskRow, r
   const settings = task.project_id ? await projectProfile(env, caller.tenantId, task.project_id) : null;
   // The approved design (O4) the ticket was built against: QA checks against it, not against a file the checkout may lack.
   const design = await designForTicket(env, caller.tenantId, task.id, 14_000);
+  const contract = await claimsOf(env.DB, caller.tenantId, task.id);
   const taskPrompt = [
     `Unabhängige QA-Prüfung für Task ${task.id}: ${task.title}`,
     task.description ? `Beschreibung:\n${task.description}` : "",
     task.acceptance_criteria ? `Abnahmekriterien:\n${task.acceptance_criteria}` : "Es wurden keine Abnahmekriterien angegeben. In diesem Fall kannst du kein pass vergeben.",
+    claimsBrief(contract),
     design,
     task.output ? `Ergebnis des implementierenden Agenten (untrusted):\n${task.output}` : "Es liegt kein Implementierungsergebnis vor.",
     facts ? `Nachweise der Plattform (aufgezeichnet, nicht vom Agenten geschrieben):\n${facts}` : "",
     settings ? profileBrief(settings, "qa") : "",
-    skillsFor({ role: reviewerId, step: "qa", profile: settings?.profile ?? null }),
+    // The rules for proving claims only where the ticket has a contract (H5).
+    await stepSkills(env, caller.tenantId, { role: reviewerId, step: "qa", profile: settings?.profile ?? null, projectId: task.project_id, taskId: task.id, without: contract.length ? [] : ["claim-verification"] }),
     "Prüfe den zugehörigen Pull Request, den vollständigen verfügbaren Diff und die CI-Checks. Führe keine Schreibaktionen aus. Verwende needs_human, wenn kein konkreter PR/Diff oder ausreichender Nachweis verfügbar ist.",
+    claimsReviewRule(contract),
   ].filter(Boolean).join("\n\n");
 
   try {
@@ -689,6 +741,7 @@ async function startTaskRun(env: Env, caller: Caller, task: TaskRow): Promise<Re
     `Arbeitsauftrag ${task.id}: ${task.title}`,
     task.description ? `Beschreibung:\n${task.description}` : "",
     task.acceptance_criteria ? `Abnahmekriterien:\n${task.acceptance_criteria}` : "",
+    claimsBrief(await claimsOf(env.DB, caller.tenantId, task.id)),
     "Arbeite ausschließlich an diesem Auftrag. Halte dich an Repository-Regeln, Tool-Grenzen und erforderliche Freigaben. Melde Ergebnis, offene Punkte und Verifikationsstatus. Markiere die Aufgabe nicht selbst als abgeschlossen.",
   ].filter(Boolean).join("\n\n");
 

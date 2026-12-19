@@ -30,7 +30,7 @@ export function connectSteps(stage: Stage, origin: string): Step[] {
     { title: "Agent holen", text: "Nur beim ersten Mal auf diesem Rechner. Er braucht Git, Node 24, pnpm und ein installiertes Docker Desktop.", commands: [commands.clone, commands.install] },
     {
       title: "Ein Befehl für alles",
-      text: "Im Ordner aus Schritt 1. Er startet Docker, koppelt den Rechner (du legst eine Passphrase fest, dann öffnet sich dieses Office: Code vergleichen und freigeben), fragt, mit welchem Abo der Rechner programmiert (Claude Code, Codex oder GitHub Copilot), und verbindet. Danach hat der Rechner einen Schreibtisch im Büro und arbeitet, solange das Terminal offen ist.",
+      text: "Im Ordner aus Schritt 1. Er startet Docker, koppelt den Rechner (du legst eine Passphrase fest, dann öffnet sich dieses Office: Code vergleichen und freigeben), fragt, mit welchem Abo oder lokalen Modell der Rechner programmiert (Claude Code, Codex, GitHub Copilot, Z.ai GLM, Ollama, LM Studio), und verbindet. Danach hat der Rechner einen Schreibtisch im Büro und arbeitet, solange das Terminal offen ist.",
       commands: [commands.up(stage, origin)],
     },
     {

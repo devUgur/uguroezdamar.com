@@ -10,7 +10,7 @@ export async function CallsPage({ query }: { query: UsageQuery }) {
   const [calls, options] = await Promise.all([getCalls(query), getOptions()]);
   return (
     <UsageFrame intro="Die letzten 200 Modellaufrufe. Aufklappen zeigt, wie sich die Kosten zusammensetzen; alle stehen im CSV.">
-      <PeriodFilter path="/settings/usage/calls" query={query} projects={options.projects} agents={options.agents} now={Date.now()} />
+      <PeriodFilter path="/settings/usage/calls" query={query} agents={options.agents} now={Date.now()} />
       {calls.error ? <Notice tone="error">{calls.error}</Notice> : null}
       {calls.data?.length ? (
         <ul className={listBox}>

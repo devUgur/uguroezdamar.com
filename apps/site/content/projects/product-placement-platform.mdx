@@ -1,0 +1,93 @@
+---
+# Public case study approved by the owner on 2026-12-14. Work done as an employee of Cherry Communication GmbH.
+# The source code belongs to the company: no repository link, no original assets, no product name.
+# Facts were taken from the archived repositories on 2026-12-14; do not add figures or claims beyond them.
+title: Product Placement Platform
+summary: A B2B2C platform that brings product samples from brands into holiday flats, built to MVP stage as full-stack developer at Cherry Communication GmbH.
+category: B2B2C platform
+status: archived
+role: Full-stack developer at Cherry Communication GmbH
+contributions:
+  - Built the REST API with Node.js, Express, TypeScript and MongoDB, structured into routes, middleware, controllers, services and models.
+  - Developed the Vue 3 web application for brands and hosts, the partner portal and the admin console.
+  - Connected e-signature (DocuSign) and accounting (Lexoffice) into one offer workflow with live status updates over Socket.IO.
+  - Set up the Jenkins pipelines, the PM2 and Docker deployments per branch, and the mail server for transactional e-mail.
+featured: true
+displayOrder: 20
+draft: false
+technologies:
+  - TypeScript
+  - Node.js
+  - Express
+  - MongoDB
+  - Redis
+  - Socket.IO
+  - Vue 3
+  - Pinia
+  - Tailwind CSS
+  - Jenkins
+  - Docker
+period:
+  from: 2024
+  to: 2025
+repositoryVisibility: private
+updatedAt: 2026-12-14
+---
+
+## Challenge
+
+Brands want real people to try their products, and holiday flats are a place where guests have
+time to do that. Bringing the two together involves three parties: a brand that books a sampling
+campaign, a host who agrees to place products in a flat, and an operator who approves offers and
+moves the goods. Each step needs a contract, a document trail and a clear status for everyone
+involved.
+
+## Solution
+
+The platform connects businesses with each other and reaches the consumer at the end of the chain:
+
+- **Brands** describe their products, campaign dates and target regions, receive a quotation and sign it online.
+- **Hosts** register their flats with photos and room details and sign a consent form online.
+- **Operators** approve or reject offers and manage warehouses and fulfilment.
+- **Guests** were planned as the fourth group, with a mobile app to rate the products they tried.
+
+The project was developed to MVP stage and discontinued before launch.
+
+## Architecture & System Design
+
+The system is split into separate applications that share one API:
+
+- **API server:** Node.js, Express and TypeScript on MongoDB, with more than 100 endpoints across authentication, users, flats, offers, products, warehouses and fulfilment.
+- **Web application:** Vue 3, Pinia and Tailwind CSS, with separate areas for brands, hosts and operators.
+- **Partner portal:** Vue 3 dashboard for merchants and hosts with onboarding and product management.
+- **Admin console:** Vue 3 application for offer review, user management and server monitoring (performance, logs, database).
+- **Guest app:** planned as a mobile application; not built.
+
+<PlacementPlatformArchitecture locale="en" />
+
+The offer workflow ties the external services together:
+
+1. A brand submits an offer through a validated multi-part form.
+2. The server creates a quotation in the accounting system (Lexoffice).
+3. The brand signs the document through embedded e-signature (DocuSign).
+4. A webhook reports the signature to the server, which pushes the new status to the browser over Socket.IO.
+5. An operator approves the offer; campaign and invoice follow from it.
+
+<PlacementPlatformScreens locale="en" />
+
+## Engineering & Operations
+
+- **Authentication:** sign-up with e-mail confirmation, password reset and role assignment based on JSON Web Tokens.
+- **Transactional e-mail:** own mail server and templated messages for sign-up, verification, password reset and offer decisions.
+- **Delivery:** Jenkins pipelines install, build and deploy each repository depending on the branch, to development, staging and production, using PM2 for the server and Docker Compose for the front ends.
+- **Supporting services:** Redis-based rate limiting, a Redis adapter for Socket.IO and API documentation with Swagger.
+- **Domain logic:** unit conversion, package volume and warehouse capacity calculations for fulfilment planning.
+
+## Status & Retrospective
+
+The source code is the property of Cherry Communication GmbH and is not public. This page
+describes my work on the project; it shows no original code or assets.
+
+Looking back, I would start with automated tests and a central input validation layer from day
+one. Both were planned as the next step when the project ended, and both are part of how I build
+software today.

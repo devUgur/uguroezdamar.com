@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { ImprintNotice } from "@/src/components/public/ImprintNotice";
+import { PageTransition } from "@/src/components/public/PageTransition";
 
 export const metadata: Metadata = {
   title: "Impressum",
@@ -8,5 +9,5 @@ export const metadata: Metadata = {
 };
 
 export default function GermanImprintPage() {
-  return <ImprintNotice locale="de" />;
+  return <PageTransition><ImprintNotice locale="de" /></PageTransition>;
 }

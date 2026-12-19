@@ -80,14 +80,18 @@ function setup() {
       return runtime;
     },
   };
+  const created = new Set<string>();
   vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? "GET";
     github.push({ method, url });
     if (/\/git\/ref\/heads\/(main|dev)$/.test(url)) return json({ object: { sha: BASE } });
-    if (url.includes("/git/ref/heads/agent/")) return json({ message: "Not Found" }, 404);
+    if (url.includes("/git/ref/heads/agent/")) return [...created].some((branch) => url.endsWith(`/git/ref/heads/${branch}`)) ? json({ object: { sha: "c".repeat(40) } }) : json({ message: "Not Found" }, 404);
     if (url.includes("/compare/")) return json({ ahead_by: 0 });
-    if (url.endsWith("/git/refs") && method === "POST") return json({});
+    if (url.endsWith("/git/refs") && method === "POST") {
+      created.add(String(JSON.parse(String(init?.body)).ref).replace("refs/heads/", ""));
+      return json({});
+    }
     if (url.includes(`/git/commits/${BASE}`)) return json({ tree: { sha: "t1" } });
     if (url.endsWith("/git/trees")) return json({ sha: "t2" });
     if (url.endsWith("/git/commits") && method === "POST") return json({ sha: "c".repeat(40), html_url: "https://github.com/x" });
@@ -411,6 +415,27 @@ describe("what the owner asks to have built in that conversation", () => {
     expect((await h.db.prepare("SELECT COUNT(*) AS n FROM workflow_waits").first<{ n: number }>())?.n).toBe(0);
   });
 
+  it("keeps a working machine busy when its note is not readable yet, and a refused job waits instead of failing", async () => {
+    const h = setup();
+    await office(h);
+    const first = await ticket(h, { title: "Footer", seatId: SEAT });
+    expect((await deliver(h, first)).status).toBe(202);
+    expect(h.dispatched).toHaveLength(1);
+
+    // The configuration store is only eventually consistent: the note of the first job is not there for the next reader.
+    await h.env.CONFIG.delete(`node-impl-open:${DESKTOP}`);
+    const second = await ticket(h, { title: "Header", seatId: SEAT });
+    expect((await deliver(h, second)).status).toBe(202);
+    expect(h.dispatched).toHaveLength(1);
+    expect((await runOf(h, second))?.note).toContain("arbeitet gerade an einem anderen Auftrag");
+
+    // A machine that refuses a job because it works: nothing failed, the ticket does not go to the owner.
+    const jobId = h.dispatched[0]!.job.id;
+    await h.env.CONFIG.put(`node-impl-open:${DESKTOP}`, jobId);
+    await localImplementationFinished(h.env, "owner", DESKTOP, { id: jobId, ok: false, summary: "Der Node bearbeitet schon einen Auftrag.", files: [], verify: { state: "no_check", steps: [] }, durationMs: 0 } as never);
+    expect((await runOf(h, first))?.status).toBe("running");
+  });
+
   it("is filed by the cloud developer for that machine as well, and a ticket can be freed for any seat", async () => {
     const h = setup();
     await office(h);
@@ -527,7 +552,7 @@ describe("where a project is implemented", () => {
 
 describe("the planning step of an initiative (ADR 0058, B3)", () => {
   const PLAN = JSON.stringify({
-    epics: [{ key: "web", title: "Startseite", goal: "Besucher sehen das Projekt.", tickets: [{ key: "home", title: "Startseite bauen", kind: "story", description: "Startseite mit Titel und Text, mit Test.", acceptanceCriteria: ["Startseite zeigt den Titel"], points: 2, areas: ["app/"] }] }],
+    epics: [{ key: "web", title: "Startseite", goal: "Besucher sehen das Projekt.", tickets: [{ key: "home", title: "Startseite bauen", kind: "story", description: "Startseite mit Titel und Text, mit Test.", acceptanceCriteria: ["Startseite zeigt den Titel"], claims: [{ when: "die Tests laufen", then: "sind sie grün", evidence: "test", with: "pnpm test" }], serves: "Meilenstein 1: Anmeldung klappt", points: 2, areas: ["app/"] }] }],
     sprints: [{ name: "Sprint 1", goal: "Die Startseite steht.", tickets: ["home"] }],
   });
 

@@ -1,9 +1,11 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { platform, tmpdir } from "node:os";
+import { randomBytes } from "node:crypto";
+import { hostname, platform, tmpdir } from "node:os";
 import { join } from "node:path";
 import { egressArgs, openEgress, refusedLine, REGISTRY_HOSTS, type Egress } from "../egress/egress.ts";
+import { processAlive } from "../lib/process-alive.ts";
 
 /**
  * The check executor of a local node (local-developer-plan.md, L1; ADR 0042 gate 4). It runs only what the job
@@ -11,7 +13,24 @@ import { egressArgs, openEgress, refusedLine, REGISTRY_HOSTS, type Egress } from
  * a shell, without host paths other than the job's own folder, without credentials and, except for installing,
  * without network. Installing reaches the package registries and nothing else (egress/). The source comes from the platform with the job's one-time token; the node never sees GitHub.
  */
-export const IMAGE = "node:24-bookworm-slim";
+/** What the tools image starts from. */
+export const BASE_IMAGE = "node:24-bookworm-slim";
+/**
+ * The image of every check step and the base of every coder image (ADR 0042, Nachtrag „Toolchains“): Node with Python
+ * and Go beside it, so a repository in those languages can run its own tests behind its "check" script. Built on the
+ * node once. Raise the number when the file below changes: nodes then build it anew.
+ */
+export const IMAGE = "ugur-tools:1";
+/** Where a container keeps what must outlive a step; the job folder is its only mount. Never part of a commit. */
+export const TOOL_CACHE = ".toolcache";
+export const TOOLS_DOCKERFILE = `FROM golang:1.25-bookworm AS go
+FROM ${BASE_IMAGE}
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates python3 python3-venv python3-pip && rm -rf /var/lib/apt/lists/*
+COPY --from=go /usr/local/go /usr/local/go
+ENV PATH=/work/${TOOL_CACHE}/python/bin:/work/${TOOL_CACHE}/go/bin:/usr/local/go/bin:$PATH
+ENV GOPATH=/work/${TOOL_CACHE}/go GOCACHE=/tmp/go-build GOFLAGS=-buildvcs=false GOTOOLCHAIN=auto
+ENV PYTHONUSERBASE=/work/${TOOL_CACHE}/python PIP_BREAK_SYSTEM_PACKAGES=1 PIP_CACHE_DIR=/tmp/pip PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1
+`;
 const PROGRAMS = new Set(["pnpm", "npm", "yarn"]);
 const ARG = /^[A-Za-z0-9@._:=/-]{1,60}$/;
 const MAX_ARCHIVE_BYTES = 200 * 1024 * 1024;
@@ -88,7 +107,7 @@ export function validJob(value: unknown): value is Job {
  * The docker arguments of one step. Read-only root, no capabilities, no privilege escalation, limits for CPU, memory
  * and processes, a writable home and /tmp in memory, the job folder as the only mount, no network but the one it is given.
  */
-export function dockerArgs(step: JobStep, folder: string, container: string, user = defaultUser(), egress?: Egress): string[] {
+export function dockerArgs(step: JobStep, folder: string, container: string, user = defaultUser(), egress?: Egress, modules?: string): string[] {
   const program = step.argv[0] === "npm" ? step.argv : ["corepack", ...step.argv];
   return [
     "run", "--rm", "--name", container,
@@ -97,19 +116,59 @@ export function dockerArgs(step: JobStep, folder: string, container: string, use
     "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
     "--read-only", "--tmpfs", "/tmp:rw,exec,size=1g,mode=1777", "--tmpfs", "/home/node:rw,exec,size=2g,mode=1777",
     "--mount", `type=bind,source=${folder},target=/work`, "--workdir", "/work",
+    ...(modules ? ["--mount", `type=volume,source=${modules},target=/work/node_modules`, "--mount", `type=volume,source=${toolsVolume(modules)},target=/work/${TOOL_CACHE}`] : []),
     "--user", user,
     "--env", "HOME=/home/node", "--env", "CI=true", "--env", "COREPACK_ENABLE_DOWNLOAD_PROMPT=0", "--env", "npm_config_update_notifier=false",
     IMAGE, ...program,
   ];
 }
 
-function defaultUser(): string {
+const MODULES_LABEL = "ugur.modules";
+/** The second volume of a job: what pip and Go fetch while it installs (TOOL_CACHE), for the same reason as node_modules. */
+const toolsVolume = (modules: string): string => `${modules}-tools`;
+const modulesOwner = `${platform()}:${hostname().replace(/[^A-Za-z0-9.-]/g, "-")}:`;
+
+/** Removes the node_modules volumes a crashed process of this machine left; nothing of a living one is touched. */
+async function sweepModules(): Promise<void> {
+  const listed = await run("docker", ["volume", "ls", "--filter", `label=${MODULES_LABEL}`, "--format", `{{.Name}}\t{{.Label "${MODULES_LABEL}"}}`], 15_000, 20_000);
+  if (listed.code !== 0) return;
+  for (const line of listed.output.split("\n")) {
+    const [volume = "", owner = ""] = line.trim().split("\t");
+    const pid = owner.startsWith(modulesOwner) ? Number(owner.slice(modulesOwner.length)) : 0;
+    if (/^ugur-modules-[0-9a-f]{16}(-tools)?$/.test(volume) && pid > 0 && !processAlive(pid)) await run("docker", ["volume", "rm", "--force", volume], 30_000, 200);
+  }
+}
+
+/**
+ * node_modules of one job on a volume of its own, inside Docker's own file system. On Windows the job folder is a
+ * mount from the host, and writing thousands of small files there took longer than the whole job may (pnpm install of
+ * video-studio: over 10 minutes, on the volume 21 s). The volume starts empty, belongs to the job's user, is shared by
+ * the job's steps and nobody else, and is removed with the job. Without it (Docker refuses) the job runs as before.
+ */
+export async function withModulesVolume<T>(user: string, body: (volume: string | undefined) => Promise<T>): Promise<T> {
+  await sweepModules();
+  const volume = `ugur-modules-${randomBytes(8).toString("hex")}`;
+  const label = ["--label", `${MODULES_LABEL}=${modulesOwner}${process.pid}`];
+  const created = (await run("docker", ["volume", "create", ...label, volume], 30_000, 400)).code === 0 && (await run("docker", ["volume", "create", ...label, toolsVolume(volume)], 30_000, 400)).code === 0;
+  // A new volume belongs to root; one short container hands both to the job's user and does nothing else.
+  const owned = created && (await run("docker", [
+    "run", "--rm", "--network", "none", "--cap-drop", "ALL", "--cap-add", "CHOWN", "--security-opt", "no-new-privileges", "--read-only",
+    "--mount", `type=volume,source=${volume},target=/modules`, "--mount", `type=volume,source=${toolsVolume(volume)},target=/tools`, IMAGE, "chown", user, "/modules", "/tools",
+  ], 60_000, 400)).code === 0;
+  try {
+    return await body(owned ? volume : undefined);
+  } finally {
+    await run("docker", ["volume", "rm", "--force", volume, toolsVolume(volume)], 30_000, 200);
+  }
+}
+
+export function defaultUser(): string {
   // Docker Desktop (Windows, macOS) maps bind mounts for any user; on Linux the job folder belongs to this user.
   if (platform() === "win32" || typeof process.getuid !== "function") return "1000:1000";
   return `${process.getuid()}:${process.getgid?.() ?? process.getuid()}`;
 }
 
-const SECRETS = [/\bsk-[A-Za-z0-9_-]{20,}/g, /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g, /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g, /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{16,}/gi, /\/\/[^/\s:@]+:[^/\s@]+@/g];
+const SECRETS = [/\bsk-[A-Za-z0-9_-]{20,}/g, /\bAKIA[0-9A-Z]{16}\b/g, /\bAIza[0-9A-Za-z_-]{35}/g, /\bxox[abprs]-[0-9A-Za-z-]{10,}/g, /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g, /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g, /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{16,}/gi, /\/\/[^/\s:@]+:[^/\s@]+@/g];
 
 export function redactOutput(text: string): string {
   return SECRETS.reduce((result, pattern) => result.replace(pattern, "[geschwärzt]"), text);
@@ -142,6 +201,43 @@ function run(command: string, args: string[], timeoutMs: number, keep: number, o
       resolve({ code: code ?? 1, output: clean.length > keep ? clean.slice(-keep) : clean, truncated: truncated || clean.length > keep, timedOut });
     });
   });
+}
+
+/** `docker build` with the file on stdin: no build context, nothing of this machine goes in. */
+export function build(image: string, dockerfile: string, timeoutMs: number): Promise<{ code: number; output: string }> {
+  return new Promise((resolve) => {
+    const child = spawn("docker", ["build", "-t", image, "-"], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    let output = "";
+    const append = (chunk: Buffer) => {
+      output = (output + chunk.toString("utf8")).slice(-4_000);
+    };
+    child.stdout.on("data", append);
+    child.stderr.on("data", append);
+    const timer = setTimeout(() => child.kill(), timeoutMs);
+    child.on("error", (error) => append(Buffer.from(`\n${error.message}`)));
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({ code: code ?? 1, output: redactOutput(output) });
+    });
+    child.stdin.on("error", () => undefined);
+    child.stdin.end(dockerfile);
+  });
+}
+
+let toolsImage: Promise<string | null> | undefined;
+
+/** Builds the tools image once per process; null when it is there, otherwise why not. A failed build is tried again. */
+export function ensureToolsImage(log: (line: string) => void = () => undefined): Promise<string | null> {
+  toolsImage ??= (async () => {
+    if ((await run("docker", ["image", "inspect", IMAGE], 15_000, 200)).code === 0) return null;
+    log(`Baue das Werkzeug-Image ${IMAGE} mit Node, Python und Go (einmalig, einige Minuten) …`);
+    const built = await build(IMAGE, TOOLS_DOCKERFILE, 20 * 60_000);
+    return built.code === 0 ? null : `Werkzeug-Image ließ sich nicht bauen: ${built.output.slice(-600)}`;
+  })().then((problem) => {
+    if (problem) toolsImage = undefined;
+    return problem;
+  });
+  return toolsImage;
 }
 
 /**
@@ -201,26 +297,32 @@ export async function runJob(origin: string, job: Job, log: (line: string) => vo
       steps.push({ name: "source", command: "Quelle laden", exitCode: 1, durationMs: Date.now() - started, output: problem, truncated: false });
       return finish("source");
     }
-    const image = await run("docker", ["image", "inspect", IMAGE], 15_000, 200);
-    if (image.code !== 0) await run("docker", ["pull", IMAGE], Math.max(1_000, deadline - Date.now()), 2_000);
-    for (const [index, step] of job.steps.entries()) {
-      const left = deadline - Date.now();
-      if (left <= 0) return finish("timeout");
-      const container = `ugur-job-${job.id.slice(0, 8)}-${index}`;
-      const stepStarted = Date.now();
-      const result = await withRegistries(step, (egress) => run("docker", dockerArgs(step, join(folder, "work"), container, undefined, egress), Math.min(step.timeoutSeconds * 1000, Math.max(1_000, deadline - Date.now())), job.maxOutputChars, () => {
-        void run("docker", ["kill", container], 10_000, 200);
-      }));
-      if (typeof result === "string") {
-        steps.push({ name: step.name, command: step.argv.join(" "), exitCode: 1, durationMs: Date.now() - stepStarted, output: result, truncated: false });
-        return finish(step.name);
-      }
-      steps.push({ name: step.name, command: step.argv.join(" "), exitCode: result.timedOut ? 124 : result.code, durationMs: Date.now() - stepStarted, output: result.output.slice(-job.maxOutputChars), truncated: result.truncated });
-      log(`  ${step.name}: ${result.timedOut ? "Zeit abgelaufen" : `Exit ${result.code}`}`);
-      if (result.timedOut) return finish("timeout");
-      if (result.code !== 0) return finish(step.name);
+    const image = await ensureToolsImage(log);
+    if (image) {
+      steps.push({ name: "image", command: "Werkzeug-Image bauen", exitCode: 1, durationMs: Date.now() - started, output: image, truncated: false });
+      return finish("image");
     }
-    return finish(null);
+    const user = defaultUser();
+    return await withModulesVolume(user, async (modules) => {
+      for (const [index, step] of job.steps.entries()) {
+        const left = deadline - Date.now();
+        if (left <= 0) return finish("timeout");
+        const container = `ugur-job-${job.id.slice(0, 8)}-${index}`;
+        const stepStarted = Date.now();
+        const result = await withRegistries(step, (egress) => run("docker", dockerArgs(step, join(folder, "work"), container, user, egress, modules), Math.min(step.timeoutSeconds * 1000, Math.max(1_000, deadline - Date.now())), job.maxOutputChars, () => {
+          void run("docker", ["kill", container], 10_000, 200);
+        }));
+        if (typeof result === "string") {
+          steps.push({ name: step.name, command: step.argv.join(" "), exitCode: 1, durationMs: Date.now() - stepStarted, output: result, truncated: false });
+          return finish(step.name);
+        }
+        steps.push({ name: step.name, command: step.argv.join(" "), exitCode: result.timedOut ? 124 : result.code, durationMs: Date.now() - stepStarted, output: result.output.slice(-job.maxOutputChars), truncated: result.truncated });
+        log(`  ${step.name}: ${result.timedOut ? "Zeit abgelaufen" : `Exit ${result.code}`}`);
+        if (result.timedOut) return finish("timeout");
+        if (result.code !== 0) return finish(step.name);
+      }
+      return finish(null);
+    });
   } catch (error) {
     steps.push({ name: "source", command: "Auftrag", exitCode: 1, durationMs: Date.now() - started, output: error instanceof Error ? error.message : String(error), truncated: false });
     return finish("source");
