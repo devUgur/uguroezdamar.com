@@ -17,7 +17,7 @@ export function NextProject({ project, locale }: { project: Project; locale: Loc
     <section aria-labelledby="next-project-heading" className="case-next">
       <div className="site-container">
         <p className="page-eyebrow">{TEXT[locale].next}</p>
-        <div className="case-next__card group">
+        <div className="case-next__card group" data-cursor={TEXT[locale].open}>
           <ViewTransition name={`project-${project.slug}-title`} share="morph" default="none">
             <h2 id="next-project-heading" className="case-next__title">
               <Link href={href} transitionTypes={NAV_FORWARD} className="project-card__link focus-visible:outline-2 focus-visible:outline-offset-8 focus-visible:outline-ring">

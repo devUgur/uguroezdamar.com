@@ -62,3 +62,11 @@ Die Vorlage liegt im Feature `case-study` und gilt für EN und DE: Titel in Frau
 ## Phase 7, Unterseiten (18.12.2026)
 
 `PageIntro` setzt den Titel jeder Unterseite groß in Fraunces, darunter die Schnittlinie in `signal`, die beim Laden einmal durchläuft (nur ohne Reduced Motion), und den Einleitungssatz eingerückt. `/projects` nutzt dieselben Panels wie die Projektstrecke (`ProjectPanel`, aus `home` nach `src/components/public` verschoben), Artikel stehen als Zeilen, `/contact` zeigt die Angaben in der Faktenspalte der Fallstudien. Die 404-Seite (beide Sprachen und das globale Not-found-Dokument) zeigt die Zahl oben gebaut und unten nur als Konstruktionszeichnung, getrennt durch die Schnittlinie. Impressum und Datenschutz übernehmen den neuen Seitenkopf, ihr Text bleibt unverändert.
+
+## Phase 8, Feinschliff (19.12.2026)
+
+Der Cursor-Ring (`CursorHalo`) kennt vier Zustände: in Ruhe eine kleine Scheibe, über Links und Knöpfen ein offener, größerer Ring, über Flächen mit `data-cursor="<Beschriftung>"` eine Scheibe in `signal` mit Beschriftung („Ansehen“ über Projekt-Panels, „Öffnen“ über dem nächsten Projekt), über Textfeldern verschwindet er. Ein Druck staucht ihn kurz. Er bleibt eine Zugabe: nur mit Maus und ohne Reduced Motion, der System-Zeiger bleibt sichtbar. Ein Zustand „Ziehen“ entfällt, weil die Site nichts zum Ziehen hat.
+
+Unterstreichungen (`.link-underline`) zeichnen sich von links ein und laufen nach rechts aus, auch bei Tastaturfokus. Jede Seite steckt jetzt in `PageTransition`. Links in Kopf, Fuß und Logo tragen den neuen Typ `nav-lateral`: Die alte Seite blendet aus, die neue steigt leicht auf. Bei jedem typisierten Wechsel läuft die Schnittlinie einmal unter dem Kopf durch. Sie ist die untere Kante der View-Transition-Gruppe `site-header` und braucht kein eigenes Element. Browser ohne `:active-view-transition-type()` wechseln ohne Linie. Mit Reduced Motion bleibt nur das Überblenden.
+
+Auf den Preloader wird verzichtet. Die Startseite hat mit dem Namen schon ihren Auftakt, und ein Preloader kostet Zeit bis zum ersten Inhalt.

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { NAV_LATERAL } from "@/src/components/public/PageTransition";
 import { SiteLogo } from "./SiteLogo";
 import { copy, type Locale } from "../copy";
 
@@ -63,7 +64,7 @@ export function SiteFooter({ locale = "en" }: { locale?: Locale }) {
                           {link.label} <span aria-hidden="true" className="text-xs">↗</span>
                         </a>
                       ) : (
-                        <Link href={link.href} className={linkClass}>{link.label}</Link>
+                        <Link href={link.href} transitionTypes={NAV_LATERAL} className={linkClass}>{link.label}</Link>
                       )}
                     </li>
                   ))}

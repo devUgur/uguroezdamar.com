@@ -8,8 +8,8 @@ import { NAV_FORWARD } from "@/src/components/public/PageTransition";
 import { type Locale } from "@/src/features/navigation/copy";
 
 const TEXT = {
-  en: { caseStudy: "Case study" },
-  de: { caseStudy: "Fallstudie" },
+  en: { caseStudy: "Case study", view: "View" },
+  de: { caseStudy: "Fallstudie", view: "Ansehen" },
 } as const;
 
 /**
@@ -24,7 +24,7 @@ export function ProjectPanel({ project, index, total, preload, locale = "en" }: 
 
   return (
     <li className="work-panel" data-work-panel>
-      <article className="work-panel__card">
+      <article className="work-panel__card" data-cursor={TEXT[locale].view}>
         <div className="work-panel__visual" data-work-visual>
           <ProjectVisual
             project={project}

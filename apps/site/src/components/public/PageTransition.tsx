@@ -3,8 +3,10 @@ import { ViewTransition, type ReactNode } from "react";
 /** Links that lead deeper (list → case study) carry this type; links that lead back carry `NAV_BACK`. */
 export const NAV_FORWARD = ["nav-forward"];
 export const NAV_BACK = ["nav-back"];
+/** Links between sections of the same depth (header, footer): the content crossfades and the cut line runs under the header. */
+export const NAV_LATERAL = ["nav-lateral"];
 
-const direction = { "nav-forward": "nav-forward", "nav-back": "nav-back", default: "none" } as const;
+const direction = { "nav-forward": "nav-forward", "nav-back": "nav-back", "nav-lateral": "nav-lateral", default: "none" } as const;
 
 /**
  * The content of a page slides a little in the direction of the navigation, while the header stays put.

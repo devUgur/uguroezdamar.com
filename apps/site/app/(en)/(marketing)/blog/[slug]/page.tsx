@@ -5,6 +5,7 @@ import { getAllPosts, getPostBySlug } from "@/src/features/blog/queries";
 import { PageIntro } from "@/src/components/public/PageIntro";
 import { ArticleShell } from "@/src/components/public/ArticleShell";
 import type { Metadata } from "next";
+import { PageTransition } from "@/src/components/public/PageTransition";
 
 type BlogParams = { params: Promise<{ slug: string }> };
 
@@ -40,11 +41,13 @@ export default async function BlogDetailPage({
   if (!post) return notFound();
 
   return (
-    <article className="site-container py-16 md:py-24">
-      <PageIntro section={post.date ?? "Article"} title={post.title} description={post.summary} backHref="/blog" backLabel="Writing" />
-      <div className="mt-12 md:mt-16 md:grid md:grid-cols-12">
-        <div className="md:col-span-8 md:col-start-5"><ArticleShell><MdxContent source={post.source} /></ArticleShell></div>
-      </div>
-    </article>
+    <PageTransition>
+      <article className="site-container py-16 md:py-24">
+        <PageIntro section={post.date ?? "Article"} title={post.title} description={post.summary} backHref="/blog" backLabel="Writing" />
+        <div className="mt-12 md:mt-16 md:grid md:grid-cols-12">
+          <div className="md:col-span-8 md:col-start-5"><ArticleShell><MdxContent source={post.source} /></ArticleShell></div>
+        </div>
+      </article>
+    </PageTransition>
   );
 }

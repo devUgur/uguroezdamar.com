@@ -14,6 +14,7 @@ export const TEXT = {
     layersHeading: "This project, layer by layer",
     layerNames: { interface: "Interface", components: "Components", api: "API", data: "Data", delivery: "Delivery" },
     next: "Next project",
+    open: "Open",
   },
   de: {
     projects: "Projekte",
@@ -30,5 +31,6 @@ export const TEXT = {
     layersHeading: "Dieses Projekt, Schicht für Schicht",
     layerNames: { interface: "Oberfläche", components: "Komponenten", api: "API", data: "Daten", delivery: "Auslieferung" },
     next: "Nächstes Projekt",
+    open: "Öffnen",
   },
 } as const;
